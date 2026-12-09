@@ -1959,7 +1959,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 {
                     sys::ee_units_uck_dispatch(
                         ee_sim::units::cls_dispatch::EE_UNITS_BODY_LOCATION_TO_TILE,
-                        g.mUnitClass.cast(),
+                        core::ptr::with_exposed_provenance_mut(g.class_handle() as usize),
                         null_mut(),
                         core::ptr::from_ref(&at) as u64,
                         &mut g.mTileX as *mut i32 as i64,
@@ -2007,7 +2007,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                let uc = rec::ghost(p).mUnitClass as usize;
+                let uc = rec::ghost(p).class_handle() as usize;
                 if uc == 0 {
                     0
                 } else {
@@ -2018,7 +2018,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                let uc = rec::ghost(p).mUnitClass as usize;
+                let uc = rec::ghost(p).class_handle() as usize;
                 if uc == 0 {
                     0
                 } else {

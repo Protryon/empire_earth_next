@@ -18,10 +18,35 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::arena::Arena;
+use crate::ids::AtcId;
+use crate::units::player_objects::UnitPtrHandle;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fmt::Write as _;
+use std::sync::{LazyLock, RwLock};
+
+/// Owned air traffic controllers, addressed by generational [`AtcId`].
+static ATC_ARENA: LazyLock<RwLock<Arena<AtcId, EeUnitsAtc>>> = LazyLock::new(|| RwLock::new(Arena::new()));
+
+/// Allocates a new `EeUnitsAtc` in the generational arena and returns its encoded handle.
+pub(crate) fn alloc_atc(state: EeUnitsAtc) -> *mut EeUnitsAtc {
+    let id = ATC_ARENA.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(state);
+    id.to_raw() as usize as *mut EeUnitsAtc
+}
+
+/// Borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
+pub fn with_atc<R>(handle: u64, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
+    let id = AtcId::from_raw(handle)?;
+    ATC_ARENA.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).map(f)
+}
+
+/// Mutably borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
+pub fn with_atc_mut<R>(handle: u64, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> Option<R> {
+    let id = AtcId::from_raw(handle)?;
+    ATC_ARENA.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(id).map(f)
+}
 
 /// A unit: the C++ object's address (an `EEComplexUnit*`), or between a load and `RepairPointers` its saved id.
 pub type Unit = *mut c_void;
@@ -29,8 +54,17 @@ pub type Unit = *mut c_void;
 /// One queued plane: the unit and the kind of request (1 a landing, any other a takeoff).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
-    pub unit: Unit,
+    pub unit: UnitPtrHandle,
     pub kind: u32,
+}
+
+impl Item {
+    pub fn new(unit: Unit, kind: u32) -> Self {
+        Self { unit: UnitPtrHandle::from_ptr(unit.cast()), kind }
+    }
+    pub fn unit_ptr(self) -> Unit {
+        self.unit.as_ptr().cast()
+    }
 }
 
 /// One airport with its queues.
@@ -38,12 +72,15 @@ pub struct Item {
 pub struct Slot {
     pub landing: VecDeque<Item>,
     pub takeoff: VecDeque<Item>,
-    pub airport: Unit,
+    pub airport: UnitPtrHandle,
 }
 
 impl Slot {
     pub fn new(airport: Unit) -> Slot {
-        Slot { landing: VecDeque::new(), takeoff: VecDeque::new(), airport }
+        Slot { landing: VecDeque::new(), takeoff: VecDeque::new(), airport: UnitPtrHandle::from_ptr(airport.cast()) }
+    }
+    pub fn airport_ptr(&self) -> Unit {
+        self.airport.as_ptr().cast()
     }
 }
 
@@ -199,23 +236,23 @@ pub trait AtcHost {
     }
 }
 
-/// The state behind its raw pointer: each access a fresh borrow that ends before the next host call.
+/// The state behind its generational [`AtcId`] handle: each access a fresh borrow that ends before the next host call.
 #[derive(Clone, Copy)]
 pub struct AtcRef(pub *mut EeUnitsAtc);
 
 impl AtcRef {
     pub(crate) fn with<R>(self, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> R {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::world::unit_arrays::mut_at(self.0 as usize) })
+        with_atc_mut(self.0 as usize as u64, f).expect("live AtcId")
     }
     fn slot_count(self) -> usize {
         self.with(|a| a.slots.len())
     }
     fn airport(self, s: usize) -> Unit {
-        self.with(|a| a.slots[s].airport)
+        self.with(|a| a.slots[s].airport_ptr())
     }
     fn find(self, airport: Unit) -> Option<usize> {
-        self.with(|a| a.slots.iter().position(|s| s.airport == airport))
+        let h = UnitPtrHandle::from_ptr(airport.cast());
+        self.with(|a| a.slots.iter().position(|s| s.airport == h))
     }
     /// The queue `takeoff` of slot `s`, its item `i` (none past the end).
     fn item(self, s: usize, takeoff: bool, i: usize) -> Option<Item> {
@@ -239,7 +276,7 @@ impl AtcRef {
         self.with(|a| {
             let slot = &mut a.slots[s];
             let q = if takeoff { &mut slot.takeoff } else { &mut slot.landing };
-            q[i].unit = unit;
+            q[i].unit = UnitPtrHandle::from_ptr(unit.cast());
         })
     }
 }
@@ -253,7 +290,7 @@ pub fn destroy<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
         for takeoff in [true, false] {
             let mut i = 0;
             while let Some(item) = p.item(s, takeoff, i) {
-                h.dereference(item.unit);
+                h.dereference(item.unit_ptr());
                 i += 1;
             }
         }
@@ -295,15 +332,15 @@ pub fn room<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> i32 {
     let mut free = h.get(EE_UNITS_ATC_CARGO_ROOM, airport) as i32;
     let mut i = 0;
     while let Some(item) = p.item(s, false, i) {
-        if h.get2(EE_UNITS_ATC_IN_CARGO, airport, item.unit) == 0 {
-            free = free.wrapping_sub(h.weight(item.unit));
+        if h.get2(EE_UNITS_ATC_IN_CARGO, airport, item.unit_ptr()) == 0 {
+            free = free.wrapping_sub(h.weight(item.unit_ptr()));
         }
         i += 1;
     }
     let mut i = 0;
     while let Some(item) = p.item(s, true, i) {
-        if h.get2(EE_UNITS_ATC_IN_CARGO, airport, item.unit) != 0 {
-            free = free.wrapping_add(h.weight(item.unit));
+        if h.get2(EE_UNITS_ATC_IN_CARGO, airport, item.unit_ptr()) != 0 {
+            free = free.wrapping_add(h.weight(item.unit_ptr()));
         }
         i += 1;
     }
@@ -315,9 +352,9 @@ pub fn remove_from_entry<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize, un
     for takeoff in [false, true] {
         let mut i = 0;
         while let Some(item) = p.item(s, takeoff, i) {
-            if unit.is_null() || item.unit == unit {
-                h.dereference(item.unit);
-                h.set_clearance(item.unit, false);
+            if unit.is_null() || item.unit_ptr() == unit {
+                h.dereference(item.unit_ptr());
+                h.set_clearance(item.unit_ptr(), false);
                 p.remove_item(s, takeoff, i);
             } else {
                 i += 1;
@@ -331,8 +368,8 @@ pub fn drop_dead_planes<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
     for takeoff in [false, true] {
         let mut i = 0;
         while let Some(item) = p.item(s, takeoff, i) {
-            if h.hit_points(item.unit) <= 0 {
-                h.dereference(item.unit);
+            if h.hit_points(item.unit_ptr()) <= 0 {
+                h.dereference(item.unit_ptr());
                 p.remove_item(s, takeoff, i);
             } else {
                 i += 1;
@@ -361,7 +398,7 @@ pub fn queue_request<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, u
     if !fits {
         return 7;
     }
-    let item = Item { unit, kind: kind as u32 };
+    let item = Item::new(unit, kind as u32);
     p.with(|a| {
         if kind == 1 {
             a.slots[s].landing.push_back(item);
@@ -388,7 +425,7 @@ pub fn remove_from_takeoff_queues<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, uni
     while s < p.slot_count() {
         let mut i = 0;
         while let Some(item) = p.item(s, true, i) {
-            if item.unit == unit {
+            if item.unit_ptr() == unit {
                 h.set_clearance(unit, false);
                 h.dereference(unit);
                 p.remove_item(s, true, i);
@@ -414,17 +451,18 @@ pub fn clear_airport_queue<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: U
         match kind {
             0 => matched = true,
             1 => {
-                let family = h.get(EE_UNITS_ATC_FAMILY, item.unit);
-                matched = family == FAMILY_AIRCRAFT || h.get(EE_UNITS_ATC_FAMILY, item.unit) == FAMILY_SPACE_FIGHTER;
+                let family = h.get(EE_UNITS_ATC_FAMILY, item.unit_ptr());
+                matched =
+                    family == FAMILY_AIRCRAFT || h.get(EE_UNITS_ATC_FAMILY, item.unit_ptr()) == FAMILY_SPACE_FIGHTER;
             }
-            2 => matched = h.get(EE_UNITS_ATC_FAMILY, item.unit) == FAMILY_BOMBER,
-            3 => matched = h.get(EE_UNITS_ATC_FAMILY, item.unit) == FAMILY_ATOMIC_BOMBER,
+            2 => matched = h.get(EE_UNITS_ATC_FAMILY, item.unit_ptr()) == FAMILY_BOMBER,
+            3 => matched = h.get(EE_UNITS_ATC_FAMILY, item.unit_ptr()) == FAMILY_ATOMIC_BOMBER,
             _ => {}
         }
-        if matched && h.get(EE_UNITS_ATC_COMMAND_TYPE, item.unit) == ACTION_IDLE {
-            h.set_clearance(item.unit, false);
-            h.dereference(item.unit);
-            h.get2(EE_UNITS_ATC_RELEASE_EXITING, airport, item.unit);
+        if matched && h.get(EE_UNITS_ATC_COMMAND_TYPE, item.unit_ptr()) == ACTION_IDLE {
+            h.set_clearance(item.unit_ptr(), false);
+            h.dereference(item.unit_ptr());
+            h.get2(EE_UNITS_ATC_RELEASE_EXITING, airport, item.unit_ptr());
             p.remove_item(s, true, i);
             matched = false;
             result = true;
@@ -452,7 +490,7 @@ pub fn dump<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) {
         for (takeoff, name) in [(false, "Landing"), (true, "Takeoff")] {
             let mut i = 0;
             while let Some(item) = p.item(s, takeoff, i) {
-                let id = h.unit_id(item.unit);
+                let id = h.unit_id(item.unit_ptr());
                 let mut text = String::new();
                 let _ = writeln!(
                     text,
@@ -511,7 +549,7 @@ pub fn checksum<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
         for takeoff in [false, true] {
             let mut i = 0;
             while let Some(item) = p.item(s, takeoff, i) {
-                sum = sum.wrapping_add(h.unit_id(item.unit).wrapping_add(item.kind) as i32);
+                sum = sum.wrapping_add(h.unit_id(item.unit_ptr()).wrapping_add(item.kind) as i32);
                 i += 1;
             }
         }
@@ -533,11 +571,11 @@ pub fn queue_position<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit, whi
     let home = h.get(EE_UNITS_ATC_HOME_BASE, unit) as usize as Unit;
     p.with(|a| {
         for slot in &a.slots {
-            if slot.airport != home {
+            if slot.airport_ptr() != home {
                 continue;
             }
             let q = if which == 0 { &slot.takeoff } else { &slot.landing };
-            if let Some(i) = q.iter().position(|item| item.unit == unit) {
+            if let Some(i) = q.iter().position(|item| item.unit_ptr() == unit) {
                 return i as i32;
             }
         }
@@ -588,8 +626,8 @@ pub fn replace_units<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, swaps: &[(Unit, 
             for takeoff in [false, true] {
                 let mut i = 0;
                 while let Some(item) = p.item(s, takeoff, i) {
-                    if item.unit == old {
-                        h.dereference(item.unit);
+                    if item.unit_ptr() == old {
+                        h.dereference(item.unit_ptr());
                         p.set_item_unit(s, takeoff, i, new);
                         h.reference(new);
                     }
@@ -613,25 +651,25 @@ pub fn send_planes_away<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
     let found = candidates(p, h, airport);
     let mut i = 0;
     while let Some(item) = p.item(s, true, i) {
-        let z = h.location(item.unit).m[2][3];
-        let cruise = h.cruise_altitude(item.unit);
-        if z < cruise * 0.35f32 && !h.in_container(item.unit) && h.hit_points(item.unit) > 0 {
-            h.kill(item.unit);
+        let z = h.location(item.unit_ptr()).m[2][3];
+        let cruise = h.cruise_altitude(item.unit_ptr());
+        if z < cruise * 0.35f32 && !h.in_container(item.unit_ptr()) && h.hit_points(item.unit_ptr()) > 0 {
+            h.kill(item.unit_ptr());
         }
         i += 1;
     }
     let mut i = 0;
     while let Some(item) = p.item(s, false, i) {
         i += 1;
-        if !(h.hit_points(item.unit) > 0) {
+        if !(h.hit_points(item.unit_ptr()) > 0) {
             continue;
         }
-        let needed = h.weight(item.unit);
+        let needed = h.weight(item.unit_ptr());
         match first_with_room(&found, needed) {
             Some(target) => {
-                h.get2(EE_UNITS_ATC_REROUTE, item.unit, target);
+                h.get2(EE_UNITS_ATC_REROUTE, item.unit_ptr(), target);
             }
-            None => h.kill(item.unit),
+            None => h.kill(item.unit_ptr()),
         }
     }
 }
@@ -688,12 +726,12 @@ pub fn repair_pointers<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
             });
             continue;
         }
-        p.with(|a| a.slots[s].airport = airport);
+        p.with(|a| a.slots[s].airport = UnitPtrHandle::from_ptr(airport.cast()));
         h.reference(airport);
         for takeoff in [false, true] {
             let mut i = 0;
             while let Some(item) = p.item(s, takeoff, i) {
-                let unit = resolve(h, item.unit);
+                let unit = resolve(h, item.unit_ptr());
                 if unit.is_null() {
                     p.remove_item(s, takeoff, i);
                 } else {
@@ -744,7 +782,7 @@ pub fn update_landings<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> b
         let Some(item) = p.item(s, false, i) else {
             break;
         };
-        let unit = item.unit;
+        let unit = item.unit_ptr();
         let weight = h.weight(unit);
         if h.hit_points(unit) > 0 {
             if h.get(EE_UNITS_ATC_CLEARANCE, unit) == 0 {
@@ -782,7 +820,7 @@ pub fn update_landings<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> b
 pub fn update_takeoffs<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) -> bool {
     let mut result = false;
     while let Some(item) = p.item(s, true, 0) {
-        let unit = item.unit;
+        let unit = item.unit_ptr();
         if h.hit_points(unit) > 0 {
             if h.get(EE_UNITS_ATC_CLEARANCE, unit) == 0 {
                 h.set_clearance(unit, true);
@@ -861,7 +899,7 @@ fn host() -> FfiHost {
 /// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
 pub fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
     let _ = HOST.set(f);
-    Box::into_raw(Box::default())
+    alloc_atc(EeUnitsAtc::default())
 }
 
 /// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
@@ -950,16 +988,16 @@ mod game {
 }
 
 /// The destructor's body over the registered host (every queued plane and airport released), then the state
-/// freed. Null does nothing.
-///
-/// # Safety
-/// `p` came from [`ee_units_atc_new`] and is not used again.
-pub unsafe fn delete(p: *mut EeUnitsAtc) {
-    if p.is_null() {
+/// removed from the arena. Null or stale handle does nothing.
+pub fn delete(p: *mut EeUnitsAtc) {
+    let Some(id) = AtcId::from_raw(p as usize as u64) else {
+        return;
+    };
+    if ATC_ARENA.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).is_none() {
         return;
     }
     destroy(AtcRef(p), &mut host());
-    drop(Box::from_raw(p));
+    ATC_ARENA.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
 }
 
 // ---- internal methods over the registered host
@@ -1071,7 +1109,7 @@ impl EeUnitsAtc {
 
     /// Airport `index` (null past the end).
     pub fn slot_airport(&self, index: u32) -> *mut c_void {
-        self.slots.get(index as usize).map_or(std::ptr::null_mut(), |s| s.airport)
+        self.slots.get(index as usize).map_or(std::ptr::null_mut(), Slot::airport_ptr)
     }
 }
 

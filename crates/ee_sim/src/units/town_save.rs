@@ -55,7 +55,7 @@ pub const EE_UNITS_TOWN_REORDER: i32 = 314;
 pub const EE_UNITS_TOWN_DEBUG: i32 = 315;
 
 /// One town as the host reads, writes or makes it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct EeUnitsTownIo {
     /// the file's primitives (player_save.rs's operations)
     pub prim: EeUnitsPlayerSaveIo,
@@ -68,30 +68,9 @@ pub struct EeUnitsTownIo {
     pub continent: i32,
     pub x: i32,
     pub y: i32,
-    pub bytes: *mut u8,
-    pub len: usize,
+    pub bytes: Vec<u8>,
     pub slots: Vec<i32>,
     pub text: Vec<u8>,
-}
-
-impl Default for EeUnitsTownIo {
-    fn default() -> Self {
-        EeUnitsTownIo {
-            prim: EeUnitsPlayerSaveIo::default(),
-            id: 0,
-            points: 0,
-            counters: [0; 8],
-            near_water: 0,
-            near_map_edge: 0,
-            continent: 0,
-            x: 0,
-            y: 0,
-            bytes: std::ptr::null_mut(),
-            len: 0,
-            slots: Vec::new(),
-            text: Vec::new(),
-        }
-    }
 }
 
 /// The host as the walks call it.
@@ -198,9 +177,9 @@ pub fn save(host: &mut dyn TownHost) -> i32 {
             let mut area = EeUnitsTownIo::default();
             host.call(EE_UNITS_TOWN_AREA, p, t, &mut area);
             if r == OK {
-                r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_ULONG, area.len as i64).0;
+                r = prim(host, EE_UNITS_PLAYER_SAVE_WRITE_ULONG, area.bytes.len() as i64).0;
             }
-            if r == OK && area.len > 0 {
+            if r == OK && !area.bytes.is_empty() {
                 r = host.call(EE_UNITS_TOWN_WRITE_BYTES, p, t, &mut area);
             }
             t += 1;
@@ -273,10 +252,9 @@ pub fn load(host: &mut dyn TownHost, areas: bool) -> (i32, Option<PendingTowns>)
                     (r, size) = read_ulong(host);
                 }
                 if r == OK && size > 0 {
-                    town.area = vec![0u8; size as usize];
-                    let mut io =
-                        EeUnitsTownIo { bytes: town.area.as_mut_ptr(), len: town.area.len(), ..Default::default() };
+                    let mut io = EeUnitsTownIo { bytes: vec![0u8; size as usize], ..Default::default() };
                     r = host.call(EE_UNITS_TOWN_READ_BYTES, 0, 0, &mut io);
+                    town.area = io.bytes;
                     if r == OK && io.prim.i as u64 != size {
                         r = EE_UNITS_TOWN_BEYOND_END;
                     }
@@ -316,8 +294,7 @@ pub fn make(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32
         return false;
     };
     for saved in pending.players.get(&player).map_or(&[][..], Vec::as_slice) {
-        let mut area = saved.area.clone();
-        let mut io = EeUnitsTownIo { bytes: area.as_mut_ptr(), len: area.len(), ..town_io(saved) };
+        let mut io = EeUnitsTownIo { bytes: saved.area.clone(), ..town_io(saved) };
         if host.call(EE_UNITS_TOWN_MAKE, player, 0, &mut io) == 0 {
             debug(
                 host,

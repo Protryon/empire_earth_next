@@ -391,17 +391,12 @@ struct FileRecords {
 
 impl FileRecords {
     fn body(&mut self, op: i32, goal: u64) -> i32 {
-        let mut context = crate::units::rust_goal::EeUnitsGoalContext {
+        let context = crate::units::rust_goal::EeUnitsGoalContext {
             file: self.file,
             text: std::ptr::null_mut(),
             dump: std::ptr::null_mut(),
         };
-        // SAFETY: a live goal; the context lives across the call (EEUGRust::Load/Save's `Goal(op, this, major, minor,
-        // NULL, &file)`)
-        {
-            goal_obj::call_in(op, goal, self.major as u64, self.minor as u64, std::ptr::addr_of_mut!(context).cast())
-                as i32
-        }
+        goal_obj::call_in(op, goal, self.major as u64, self.minor as u64, context) as i32
     }
 }
 

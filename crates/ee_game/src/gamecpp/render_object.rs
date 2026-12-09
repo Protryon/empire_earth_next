@@ -1360,15 +1360,12 @@ fn fill_ghost_records() {
         for i in 0..ee_sim::app::ghosts::count() {
             let ghost = ee_sim::app::ghosts::at(i);
             let g = crate::gamecpp::records::ghost(ghost);
-            let upgrade = super::records::player_upgrade(
-                g.mPlayer as P,
-                crate::gamecpp::records::uc(g.mUnitClass as P).mUnitType,
-            );
+            let class = g.class_handle() as P;
+            let upgrade = super::records::player_upgrade(g.mPlayer.raw(), crate::gamecpp::records::uc(class).mUnitType);
             let source = super::records::stats_links(upgrade).mModel.raw();
             record.unit.head.source = source as u64;
             super::media_load(source, true);
-            let class = super::records::ghost(ghost).mUnitClass as P;
-            let player_color = player_color(g.mPlayer as P);
+            let player_color = player_color(g.mPlayer.raw());
             // SAFETY: EEGhostUnit's mTransformation, right after its record (EEGraphics.cpp asserts it)
             let mut t = *super::records::at_head_mut::<GeTransformation>(ghost, std::mem::size_of_val(g));
             t.m[2][3] += 0.001;

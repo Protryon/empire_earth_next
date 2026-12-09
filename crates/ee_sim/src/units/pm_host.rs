@@ -299,11 +299,20 @@ impl PmHost for Game {
         crate::units::notes::state(kind, id, words)
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {
-        let (rts, unit, cx) = crate::units::rec::with_unit_mut(obj, |u| {
-            (std::ptr::addr_of_mut!(u.rts), std::ptr::addr_of_mut!(u.unit), std::ptr::addr_of_mut!(u.complex))
-        })
-        .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()));
-        EeUnitsPmUnit { obj, rts, unit, cx }
+        EeUnitsPmUnit { obj }
+    }
+    fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&crate::units::unit_fields::EeUnitsComplexUnitFields)) {
+        crate::units::rec::with_unit(obj, |u| f(&u.complex));
+    }
+    fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
+        crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
+    }
+    fn rts_summary(&mut self, obj: u64) -> (u32, i32, i32) {
+        crate::units::rec::with_unit(obj, |u| (u.rts.mUnitID as u32, u.rts.mTileX as i32, u.rts.mTileY as i32))
+            .unwrap_or((0, 0, 0))
+    }
+    fn hit_points(&mut self, obj: u64) -> i64 {
+        crate::units::rec::with_unit(obj, |u| u.unit.mHitPoints as i64).unwrap_or(0)
     }
     fn class(&mut self, obj: u64) -> EeUnitsPmClass {
         with_unit(obj, |u| {

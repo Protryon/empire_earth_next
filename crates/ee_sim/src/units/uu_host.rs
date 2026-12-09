@@ -9,7 +9,7 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uu::{EeUnitsUuClass, EeUnitsUuUnit, UuHost};
+use crate::units::uu::{EeUnitsUuClass, EeUnitsUuUnit, UuComplexFields, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::UuWorld;
 use crate::world::{ClassView, GroupView, PlayerView, TileView, UnitView, WorldRead, WorldView};
@@ -113,7 +113,7 @@ const MOVEMENT_AIR: u8 = 1;
 /// A class's record (`ee_units_uu_host_class` was).
 fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     let (land_building, flies_over) = class_flags(c);
-    EeUnitsUuClass { obj: c.handle(), fields: c.fields().ptr(), land_building, flies_over }
+    EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
 }
 
 /// A unit's record (`ee_units_uu_host_unit` was): its records, pointers and the class's two virtuals' answers.
@@ -124,10 +124,10 @@ fn unit_record(u: &UnitView<'_>) -> EeUnitsUuUnit {
     let (land_building, flies_over) = class.as_ref().map_or((0, 0), class_flags);
     let mut out = EeUnitsUuUnit {
         obj: u.handle(),
-        rts: u.rts().ptr(),
-        unit: u.fields().ptr(),
-        cx: complex.as_ref().map_or(std::ptr::null(), |c| c.complex().ptr()),
-        class_fields: class.as_ref().map_or(std::ptr::null(), |c| c.fields().ptr()),
+        rts: *u.rts().get(),
+        unit: *u.fields().get(),
+        cx: complex.as_ref().map(|c| UuComplexFields::from_fields(c.complex().get())),
+        class_fields: class.as_ref().map(|c| c.unit_class().fields),
         class_obj: class.as_ref().map_or(0, |c| c.handle()),
         complex: u.complex_unit_handle(),
         player: player.as_ref().map_or(0, |p| p.handle()),

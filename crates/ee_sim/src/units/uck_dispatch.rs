@@ -310,7 +310,10 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
             return match chosen {
                 1 => s.a(EE_UNITS_UCK_D_BOMB_LAUNCH, a),
                 2 => s.a(EE_UNITS_UCK_D_MISSILE_LAUNCH, a),
-                3 => s.a(EE_UNITS_UCK_D_PROJECTILE_LAUNCH, a),
+                3 => match f {
+                    Some(pt) => s.point(EE_UNITS_UCK_D_PROJECTILE_LAUNCH, 1, 0, 0, pt),
+                    None => s.a(EE_UNITS_UCK_D_PROJECTILE_LAUNCH, 0),
+                },
                 _ => 0,
             }
         }

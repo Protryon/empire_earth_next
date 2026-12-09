@@ -89,10 +89,11 @@ impl PlayerHost for World {
 }
 
 fn run<R>(w: &mut World, body: impl FnOnce(&mut Player<World>) -> R) -> R {
-    let mut saved = EeUnitsPlayerSaved::default();
-    let mut fields = EeUnitsPlayerFields::default();
+    let saved = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerSaved::default()));
+    let fields = std::rc::Rc::new(std::cell::RefCell::new(EeUnitsPlayerFields::default()));
     let stats = EeUnitsPlayerStats::default();
-    let mut p = Player { h: w, saved: &mut saved, fields: &mut fields, stats: &stats };
+    let mut p =
+        Player { h: w, backing: crate::units::player::PlayerBacking::Test { saved, fields, stats: Some(&stats) } };
     body(&mut p)
 }
 

@@ -151,17 +151,6 @@ fn refresh_group() {
     }
 }
 
-/// `EEEvent::Get(id)` (None: none).
-fn event_ref(id: i32) -> Option<&'static ee_sim::scenario::event::EeScenarioEvent> {
-    let p = ee_sim::scenario::event::ee_scenario_ev_event(id) as *const ee_sim::scenario::event::EeScenarioEvent;
-    // SAFETY: live event record from the event table (or null)
-    if p.is_null() {
-        None
-    } else {
-        Some(crate::gamecpp::records::at_head_mut(p as usize, 0))
-    }
-}
-
 /// `ESVERIFY_AT(false, line)` (EEPlayer.cpp's TkAssert).
 fn verify_failed(line: i64) {
     ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", line as u32, "false");
@@ -273,7 +262,8 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
             verify_failed(v[0] as i64);
         }
         EE_TECH_HOST_EFFECT_COUNT => {
-            return event_ref(node_data(node()).mResearchedEvent).map_or(0, |e| e.mNumEffects as i32);
+            return ee_sim::scenario::event::event_effect_count(node_data(node()).mResearchedEvent)
+                .map_or(0, |n| n as i32);
         }
         EE_TECH_HOST_EFFECT => {
             let e = effect(node(), v[0]);
@@ -307,14 +297,9 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
 
 /// Effect `i` of the node's researched event (a record of gEventEffects, copied out).
 fn effect(node: TechNodeId, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
-    let event = event_ref(node_data(node).mResearchedEvent).expect("live researched event");
-    let id = if (i as u32) < event.mNumEffects {
-        *crate::gamecpp::records::at_head_mut::<i32>(event.mEffects.wrapping_add(i as usize) as usize, 0)
-    } else {
-        100000
-    };
-    let at = ee_sim::scenario::event::ee_scenario_ev_effect_at(id as u32) as usize;
-    *crate::gamecpp::records::at_head_mut::<ee_sim::scenario::event::EeScenarioEvEffect>(at, 0)
+    let ev_id = node_data(node).mResearchedEvent;
+    let id = ee_sim::scenario::event::event_effect_index(ev_id, i as u32 as usize).unwrap_or(100000);
+    ee_sim::scenario::event::effect_by_index(id as u32).unwrap_or_default()
 }
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the

@@ -51,7 +51,7 @@ mod sys {
     pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     pub(crate) use ee_sim::units::player_save_members::ee_units_statistics_file;
-    pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
+    pub(crate) use ee_sim::units::upgrade_media::acknowledge_sound as ee_units_upgrade_acknowledge_sound;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 
@@ -996,19 +996,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                     let u = ee_sim::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as usize;
                     let st = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats)
                         as *mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
-                    let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
-                        slots: core::ptr::addr_of_mut!((*st).mButton).cast(),
-                        busy: null_mut(),
-                        fields: null_mut(),
-                        upgrade: st.cast(),
-                        player: null_mut(),
-                    };
-                    let snd = sys::ee_units_upgrade_media(
-                        &media,
-                        ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND,
-                        -1,
-                        null_mut(),
-                    ) as usize as *mut c_void;
+                    let snd = sys::ee_units_upgrade_acknowledge_sound(&*st, -1) as usize as *mut c_void;
                     crate::gamecpp::utilities::ee_gamecpp_play_for_local(player(a[0]) as *mut c_void, snd);
                 }
                 0

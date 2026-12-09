@@ -118,6 +118,18 @@ impl EvHost for Fake {
     fn units_of_type(&mut self, _unit_type: i32, _index: i32) -> Vec<u64> {
         self.of_type.clone()
     }
+    fn effect(&mut self, k: usize) -> Option<EeScenarioEvEffect> {
+        self.effects.get(k).copied()
+    }
+    fn event_effect(&mut self, event: i64, index: usize) -> Option<i32> {
+        self.events.get((event - 1) as usize)?.get(index).copied()
+    }
+    fn class_fields(&mut self, _class: i64) -> EeUnitsUnitClassFields {
+        *self.class
+    }
+    fn with_player_fields(&mut self, _player: i64, f: &mut dyn FnMut(&mut EeUnitsPlayerFields)) {
+        f(&mut self.player);
+    }
 }
 
 fn effect(kind: i32, attribute: i32) -> EeScenarioEvEffect {
@@ -330,7 +342,7 @@ fn the_tables_hold_the_effects_and_the_events_with_their_lists() {
     };
     assert_eq!(t.op(EE_SCENARIO_EV_EFFECTS_ASSIGN, &[3, 0, 0, 0], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_EFFECTS_COUNT, &[0; 4], &mut read), Some(3));
-    assert!(!t.effect_at(2).is_null() && t.effect_at(3).is_null());
+    assert!(t.effect_by_index(2).is_some() && t.effect_by_index(3).is_none());
     let e = t.op(EE_SCENARIO_EV_EVENT_NEW, &[0; 4], &mut read).unwrap();
     assert_eq!(t.op(EE_SCENARIO_EV_READ_ID, &[0x99, e, 0, 0], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_READ_COUNT, &[0x99, e, 0, 0], &mut read), Some(0));
@@ -339,10 +351,9 @@ fn the_tables_hold_the_effects_and_the_events_with_their_lists() {
     assert_eq!(t.op(EE_SCENARIO_EV_EVENT_EFFECTS, &[e, 0, 0, 0], &mut read), Some(list));
     assert_eq!(t.op(EE_SCENARIO_EV_EVENT_COUNT, &[0; 4], &mut read), Some(1));
     assert_eq!(t.op(EE_SCENARIO_EV_EVENT_AT, &[0; 4], &mut read), Some(e));
-    let ev = t.event(0);
-    // SAFETY: the table's event
-    assert_eq!(unsafe { ((*ev).mID, (*ev).mNumEffects) }, (7, 2));
-    assert!(t.event(1).is_null() && t.event(-1).is_null());
+    let ev = t.event_by_id(0).unwrap();
+    assert_eq!((ev.mID, ev.mNumEffects), (7, 2));
+    assert!(t.event_by_id(1).is_none() && t.event_by_id(-1).is_none());
     let e2 = t.op(EE_SCENARIO_EV_EVENT_NEW, &[0; 4], &mut read).unwrap();
     assert_eq!(t.op(EE_SCENARIO_EV_EVENT_NO_EFFECTS, &[e2, 0, 0, 0], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_EVENTS_CLEAR, &[0; 4], &mut read), Some(0));

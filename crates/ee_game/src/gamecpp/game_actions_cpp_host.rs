@@ -344,12 +344,12 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[iv(1) as usize];
-            let unit = (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit as usize;
+            let unit = (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit.raw();
             rec::unit_player(unit) as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[iv(1) as usize];
-            (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit as usize as i64
+            (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit.raw() as i64
         }
         EE_SCREENS_GAH_FD_CLEAR => {
             GA_FARMERS.with(|v| v.borrow_mut().clear());

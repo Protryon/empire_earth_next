@@ -351,6 +351,15 @@ pub fn find_action(script: u64, id: i32) -> u64 {
         .map_or(0, |a| action_addr(a))
 }
 
+/// The kind (`mType`) of a registered action handle (`None` for 0 or unknown).
+pub fn action_kind(action: u64) -> Option<u32> {
+    if action == 0 {
+        return None;
+    }
+    let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+    scripts.by_action.get(&action).map(|(_, id)| *id as u32)
+}
+
 /// The trigger `index` of an action as the AI step reads it.
 pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
     if action == 0 {

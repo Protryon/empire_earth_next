@@ -360,13 +360,6 @@ pub fn eu_host(op: i32, unit: u64) -> i64 {
     }
 }
 
-/// Rust-owned `EEComplexDoppelganger` (was `EEDoppelganger` + `EeUnitsComplexDopFields`).
-#[repr(C)]
-struct ComplexDoppelgangerObj {
-    base: ee_sim::units::obj_fields::EeUnitsDopFields,
-    complex: ee_sim::units::obj_fields::EeUnitsComplexDopFields,
-}
-
 /// `ee_units_dm_host` (was `EEComplexUnit.cpp` / `EEDoppelgangerManager`).
 /// cbindgen:ignore
 pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
@@ -390,23 +383,15 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             #[cfg(not(test))]
             {
                 let null = core::ptr::null_mut();
-                if b != 0 {
-                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
-                    let mut obj: Box<ComplexDoppelgangerObj> = Box::new(unsafe { super::mem_zeroed() });
-                    let ptr = (&mut *obj as *mut ComplexDoppelgangerObj).cast::<c_void>();
-                    sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
-                    obj.base.mIsComplex = true;
+                let is_complex = b != 0;
+                let handle = ee_sim::units::obj_fields::new_doppelganger(is_complex);
+                let ptr = ee_sim::units::obj_fields::doppelganger_ptr(handle);
+                sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
+                if is_complex {
+                    ee_sim::units::obj_fields::with_doppelganger_mut(handle, |d| d.base.mIsComplex = true);
                     sys::ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, ptr, 0, 0);
-                    Box::into_raw(obj) as usize as i64
-                } else {
-                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
-                    let mut obj: Box<ee_sim::units::obj_fields::EeUnitsDopFields> =
-                        Box::new(unsafe { super::mem_zeroed() });
-                    obj.mIsComplex = false;
-                    let ptr = (&mut *obj as *mut ee_sim::units::obj_fields::EeUnitsDopFields).cast::<c_void>();
-                    sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
-                    Box::into_raw(obj) as usize as i64
                 }
+                handle as i64
             }
             #[cfg(test)]
             0
@@ -414,35 +399,25 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
         EE_UNITS_DM_COMPLEX_POOL_DELETE => {
             #[cfg(not(test))]
             if a != 0 {
-                let mut obj = super::take_boxed::<ComplexDoppelgangerObj>(a as usize);
+                let ptr = ee_sim::units::obj_fields::doppelganger_ptr(a);
                 // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
                 unsafe {
-                    ee_sim::units::dop_calls::ee_units_dop_call(
-                        EE_UNITS_DC_CLEAR,
-                        core::ptr::from_mut(&mut *obj).cast(),
-                        core::ptr::null_mut(),
-                        0,
-                        0,
-                    )
+                    ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0)
                 };
-                obj.base.mIsComplex = false;
+                ee_sim::units::obj_fields::with_doppelganger_mut(a, |d| d.base.mIsComplex = false);
+                let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
             }
             0
         }
         EE_UNITS_DM_POOL_DELETE => {
             #[cfg(not(test))]
             if a != 0 {
-                let mut obj = super::take_boxed::<ee_sim::units::obj_fields::EeUnitsDopFields>(a as usize);
+                let ptr = ee_sim::units::obj_fields::doppelganger_ptr(a);
                 // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
                 unsafe {
-                    ee_sim::units::dop_calls::ee_units_dop_call(
-                        EE_UNITS_DC_CLEAR,
-                        core::ptr::from_mut(&mut *obj).cast(),
-                        core::ptr::null_mut(),
-                        0,
-                        0,
-                    )
+                    ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0)
                 };
+                let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
             }
             0
         }

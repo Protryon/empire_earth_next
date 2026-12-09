@@ -188,30 +188,18 @@ fn current_player() -> Option<u64> {
     })
 }
 
-/// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)` (world effects.rs: the game's
-/// registered effects): the new effect's handle into `out` (0: none) when it made one; its result
-fn unit_effect(unit: u64, effect: u64, out: u64, keeps_unit: bool) -> i64 {
-    use crate::world::effects::{effects, EffectPlace};
-    let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
-    created(effects().create(&crate::world::effects::EffectRequest { graphic_effect: effect, place }), out)
-}
-
-/// `CreateEffectBetweenUnits(from, to, effect, out)`
-fn between_units(from: u64, to: u64, effect: u64, out: u64) -> i64 {
+/// `CreateUnitEffect` ignoring its output handle.
+fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    created(
-        effects().create(&EffectRequest { graphic_effect: effect, place: EffectPlace::BetweenUnits { from, to } }),
-        out,
-    )
+    let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
+    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
-/// An entry point's answer: the handle into `out` when it made an effect, its result
-fn created(c: crate::world::effects::EffectCreated, out: u64) -> i64 {
-    if out != 0 && !c.handle.is_none() {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        *unsafe { crate::world::unit_arrays::mut_at::<u32>(out as usize) } = c.handle.0;
-    }
-    i64::from(c.result)
+/// `CreateEffectBetweenUnits` ignoring its output handle.
+fn between_units(from: u64, to: u64, effect: u64) -> i64 {
+    use crate::world::effects::{effects, EffectPlace, EffectRequest};
+    let place = EffectPlace::BetweenUnits { from, to };
+    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
 /// `EEGraphicEffect::Get(index)`
@@ -474,16 +462,16 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_LAUNCH_PROJECTILE => {
-                let pt = [f[0], f[1], f[2]];
+                let mut pt = [f[0], f[1], f[2]];
                 i64::from(
                     crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                         crate::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE,
                         p(a),
                         p(b as u64),
-                        std::ptr::addr_of!(pt) as usize as u64,
                         0,
                         0,
-                        null_mut(),
+                        0,
+                        pt.as_mut_ptr(),
                     ) != 0,
                 )
             }
@@ -955,12 +943,6 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             // the effects (world effects.rs: the game's registered ones)
-            EE_UNITS_UC_HEAL_BETWEEN => i64::from(
-                between_units(unit, crate::combat::goal_heal::ee_combat_heal_target(b as u64), a, c as u64) != 0,
-            ),
-            EE_UNITS_UC_HEAL_ON_TARGET => i64::from(
-                unit_effect(crate::combat::goal_heal::ee_combat_heal_target(b as u64), a, c as u64, false) != 0,
-            ),
             EE_UNITS_UC_PLACED_EFFECT => {
                 use crate::world::effects::{effects, EffectPlace, EffectRequest};
                 let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
@@ -968,19 +950,19 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_ATTACHED_EFFECT_ON => {
-                unit_effect(a, class_links(class)?.mAttachedEffect.raw() as u64, 0, b != 0);
+                unit_effect(a, class_links(class)?.mAttachedEffect.raw() as u64, b != 0);
                 0
             }
             EE_UNITS_UC_CREATION_EFFECT_ON | EE_UNITS_UC_WORLD_CREATION_EFFECT_ON => {
-                unit_effect(a, class_links(class)?.mCreationEffect.raw() as u64, 0, false);
+                unit_effect(a, class_links(class)?.mCreationEffect.raw() as u64, false);
                 0
             }
             EE_UNITS_UC_DEATH_EFFECT_ON => {
-                unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, 0, false);
+                unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, false);
                 0
             }
             EE_UNITS_UC_TRAIL_EFFECT_ON => {
-                unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, 0, false);
+                unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
                 0
             }
             EE_UNITS_UC_HORSE_BREATH => {
@@ -988,18 +970,8 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                     unit,
                     unit,
                     graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32),
-                    0,
                 );
                 0
-            }
-            EE_UNITS_UCP_CREATE_INDICATOR => unit_effect(
-                other,
-                graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32),
-                c as u64,
-                false,
-            ) as i32 as i64,
-            EE_UNITS_UCP_CREATE_EFFECT => {
-                unit_effect(unit, graphic_effect(b as i32 as u32), c as u64, false) as i32 as i64
             }
             EE_UNITS_UCP_HAS_ADAPTATION => {
                 crate::units::host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32)
@@ -1837,9 +1809,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FLAMING_CHANCE => {
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            let ptr = crate::tech::civ::ee_tech_civ_power_record(power);
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            (unsafe { crate::world::view::Record::from_ptr(ptr) }.get().mChance as f32).to_bits() as i32
+            crate::tech::civ::tables().power(power).map_or(0.0, |p| p.mChance as f32).to_bits() as i32
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
@@ -1861,7 +1831,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_DEATH_EFFECT => {
-            unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, 0, false);
+            unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, false);
             0
         }
         EE_COMBAT_SHOT_UNLOAD_CARGO => {
@@ -1905,8 +1875,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_STEP_PHYSICS => {
             let pm = class_links(class)?.mPhysicsModel.raw();
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            let kind = *unsafe { crate::world::view::Record::<i32>::at_offset(pm, 0) }.get();
+            let kind = crate::units::uc_view::physics_model_kind(pm)?;
             crate::units::pm::ee_units_pm_step(kind, p(unit));
             0
         }
@@ -1933,13 +1902,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64)
                 .unwrap_or(0)
         }
-        EE_COMBAT_SHOT_X_SET_CONTAINS => {
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            let set =
-                unsafe { crate::world::view::Record::<crate::app::unit_sets::EeUnitSet>::at_offset(a as usize, 0) }
-                    .get();
-            i64::from(crate::app::unit_sets::ee_unit_set_contains(set, b as u32 as u32))
-        }
+        EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::contains_handle(a, b as u32)),
         // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
         EE_COMBAT_SHOT_X_COMPLEX_CAST => {
             let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
