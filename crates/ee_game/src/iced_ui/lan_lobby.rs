@@ -503,6 +503,11 @@ pub struct LanLobbyScreen {
 }
 
 impl LanLobbyScreen {
+    /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.won.preload_images()
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         let create_form = CreateGameForm { game_name: snapshot.player_name.clone(), password: String::new() };
         LanLobbyScreen {
