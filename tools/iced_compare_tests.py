@@ -568,8 +568,8 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertIn("region 'detail pane' diff", ms['content_mismatch_reason'])
 
             # 2. Civ Builder bonuses list (x=50..75, y=27..81 -> 25x54 = 1350 px = 13.5% of screen):
-            #    Dark list rows on A, 20% wrong on B (passes dark-share >1% and passes max_diff=5.0),
-            #    but EXCEEDS the 15.0% per-region bonuses list limit -> FAIL!
+            #    Dark list rows on A, 40% wrong on B (passes dark-share >1% and passes max_diff=6.0),
+            #    but EXCEEDS the 28.0% per-region bonuses list limit -> FAIL!
             cb_a, cb_b = base / 'cb_a', base / 'cb_b'
             cb_a.mkdir()
             cb_b.mkdir()
@@ -577,12 +577,12 @@ class IcedCompareGateTests(unittest.TestCase):
             write_bmp24(cb_a / 'civ-builder.bmp', w, h, lambda x, y: (20, 20, 20))
             write_bmp24(
                 cb_b / 'civ-builder.bmp', w, h,
-                lambda x, y: (220, 220, 220) if (50 <= x < 60 and 27 <= y < 55) else (20, 20, 20),
+                lambda x, y: (220, 220, 220) if (50 <= x < 64 and 27 <= y < 68) else (20, 20, 20),
             )
             (cb_a / 'civ-builder.txt').write_text(cb_txt, encoding='latin-1')
             (cb_b / 'civ-builder.txt').write_text(cb_txt, encoding='latin-1')
 
-            rep_cb = iced_compare.compare_runs(cb_a, cb_b, base / 'out_cb', max_diff=5.0, expected_size=(w, h),
+            rep_cb = iced_compare.compare_runs(cb_a, cb_b, base / 'out_cb', max_diff=6.0, expected_size=(w, h),
                                                expected_milestones=('civ-builder',))
             self.assertFalse(rep_cb['passed'])
             ms_cb = rep_cb['milestones']['civ-builder']
@@ -616,6 +616,80 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertFalse(rep_ter_fail['passed'])
             self.assertIn("region 'tab body' diff",
                           rep_ter_fail['milestones']['editor-terrain-tab']['content_mismatch_reason'])
+
+    def test_wrong_view_fails_every_region_limit(self):
+        """A wrong view (another tab's text/controls on the same parchment) must fail every entry in REGION_LIMITS."""
+        w, h = 200, 150
+        parchment = (232, 220, 185)
+        ink_a = (30, 24, 18)
+        ink_b = (40, 28, 22)
+
+        def make_img(paint_fn):
+            rows = []
+            for y in range(h):
+                row = bytearray(w * 3)
+                for x in range(w):
+                    r, g, b = paint_fn(x, y)
+                    row[x * 3] = r
+                    row[x * 3 + 1] = g
+                    row[x * 3 + 2] = b
+                rows.append(bytes(row))
+            return (w, h, rows)
+
+        for milestone, regions in iced_compare.REGION_LIMITS.items():
+            for label, box_frac, max_pct in regions:
+                x0 = max(0, int(box_frac[0] * w))
+                y0 = max(0, int(box_frac[1] * h))
+                x1 = min(w, int(box_frac[2] * w))
+                y1 = min(h, int(box_frac[3] * h))
+                box_w = max(1, x1 - x0)
+                box_h = max(1, y1 - y0)
+                box_area = box_w * box_h
+
+                # Right view: identical parchment + matching text/controls (0% diff) -> PASS
+                def right_paint(x, y, x0=x0, y0=y0, x1=x1, y1=y1):
+                    if x0 <= x < x1 and y0 <= y < y1 and (y - y0) % 4 == 1:
+                        return ink_a
+                    return parchment
+
+                img_a = make_img(right_paint)
+                failures_ok = iced_compare.check_content_assertions(
+                    {milestone: img_a}, {milestone: img_a}, tolerance=8,
+                )
+                self.assertNotIn(
+                    milestone, failures_ok,
+                    f'right view for {milestone!r} region {label!r} should pass, got {failures_ok}',
+                )
+
+                # Wrong view: same parchment background, but another tab's text/controls occupy
+                # (max_pct + 2.0)% of the region (simulating another tab's layout on the same parchment).
+                wrong_pixels = min(box_area, int(box_area * (max_pct + 2.0) / 100.0) + 1)
+
+                def wrong_paint(x, y, x0=x0, y0=y0, x1=x1, y1=y1, bw=box_w, wp=wrong_pixels):
+                    if x0 <= x < x1 and y0 <= y < y1:
+                        idx = (y - y0) * bw + (x - x0)
+                        if idx < wp:
+                            # Flip ink vs parchment relative to right_paint so every pixel in the wrong-tab slice differs
+                            return parchment if (y - y0) % 4 == 1 else ink_b
+                        if (y - y0) % 4 == 1:
+                            return ink_a
+                    return parchment
+
+                img_wrong_b = make_img(wrong_paint)
+                pct = iced_compare._region_diff_pct(img_a, img_wrong_b, box_frac, tolerance=8)
+                self.assertGreater(pct, max_pct)
+
+                failures = iced_compare.check_content_assertions(
+                    {milestone: img_a}, {milestone: img_wrong_b}, tolerance=8,
+                )
+                self.assertIn(
+                    milestone, failures,
+                    f'wrong view for {milestone!r} region {label!r} (diff={pct:.2f}%, limit={max_pct:.2f}%) must fail',
+                )
+                self.assertTrue(
+                    any(f"region {label!r} diff" in reason and 'exceeds limit' in reason for reason in failures[milestone]),
+                    f'expected region {label!r} failure for {milestone!r}, got {failures[milestone]}',
+                )
 
 
 if __name__ == '__main__':
