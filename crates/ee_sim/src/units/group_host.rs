@@ -240,11 +240,7 @@ fn unit_of(v: &UnitView) -> GroupUnit {
 
 /// Runs `f` on a live player's group lists (`mGroupLists`).
 pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
-    let lists =
-        crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(|p| p.objects.mGroupLists.as_ptr()))
-            .expect("live player for mGroupLists");
-    // SAFETY: a live, unaliased player group-lists allocation (`mGroupLists`, unverified: census-laundering.md)
-    f(unsafe { &mut *lists })
+    go::with_player_groups_mut(player, f).expect("live player for mGroupLists")
 }
 
 /// Runs `f` on a live `PlayerView` for `player`.
