@@ -22,12 +22,18 @@
       "screen": "splash",
       "form_id": 23,
       "view": "Splash / Loading Screen (Multiplayer)",
-      "fixture_reach": "lan_game.py full launch (beyond --lobby-only)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only --launch-holds: the staged LAN game started with both ends' load held by the test profile's loadhold (preload.rs load_game, before kMessageStartLoadingResponse): every bar full, waiting for the players, the same frame in runs A and B",
+      "milestone": "host-splash-mp",
+      "exercise": "won",
+      "extra_milestones": [
+        {
+          "exercise": "won",
+          "milestone": "joiner-splash-mp"
+        }
+      ],
       "golden": "splash_multiplayer",
       "simulator_test": "splash_tests::pixels_single_player_and_multiplayer",
-      "exclusion_reason": "needs a launched LAN game: the won exercise stops in the staging room (lan_game.py --lobby-only) and lan_game.py's launch path has no hold that puts both runs at the same loading frame (the multiplayer splash is shown while both ends load)",
+      "exclusion_reason": null,
       "code": [
         "screen:Splash"
       ]
@@ -503,12 +509,12 @@
       "screen": "pause_menu",
       "form_id": 28,
       "view": "In-Game Pause / Options Menu (Multiplayer)",
-      "fixture_reach": "Press F10 / Menu button during multiplayer gameplay",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only --launch-holds: both ends (seeded) halted at PT 60 with the render clock frozen as the load hold is released, then the host's HUD Menu button (hud_options / screenevent 0xb0b)",
+      "milestone": "host-pause-menu-mp",
+      "exercise": "won",
       "golden": "pause_menu_multiplayer",
       "simulator_test": "pause_menu_tests::pixels_plain_hovered_and_multiplayer",
-      "exclusion_reason": "needs a launched LAN game: lan_game.py's launch path (outside --lobby-only) has no halt / freeze at a shared PT for a multiplayer session, so the in-game capture behind the menu cannot be made the same in runs A and B (the gameplay state check requires equal PT)",
+      "exclusion_reason": null,
       "code": [
         "screen:PauseMenu"
       ]

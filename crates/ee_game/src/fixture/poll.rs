@@ -344,6 +344,13 @@ fn poll(dir: &str, last: &mut u64) {
                 crate::iced_ui::fixture_modal_dialog_mode(core::ptr::with_exposed_provenance_mut(form_handle as usize));
             out.push_str(&super::force::modal_dialog_line(mode));
         }
+        #[cfg(not(test))]
+        if form_id == i64::from(crate::iced_ui::FORM_SPLASH) && form_handle != 0 {
+            out.push_str(&crate::iced_ui::fixture_splash_line(core::ptr::with_exposed_provenance_mut(
+                form_handle as usize,
+            )));
+        }
+        out.push_str(&super::scene::load_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
         telemetry(&mut out);
         out.push_str(&selection);
@@ -518,6 +525,10 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if op == "freeze" && five && on_form && c <= u64::from(u32::MAX) {
         super::scene::freeze((b != 0).then_some(c as u32));
         result = "frozen";
+    } else if cfg!(feature = "test_profile") && op == "loadhold" && five && c <= 1 {
+        // (any top form: it is set before the start, while the lobby has the screen)
+        super::scene::load_hold(c != 0);
+        result = "load-held";
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0);
         result = "camera-moved";
