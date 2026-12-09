@@ -914,7 +914,10 @@ pub fn players_digest(out: &mut Vec<String>) {
             out.push(format!("  player {p} none"));
             continue;
         }
-        let t = crate::tech_tree::objects::tf(crate::tech_tree::objects::player_tree(q));
+        let (cur_epoch, start_epoch, end_epoch) =
+            crate::tech_tree::objects::with_tree(crate::tech_tree::objects::player_tree(q), |t| {
+                (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch)
+            });
         let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
         let mut line = format!(
@@ -922,9 +925,9 @@ pub fn players_digest(out: &mut Vec<String>) {
             ht(O::PlayerName, q, 0),
             colour(gc::pcolor(q)),
             ht(O::PlayerCivilizationFile, q, 0),
-            t.mCurrentEpoch,
-            t.mStartEpoch,
-            t.mEndEpoch,
+            cur_epoch,
+            start_epoch,
+            end_epoch,
             caps.join(","),
             (gc::map::shared_los(q) as i64),
             crate::civilization::fields(ee_sim::units::player_objects::civilization_of(q as u64) as usize).mPurchasedUpgrades.mCount as u64,

@@ -770,10 +770,10 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_CLASS_IS_AIRCRAFT => is_aircraft(the_class()),
             // the area-effect lists' sizes (the record's)
             EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => {
-                with_unit(unit, |u| u.complex.mAffectingAreaEffects.mCount as i64).unwrap_or(0)
+                with_unit(unit, |u| u.complex.mAffectingAreaEffects.len() as i64).unwrap_or(0)
             }
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => {
-                with_unit(unit, |u| u.complex.mAreaEffects.mCount as i64).unwrap_or(0)
+                with_unit(unit, |u| u.complex.mAreaEffects.len() as i64).unwrap_or(0)
             }
             EE_UNITS_CU_WORLD_CLEARING => world_clearing(),
             EE_UNITS_CU_SCENARIO_GAME => scenario_game(),

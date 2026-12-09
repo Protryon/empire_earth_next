@@ -928,10 +928,7 @@ pub mod game {
         }
         fn epoch_range(&mut self, p: u64) -> (i32, i32) {
             crate::units::rec::with_player(p, |v| {
-                v.tech_tree().map_or((0, 0), |tree| {
-                    let f = tree.fields().get();
-                    (f.mStartEpoch, f.mEndEpoch)
-                })
+                v.tech_tree().map_or((0, 0), |tree| tree.with_fields(|f| (f.mStartEpoch, f.mEndEpoch)))
             })
             .unwrap_or((0, 0))
         }

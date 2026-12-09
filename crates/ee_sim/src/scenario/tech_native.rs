@@ -44,11 +44,12 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
         }),
         EE_SCENARIO_EV_IS_LATEST => {
             let t = to::player_tree(p);
+            let tid = crate::ids::TechTreeId::from_raw(t as u64)?;
             let host = crate::world::game_hooks::tech_host()?;
             i64::from(crate::tech::nodes::ee_tech_is_latest_effect(
-                core::ptr::with_exposed_provenance_mut(t),
+                crate::tech::nodes::TechCtx(t),
                 host,
-                core::ptr::with_exposed_provenance_mut(t),
+                tid,
                 a[1] as i32,
                 a[2] as i32,
                 a[3] as i32,

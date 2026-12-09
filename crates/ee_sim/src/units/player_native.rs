@@ -179,13 +179,16 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_TECH_OBSOLETE => return Some(i64::from(to::is_obsolete(node(b)))),
                     EE_UNITS_PLAYER_BODY_TECH_ALLOW => to::with_node_mut(node(b), |n| n.mIsAllowed = c != 0),
                     EE_UNITS_PLAYER_BODY_TECH_SET_INDEX => {
-                        (*(tree as *mut crate::tech::nodes::EeTechTreeFields)).mPlayerIndex = b as i32
+                        to::with_tree_mut(tree, |t| t.mPlayerIndex = b as i32);
                     }
                     EE_UNITS_PLAYER_BODY_TECH_SET_PLAYER => {
-                        let t = (*o).mTechnologies.cast::<crate::tech::nodes::EeTechTreeFields>();
-                        (*t).mPlayer = ptr(p);
                         let w = crate::world::WorldRead::begin();
-                        (*t).mPlayerIndex = crate::world::PlayerView::of(&w, p)?.id() as i32;
+                        let pid = crate::world::PlayerView::of(&w, p)?.id() as i32;
+                        let pl = crate::units::player_objects::HumanPlayerHandle::from_ptr(ptr(p));
+                        to::with_tree_mut(tree, |t| {
+                            t.mPlayer = pl;
+                            t.mPlayerIndex = pid;
+                        });
                     }
                     EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE => {
                         to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, b as i32, c as i32, 0);
@@ -1513,7 +1516,7 @@ pub fn save(
             };
             crate::tech::tree_objects::with_tree_mut(tree_h as usize, |t| {
                 if op == EE_UNITS_PLAYER_SAVE_X_TECH_PLAYER {
-                    t.mPlayer = ptr(p);
+                    t.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_ptr(ptr(p));
                 }
                 t.mPlayerIndex = id;
             });

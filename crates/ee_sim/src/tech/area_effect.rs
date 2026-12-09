@@ -217,81 +217,49 @@ pub struct EeAreaEffectCount {
 /// A list of referenced area effects (a unit's own and affecting lists, the manager's active list; the original's
 /// `UReferenceContainer<EEAreaEffect*>`): a Rust `Vec`'s parts, owned by ee_game's area_effect_store.rs. C++ reads
 /// `mItems[i]` and `mCount`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A list of area effects (a unit's own, its affecting, the manager's active list).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectList {
-    pub mItems: *mut *mut EeCxxAreaEffect,
-    pub mCount: usize,
-    pub mCapacity: usize,
+    pub items: Vec<*mut EeCxxAreaEffect>,
 }
 
-/// The manager's templates by index (referenced; an empty slot is null): a Rust `Vec`'s parts, as
-/// [`EeAreaEffectList`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The manager's templates by index (referenced; an empty slot is null).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateList {
-    pub mItems: *mut *mut EeCxxAreaEffectTemplate,
-    pub mCount: usize,
-    pub mCapacity: usize,
+    pub items: Vec<*mut EeCxxAreaEffectTemplate>,
 }
 
-impl Default for EeAreaEffectList {
-    fn default() -> Self {
-        EeAreaEffectList { mItems: core::ptr::null_mut(), mCount: 0, mCapacity: 0 }
-    }
-}
-
-impl Default for EeAreaEffectTemplateList {
-    fn default() -> Self {
-        EeAreaEffectTemplateList { mItems: core::ptr::null_mut(), mCount: 0, mCapacity: 0 }
-    }
-}
-
-/// A Rust-owned array of pointers in a record (a `Vec`'s parts in pub fields, which ee_game's render_object.rs reads:
-/// a plain `Vec` once that file is free, docs/progress/census-laundering.md). Every reader is unsafe: a safe caller
-/// could set the fields.
 macro_rules! pointer_array {
     ($t:ty, $item:ty) => {
         impl $t {
-            /// The items (a copy of the pointers).
-            ///
-            /// # Safety
-            /// The fields are null and 0, or the parts of a `Vec` [`Self::with_vec`] made.
-            pub unsafe fn items(&self) -> &[*mut $item] {
-                if self.mItems.is_null() || self.mCount == 0 {
-                    return &[];
-                }
-                // SAFETY: the caller's contract
-                unsafe { std::slice::from_raw_parts(self.mItems, self.mCount) }
+            /// The items.
+            pub fn items(&self) -> &[*mut $item] {
+                &self.items
             }
 
-            /// `f` on the array as a `Vec` (the record reads empty meanwhile), then the parts written back.
-            ///
-            /// # Safety
-            /// As [`Self::items`].
-            pub unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<*mut $item>) -> R) -> R {
-                let mut v = if self.mItems.is_null() || self.mCapacity == 0 {
-                    Vec::new()
-                } else {
-                    // SAFETY: the caller's contract: a Vec's parts this fn made
-                    unsafe { Vec::from_raw_parts(self.mItems, self.mCount, self.mCapacity) }
-                };
-                self.mItems = core::ptr::null_mut();
-                self.mCount = 0;
-                self.mCapacity = 0;
-                let r = f(&mut v);
-                let mut v = std::mem::ManuallyDrop::new(v);
-                self.mCapacity = v.capacity();
-                self.mCount = v.len();
-                self.mItems = if self.mCapacity == 0 { core::ptr::null_mut() } else { v.as_mut_ptr() };
-                r
+            /// Number of items in the list.
+            pub fn len(&self) -> usize {
+                self.items.len()
             }
 
-            /// The array freed (its items must already be released).
-            ///
-            /// # Safety
-            /// As [`Self::items`].
-            pub unsafe fn free(&mut self) {
-                // SAFETY: the caller's contract
-                unsafe { self.with_vec(|v| *v = Vec::new()) };
+            /// Whether the list is empty.
+            pub fn is_empty(&self) -> bool {
+                self.items.is_empty()
+            }
+
+            /// Appends an item to the list.
+            pub fn push(&mut self, item: *mut $item) {
+                self.items.push(item);
+            }
+
+            /// Removes and returns the item at `index`.
+            pub fn remove(&mut self, index: usize) -> *mut $item {
+                self.items.remove(index)
+            }
+
+            /// Clears the list and releases its backing buffer (items must already be released).
+            pub fn clear(&mut self) {
+                self.items = Vec::new();
             }
         }
 
@@ -324,7 +292,7 @@ impl Default for EeAreaEffectTemplateLinks {
 }
 
 /// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectManagerFields {
     pub mTemplates: EeAreaEffectTemplateList,
     pub mEffects: EeAreaEffectList,

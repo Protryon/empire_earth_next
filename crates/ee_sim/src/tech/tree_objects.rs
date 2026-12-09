@@ -8,7 +8,7 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::TechNodeId;
+use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store::{self, TechNodeData};
 use crate::tech::tech_ids;
@@ -43,10 +43,16 @@ pub fn with_node<R>(n: TechNodeId, f: impl FnOnce(&EeTechNodeFields) -> R) -> R 
     store::with(|s| f(s.fields(n)))
 }
 
-/// Runs `f` mutably on a live tech tree handle.
+/// Runs `f` mutably on a live tech tree handle ([`TechTreeId::to_raw`]).
 pub fn with_tree_mut<R>(t: usize, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    f(unsafe { crate::world::unit_arrays::mut_at(t) })
+    let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
+    store::with_tree_mut(id, f)
+}
+
+/// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
+pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+    let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
+    store::with_tree(id, f)
 }
 
 /// Reads a node's data, if it has some.
@@ -106,12 +112,10 @@ impl EeTechTreeFields {
     }
 }
 
-/// [`EeTechTreeFields::get`] of a tree by its handle (an `EETechTree*`; None for 0).
+/// [`EeTechTreeFields::get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
 pub fn tree_get(t: usize, id: i32) -> Option<TechNodeId> {
-    if t == 0 {
-        return None;
-    }
-    with_tree_mut(t, |tree| tree.get(id))
+    let tid = TechTreeId::from_raw(t as u64)?;
+    store::tree_get(tid, id)
 }
 
 /// The player's tree (`mTechnologies`; 0 for no player or no tree).
@@ -137,25 +141,46 @@ fn host() -> Option<crate::tech::nodes::EeTechHostFn> {
 /// `node->Walk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_node(n: TechNodeId, op: crate::tech::nodes::EeTechNodeOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
-    let t = with_node(n, |nf| nf.mTree.cast::<EeTechTreeFields>());
-    crate::tech::nodes::ee_tech_walk_node(t.cast(), f, op, t, n, a, b, core::ptr::with_exposed_provenance_mut(unit))
+    let t_raw = with_node(n, |nf| nf.mTree.raw());
+    let Some(tid) = TechTreeId::from_raw(t_raw as u64) else { return 0 };
+    crate::tech::nodes::ee_tech_walk_node(
+        crate::tech::nodes::TechCtx(t_raw),
+        f,
+        op,
+        tid,
+        n,
+        a,
+        b,
+        core::ptr::with_exposed_provenance_mut(unit),
+    )
 }
 
 /// `epoch->EpochWalk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
-    let t = with_node(e, |nf| nf.mTree.cast::<EeTechTreeFields>());
-    crate::tech::nodes::ee_tech_walk_epoch(t.cast(), f, op, t, e, a, b, core::ptr::with_exposed_provenance_mut(unit))
+    let t_raw = with_node(e, |nf| nf.mTree.raw());
+    let Some(tid) = TechTreeId::from_raw(t_raw as u64) else { return 0 };
+    crate::tech::nodes::ee_tech_walk_epoch(
+        crate::tech::nodes::TechCtx(t_raw),
+        f,
+        op,
+        tid,
+        e,
+        a,
+        b,
+        core::ptr::with_exposed_provenance_mut(unit),
+    )
 }
 
 /// `tree->Walk(op, a, b, unit)`.
 pub fn walk_tree(t: usize, op: crate::tech::nodes::EeTechTreeOp, a: i32, b: i32, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
+    let Some(tid) = TechTreeId::from_raw(t as u64) else { return 0 };
     crate::tech::nodes::ee_tech_walk_tree(
-        core::ptr::with_exposed_provenance_mut(t),
+        crate::tech::nodes::TechCtx(t),
         f,
         op,
-        core::ptr::with_exposed_provenance_mut(t),
+        tid,
         a,
         b,
         core::ptr::with_exposed_provenance_mut(unit),

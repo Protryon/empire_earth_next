@@ -461,10 +461,10 @@ mod imp {
                 }
                 AppCmd::TechApplySaved(p) => {
                     ee_sim::tech::nodes::ee_tech_walk_tree(
-                        ptr(p),
+                        ee_sim::tech::nodes::TechCtx(p),
                         crate::tech_tree::host::ee_gamecpp_tech_host,
                         ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
-                        ptr(p),
+                        crate::tech_tree::objects::live_tree(p),
                         i32::from(rec::g_fields().mLoadingSavedGame),
                         1,
                         core::ptr::null_mut(),

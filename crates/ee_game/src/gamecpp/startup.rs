@@ -1265,10 +1265,7 @@ fn load_family(f: *mut c_void) -> i32 {
     res as i32
 }
 fn load_tech_tree(f: *mut c_void) -> i32 {
-    crate::tech_tree::host::ee_gamecpp_tech_load_file(
-        core::ptr::addr_of!(super::global_objects::gTechTree) as *mut c_void,
-        f,
-    )
+    crate::tech_tree::host::ee_gamecpp_tech_load_file(crate::tech_tree::objects::global_tree() as *mut c_void, f)
 }
 fn load_ai_targeting(f: *mut c_void) -> i32 {
     super::db_media::read_records(

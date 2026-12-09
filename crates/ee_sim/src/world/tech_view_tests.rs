@@ -1,34 +1,36 @@
 //! The tech tree's views over nodes in the world's tech store and a fake tree host.
 
 use super::*;
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
-
-/// A tree's record at offset 0 (heads.rs `TechTreeHead`), with its epochs and epoch 1's nodes
-#[repr(C)]
-struct FakeTree {
-    fields: EeTechTreeFields,
-    epochs: [TechNodeId; 2],
-    nodes: [TechNodeId; 3],
-}
+use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
 
 /// A fake player whose `mTechnologies` is `tree` and whose computer-player fields are `cp`.
-fn fake_player(tree: usize, cp: EeCpFields) -> Box<crate::world::player::Player> {
+fn fake_player(tree: Option<TechTreeId>, cp: EeCpFields) -> Box<crate::world::player::Player> {
     let mut player = Box::new(crate::world::player::Player::new_computer());
-    player.objects.mTechnologies = crate::units::player_objects::TechTreeHandle::from_raw(tree);
+    player.objects.mTechnologies =
+        crate::units::player_objects::TechTreeHandle::from_raw(tree.map_or(0, |t| t.to_raw() as usize));
     player.computer_mut().unwrap().fields = cp;
     player
 }
 
-/// The fake tree's host: two epochs (the fake tree's `epochs`), `Get` finds a node by its data's id
+/// The fake tree's host: reads epochs and nodes from the world's tech store.
 fn fake_host(tree: crate::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
-    // SAFETY: the tests' trees are a live `FakeTree` each test owns (the host's context)
-    let t: &FakeTree = unsafe { crate::world::unit_arrays::mut_at(tree.0) };
-    let id = |n: TechNodeId| store::data_fields(n).unwrap().mID;
+    let Some(tid) = TechTreeId::from_raw(tree.0 as u64) else { return 0 };
     match op {
-        EE_TECH_HOST_EPOCHS => io.v[0] = 2,
-        EE_TECH_HOST_EPOCH => io.node = Some(t.epochs[io.v[0] as usize]),
+        EE_TECH_HOST_EPOCHS => io.v[0] = store::with_tree(tid, |t| t.epochs().len() as i32),
+        EE_TECH_HOST_EPOCH => io.node = store::with_tree(tid, |t| t.epoch(io.v[0] as i64)),
         EE_TECH_HOST_NODE => {
-            let found = t.epochs.iter().chain(t.nodes.iter()).copied().find(|&n| id(n) == io.v[0]);
+            let found = store::with(|s| {
+                let epochs = s.tree(tid)?.epochs().to_vec();
+                for e in epochs {
+                    if s.node_data(e).is_some_and(|d| d.fields.mID == io.v[0]) {
+                        return Some(e);
+                    }
+                    if let Some(&n) = s.lists(e).and_then(|l| l.nodes.get(&io.v[0])) {
+                        return Some(n);
+                    }
+                }
+                None
+            });
             io.node = found;
             return i32::from(found.is_some());
         }
@@ -65,13 +67,13 @@ fn tree_and_nodes() {
         let l = s.lists_mut(e1).unwrap();
         l.nodes.extend([(1000, a), (1001, b), (1002, c)]);
     });
-    let tree = Box::new(FakeTree {
-        fields: EeTechTreeFields { mCurrentEpoch: 1, ..Default::default() },
-        epochs: [e0, e1],
-        nodes: [a, b, c],
+    let tree = store::new_tree();
+    store::with_tree_mut(tree, |tf| {
+        tf.mCurrentEpoch = 1;
+        tf.epochs_mut().extend([e0, e1]);
     });
     let cp = EeCpFields { mDifficulty: 2, ..Default::default() };
-    let player = fake_player(&*tree as *const FakeTree as usize, cp);
+    let player = fake_player(Some(tree), cp);
     let _l = with_test_tech_host(Some(fake_host));
     let t = WorldRead::begin();
     let p = PlayerView::of(&t, &*player as *const crate::world::player::Player as u64).unwrap();
@@ -103,7 +105,7 @@ fn tree_and_nodes() {
 
 #[test]
 fn no_tree_no_data() {
-    let player = fake_player(0, EeCpFields::default());
+    let player = fake_player(None, EeCpFields::default());
     let _l = with_test_tech_host(None);
     let t = WorldRead::begin();
     let p = PlayerView::of(&t, &*player as *const crate::world::player::Player as u64).unwrap();
