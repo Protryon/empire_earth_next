@@ -299,8 +299,8 @@ impl CustomCampaignDialog {
                 let (row_text, row_h): (Element<'_, Message, R>, f32) = match &box_font {
                     Some(font) => {
                         let mut glyphs = Vec::new();
-                        font.place(name, 1.0, font.ascent() as f32, &mut glyphs);
-                        (font.text(glyphs, Color::WHITE).into(), font.line_height() as f32)
+                        font.place(name, 0.0, 1.0 + font.ascent() as f32, &mut glyphs);
+                        (font.text(glyphs, Color::WHITE).into(), font.line_height() as f32 + 1.0)
                     }
                     None => (Space::new().into(), 0.0),
                 };
