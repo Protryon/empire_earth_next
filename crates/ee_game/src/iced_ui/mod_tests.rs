@@ -212,7 +212,7 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     assert_eq!(bits.len(), 29);
 }
 
-fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
     LOCK.get_or_init(|| std::sync::Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -250,7 +250,7 @@ fn runtime_font_init_forgets_system_fonts_unconditionally() {
     use iced_core::{font::Weight, Font};
 
     let _guard = font_test_lock();
-    let host_fonts = theme::load_runtime_fonts_for_locale(None);
+    let host_fonts = theme::load_runtime_fonts_for_locale(None).expect("no CJK locale");
     assert!(host_fonts.is_empty(), "non-CJK runtime init must load zero host fallback faces");
     let faces = ee_iced::font_faces_excluding(&host_fonts);
     assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "runtime init must not keep host fonts: {faces:?}");
@@ -263,7 +263,7 @@ fn runtime_font_init_forgets_system_fonts_unconditionally() {
 #[test]
 fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_builtins() {
     let _guard = font_test_lock();
-    assert!(theme::load_runtime_fonts_for_locale(None).is_empty());
+    assert!(theme::load_runtime_fonts_for_locale(None).expect("no CJK locale").is_empty());
 
     let tmp_dir = std::env::temp_dir().join(format!("ee_cjk_host_font_test_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp_dir);
@@ -271,7 +271,8 @@ fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_buil
     std::fs::write(&font_path, ee_base::plat_ui::font::builtin_sans()[0]).expect("write temp font");
 
     let cfg = theme::ThemeConfig { cjk_fallback_fonts: vec!["host_cjk_sample.ttf".to_string()], ..Default::default() };
-    let tracked = theme::load_cjk_fallback_fonts(&tmp_dir, &cfg, Some(theme::CjkLocale::SimplifiedChinese), 1);
+    let tracked =
+        theme::load_cjk_fallback_fonts(&tmp_dir, &cfg, theme::CjkLocale::SimplifiedChinese).expect("the sample font");
     assert_eq!(tracked.len(), 1);
     assert!(tracked[0].path.ends_with("host_cjk_sample.ttf"), "unexpected path: {:?}", tracked[0].path);
     assert!(!tracked[0].families.is_empty());
@@ -560,7 +561,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
     type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
 
     let _guard = font_test_lock();
-    theme::load_runtime_fonts_for_locale(None);
+    theme::load_runtime_fonts_for_locale(None).expect("no CJK locale");
 
     let size = Size::new(1024.0, 768.0);
     let make_inner = || iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));

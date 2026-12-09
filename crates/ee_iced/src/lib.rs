@@ -31,7 +31,9 @@ pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
-pub use font_audit::{audit_rendered_fonts, audit_rendered_fonts_with_count, FontAuditRenderer};
+pub use font_audit::{
+    audit_rendered_fonts, audit_rendered_fonts_with_count, audit_rendered_fonts_with_host_fonts, FontAuditRenderer,
+};
 pub use hud_widgets::{
     subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
     MinimapButton, MinimapEvent, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
@@ -185,6 +187,19 @@ pub fn font_faces_excluding(host_fonts: &[HostFallbackFont]) -> Vec<(String, boo
         .collect()
 }
 
+/// The family of the first loaded face (in iced's text system) that has a glyph for `ch`: the face text shaping
+/// falls back to for it; `None` when no loaded face covers it (it would draw as a box).
+pub fn face_covering(ch: char) -> Option<String> {
+    let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
+    let raw = fonts.raw();
+    let faces: Vec<_> =
+        raw.db().faces().map(|f| (f.id, f.weight, f.families.first().map(|(n, _)| n.clone()))).collect();
+    faces.into_iter().find_map(|(id, weight, family)| {
+        let font = raw.get_font(id, weight)?;
+        (font.as_swash().charmap().map(ch) != 0).then(|| family.unwrap_or_default())
+    })
+}
+
 /// The faces in iced's text system: each one's first family name, and whether it is a compiled-in binary face.
 pub fn font_faces() -> Vec<(String, bool)> {
     font_faces_excluding(&[])
@@ -251,6 +266,27 @@ pub fn check_builtin_font_excluding(font: iced_core::Font, host_fonts: &[HostFal
         return Err(format!("system/host fonts still loaded in fontdb: {host:?}"));
     }
     resolve_font_family(font).ok_or_else(|| format!("font {font:?} did not resolve to any loaded built-in face"))
+}
+
+/// Verifies that no faces but the compiled-in ones and the caller's `host_fonts` (a translation's CJK fallback font)
+/// are loaded, and that `font` resolves to a loaded face, returning its family name.
+pub fn check_font_with_host_fonts(font: iced_core::Font, host_fonts: &[HostFallbackFont]) -> Result<String, String> {
+    let host_ids: std::collections::HashSet<_> = host_fonts.iter().flat_map(|h| h.face_ids.iter().copied()).collect();
+    let stray: Vec<String> = {
+        use iced_graphics::text::cosmic_text::fontdb::Source;
+        let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
+        fonts
+            .raw()
+            .db()
+            .faces()
+            .filter(|f| !matches!(f.source, Source::Binary(_)) && !host_ids.contains(&f.id))
+            .map(|f| f.families.first().map(|(n, _)| n.clone()).unwrap_or_default())
+            .collect()
+    };
+    if !stray.is_empty() {
+        return Err(format!("system fonts still loaded in fontdb: {stray:?}"));
+    }
+    resolve_font_family(font).ok_or_else(|| format!("font {font:?} did not resolve to any loaded face"))
 }
 
 /// Verifies that no host/system fonts remain in iced's font database and that `font` resolves to a loaded built-in

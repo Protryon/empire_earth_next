@@ -259,3 +259,17 @@ fn shadow_offset_matches_draw2d_round_scale_at_fractional_dpi() {
     assert!((off.x - (2.0 / 1.5)).abs() < 1e-6);
     assert!((off.y - (2.0 / 1.5)).abs() < 1e-6);
 }
+
+#[test]
+fn cjk_text_takes_a_full_em_per_character() {
+    // the built-in faces have no Hangul or ideographs: the CJK fallback font draws each a full em wide, and the
+    // toolkit layout must place the pen there, not at the built-in face's `?`
+    theme::load_test_fonts();
+    let font = ToolkitFont::new(Face::Sans, 16, false).expect("the built-in sans");
+    assert!(is_cjk_wide('한') && is_cjk_wide('中') && is_cjk_wide('。') && !is_cjk_wide('A') && !is_cjk_wide('é'));
+    assert_eq!(font.measure("한국어"), 48);
+    assert_eq!(font.measure("A中"), font.measure("A") + 16);
+    let mut glyphs = Vec::new();
+    font.place("中文", 10.0, 0.0, &mut glyphs);
+    assert_eq!(glyphs.iter().map(|g| g.x).collect::<Vec<_>>(), vec![10.0, 26.0]);
+}

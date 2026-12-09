@@ -392,7 +392,11 @@ impl Runtime {
 
     fn ensure_fonts(&mut self) {
         if !self.fonts_loaded {
-            self.host_fallback_fonts = theme::load_runtime_fonts();
+            self.host_fallback_fonts = theme::load_runtime_fonts().unwrap_or_else(|problem| {
+                // the translation's text draws as boxes without its font: say so where it shows (the game's log)
+                debug_out(&format!("iced: ERROR: {problem}\n"));
+                Vec::new()
+            });
             // Always drop host/system fonts (in both normal runs and blank-glyph runs) so text shapes identically
             // on every machine and normal/blank captures share the exact same built-in font set.
             ee_iced::forget_system_fonts();

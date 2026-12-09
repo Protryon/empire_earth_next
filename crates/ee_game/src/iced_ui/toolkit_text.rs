@@ -58,7 +58,18 @@ impl ToolkitFont {
 
     /// The width of `text` (the sum of its whole-pixel advances).
     pub fn measure(&self, text: &str) -> i32 {
-        self.plat.measure(text.as_bytes())
+        text.chars().map(|ch| self.advance(ch)).sum()
+    }
+
+    /// A character's whole-pixel advance: the toolkit font's, or a full em for the CJK text the built-in faces lack
+    /// (the CJK fallback font draws it a full em wide; the built-in face would answer its `?`).
+    pub fn advance(&self, ch: char) -> i32 {
+        if is_cjk_wide(ch) {
+            self.size as i32
+        } else {
+            let mut buf = [0u8; 4];
+            self.plat.measure(ch.encode_utf8(&mut buf).as_bytes())
+        }
     }
 
     /// `text` broken into the lines a multi-line label `width` pixels wide shows (`UITextLabel::SetText`).
@@ -68,7 +79,7 @@ impl ToolkitFont {
         let mut lines = Vec::new();
         ee_ui::wrap::split_lines(
             &ee_ui::text::Platform,
-            &mut |word: &[u8]| self.plat.measure(word) as f32,
+            &mut |word: &[u8]| self.measure(&String::from_utf8_lossy(word)) as f32,
             &source,
             width,
             &mut |line: &[u8]| lines.push(String::from_utf8_lossy(line).into_owned()),
@@ -79,10 +90,9 @@ impl ToolkitFont {
     /// The glyphs of `line` with the pen starting at `x` on `baseline`.
     pub fn place(&self, line: &str, x: f32, baseline: f32, out: &mut Vec<PlacedGlyph>) {
         let mut pen = x;
-        let mut buf = [0u8; 4];
         for ch in line.chars() {
             out.push(PlacedGlyph { ch, x: pen, baseline });
-            pen += self.plat.measure(ch.encode_utf8(&mut buf).as_bytes()) as f32;
+            pen += self.advance(ch) as f32;
         }
     }
 
@@ -90,6 +100,24 @@ impl ToolkitFont {
     pub fn text(&self, glyphs: Vec<PlacedGlyph>, color: Color) -> PlacedText {
         PlacedText::new(glyphs, self.font, self.size, self.metrics, color)
     }
+}
+
+/// A character of the Korean and Chinese text (Hangul, the CJK ideographs, kana, CJK punctuation and the full-width
+/// forms): the built-in Liberation faces have none of them; the CJK fallback font draws them a full em wide.
+pub fn is_cjk_wide(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x1100..=0x11FF
+            | 0x2E80..=0x303F
+            | 0x3040..=0x9FFF
+            | 0xA960..=0xA97F
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x20000..=0x3FFFF
+    )
 }
 
 /// A multi-line text label's glyphs (`UITextLabel` with lines: word-wrapped to its text rectangle, each line a line
