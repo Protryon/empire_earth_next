@@ -393,14 +393,17 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             {
                 let null = core::ptr::null_mut();
                 if b != 0 {
-                    let mut obj: Box<ComplexDoppelgangerObj> = Box::new(super::mem_zeroed());
+                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
+                    let mut obj: Box<ComplexDoppelgangerObj> = Box::new(unsafe { super::mem_zeroed() });
                     let ptr = (&mut *obj as *mut ComplexDoppelgangerObj).cast::<c_void>();
                     sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
                     obj.base.mIsComplex = true;
                     sys::ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, ptr, 0, 0);
                     Box::into_raw(obj) as usize as i64
                 } else {
-                    let mut obj: Box<ee_sim::units::obj_fields::EeUnitsDopFields> = Box::new(super::mem_zeroed());
+                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
+                    let mut obj: Box<ee_sim::units::obj_fields::EeUnitsDopFields> =
+                        Box::new(unsafe { super::mem_zeroed() });
                     obj.mIsComplex = false;
                     let ptr = (&mut *obj as *mut ee_sim::units::obj_fields::EeUnitsDopFields).cast::<c_void>();
                     sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);

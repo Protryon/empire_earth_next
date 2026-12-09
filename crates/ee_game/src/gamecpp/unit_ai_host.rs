@@ -929,7 +929,8 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             {
                 let unit_type = rec::uc(a as usize).mUnitType;
                 let obj = Box::into_raw(Box::new(EeGhostUnitObj {
-                    fields: super::mem_zeroed(),
+                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
+                    fields: unsafe { super::mem_zeroed() },
                     m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
                 }));
                 ee_sim::units::ghost_more::ee_units_ghost_more(
