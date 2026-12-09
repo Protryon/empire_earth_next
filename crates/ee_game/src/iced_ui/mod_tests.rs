@@ -391,3 +391,127 @@ fn first_keystroke_after_clicking_text_input_does_not_fire_game_hotkey() {
     assert!(!text_focused);
     assert!(!key_route(true, text_focused, &hotkey_a).consume);
 }
+
+#[test]
+fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_toolkit() {
+    use ee_iced::probe::probe;
+    use iced_core::{Pixels, Size};
+
+    struct StubEditorHost;
+    impl scenario_editor::ScenarioEditorHost for StubEditorHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn active_tab_index(&mut self) -> usize {
+            0
+        }
+        fn ui_hidden(&mut self) -> bool {
+            false
+        }
+    }
+    impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn active_tab_index(&mut self) -> usize {
+            5
+        }
+    }
+    impl editor_triggers::EditorTriggersHost for StubEditorHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn list_selection(&mut self, _control: u32) -> Option<usize> {
+            None
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            false
+        }
+        fn is_checked(&mut self, _control: u32) -> bool {
+            false
+        }
+    }
+
+    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
+    let size = Size::new(1024.0, 768.0);
+    let mut renderer = iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
+    let mut host = StubEditorHost;
+
+    // ScenarioEditor Map (tab 0) and Terrain (tab 2) — probed directly from rendered widget tree.
+    let mut se_snap = scenario_editor::Snapshot::read(&mut host);
+    se_snap.active_tab = scenario_editor::EditorTab::Map;
+    let se_map =
+        scenario_editor::ScenarioEditorScreen::new(scenario_editor::Assets { chrome: chrome.clone() }, se_snap.clone());
+    let probed_map = probe(se_map.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_map), Some((0, -1)));
+
+    se_snap.active_tab = scenario_editor::EditorTab::Terrain;
+    let se_terrain =
+        scenario_editor::ScenarioEditorScreen::new(scenario_editor::Assets { chrome: chrome.clone() }, se_snap);
+    let probed_terrain = probe(se_terrain.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_terrain), Some((2, -1)));
+
+    // EditorSubscreens Players (tab 5).
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host);
+    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub = editor_subscreens::EditorSubscreensScreen::new(
+        editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
+        esub_snap,
+    );
+    let probed_players = probe(esub.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_players), Some((5, -1)));
+
+    // EditorTriggers: empty Triggers (4, 0), Conditions with entry (4, 1), Effects (4, 2), Objects (4, 3), Areas (4, 4).
+    let mut et_snap = editor_triggers::Snapshot::read(&mut host);
+    et_snap.active_sub = editor_triggers::TriggerSubScreen::Triggers;
+    et_snap.has_live_entries = false;
+    et_snap.selected_entry = None;
+    let et_trig =
+        editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome: chrome.clone() }, et_snap.clone());
+    let probed_et_trig = probe(et_trig.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_et_trig), Some((4, 0)));
+
+    et_snap.has_live_entries = true;
+    et_snap.selected_entry = Some(1);
+    for (sub, expected_sub) in [
+        (editor_triggers::TriggerSubScreen::Conditions, 1),
+        (editor_triggers::TriggerSubScreen::Effects, 2),
+        (editor_triggers::TriggerSubScreen::Objects, 3),
+        (editor_triggers::TriggerSubScreen::Areas, 4),
+    ] {
+        let mut s = et_snap.clone();
+        s.active_sub = sub;
+        s.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+        let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome: chrome.clone() }, s);
+        let probed = probe(et.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+        assert_eq!(
+            probed_editor_state(&probed),
+            Some((4, expected_sub)),
+            "expected iced probe to report (4, {expected_sub}) for {sub:?}"
+        );
+    }
+
+    // Non-editor screen (MainMenu) reports None.
+    let menu = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::default());
+    let probed_menu = probe(menu.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_menu), None);
+}
