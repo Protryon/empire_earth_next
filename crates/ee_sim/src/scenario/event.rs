@@ -1262,8 +1262,8 @@ impl EvHost for EeScenarioEvGame {
                         let mut bytes = vec![0u8; n.wrapping_mul(4)];
                         let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(a[0] as usize));
                         let r = f.read_text(&mut bytes).0 as i64;
-                        for (dst, chunk) in ev.effects.iter_mut().zip(bytes.chunks_exact(4)) {
-                            *dst = i32::from_le_bytes(chunk.try_into().unwrap());
+                        for (dst, chunk) in ev.effects.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                            *dst = i32::from_le_bytes(*chunk);
                         }
                         r
                     });
