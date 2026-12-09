@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use super::ids::{Id, Table};
+use super::models::{AddressMode, StageOp};
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -287,6 +288,110 @@ impl Textures {
     }
 }
 
+/// How a material samples its texture (`GETStage`: the MIP bias, the addressing and the colour and alpha
+/// operations), a property of the texture: every frame of an animated texture shares it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextureStage {
+    pub mip_map_bias: f32,
+    pub address_mode: AddressMode,
+    pub color_mode: StageOp,
+    pub alpha_mode: StageOp,
+}
+
+impl Default for TextureStage {
+    fn default() -> Self {
+        TextureStage {
+            mip_map_bias: 0.0,
+            address_mode: AddressMode::Wrap,
+            color_mode: StageOp::Modulate,
+            alpha_mode: StageOp::Modulate,
+        }
+    }
+}
+
+/// A texture as a material holds it: its frames (one for a still texture; a frame whose file is missing is drawn
+/// untextured), the frame it shows now (set by the draws, e.g. a fire's or a sprite's animation) and its stage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimatedTexture {
+    frames: Vec<Option<TextureId>>,
+    frame: u32,
+    stage: TextureStage,
+}
+
+pub type AnimatedTextureId = Id<AnimatedTexture>;
+
+/// What a material samples: an animated texture at one of its frames, or (`frame` None) at the frame the texture
+/// shows when the material is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaterialTexture {
+    pub texture: AnimatedTextureId,
+    pub frame: Option<u32>,
+}
+
+impl MaterialTexture {
+    /// The texture at the frame it shows when drawn.
+    pub fn current(texture: AnimatedTextureId) -> MaterialTexture {
+        MaterialTexture { texture, frame: None }
+    }
+}
+
+/// The renderer's animated textures, by id: what materials hold (a material takes a texture once, the draws then
+/// change the frame it shows).
+#[derive(Default)]
+pub struct AnimatedTextures {
+    table: Table<AnimatedTexture>,
+}
+
+impl AnimatedTextures {
+    /// A texture of `frames`, showing `frame`, sampled as `stage`.
+    pub fn insert(&mut self, frames: Vec<Option<TextureId>>, frame: u32, stage: TextureStage) -> AnimatedTextureId {
+        self.table.insert(AnimatedTexture { frames, frame, stage })
+    }
+
+    /// `texture`'s frames made again (its file reloaded), its frame and stage as given; false for a stale id.
+    pub fn refill(
+        &mut self,
+        texture: AnimatedTextureId,
+        frames: Vec<Option<TextureId>>,
+        frame: u32,
+        stage: TextureStage,
+    ) -> bool {
+        let Some(t) = self.table.get_mut(texture) else { return false };
+        *t = AnimatedTexture { frames, frame, stage };
+        true
+    }
+
+    /// The frame `texture` shows from now.
+    pub fn set_frame(&mut self, texture: AnimatedTextureId, frame: u32) {
+        if let Some(t) = self.table.get_mut(texture) {
+            t.frame = frame;
+        }
+    }
+
+    /// The stage `texture` is sampled with from now.
+    pub fn set_stage(&mut self, texture: AnimatedTextureId, stage: TextureStage) {
+        if let Some(t) = self.table.get_mut(texture) {
+            t.stage = stage;
+        }
+    }
+
+    /// What a material holding `texture` draws now: the frame's texture (None: untextured; a still texture shows its
+    /// one frame whatever the frame asked) and the stage. None for a stale id.
+    pub fn resolve(&self, texture: MaterialTexture) -> Option<(Option<TextureId>, TextureStage)> {
+        let t = self.table.get(texture.texture)?;
+        let frame = if t.frames.len() == 1 { 0 } else { texture.frame.unwrap_or(t.frame) };
+        Some((t.frames.get(frame as usize).copied().flatten(), t.stage))
+    }
+
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.table.is_empty()
+    }
+}
+
 /// The levels as an RGBA texture on the device.
 fn upload(device: &wgpu::Device, queue: &wgpu::Queue, levels: &[Image]) -> wgpu::TextureView {
     let top = &levels[0];
@@ -324,3 +429,7 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, levels: &[Image]) -> wgpu:
 pub fn white(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     upload(device, queue, &[Image { width: 1, height: 1, rgba: vec![255; 4] }])
 }
+
+#[cfg(test)]
+#[path = "textures_tests.rs"]
+mod tests;
