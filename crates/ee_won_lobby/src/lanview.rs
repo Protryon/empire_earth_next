@@ -1020,6 +1020,16 @@ pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: 
     DialogGuard { _private: () }
 }
 
+/// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call, its title and details the lobby's
+/// resource strings `title_row` and `details_row` (`resource::string_slot`'s rows: the slot is a `GUIString`, not its
+/// data, so the texts are read by row).
+pub(crate) fn push_dialog_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> DialogGuard {
+    let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
+    let dialog = LobbyDialog { kind, title: read(title_row), details: read(details_row) };
+    DIALOG_STACK.with(|s| s.borrow_mut().push(dialog));
+    DialogGuard { _private: () }
+}
+
 /// The lobby's active modal dialog (UI thread; `None` when no `lobbyops.rs` dialog is running).
 pub fn active_dialog() -> Option<LobbyDialog> {
     DIALOG_STACK.with(|s| s.borrow().last().cloned())
