@@ -2251,9 +2251,9 @@ pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
 }
 
 pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
-    let msg = fc(call).o.mMessage as *const ee_sim::scenario::elements::EESMDialogMessage;
-    // SAFETY: live `EESMDialogMessage`
-    let unit_type = unsafe { (*msg).mFields.mUnitType as u32 };
+    let unit_type = ee_sim::ids::ScenarioMessageId::from_raw(fc(call).o.mMessage as usize as u64)
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32))
+        .unwrap_or(0);
     let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
     let button = r::stats_links(upgrade).mButton;
     let rect = direct::with_fields(portrait as Cpp, |f| f.mRectangle).unwrap_or_default();
@@ -2284,14 +2284,11 @@ pub(crate) fn ui_bitmap_set_bitmap(control: usize, bitmap: usize) {
 }
 
 pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
-    let msg = fc(call).o.mMessage as *const ee_sim::scenario::elements::EESMDialogMessage;
     let mut joined = Vec::from(&b"Sounds\\"[..]);
-    // SAFETY: live `EESMDialogMessage::mSound`
-    unsafe {
-        let s = ee_uwstring_text((*msg).mSound.as_ptr());
-        if !s.is_null() {
-            joined.extend_from_slice(core::ffi::CStr::from_ptr(s).to_bytes());
-        }
+    if let Some(sound) = ee_sim::ids::ScenarioMessageId::from_raw(fc(call).o.mMessage as usize as u64)
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mSound.bytes_vec()))
+    {
+        joined.extend_from_slice(&sound);
     }
     let name = TempStr::of(&joined);
     // SAFETY: temporary `UString` and caller's out pointers

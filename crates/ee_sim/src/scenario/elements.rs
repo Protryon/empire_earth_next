@@ -346,19 +346,16 @@ impl Default for EESMDialogMessage {
     }
 }
 
-/// `new EESMDialogMessage(*m)` (the UI's posted copy, freed by [`ee_scenario_message_free`]).
-pub fn ee_scenario_message_clone(m: &EESMDialogMessage) -> *mut EESMDialogMessage {
-    Box::into_raw(Box::new(m.clone_of()))
+/// Clones `m` into [`crate::scenario::store`] (the UI's posted copy, freed by [`ee_scenario_message_free`]).
+pub fn ee_scenario_message_clone(m: &EESMDialogMessage) -> u64 {
+    crate::scenario::store::clone_message(m).to_raw()
 }
 
-/// `delete m` of a message [`ee_scenario_message_clone`] made (0: nothing).
+/// Frees a message [`ee_scenario_message_clone`] stored in [`crate::scenario::store`] (0: nothing).
 pub fn ee_scenario_message_free(m: usize) {
-    if m == 0 {
-        return;
+    if let Some(id) = crate::ids::ScenarioMessageId::from_raw(m as u64) {
+        crate::scenario::store::remove_message(id);
     }
-    // SAFETY: `m` was boxed by `ee_scenario_message_clone`, not used again
-    let mut b = unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<EESMDialogMessage>(m)) };
-    b.destroy();
 }
 
 /// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a

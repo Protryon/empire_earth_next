@@ -151,8 +151,13 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
             }
             #[cfg(not(test))]
             ScCmd::PostDialog(msg) => {
-                let cloned = ee_scenario_message_clone(msg);
-                sys::ee_screens_ui_post(g::get!(gUserInterface).cast(), 0x422, cloned.cast(), null_mut());
+                let cloned = ee_scenario_message_clone(msg) as usize;
+                sys::ee_screens_ui_post(
+                    g::get!(gUserInterface).cast(),
+                    0x422,
+                    core::ptr::with_exposed_provenance_mut(cloned),
+                    null_mut(),
+                );
                 0
             }
             #[cfg(not(test))]
