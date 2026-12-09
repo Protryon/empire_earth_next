@@ -186,7 +186,7 @@ impl Cp {
         crate::units::player::with_player_mut(self.ctx.player, f).expect("ee_sim::cp: null player handle")
     }
     fn cp_objects(&self) -> super::objects::EeCpObjects {
-        self.with_player(|p| p.computer().expect("ee_sim::cp: a computer player").objects)
+        self.with_player(|p| p.computer().expect("ee_sim::cp: a computer player").objects.clone())
     }
     // the record is the C++ object's, not this context's: a short-lived `&mut` per access
     #[allow(clippy::mut_from_ref)]
@@ -265,34 +265,21 @@ impl Cp {
     fn place_scope(&self, method: u32) -> Scope {
         Scope::open(self.me(), method, false)
     }
-    fn placement(&self) -> u64 {
-        self.cp_objects().mPlacement.raw() as u64
+    fn placement(&self) -> Option<std::sync::Arc<super::placement::EeCpPlacementObj>> {
+        self.cp_objects().placement
     }
 }
 
 /// The context `EECPPlaceContext` builds, from the player's layout.
 pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    let p = unsafe { crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize) };
-    let player_id = p.raw_id();
-    let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
-    let placement = cp_state.objects.mPlacement.cast::<super::placement::EeCpPlacementObj>();
-    let (town, rust) = if placement.is_null() {
-        (std::ptr::null_mut(), std::ptr::null_mut())
-    } else {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        let obj =
-            unsafe { crate::world::unit_arrays::mut_at::<super::placement::EeCpPlacementObj>(placement as usize) };
-        (obj.town.as_mut_ptr(), std::ptr::from_mut(&mut *obj.rust))
-    };
-    EeCpPlaceCtx {
-        player,
-        player_id,
-        fields: std::ptr::from_mut(&mut cp_state.fields),
-        town,
-        placement: rust,
-        capture: u8::from(capture_record::active()),
-    }
+    let (player_id, fields, placement) = crate::cp::cp_world_mut(|w| {
+        let id = w.player_id_of_addr(player as usize).expect("ee_sim::cp: live player handle");
+        let p = w.player_mut(id).expect("ee_sim::cp: live player");
+        let player_id = p.raw_id();
+        let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
+        (player_id, std::ptr::from_mut(&mut cp_state.fields), cp_state.objects.placement.clone())
+    });
+    EeCpPlaceCtx { player, player_id, fields, placement, capture: u8::from(capture_record::active()) }
 }
 
 /// A CPEV or PLCE scope (TEST ONLY), closed when dropped.
@@ -317,7 +304,7 @@ impl Scope {
         }
         self
     }
-    fn state(&self, placement: u64) -> &Self {
+    fn state(&self, placement: Option<&super::placement::EeCpPlacementObj>) -> &Self {
         if let Some(s) = self.s.borrow_mut().as_mut() {
             s.record_state(placement);
         }
@@ -421,22 +408,16 @@ pub fn ee_cp_pl_init(player: u64) {
 
 /// The destructor: the units to kill dereferenced, the centres deleted, the lists dropped; the placement and the
 /// engines' states deleted.
-///
-/// # Safety
-/// `player` is the `EEComputerPlayer` being destroyed.
-pub unsafe fn ee_cp_pl_destroy(player: u64) {
+pub fn ee_cp_pl_destroy(player: u64) {
     let cp = Cp::of(player);
     pg::lists_free(&cp.ctx);
-    let at = cp.cp_objects().mPlacement;
-    if !at.is_null() {
-        drop(Box::from_raw(at.cast::<super::placement::EeCpPlacementObj>()));
-    }
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
     crate::ai::units_bind::free_state(cp.cp_handle());
     crate::ai::next_game::free_next_state(cp.cp_handle());
-    let p = &mut *ptr_mut::<crate::world::player::Player>(player);
-    // Drop the owned ComputerPlayer state on this Player
-    p.computer = None;
+    // Drop the owned ComputerPlayer state (including its Arc<EeCpPlacementObj>) on this Player
+    crate::units::player::with_player_mut(player, |p| {
+        p.computer = None;
+    });
 }
 
 /// The computer player's own part of its construction: attaches `ComputerPlayer` state, sets the kind to Computer,
@@ -678,7 +659,7 @@ fn unit_added(cp: &Cp, unit: u64) {
     s.u(unit);
     // SAFETY: the player's context; a live unit
     pg::unit_added(&cp.ctx, unit);
-    s.state(cp.placement());
+    s.state(cp.placement().as_deref());
 }
 
 /// `UnitPlaced`: the player's, the script's event, the placement while active.
@@ -1232,7 +1213,7 @@ fn trace_start(cp: &Cp) {
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp, time: u32) {
     crate::ai::next_game::next_state_get(cp.me_ptr());
-    if cp.placement() == 0 || !cp.has_tree() {
+    if cp.placement().is_none() || !cp.has_tree() {
         return;
     }
     if cp.fields().mRegroupPending {
@@ -1324,7 +1305,7 @@ pub fn ee_cp_pl_clear(player: u64) {
         let s = cp.place_scope(plce::RESET);
         // SAFETY: as above
         pg::placement_reset(&cp.ctx);
-        s.state(cp.placement());
+        s.state(cp.placement().as_deref());
     }
     cp.fields().lists_mut().zones.clear();
 }
@@ -1365,7 +1346,7 @@ fn placement_restore(cp: &Cp) -> i32 {
     let s = cp.place_scope(plce::RESTORE);
     // SAFETY: the player's context
     let r = pg::placement_restore(&cp.ctx) as i32;
-    s.i(r as i64).state(cp.placement());
+    s.i(r as i64).state(cp.placement().as_deref());
     r
 }
 
@@ -1414,14 +1395,11 @@ fn restore_managers(cp: &Cp, major: u32, minor: u32, result: i32) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The load and the save
 
-/// `new EECPPlacement(player)` into `mPlacement`: no town centre tile, a new Rust placement.
+/// `new EECPPlacement(player)` into `placement`: no town centre tile, a new Rust placement.
 fn placement_new(player: u64) {
-    // (`EECPPlacement` is a view of `EeCpPlacementObj`: EEWorldLayout.cpp checks it)
-    // the `EEComputerPlayer*` of the `EEPlayer*` (its first base)
-    let object = Box::new(super::placement::EeCpPlacementObj { town: [-10000, -10000], player, rust: Box::default() });
+    let object = std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player));
     Cp::of(player).with_player_mut(|p| {
-        p.computer_mut().expect("ee_sim::cp: player is not a computer player").objects.mPlacement =
-            crate::cp::objects::CpPlacementHandle::from_ptr(Box::into_raw(object).cast());
+        p.computer_mut().expect("ee_sim::cp: player is not a computer player").objects.placement = Some(object);
     });
 }
 
@@ -1433,7 +1411,7 @@ fn placement_file(c: &SaveCtx, load: bool) -> i32 {
     let placement = cp.placement();
     let s = cp.place_scope(if load { plce::LOAD } else { plce::SAVE });
     if !load {
-        s.state(placement);
+        s.state(placement.as_deref());
     }
     let mut result = 4;
     if cp.q(EE_CP_PLAYER_FILE_OPEN, c.file, 0, &[]) != 0 {
@@ -1453,7 +1431,7 @@ fn placement_file(c: &SaveCtx, load: bool) -> i32 {
     }
     s.i(i64::from(result));
     if load {
-        s.state(placement);
+        s.state(placement.as_deref());
     }
     result
 }
@@ -1704,7 +1682,7 @@ fn make_state_file<'a>(c: &'a mut StateCtx<'_>) -> super::file::SaveFile<'a> {
 
 /// `EEAIFOFavoriteUnitScreener(player, kind, epoch, 0).Screen(class)` for an enabled class `class`.
 pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, epoch: i64) -> bool {
-    let cp = Cp { ctx: EeCpPlaceCtx { ..*ctx } };
+    let cp = Cp { ctx: ctx.clone() };
     let Some((facts, technology)) = with_class_view(class, |c| {
         let f = &c.unit_class().fields;
         let facts = FavoriteClass {
