@@ -3,7 +3,7 @@
   python -I tools/render_compare.py run --set core [--label A] [--config block.key=VALUE ...] [--data TREE]
                                         [--only SESSION ...] [--into RUN]
   python -I tools/render_compare.py compare RUN_A RUN_B [--out DIR] [--tolerance 8]
-  python -I tools/render_compare.py ab --set core --b-config render.engine=wgpu [--a-config ...] [--data TREE]
+  python -I tools/render_compare.py ab --set core [--a-config KEY=VAL ...] [--b-config KEY=VAL ...] [--data TREE]
 
 `run` plays every session of a set (tools/harness/render_scenes.py SETS) through the fixture driver
 (fixture_game.py --exercise scenes, each through a harness slot: tools/harness/slot.py) into

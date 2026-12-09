@@ -370,8 +370,7 @@ mod sys {
     pub fn brightness(gamma: f32) {
         gx_set_brightness(gamma)
     }
-    /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames (legacy `render.engine` is accepted and
-    /// ignored by `settings.rs`; 3D rendering always uses `wgpu`).
+    /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
         ee_render::gx::ffi::with_renderer(|r| {

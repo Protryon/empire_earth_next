@@ -187,8 +187,8 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        // Under `render.engine == wgpu`, the graphics thread feeds the zero-readback GPU minimap view once per frame
-        // (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
+        // When the wgpu renderer is active, the graphics thread feeds the zero-readback GPU minimap view once per
+        // frame (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
         if crate::rts::frame::is_wgpu_engine() {
             return hud::MinimapSnapshot::default();
         }
