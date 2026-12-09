@@ -1644,14 +1644,17 @@ impl WonStagingScreen {
         let (under, over) = if team { (options_tab, team_tab) } else { (team_tab, options_tab) };
         layers.push(under);
         layers.push(place_design(st.bottom_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
-        layers.push(place_design(
-            st.bottom_frame,
-            size,
-            container(Space::new().width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(translucent_box_style),
-        ));
+        if !team {
+            // the options' translucent backing (the Team Chat panel has none: the lobby's backdrop shows through)
+            layers.push(place_design(
+                st.bottom_frame,
+                size,
+                container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(translucent_box_style),
+            ));
+        }
         layers.push(over);
 
         if team {
@@ -1665,11 +1668,7 @@ impl WonStagingScreen {
                 };
                 team_lines = team_lines.push(self.won_label::<R>(&line_str, tk_px, false, color));
             }
-            layers.push(place_design(
-                st.team_chat_log,
-                size,
-                SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
-            ));
+            layers.push(place_design(st.team_chat_log, size, SunkenFrame3D { thickness: 2.0, fill: None }));
             layers.push(place_design(
                 [
                     st.team_chat_log[0] + 2.0,
