@@ -41,7 +41,7 @@ use super::rast::{
 };
 use super::records::dop;
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
-use super::{ptr, set_position, P};
+use super::{set_position, P};
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -353,7 +353,7 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                 0
             }
             RoCmd::FillUnitFields(world, view, head, frame, out) => {
-                *out = fill_unit_fields(world, view, head, frame, &mut GameFill);
+                *out = fill_unit_fields(world, view, head, frame, &mut GameFill(world));
                 0
             }
         }
@@ -870,10 +870,29 @@ pub fn ee_gamecpp_ro_post_render_objects(all: bool) {
 
 // ---------------------------------------------------------------------------------------------- the render lists
 
-/// The fill's host (ee_gfx fill.rs FillHost): each question a case.
-struct GameFill;
+/// The fill's host (ee_gfx fill.rs FillHost): reads directly from the held `&ee_sim::World` so no callback
+/// re-enters `with_world`.
+struct GameFill<'a>(&'a ee_sim::World);
 
-impl FillHost for GameFill {
+impl<'a> GameFill<'a> {
+    fn unit_rec(&self, unit: u64) -> &'a ee_sim::world::unit::Unit {
+        self.0.units().get_by_handle(unit).expect("live unit")
+    }
+    fn complex_rec(&self, unit: u64) -> &'a ee_sim::world::unit::Unit {
+        let u = self.unit_rec(unit);
+        u.unit.mComplexUnit.and_then(|id| self.0.units().get(id)).unwrap_or(u)
+    }
+    fn complex_handle(&self, unit: u64) -> u64 {
+        let u = self.unit_rec(unit);
+        u.unit.mComplexUnit.and_then(|id| self.0.units().handle_of(id)).unwrap_or(unit)
+    }
+    fn player_rec(&self, player: u64) -> Option<&'a ee_sim::world::player::Player> {
+        let id = self.0.player_id_of_addr(player as usize)?;
+        self.0.player(id)
+    }
+}
+
+impl FillHost for GameFill<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
     }
@@ -890,36 +909,75 @@ impl FillHost for GameFill {
         ground_z(point)
     }
     fn physical_scale(&mut self, unit: u64) -> f32 {
-        super::physical_scale(super::records::complex_of(unit as P))
+        self.complex_rec(unit).physical_model.scale
     }
     fn physical_frame(&mut self, unit: u64) -> u32 {
-        super::physical_frame(super::records::complex_of(unit as P))
+        self.complex_rec(unit).physical_model.frame as u32
     }
     fn tint(&mut self, unit: u64) -> EeGfxColor {
-        let mc = super::records::cx(super::records::complex_of(unit as P)).mColor;
-        let c = [mc.red, mc.green, mc.blue];
-        color(c)
+        let mc = self.complex_rec(unit).complex.mColor;
+        color([mc.red, mc.green, mc.blue])
     }
     fn side_part(&mut self, unit: u64) -> bool {
-        super::records::gate_is_side_part(super::records::complex_of(unit as P))
+        let g = self.complex_rec(unit);
+        let (next, previous) = (g.complex.mNextPart, g.complex.mPreviousPart);
+        previous.is_some()
+            && match next {
+                None => true,
+                Some(nid) => self.0.units().get(nid).expect("live gate next").complex.mNextPart.is_none(),
+            }
     }
     fn land_building(&mut self, class: u64) -> bool {
-        crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
+        ee_sim::world::ClassView::from_world_handle(self.0, class).is_some_and(|c| c.land_building())
     }
-    fn ground_location(&mut self, class: u64, point: [f32; 3]) -> [f32; 3] {
-        let mut p = Ge3DPoint::new(point[0], point[1], point[2]);
-        crate::gamecpp::gameops_direct::uc_ground_location(class as P, &[ptr(&mut p)], &[]);
-        [p.x, p.y, p.z]
+    fn ground_location(&mut self, class: u64, mut point: [f32; 3]) -> [f32; 3] {
+        use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_GROUND_LOCATION, EE_UNIT_CLASS_BODIES};
+        if let Some(cls) = self.0.unit_classes().by_handle(class) {
+            let cat = cls.fields.mCategory as usize;
+            let chosen = if cat < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_GROUND_LOCATION][cat] } else { 0 };
+            let ut = cls.fields.mUnitType as i64;
+            match chosen {
+                1 => point[2] = 0.0,
+                2 => {
+                    if point[2] < 0.0 {
+                        point[2] = 0.0;
+                    }
+                }
+                3 => point[2] = cls.fields.mCruiseAltitude,
+                4 => {
+                    if ut == 0x234 {
+                        point[2] = 0.0;
+                    }
+                }
+                5 => {
+                    if ut == 0x24 || ut == 0x41 {
+                        point[2] = 0.0;
+                    } else {
+                        point[2] += 0.001;
+                    }
+                }
+                6 => {
+                    let mz = self.mesh_z(point[0], point[1]);
+                    if mz >= point[2] {
+                        point[2] = mz;
+                    }
+                }
+                _ => {}
+            }
+        }
+        point
     }
     fn group_contains(&mut self, player: u64, unit: u64) -> bool {
-        crate::gamecpp::sim_calls::selected_contains(player as P, crate::gamecpp::records::complex_of(unit as P))
+        let complex = self.complex_handle(unit);
+        let Some(p) = self.player_rec(player) else { return false };
+        let g = p.objects.mSelectedGroup.raw() as u64;
+        self.0.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&complex))
     }
     fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
         let ru = list_unit(out);
-        let complex = crate::gamecpp::records::complex_of(unit as P);
-        let cx = crate::gamecpp::records::cx(complex);
+        let cx = &self.complex_rec(unit).complex;
         let object = Gobj(ru.head.source as usize);
-        let turrets = Gobj(crate::gamecpp::gameops_direct::un_get_model(complex, &[], &[]) as usize).num_parts();
+        let turrets = object.num_parts();
         ru.turret_angles.resize(turrets, 0.0);
         ru.turret_models.resize(turrets, 0);
         for i in 0..turrets {
@@ -954,10 +1012,8 @@ impl FillHost for GameFill {
         list_unit(out).set_name(&[]);
     }
     fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        list_unit(out).set_name(&super::wstr::bytes(
-            ee_sim::ids::StatsHandle::opt_raw(super::records::un(unit as P).mStats)
-                + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET,
-        ));
+        let stats = ee_sim::ids::StatsHandle::opt_raw(self.unit_rec(unit).unit.mStats);
+        list_unit(out).set_name(&super::wstr::bytes(stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET));
     }
     fn select(&mut self, out: *mut EeGfxFillUnit) {
         super::ro_lists::select_unit(std::ptr::from_mut(list_unit(out)) as usize);
@@ -966,21 +1022,18 @@ impl FillHost for GameFill {
         super::ro_lists::set_selected_unit(std::ptr::from_mut(list_unit(out)) as usize);
     }
     fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
-        let player = player as P;
-        let civ = ee_sim::units::player_objects::civilization_of(player as u64) as P;
-        let name = if !crate::gamecpp::records::player_is_human(player) && !crate::civilization::fields(civ).mUnchanged
-        {
-            std::ptr::addr_of!(crate::civilization::fields(civ).mName) as P
+        let Some(p) = self.player_rec(player) else { return };
+        let bytes = if !p.is_human() && !p.civilization.mUnchanged {
+            p.civilization.mName.as_obj().bytes().to_vec()
         } else {
-            super::player_name(player)
+            p.names.mName.bytes_vec()
         };
-        super::ro_lists::set_label(std::ptr::from_mut(list_unit(out)) as usize, &super::wstr::bytes(name));
+        super::ro_lists::set_label(std::ptr::from_mut(list_unit(out)) as usize, &bytes);
     }
     #[cfg_attr(test, allow(unused_mut, unused_variables))]
     fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
-        let unit = unit as P;
         let mut morale = EeGfxFillMorale::default();
-        let list = &super::records::cx(super::records::complex_of(unit)).mAffectingAreaEffects;
+        let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
         // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
         #[cfg(not(test))]
         for &item in list.items() {
@@ -1001,7 +1054,12 @@ impl FillHost for GameFill {
         morale
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
-        scaffolding_model(class as P, player as usize) as u64
+        let Some(cls) = self.0.unit_classes().by_handle(class) else { return 0 };
+        let Some(scaffolding) = cls.links.mScaffoldingClass else { return 0 };
+        let Some(pid) = ee_sim::ids::PlayerId::from_index(player as usize) else { return 0 };
+        let Some(p) = self.0.player(pid) else { return 0 };
+        let upgrade = p.objects.upgrades.get(usize::from(scaffolding.raw())).copied().unwrap_or(0) as P;
+        super::records::stats_links(upgrade).mModel.raw() as u64
     }
     fn unit(&mut self, world: &ee_sim::World, id: i32) -> u64 {
         u32::try_from(id)
@@ -1116,7 +1174,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     let frame = fill_frame(info);
     let selected = ee_sim::world::game_hooks::with_world(|sim_world| {
         let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
-        fill_object_fields(sim_world, view, fill_object_at(out), &frame, &mut transformation, &mut GameFill)
+        fill_object_fields(sim_world, view, fill_object_at(out), &frame, &mut transformation, &mut GameFill(sim_world))
     });
     if selected {
         super::ro_lists::select_object(out);
