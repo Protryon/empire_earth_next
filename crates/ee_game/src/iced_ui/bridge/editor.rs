@@ -223,8 +223,7 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             TriggerControlTarget::ButtonUp(control) => {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
-                    let mut f = [0.0f32; 4];
-                    direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                    direct::button_virtual_up(ctl);
                 }
             }
         },
@@ -618,8 +617,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             TriggerControlTarget::ButtonUp(control) => {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
-                    let mut f = [0.0f32; 4];
-                    direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                    direct::button_virtual_up(ctl);
                 }
             }
         },
