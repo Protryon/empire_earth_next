@@ -65,6 +65,44 @@ TRIGGER_WORKBENCH_MILESTONES = (
     'editor-triggers-areas',
 )
 
+# Per-region diff limits against A for the key regions each milestone is about:
+# {milestone: ((region_label, (x0_frac, y0_frac, x1_frac, y1_frac), max_region_diff_pct), ...)}
+# Thresholds are calibrated against measured A/B region diffs (catching wrong/blank panels while
+# permitting legitimate region-local text rasterization variance).
+REGION_LIMITS = {
+    'editor': (
+        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 10.0),
+    ),
+    'editor-map-tab': (
+        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 10.0),
+    ),
+    'editor-terrain-tab': (
+        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 12.0),
+    ),
+    'editor-players-tab': (
+        ('players panel', (0.0, 0.0, 800.0 / 1024.0, 600.0 / 768.0), 8.0),
+    ),
+    'editor-triggers-tab': (
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 8.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 5.0),
+    ),
+    'editor-triggers-conditions': (
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 10.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 10.0),
+    ),
+    'editor-triggers-effects': (
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 10.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 10.0),
+    ),
+    'editor-triggers-areas': (
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 10.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 10.0),
+    ),
+    'civ-builder': (
+        ('bonuses list', (520.0 / 1024.0, 208.0 / 768.0, 770.0 / 1024.0, 625.0 / 768.0), 15.0),
+    ),
+}
+
 # All 29 ui_iced config switches (crates/ee_game/src/app/settings.rs).
 ALL_ICED_SWITCHES = (
     'ui_iced.main_menu',
@@ -331,8 +369,17 @@ def _parse_ids(count_str, ids_str):
 
 
 def parse_ui_state(text):
-    """Extract form, stack, PT (ticks), selection, and editor tab/trigger_sub from a fixture <milestone>.txt dump."""
-    info = dict(form=None, stack=None, pt=None, selection=None, editor_tab=None, editor_trigger_sub=None)
+    """Extract form, stack, PT (ticks), selection, editor tab/trigger_sub, and iced probed editor state."""
+    info = dict(
+        form=None,
+        stack=None,
+        pt=None,
+        selection=None,
+        editor_tab=None,
+        editor_trigger_sub=None,
+        iced_editor_tab=None,
+        iced_trigger_sub=None,
+    )
     for line in text.splitlines():
         p = line.split()
         try:
@@ -347,6 +394,9 @@ def parse_ui_state(text):
             elif p[:1] == ['editor'] and len(p) >= 5 and p[1] == 'tab' and p[3] == 'trigger_sub':
                 info['editor_tab'] = int(p[2])
                 info['editor_trigger_sub'] = int(p[4])
+            elif p[:1] == ['iced_editor_tab'] and len(p) >= 4 and p[2] == 'iced_trigger_sub':
+                info['iced_editor_tab'] = int(p[1])
+                info['iced_trigger_sub'] = int(p[3])
         except (IndexError, ValueError):
             pass
     return info
@@ -422,7 +472,16 @@ def find_bmps(ev_dir):
 
 def milestone_state(ev_dir, name, summary_map, bmp_path=None):
     """Combine summary.json metadata and <name>.txt dump for a single milestone."""
-    state = dict(form=None, stack=None, pt=None, selection=None, editor_tab=None, editor_trigger_sub=None)
+    state = dict(
+        form=None,
+        stack=None,
+        pt=None,
+        selection=None,
+        editor_tab=None,
+        editor_trigger_sub=None,
+        iced_editor_tab=None,
+        iced_trigger_sub=None,
+    )
     txt = bmp_path.with_suffix('.txt') if bmp_path is not None else (ev_dir / f'{name}.txt')
     if txt.is_file():
         state.update(parse_ui_state(txt.read_text(encoding='latin-1', errors='replace')))
@@ -440,6 +499,10 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
             state['editor_tab'] = int(row['editor_tab'])
         if row.get('editor_trigger_sub') is not None:
             state['editor_trigger_sub'] = int(row['editor_trigger_sub'])
+        if row.get('iced_editor_tab') is not None:
+            state['iced_editor_tab'] = int(row['iced_editor_tab'])
+        if row.get('iced_trigger_sub') is not None:
+            state['iced_trigger_sub'] = int(row['iced_trigger_sub'])
     return state
 
 
@@ -496,11 +559,17 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
         tab_a, tab_b = state_a.get('editor_tab'), state_b.get('editor_tab')
         if tab_a != exp_tab or tab_b != exp_tab:
             issues.append(f'editor tab mismatch: expected {exp_tab} (A={tab_a}, B={tab_b})')
+        iced_tab_b = state_b.get('iced_editor_tab')
+        if iced_tab_b != exp_tab:
+            issues.append(f'iced probe editor tab mismatch: expected {exp_tab} (B_iced={iced_tab_b})')
         if 'editor_trigger_sub' in exp_ed:
             exp_sub = exp_ed['editor_trigger_sub']
             sub_a, sub_b = state_a.get('editor_trigger_sub'), state_b.get('editor_trigger_sub')
             if sub_a != exp_sub or sub_b != exp_sub:
                 issues.append(f'trigger sub-tab mismatch: expected {exp_sub} (A={sub_a}, B={sub_b})')
+            iced_sub_b = state_b.get('iced_trigger_sub')
+            if iced_sub_b != exp_sub:
+                issues.append(f'iced probe trigger sub-tab mismatch: expected {exp_sub} (B_iced={iced_sub_b})')
 
     if gameplay:
         gp_ok, gp_reason = check_gameplay_state(state_a, state_b)
@@ -531,6 +600,29 @@ def _crop_differs(img1, img2, box_frac, tolerance=8):
                     or abs(row1[i + 2] - row2[i + 2]) > tolerance):
                 return True
     return False
+
+
+def _region_diff_pct(img_a, img_b, box_frac, tolerance=8):
+    """Percentage of pixels inside fractional box (x0, y0, x1, y1) where img_a and img_b differ by > tolerance."""
+    wa, ha, ra = img_a
+    wb, hb, rb = img_b
+    w, h = wa, ha
+    pb = _padded(rb, hb, w, h)
+    x0 = max(0, int(box_frac[0] * w))
+    y0 = max(0, int(box_frac[1] * h))
+    x1 = min(w, int(box_frac[2] * w))
+    y1 = min(h, int(box_frac[3] * h))
+    diff = total = 0
+    for y in range(y0, y1):
+        row_a, row_b = ra[y], pb[y]
+        for x in range(x0, x1):
+            total += 1
+            i = x * 3
+            if (abs(row_a[i] - row_b[i]) > tolerance
+                    or abs(row_a[i + 1] - row_b[i + 1]) > tolerance
+                    or abs(row_a[i + 2] - row_b[i + 2]) > tolerance):
+                diff += 1
+    return round(diff * 100.0 / total, 4) if total else 0.0
 
 
 def _civ_builder_list_dark_share(img):
@@ -595,6 +687,15 @@ def check_content_assertions(images_a, images_b, tolerance):
             if share_a < 0.01 or share_b < 0.01:
                 fail('civ-builder',
                      f'civ-builder list appears blank (dark share A={share_a * 100:.2f}%, B={share_b * 100:.2f}% < 1.0%)')
+
+    # 4. Per-region diff limits against A for the key regions each milestone is about.
+    for name, regions in REGION_LIMITS.items():
+        if name not in images_a or name not in images_b:
+            continue
+        for label, box_frac, max_pct in regions:
+            pct = _region_diff_pct(images_a[name], images_b[name], box_frac, tolerance)
+            if pct > max_pct:
+                fail(name, f'region {label!r} diff {pct:.2f}% exceeds limit {max_pct:.2f}%')
 
     return failures
 
