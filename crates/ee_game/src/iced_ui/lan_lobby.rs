@@ -12,7 +12,7 @@
 //! `config.yaml` `ui_iced.lan_lobby` (default off).
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{ClientId, GameKey, LanTab};
+use ee_won_lobby::lanview::{ClientId, GameKey, LanTab, LobbyOptionFlag, LobbyOptionsState};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space};
 
@@ -185,6 +185,27 @@ pub struct Texts {
     pub kick: String,
     /// `ChatCtrl.Send`
     pub send: String,
+    /// `LobbyOptions.*`
+    pub common_options_title: String,
+    pub show_banners: String,
+    pub lobby_sound_effects: String,
+    pub chat_sound_effects: String,
+    pub staging_sound_effects: String,
+    pub lobby_music: String,
+    pub show_games_in_progress: String,
+    pub show_confirmations: String,
+    pub default_tab_label: String,
+    pub connection_speed_label: String,
+    pub connection_speeds: Vec<String>,
+    pub username_label: String,
+    pub network_options_title: String,
+    pub public_address_label: String,
+    pub local_address_label: String,
+    pub lan_broadcast_port_label: String,
+    pub change_label: String,
+    pub choose_network_adapter: String,
+    pub reset_filters: String,
+    pub restore_defaults: String,
 }
 
 impl Texts {
@@ -192,6 +213,7 @@ impl Texts {
     pub fn read(lookup: impl Fn(&str, &str) -> Option<String>) -> Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         let teams = (1..=8).map_while(|n| lookup("PlayerOptionsCtrl", &format!("TeamCombo{n}"))).collect();
+        let connection_speeds = (1..=6).map_while(|n| lookup("LobbyOptions", &format!("Speed{n}"))).collect();
         Texts {
             title: get("LobbyGlobal", "Lan"),
             direct_connect: get("LobbyGlobal", "DirectConnect"),
@@ -245,6 +267,26 @@ impl Texts {
             dissolve_game: get("GameStagingCtrl", "DissolveGame"),
             kick: get("GameUserListCtrl", "Kick"),
             send: get("ChatCtrl", "Send"),
+            common_options_title: get("LobbyOptions", "CommonOptionsTitle"),
+            show_banners: get("LobbyOptions", "ShowBanners"),
+            lobby_sound_effects: get("LobbyOptions", "LobbySoundEffects"),
+            chat_sound_effects: get("LobbyOptions", "ChatSoundEffects"),
+            staging_sound_effects: get("LobbyOptions", "StagingSoundEffects"),
+            lobby_music: get("LobbyOptions", "LobbyMusic"),
+            show_games_in_progress: get("LobbyOptions", "ShowGamesInProgress"),
+            show_confirmations: get("LobbyOptions", "ShowConfirmations"),
+            default_tab_label: get("LobbyOptions", "DefaultTab"),
+            connection_speed_label: get("LobbyOptions", "ConnectionSpeed"),
+            connection_speeds,
+            username_label: get("LobbyOptions", "UsernamePrompt"),
+            network_options_title: get("LobbyOptions", "NetworkOptionsTitle"),
+            public_address_label: get("LobbyOptions", "PublicAddress"),
+            local_address_label: get("LobbyOptions", "LocalAddress"),
+            lan_broadcast_port_label: get("LobbyOptions", "LANBroadcastPort"),
+            change_label: get("LobbyOptions", "Change"),
+            choose_network_adapter: get("LobbyOptions", "ChooseNetworkAdapter"),
+            reset_filters: get("LobbyOptions", "ResetFilters"),
+            restore_defaults: get("LobbyOptions", "RestoreDefaults"),
         }
     }
 
@@ -372,6 +414,9 @@ pub trait LanLobbyHost {
     fn staging_players(&mut self) -> Vec<StagingPlayer>;
     fn chat_log(&mut self) -> Vec<ChatEntry>;
     fn game_settings(&mut self) -> GameSettingsSummary;
+    fn lobby_options(&mut self) -> LobbyOptionsState {
+        LobbyOptionsState::default()
+    }
 }
 
 /// The lobby's state as the screen shows it.
@@ -387,6 +432,7 @@ pub struct Snapshot {
     pub chat: Vec<ChatEntry>,
     pub staging_players: Vec<StagingPlayer>,
     pub game_settings: GameSettingsSummary,
+    pub options: LobbyOptionsState,
     pub is_host: bool,
     pub is_ready: bool,
 }
@@ -413,6 +459,7 @@ impl Snapshot {
             chat: host.chat_log(),
             staging_players: host.staging_players(),
             game_settings: host.game_settings(),
+            options: host.lobby_options(),
             is_host: host.is_host(),
             is_ready: host.is_ready(),
         }
@@ -473,6 +520,16 @@ pub enum Message {
     KickPlayer(ClientId),
     CyclePlayerTeam(u8),
     CyclePlayerColor(u8),
+    ToggleOptionFlag(LobbyOptionFlag),
+    CycleDefaultTab,
+    CycleConnectionSpeed,
+    CycleLanUsername,
+    AddLanUsername,
+    RemoveLanUsername,
+    ChangeLanBroadcastPort,
+    ChooseNetworkAdapter,
+    ResetFilters,
+    RestoreDefaults,
 }
 
 /// The lobby's actions the screen asks for (run on the UI thread, `won/live.rs`).
@@ -509,6 +566,18 @@ pub enum Action {
         slot: u8,
         color: u8,
     },
+    SetOptionFlag {
+        flag: LobbyOptionFlag,
+        value: bool,
+    },
+    SetDefaultTab(String),
+    SetConnectionSpeed(usize),
+    AddLanUsername,
+    RemoveLanUsername,
+    ChangeLanBroadcastPort,
+    ChooseNetworkAdapter,
+    ResetFilters,
+    RestoreDefaults,
     ExitLobby,
 }
 
@@ -745,6 +814,53 @@ impl LanLobbyScreen {
                     None => Vec::new(),
                 }
             }
+            Message::ToggleOptionFlag(flag) => {
+                let slot = match flag {
+                    LobbyOptionFlag::ShowBanners => &mut self.snapshot.options.show_banners,
+                    LobbyOptionFlag::LobbySoundEffects => &mut self.snapshot.options.lobby_sound_effects,
+                    LobbyOptionFlag::ChatSoundEffects => &mut self.snapshot.options.chat_sound_effects,
+                    LobbyOptionFlag::StagingSoundEffects => &mut self.snapshot.options.staging_sound_effects,
+                    LobbyOptionFlag::LobbyMusic => &mut self.snapshot.options.lobby_music,
+                    LobbyOptionFlag::ShowGamesInProgress => &mut self.snapshot.options.show_games_in_progress,
+                    LobbyOptionFlag::ShowConfirmations => &mut self.snapshot.options.show_confirmations,
+                };
+                *slot = !*slot;
+                vec![Action::SetOptionFlag { flag, value: *slot }]
+            }
+            Message::CycleDefaultTab => {
+                let t = &self.snapshot.texts;
+                let choices = [&t.title, &t.direct_connect, &t.options_tab, &t.help_tab];
+                let cur = choices
+                    .iter()
+                    .position(|c| c.eq_ignore_ascii_case(&self.snapshot.options.default_tab))
+                    .unwrap_or(0);
+                let next = choices[(cur + 1) % choices.len()].clone();
+                self.snapshot.options.default_tab = next.clone();
+                vec![Action::SetDefaultTab(next)]
+            }
+            Message::CycleConnectionSpeed => {
+                let count = self.snapshot.texts.connection_speeds.len().max(1);
+                let next = (self.snapshot.options.connection_speed_index + 1) % count;
+                self.snapshot.options.connection_speed_index = next;
+                vec![Action::SetConnectionSpeed(next)]
+            }
+            Message::CycleLanUsername => {
+                let names = &self.snapshot.options.usernames;
+                if names.len() <= 1 {
+                    return Vec::new();
+                }
+                let cur = names.iter().position(|n| n == &self.snapshot.options.selected_username).unwrap_or(0);
+                let next = names[(cur + 1) % names.len()].clone();
+                self.snapshot.options.selected_username = next.clone();
+                self.snapshot.player_name = next.clone();
+                vec![Action::SetPlayerName(next)]
+            }
+            Message::AddLanUsername => vec![Action::AddLanUsername],
+            Message::RemoveLanUsername => vec![Action::RemoveLanUsername],
+            Message::ChangeLanBroadcastPort => vec![Action::ChangeLanBroadcastPort],
+            Message::ChooseNetworkAdapter => vec![Action::ChooseNetworkAdapter],
+            Message::ResetFilters => vec![Action::ResetFilters],
+            Message::RestoreDefaults => vec![Action::RestoreDefaults],
         }
     }
 
@@ -764,7 +880,10 @@ impl LanLobbyScreen {
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
         let (active_tab, game_tab_enabled) = match self.snapshot.mode {
             ViewMode::Browser => {
-                self.push_browser_layers(&mut layers, size, sx, sy);
+                match self.snapshot.active_tab {
+                    LanTab::Options => self.push_options_layers(&mut layers, size, sx, sy),
+                    _ => self.push_browser_layers(&mut layers, size, sx, sy),
+                }
                 (self.snapshot.active_tab.index(), false)
             }
             ViewMode::CreateModal => {
@@ -909,6 +1028,254 @@ impl LanLobbyScreen {
             lan.btn_refresh,
             size,
             ProbeWrap::new("lan_refresh", t.refresh_list.clone(), refresh_btn),
+        ));
+    }
+
+    fn push_options_layers<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let t = &self.snapshot.texts;
+        let o = &self.snapshot.options;
+        let won = &self.assets.won;
+        let opt = &won.layout.options;
+        let title_px = (13.5 * sy).max(10.0);
+        let lbl_px = (12.0 * sy).max(9.0);
+        let btn_px = (12.0 * sy).max(9.0);
+
+        // Outer sunken frame (`CommonOptions.cfg` `Frame`) over full-brightness `bkg_fleet.jpg`
+        layers.push(place_design(opt.outer_frame, size, SunkenFrame3D { thickness: 1.0, fill: None }));
+
+        // ---- Common Options framed group
+        layers.push(place_design(
+            opt.common_frame,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(options_group_style),
+        ));
+        layers.push(place_design(
+            opt.common_title,
+            size,
+            text(t.common_options_title.clone()).size(title_px).font(bold()).color(skin::TEXT_ACTIVE),
+        ));
+
+        let checks: [(&'static str, LobbyOptionFlag, bool, &str); 7] = [
+            ("lan_opt_banners", LobbyOptionFlag::ShowBanners, o.show_banners, &t.show_banners),
+            ("lan_opt_lobby_sfx", LobbyOptionFlag::LobbySoundEffects, o.lobby_sound_effects, &t.lobby_sound_effects),
+            ("lan_opt_chat_sfx", LobbyOptionFlag::ChatSoundEffects, o.chat_sound_effects, &t.chat_sound_effects),
+            (
+                "lan_opt_staging_sfx",
+                LobbyOptionFlag::StagingSoundEffects,
+                o.staging_sound_effects,
+                &t.staging_sound_effects,
+            ),
+            ("lan_opt_music", LobbyOptionFlag::LobbyMusic, o.lobby_music, &t.lobby_music),
+            (
+                "lan_opt_in_progress",
+                LobbyOptionFlag::ShowGamesInProgress,
+                o.show_games_in_progress,
+                &t.show_games_in_progress,
+            ),
+            ("lan_opt_confirm", LobbyOptionFlag::ShowConfirmations, o.show_confirmations, &t.show_confirmations),
+        ];
+        for (i, (key, flag, checked, label)) in checks.into_iter().enumerate() {
+            let y0 = opt.check_y0 + (i as f32) * opt.check_step;
+            let chk: Element<'_, Message, R> =
+                WonCheck::new(won.checkbox.clone(), checked, label.to_owned(), lbl_px, sx, sy)
+                    .on_press_maybe(Some(Message::ToggleOptionFlag(flag)))
+                    .into();
+            layers.push(place_design(
+                [opt.check_x0, y0, opt.check_x1, y0 + opt.check_h],
+                size,
+                ProbeWrap::new(key, label.to_owned(), chk),
+            ));
+        }
+
+        // Right column of Common Options: Default Tab, Connection Speed, Username + Add/Remove
+        let default_tab_val = if o.default_tab.is_empty() { t.title.clone() } else { o.default_tab.clone() };
+        let tab_combo: Element<'_, Message, R> =
+            WonCombo::new(won.combo_button.clone(), default_tab_val.clone(), lbl_px, sx, sy, true)
+                .on_press_maybe(Some(Message::CycleDefaultTab))
+                .into();
+        layers.push(place_design(
+            opt.default_tab_combo,
+            size,
+            ProbeWrap::new("lan_opt_default_tab", default_tab_val, tab_combo),
+        ));
+        layers.push(place_design(
+            opt.default_tab_label,
+            size,
+            container(
+                text(t.default_tab_label.trim_end_matches(':').to_owned())
+                    .size(lbl_px)
+                    .font(normal())
+                    .color(Color::WHITE),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center),
+        ));
+
+        let speed_val = t
+            .connection_speeds
+            .get(o.connection_speed_index)
+            .or_else(|| t.connection_speeds.first())
+            .cloned()
+            .unwrap_or_default();
+        let speed_combo: Element<'_, Message, R> =
+            WonCombo::new(won.combo_button.clone(), speed_val.clone(), lbl_px, sx, sy, true)
+                .on_press_maybe(Some(Message::CycleConnectionSpeed))
+                .into();
+        layers.push(place_design(opt.speed_combo, size, ProbeWrap::new("lan_opt_speed", speed_val, speed_combo)));
+        layers.push(place_design(
+            opt.speed_label,
+            size,
+            container(
+                text(t.connection_speed_label.trim_end_matches(':').to_owned())
+                    .size(lbl_px)
+                    .font(normal())
+                    .color(Color::WHITE),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center),
+        ));
+
+        let user_val = if o.selected_username.is_empty() {
+            self.snapshot.player_name.clone()
+        } else {
+            o.selected_username.clone()
+        };
+        let user_combo: Element<'_, Message, R> =
+            WonCombo::new(won.combo_button.clone(), user_val.clone(), lbl_px, sx, sy, true)
+                .on_press_maybe(Some(Message::CycleLanUsername))
+                .into();
+        layers.push(place_design(opt.username_combo, size, ProbeWrap::new("lan_opt_username", user_val, user_combo)));
+        layers.push(place_design(
+            opt.username_label,
+            size,
+            container(
+                text(t.username_label.trim_end_matches(':').to_owned()).size(lbl_px).font(normal()).color(Color::WHITE),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center),
+        ));
+
+        let add_user_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.add.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::AddLanUsername)
+                .into();
+        layers.push(place_design(
+            opt.btn_add_user,
+            size,
+            ProbeWrap::new("lan_opt_user_add", t.add.clone(), add_user_btn),
+        ));
+
+        let remove_user_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.remove.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::RemoveLanUsername)
+                .into();
+        layers.push(place_design(
+            opt.btn_remove_user,
+            size,
+            ProbeWrap::new("lan_opt_user_remove", t.remove.clone(), remove_user_btn),
+        ));
+
+        // ---- Advanced Network Options framed group
+        layers.push(place_design(
+            opt.network_frame,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(options_group_style),
+        ));
+        layers.push(place_design(
+            opt.network_title,
+            size,
+            text(t.network_options_title.clone()).size(title_px).font(bold()).color(skin::TEXT_ACTIVE),
+        ));
+        layers.push(place_design(
+            opt.public_addr,
+            size,
+            text(format!("{} {}", t.public_address_label, o.public_address))
+                .size(lbl_px)
+                .font(normal())
+                .color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            opt.local_addr,
+            size,
+            text(format!("{} {}", t.local_address_label, o.local_address))
+                .size(lbl_px)
+                .font(normal())
+                .color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            opt.broadcast_port,
+            size,
+            container(
+                text(format!("{} {}", t.lan_broadcast_port_label, o.lan_broadcast_port))
+                    .size(lbl_px)
+                    .font(normal())
+                    .color(Color::WHITE),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center),
+        ));
+
+        let change_port_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.change_label.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::ChangeLanBroadcastPort)
+                .into();
+        layers.push(place_design(
+            opt.btn_change_port,
+            size,
+            ProbeWrap::new("lan_opt_change_port", t.change_label.clone(), change_port_btn),
+        ));
+
+        let adapter_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.choose_network_adapter.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::ChooseNetworkAdapter)
+                .into();
+        layers.push(place_design(
+            opt.btn_choose_adapter,
+            size,
+            ProbeWrap::new("lan_opt_adapter", t.choose_network_adapter.clone(), adapter_btn),
+        ));
+
+        // ---- Bottom-right Reset Filters / Restore Defaults buttons
+        let reset_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.reset_filters.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::ResetFilters)
+                .into();
+        layers.push(place_design(
+            opt.btn_reset_filters,
+            size,
+            ProbeWrap::new("lan_opt_reset_filters", t.reset_filters.clone(), reset_btn),
+        ));
+
+        let restore_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.restore_defaults.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::RestoreDefaults)
+                .into();
+        layers.push(place_design(
+            opt.btn_restore_defaults,
+            size,
+            ProbeWrap::new("lan_opt_restore_defaults", t.restore_defaults.clone(), restore_btn),
         ));
     }
 
@@ -1578,6 +1945,14 @@ fn normal() -> Font {
 fn framed_box_style(_theme: &iced_core::Theme) -> container::Style {
     container::Style {
         background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.25).into()),
+        border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+        ..Default::default()
+    }
+}
+
+fn options_group_style(_theme: &iced_core::Theme) -> container::Style {
+    container::Style {
+        background: Some(skin::TRANSLUCENT_BG.into()),
         border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
         ..Default::default()
     }

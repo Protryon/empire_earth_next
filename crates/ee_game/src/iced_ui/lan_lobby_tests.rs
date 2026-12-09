@@ -632,3 +632,104 @@ fn pixels_of_direct_connect_tab() {
     let d = check(&mut simulator(&dc), "lan_lobby_direct_connect");
     assert_ne!(b, d);
 }
+
+fn options_snapshot() -> Snapshot {
+    let mut snap = browser();
+    snap.active_tab = LanTab::Options;
+    snap.options = LobbyOptionsState {
+        show_banners: true,
+        lobby_sound_effects: true,
+        chat_sound_effects: true,
+        staging_sound_effects: true,
+        lobby_music: true,
+        show_games_in_progress: true,
+        show_confirmations: true,
+        default_tab: "LAN".into(),
+        connection_speed_index: 2,
+        usernames: vec!["Augustus".into(), "Octavian".into()],
+        selected_username: "Augustus".into(),
+        public_address: "255.255.255.255".into(),
+        local_address: "10.0.0.1".into(),
+        lan_broadcast_port: 8601,
+    };
+    snap
+}
+
+#[test]
+fn options_tab_renders_and_dispatches_actions() {
+    theme::load_test_fonts();
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), options_snapshot());
+    {
+        let mut ui = simulator(&s);
+        ui.find("Common Options").expect("Common Options title");
+        ui.find("Advanced Network Options").expect("Network Options title");
+        ui.find("Public Address: 255.255.255.255").expect("Public Address");
+        ui.find("Local Address: 10.0.0.1").expect("Local Address");
+        ui.find("LAN Broadcast Port: 8601").expect("LAN Broadcast Port");
+        ui.click("Show Banners").expect("Show Banners check");
+        ui.click("Sound: Lobby Music").expect("Lobby Music check");
+        ui.click("Add").expect("Add username");
+        ui.click("Remove").expect("Remove username");
+        ui.click("Change").expect("Change port");
+        ui.click("Choose Network Adapter...").expect("Choose Network Adapter");
+        ui.click("Reset Filters").expect("Reset Filters");
+        ui.click("Restore Defaults").expect("Restore Defaults");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(
+            msgs,
+            vec![
+                Message::ToggleOptionFlag(LobbyOptionFlag::ShowBanners),
+                Message::ToggleOptionFlag(LobbyOptionFlag::LobbyMusic),
+                Message::AddLanUsername,
+                Message::RemoveLanUsername,
+                Message::ChangeLanBroadcastPort,
+                Message::ChooseNetworkAdapter,
+                Message::ResetFilters,
+                Message::RestoreDefaults,
+            ]
+        );
+    }
+    assert_eq!(
+        s.update(Message::ToggleOptionFlag(LobbyOptionFlag::ShowBanners)),
+        vec![Action::SetOptionFlag { flag: LobbyOptionFlag::ShowBanners, value: false }]
+    );
+    assert_eq!(s.update(Message::CycleDefaultTab), vec![Action::SetDefaultTab("Direct Connect".into())]);
+    assert_eq!(s.update(Message::CycleConnectionSpeed), vec![Action::SetConnectionSpeed(3)]);
+    assert_eq!(s.update(Message::CycleLanUsername), vec![Action::SetPlayerName("Octavian".into())]);
+    assert_eq!(s.update(Message::ChangeLanBroadcastPort), vec![Action::ChangeLanBroadcastPort]);
+    assert_eq!(s.update(Message::ChooseNetworkAdapter), vec![Action::ChooseNetworkAdapter]);
+    assert_eq!(s.update(Message::ResetFilters), vec![Action::ResetFilters]);
+    assert_eq!(s.update(Message::RestoreDefaults), vec![Action::RestoreDefaults]);
+
+    let keys = probe_keys(&s);
+    for k in [
+        "lan_opt_banners",
+        "lan_opt_lobby_sfx",
+        "lan_opt_chat_sfx",
+        "lan_opt_staging_sfx",
+        "lan_opt_music",
+        "lan_opt_in_progress",
+        "lan_opt_confirm",
+        "lan_opt_default_tab",
+        "lan_opt_speed",
+        "lan_opt_username",
+        "lan_opt_user_add",
+        "lan_opt_user_remove",
+        "lan_opt_change_port",
+        "lan_opt_adapter",
+        "lan_opt_reset_filters",
+        "lan_opt_restore_defaults",
+    ] {
+        assert!(keys.contains(&k), "missing probe key {k}");
+    }
+}
+
+#[test]
+fn pixels_of_options_tab() {
+    theme::load_test_fonts();
+    let opt = LanLobbyScreen::new(Assets::synthetic(), options_snapshot());
+    let b = check(&mut simulator(&LanLobbyScreen::new(Assets::synthetic(), browser())), "lan_lobby_browser");
+    let o = check(&mut simulator(&opt), "lan_lobby_options");
+    assert_ne!(b, o);
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_options", |size| opt.view::<Cpu>(size));
+}

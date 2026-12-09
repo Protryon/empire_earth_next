@@ -75,6 +75,36 @@ pub struct LanLobbyLayout {
     pub password_modal: [f32; 4],
 }
 
+/// `1024x768` rectangles for the WON LAN Options tab (`LanOptions.cfg` / `CommonOptions.cfg`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanOptionsLayout {
+    pub outer_frame: [f32; 4],
+    pub common_frame: [f32; 4],
+    pub common_title: [f32; 4],
+    pub check_x0: f32,
+    pub check_x1: f32,
+    pub check_y0: f32,
+    pub check_h: f32,
+    pub check_step: f32,
+    pub default_tab_combo: [f32; 4],
+    pub default_tab_label: [f32; 4],
+    pub speed_combo: [f32; 4],
+    pub speed_label: [f32; 4],
+    pub username_combo: [f32; 4],
+    pub username_label: [f32; 4],
+    pub btn_add_user: [f32; 4],
+    pub btn_remove_user: [f32; 4],
+    pub network_frame: [f32; 4],
+    pub network_title: [f32; 4],
+    pub public_addr: [f32; 4],
+    pub local_addr: [f32; 4],
+    pub broadcast_port: [f32; 4],
+    pub btn_change_port: [f32; 4],
+    pub btn_choose_adapter: [f32; 4],
+    pub btn_reset_filters: [f32; 4],
+    pub btn_restore_defaults: [f32; 4],
+}
+
 /// `1024x768` rectangles for the Staging Room.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StagingLayout {
@@ -167,6 +197,7 @@ pub struct WonLayout {
     pub login: LoginScreenLayout,
     pub internet: InternetLayout,
     pub lan: LanLobbyLayout,
+    pub options: LanOptionsLayout,
     pub staging: StagingLayout,
     pub dialog: DialogChromeLayout,
 }
@@ -231,6 +262,33 @@ impl WonLayout {
             col_ping_w: 50.0,
             create_modal: [353.0, 257.0, 670.0, 511.0],
             password_modal: [353.0, 290.0, 669.0, 466.0],
+        };
+        let options = LanOptionsLayout {
+            outer_frame: [9.0, 104.0, 1015.0, 687.0],
+            common_frame: [264.0, 154.0, 759.0, 433.0],
+            common_title: [273.0, 165.0, 500.0, 187.0],
+            check_x0: 282.0,
+            check_x1: 515.0,
+            check_y0: 194.0,
+            check_h: 20.0,
+            check_step: 34.0,
+            default_tab_combo: [524.0, 191.0, 639.0, 214.0],
+            default_tab_label: [644.0, 191.0, 752.0, 214.0],
+            speed_combo: [524.0, 219.0, 639.0, 242.0],
+            speed_label: [644.0, 219.0, 752.0, 242.0],
+            username_combo: [524.0, 247.0, 674.0, 270.0],
+            username_label: [679.0, 247.0, 752.0, 270.0],
+            btn_add_user: [524.0, 275.0, 577.0, 304.0],
+            btn_remove_user: [582.0, 275.0, 663.0, 304.0],
+            network_frame: [377.0, 443.0, 646.0, 598.0],
+            network_title: [386.0, 454.0, 640.0, 476.0],
+            public_addr: [386.0, 476.0, 640.0, 494.0],
+            local_addr: [386.0, 496.0, 640.0, 514.0],
+            broadcast_port: [386.0, 524.0, 556.0, 544.0],
+            btn_change_port: [559.0, 520.0, 636.0, 549.0],
+            btn_choose_adapter: [405.0, 559.0, 617.0, 588.0],
+            btn_reset_filters: [742.0, 648.0, 853.0, 677.0],
+            btn_restore_defaults: [864.0, 648.0, 1004.0, 677.0],
         };
         let staging = StagingLayout {
             game_label: [14.0, 106.0, 587.0, 123.0],
@@ -299,6 +357,6 @@ impl WonLayout {
             credits_dialog: [282.0, 164.0, 742.0, 604.0],
             lobby_modal: [252.0, 174.0, 772.0, 594.0],
         };
-        WonLayout { skin, root, login, internet, lan, staging, dialog }
+        WonLayout { skin, root, login, internet, lan, options, staging, dialog }
     }
 }

@@ -45,6 +45,37 @@ impl LanTab {
     }
 }
 
+/// A toggleable boolean preference in the WON lobby Options tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyOptionFlag {
+    ShowBanners,
+    LobbySoundEffects,
+    ChatSoundEffects,
+    StagingSoundEffects,
+    LobbyMusic,
+    ShowGamesInProgress,
+    ShowConfirmations,
+}
+
+/// Live state of the WON lobby `Options` tab (`LanOptions.cfg` / `CommonOptions.cfg`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LobbyOptionsState {
+    pub show_banners: bool,
+    pub lobby_sound_effects: bool,
+    pub chat_sound_effects: bool,
+    pub staging_sound_effects: bool,
+    pub lobby_music: bool,
+    pub show_games_in_progress: bool,
+    pub show_confirmations: bool,
+    pub default_tab: String,
+    pub connection_speed_index: usize,
+    pub usernames: Vec<String>,
+    pub selected_username: String,
+    pub public_address: String,
+    pub local_address: String,
+    pub lan_broadcast_port: u16,
+}
+
 /// One game LAN discovery or Direct Connect found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LanGame {
@@ -625,6 +656,149 @@ pub fn set_player_name(name: &str) {
 /// The name this player has on the LAN.
 pub fn player_name() -> String {
     crate::gameprv::lan_player_name()
+}
+
+fn prefs_flag(flag: crate::prefsobj::EeWonPrefsFlag) -> bool {
+    crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::Flag, flag as i64, 0) != 0
+}
+
+fn prefs_text(field: crate::prefsobj::EeWonPrefsText) -> String {
+    let Some(t) = crate::persistobj::game_text_out(crate::persistobj::EeWonPersistCall::Text, field as i64, 0) else {
+        return String::new();
+    };
+    let s = text(t);
+    crate::lobbytext::release(t);
+    s
+}
+
+fn public_address_string() -> String {
+    String::from_utf8_lossy(&crate::lobbyprv::public_addr().host_string(true)).into_owned()
+}
+
+/// Reads the live WON lobby Options tab state from `LobbyPersistentData` and the network layer.
+pub fn lobby_options() -> LobbyOptionsState {
+    use crate::persistobj::EeWonPersistCall as PC;
+    use crate::prefsobj::{EeWonPrefsFlag as F, EeWonPrefsText as T};
+    if !is_open() {
+        return LobbyOptionsState::default();
+    }
+    let speed = crate::persistobj::game_num(PC::ConnectionSpeed, 0, 0) as i32;
+    let speed_idx = crate::lobbyctl::connection_speed_index(speed).clamp(0, 5) as usize;
+    let port = crate::persistobj::game_num(PC::LanBroadcastPort, 0, 0).clamp(0, u16::MAX as isize) as u16;
+    let name_count = crate::persistobj::game_num(PC::LanNameCount, 0, 0).max(0) as usize;
+    let mut usernames = Vec::with_capacity(name_count);
+    for i in 0..name_count {
+        if let Some(p) = crate::persistobj::game_text_out(PC::LanNameAt, i as i64, 0) {
+            usernames.push(text(p));
+            crate::lobbytext::release(p);
+        }
+    }
+    let selected_username = prefs_text(T::LanName);
+    if !selected_username.is_empty() && !usernames.contains(&selected_username) {
+        usernames.insert(0, selected_username.clone());
+    }
+    LobbyOptionsState {
+        show_banners: prefs_flag(F::CrossPromotion),
+        lobby_sound_effects: prefs_flag(F::LobbySoundEffects),
+        chat_sound_effects: prefs_flag(F::ChatSoundEffects),
+        staging_sound_effects: prefs_flag(F::StagingSoundEffects),
+        lobby_music: prefs_flag(F::LobbyMusic),
+        show_games_in_progress: prefs_flag(F::ShowGamesInProgress),
+        show_confirmations: prefs_flag(F::ShowConfirmations),
+        default_tab: prefs_text(T::TabSelect),
+        connection_speed_index: speed_idx,
+        usernames,
+        selected_username,
+        public_address: public_address_string(),
+        local_address: String::from_utf8_lossy(&ee_won_net::ipobj::local_addr().host_string(true)).into_owned(),
+        lan_broadcast_port: port,
+    }
+}
+
+/// Updates a boolean flag in the WON lobby Options tab.
+pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
+    use crate::persistobj::EeWonPersistCall as PC;
+    use crate::prefsobj::EeWonPrefsFlag as F;
+    if !is_open() {
+        return;
+    }
+    let f = match flag {
+        LobbyOptionFlag::ShowBanners => F::CrossPromotion,
+        LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
+        LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
+        LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
+        LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
+        LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
+        LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
+    };
+    crate::persistobj::game_num(PC::ChangeFlag, f as i64, i64::from(value));
+}
+
+/// Updates the `Default Tab` preference (`TabSelect`).
+pub fn set_default_tab(name: &str) {
+    if !is_open() {
+        return;
+    }
+    let gstr = crate::gameprv::gstr_from_ascii(name.as_bytes()) as isize;
+    crate::persistobj::game_call_text(crate::persistobj::EeWonPersistCall::ChangeTabSelect, gstr, 0);
+    crate::lobbytext::release(gstr);
+}
+
+/// Updates the `Connection Speed` preference by combo index (`0..6`).
+pub fn set_connection_speed_index(index: usize) {
+    if !is_open() {
+        return;
+    }
+    let speed = crate::lobbyctl::connection_speed(index.min(5) as i32) as i64;
+    crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeConnectionSpeed, speed, 0);
+}
+
+/// Opens the lobby's `Add` LAN username dialog (`LanLogic` control 1).
+pub fn add_lan_name_dialog() {
+    if is_open() {
+        let _ = crate::lobbyprv::lan_call(crate::lanobj::EeWonLanCall::Control, 1);
+    }
+}
+
+/// Removes the currently selected LAN username (`LobbyRemoveLanName`).
+pub fn remove_lan_name() {
+    if is_open() {
+        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::RemoveLanName, 0, 0);
+    }
+}
+
+/// Opens the lobby's `LAN Broadcast Port` change dialog (`LanLogic` control 2).
+pub fn change_lan_broadcast_port_dialog() {
+    if is_open() {
+        let _ = crate::lobbyprv::lan_call(crate::lanobj::EeWonLanCall::Control, 2);
+    }
+}
+
+/// Opens the lobby's `Choose Network Adapter...` dialog (`InitLogic` control 3).
+pub fn choose_network_adapter_dialog() {
+    if is_open() {
+        let _ = crate::lobbyprv::logic_call(
+            crate::lobbyprv::Logic::Init,
+            crate::logics::EeWonLogicCall::InitControl,
+            3,
+            0,
+            0,
+        );
+    }
+}
+
+/// Resets server list filters (`LobbyResetFilters`).
+pub fn reset_filters() {
+    if is_open() {
+        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ResetFilters, 0, 0);
+    }
+}
+
+/// Restores default lobby options (`LobbyRestoreDefaults`).
+pub fn restore_defaults() {
+    if is_open() {
+        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::RestoreDefaults, 0, 0);
+    }
 }
 
 /// Which kind of modal dialog `lobbyops.rs` is currently running on the UI thread.

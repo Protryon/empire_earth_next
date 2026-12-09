@@ -81,6 +81,10 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
     fn game_settings(&mut self) -> lan_lobby::GameSettingsSummary {
         lan_lobby::GameSettingsSummary { game_name: lanview::game_name(), lines: option_lines() }
     }
+
+    fn lobby_options(&mut self) -> lanview::LobbyOptionsState {
+        lanview::lobby_options()
+    }
 }
 
 /// The current game's players: its clients with their slots (slot order; clients without a slot last).
@@ -154,6 +158,15 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
         A::KickPlayer(id) => lanview::kick(id, false),
         A::SetSlotTeam { slot, team } => lanview::set_slot_option(slot, SlotOption::Team, team),
         A::SetSlotColor { slot, color } => lanview::set_slot_option(slot, SlotOption::Color, color),
+        A::SetOptionFlag { flag, value } => lanview::set_lobby_option_flag(flag, value),
+        A::SetDefaultTab(tab_name) => lanview::set_default_tab(&tab_name),
+        A::SetConnectionSpeed(idx) => lanview::set_connection_speed_index(idx),
+        A::AddLanUsername => lanview::add_lan_name_dialog(),
+        A::RemoveLanUsername => lanview::remove_lan_name(),
+        A::ChangeLanBroadcastPort => lanview::change_lan_broadcast_port_dialog(),
+        A::ChooseNetworkAdapter => lanview::choose_network_adapter_dialog(),
+        A::ResetFilters => lanview::reset_filters(),
+        A::RestoreDefaults => lanview::restore_defaults(),
         A::ExitLobby => lanview::exit_lobby(),
     }
 }
