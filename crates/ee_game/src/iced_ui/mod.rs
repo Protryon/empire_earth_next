@@ -90,6 +90,8 @@ pub const FORM_RANDOM_MAP: u32 = 26;
 pub const FORM_CAMPAIGN: u32 = 8;
 /// The single player load game form (`dbuiforms.csv`, `single_player_load_game_screen`).
 pub const FORM_SP_LOAD: u32 = 13;
+/// The in-game load game form (`dbuiforms.csv`, `in_game_scenario_load_game_screen`).
+pub const FORM_IN_GAME_LOAD: u32 = 4;
 /// The scenario picker form (`dbuiforms.csv`, `scenario_load_screen`).
 pub const FORM_SCENARIO_LOAD: u32 = 20;
 /// The in-game pause/options menu (`dbuiforms.csv`, `in_game_options_form`).
@@ -144,6 +146,7 @@ pub enum ScreenId {
     RandomMap,
     Campaign,
     LoadSave,
+    InGameLoad,
     ScenarioPicker,
     PauseMenu,
     ChatLog,
@@ -172,13 +175,14 @@ pub enum ScreenId {
     WonStaging,
 }
 
-const ALL_SCREENS: [ScreenId; 32] = [
+const ALL_SCREENS: [ScreenId; 33] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
     ScreenId::RandomMap,
     ScreenId::Campaign,
     ScreenId::LoadSave,
+    ScreenId::InGameLoad,
     ScreenId::ScenarioPicker,
     ScreenId::PauseMenu,
     ScreenId::ChatLog,
@@ -220,6 +224,7 @@ impl ScreenId {
             ScreenId::RandomMap => FORM_RANDOM_MAP,
             ScreenId::Campaign => FORM_CAMPAIGN,
             ScreenId::LoadSave => FORM_SP_LOAD,
+            ScreenId::InGameLoad => FORM_IN_GAME_LOAD,
             ScreenId::ScenarioPicker => FORM_SCENARIO_LOAD,
             ScreenId::PauseMenu => FORM_PAUSE_MENU,
             ScreenId::ChatLog => FORM_CHAT_LOG,
@@ -256,6 +261,7 @@ impl ScreenId {
             FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
             FORM_CAMPAIGN => Some(ScreenId::Campaign),
             FORM_SP_LOAD => Some(ScreenId::LoadSave),
+            FORM_IN_GAME_LOAD => Some(ScreenId::InGameLoad),
             FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
             FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
             FORM_CHAT_LOG => Some(ScreenId::ChatLog),
@@ -311,7 +317,7 @@ impl ScreenId {
             ScreenId::Settings => s.mIcedSettings,
             ScreenId::RandomMap => s.mIcedRandomMap && !crate::gamecpp::records::lobby_options().mIsMultiplayer,
             ScreenId::Campaign => s.mIcedCampaign,
-            ScreenId::LoadSave => s.mIcedLoadSave,
+            ScreenId::LoadSave | ScreenId::InGameLoad => s.mIcedLoadSave,
             ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
             ScreenId::PauseMenu => s.mIcedPauseMenu,
             ScreenId::ChatLog => s.mIcedChatLog,
@@ -351,6 +357,7 @@ impl ScreenId {
                 | ScreenId::RandomMap
                 | ScreenId::Campaign
                 | ScreenId::LoadSave
+                | ScreenId::InGameLoad
                 | ScreenId::ScenarioPicker
                 | ScreenId::PostGame
                 | ScreenId::CivBuilder
@@ -386,6 +393,7 @@ impl ScreenId {
             ScreenId::RandomMap => "random map setup",
             ScreenId::Campaign => "campaign picker",
             ScreenId::LoadSave => "load game screen",
+            ScreenId::InGameLoad => "in-game load game screen",
             ScreenId::ScenarioPicker => "scenario picker",
             ScreenId::PauseMenu => "pause menu",
             ScreenId::ChatLog => "chat log dialog",

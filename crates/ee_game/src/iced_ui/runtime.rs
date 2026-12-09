@@ -55,6 +55,7 @@ impl Screen {
             Screen::Campaign(_) => ScreenId::Campaign,
             Screen::FilePicker(f) => match f.kind() {
                 file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
+                file_picker::FilePickerKind::InGameLoad => ScreenId::InGameLoad,
                 file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
             },
             Screen::PauseMenu(_) => ScreenId::PauseMenu,
@@ -191,6 +192,7 @@ impl Screen {
                     file_picker::Action::SelectLine { form, control, line } => {
                         ScreenAction::ListSelect { form, control, line }
                     }
+                    file_picker::Action::TriggerControl(control) => ScreenAction::TriggerFormControl(control),
                 })
                 .collect(),
             (Screen::PauseMenu(p), ScreenMessage::PauseMenu(msg)) => {
@@ -510,6 +512,7 @@ impl Runtime {
             OpenedTexts::FilePicker(kind, snap) => {
                 let id = match kind {
                     file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
+                    file_picker::FilePickerKind::InGameLoad => ScreenId::InGameLoad,
                     file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
                 };
                 if let Some(Screen::FilePicker(f)) = self.layer_mut(id) {

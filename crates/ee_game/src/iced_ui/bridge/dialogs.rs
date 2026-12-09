@@ -70,6 +70,13 @@ pub(super) fn run_action(form: Cpp, action: ScreenAction) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::save_load_ffi::dispatch(&mut host, event);
         }
+        ScreenAction::TriggerFormControl(control) => {
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                let mut f = [0.0f32; 4];
+                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            }
+        }
         ScreenAction::ListSelect { form: form_id, control, line } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);

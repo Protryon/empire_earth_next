@@ -207,9 +207,9 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     }
     let others = ALL_SCREENS.iter().filter(|&&s| set.contains(s)).count();
     assert_eq!(others, 5);
-    // every layer its own bit: 32 screens, the builder's four forms one layer
+    // every layer its own bit: 33 screens, the builder's four forms one layer
     let bits: BTreeSet<u64> = ALL_SCREENS.iter().map(|&s| ScreenSet::bit(s)).collect();
-    assert_eq!(bits.len(), 29);
+    assert_eq!(bits.len(), 30);
 }
 
 fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -344,6 +344,9 @@ fn the_hud_and_the_editors_pass_clicks_through() {
     }
     assert_eq!(ScreenId::CivSave.layer(), ScreenId::CivBuilder.layer());
     assert_ne!(ScreenId::LoadSave.layer(), ScreenId::ScenarioPicker.layer());
+    assert_ne!(ScreenId::InGameLoad.layer(), ScreenId::LoadSave.layer());
+    assert_eq!(ScreenId::from_form(FORM_IN_GAME_LOAD), Some(ScreenId::InGameLoad));
+    assert_eq!(ScreenId::InGameLoad.toolkit_form(), Some(FORM_IN_GAME_LOAD));
 }
 
 #[test]
@@ -1250,6 +1253,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = settings::Texts::read(&mut host, true);
     let _ = save_game::Snapshot::read(&mut host);
     let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
+    let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::InGameLoad);
     let _ = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
     let _ = splash::Snapshot::read(&mut host);
 

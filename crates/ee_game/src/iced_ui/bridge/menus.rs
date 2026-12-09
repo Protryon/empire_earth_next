@@ -40,6 +40,10 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
             OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, snap)
         }
+        ScreenId::InGameLoad => {
+            let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::InGameLoad);
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::InGameLoad, snap)
+        }
         ScreenId::ScenarioPicker => {
             let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
             OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
@@ -135,9 +139,10 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
                 m.updated_random_map = Some(Box::new(snap));
             }
         });
-    } else if matches!(screen, ScreenId::LoadSave | ScreenId::ScenarioPicker) {
+    } else if matches!(screen, ScreenId::LoadSave | ScreenId::InGameLoad | ScreenId::ScenarioPicker) {
         let kind = match screen {
             ScreenId::LoadSave => file_picker::FilePickerKind::LoadGame,
+            ScreenId::InGameLoad => file_picker::FilePickerKind::InGameLoad,
             _ => file_picker::FilePickerKind::Scenario,
         };
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());

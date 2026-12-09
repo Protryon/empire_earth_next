@@ -54,6 +54,7 @@ impl OpenedTexts {
             OpenedTexts::RandomMap(_) => ScreenId::RandomMap,
             OpenedTexts::Campaign(_) => ScreenId::Campaign,
             OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, _) => ScreenId::LoadSave,
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::InGameLoad, _) => ScreenId::InGameLoad,
             OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, _) => ScreenId::ScenarioPicker,
             OpenedTexts::PauseMenu(_) => ScreenId::PauseMenu,
             OpenedTexts::ChatLog(_) => ScreenId::ChatLog,
@@ -139,6 +140,7 @@ pub(super) enum ScreenAction {
         event: u32,
     },
     SaveLoadEvent(u32),
+    TriggerFormControl(u32),
     ListSelect {
         form: u32,
         control: u32,
@@ -181,6 +183,7 @@ impl ScreenAction {
                 | ScreenAction::Settings(settings::Action::Event(_))
                 | ScreenAction::LobbyEvent { .. }
                 | ScreenAction::SaveLoadEvent(_)
+                | ScreenAction::TriggerFormControl(_)
                 | ScreenAction::PauseMenuEvent(_)
                 | ScreenAction::ChatEvent(_)
                 | ScreenAction::PostGameEvent(_)

@@ -470,6 +470,15 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
     total_calls += audit_screen("load_save", s.view::<AuditR>(SIZE), 5);
     audited += 1;
 
+    // 6b. in_game_load (file_picker InGameLoad form 4 with real English texts + 2 save files)
+    let s = file_picker::FilePicker::new(
+        file_picker::FilePickerKind::InGameLoad,
+        file_picker::Assets::synthetic(),
+        file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::InGameLoad),
+    );
+    total_calls += audit_screen("in_game_load", s.view::<AuditR>(SIZE), 5);
+    audited += 1;
+
     // 7. scenario_picker (file_picker Scenario with real English texts + 2 scenario files)
     let s = file_picker::FilePicker::new(
         file_picker::FilePickerKind::Scenario,
@@ -836,6 +845,6 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
     total_calls += audit_screen("won_staging", s.view::<AuditR>(SIZE), 10);
     audited += 1;
 
-    assert_eq!(audited, 29, "every one of the 29 iced screens must be audited");
+    assert_eq!(audited, 30, "every one of the 30 iced screens must be audited");
     eprintln!("OK: audited {audited} iced screens with {total_calls} total non-empty text draw calls");
 }
