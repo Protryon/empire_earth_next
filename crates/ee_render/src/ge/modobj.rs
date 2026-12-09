@@ -259,8 +259,11 @@ pub struct EeGeModel {
     clip: [bool; 6],
     /// Generational handle in `World::collision` (NULL for procedural / unloaded models).
     collision_id: ee_sim::geom::collision::CollisionModelId,
-    /// Generational handle in `Renderer::model_store` (`None` until registered via `store_loaded` or dynamic sync).
+    /// Generational handle in `Renderer::model_store` for static (glTF/CEM) models (`None` until registered).
     render_model_id: Option<crate::renderer::model_store::ModelId>,
+    /// Separate generational handle in `Renderer::model_store` for dynamic/procedural/effect draws, so drawing a
+    /// static model through `RecordTarget::Effects` never overwrites its static `render_model_id`.
+    dynamic_render_model_id: Option<crate::renderer::model_store::ModelId>,
 }
 
 /// Every access to an object is one short statement: a host call may come back in and use it.
@@ -560,6 +563,7 @@ impl EeGeModel {
             clip: [false; 6],
             collision_id: ee_sim::geom::collision::CollisionModelId::NULL,
             render_model_id: None,
+            dynamic_render_model_id: None,
         }
     }
 
@@ -619,10 +623,19 @@ impl EeGeModel {
         // (e.g. during shutdown), `with_active_renderer` is a safe no-op, and generational `ModelId`s
         // guarantee a stale id can never alias a newly registered model.
         #[cfg(not(test))]
-        if let Some(id) = m.render_model_id.take() {
-            crate::gx::ffi::with_active_renderer(|r| {
-                r.unregister_model(id);
-            });
+        {
+            let static_id = m.render_model_id.take();
+            let dyn_id = m.dynamic_render_model_id.take();
+            if static_id.is_some() || dyn_id.is_some() {
+                crate::gx::ffi::with_active_renderer(|r| {
+                    if let Some(id) = static_id {
+                        r.unregister_model(id);
+                    }
+                    if let Some(id) = dyn_id {
+                        r.unregister_model(id);
+                    }
+                });
+            }
         }
         for i in 0..m.frame_count {
             if !m.is_shared(i) {
@@ -1713,6 +1726,12 @@ impl EeGeModel {
     }
     pub fn set_render_model_id(&mut self, id: Option<crate::renderer::model_store::ModelId>) {
         self.render_model_id = id;
+    }
+    pub fn dynamic_render_model_id(&self) -> Option<crate::renderer::model_store::ModelId> {
+        self.dynamic_render_model_id
+    }
+    pub fn set_dynamic_render_model_id(&mut self, id: Option<crate::renderer::model_store::ModelId>) {
+        self.dynamic_render_model_id = id;
     }
 }
 

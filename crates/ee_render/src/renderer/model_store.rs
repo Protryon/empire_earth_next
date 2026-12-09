@@ -381,13 +381,15 @@ impl ModelStore {
         id
     }
 
-    /// Replaces an existing [`ModelId`] in place as dynamic if still live; otherwise inserts a new dynamic entry.
+    /// Replaces an existing dynamic [`ModelId`] in place if still live and dynamic; otherwise inserts a new dynamic
+    /// entry. Never overwrites a static slot or flips it to dynamic.
     pub fn update_dynamic(&mut self, existing: Option<ModelId>, model: LoadedModel) -> ModelId {
         if let Some(id) = existing {
-            if let Some(slot) = self.models.get_mut(id) {
-                *slot = model;
-                self.set_slot(id, true);
-                return id;
+            if self.is_dynamic(id) {
+                if let Some(slot) = self.models.get_mut(id) {
+                    *slot = model;
+                    return id;
+                }
             }
         }
         self.insert_dynamic(model)

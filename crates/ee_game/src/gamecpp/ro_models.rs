@@ -474,8 +474,9 @@ mod live {
             let model_id = if let Some(id) = static_id {
                 Some(id)
             } else {
+                let existing_dyn = root.dynamic_render_model_id();
                 let synced = with_renderer(|r| {
-                    r.sync_dynamic_model(existing_id, &proc_keys, |meshes| {
+                    r.sync_dynamic_model(existing_dyn, &proc_keys, |meshes| {
                         let mut built: Vec<Option<LoadedNode>> = proc_nodes
                             .iter()
                             .zip(proc_keys.iter())
@@ -546,8 +547,8 @@ mod live {
                         Some(LoadedModel { root })
                     })
                 });
-                if synced != existing_id {
-                    (*cppobj::counted::<EeGeModel>(model.addr())).set_render_model_id(synced);
+                if synced != existing_dyn {
+                    (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
                 }
                 synced
             };
@@ -615,9 +616,10 @@ mod live {
             {
                 Some(id)
             } else {
+                let existing_dyn = root.dynamic_render_model_id();
                 let key = ge_mesh_key(model, &[]);
                 let synced = with_renderer(|r| {
-                    r.sync_dynamic_model(existing_id, std::slice::from_ref(&key), |meshes| {
+                    r.sync_dynamic_model(existing_dyn, std::slice::from_ref(&key), |meshes| {
                         let mesh = meshes.id(key.clone(), || ge_mesh_data(model));
                         let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
                         let lod_count = root.lod_count();
@@ -670,8 +672,8 @@ mod live {
                         })
                     })
                 });
-                if synced != existing_id {
-                    (*cppobj::counted::<EeGeModel>(model.addr())).set_render_model_id(synced);
+                if synced != existing_dyn {
+                    (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
                 }
                 synced
             };

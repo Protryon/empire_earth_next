@@ -136,9 +136,9 @@ impl Renderer {
         self.models.retain_meshes(&keep);
     }
 
-    /// Returns `existing` when it is still live and its hierarchy's [`models::MeshKey`]s match `keys`; otherwise
-    /// invokes `build` with `&mut MeshTable` so missing meshes are extracted lazily and updates (or inserts) the
-    /// dynamic [`gltf_mesh::LoadedModel`] in [`model_store::ModelStore`].
+    /// Returns `existing` when it is still a live dynamic entry and its hierarchy's [`models::MeshKey`]s match `keys`;
+    /// otherwise invokes `build` with `&mut MeshTable` so missing meshes are extracted lazily and updates (or inserts)
+    /// the dynamic [`gltf_mesh::LoadedModel`] in [`model_store::ModelStore`] without touching any static slot.
     pub fn sync_dynamic_model(
         &mut self,
         existing: Option<model_store::ModelId>,
@@ -146,7 +146,7 @@ impl Renderer {
         build: impl FnOnce(&mut models::MeshTable) -> Option<gltf_mesh::LoadedModel>,
     ) -> Option<model_store::ModelId> {
         if let Some(id) = existing {
-            if self.model_store.matches_keys(id, keys) {
+            if self.model_store.is_dynamic(id) && self.model_store.matches_keys(id, keys) {
                 return Some(id);
             }
         }
