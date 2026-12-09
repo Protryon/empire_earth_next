@@ -514,7 +514,7 @@ mod imp {
                     let mm = model(m);
                     ee_render::ge::modobj::EeGeModel::compute_normals(mm);
                     ee_ge_mod_compute_bounding_volumes(mm);
-                    let post = (*xf).m;
+                    let post = xf.m;
                     EeGeModel::with_root_draw(mm, |d, path| d.set_post(path, post));
                     *out_center = *(ee_ge_mod_ptr(mm, EeGeModPtr::Center) as *const Ge3DPoint);
                     0
