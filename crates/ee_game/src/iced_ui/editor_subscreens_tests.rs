@@ -41,11 +41,20 @@ impl FakeSubscreensHost {
             (20519, "Player Page 1"),
             (20520, "Player Page 2"),
             (20521, "Tech Tree"),
+            (20522, "Set All Players"),
             (20523, "Player"),
+            (20528, "Enable Technologies"),
+            (20529, "Disable Technologies"),
+            (20530, "Unit Types"),
+            (20531, "Units"),
+            (20532, "Buildings"),
+            (20533, "Technologies"),
+            (20534, "Wonders"),
             (20543, "Map Image"),
             (20544, "Movie"),
             (20545, "Sound Over"),
             (20546, "Options"),
+            (20547, "Display Epochs"),
             (20548, "End Epoch"),
             (20549, "Scenario Instructions"),
             (20550, "Aftermath"),
@@ -103,9 +112,12 @@ impl FakeSubscreensHost {
         h.lists.insert(CTL_AREA_ENTRY_LIST, vec!["Start Camp".into(), "River Crossing".into()]);
         h.selections.insert(CTL_AREA_ENTRY_LIST, 0);
         h.labels.insert(CTL_AREA_NAME_EDIT, "Start Camp".into());
+        h.lists.insert(CTL_UNIT_LIST, vec!["Clubman".into(), "Slinger".into()]);
+        h.selections.insert(CTL_UNIT_LIST, 0);
         h.lists.insert(CTL_TECH_ENABLED_LIST, vec!["Clubman".into(), "Granary".into()]);
         h.selections.insert(CTL_TECH_ENABLED_LIST, 0);
         h.lists.insert(CTL_TECH_DISABLED_LIST, vec!["Catapult".into()]);
+        h.checked.insert(CTL_TECH_UNIT_TYPE_BASE);
         h.player_colors.insert(0, [0, 0, 255]);
         h.player_colors.insert(1, [255, 0, 0]);
         h
@@ -197,8 +209,10 @@ fn snapshot_reads_host_and_maps_form_tabs() {
     assert_eq!(snap_empty.selected_area, None);
     assert!(snap_empty.groups_tree.is_empty());
     assert_eq!(snap_empty.selected_group, None);
-    assert!(snap_empty.tech_palette.is_empty());
-    assert_eq!(snap_empty.selected_tech, None);
+    assert!(snap_empty.tech_enabled_items.is_empty());
+    assert!(snap_empty.tech_disabled_items.is_empty());
+    assert_eq!(snap_empty.tech_enabled_selection, None);
+    assert_eq!(snap_empty.tech_disabled_selection, None);
     assert!(snap_empty.status_text.is_empty());
     assert!(snap_empty.help_text.is_empty());
     // No hardcoded MAP_SIZES fallback when live map width combo is empty
@@ -249,10 +263,10 @@ fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
     assert_eq!(snap.area_props.len(), 5);
     assert_eq!(snap.area_props[1].value, PropertyValue::Number { value: 10, min: 0, max: 400, step: 1 });
     assert_eq!(snap.area_props[4].value, PropertyValue::Number { value: 90, min: 0, max: 400, step: 1 });
-    assert_eq!(snap.selected_tech, Some(2));
-    assert_eq!(snap.tech_epoch_props[0].label, "Startepoche");
-    assert_eq!(snap.tech_epoch_props[0].value, PropertyValue::Number { value: 3, min: 1, max: 14, step: 1 });
-    assert_eq!(snap.tech_epoch_props[1].value, PropertyValue::Number { value: 10, min: 1, max: 14, step: 1 });
+    assert_eq!(snap.tech_enabled_selection, None);
+    assert_eq!(snap.tech_disabled_selection, Some(0));
+    assert_eq!(snap.start_epoch_label, "Startepoche");
+    assert_eq!(snap.set_all_players_label, "Set All Players");
 }
 
 #[test]
@@ -326,27 +340,30 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     assert_eq!(screen.update(Message::ExportText), vec![Action::TriggerControl(CTL_INSTR_EXPORT)]);
     assert_eq!(screen.update(Message::FindText), vec![Action::ScenarioEvent(EE_SCREENS_SE_FIND_TEXT)]);
 
-    // Groups subscreen
+    // Groups (unit list) subscreen
     screen.update(Message::SelectSubscreen(SubscreenKind::Groups));
-    let count = screen.snapshot().groups_tree.len();
-    screen.update(Message::NewGroup);
-    assert_eq!(screen.snapshot().groups_tree.len(), count + 1);
-    screen.update(Message::DeleteGroup);
-    assert_eq!(screen.snapshot().groups_tree.len(), count);
-
-    // Tech subscreen
-    screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
     assert_eq!(
-        screen.update(Message::TechEpochChanged(PropertyChange::Number(1, 3))),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]
+        screen.update(Message::GroupTreeSelect(2)),
+        vec![Action::SelectListLine { control: CTL_UNIT_LIST, line: 1 }]
     );
-    screen.update(Message::SelectTech(0));
-    assert_eq!(screen.update(Message::ToggleSelectedTech), vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]);
-    assert!(screen.snapshot().disabled_techs.contains(&0));
-    screen.update(Message::EnableAllTechs);
-    assert!(screen.snapshot().disabled_techs.is_empty());
-    screen.update(Message::DisableAllTechs);
-    assert_eq!(screen.snapshot().disabled_techs.len(), screen.snapshot().tech_palette.len());
+    assert_eq!(screen.snapshot().selected_group, Some(2));
+
+    // Tech subscreen (`screens/editor_players.rs:691-733`)
+    screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
+    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + 2)]);
+    assert_eq!(screen.snapshot().tech_active_type, 2);
+    assert_eq!(
+        screen.update(Message::SelectEnabledTech(1)),
+        vec![Action::SelectListLine { control: CTL_TECH_ENABLED_LIST, line: 1 }]
+    );
+    assert_eq!(
+        screen.update(Message::SelectDisabledTech(0)),
+        vec![Action::SelectListLine { control: CTL_TECH_DISABLED_LIST, line: 0 }]
+    );
+    assert_eq!(screen.update(Message::TechMoveArrow(0)), vec![Action::TriggerControl(CTL_TECH_SELECT_BASE)]);
+    assert_eq!(screen.update(Message::TechMoveArrow(3)), vec![Action::TriggerControl(CTL_TECH_SELECT_BASE + 3)]);
+    assert_eq!(screen.update(Message::ToggleDisplayEpochs), vec![Action::TriggerControl(CTL_TECH_DISPLAY_EPOCH)]);
+    assert!(screen.snapshot().tech_display_epochs);
     assert_eq!(screen.update(Message::OpenCivBuilder), vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)]);
 
     // Close dialog

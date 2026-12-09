@@ -672,3 +672,197 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("EditorTriggersScreen must use only built-in font families");
     assert!(!et_fonts.is_empty());
 }
+
+#[test]
+fn every_iced_screen_string_id_resolves_in_real_string_table() {
+    struct RealStringHost {
+        seen: BTreeSet<u32>,
+        missing: Vec<u32>,
+        active_tab: usize,
+    }
+
+    impl RealStringHost {
+        fn new() -> Self {
+            Self { seen: BTreeSet::new(), missing: Vec::new(), active_tab: 0 }
+        }
+
+        fn resolve(&mut self, id: u32) -> String {
+            self.seen.insert(id);
+            let text = u16::try_from(id).ok().and_then(ee_base::util::strings::resource_string);
+            match text {
+                Some(s) if !s.is_empty() => s.to_string(),
+                _ => {
+                    self.missing.push(id);
+                    String::new()
+                }
+            }
+        }
+    }
+
+    impl scenario_editor::ScenarioEditorHost for RealStringHost {
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn list_selection(&mut self, _control: u32) -> Option<usize> {
+            None
+        }
+        fn is_checked(&mut self, _control: u32) -> bool {
+            false
+        }
+        fn active_tab_index(&mut self) -> usize {
+            self.active_tab
+        }
+        fn ui_hidden(&mut self) -> bool {
+            false
+        }
+    }
+
+    impl editor_subscreens::EditorSubscreensHost for RealStringHost {
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn active_tab_index(&mut self) -> usize {
+            self.active_tab
+        }
+    }
+
+    impl editor_triggers::EditorTriggersHost for RealStringHost {
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn list_selection(&mut self, _control: u32) -> Option<usize> {
+            None
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            false
+        }
+        fn is_checked(&mut self, _control: u32) -> bool {
+            false
+        }
+    }
+
+    impl campaign_editor::CampaignEditorUiHost for RealStringHost {
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn edit_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn list_selected(&mut self, _control: u32) -> Option<usize> {
+            None
+        }
+        fn combo_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn combo_selected(&mut self, _control: u32) -> Option<usize> {
+            None
+        }
+        fn is_unlocked(&mut self) -> bool {
+            false
+        }
+    }
+
+    impl civ_choice::CivChoiceUiHost for RealStringHost {
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
+            (Vec::new(), None)
+        }
+        fn stats_list(&mut self) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+        fn is_power_level(&mut self, _level: u32) -> bool {
+            false
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            false
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+    }
+
+    let mut host = RealStringHost::new();
+
+    // 1. Scenario Editor main shell (all 7 form tabs + EDITOR_TABS & TOOLBAR_BUTTONS help strings)
+    for tab in 0..7 {
+        host.active_tab = tab;
+        let _ = scenario_editor::Snapshot::read(&mut host);
+    }
+    for spec in crate::screens::editor_form::EDITOR_TABS {
+        host.resolve(spec.help);
+    }
+    for spec in crate::screens::editor_form::TOOLBAR_BUTTONS {
+        host.resolve(spec.help);
+    }
+
+    // 2. Scenario Editor sub-screens (Map, Players, Areas, Instructions, Groups, Tech)
+    for tab in 0..7 {
+        host.active_tab = tab;
+        let _ = editor_subscreens::Snapshot::read(&mut host);
+    }
+
+    // 3. Trigger Editor (Triggers, Conditions, Effects, Objects, Areas)
+    let _ = editor_triggers::Snapshot::read(&mut host);
+
+    // 4. Campaign Editor
+    let _ = campaign_editor::Snapshot::read(&mut host);
+
+    // 5. Civ Choice
+    let _ = civ_choice::Snapshot::read(&mut host);
+
+    assert!(host.seen.len() >= 80, "expected >= 80 resolved string IDs, got {}", host.seen.len());
+    assert!(
+        host.missing.is_empty(),
+        "iced screens reference string table IDs missing from the real English string table: {:?}",
+        host.missing
+    );
+
+    // Also verify on-disk retail / open-data tree if present (`EE_DATA_ROOT`, `build/data-root`, `build/open_data/tree`).
+    let candidates = [
+        std::env::var_os("EE_DATA_ROOT").map(std::path::PathBuf::from),
+        Some(std::path::PathBuf::from("build/data-root")),
+        Some(std::path::PathBuf::from("build/open_data/tree")),
+    ];
+    let data_root = candidates.into_iter().flatten().find(|p| p.join("Data/db/dbuicontrols.csv").is_file());
+    let Some(root) = data_root else {
+        eprintln!(
+            "SKIP: no EE_DATA_ROOT / build/data-root / build/open_data/tree found for on-disk dbuicontrols.csv check ({} in-process string IDs verified)",
+            host.seen.len()
+        );
+        return;
+    };
+    let csv = std::fs::read_to_string(root.join("Data/db/dbuicontrols.csv")).expect("read dbuicontrols.csv");
+    assert!(
+        csv.contains("campaign_editor_form") && csv.contains(",30202,") && csv.contains(",7063,"),
+        "dbuicontrols.csv under {} did not contain expected campaign_editor_form string IDs",
+        root.display()
+    );
+    eprintln!(
+        "OK: resolved {} unique iced screen string IDs against real English string table + verified {}",
+        host.seen.len(),
+        root.join("Data/db/dbuicontrols.csv").display()
+    );
+}

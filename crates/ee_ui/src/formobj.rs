@@ -998,6 +998,14 @@ impl EeUiForm {
         0
     }
 
+    pub(crate) fn entity_group_by_id_ptr(&self, id: u32) -> crate::direct::Cpp {
+        core::ptr::with_exposed_provenance_mut(self.entity_group_by_id(id) as usize)
+    }
+
+    pub(crate) fn mouse_location(&self) -> (f32, f32) {
+        self.with(|s| (s.mouse.x, s.mouse.y))
+    }
+
     pub(crate) fn control_by_id_ptr(&self, id: u32) -> crate::direct::Cpp {
         core::ptr::with_exposed_provenance_mut(self.control_by_id(id) as usize)
     }

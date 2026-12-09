@@ -12,7 +12,7 @@ use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::cppobj;
 use ee_render::ge::prim::{EeGePrim, EeGePrimKind};
 use ee_ui::direct::{self, Cpp};
-use ee_ui::listobj::{EeUiListCall as L, EeUiListSlot};
+use ee_ui::listobj::{EeUiListCall as L, EeUiListSlot, TerrainTypeParts};
 
 use crate::gamecpp::globals::get;
 use crate::screens::editor_setnx::*;
@@ -39,23 +39,13 @@ struct ColorLine {
     end: *const [f32; 3],
 }
 
-/// The type list's own parts (once `EESEUITerrainTypeLB::mText`, `mCopyText`, `mBitmap`, `mIsSelectionFramed`)
-/// plus the live `(name, category)` metadata stored directly on the `EeUiList` instance.
-struct TypeParts {
-    text: usize,
-    copy_text: usize,
-    bitmap: usize,
-    framed: bool,
-    entries: Vec<(String, String)>,
+fn read_parts<R>(ctl: Option<ee_ui::listobj::ListRef>, get: impl FnOnce(&TerrainTypeParts) -> R) -> R {
+    ctl.and_then(|l| l.with_terrain_parts(get)).expect("a terrain type list")
 }
 
-fn read_parts<R>(ctl: Option<ee_ui::listobj::ListRef>, get: impl FnOnce(&TypeParts) -> R) -> R {
-    ctl.and_then(|l| l.with_user_data::<TypeParts, _>(get)).expect("a terrain type list")
-}
-
-fn with_parts(ctl: Option<ee_ui::listobj::ListRef>, set: impl FnOnce(&mut TypeParts)) {
+fn with_parts(ctl: Option<ee_ui::listobj::ListRef>, set: impl FnOnce(&mut TerrainTypeParts)) {
     if let Some(l) = ctl {
-        l.with_user_data_mut::<TypeParts, _>(set);
+        l.with_terrain_parts_mut(set);
     }
 }
 
@@ -66,9 +56,15 @@ pub(crate) fn type_list_made(ctl: Cpp, entries: Vec<(String, String)>) {
     // SAFETY: the game's font (or NULL)
     let (text, copy_text) =
         unsafe { (cppobj::made::ee_ge_text_make(font) as usize, cppobj::made::ee_ge_text_make(font) as usize) };
-    let p = TypeParts { text, copy_text, bitmap: cppobj::made::ee_ge_bitmap_make() as usize, framed: false, entries };
+    let p = TerrainTypeParts {
+        text,
+        copy_text,
+        bitmap: cppobj::made::ee_ge_bitmap_make() as usize,
+        framed: false,
+        entries,
+    };
     if let Some(l) = direct::list(ctl) {
-        l.set_user_data(p);
+        l.set_terrain_parts(p);
     }
 }
 
@@ -285,11 +281,13 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             unsafe { cppobj::made::ee_ge_text_free(read_parts(list(o), |p| p.text) as *mut c_void) }
         }
         EE_SCREENS_SETNX_T_COPY_TEXT_DELETE => {
-            // the last of the list's parts (editor_setnx.rs type_free): detach per-instance data
-            if let Some(parts) = list(o).and_then(|l| l.take_user_data::<TypeParts>()) {
-                // SAFETY: the list's copied text, not used again
-                unsafe { cppobj::made::ee_ge_text_free(parts.copy_text as *mut c_void) };
-            }
+            // The last of the list's parts (`editor_setnx.rs` `type_free`): every terrain type list
+            // created via `type_list_made` must still have its `TerrainTypeParts` attached here.
+            let parts = list(o)
+                .and_then(|l| l.take_terrain_parts())
+                .expect("COPY_TEXT_DELETE requires live TerrainTypeParts attached by type_list_made");
+            // SAFETY: the list's copied text, not used again
+            unsafe { cppobj::made::ee_ge_text_free(parts.copy_text as *mut c_void) };
         }
         EE_SCREENS_SETNX_T_COPY_TEXT => {
             let (copy_text, txt) = read_parts(list(o), |p| (p.copy_text, p.text));
@@ -330,7 +328,8 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         EE_SCREENS_SETNX_T_BITMAP => {
             // SAFETY: the list's live bitmap
-            slot(unsafe { cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(read_parts(list(o), |p| p.bitmap)) } as usize)
+            slot(unsafe { cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(read_parts(list(o), |p| p.bitmap)) }
+                as usize)
         }
         EE_SCREENS_SETNX_T_BITMAP_AT => {
             // SAFETY: p2 the rectangle
@@ -380,7 +379,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SETNX_T_DRAW_COUNT => return Some(call(o, L::DrawCount, 0, z) as u32 as i32),
         EE_SCREENS_SETNX_T_TEXT_AT => {
             // SAFETY: the list's live copied text
-            unsafe { *t::ee_ge_text_location(text(read_parts(list(o), |p| p.copy_text))) = Ge2DPoint { x: f[0], y: f[1] } }
+            unsafe {
+                *t::ee_ge_text_location(text(read_parts(list(o), |p| p.copy_text))) = Ge2DPoint { x: f[0], y: f[1] }
+            }
         }
         EE_SCREENS_SETNX_T_TEXT_NAME => {
             // SAFETY: the list's live copied text; the copied line's name (a UWideString)
@@ -564,16 +565,14 @@ static STAGED_LINES: Mutex<StagedTerrainLines> =
 #[cfg(not(test))]
 pub(crate) fn terrain_type_names(ctl: Cpp) -> Vec<String> {
     direct::list(ctl)
-        .and_then(|l| l.with_user_data::<TypeParts, _>(|p| p.entries.iter().map(|(n, _)| n.clone()).collect()))
+        .and_then(|l| l.with_terrain_parts(|p| p.entries.iter().map(|(n, _)| n.clone()).collect()))
         .unwrap_or_default()
 }
 
 /// Live `(name, category)` pairs read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
 #[cfg(not(test))]
 pub(crate) fn terrain_type_entries(ctl: Cpp) -> Vec<(String, String)> {
-    direct::list(ctl)
-        .and_then(|l| l.with_user_data::<TypeParts, _>(|p| p.entries.clone()))
-        .unwrap_or_default()
+    direct::list(ctl).and_then(|l| l.with_terrain_parts(|p| p.entries.clone())).unwrap_or_default()
 }
 
 /// Live terrain color ramps read directly from the `EESEUITerrainColorLB` (`0xcf`) instance `ctl`.

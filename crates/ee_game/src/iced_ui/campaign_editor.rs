@@ -38,6 +38,10 @@ pub const CTL_SCENARIOS_LIST: u32 = 40;
 pub const CTL_BACKGROUND_COMBO: u32 = 44;
 pub const CTL_CIVILIZATION_EDIT: u32 = 47;
 
+// String table IDs (`dbuicontrols.csv`, `campaign_editor_form`: controls 20 and 21).
+const IDS_BACK: u32 = 7063;
+const IDS_SCENARIO_EDITOR: u32 = 30202;
+
 /// Read-only host interface for reading form 24's current campaign editor state.
 pub trait CampaignEditorUiHost {
     fn string(&mut self, id: u32) -> String;
@@ -69,6 +73,20 @@ pub struct Snapshot {
     pub selected_scenario: Option<usize>,
     pub assets: Vec<String>,
     pub status_text: String,
+    pub scenario_editor_label: String,
+    pub back_label: String,
+}
+
+fn tr(host: &mut impl CampaignEditorUiHost, id: u32) -> String {
+    let s = host.string(id);
+    if s.is_empty() {
+        #[cfg(test)]
+        panic!("missing string table entry for IDS {id}");
+        #[cfg(not(test))]
+        format!("<missing:{id}>")
+    } else {
+        s
+    }
 }
 
 impl Snapshot {
@@ -100,6 +118,8 @@ impl Snapshot {
         let assets = host.list_lines(CTL_ASSETS_LIST);
         let status_text =
             if unlocked { "Unlocked — Ready to edit".into() } else { "Locked — Enter password to unlock".into() };
+        let scenario_editor_label = tr(host, IDS_SCENARIO_EDITOR);
+        let back_label = tr(host, IDS_BACK);
 
         Self {
             name,
@@ -119,6 +139,8 @@ impl Snapshot {
             selected_scenario,
             assets,
             status_text,
+            scenario_editor_label,
+            back_label,
         }
     }
 }
@@ -541,13 +563,15 @@ impl CampaignEditorScreen {
         btn_skin.text_size = 22.0 * sy;
         layers.push(place(
             [0.05083089, 0.88265973, 0.44183773, 0.9908735],
-            SkinnedButton::new(btn_skin.clone(), "ce_btn_editor", "Scenario Editor")
+            SkinnedButton::new(btn_skin.clone(), "ce_btn_editor", self.snapshot.scenario_editor_label.as_str())
                 .on_press(Message::OpenScenarioEditor)
                 .into(),
         ));
         layers.push(place(
             [0.5591398, 0.88265973, 0.9501466, 0.9908735],
-            SkinnedButton::new(btn_skin, "ce_btn_main_menu", "Back").on_press(Message::CloseToMainMenu).into(),
+            SkinnedButton::new(btn_skin, "ce_btn_main_menu", self.snapshot.back_label.as_str())
+                .on_press(Message::CloseToMainMenu)
+                .into(),
         ));
 
         Stack::with_children(layers).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).into()
