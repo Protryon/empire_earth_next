@@ -66,6 +66,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 import time
@@ -485,6 +486,28 @@ def sp_shells(g, _a, summary):
     summary['result'] = 'PASS'
 
 
+def iced_layers_settle(g, form, screen, what, timeout=30):
+    """With an iced screen up, waits until iced's screen stack (the game log's "iced: layers [...]") is `screen` alone
+    and stays so: iced takes the toolkit's stack on its next pump, which runs on a window event, so after a quick open
+    and close (the civilization builder civ_preempt opens and closes) it can still draw the closed screen a while.
+    Pointer moves over the form (window events) make it pump; the stack must hold for 2 s with no new layers line."""
+    end = time.monotonic() + timeout
+    stable_since, seen = None, None
+    n = 0
+    while True:
+        n += 1
+        fixture_driver._command(g, f'pointer {form} {500 + n % 2 * 20} 300', ('pointer-moved',), what)
+        layers = re.findall(r'iced: layers \[([^\]]*)\]', g.game_output())
+        state = (len(layers), layers[-1] if layers else None)
+        if state != seen:
+            seen, stable_since = state, time.monotonic()
+        if seen[1] == screen and time.monotonic() - stable_since >= 2.0:
+            return
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: iced draws [{seen[1]}], not [{screen}] alone')
+        time.sleep(0.3)
+
+
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
@@ -514,6 +537,11 @@ def tour(g, a, summary):
     summary['simulation'] = tel
     fixture_driver.civ_preempt(g)
     fixture_driver.dismiss(g, g.state())
+    if 'hud' in iced_switches(a):
+        iced_layers_settle(g, GAME, 'Hud', 'the HUD after the civilization builder')
+    # the pointer at one place in both runs (the settle above moves it)
+    fixture_driver._command(g, f'pointer {GAME} 500 300', ('pointer-moved',), 'the pointer for gameplay')
+    time.sleep(0.5)
     fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
     time.sleep(1.0)
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')
@@ -920,8 +948,8 @@ ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign'
                7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor'}
 PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
     8, 13, 20, 34, 33, 35, 19, 23
-PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE = \
-    28, 29, 18, 27, 3, 25, 7, 15, 16
+PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE, CIV_LOAD = \
+    28, 29, 18, 27, 3, 25, 7, 15, 16, 17
 EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x0607, sp_load=0x0605,
           pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205,
           cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305, si_back=0x1303,
@@ -930,13 +958,29 @@ EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x06
           cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307, pgs_exit=0x1908,
           editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
           editors_civ=0x0905, cb_show_name=0x0701, cb_show_save=0x0705, cb_cancel_save=0x0706, cb_cancel_name=0x0708,
-          cb_cancel=0x0710, ce_main=0x180d)
+          cb_cancel=0x0710, ce_main=0x180d, cb_show_load=0x0703, cb_cancel_load=0x0707, go_settings=0x1c0b,
+          si_briefing=0x1304, si_hints=0x1305, si_history=0x1306, si_map=0x1307, pgs_tab=0x1901)
+# the post-game summary's tabs after the first (post_game.rs TABS: their probe keys, their toolkit events 0x1901 + n)
+POST_GAME_TABS = (('timeline', 1), ('military', 2), ('economy', 3), ('epoch', 4), ('society', 5), ('misc', 6))
+# the editor's Players tab's page buttons (editor_players.rs: x = 0, 150, ..., 600, w 150, h 25): the iced probe key,
+# the toolkit's button centre, the milestone (page 1 is editor-players-tab itself)
+EDITOR_PLAYERS_PAGES = (('esub_players_diplomacy', 225, 12, 'editor-players-page2'),
+                        ('esub_players_ai', 375, 12, 'editor-players-ai'),
+                        ('esub_tab_tech', 525, 12, 'editor-players-tech'),
+                        ('esub_players_options', 675, 12, 'editor-players-options'),
+                        ('esub_players_general', 75, 12, None))
 TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
-ICED_HALT_SELECTED_PT = 500
-ICED_HALT_ONE_UNIT_PT = 700
-ICED_HALT_BUILDING_PT = 1300
-ICED_HALT_TRAINING_PT = 1900
+# the HUD's selection states' ticks: each 1,000 PTs past the one before, past the lag of an input given while halted
+# (about 32 PTs a second halted: a milestone's capture holds some 10 s)
+ICED_HALT_SELECTED_PT = 1000
+ICED_HALT_ONE_UNIT_PT = 2000
+ICED_HALT_BUILDING_PT = 3000
+ICED_HALT_TRAINING_PT = 4000
+ICED_PT_PER_CT = 8   # PTs per communications tick (7.3 measured: ct 77 -> 141 over PT 30 -> 500), rounded up
+ICED_TRAINED = 4   # citizens queued at the capitol (about 600 PTs each: the queue still trains at the milestone)
+ICED_CITIZEN_BUTTON = (246 / 1024, 674 / 768)   # the capitol's Citizen: the command grid's second button (control 79)
+ICED_CAPITOL_TYPE = 0x29   # kUnitTypeCapitol (ee/EEUnitClassIDs.h)
 ICED_FROZEN_MS = 10000
 DIK_C = 46
 
@@ -1053,6 +1097,69 @@ def editor_trigger_new_entry(g, a, coverage, form, what):
     time.sleep(1.0)
 
 
+def screen_event(g, form, event, then, what, timeout=60):
+    """The form's screen event `event` (the fixture's screenevent, either toolkit) -> the state once a form of `then`
+    is on top."""
+    seq = g.command(f'screenevent {form} {event}')
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
+    g.note(f'UI {what}: form {form} screenevent {event:#x} -> form {st["form"]}')
+    return st
+
+
+def editor_players_page(g, a, cov, form, key, x, y, what):
+    """A page of the editor's Players tab: its iced button `key` (iclick) when the sub-dialogs are iced, else a click
+    on the toolkit's button at its design point (x, y)."""
+    wanted = bool(iced_switches(a) & {'editor_subscreens'})
+    listing = iced_listing(g, form, wanted, keys=(key,))
+    seen = cov.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                         clicked=[]))
+    match = [i for i, w in listing.items() if w['key'] == key]
+    if wanted and not match:
+        raise RuntimeError(f'{what}: no iced widget {key!r} on the players tab: {sorted(w["key"] for w in listing.values())}')
+    if match:
+        seq = g.command(f'iclick {form} {match[0]}')
+        g.wait(lambda s: s['command'] >= seq, what, 30)
+        if g.verdict(seq) not in (None, 'iced-clicked'):
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
+        seen['clicked'].append(key)
+        g.note(f'UI {what}: iclick {key}')
+        time.sleep(1.5)
+    else:
+        lclick(g, form, x, y, what)
+
+
+def editor_hide_ui(g, a, cov, form, hide):
+    """The Hide UI box of the editor's triggers tab: its iced box (et_chk_hide_ui) when the triggers screen is iced,
+    else the toolkit's box set (editorstep check). Then the live round trip: the toolkit's game view must be the full one
+    (hidden) or the panels' (shown) ("editorstep view": hidden=1|0), and the iced screen must draw its hidden mode
+    (only the box) or its panels again."""
+    what = 'Hide UI ' + ('on' if hide else 'off')
+    key = 'et_chk_hide_ui'
+    wanted = bool(iced_switches(a) & {'editor_triggers'})
+    listing = iced_listing(g, form, wanted, keys=(key,))
+    match = [i for i, w in listing.items() if w['key'] == key]
+    if wanted and not match:
+        raise RuntimeError(f'{what}: the iced triggers screen lists no {key}')
+    if match:
+        seq = g.command(f'iclick {form} {match[0]}')
+        g.wait(lambda s: s['command'] >= seq, what, 30)
+        if g.verdict(seq) not in (None, 'iced-clicked'):
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
+        cov.setdefault('editor', dict(switch='editor_triggers', keys=[], clicked=[]))['clicked'].append(key)
+    else:   # the toolkit's box set as its click sets it (CheckSetChecked fires the box's checked / unchecked event)
+        editor_step(g, form, f'check 0x12 {0 if hide else 1}')   # EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX
+    time.sleep(1.5)
+    view = ' '.join(editor_step(g, form, 'view'))
+    if f'hidden={int(hide)}' not in view:
+        raise RuntimeError(f'{what}: the toolkit\'s editor view says {view!r}')
+    if wanted:
+        keys = {w['key'] for w in g.state()['iced'].values()}
+        panels = any(k.startswith('et_') and k != key for k in keys)
+        if key not in keys or panels == hide:
+            raise RuntimeError(f'{what}: the iced editor draws {sorted(keys)} (panels expected {not hide})')
+    g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1084,6 +1191,15 @@ def iced_tour(g, a, summary):
     press(g, a, cov, CIV_BUILDER, 'save_civ', EV['cb_show_save'], (CIV_SAVE,), 'civilization save dialog')
     ms('civ-save', CIV_SAVE)
     press(g, a, cov, CIV_SAVE, 'save_cancel', EV['cb_cancel_save'], (CIV_BUILDER,), 'save dialog cancelled')
+    press(g, a, cov, CIV_BUILDER, 'load_civ', EV['cb_show_load'], (CIV_LOAD,), 'civilization load dialog')
+    time.sleep(0.5)   # the file list fills
+    ms('civ-load', CIV_LOAD)
+    press(g, a, cov, CIV_LOAD, 'load_cancel', EV['cb_cancel_load'], (CIV_BUILDER,), 'load dialog cancelled')
+    # the name dialog: its New button is hidden when the builder is entered from Game Tools (as the original's), so
+    # the dialog is opened by the button's own event (both toolkits; the iced screen draws the form the event shows)
+    screen_event(g, CIV_BUILDER, EV['cb_show_name'], (CIV_NAME,), 'civilization name dialog')
+    ms('civ-name', CIV_NAME)
+    press(g, a, cov, CIV_NAME, 'new_civ_cancel', EV['cb_cancel_name'], (CIV_BUILDER,), 'name dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'exit_civ', EV['cb_cancel'], (EDITORS, MAIN), 'civilization builder closed', 120)
     time.sleep(0.5)
     if g.state()['form'] == MAIN:
@@ -1094,11 +1210,20 @@ def iced_tour(g, a, summary):
     ms('editor', form)
     editor_tab(g, a, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
     ms('editor-players-tab', form, differ='editor')
+    for key, x, y, name in EDITOR_PLAYERS_PAGES:
+        editor_players_page(g, a, cov, form, key, x, y, name or 'editor-players-page1')
+        if name:
+            ms(name, form, differ='editor-players-tab')
     editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
     ms('editor-triggers-tab', form, differ='editor-players-tab')
+    # Hide UI (the box the triggers tab shows: its view 447 high, 606 hidden): on, captured, off again
+    editor_hide_ui(g, a, cov, form, True)
+    ms('editor-hidden-ui', form, differ='editor-triggers-tab')
+    editor_hide_ui(g, a, cov, form, False)
     prev_trig = 'editor-triggers-tab'
     for name, sub_idx, key in (('editor-triggers-conditions', 1, 'et_tab_conditions'),
                                ('editor-triggers-effects', 2, 'et_tab_effects'),
+                               ('editor-triggers-objects', 3, 'et_tab_objects'),
                                ('editor-triggers-areas', 4, 'et_tab_areas')):
         editor_trigger_sub(g, a, cov, form, sub_idx, key, name)
         editor_trigger_new_entry(g, a, cov, form, f'{name} new entry')
@@ -1106,6 +1231,13 @@ def iced_tour(g, a, summary):
         prev_trig = name
     editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
     ms('editor-terrain-tab', form, differ=prev_trig)
+    prev_tab = 'editor-terrain-tab'
+    for tab, keys, name in ((1, ('se_tab_elevation',), 'editor-elevation-tab'),
+                            (3, ('se_tab_units',), 'editor-units-tab'),
+                            (6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')):
+        editor_tab(g, a, cov, form, tab, keys, name)
+        ms(name, form, differ=prev_tab)
+        prev_tab = name
     editor_tab(g, a, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
     editor_step(g, form, 'blank 40 40 3')
     time.sleep(1.5)
@@ -1136,6 +1268,14 @@ def iced_tour(g, a, summary):
     press(g, a, cov, CAMPAIGN_SCENARIO, 'start', EV['cs_start'], (SCENARIO_INTRO,), 'scenario intro')
     time.sleep(1.0)
     ms('scenario-intro', SCENARIO_INTRO)
+    for key, event, name in (('history', EV['si_history'], 'scenario-intro-history'),
+                             ('hints', EV['si_hints'], 'scenario-intro-hints'),
+                             ('map', EV['si_map'], 'scenario-intro-map'),
+                             ('briefing', EV['si_briefing'], None)):
+        press(g, a, cov, SCENARIO_INTRO, key, event, (SCENARIO_INTRO,), f'scenario intro {key} page')
+        time.sleep(1.0)
+        if name:
+            ms(name, SCENARIO_INTRO, differ='scenario-intro')
     st = press(g, a, cov, SCENARIO_INTRO, 'back', EV['si_back'], (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
         press(g, a, cov, CAMPAIGN_SCENARIO, 'back', EV['cs_back'], (PLAY_CAMPAIGN,), 'campaign scenario closed')
@@ -1200,79 +1340,108 @@ def iced_tour(g, a, summary):
     time.sleep(0.5)
     ms('hud', GAME, differ='random-map-setup')
 
-    # select unit(s) in the game view so the command grid & portrait are visible:
-    # set the target halt BEFORE unfreezing/box_step so the simulation can never overshoot ICED_HALT_SELECTED_PT
-    cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_SELECTED_PT}', ('halted',))
+    # The HUD's selection states, each at its own held tick. An input (a selection, an order) is a game message the
+    # local server schedules for its latest communications tick ("comm ... last"), which runs on while the physics is
+    # halted: the message executes once the physics has caught up to that tick, some hundred PTs past the halted one
+    # (the lag grows with the time spent halted). So every input is given while halted, the halt is then moved on to
+    # a fixed tick well past the message's (checked from the telemetry before moving on), and the step waits for the
+    # simulation to stand there with the input applied: the same PT in both runs (A and B), and never a halt that
+    # stops the simulation short of the input.
     bst = fixture_driver.box_state(g.raw())
     if not bst['view']:
         raise RuntimeError('iced_tour: the fixture reports no game view for unit selection')
     left, top, right, bottom = bst['view']
     vw, vh = right - left, bottom - top
+
+    def hold_at(pt, what):
+        """Moves the halt on to `pt` and waits for the simulation to stand there; raises, before moving it, when the
+        input just given is scheduled past `pt` (its communications tick's PT, from the telemetry)."""
+        tel = g.state()['telemetry']
+        ticks, ct, last = tel.get('ticks', 0), tel.get('ct', 0), tel.get('last_tick', 0)
+        per_ct = ICED_PT_PER_CT
+        due = ticks + (max(last - ct, 0) + 2) * per_ct
+        g.note(f'HUD {what}: PT {ticks} ct {ct} last {last}: the input executes by about PT {due}; halt at {pt}')
+        if due >= pt:
+            raise RuntimeError(f'iced_tour: {what}: the input is scheduled for about PT {due} (comm ct {ct}, last '
+                               f'{last}), past the milestone tick {pt}: the simulation was halted too long')
+        cmd(f'halt {GAME} 0 {pt}', ('halted',))
+        g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt} ({what})', 120)
+        time.sleep(0.5)
+        ticks_now = g.state()['telemetry'].get('ticks')
+        if ticks_now != pt:
+            raise RuntimeError(f'iced_tour: {what}: the halt at PT {pt} landed on PT {ticks_now}')
+
+    def selected_kinds(what, want, timeout=30):
+        """Waits for the selection to hold `want(selection, kinds)` -> (selection, kinds); raises with both."""
+        end = time.monotonic() + timeout
+        while True:
+            fixture_driver.dismiss(g, g.state())
+            st = fixture_driver.box_state(g.raw())
+            sel, kinds = st['selection'] or [], st['kinds']
+            if sel and all(i in kinds for i in sel) and want(sel, kinds):
+                return sel, kinds
+            if time.monotonic() > end:
+                raise RuntimeError(f'iced_tour: {what}: selection {sel} kinds {kinds}')
+            time.sleep(0.3)
+
+    def box_at_held_tick(name, box, pt):
+        seq = fixture_driver.box_drag(g, GAME, name, 'select', box)
+        hold_at(pt, name)
+        return fixture_driver.box_settle(g, seq, name, 'select', box)
+
+    def capture_held(name):
+        fixture_driver.dismiss(g, g.state())
+        cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
+        time.sleep(1.0)
+        ms(name, GAME)
+        cmd(f'freeze {GAME} 0 0', ('frozen',))
+
+    cmd(f'freeze {GAME} 0 0', ('frozen',))
+    # 1. several units (the command grid and the group's icons): the middle of the view
     sel_box = (left + 0.2 * vw, top + 0.2 * vh, right - 0.2 * vw, bottom - 0.2 * vh)
-    sel_step = fixture_driver.box_step(g, GAME, 'iced-select', 'select', sel_box)
-    if not sel_step['selection']:
-        raise RuntimeError(f'iced_tour: selection box {sel_step["box"]} caught no units')
+    sel_step = box_at_held_tick('iced-select', sel_box, ICED_HALT_SELECTED_PT)
+    sel, kinds = selected_kinds('hud-selected', lambda sel, k: len(sel) > 1 and not any(k[i]['building'] for i in sel))
     summary['hud_selection'] = sel_step
-    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_SELECTED_PT,
-           f'PT {ICED_HALT_SELECTED_PT}', 120)
-    time.sleep(0.5)
-    ticks_now = g.state()['telemetry'].get('ticks')
-    if ticks_now != ICED_HALT_SELECTED_PT:
-        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_SELECTED_PT} landed on PT {ticks_now}')
-    fixture_driver.dismiss(g, g.state())
-    cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
-    time.sleep(1.0)
-    ms('hud-selected', GAME)
+    capture_held('hud-selected')
 
-    # 1. Single-unit selection (box-select the isolated citizen on the right of the Capitol -> 1 unit selected)
-    win_w, win_h = g.state().get('window') or (1024, 768)
-    cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_ONE_UNIT_PT}', ('halted',))
+    # 2. one unit (its portrait and command grid): the citizen right of the capitol
     one_box = (left + 0.55 * vw, top + 0.35 * vh, right - 0.25 * vw, bottom - 0.25 * vh)
-    one_step = fixture_driver.box_step(g, GAME, 'iced-select-one', 'select', one_box)
-    one_unit_sel = one_step.get('selection') or []
-    if len(one_unit_sel) != 1:
-        raise RuntimeError(f'iced_tour: hud-one-unit expected 1 selected unit, got {one_unit_sel}')
-    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_ONE_UNIT_PT,
-           f'PT {ICED_HALT_ONE_UNIT_PT}', 120)
-    time.sleep(0.5)
-    ticks_now = g.state()['telemetry'].get('ticks')
-    if ticks_now != ICED_HALT_ONE_UNIT_PT:
-        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_ONE_UNIT_PT} landed on PT {ticks_now}')
-    fixture_driver.dismiss(g, g.state())
-    cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
-    time.sleep(1.0)
-    ms('hud-one-unit', GAME)
+    one_step = box_at_held_tick('iced-select-one', one_box, ICED_HALT_ONE_UNIT_PT)
+    one_sel, kinds = selected_kinds('hud-one-unit', lambda sel, k: len(sel) == 1 and not k[sel[0]]['building'])
+    summary['hud_one_unit'] = dict(step=one_step, kinds=kinds)
+    capture_held('hud-one-unit')
 
-    # 2. Building selection (left-click the Capitol dome center at (445, 344) -> Capitol selected)
-    cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_BUILDING_PT}', ('halted',))
-    cmd(f'lclick {GAME} {int(win_w * 0.435)} {int(win_h * 0.448)}', ('clicked',))
-    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_BUILDING_PT,
-           f'PT {ICED_HALT_BUILDING_PT}', 120)
-    time.sleep(0.5)
-    ticks_now = g.state()['telemetry'].get('ticks')
-    if ticks_now != ICED_HALT_BUILDING_PT:
-        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_BUILDING_PT} landed on PT {ticks_now}')
-    bldg_sel = fixture_driver.box_state(g.raw()).get('selection') or []
-    if len(bldg_sel) != 1 or bldg_sel == one_unit_sel:
-        raise RuntimeError(f'iced_tour: hud-building expected Capitol selection != {one_unit_sel}, got {bldg_sel}')
-    fixture_driver.dismiss(g, g.state())
-    cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
-    time.sleep(1.0)
-    ms('hud-building', GAME)
+    # 3. a building: a left click on the capitol where the game's picker finds it (pickselect)
+    cmd(f'pickselect {GAME} {ICED_CAPITOL_TYPE} 0', ('pick-started',))
+    picked = re.compile(r'^TEST UI pickselect (\S+)', re.M)
+    end = time.monotonic() + 60
+    while not picked.search(g.game_output()):
+        if time.monotonic() > end:
+            raise RuntimeError('iced_tour: pickselect: the picker reported nothing')
+        time.sleep(0.2)
+    if picked.search(g.game_output()).group(1) == 'none':
+        raise RuntimeError('iced_tour: pickselect: the picker found no capitol in the game view')
+    time.sleep(1.5)   # the click's press and release (orders.rs click: 0.8 s)
+    hold_at(ICED_HALT_BUILDING_PT, 'hud-building')
+    bldg_sel, kinds = selected_kinds(
+        'hud-building',
+        lambda sel, k: len(sel) == 1 and k[sel[0]]['building'] and k[sel[0]]['type'] == ICED_CAPITOL_TYPE)
+    summary['hud_building'] = dict(selection=bldg_sel, kinds=kinds)
+    capture_held('hud-building')
 
-    # 3. Building training queue (C hotkey on Capitol -> queue a citizen in training)
-    cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_TRAINING_PT}', ('halted',))
-    cmd(f'key {GAME} {DIK_C} 100', ('key-pressed',))
-    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_TRAINING_PT,
-           f'PT {ICED_HALT_TRAINING_PT}', 120)
-    time.sleep(0.5)
-    ticks_now = g.state()['telemetry'].get('ticks')
-    if ticks_now != ICED_HALT_TRAINING_PT:
-        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_TRAINING_PT} landed on PT {ticks_now}')
+    # 4. the capitol's training queue: a person's clicks on its Citizen command button (control 79, the command
+    # grid's second: the first is the gather point flag), four times (the 200 food buy four; longer than the milestone's
+    # PTs: the queue still trains there). The hotkey (C) is not used: the game reads keys only while its window has
+    # the focus, which the other harness slots' games take.
+    queue_before = kinds[bldg_sel[0]]['queue']
+    win_w, win_h = g.state().get('window') or (1024, 768)
+    for _ in range(ICED_TRAINED):
+        lclick(g, GAME, ICED_CITIZEN_BUTTON[0] * win_w, ICED_CITIZEN_BUTTON[1] * win_h, 'the Citizen button', 0.4)
+    hold_at(ICED_HALT_TRAINING_PT, 'hud-training-queue')
+    _, kinds = selected_kinds(
+        'hud-training-queue',
+        lambda sel, k: sel == bldg_sel and k[sel[0]]['queue'] > queue_before)
+    summary['hud_training_queue'] = dict(selection=bldg_sel, queue_before=queue_before, kinds=kinds)
     fixture_driver.dismiss(g, g.state())
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
@@ -1300,6 +1469,12 @@ def iced_tour(g, a, summary):
     ms('chat-log', CHAT_LOG)
     press(g, a, cov, CHAT_LOG, 'close', EV['cl_close'], (GAME,), 'chat-log closed')
     press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu again')
+    press(g, a, cov, PAUSE, 'game_settings', EV['go_settings'], (SETTINGS,), 'in-game settings')
+    time.sleep(1)
+    ms('settings-in-game', SETTINGS)
+    # its Cancel goes back to the game (as the original's), so the pause menu is opened again for the save
+    menu_trigger(g, 19, GAME, 'in-game settings closed', form=SETTINGS, iced_key='cancel')
+    press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for the save')
     press(g, a, cov, PAUSE, 'save_game', EV['go_save'], (SAVE_GAME,), 'save game')
     time.sleep(1)
     ms('save-game', SAVE_GAME)
@@ -1314,6 +1489,10 @@ def iced_tour(g, a, summary):
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
     time.sleep(1.0)
     ms('post-game', POST_GAME)
+    for key, n in POST_GAME_TABS:
+        press(g, a, cov, POST_GAME, f'tab_{key}', EV['pgs_tab'] + n, (POST_GAME,), f'post-game {key} tab')
+        time.sleep(1.0)
+        ms(f'post-game-{key}', POST_GAME, differ='post-game')
     press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
