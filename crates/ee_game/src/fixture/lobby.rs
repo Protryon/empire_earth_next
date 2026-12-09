@@ -250,6 +250,42 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
     }
 }
 
+fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) -> &'static str {
+    use ee_won_lobby::lanview::LobbyDialogKind as K;
+    match kind {
+        None => "none",
+        Some(K::MessageBox) => "message_box",
+        Some(K::YesNo) => "yes_no",
+        Some(K::StatusWait { .. }) => "status_wait",
+        Some(K::TermsOfUse) => "tou",
+        Some(K::Credits) => "credits",
+        Some(K::AddFriend) => "add_friend",
+        Some(K::Password) => "password",
+    }
+}
+
+fn won_subview_name(
+    on_internet: bool,
+    on_lan: bool,
+    on_create_account: bool,
+    init_failed: bool,
+    on_login: bool,
+) -> &'static str {
+    if on_internet {
+        "internet_lobby"
+    } else if on_lan {
+        "lan"
+    } else if on_create_account {
+        "create_account"
+    } else if init_failed {
+        "init_failed"
+    } else if on_login {
+        "login"
+    } else {
+        "none"
+    }
+}
+
 /// On the lobby thread (a delivered UserEvent): runs the pending command, then takes the snapshot.
 pub fn work() {
     let (command, seq) = {
@@ -285,6 +321,15 @@ pub fn work() {
         flag(Op::FxGameAllReady, game),
         if game != 0 { gui_text(Op::FxGameNameLen, Op::FxGameNameAt, game) } else { "-".into() }
     );
+    let subview = won_subview_name(
+        ee_won_lobby::lanview::on_internet_screen(),
+        ee_won_lobby::lanview::on_lan_screen(),
+        ee_won_lobby::lanview::internet_on_create_account(),
+        ee_won_lobby::lanview::internet_init_failed(),
+        ee_won_lobby::lanview::on_login_screen(),
+    );
+    let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog().map(|d| d.kind));
+    text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
     let mut lists = Vec::new();
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
@@ -351,5 +396,21 @@ mod tests {
         assert_eq!(lobby_command("wonkey"), ("wonkey".into(), 0, 0));
         assert_eq!(lobby_command("wonselect x 3"), ("wonselect".into(), 0, 0));
         assert_eq!(lobby_command(&format!("{} 1 2", "o".repeat(40))).0.len(), 31);
+    }
+
+    #[test]
+    fn won_state_names_cover_subviews_and_dialogs() {
+        use ee_won_lobby::lanview::LobbyDialogKind as K;
+        assert_eq!(won_subview_name(true, false, false, false, false), "internet_lobby");
+        assert_eq!(won_subview_name(false, true, false, false, false), "lan");
+        assert_eq!(won_subview_name(false, false, true, false, true), "create_account");
+        assert_eq!(won_subview_name(false, false, false, true, true), "init_failed");
+        assert_eq!(won_subview_name(false, false, false, false, true), "login");
+        assert_eq!(won_subview_name(false, false, false, false, false), "none");
+        assert_eq!(won_dialog_kind_name(None), "none");
+        assert_eq!(won_dialog_kind_name(Some(K::TermsOfUse)), "tou");
+        assert_eq!(won_dialog_kind_name(Some(K::Credits)), "credits");
+        assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
+        assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");
     }
 }
