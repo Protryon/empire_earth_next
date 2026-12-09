@@ -901,3 +901,48 @@ fn the_arrays_calls_go_to_their_rust_arrays() {
         ee_ge_pa_destroy(p);
     }
 }
+
+#[test]
+fn store_loaded_marks_root_static_loaded_for_lazy_registration() {
+    with(|w| *w = World::default());
+    let n = testing::new_ustring("");
+    let h = new_object(Kind::Model(std::ptr::null_mut()));
+    // SAFETY: the mock host
+    unsafe {
+        let p = EeGeModel::create(host, h, MODEL_MANAGER + 1);
+        new_model(p, h);
+        assert!(!(*p).is_static_loaded(), "fresh procedural model is not static_loaded");
+        let cem = CemModel {
+            result: 0,
+            counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 1, sub_model: 0, lod: 1 }),
+            name: b"early_preload".to_vec(),
+            center: vec![0.0, 0.0, 0.0],
+            lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
+            materials: vec![CemMaterial {
+                name: b"mat0".to_vec(),
+                values: vec![0, 0, 1, 0, 3],
+                texture_filename: Vec::new(),
+            }],
+            tag_point_names: Vec::new(),
+            frames: vec![CemFrame {
+                radius: Some(1.0),
+                target: 0,
+                points: vec![
+                    Ge3DPoint::new(0.0, 0.0, 0.0),
+                    Ge3DPoint::new(1.0, 0.0, 0.0),
+                    Ge3DPoint::new(0.0, 1.0, 0.0),
+                ],
+                normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
+                uvs: vec![[0.0, 0.0]; 3],
+                tag_points: Vec::new(),
+                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+            }],
+            sub_models: Vec::new(),
+        };
+        assert_eq!((*p).store_loaded(&cem, &[]), 0);
+        assert!((*p).is_static_loaded(), "root model populated by store_loaded is marked static_loaded");
+        EeGeModel::destroy(p);
+        testing::delete_ustring(n);
+    }
+}

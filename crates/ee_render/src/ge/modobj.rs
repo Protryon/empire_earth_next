@@ -264,6 +264,10 @@ pub struct EeGeModel {
     /// Separate generational handle in `Renderer::model_store` for dynamic/procedural/effect draws, so drawing a
     /// static model through `RecordTarget::Effects` never overwrites its static `render_model_id`.
     dynamic_render_model_id: Option<crate::renderer::model_store::ModelId>,
+    /// `true` once a root model has been populated by `store_loaded` (glTF/CEM load). Allows lazy static
+    /// registration on first draw when `store_loaded` ran before DirectDraw/device initialization, without allocating
+    /// renderer meshes in headless `ee-sim`.
+    static_loaded: bool,
 }
 
 /// Every access to an object is one short statement: a host call may come back in and use it.
@@ -564,6 +568,7 @@ impl EeGeModel {
             collision_id: ee_sim::geom::collision::CollisionModelId::NULL,
             render_model_id: None,
             dynamic_render_model_id: None,
+            static_loaded: false,
         }
     }
 
@@ -619,15 +624,16 @@ impl EeGeModel {
             });
             m.collision_id = ee_sim::geom::collision::CollisionModelId::NULL;
         }
-        // Unconditionally clear `render_model_id` before unregistering: if the device is already down
-        // (e.g. during shutdown), `with_active_renderer` is a safe no-op, and generational `ModelId`s
-        // guarantee a stale id can never alias a newly registered model.
+        // Unconditionally clear both model handles before unregistering. Use `with_initialized_renderer` rather than
+        // `with_active_renderer` so destroying a model after DirectDraw teardown (mode switch / shutdown) still removes
+        // its `ModelId` from `ModelStore` without leaking, while headless `ee-sim` (where GX is never initialized)
+        // remains a no-op.
         #[cfg(not(test))]
         {
             let static_id = m.render_model_id.take();
             let dyn_id = m.dynamic_render_model_id.take();
             if static_id.is_some() || dyn_id.is_some() {
-                crate::gx::ffi::with_active_renderer(|r| {
+                crate::gx::ffi::with_initialized_renderer(|r| {
                     if let Some(id) = static_id {
                         r.unregister_model(id);
                     }
@@ -940,16 +946,21 @@ impl EeGeModel {
             self.collision_id =
                 ee_sim::world::game_hooks::with_world_mut(|w| w.collision_mut().insert_or_replace(old, collision));
         }
-        // Register root static models when the renderer is active. If a model is loaded before the
-        // device is up, `with_active_renderer` is a no-op and `render_model_id` remains `None`
-        // (the draw path falls back cleanly to `sync_dynamic_model` until registered).
+        // Mark root glTF/CEM models as statically loaded and register immediately when the graphics device is active.
+        // If loaded before DirectDraw exists, `render_model_id` stays `None` and the first draw registers it lazily as
+        // static via `Renderer::register_static_loaded` (while headless `ee-sim`, which never draws, allocates nothing).
+        if self.parent == 0 {
+            self.static_loaded = true;
+        }
         #[cfg(not(test))]
         if self.parent == 0 {
             let old = self.render_model_id.take();
-            crate::gx::ffi::with_active_renderer(|r| {
-                if let Some(id) = old {
+            if let Some(id) = old {
+                crate::gx::ffi::with_initialized_renderer(|r| {
                     r.unregister_model(id);
-                }
+                });
+            }
+            crate::gx::ffi::with_active_renderer(|r| {
                 self.render_model_id = r.register_cem_model(model, shared);
             });
         }
@@ -1732,6 +1743,9 @@ impl EeGeModel {
     }
     pub fn set_dynamic_render_model_id(&mut self, id: Option<crate::renderer::model_store::ModelId>) {
         self.dynamic_render_model_id = id;
+    }
+    pub fn is_static_loaded(&self) -> bool {
+        self.static_loaded
     }
 }
 

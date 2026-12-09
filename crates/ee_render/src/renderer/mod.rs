@@ -166,6 +166,16 @@ impl Renderer {
         Some(self.model_store.insert(loaded))
     }
 
+    /// Registers a static [`gltf_mesh::LoadedModel`] built lazily from an already-loaded `EeGeModel` (used when a
+    /// static glTF model was preloaded before DirectDraw/device initialization).
+    pub fn register_static_loaded(
+        &mut self,
+        build: impl FnOnce(&mut models::MeshTable) -> Option<gltf_mesh::LoadedModel>,
+    ) -> Option<model_store::ModelId> {
+        let loaded = build(&mut self.meshes)?;
+        Some(self.model_store.insert(loaded))
+    }
+
     /// Unregisters the [`gltf_mesh::LoadedModel`] identified by `id`.
     pub fn unregister_model(&mut self, id: model_store::ModelId) -> bool {
         self.model_store.remove(id).is_some()
