@@ -321,6 +321,7 @@ impl ScenarioIntroDialog {
                     // Movie / briefing audio returns to briefing page after triggering.
                     self.page = Page::Briefing;
                 }
+                self.hovered = None;
                 Some(def.event)
             }
             Message::Hover(index, true) => {

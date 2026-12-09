@@ -10,9 +10,9 @@ use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, pause_menu,
-    post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash, theme,
-    won_dialogs, won_internet, won_staging,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
+    pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash,
+    theme, won_dialogs, won_internet, won_staging,
 };
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
@@ -460,7 +460,7 @@ impl<'h> Auditor<'h> {
     }
 }
 
-/// Every one of the 29 iced screens drawn with `host`'s strings and the lobby's texts `lobby`, through `a`.
+/// Every one of the 31 iced screens drawn with `host`'s strings and the lobby's texts `lobby`, through `a`.
 fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Option<String>, a: &mut Auditor<'_>) {
     // 1. main_menu (real English string-table texts)
     let s = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::read(&mut *host));
@@ -495,6 +495,15 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         file_picker::Snapshot::read(&mut *host, file_picker::FilePickerKind::LoadGame),
     );
     a.screen("load_save", s.view::<AuditR>(SIZE), 5);
+    a.audited += 1;
+
+    // 6b. in_game_load (file_picker InGameLoad form 4 with real English texts + 2 save files)
+    let s = file_picker::FilePicker::new(
+        file_picker::FilePickerKind::InGameLoad,
+        file_picker::Assets::synthetic(),
+        file_picker::Snapshot::read(&mut *host, file_picker::FilePickerKind::InGameLoad),
+    );
+    a.screen("in_game_load", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 
     // 7. scenario_picker (file_picker Scenario with real English texts + 2 scenario files)
@@ -859,6 +868,21 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     let s = won_staging::WonStagingScreen::new(won_staging::Assets::synthetic(), ws_snap);
     a.screen("won_staging", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
+
+    // 31. modal_dialog (EEUIFError Question mode with real localized strings: Yes=30288, No=30289)
+    let md_snap = modal_dialog::Snapshot {
+        mode: modal_dialog::DialogMode::Question,
+        message: host.real_str(10013),
+        align: modal_dialog::TextAlign::Center,
+        ok_label: host.real_str(30288),
+        no_label: host.real_str(30289),
+        cancel_label: String::new(),
+        edit_text: String::new(),
+        is_password: false,
+    };
+    let s = modal_dialog::ModalDialogScreen::new(modal_dialog::Assets::synthetic(), md_snap);
+    a.screen("modal_dialog", s.view::<AuditR>(SIZE), 3);
+    a.audited += 1;
 }
 
 #[test]
@@ -869,7 +893,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
     let mut host = RealAuditHost::english();
     let mut a = Auditor::new(&[]);
     audit_every_screen(&mut host, &lobby_lookup, &mut a);
-    assert_eq!(a.audited, 29, "every one of the 29 iced screens must be audited");
+    assert_eq!(a.audited, 31, "every one of the 31 iced screens must be audited");
     eprintln!("OK: audited {} iced screens with {} total non-empty text draw calls", a.audited, a.calls);
 }
 
@@ -942,7 +966,7 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
         let lobby = |r: &str, n: &str| lobby_texts.get(r, n).map(str::to_owned).or_else(|| lobby_lookup(r, n));
         let mut a = Auditor::new(&host_fonts);
         audit_every_screen(&mut host, &lobby, &mut a);
-        assert_eq!(a.audited, 29, "{locale:?}: every screen audited");
+        assert_eq!(a.audited, 31, "{locale:?}: every screen audited");
 
         // real CJK text reached the screens, and the CJK font (not a box) draws every character of it
         let mut screens = std::collections::BTreeSet::new();

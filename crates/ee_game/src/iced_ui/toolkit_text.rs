@@ -436,7 +436,7 @@ pub struct TextLayout<'a> {
 }
 
 impl TextLayout<'_> {
-    fn font(&self, font: ControlFont, rect: Rectangle, border: f32) -> Option<std::rc::Rc<ToolkitFont>> {
+    pub(crate) fn font(&self, font: ControlFont, rect: Rectangle, border: f32) -> Option<std::rc::Rc<ToolkitFont>> {
         self.fonts.control(font, rect, border, self.window_height, self.designed_height)
     }
 

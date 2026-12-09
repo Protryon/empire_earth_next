@@ -535,6 +535,8 @@ pub enum EeWonLogicCall {
     InitField,
     /// `HandleControlEvent(a)` (R6 WON round 32): the control's number mapped here, then `InitControl`.
     InitControlId = 60,
+    /// Marks online initialization complete (clears errors, enables login, broadcasts InitComplete).
+    InitSimulateComplete,
 }
 
 /// Which logic an object is.
@@ -1403,6 +1405,15 @@ impl EeWonLogic {
             C::InitAccept => self.accept_done(a),
             C::InitFirewall => self.firewall_done(a),
             C::InitField => return if a == 0 { self.errors.get() } else { self.ignored.get() } as isize,
+            C::InitSimulateComplete => {
+                self.errors.set(0);
+                let root = self.op0(Op::Root);
+                if root != 0 {
+                    self.init_status(Res::LobbyContainer_InitStart_String, None, false, 1);
+                    self.op2(Op::EnableLogin, root, 1);
+                    self.init_status(Res::LobbyContainer_InitComplete_String, None, false, 2);
+                }
+            }
         }
         0
     }

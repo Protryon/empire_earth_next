@@ -8,17 +8,19 @@
 //! identical to the toolkit form.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, UiRenderer};
-use iced_core::{Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{container, image, text, Space, Stack};
+use iced_core::layout::{self, Layout};
+use iced_core::widget::{tree, Widget};
+use iced_core::{mouse, renderer, Background, Border, Color, ContentFit, Length, Rectangle, Size};
+use iced_widget::{container, image, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_CHECKED,
-    EE_SCREENS_PGS_EXIT, EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED,
-    EE_SCREENS_TEXT_PGS_NAME,
+    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_OP_PGS_POINT,
+    EE_SCREENS_OP_PGS_POINT_COUNT, EE_SCREENS_OP_PGS_SERIES_COUNT, EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT,
+    EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME,
 };
 
 /// Panel rectangles (`dbuiback.csv`: `post_game_summary_graph_bg`).
@@ -58,8 +60,22 @@ const IDS_EXIT: u32 = 31236;
 const IDS_NEXT_GRAPH: u32 = 31276;
 const IDS_CHECKBOX_HELP: u32 = 31246;
 const IDS_OVER_TIME: u32 = 31233;
+const IDS_GAME_TIME_AXIS: u32 = 31234;
 const IDS_NA: u32 = 31281;
+const IDS_EPOCH_FIRST: u32 = 31261;
 const IDS_STAT_SERIES_FIRST: u32 = 31200;
+
+/// The three Time Line graphs cycled by `Next Graph` in `screens::post_game` (`0x17` Total Population,
+/// `0x0d` Military Units, `0x0e` Citizens).
+const TIMELINE_GRAPH_IDS: [u32; 3] = [0x17, 0x0d, 0x0e];
+const TIMELINE_GRAPH_COUNT: usize = TIMELINE_GRAPH_IDS.len();
+const GRAPH_GRID_DIVISIONS: (u32, u32) = (15, 10);
+const GRAPH_TEXT_SPACING: f32 = 5.0;
+const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
+const GRAPH_GRID_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
+const BAR_OPACITY: f32 = 0.38;
+const EPOCH_BAR_OPACITY_ODD: f32 = 0.19;
+const BAR_BORDER_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.5);
 
 /// Active post-game summary tab (1-based page indices 1..=7 match `screens::post_game`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -161,8 +177,12 @@ const ECONOMY_COL_IDS: [u32; 7] = [31207, 31208, 31209, 31210, 31211, 31277, 312
 const SOCIETY_COL_IDS: [u32; 6] = [31216, 31215, 31214, 31217, 31218, 31219];
 const MISC_COL_IDS: [u32; 4] = [31279, 31220, 31221, 31280];
 
-/// Number of Time Line graph series cycled by Next Graph (matching `screens::post_game`: 1..=30).
-const TIMELINE_SERIES_COUNT: usize = 30;
+/// One Time Line graph's title and per-player `(time_ms, value)` point series.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TimelineGraph {
+    pub title: String,
+    pub series: Vec<Vec<(i32, i32)>>,
+}
 
 /// Messages produced by the post-game summary widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +209,8 @@ pub struct PlayerStats {
     pub economy: [u32; 7],
     /// Highest epoch reached (`values[12]`).
     pub epoch_reached: u32,
+    /// Milliseconds at which the player reached each displayed epoch (`epoch_first..=epoch_last`).
+    pub epoch_times: Vec<Option<u32>>,
     /// Society: `[wonders, heroes, villager_high, tribute_sent, tribute_received, research_count]`.
     pub society: [u32; 6],
     /// Misc: `[map_explored_pct, hot_keys, mouse_clicks, speed_rating]`.
@@ -230,6 +252,7 @@ impl PlayerStats {
             military: [v[3], v[4], v[2], v[1], v[5], v[13]],
             economy: [v[7], v[8], v[9], v[10], v[11], gathered, net_spent],
             epoch_reached: v[12],
+            epoch_times: Vec::new(),
             society: [v[16], rec.increases, v[14], v[17], v[18], v[19]],
             misc: [map_pct, v[20], v[21], speed],
             series_values: v,
@@ -248,6 +271,7 @@ pub struct Texts {
     pub next_graph_label: String,
     pub checkbox_help: String,
     pub over_time: String,
+    pub game_time_axis: String,
     pub na_label: String,
     pub tab_labels: [String; 7],
     pub tab_helps: [String; 7],
@@ -256,12 +280,46 @@ pub struct Texts {
     pub economy_cols: [String; 7],
     pub society_cols: [String; 6],
     pub misc_cols: [String; 4],
-    pub series_names: Vec<String>,
+    pub epoch_labels: Vec<String>,
+    pub timeline_graphs: Vec<TimelineGraph>,
     pub players: Vec<PlayerStats>,
 }
 
 fn read_str(host: &mut impl PostGameHost, id: u32) -> String {
     host.text(EE_SCREENS_TEXT_STRING, id).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+}
+
+fn read_graph_series(host: &mut impl PostGameHost, graph_id: u32, player_count: u32) -> Vec<Vec<(i32, i32)>> {
+    let series_count = host.call(EE_SCREENS_OP_PGS_SERIES_COUNT, graph_id, 0, 0, 0);
+    (0..player_count)
+        .map(|s| {
+            if s >= series_count {
+                return Vec::new();
+            }
+            let n = host.call(EE_SCREENS_OP_PGS_POINT_COUNT, graph_id, s, 0, 0);
+            (0..n)
+                .map(|j| {
+                    let x = host.call(EE_SCREENS_OP_PGS_POINT, graph_id, s, j, 0) as i32;
+                    let y = host.call(EE_SCREENS_OP_PGS_POINT, graph_id, s, j, 1) as i32;
+                    (x, y)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn format_epoch_time(ms: u32) -> String {
+    let hours = ms / 3_600_000;
+    let minutes = (ms % 3_600_000) / 60_000;
+    let seconds = (ms % 60_000) / 1_000;
+    format!("{hours}:{minutes:02}:{seconds:02}")
+}
+
+fn format_graph_time(ms: f32) -> String {
+    let total_secs = (ms.max(0.0) / 1_000.0) as u32;
+    let minutes = total_secs / 60;
+    let seconds = total_secs % 60;
+    format!("{minutes}:{seconds:02}")
 }
 
 impl Texts {
@@ -283,6 +341,7 @@ impl Texts {
         let next_graph_label = read_str(host, IDS_NEXT_GRAPH);
         let checkbox_help = read_str(host, IDS_CHECKBOX_HELP);
         let over_time = read_str(host, IDS_OVER_TIME);
+        let game_time_axis = read_str(host, IDS_GAME_TIME_AXIS);
         let na_label = read_str(host, IDS_NA);
 
         let tab_labels = std::array::from_fn(|i| read_str(host, TABS[i].label_id));
@@ -292,19 +351,55 @@ impl Texts {
         let economy_cols = std::array::from_fn(|i| read_str(host, ECONOMY_COL_IDS[i]));
         let society_cols = std::array::from_fn(|i| read_str(host, SOCIETY_COL_IDS[i]));
         let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i]));
-        let series_names: Vec<String> =
-            (1..=TIMELINE_SERIES_COUNT as u32).map(|j| read_str(host, IDS_STAT_SERIES_FIRST + j)).collect();
 
         let count = history.records.saturating_sub(1).min(MAX_PLAYERS as u32);
+        let mut first_epoch = 15u32;
+        let mut last_epoch = 0u32;
         let mut players = Vec::with_capacity(count as usize);
         for i in 1..=count {
             let rec = host.record(i);
+            let max_ep = rec.values[12];
+            if max_ep > last_epoch {
+                last_epoch = max_ep;
+            }
+            let start_ep = if rec.epoch_points <= 1 { 0 } else { rec.epoch_second };
+            if start_ep < first_epoch {
+                first_epoch = start_ep;
+            }
             let name = host
                 .text(EE_SCREENS_TEXT_PGS_NAME, i)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default();
             players.push(PlayerStats::from_record(name, &rec, &history));
         }
+        if count == 0 || first_epoch > last_epoch {
+            first_epoch = 0;
+            last_epoch = 0;
+        }
+        let epoch_count = (last_epoch - first_epoch + 1).min(15);
+        let epoch_labels: Vec<String> =
+            (0..epoch_count).map(|i| read_str(host, IDS_EPOCH_FIRST + first_epoch + i)).collect();
+
+        let epoch_series = read_graph_series(host, 0x0c, count);
+        for (p_idx, player) in players.iter_mut().enumerate() {
+            let pts = epoch_series.get(p_idx).map(Vec::as_slice).unwrap_or(&[]);
+            player.epoch_times = (0..epoch_count)
+                .map(|i| {
+                    let target = (first_epoch + i) as i32;
+                    pts.iter().rev().find(|&&(_, ep)| ep == target).map(|&(t, _)| t.max(0) as u32)
+                })
+                .collect();
+        }
+
+        let timeline_graphs: Vec<TimelineGraph> = TIMELINE_GRAPH_IDS
+            .iter()
+            .map(|&gid| {
+                let name = read_str(host, IDS_STAT_SERIES_FIRST + gid);
+                let title = if over_time.is_empty() { name } else { format!("{name} {over_time}") };
+                let series = read_graph_series(host, gid, count);
+                TimelineGraph { title, series }
+            })
+            .collect();
 
         Texts {
             victory,
@@ -315,6 +410,7 @@ impl Texts {
             next_graph_label,
             checkbox_help,
             over_time,
+            game_time_axis,
             na_label,
             tab_labels,
             tab_helps,
@@ -323,7 +419,8 @@ impl Texts {
             economy_cols,
             society_cols,
             misc_cols,
-            series_names,
+            epoch_labels,
+            timeline_graphs,
             players,
         }
     }
@@ -385,30 +482,161 @@ pub struct PostGameScreen {
 /// The form (`dbuiforms`).
 pub const FORM_POST_GAME: u32 = 25;
 
-/// The form's text controls (`dbuicontrols` form 25): the main title, the player names (1..=16), the exit button,
-/// the tabs (34..=40) and each tab's column titles.
-const CTL_MAIN_TITLE: u32 = 43;
+/// The form's text controls (`dbuicontrols` form 25): the line graph (its texts), the player names (1..=16), the
+/// exit button, the tabs (34..=40), the next-graph button, the main title; each tab's column titles and the first
+/// player's value bar of each column (the column's controls are 16 apart).
+const CTL_GRAPH: u32 = 0;
 const CTL_PLAYER_NAME_FIRST: u32 = 1;
 const CTL_EXIT: u32 = 33;
 const CTL_TAB_FIRST: u32 = 34;
+const CTL_NEXT_GRAPH: u32 = 42;
+const CTL_MAIN_TITLE: u32 = 43;
 const SUMMARY_TITLES: [u32; 5] = [435, 436, 437, 438, 439];
 const MILITARY_TITLES: [u32; 6] = [44, 45, 46, 47, 48, 49];
 const ECONOMY_TITLES: [u32; 7] = [146, 147, 148, 149, 150, 151, 152];
-/// The epoch tab's one column (the iced screen's own, not the toolkit's fifteen epoch columns) takes the summary's
-/// epoch title.
-const EPOCH_TITLES: [u32; 1] = [437];
 const SOCIETY_TITLES: [u32; 6] = [265, 266, 267, 268, 269, 270];
 const MISC_TITLES: [u32; 4] = [367, 368, 369, 370];
+const SUMMARY_VALUES: u32 = 440;
+const MILITARY_VALUES: u32 = 50;
+const ECONOMY_VALUES: u32 = 153;
+const SOCIETY_VALUES: u32 = 271;
+const MISC_VALUES: u32 = 371;
+const VALUE_COLUMN_STEP: u32 = 16;
+/// The epoch tab's fifteen columns: their titles and the first player's time.
+const EPOCH_TITLE_FIRST: u32 = 520;
+const EPOCH_VALUE_FIRST: u32 = 550;
+const EPOCH_COLUMNS: u32 = 15;
 
 /// The fonts of the form's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
-    let mut controls = vec![CTL_MAIN_TITLE, CTL_EXIT];
+    let mut controls = vec![CTL_GRAPH, CTL_EXIT, CTL_NEXT_GRAPH, CTL_MAIN_TITLE];
     controls.extend((0..MAX_PLAYERS as u32).map(|i| CTL_PLAYER_NAME_FIRST + i));
     controls.extend((0..TABS.len() as u32).map(|i| CTL_TAB_FIRST + i));
-    for titles in [&SUMMARY_TITLES[..], &MILITARY_TITLES, &ECONOMY_TITLES, &SOCIETY_TITLES, &MISC_TITLES] {
+    for (titles, values) in [
+        (&SUMMARY_TITLES[..], SUMMARY_VALUES),
+        (&MILITARY_TITLES, MILITARY_VALUES),
+        (&ECONOMY_TITLES, ECONOMY_VALUES),
+        (&SOCIETY_TITLES, SOCIETY_VALUES),
+        (&MISC_TITLES, MISC_VALUES),
+    ] {
         controls.extend_from_slice(titles);
+        controls.extend((0..titles.len() as u32).map(|c| values + c * VALUE_COLUMN_STEP));
+    }
+    for c in 0..EPOCH_COLUMNS {
+        controls.extend([EPOCH_TITLE_FIRST + c, EPOCH_VALUE_FIRST + c * VALUE_COLUMN_STEP]);
     }
     db.screen_fonts(&[(FORM_POST_GAME, &controls)])
+}
+
+/// Lightweight custom widget that draws the toolkit `UILineGraph` plot background, 15x10 grid lines, and
+/// coloured per-player polylines using `fill_quad` (works on both `iced_wgpu` and `iced_tiny_skia`).
+struct LineGraphPlot {
+    divisions: (u32, u32),
+    min_x: f32,
+    max_x: f32,
+    min_y: f32,
+    max_y: f32,
+    series: Vec<(Color, Vec<(i32, i32)>)>,
+}
+
+impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut tree::Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn draw(
+        &self,
+        _tree: &tree::Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        if bounds.width <= 1.0 || bounds.height <= 1.0 {
+            return;
+        }
+        // Plot area background (`pgs_line_graph`: rgb(100, 100, 20), opacity 0.5)
+        renderer.fill_quad(
+            renderer::Quad { bounds, border: Border::default(), ..Default::default() },
+            Background::Color(GRAPH_BG_COLOR),
+        );
+
+        // 15x10 grid lines (`UIGraph::DrawPolygons`, white at opacity 0.25)
+        let (cols, rows) = self.divisions;
+        if cols > 0 {
+            let step_x = bounds.width / cols as f32;
+            for c in 0..=cols {
+                let x = (bounds.x + c as f32 * step_x).round();
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle { x, y: bounds.y, width: 1.0, height: bounds.height },
+                        border: Border::default(),
+                        ..Default::default()
+                    },
+                    Background::Color(GRAPH_GRID_COLOR),
+                );
+            }
+        }
+        if rows > 0 {
+            let step_y = bounds.height / rows as f32;
+            for r in 0..=rows {
+                let y = (bounds.y + r as f32 * step_y).round();
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle { x: bounds.x, y, width: bounds.width, height: 1.0 },
+                        border: Border::default(),
+                        ..Default::default()
+                    },
+                    Background::Color(GRAPH_GRID_COLOR),
+                );
+            }
+        }
+
+        // Coloured per-player polyline segments (`UILineGraph::DrawSeries`)
+        let span_x = (self.max_x - self.min_x).max(1.0);
+        let span_y = (self.max_y - self.min_y).max(1.0);
+        let map_pt = |(px, py): (i32, i32)| -> (f32, f32) {
+            let fx = ((px as f32 - self.min_x) / span_x).clamp(0.0, 1.0);
+            let fy = ((py as f32 - self.min_y) / span_y).clamp(0.0, 1.0);
+            (bounds.x + fx * bounds.width, bounds.y + (1.0 - fy) * bounds.height)
+        };
+        for (color, pts) in &self.series {
+            for win in pts.windows(2) {
+                let (x0, y0) = map_pt(win[0]);
+                let (x1, y1) = map_pt(win[1]);
+                let dx = x1 - x0;
+                let dy = y1 - y0;
+                let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
+                let inv = 1.0 / steps as f32;
+                for s in 0..=steps {
+                    let t = s as f32 * inv;
+                    let x = (x0 + dx * t).round();
+                    let y = (y0 + dy * t).round();
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: Rectangle { x, y, width: 1.0, height: 1.0 },
+                            border: Border::default(),
+                            ..Default::default()
+                        },
+                        Background::Color(*color),
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl<'a, R: UiRenderer + 'static> From<LineGraphPlot> for Element<'a, Message, R> {
+    fn from(w: LineGraphPlot) -> Self {
+        Element::new(w)
+    }
 }
 
 /// A placed text as an element (nothing when there is no text).
@@ -499,7 +727,7 @@ impl PostGameScreen {
                 }
             }
             Message::NextGraph => {
-                self.graph_index = (self.graph_index + 1) % TIMELINE_SERIES_COUNT;
+                self.graph_index = (self.graph_index + 1) % TIMELINE_GRAPH_COUNT;
                 Some(EE_SCREENS_PGS_NEXT_GRAPH)
             }
             Message::Exit => Some(EE_SCREENS_PGS_EXIT),
@@ -516,29 +744,22 @@ impl PostGameScreen {
         &self,
         layers: &mut Vec<Element<'a, Message, R>>,
         size: Size,
-        sx: f32,
-        sy: f32,
         headers: &[String],
-        header_controls: &[u32],
+        (header_controls, first_value): (&[u32], u32),
         col_bounds: &[(f32, f32)],
         values: &[Vec<u32>],
         low_is_best: &[bool],
         suffix: &[&str],
     ) {
         let player_count = self.texts.players.len().min(MAX_PLAYERS);
+        let tk = self.text_layout(size);
         for (c, (&(x0, x1), header)) in col_bounds.iter().zip(headers).enumerate() {
             // Column header (`tahoma_12`)
             let hr = theme::scale_frac_rect([x0, 0.1473, x1, 0.1734], size);
-            let hdr = placed(self.text_layout(size).label(
-                header,
-                hr,
-                self.font(header_controls[c]),
-                0.0,
-                Align::Center,
-                false,
-                Color::WHITE,
-            ));
+            let hdr =
+                placed(tk.label(header, hr, self.font(header_controls[c]), 0.0, Align::Center, false, Color::WHITE));
             layers.push(theme::place(hdr, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
+            let value_font = self.font(first_value + c as u32 * VALUE_COLUMN_STEP);
 
             if player_count == 0 {
                 continue;
@@ -554,13 +775,13 @@ impl PostGameScreen {
                 let br = theme::scale_frac_rect([x0 + 0.0078, top, x1 - 0.0078, bottom], size);
                 let frac = if max_val > 0 { (val as f32 / max_val as f32).clamp(0.0, 1.0) } else { 0.0 };
                 let fill_w = (br.width * frac).max(0.0);
-                let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], 0.39);
+                let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], BAR_OPACITY);
                 let is_best = if prefer_low { val == min_val } else { val == max_val && val > 0 };
 
                 // Bar background
                 let bg = container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
-                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.38).into()),
-                    border: Border { color: Color::from_rgb8(89, 101, 100), width: 1.0, radius: 0.0.into() },
+                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, BAR_OPACITY).into()),
+                    border: Border { color: BAR_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
                     ..Default::default()
                 });
                 layers.push(theme::place(bg, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
@@ -574,33 +795,232 @@ impl PostGameScreen {
                     layers.push(theme::place(fill, br.x, br.y, Length::Fixed(fill_w), Length::Fixed(br.height)));
                 }
 
-                // Gold star icon on the left of winning bars (`gold star.png`)
+                // Gold star icon on the left of winning bars (`screens::post_game`: square `br.height x br.height`)
                 if is_best {
-                    let star_size = (br.height - 2.0 * sy).max(10.0 * sy).min(18.0 * sy);
+                    let star_size = br.height;
                     let star = image(self.assets.gold_star.clone())
                         .width(Length::Fixed(star_size))
                         .height(Length::Fixed(star_size))
-                        .content_fit(ContentFit::Contain);
-                    layers.push(theme::place(
-                        star,
-                        br.x + 2.0 * sx,
-                        br.y + (br.height - star_size) * 0.5,
-                        Length::Fixed(star_size),
-                        Length::Fixed(star_size),
-                    ));
+                        .content_fit(ContentFit::Fill);
+                    layers.push(theme::place(star, br.x, br.y, Length::Fixed(star_size), Length::Fixed(star_size)));
                 }
 
-                // Value label centered inside bar
+                // Value label centered inside bar (`tahoma_12_bold`)
                 let val_str = format!("{val}{unit}");
-                let lbl = container(
-                    text(val_str).size(11.0 * sy).font(theme::sans(iced_core::font::Weight::Bold)).color(Color::WHITE),
-                )
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
-                .padding([0.0, 2.0 * sx]);
+                let lbl = placed(tk.label(&val_str, br, value_font, 1.0, Align::Center, false, Color::WHITE));
                 layers.push(theme::place(lbl, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
             }
         }
+    }
+
+    /// Draws the Epoch tab's columns (`screens::post_game::show_epochs`): Roman numeral headers spread evenly across
+    /// `250..945` (1024-design), full-width player-coloured bars, and `H:MM:SS` / `N/A` labels.
+    fn push_epoch_columns<'a, R: UiRenderer + 'static>(&self, layers: &mut Vec<Element<'a, Message, R>>, size: Size) {
+        let player_count = self.texts.players.len().min(MAX_PLAYERS);
+        let tk = self.text_layout(size);
+        let fallback = [self.texts.tab_labels[Tab::Epoch.index()].clone()];
+        let headers: &[String] = if self.texts.epoch_labels.is_empty() { &fallback } else { &self.texts.epoch_labels };
+        let count = headers.len().max(1);
+        let left = 250.0 / DESIGN.width;
+        let right = 945.0 / DESIGN.width;
+        let step = (right - left) / count as f32;
+
+        for (c, header) in headers.iter().enumerate() {
+            let x0 = left + c as f32 * step;
+            let x1 = left + (c + 1) as f32 * step;
+            let hr = theme::scale_frac_rect([x0, 0.1473, x1, 0.1734], size);
+            let column = (c as u32).min(EPOCH_COLUMNS - 1);
+            let hdr = placed(tk.label(
+                header,
+                hr,
+                self.font(EPOCH_TITLE_FIRST + column),
+                0.0,
+                Align::Center,
+                false,
+                Color::WHITE,
+            ));
+            layers.push(theme::place(hdr, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
+            let value_font = self.font(EPOCH_VALUE_FIRST + column * VALUE_COLUMN_STEP);
+
+            for (p, player) in self.texts.players.iter().take(player_count).enumerate() {
+                let (top, bottom) = player_row_y(p);
+                let br = theme::scale_frac_rect([x0, top, x1, bottom], size);
+                let opacity = if c % 2 == 0 { EPOCH_BAR_OPACITY_ODD } else { BAR_OPACITY };
+                // `UIBar` draws a dark background at `opacity` underneath the full-width player-colour bar.
+                let bg =
+                    container(Space::new()).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
+                        background: Some(Color::from_rgba(0.0, 0.0, 0.0, opacity).into()),
+                        border: Border { color: BAR_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                        ..Default::default()
+                    });
+                layers.push(theme::place(bg, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
+
+                let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], opacity);
+                let fill = container(Space::new())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style { background: Some(bar_color.into()), ..Default::default() });
+                layers.push(theme::place(fill, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
+
+                let label = match player.epoch_times.get(c).copied().flatten() {
+                    Some(ms) => format_epoch_time(ms),
+                    None => self.texts.na_label.clone(),
+                };
+                let lbl = placed(tk.label(&label, br, value_font, 1.0, Align::Center, false, Color::WHITE));
+                layers.push(theme::place(lbl, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
+            }
+        }
+    }
+
+    /// Draws the Time Line tab's 2D line graph (`UILineGraph` / `ee_ui::graph`) and `Next Graph` button.
+    fn push_timeline_graph<'a, R: UiRenderer + 'static>(
+        &self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sy: f32,
+    ) {
+        let tk = self.text_layout(size);
+        let gr = theme::scale_frac_rect(GRAPH_RECT, size);
+        let graph = self.texts.timeline_graphs.get(self.graph_index);
+        let title_str = graph.map(|g| g.title.as_str()).unwrap_or("");
+        let x_axis_str = self.texts.game_time_axis.as_str();
+
+        let player_count = self.texts.players.len().min(MAX_PLAYERS);
+        let mut min_x = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut min_y = i32::MAX;
+        let mut max_y = i32::MIN;
+        let mut active_series: Vec<(Color, Vec<(i32, i32)>)> = Vec::new();
+        if let Some(g) = graph {
+            for (i, player) in self.texts.players.iter().take(player_count).enumerate() {
+                if !self.player_enabled[i] {
+                    continue;
+                }
+                if let Some(pts) = g.series.get(i) {
+                    for &(px, py) in pts {
+                        min_x = min_x.min(px);
+                        max_x = max_x.max(px);
+                        min_y = min_y.min(py);
+                        max_y = max_y.max(py);
+                    }
+                    let color = Color::from_rgb(player.colour[0], player.colour[1], player.colour[2]);
+                    active_series.push((color, pts.clone()));
+                }
+            }
+        }
+        if min_x > max_x {
+            min_x = 0;
+            max_x = 10;
+        }
+        if min_y > max_y {
+            min_y = 0;
+            max_y = 10;
+        }
+        if max_x == min_x {
+            max_x = min_x + 1;
+        }
+        if max_y == min_y {
+            max_y = min_y + 1;
+        }
+
+        // Layout inside `GRAPH_RECT` matching `ee_ui::graph::copy_layout` (`TEXT_SPACING = 5.0`, `tahoma_10`).
+        let title_h = 11.0 * sy;
+        let val_h = 11.0 * sy;
+        let x_lbl_h = 11.0 * sy;
+        let max_y_str = format!("{}", max_y);
+        let val_w = ((max_y_str.len().max(1) as f32) * 6.0 + GRAPH_TEXT_SPACING * 2.0) * sy;
+
+        let plot = Rectangle {
+            x: gr.x + GRAPH_TEXT_SPACING * 2.0 + val_w,
+            y: gr.y + title_h + GRAPH_TEXT_SPACING * 2.0,
+            width: (gr.width - (GRAPH_TEXT_SPACING * 4.0 + val_w * 2.0)).max(1.0),
+            height: (gr.height - (title_h + x_lbl_h + val_h + GRAPH_TEXT_SPACING * 4.0)).max(1.0),
+        };
+
+        // Graph title centered at top of `GRAPH_RECT`
+        let title_rect = Rectangle { x: gr.x, y: gr.y + GRAPH_TEXT_SPACING, width: gr.width, height: title_h };
+        layers.push(theme::place(
+            placed(tk.label(title_str, title_rect, self.font(CTL_GRAPH), 0.0, Align::Center, false, Color::WHITE)),
+            title_rect.x,
+            title_rect.y,
+            Length::Fixed(title_rect.width),
+            Length::Fixed(title_rect.height),
+        ));
+
+        // Plot area background, 15x10 grid lines, and player polylines
+        let plot_widget = LineGraphPlot {
+            divisions: GRAPH_GRID_DIVISIONS,
+            min_x: min_x as f32,
+            max_x: max_x as f32,
+            min_y: min_y as f32,
+            max_y: max_y as f32,
+            series: active_series,
+        };
+        layers.push(theme::place(plot_widget, plot.x, plot.y, Length::Fixed(plot.width), Length::Fixed(plot.height)));
+
+        // X-axis grid values (`M:SS` below each column line)
+        let (cols, rows) = GRAPH_GRID_DIVISIONS;
+        let step_x = plot.width / cols as f32;
+        let x_val_step = (max_x - min_x) as f32 / cols as f32;
+        for c in 0..=cols {
+            let x_val = (min_x as f32 + c as f32 * x_val_step).min(max_x as f32);
+            let lbl = format_graph_time(x_val);
+            let r = Rectangle {
+                x: plot.x + c as f32 * step_x - 16.0,
+                y: plot.y + plot.height + 2.0,
+                width: 32.0,
+                height: val_h,
+            };
+            layers.push(theme::place(
+                placed(tk.label(&lbl, r, self.font(CTL_GRAPH), 0.0, Align::Center, false, Color::WHITE)),
+                r.x,
+                r.y,
+                Length::Fixed(r.width),
+                Length::Fixed(r.height),
+            ));
+        }
+
+        // Y-axis grid values (left of each row line except bottom)
+        let step_y = plot.height / rows as f32;
+        let y_val_step = (max_y - min_y) as f32 / rows as f32;
+        for r_idx in 0..rows {
+            let y_val = (max_y as f32 - r_idx as f32 * y_val_step).max(min_y as f32);
+            let lbl = format!("{}", (y_val + 0.5) as i32);
+            let r = Rectangle {
+                x: gr.x,
+                y: plot.y + r_idx as f32 * step_y - val_h * 0.5,
+                width: (plot.x - gr.x - GRAPH_TEXT_SPACING).max(1.0),
+                height: val_h,
+            };
+            layers.push(theme::place(
+                placed(tk.label(&lbl, r, self.font(CTL_GRAPH), 0.0, Align::Right, false, Color::WHITE)),
+                r.x,
+                r.y,
+                Length::Fixed(r.width),
+                Length::Fixed(r.height),
+            ));
+        }
+
+        // X-axis label ("Game Time (minutes:seconds)") centered at bottom of `GRAPH_RECT`
+        let x_lbl_rect =
+            Rectangle { x: gr.x, y: gr.y + gr.height - x_lbl_h - GRAPH_TEXT_SPACING, width: gr.width, height: x_lbl_h };
+        layers.push(theme::place(
+            placed(tk.label(x_axis_str, x_lbl_rect, self.font(CTL_GRAPH), 0.0, Align::Center, false, Color::WHITE)),
+            x_lbl_rect.x,
+            x_lbl_rect.y,
+            Length::Fixed(x_lbl_rect.width),
+            Length::Fixed(x_lbl_rect.height),
+        ));
+
+        // Next Graph button (`pgs_next_graph`, control 42: rgb(100, 100, 20), opacity 0.5, `tahoma_10`)
+        let ngr = theme::scale_frac_rect(NEXT_GRAPH_RECT, size);
+        let mut ng_skin = theme::flat_button_skin(0.5, 11.0 * sy);
+        ng_skin.background = GRAPH_BG_COLOR;
+        ng_skin.font = theme::sans(iced_core::font::Weight::Normal);
+        let ng_btn = FlatButton::new(ng_skin, "next_graph", self.texts.next_graph_label.clone())
+            .placed_label(tk.button(&self.texts.next_graph_label, ngr, self.font(CTL_NEXT_GRAPH), 1.0, Color::WHITE))
+            .on_press(Message::NextGraph);
+        layers.push(theme::place(ng_btn, ngr.x, ngr.y, Length::Fixed(ngr.width), Length::Fixed(ngr.height)));
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
@@ -665,10 +1085,18 @@ impl PostGameScreen {
             }
         }
 
-        // Player name rows (controls 1..=16: `mBackgroundOpacity: 0.0`, `tahoma_14` normal white)
+        // Player name rows (controls 1..=16: tinted by player colour on Time Line tab, transparent elsewhere)
         for (i, player) in self.texts.players.iter().take(player_count).enumerate() {
             let (top, bottom) = player_row_y(i);
             let nr = theme::scale_frac_rect([0.0929, top, 0.2385, bottom], size);
+            if self.active_tab == Tab::TimeLine {
+                let tint = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], BAR_OPACITY);
+                let bg = container(Space::new())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style { background: Some(tint.into()), ..Default::default() });
+                layers.push(theme::place(bg, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
+            }
             let display_name =
                 if player.team > 0 { format!("{} (T{})", player.name, player.team) } else { player.name.clone() };
             let name_el = placed(tk.label(
@@ -723,10 +1151,8 @@ impl PostGameScreen {
                 self.push_stat_columns(
                     &mut layers,
                     size,
-                    sx,
-                    sy,
                     &self.texts.summary_cols,
-                    &SUMMARY_TITLES,
+                    (&SUMMARY_TITLES, SUMMARY_VALUES),
                     &cols,
                     &vals,
                     &[],
@@ -734,81 +1160,7 @@ impl PostGameScreen {
                 );
             }
             Tab::TimeLine => {
-                // Graph box (`pgs_line_graph`, control 0)
-                let gr = theme::scale_frac_rect(GRAPH_RECT, size);
-                let graph_bg =
-                    container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
-                        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.55).into()),
-                        border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                        ..Default::default()
-                    });
-                layers.push(theme::place(graph_bg, gr.x, gr.y, Length::Fixed(gr.width), Length::Fixed(gr.height)));
-
-                // Series title inside graph box
-                let series_name = self.texts.series_names.get(self.graph_index).cloned().unwrap_or_default();
-                let graph_title = if self.texts.over_time.is_empty() {
-                    series_name
-                } else {
-                    format!("{series_name} {}", self.texts.over_time)
-                };
-                let gtitle = container(
-                    text(graph_title)
-                        .size(14.0 * sy)
-                        .font(theme::sans(iced_core::font::Weight::Bold))
-                        .color(Color::WHITE),
-                )
-                .center_x(Length::Fill);
-                layers.push(theme::place(
-                    gtitle,
-                    gr.x,
-                    gr.y + 6.0 * sy,
-                    Length::Fixed(gr.width),
-                    Length::Fixed(22.0 * sy),
-                ));
-
-                // Horizontal comparison bars for enabled players on the active series (1-based index `graph_index + 1`)
-                let series_slot = (self.graph_index + 1).min(30);
-                let max_v = self
-                    .texts
-                    .players
-                    .iter()
-                    .take(player_count)
-                    .enumerate()
-                    .filter(|(i, _)| self.player_enabled[*i])
-                    .map(|(_, p)| p.series_values[series_slot])
-                    .max()
-                    .unwrap_or(0);
-                for (i, player) in self.texts.players.iter().take(player_count).enumerate() {
-                    if !self.player_enabled[i] {
-                        continue;
-                    }
-                    let (top, bottom) = player_row_y(i);
-                    let r = theme::scale_frac_rect([0.256, top, 0.912, bottom], size);
-                    let val = player.series_values[series_slot];
-                    let frac = if max_v > 0 { (val as f32 / max_v as f32).clamp(0.0, 1.0) } else { 0.0 };
-                    let w = (r.width * frac).max(2.0);
-                    let c = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], 0.72);
-                    let bar = container(Space::new())
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .style(move |_| container::Style { background: Some(c.into()), ..Default::default() });
-                    layers.push(theme::place(bar, r.x, r.y, Length::Fixed(w), Length::Fixed(r.height)));
-                    let lbl = container(
-                        text(val.to_string())
-                            .size(11.0 * sy)
-                            .font(theme::sans(iced_core::font::Weight::Bold))
-                            .color(Color::WHITE),
-                    )
-                    .center_y(Length::Fill)
-                    .padding([0.0, 6.0 * sx]);
-                    layers.push(theme::place(lbl, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
-                }
-
-                // Next Graph button (`pgs_next_graph`, control 42)
-                let ngr = theme::scale_frac_rect(NEXT_GRAPH_RECT, size);
-                let ng_btn = FlatButton::new(btn_skin, "next_graph", self.texts.next_graph_label.clone())
-                    .on_press(Message::NextGraph);
-                layers.push(theme::place(ng_btn, ngr.x, ngr.y, Length::Fixed(ngr.width), Length::Fixed(ngr.height)));
+                self.push_timeline_graph(&mut layers, size, sy);
             }
             Tab::Military => {
                 let cols = [
@@ -824,10 +1176,8 @@ impl PostGameScreen {
                 self.push_stat_columns(
                     &mut layers,
                     size,
-                    sx,
-                    sy,
                     &self.texts.military_cols,
-                    &MILITARY_TITLES,
+                    (&MILITARY_TITLES, MILITARY_VALUES),
                     &cols,
                     &vals,
                     &low_best,
@@ -848,10 +1198,8 @@ impl PostGameScreen {
                 self.push_stat_columns(
                     &mut layers,
                     size,
-                    sx,
-                    sy,
                     &self.texts.economy_cols,
-                    &ECONOMY_TITLES,
+                    (&ECONOMY_TITLES, ECONOMY_VALUES),
                     &cols,
                     &vals,
                     &[],
@@ -859,10 +1207,7 @@ impl PostGameScreen {
                 );
             }
             Tab::Epoch => {
-                let cols = [(0.2444, 0.9208)];
-                let headers = [self.texts.tab_labels[Tab::Epoch.index()].clone()];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| vec![p.epoch_reached]).collect();
-                self.push_stat_columns(&mut layers, size, sx, sy, &headers, &EPOCH_TITLES, &cols, &vals, &[], &[]);
+                self.push_epoch_columns(&mut layers, size);
             }
             Tab::Society => {
                 let cols = [
@@ -877,10 +1222,8 @@ impl PostGameScreen {
                 self.push_stat_columns(
                     &mut layers,
                     size,
-                    sx,
-                    sy,
                     &self.texts.society_cols,
-                    &SOCIETY_TITLES,
+                    (&SOCIETY_TITLES, SOCIETY_VALUES),
                     &cols,
                     &vals,
                     &[],
@@ -893,10 +1236,8 @@ impl PostGameScreen {
                 self.push_stat_columns(
                     &mut layers,
                     size,
-                    sx,
-                    sy,
                     &self.texts.misc_cols,
-                    &MISC_TITLES,
+                    (&MISC_TITLES, MISC_VALUES),
                     &cols,
                     &vals,
                     &[],

@@ -202,6 +202,12 @@ impl UiDb {
         self.font_ids.get(id).and_then(|row| self.fonts.get(row)).copied()
     }
 
+    /// The font record in row `row` of `dbuifonts` (the index the game's code names a font by:
+    /// `UIFontTable::CreateClosestFont(0x1c, ...)`).
+    pub fn font_row(&self, row: u32) -> Option<DbUiFontSpec> {
+        self.fonts.get(&row).copied()
+    }
+
     /// The control record `id` (`chat_title`).
     pub fn control(&self, id: &str) -> Result<&ControlRecord, String> {
         self.control_ids.get(id).map(|&i| &self.controls[i]).ok_or_else(|| format!("dbuicontrols: no control {id}"))

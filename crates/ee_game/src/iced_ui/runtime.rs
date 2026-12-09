@@ -11,8 +11,8 @@ use super::ui_db::UiDb;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     debug_out, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu,
-    pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash,
-    theme, won_dialogs, won_internet, won_staging, ScreenId,
+    modal_dialog, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
+    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId,
 };
 
 /// The active iced screen instance on the graphics thread.
@@ -45,6 +45,7 @@ pub(super) enum Screen {
     WonInternet(Box<won_internet::WonRootScreen>),
     WonDialogs(Box<won_dialogs::WonDialogsScreen>),
     WonStaging(Box<won_staging::WonStagingScreen>),
+    ModalDialog(Box<modal_dialog::ModalDialogScreen>),
 }
 
 impl Screen {
@@ -57,6 +58,7 @@ impl Screen {
             Screen::Campaign(_) => ScreenId::Campaign,
             Screen::FilePicker(f) => match f.kind() {
                 file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
+                file_picker::FilePickerKind::InGameLoad => ScreenId::InGameLoad,
                 file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
             },
             Screen::PauseMenu(_) => ScreenId::PauseMenu,
@@ -81,6 +83,7 @@ impl Screen {
             Screen::WonInternet(_) => ScreenId::WonInternet,
             Screen::WonDialogs(_) => ScreenId::WonDialogs,
             Screen::WonStaging(_) => ScreenId::WonStaging,
+            Screen::ModalDialog(_) => ScreenId::ModalDialog,
         }
     }
 
@@ -116,7 +119,8 @@ impl Screen {
             | Screen::LanLobby(_)
             | Screen::WonInternet(_)
             | Screen::WonDialogs(_)
-            | Screen::WonStaging(_) => Vec::new(),
+            | Screen::WonStaging(_)
+            | Screen::ModalDialog(_) => Vec::new(),
         }
     }
 
@@ -150,6 +154,7 @@ impl Screen {
             Screen::WonInternet(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonInternet),
             Screen::WonDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
             Screen::WonStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonStaging),
+            Screen::ModalDialog(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::ModalDialog),
         }
     }
 
@@ -157,6 +162,8 @@ impl Screen {
     fn set_render_scale(&mut self, scale: f32) {
         match self {
             Screen::CampaignEditor(s) => s.set_render_scale(scale),
+            Screen::FilePicker(s) => s.set_render_scale(scale),
+            Screen::ModalDialog(s) => s.set_render_scale(scale),
             Screen::CampaignScenario(s) => s.set_render_scale(scale),
             Screen::ChatInput(s) => s.set_render_scale(scale),
             Screen::ChatLog(s) => s.set_render_scale(scale),
@@ -217,6 +224,7 @@ impl Screen {
                     file_picker::Action::SelectLine { form, control, line } => {
                         ScreenAction::ListSelect { form, control, line }
                     }
+                    file_picker::Action::TriggerControl(control) => ScreenAction::TriggerFormControl(control),
                 })
                 .collect(),
             (Screen::PauseMenu(p), ScreenMessage::PauseMenu(msg)) => {
@@ -297,6 +305,9 @@ impl Screen {
             (Screen::WonStaging(w), ScreenMessage::WonStaging(msg)) => {
                 w.update(msg).into_iter().map(ScreenAction::WonStaging).collect()
             }
+            (Screen::ModalDialog(m), ScreenMessage::ModalDialog(msg)) => {
+                m.update(msg).into_iter().map(ScreenAction::ModalDialog).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -337,6 +348,7 @@ pub(super) struct Runtime {
     won_staging_assets: Option<won_staging::Assets>,
     /// the UI database's forms, fonts and controls (`Data/db`, read when the first screen that needs them opens)
     ui_db: Option<Rc<UiDb>>,
+    modal_dialog_assets: Option<modal_dialog::Assets>,
     /// the screens up, bottom first (as the mailbox's stack)
     pub(super) layers: Vec<Screen>,
 }
@@ -376,6 +388,7 @@ impl Runtime {
             won_dialogs_assets: None,
             won_staging_assets: None,
             ui_db: None,
+            modal_dialog_assets: None,
             layers: Vec::new(),
         }
     }
@@ -555,6 +568,7 @@ impl Runtime {
             OpenedTexts::FilePicker(kind, snap) => {
                 let id = match kind {
                     file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
+                    file_picker::FilePickerKind::InGameLoad => ScreenId::InGameLoad,
                     file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
                 };
                 if let Some(Screen::FilePicker(f)) = self.layer_mut(id) {
@@ -564,7 +578,8 @@ impl Runtime {
                 let assets = match self.file_picker_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = file_picker::Assets::load().map_err(|e| (id, e))?;
+                        let db = self.ui_db().map_err(|e| (id, e))?;
+                        let loaded = file_picker::Assets::load(&db).map_err(|e| (id, e))?;
                         self.file_picker_assets = Some(loaded.clone());
                         loaded
                     }
@@ -949,6 +964,23 @@ impl Runtime {
                 self.install(Screen::WonStaging(Box::new(won_staging::WonStagingScreen::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::ModalDialog(snap) => {
+                if let Some(Screen::ModalDialog(m)) = self.layer_mut(ScreenId::ModalDialog) {
+                    m.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.modal_dialog_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let db = self.ui_db().map_err(|e| (ScreenId::ModalDialog, e))?;
+                        let loaded = modal_dialog::Assets::load(&db).map_err(|e| (ScreenId::ModalDialog, e))?;
+                        self.modal_dialog_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.install(Screen::ModalDialog(Box::new(modal_dialog::ModalDialogScreen::new(assets, snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -1012,6 +1044,7 @@ pub fn draw_frame() {
         updated_won_internet,
         updated_won_dialogs,
         updated_won_staging,
+        updated_modal_dialog,
     ) = mailbox(|m| {
         (
             m.stack.clone(),
@@ -1036,6 +1069,7 @@ pub fn draw_frame() {
             m.updated_won_internet.take(),
             m.updated_won_dialogs.take(),
             m.updated_won_staging.take(),
+            m.updated_modal_dialog.take(),
         )
     });
     if stack.is_empty() {
@@ -1200,6 +1234,14 @@ pub fn draw_frame() {
                 _ => None,
             }) {
                 w.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_modal_dialog {
+            if let Some(m) = rt.find_layer(|s| match s {
+                Screen::ModalDialog(x) => Some(x),
+                _ => None,
+            }) {
+                m.refresh_snapshot(snap);
             }
         }
         let before: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();

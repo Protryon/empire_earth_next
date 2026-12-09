@@ -1263,9 +1263,9 @@ impl Assets {
 /// headers, bonus lists and point totals; the name dialog's (form 15) title; the save dialog's (16) title, file list,
 /// buttons and name label; the load dialog's (17) title and file list.
 const MAIN_TEXT_CONTROLS: [u32; 12] = [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14];
-const NAME_TEXT_CONTROLS: [u32; 1] = [0];
+const NAME_TEXT_CONTROLS: [u32; 3] = [0, 2, 3];
 const SAVE_TEXT_CONTROLS: [u32; 6] = [0, 1, 2, 3, 4, 6];
-const LOAD_TEXT_CONTROLS: [u32; 2] = [0, 1];
+const LOAD_TEXT_CONTROLS: [u32; 5] = [0, 1, 2, 3, 4];
 /// The bonus lists' form indexes (`kDbControlCBListBox`).
 const INDEX_AVAILABLE_LIST: u32 = 7;
 const INDEX_PURCHASED_LIST: u32 = 8;
@@ -2126,9 +2126,11 @@ impl CivBuilderScreen {
                     Length::Fixed(r.height),
                 ));
                 // Control 2 (411): OK
+                let btn_font = |control: u32| self.font(FORM_CIV_NAME, control);
                 let r = control_rect(RECT_NAME_OK, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "new_civ_ok", ok_label.clone())
+                        .placed_label(tk.button(ok_label, r, btn_font(2), 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_CHANGE_NAME)),
                     r.x,
                     r.y,
@@ -2139,6 +2141,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_NAME_CANCEL, size);
                 layers.push(theme::place(
                     FlatButton::new(flat, "new_civ_cancel", cancel_label.clone())
+                        .placed_label(tk.button(cancel_label, r, btn_font(3), 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_CANCEL_NAME)),
                     r.x,
                     r.y,
@@ -2296,10 +2299,12 @@ impl CivBuilderScreen {
                     Length::Fixed(r.width),
                     Length::Fixed(r.height),
                 ));
+                let btn_font = |control: u32| self.font(FORM_CIV_LOAD, control);
                 // Control 2 (426): Delete
                 let r = control_rect(RECT_LOAD_DELETE, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "load_delete", delete_label.clone())
+                        .placed_label(tk.button(delete_label, r, btn_font(2), 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_DELETE)),
                     r.x,
                     r.y,
@@ -2310,6 +2315,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_LOAD_OK, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "load_ok", load_label.clone())
+                        .placed_label(tk.button(load_label, r, btn_font(3), 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_LOAD)),
                     r.x,
                     r.y,
@@ -2320,6 +2326,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_LOAD_CANCEL, size);
                 layers.push(theme::place(
                     FlatButton::new(flat, "load_cancel", cancel_label.clone())
+                        .placed_label(tk.button(cancel_label, r, btn_font(3), 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_CANCEL_LOAD)),
                     r.x,
                     r.y,
