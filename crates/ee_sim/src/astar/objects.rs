@@ -685,6 +685,32 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
     Some(f(&obj.herd))
 }
 
+/// Takes the `EeHerdFields` of a live herd out of `AREA_STORE` for lock-free mutation.
+#[cfg(not(test))]
+pub(crate) fn take_herd_fields(handle: u64) -> Option<EeHerdFields> {
+    if handle == 0 {
+        return None;
+    }
+    let mut store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let id = *store.herd_by_handle.get(&handle)?;
+    let obj = store.herds.get_mut(id)?;
+    Some(std::mem::take(&mut obj.herd))
+}
+
+/// Restores the `EeHerdFields` of a live herd into `AREA_STORE` after mutation.
+#[cfg(not(test))]
+pub(crate) fn put_herd_fields(handle: u64, fields: EeHerdFields) {
+    if handle == 0 {
+        return;
+    }
+    let mut store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&id) = store.herd_by_handle.get(&handle) {
+        if let Some(obj) = store.herds.get_mut(id) {
+            obj.herd = fields;
+        }
+    }
+}
+
 /// Runs `f` on the `EeTownFields` of a live town handle owned by `TOWN_STORE`.
 #[cfg(not(test))]
 pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
@@ -692,6 +718,23 @@ pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> 
         return None;
     }
     TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner()).get(handle).map(|obj| f(&obj.town))
+}
+
+/// Reads a copy of the `EeTownFields` of a live town handle owned by `TOWN_STORE`.
+#[cfg(not(test))]
+pub(crate) fn town_fields_get(handle: u64) -> Option<EeTownFields> {
+    with_town_fields(handle, |f| *f)
+}
+
+/// Writes back the `EeTownFields` of a live town handle owned by `TOWN_STORE`.
+#[cfg(not(test))]
+pub(crate) fn town_fields_set(handle: u64, fields: EeTownFields) {
+    if handle == 0 {
+        return;
+    }
+    if let Some(obj) = TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(handle) {
+        obj.town = fields;
+    }
 }
 
 /// Resolves an area handle's `mTiles` sparse-array pointer via `AREA_STORE` / `TOWN_STORE`.

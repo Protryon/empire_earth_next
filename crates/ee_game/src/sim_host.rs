@@ -7,6 +7,7 @@ use ee_sim::host::GameHost;
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_next_host: crate::ai_host::ee_ai_next_host,
+    ee_ai_next_catalog: crate::ai_host::ee_ai_next_catalog,
     ee_ai_units_host_cpp: crate::ai_host::ee_ai_units_host_cpp,
     ee_astar_cm_unit_host: crate::continent_host::ee_astar_cm_unit_host,
     ee_path_after_load: crate::path_host::ee_path_after_load,

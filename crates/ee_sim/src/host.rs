@@ -24,6 +24,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_ai_next_host: fn(i32, u64, [i64; 3], u64) -> i64,
+    /// Looks up the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
+    pub ee_ai_next_catalog: fn(Option<&[u8]>) -> Option<Vec<u8>>,
     /// The operations on the game's objects (EECPNextUnits.cpp).
     pub ee_ai_units_host_cpp: fn(i32, u64, [i64; 3], u64) -> i64,
     /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent

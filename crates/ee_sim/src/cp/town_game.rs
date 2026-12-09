@@ -133,11 +133,15 @@ fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     })
 }
 
-fn with_town<R>(town: u64, area: u64, f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
+fn with_town<R>(town: u64, area: u64, _f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
+    let mut fields = crate::astar::objects::town_fields_get(town).unwrap_or_default();
     let mut game = Game { town, area };
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    let mut t = Town::new(&mut game, unsafe { crate::world::unit_arrays::mut_at(f as usize) });
-    body(&mut t)
+    let result = {
+        let mut t = Town::new(&mut game, &mut fields);
+        body(&mut t)
+    };
+    crate::astar::objects::town_fields_set(town, fields);
+    result
 }
 
 /// `EETown::AddUnit`.
