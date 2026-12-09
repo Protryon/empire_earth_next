@@ -219,7 +219,6 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
     """A milestone: the form on top, its frame captured (and checked: session_exercise.check_rendering). differ: the
     name of an earlier capture this one must differ from (a window that shows no new frame keeps its last picture)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form} for {name}', 60)
-    iced_stack_settle(g, form, 'iced: layers' in g.game_output(), f'{name}: the pointer and the iced stack')
     time.sleep(0.5)
     pixels = fixture_driver.capture_frame(g, name)
     if differ is not None:
@@ -514,36 +513,6 @@ def iced_layers_settle(g, form, screen, what, timeout=30):
             return
         if time.monotonic() > end:
             raise RuntimeError(f'{what}: iced draws [{seen[1]}], not [{screen}] alone')
-        time.sleep(0.3)
-
-
-def iced_stack_settle(g, form, iced, what, timeout=30):
-    """Before a capture, in both runs: the pointer at one place (in the game and the editor (960, 400): the world view
-    right of the dialogs, left of the mini map, off the scrolling edge; on the menus the top left corner); with iced
-    screens up, pointer events there (window events: iced pumps on them, so a screen just closed or a tab just
-    changed is not still drawn) until iced's stack and drawn screens (the game log's "iced: layers [...]") have not
-    changed for 2 s."""
-    px, py = (960, 400) if form in SETTLE_IN_VIEW else (2, 2)
-    end = time.monotonic() + timeout
-    stable_since, seen, n = time.monotonic(), None, 0
-    while True:
-        n += 1
-        last = not iced or (seen is not None and time.monotonic() - stable_since >= 2.0)
-        x = px if last else px + n % 2
-        try:
-            fixture_driver._command(g, f'pointer {form} {x} {py}', ('pointer-moved',), what)
-        except RuntimeError as error:   # no pointer on this form (the fixture refuses): capture as it stands
-            g.note(f'UI {what}: {error}')
-            return
-        if last:
-            time.sleep(0.5)
-            return
-        layers = re.findall(r'iced: layers \[([^\]]*)\]', g.game_output())
-        state = (len(layers), layers[-1] if layers else None)
-        if state != seen:
-            seen, stable_since = state, time.monotonic()
-        if time.monotonic() > end:
-            raise RuntimeError(f'{what}: iced did not settle (last layers [{seen[1]}])')
         time.sleep(0.3)
 
 
@@ -1016,8 +985,6 @@ ICED_TRAINED = 4   # citizens queued at the capitol (about 600 PTs each: the que
 ICED_CITIZEN_BUTTON = (246 / 1024, 674 / 768)   # the capitol's Citizen: the command grid's second button (control 79)
 ICED_CAPITOL_TYPE = 0x29   # kUnitTypeCapitol (ee/EEUnitClassIDs.h)
 ICED_FROZEN_MS = 10000
-# forms whose capture puts the pointer over the world view (iced_stack_settle)
-SETTLE_IN_VIEW = {11, 28, 29, 18, 27, 3, 4, 35, 0xfffffffe, 4294967295}
 DIK_C = 46
 
 
