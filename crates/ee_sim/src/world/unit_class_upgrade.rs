@@ -5,6 +5,7 @@
 //! and every unit's `mStats` points to its player's upgrade for its class.
 
 use std::mem::{offset_of, size_of};
+use std::sync::atomic::AtomicBool;
 
 use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideString, EeUWideStringObj};
 
@@ -26,8 +27,8 @@ pub struct UnitClassUpgrade {
     pub total_cost: i32,
     /// Transitional `UWideString` record address for `mName` (stored as `usize` for `Send`).
     name_rec: usize,
-    pub is_loading_media: bool,
-    pub is_loading_buttons: bool,
+    pub is_loading_media: AtomicBool,
+    pub is_loading_buttons: AtomicBool,
 }
 
 const _: () = {
@@ -55,8 +56,8 @@ impl UnitClassUpgrade {
             levels: [1; 16],
             total_cost: 0,
             name_rec: ee_uwstring_new() as usize,
-            is_loading_media: false,
-            is_loading_buttons: false,
+            is_loading_media: AtomicBool::new(false),
+            is_loading_buttons: AtomicBool::new(false),
         })
     }
 

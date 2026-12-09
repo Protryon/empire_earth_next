@@ -133,14 +133,7 @@ pub(crate) unsafe fn upgrade_media(
 ) -> u64 {
     #[cfg(not(test))]
     {
-        let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
-            slots: core::ptr::addr_of_mut!((*upg).links.mButton).cast(),
-            busy: core::ptr::addr_of_mut!((*upg).is_loading_media),
-            fields: core::ptr::addr_of_mut!((*upg).fields),
-            upgrade: upg.cast(),
-            player,
-        };
-        sys::ee_units_upgrade_media(&media, op, arg, value)
+        sys::ee_units_upgrade_media(&mut *upg, op, arg, player as usize as u64, value as usize as u64)
     }
     #[cfg(test)]
     {

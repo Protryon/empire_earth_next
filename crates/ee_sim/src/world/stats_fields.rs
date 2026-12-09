@@ -85,6 +85,39 @@ pub struct EeUnitsUnitClassUpgradeLinks {
     pub mSelectionSounds: [SoundObjectHandle; 2],
 }
 
+impl EeUnitsUnitClassUpgradeLinks {
+    /// Reads one of the eight media slots (`0..8`: button, model, creation, death, acknowledge[0..2], selection[0..2]).
+    pub fn media_slot(&self, slot: usize) -> u64 {
+        match slot {
+            0 => self.mButton.raw() as u64,
+            1 => self.mModel.raw() as u64,
+            2 => self.mCreationSound.raw() as u64,
+            3 => self.mDeathSound.raw() as u64,
+            4 => self.mAcknowledgeSounds[0].raw() as u64,
+            5 => self.mAcknowledgeSounds[1].raw() as u64,
+            6 => self.mSelectionSounds[0].raw() as u64,
+            7 => self.mSelectionSounds[1].raw() as u64,
+            _ => 0,
+        }
+    }
+
+    /// Writes one of the eight media slots (`0..8`).
+    pub fn set_media_slot(&mut self, slot: usize, value: u64) {
+        let raw = value as usize;
+        match slot {
+            0 => self.mButton = ButtonHandle::from_raw(raw),
+            1 => self.mModel = GraphicObjectHandle::from_raw(raw),
+            2 => self.mCreationSound = SoundObjectHandle::from_raw(raw),
+            3 => self.mDeathSound = SoundObjectHandle::from_raw(raw),
+            4 => self.mAcknowledgeSounds[0] = SoundObjectHandle::from_raw(raw),
+            5 => self.mAcknowledgeSounds[1] = SoundObjectHandle::from_raw(raw),
+            6 => self.mSelectionSounds[0] = SoundObjectHandle::from_raw(raw),
+            7 => self.mSelectionSounds[1] = SoundObjectHandle::from_raw(raw),
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod links_tests {
     use super::*;
