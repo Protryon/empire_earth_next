@@ -50,6 +50,8 @@ impl FakeTriggersHost {
             (30302, "Object"),
             (30303, "Area"),
             (30304, "New"),
+            (30305, "Duplicate"),
+            (30306, "Delete"),
             (30307, "Name"),
             (30308, "Select On Map"),
             (30309, "Object Specification"),
@@ -59,6 +61,7 @@ impl FakeTriggersHost {
             (30321, "Object Details"),
             (30323, "Select Area Type"),
             (30325, "Center Camera On Area"),
+            (30326, "No Area Selected"),
             (30328, "The Trigger"),
             (30329, "Is On"),
             (30330, "Has Fired"),
@@ -611,11 +614,18 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         assert!(msgs.contains(&Message::EntryToolbar(EntryToolbarOp::New)), "got {msgs:?}");
     }
 
-    // Switch to Conditions and click Chat Message Contains type
+    // Switch to Conditions, open the Condition Type combo box, and click Chat Message Contains
     screen.update(Message::SelectSubScreen(TriggerSubScreen::Conditions));
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
-        let _ = ui.click("Chat Message Contains").expect("Chat Message Contains button");
+        let _ = ui.click("Player-Attribute").expect("Condition Type combo box");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert!(msgs.contains(&Message::ToggleCombo(CTL_CONDITION_TYPE_COMBO)), "got {msgs:?}");
+    }
+    screen.update(Message::ToggleCombo(CTL_CONDITION_TYPE_COMBO));
+    {
+        let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+        let _ = ui.click("Chat Message Contains").expect("Chat Message Contains option");
         let msgs: Vec<Message> = ui.into_messages().collect();
         assert!(msgs.contains(&Message::SelectConditionType(ConditionType::ChatMessage)), "got {msgs:?}");
     }

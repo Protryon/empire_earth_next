@@ -15,7 +15,7 @@
 
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
-    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView, UiRenderer,
+    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
 };
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
@@ -62,6 +62,7 @@ pub const CTL_DELETE_BUTTON: u32 = 0x7d7;
 pub const CTL_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
 pub const CTL_NAME_LABEL: u32 = 0x7dc;
+pub const CTL_ALPHA_SORT: u32 = 0x7dd;
 pub const CTL_SHOW_DEBUG_IDS: u32 = 0x7de;
 pub const CTL_TEXT_LABEL: u32 = 0x962;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
@@ -141,6 +142,8 @@ const IDS_TAB_EFFECT: u32 = 30301;
 const IDS_TAB_OBJECT: u32 = 30302;
 const IDS_TAB_AREA: u32 = 30303;
 const IDS_NEW: u32 = 30304;
+const IDS_DUPLICATE: u32 = 30305;
+const IDS_DELETE: u32 = 30306;
 const IDS_NAME: u32 = 30307;
 const IDS_SELECT_ON_MAP: u32 = 30308;
 const IDS_OBJECT_SPEC: u32 = 30309;
@@ -150,6 +153,7 @@ const IDS_MAX: u32 = 30314;
 const IDS_OBJECT_DETAILS: u32 = 30321;
 const IDS_SELECT_AREA_TYPE: u32 = 30323;
 const IDS_CENTER_CAMERA: u32 = 30325;
+const IDS_NO_AREA_SELECTED: u32 = 30326;
 const IDS_TARGET_TRIGGER: u32 = 30328;
 const IDS_IS_ON: u32 = 30329;
 const IDS_HAS_FIRED: u32 = 30330;
@@ -502,6 +506,34 @@ impl EntryToolbarOp {
     }
 }
 
+/// Visual kind of a live toolkit detail control in the trigger editor's lower section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailControlKind {
+    Label,
+    RedLabel,
+    Edit,
+    Combo,
+    Check,
+    Radio,
+    Button,
+    Slider,
+    List,
+}
+
+/// Snapshot of one visible toolkit control on the active trigger sub-screen (exact 1024x768 design geometry).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetailControl {
+    pub id: u32,
+    pub kind: DetailControlKind,
+    /// `[left, top, right, bottom]` in 1024x768 design coordinates.
+    pub rect: [f32; 4],
+    pub text: String,
+    pub checked: bool,
+    pub centered: bool,
+    pub lines: Vec<String>,
+    pub selected: Option<usize>,
+}
+
 /// Read-only host interface for populating an [`EditorTriggersScreen`] [`Snapshot`] without `with_world_mut`.
 pub trait EditorTriggersHost {
     fn string(&mut self, id: u32) -> String;
@@ -515,6 +547,9 @@ pub trait EditorTriggersHost {
     }
     fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
         ([0.0; 4], [0.0; 2], 0)
+    }
+    fn detail_controls(&mut self, _sub: TriggerSubScreen) -> Vec<DetailControl> {
+        Vec::new()
     }
     fn active_sub_index(&mut self) -> Option<usize> {
         None
@@ -530,6 +565,11 @@ pub struct Snapshot {
     pub active_sub: TriggerSubScreen,
     pub tab_labels: [String; 5],
     pub new_label: String,
+    pub duplicate_label: String,
+    pub delete_label: String,
+    pub name_label: String,
+    pub description_label: String,
+    pub no_area_selected_label: String,
     pub statement_label: String,
     pub if_label: String,
     pub then_label: String,
@@ -547,10 +587,16 @@ pub struct Snapshot {
     pub area_center_label: String,
     pub ui_hidden: bool,
     pub show_debug_ids: bool,
+    pub alpha_sort_visible: bool,
+    pub duplicate_visible: bool,
+    pub delete_visible: bool,
+    pub description_visible: bool,
+    pub area_no_selection_visible: bool,
     pub entry_tree: Vec<TreeNode>,
     pub selected_entry: Option<u32>,
     pub entry_name: String,
     pub entry_description: String,
+    pub detail_controls: Vec<DetailControl>,
     // Trigger sub-screen state
     pub trigger_props: Vec<PropertyRow>,
     pub trigger_conditions: Vec<TriggerConditionClause>,
@@ -611,6 +657,11 @@ impl Snapshot {
             ctl_or_str(host, sub.tab_control_id(), sub.string_id())
         });
         let new_label = ctl_or_str(host, CTL_NEW_BUTTON, IDS_NEW);
+        let duplicate_label = ctl_or_str(host, CTL_DUPLICATE_BUTTON, IDS_DUPLICATE);
+        let delete_label = ctl_or_str(host, CTL_DELETE_BUTTON, IDS_DELETE);
+        let name_label = ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME);
+        let description_label = ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION);
+        let no_area_selected_label = ctl_or_str(host, CTL_AREA_NO_SELECTION_LABEL, IDS_NO_AREA_SELECTED);
         let statement_label = ctl_or_str(host, CTL_TRIGGER_STATEMENT_LABEL, IDS_TRIGGER_STATEMENT);
         let if_label = ctl_or_str(host, CTL_TRIGGER_IF_LABEL, IDS_IF);
         let then_label = ctl_or_str(host, CTL_TRIGGER_THEN_LABEL, IDS_THEN);
@@ -673,8 +724,16 @@ impl Snapshot {
             raw_entries.into_iter().enumerate().map(|(i, label)| TreeNode::leaf(i as u32 + 1, label)).collect();
         let selected_entry =
             host.list_selection(CTL_ENTRY_LIST).filter(|&i| i < entry_tree.len()).map(|i| i as u32 + 1);
+        let has_sel = has_live_entries && selected_entry.is_some();
+        let alpha_sort_visible = host.is_visible(CTL_ALPHA_SORT);
+        let duplicate_visible = host.is_visible(CTL_DUPLICATE_BUTTON) || has_sel;
+        let delete_visible = host.is_visible(CTL_DELETE_BUTTON) || has_sel;
+        let description_visible = host.is_visible(CTL_TEXT_LABEL)
+            || (has_sel && active_sub != TriggerSubScreen::Objects);
+        let area_no_selection_visible = host.is_visible(CTL_AREA_NO_SELECTION_LABEL);
         let entry_name = host.label_text(CTL_NAME_EDIT);
         let entry_description = host.label_text(CTL_TEXT_EDIT);
+        let detail_controls = host.detail_controls(active_sub);
 
         let trigger_props = read_trigger_props(host, &entry_name, &entry_description);
         let trigger_conditions = read_trigger_conditions(host);
@@ -731,6 +790,11 @@ impl Snapshot {
             active_sub,
             tab_labels,
             new_label,
+            duplicate_label,
+            delete_label,
+            name_label,
+            description_label,
+            no_area_selected_label,
             statement_label,
             if_label,
             then_label,
@@ -748,10 +812,16 @@ impl Snapshot {
             area_center_label,
             ui_hidden,
             show_debug_ids,
+            alpha_sort_visible,
+            duplicate_visible,
+            delete_visible,
+            description_visible,
+            area_no_selection_visible,
             entry_tree,
             selected_entry,
             entry_name,
             entry_description,
+            detail_controls,
             trigger_props,
             trigger_conditions,
             trigger_effects,
@@ -1235,6 +1305,10 @@ pub enum Message {
     // Area sub-dialog
     SetAreaMode(bool),
     CenterCameraOnArea,
+    // Interactive parchment combo boxes & live detail controls
+    ToggleCombo(u32),
+    SelectDetailCombo { control: u32, line: usize },
+    ClickDetailControl(u32),
 }
 
 /// Converts a fractional `[left, top, right, bottom]` rectangle into logical pixels at `size`.
@@ -1267,11 +1341,19 @@ pub struct EditorTriggersScreen {
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     action_category: Option<String>,
     action_filter: String,
+    open_combo: Option<u32>,
 }
 
 impl EditorTriggersScreen {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        Self { assets, snapshot, gpu_minimap: None, action_category: None, action_filter: String::new() }
+        Self {
+            assets,
+            snapshot,
+            gpu_minimap: None,
+            action_category: None,
+            action_filter: String::new(),
+            open_combo: None,
+        }
     }
 
     pub fn gpu_minimap_revision(&self) -> u64 {
@@ -1303,6 +1385,11 @@ impl EditorTriggersScreen {
         self.snapshot.active_sub = snapshot.active_sub;
         self.snapshot.tab_labels = snapshot.tab_labels;
         self.snapshot.new_label = snapshot.new_label;
+        self.snapshot.duplicate_label = snapshot.duplicate_label;
+        self.snapshot.delete_label = snapshot.delete_label;
+        self.snapshot.name_label = snapshot.name_label;
+        self.snapshot.description_label = snapshot.description_label;
+        self.snapshot.no_area_selected_label = snapshot.no_area_selected_label;
         self.snapshot.statement_label = snapshot.statement_label;
         self.snapshot.if_label = snapshot.if_label;
         self.snapshot.then_label = snapshot.then_label;
@@ -1320,11 +1407,17 @@ impl EditorTriggersScreen {
         self.snapshot.area_center_label = snapshot.area_center_label;
         self.snapshot.ui_hidden = snapshot.ui_hidden;
         self.snapshot.show_debug_ids = snapshot.show_debug_ids;
+        self.snapshot.alpha_sort_visible = snapshot.alpha_sort_visible;
+        self.snapshot.duplicate_visible = snapshot.duplicate_visible;
+        self.snapshot.delete_visible = snapshot.delete_visible;
+        self.snapshot.description_visible = snapshot.description_visible;
+        self.snapshot.area_no_selection_visible = snapshot.area_no_selection_visible;
         self.snapshot.entry_tree = snapshot.entry_tree;
         self.snapshot.selected_entry = snapshot.selected_entry;
         self.snapshot.has_live_entries = snapshot.has_live_entries;
         self.snapshot.entry_name = snapshot.entry_name;
         self.snapshot.entry_description = snapshot.entry_description;
+        self.snapshot.detail_controls = snapshot.detail_controls;
         self.snapshot.trigger_props = snapshot.trigger_props;
         self.snapshot.trigger_conditions = snapshot.trigger_conditions;
         self.snapshot.trigger_effects = snapshot.trigger_effects;
@@ -1360,6 +1453,7 @@ impl EditorTriggersScreen {
         match msg {
             Message::SelectSubScreen(sub) => {
                 self.snapshot.active_sub = sub;
+                self.open_combo = None;
                 vec![Action::ScenarioControlEvent { control: sub.tab_control_id(), event: EE_SCREENS_SE_SHOW_TAB }]
             }
             Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
@@ -1455,6 +1549,7 @@ impl EditorTriggersScreen {
             }
             Message::SelectConditionType(ty) => {
                 self.snapshot.condition_type = ty;
+                self.open_combo = None;
                 vec![Action::SelectListLine {
                     control: CTL_CONDITION_TYPE_COMBO,
                     line: ty.combo_index(),
@@ -1463,6 +1558,7 @@ impl EditorTriggersScreen {
             }
             Message::SelectEffectType(ty) => {
                 self.snapshot.effect_type = ty;
+                self.open_combo = None;
                 self.action_category = Some(self.snapshot.effect_type_labels[ty.combo_index() as usize].clone());
                 vec![Action::SelectListLine {
                     control: CTL_EFFECT_TYPE_COMBO,
@@ -1499,6 +1595,7 @@ impl EditorTriggersScreen {
             }
             Message::SetAreaMode(is_rect) => {
                 self.snapshot.area_is_rectangle = is_rect;
+                self.open_combo = None;
                 vec![Action::SelectListLine {
                     control: CTL_AREA_MODE_COMBO,
                     line: u32::from(!is_rect),
@@ -1506,6 +1603,29 @@ impl EditorTriggersScreen {
                 }]
             }
             Message::CenterCameraOnArea => vec![Action::ScenarioEvent(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)],
+            Message::ToggleCombo(ctl) => {
+                self.open_combo = if self.open_combo == Some(ctl) { None } else { Some(ctl) };
+                Vec::new()
+            }
+            Message::SelectDetailCombo { control, line } => {
+                self.open_combo = None;
+                if let Some(dc) = self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
+                    dc.selected = Some(line);
+                    if let Some(txt) = dc.lines.get(line) {
+                        dc.text = txt.clone();
+                    }
+                }
+                let event = if control == CTL_EFFECT_ACTION_COMBO {
+                    Some(EE_SCREENS_SE_CHANGE_EFFECT_ACTION)
+                } else {
+                    None
+                };
+                vec![Action::SelectListLine { control, line: line as u32, event }]
+            }
+            Message::ClickDetailControl(control) => {
+                self.open_combo = None;
+                vec![Action::TriggerControl(control)]
+            }
         }
     }
 
@@ -1564,34 +1684,103 @@ impl EditorTriggersScreen {
     }
 
     /// Builds the iced element tree for the Trigger / Condition / Effect / Action sub-dialogs at `size`, matching the
-    /// original double-`scenpart.png` parchment layout (`y = 447..606` + `y = 606..768`) with `y = 0..447` 100%
+    /// original double-`scenpart.png` parchment layout (`y = 448..606` + `y = 606..768`) with `y = 0..448` 100%
     /// transparent over the 3D world.
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
         let sx = (size.width / DESIGN.width).max(0.5);
         let sy = (size.height / DESIGN.height).max(0.5);
-        let editor_skin = EditorWidgetSkin {
-            font: theme::sans(iced_core::font::Weight::Normal),
-            text_size: (11.5 * sy).clamp(9.5, 16.0),
-            row_height: (20.0 * sy).clamp(16.0, 28.0),
-            indent_px: (10.0 * sx).clamp(6.0, 18.0),
-            ..EditorWidgetSkin::default()
-        };
+        let parchment_skin = parchment_editor_skin(sx, sy);
 
         if self.snapshot.ui_hidden {
             let show_rect = scale_rect(RECT_SHOW_UI_BTN, size);
-            let btn = FlatButton::new(flat_btn_skin(sy, true), "et_btn_show_ui", self.snapshot.tab_labels[0].as_str())
+            let btn = FlatButton::new(parchment_btn_skin(sy, true), "et_btn_show_ui", self.snapshot.tab_labels[0].as_str())
                 .on_press(Message::ToggleHideUi);
             return Stack::new().width(Length::Fill).height(Length::Fill).push(place_rect(show_rect, btn)).into();
         }
 
         let font = theme::sans(iced_core::font::Weight::Normal);
         let text_sz = (11.0 * sy).clamp(8.5, 15.0);
-        let gold = Color::from_rgb8(245, 225, 145);
+        let gold = Color::from_rgb8(255, 248, 32);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
+        let sel_blue = Color::from_rgb8(0, 0, 255);
+        let red = Color::from_rgb8(255, 0, 0);
         let place = |x: f32, y: f32, w: f32, h: f32, el: Element<'a, Message, R>| -> Element<'a, Message, R> {
             place_rect(Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }, el)
         };
 
-        let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
+        let make_label = |caption: String, centered: bool, color: Color| -> Element<'a, Message, R> {
+            let mut c = container(text(caption).font(font).size(text_sz).color(color))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
+                    ..container::Style::default()
+                });
+            if centered {
+                c = c.align_x(alignment::Horizontal::Center);
+            } else {
+                c = c.padding([0.0, 3.0 * sx]);
+            }
+            c.into()
+        };
+
+        let make_edit = |caption: String, top_align: bool| -> Element<'a, Message, R> {
+            let mut c = container(text(caption).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([1.0 * sy, 3.0 * sx])
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
+                    ..container::Style::default()
+                });
+            if !top_align {
+                c = c.align_y(alignment::Vertical::Center);
+            }
+            theme::bevel_frame(c.into(), 1.0, true)
+        };
+
+        let arrow = &self.assets.chrome.controls.combo.arrow;
+        let make_combo = |value: String, ctl_id: u32, probe_key: &'static str| -> Element<'a, Message, R> {
+            let text_box = container(text(value.clone()).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 3.0 * sx])
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
+                    ..container::Style::default()
+                });
+            let inner = row![
+                container(theme::bevel_frame(text_box.into(), 2.0, true))
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                image::Image::new(arrow.clone())
+                    .width(Length::Fixed(16.0 * sx))
+                    .height(Length::Fixed(16.0 * sy))
+                    .content_fit(ContentFit::Fill),
+            ]
+            .spacing(1.0 * sx)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center);
+            let btn = button(inner)
+                .padding(0)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_, _| button::Style {
+                    background: None,
+                    border: Border::default(),
+                    ..button::Style::default()
+                })
+                .on_press(Message::ToggleCombo(ctl_id));
+            ProbeWrap::new(probe_key, value, btn).into()
+        };
+
+        let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(48);
 
         // 1. Upper `scenpart.png` panel (`y = 448..610`, exact 162px tile height starting at y=448 per
         //    `editor_trigx.rs:294`; the lower panel drawn next at `y = 606..768` cleanly covers rows 606..610).
@@ -1613,65 +1802,104 @@ impl EditorTriggersScreen {
         ));
 
         // 3. Five trigger sub-tab buttons (`Trigger`, `Condition`, `Effect`, `Object`, `Area`) at exact
-        //    `editor_trigx.rs:1482-1485` coords (`left = k * 60 + 4, y = 458..477`, 58x20, bg 0.4)
+        //    `editor_trigx.rs:1482-1485` coords (`left = k * 60 + 4, y = 458..477`, 58x20, bg 0.4, raised bevel)
         for (i, sub) in TriggerSubScreen::ALL.into_iter().enumerate() {
-            let active = self.snapshot.active_sub == sub;
-            let skin = FlatButtonSkin {
-                background: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
-                pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.65),
-                border_color: if active { Color::from_rgba(0.75, 0.75, 0.75, 0.65) } else { Color::TRANSPARENT },
-                font,
-                text_size: text_sz,
-                text_color: gold,
-                focus_color: theme::BUTTON_FOCUS_COLOR,
-            };
+            let tab_lbl = self.snapshot.tab_labels[i].as_str();
+            let tab_content = container(text(tab_lbl).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 2.0 * sx])
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
+                    ..container::Style::default()
+                });
+            let tab_btn = button(theme::bevel_frame(tab_content.into(), 2.0, false))
+                .padding(0)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_, _| button::Style {
+                    background: None,
+                    border: Border::default(),
+                    ..button::Style::default()
+                })
+                .on_press(Message::SelectSubScreen(sub));
             layers.push(place(
                 4.0 + i as f32 * 60.0,
                 458.0,
                 58.0,
                 20.0,
-                FlatButton::new(skin, sub.probe_key(), self.snapshot.tab_labels[i].as_str())
-                    .on_press(Message::SelectSubScreen(sub))
-                    .into(),
+                ProbeWrap::new(sub.probe_key(), tab_lbl, tab_btn).into(),
             ));
         }
 
-        // 4. Entry list box (`editor_tscreen.rs:158`: x = 4..304, y = 480..585)
-        let entry_box: Element<'_, Message, R> = if self.snapshot.has_live_entries {
-            TreeView::new(
-                editor_skin.clone(),
-                "et_entry_tree",
-                &self.snapshot.entry_tree,
-                self.snapshot.selected_entry,
-                Message::TreeSelect,
-                Message::TreeToggle,
-            )
-            .view::<R>()
-        } else {
-            ProbeWrap::new(
-                "et_entry_tree",
-                "Entries",
-                container(Space::new().width(Length::Fill).height(Length::Fill))
+        // 4. Entry list box (`editor_tscreen.rs:158`: x = 4..304, y = 480..585, translucent 0.40 fill + blue selection)
+        let entry_rows: Vec<Element<'_, Message, R>> = self
+            .snapshot
+            .entry_tree
+            .iter()
+            .map(|node| {
+                let is_sel = self.snapshot.selected_entry == Some(node.id);
+                let row_bg = if is_sel { Some(Background::Color(sel_blue)) } else { None };
+                let row_content = container(text(&node.label).font(font).size(text_sz).color(gold))
                     .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
-                        border: Border {
-                            color: Color::from_rgba(0.75, 0.75, 0.75, 0.65),
-                            width: 1.0,
-                            radius: 0.0.into(),
-                        },
-                        ..container::Style::default()
-                    }),
-            )
-            .into()
+                    .height(Length::Fixed((12.0 * sy).clamp(10.0, 18.0)))
+                    .align_y(alignment::Vertical::Center)
+                    .padding([0.0, 2.0 * sx])
+                    .style(move |_| container::Style { background: row_bg, ..container::Style::default() });
+                button(row_content)
+                    .padding(0)
+                    .width(Length::Fill)
+                    .style(|_, _| button::Style {
+                        background: None,
+                        border: Border::default(),
+                        ..button::Style::default()
+                    })
+                    .on_press(Message::TreeSelect(node.id))
+                    .into()
+            })
+            .collect();
+        let entry_inner: Element<'_, Message, R> = if entry_rows.is_empty() {
+            Space::new().width(Length::Fill).height(Length::Fill).into()
+        } else {
+            scrollable(column(entry_rows).spacing(0)).width(Length::Fill).height(Length::Fill).into()
         };
-        layers.push(place(4.0, 480.0, 300.0, 105.0, entry_box));
+        let entry_box = ProbeWrap::new(
+            "et_entry_tree",
+            "Entries",
+            theme::bevel_frame(
+                container(entry_inner).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
+                    ..container::Style::default()
+                })
+                .into(),
+                2.0,
+                true,
+            ),
+        );
+        layers.push(place(4.0, 480.0, 300.0, 105.0, entry_box.into()));
 
         // 4b. Side buttons right of the entry list (`editor_tscreen.rs:183-194`, `editor_shells.rs:536-548`:
-        //     priority up, priority down, debug IDs checkbox at x = 305, y = 500/520/540, 20x19)
+        //     alpha sort at y=480 when visible, priority up at 500, priority down at 520, debug IDs at 540)
+        if self.snapshot.alpha_sort_visible {
+            let sort_btn = button(
+                image::Image::new(self.assets.chrome.alpha_sort.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Fill),
+            )
+            .padding(0)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+            .on_press(Message::EntryToolbar(EntryToolbarOp::AlphaSort));
+            layers.push(place(305.0, 480.0, 20.0, 20.0, ProbeWrap::new("et_btn_sort", "Sort", sort_btn).into()));
+        }
+
         let up_btn = button(
-            image::Image::new(self.assets.chrome.scroll_up.clone())
+            image::Image::new(self.assets.chrome.scroll_up_normal.clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .content_fit(ContentFit::Fill),
@@ -1681,7 +1909,7 @@ impl EditorTriggersScreen {
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(Message::EntryToolbar(EntryToolbarOp::PriorityUp));
-        layers.push(place(305.0, 500.0, 20.0, 19.0, ProbeWrap::new("et_btn_up", "Up", up_btn).into()));
+        layers.push(place(305.0, 500.0, 20.0, 20.0, ProbeWrap::new("et_btn_up", "Up", up_btn).into()));
 
         let down_btn = button(
             image::Image::new(self.assets.chrome.scroll_down.clone())
@@ -1694,7 +1922,7 @@ impl EditorTriggersScreen {
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(Message::EntryToolbar(EntryToolbarOp::PriorityDown));
-        layers.push(place(305.0, 520.0, 20.0, 19.0, ProbeWrap::new("et_btn_down", "Down", down_btn).into()));
+        layers.push(place(305.0, 520.0, 20.0, 20.0, ProbeWrap::new("et_btn_down", "Down", down_btn).into()));
 
         let ids_icon = if self.snapshot.show_debug_ids {
             &self.assets.chrome.controls.checkbox.checked
@@ -1709,38 +1937,164 @@ impl EditorTriggersScreen {
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(Message::EntryToolbar(EntryToolbarOp::ShowDebugIds));
-        layers.push(place(305.0, 540.0, 20.0, 19.0, ProbeWrap::new("et_chk_debug_ids", "Show IDs", ids_btn).into()));
+        layers.push(place(305.0, 540.0, 20.0, 20.0, ProbeWrap::new("et_chk_debug_ids", "Show IDs", ids_btn).into()));
 
-        // 5. `New` button (`editor_tscreen.rs:132`: x = 4..94, y = 586..606, 90x20)
-        let new_skin = FlatButtonSkin {
-            background: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
-            pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.70),
-            border_color: Color::from_rgba(0.65, 0.65, 0.65, 0.6),
-            font,
-            text_size: text_sz,
-            text_color: gold,
-            focus_color: theme::BUTTON_FOCUS_COLOR,
-        };
+        // 5. `New`, `Duplicate`, `Delete` buttons (`editor_tscreen.rs:172-176`: x = 4 / 104 / 204, y = 586, 90x20)
+        let btn_skin = parchment_btn_skin(sy, false);
         layers.push(place(
             4.0,
             586.0,
             90.0,
             20.0,
-            FlatButton::new(new_skin, "et_btn_new", self.snapshot.new_label.as_str())
+            FlatButton::new(btn_skin.clone(), "et_btn_new", self.snapshot.new_label.as_str())
                 .on_press(Message::EntryToolbar(EntryToolbarOp::New))
                 .into(),
         ));
+        if self.snapshot.duplicate_visible {
+            layers.push(place(
+                104.0,
+                586.0,
+                90.0,
+                20.0,
+                FlatButton::new(btn_skin.clone(), "et_btn_duplicate", self.snapshot.duplicate_label.as_str())
+                    .on_press(Message::EntryToolbar(EntryToolbarOp::Duplicate))
+                    .into(),
+            ));
+        }
+        if self.snapshot.delete_visible {
+            layers.push(place(
+                204.0,
+                586.0,
+                90.0,
+                20.0,
+                FlatButton::new(btn_skin.clone(), "et_btn_delete", self.snapshot.delete_label.as_str())
+                    .on_press(Message::EntryToolbar(EntryToolbarOp::Delete))
+                    .into(),
+            ));
+        }
 
-        // 6. Right-side detail editor (only shown when entries exist, matching toolkit blank parchment on empty scenario)
-        if self.snapshot.has_live_entries {
-            let detail: Element<'a, Message, R> = match self.snapshot.active_sub {
-                TriggerSubScreen::Triggers => self.view_triggers_pane::<R>(sx, sy, &editor_skin),
-                TriggerSubScreen::Conditions => self.view_conditions_pane::<R>(sx, sy, &editor_skin),
-                TriggerSubScreen::Effects => self.view_effects_pane::<R>(sx, sy, &editor_skin),
-                TriggerSubScreen::Objects => self.view_objects_pane::<R>(sx, sy, &editor_skin),
-                TriggerSubScreen::Areas => self.view_areas_pane::<R>(sx, sy, &editor_skin),
-            };
-            layers.push(place(328.0, 454.0, 688.0, 148.0, detail));
+        // 6. Selected entry chrome & detail section (only shown when entries exist & one is selected)
+        let has_sel = self.snapshot.has_live_entries && self.snapshot.selected_entry.is_some();
+        if has_sel {
+            let hide_name_for_always_true = self.snapshot.active_sub == TriggerSubScreen::Conditions
+                && self.snapshot.condition_type == ConditionType::AlwaysTrue;
+
+            // 6a. `Name` label (329, 458, 250x16) + `Name` edit box (329, 480, 250x17)
+            if !hide_name_for_always_true {
+                layers.push(place(329.0, 458.0, 250.0, 16.0, make_label(self.snapshot.name_label.clone(), false, gold)));
+                layers.push(place(
+                    329.0,
+                    480.0,
+                    250.0,
+                    17.0,
+                    ProbeWrap::new("et_name_edit", self.snapshot.entry_name.as_str(), make_edit(self.snapshot.entry_name.clone(), false)).into(),
+                ));
+            }
+
+            // 6b. `Description` label (589, 458, 220x16) + multi-line box (589, 478, 200x98; 20px right scrollbar reserve)
+            if self.snapshot.description_visible {
+                layers.push(place(
+                    589.0,
+                    458.0,
+                    220.0,
+                    16.0,
+                    make_label(self.snapshot.description_label.clone(), false, gold),
+                ));
+                layers.push(place(
+                    589.0,
+                    478.0,
+                    200.0,
+                    98.0,
+                    ProbeWrap::new(
+                        "et_desc_edit",
+                        self.snapshot.entry_description.as_str(),
+                        make_edit(self.snapshot.entry_description.clone(), true),
+                    )
+                    .into(),
+                ));
+            }
+
+            // 6c. Sub-screen upper-middle controls (`x = 329, y = 504..600`)
+            match self.snapshot.active_sub {
+                TriggerSubScreen::Conditions if self.snapshot.condition_type != ConditionType::AlwaysTrue => {
+                    let cur_idx = self.snapshot.condition_type.combo_index() as usize;
+                    let cur_label = self.snapshot.condition_type_labels[cur_idx.min(5)].clone();
+                    layers.push(place(
+                        329.0,
+                        504.0,
+                        200.0,
+                        20.0,
+                        make_label(self.snapshot.condition_title.clone(), false, gold),
+                    ));
+                    layers.push(place(
+                        329.0,
+                        528.0,
+                        200.0,
+                        20.0,
+                        make_combo(cur_label, CTL_CONDITION_TYPE_COMBO, "et_cond_type_combo"),
+                    ));
+                }
+                TriggerSubScreen::Effects => {
+                    let cur_idx = self.snapshot.effect_type.combo_index() as usize;
+                    let cur_label = self.snapshot.effect_type_labels[cur_idx.min(5)].clone();
+                    layers.push(place(
+                        329.0,
+                        504.0,
+                        200.0,
+                        20.0,
+                        make_label(self.snapshot.effect_title.clone(), false, gold),
+                    ));
+                    layers.push(place(
+                        329.0,
+                        528.0,
+                        200.0,
+                        20.0,
+                        make_combo(cur_label, CTL_EFFECT_TYPE_COMBO, "et_eff_type_combo"),
+                    ));
+                }
+                TriggerSubScreen::Areas => {
+                    let mode_idx = usize::from(!self.snapshot.area_is_rectangle);
+                    let mode_label = self.snapshot.area_mode_labels[mode_idx].clone();
+                    layers.push(place(
+                        329.0,
+                        504.0,
+                        250.0,
+                        20.0,
+                        make_combo(mode_label, CTL_AREA_MODE_COMBO, "et_area_mode_combo"),
+                    ));
+                    if self.snapshot.area_no_selection_visible {
+                        layers.push(place(
+                            329.0,
+                            580.0,
+                            250.0,
+                            20.0,
+                            make_label(self.snapshot.no_area_selected_label.clone(), true, red),
+                        ));
+                    } else {
+                        layers.push(place(
+                            329.0,
+                            580.0,
+                            250.0,
+                            20.0,
+                            FlatButton::new(
+                                btn_skin.clone(),
+                                "et_area_center_cam",
+                                self.snapshot.area_center_label.as_str(),
+                            )
+                            .on_press(Message::CenterCameraOnArea)
+                            .into(),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+
+            // 6d. Bottom detail section (`y = 606..735, x = 0..850`) from live toolkit controls or parchment fallback
+            if !self.snapshot.detail_controls.is_empty() {
+                self.push_live_detail_controls::<R>(&mut layers, sx, sy, font, text_sz);
+            } else {
+                self.push_fallback_detail_pane::<R>(&mut layers, sx, sy, &parchment_skin);
+            }
         }
 
         // 7. Bottom-left 7 tab icons + Civ Builder + bottom-right 6 toolbar icons (`se buttons.png`)
@@ -1757,7 +2111,7 @@ impl EditorTriggersScreen {
             },
         ));
 
-        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`850, 718, 18x18`)
+        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`851, 719, 16x16`)
         layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
         let hide_ui_icon = if self.snapshot.ui_hidden {
             &self.assets.chrome.controls.checkbox.unchecked
@@ -1777,7 +2131,348 @@ impl EditorTriggersScreen {
         .on_press(Message::ToggleHideUi);
         layers.push(place(851.0, 719.0, 16.0, 16.0, ProbeWrap::new("et_chk_hide_ui", "Hide UI", hide_ui_btn).into()));
 
+        // 9. Active combo dropdown overlay (rendered above all panels so options are clickable)
+        if let Some(open_id) = self.open_combo {
+            self.push_open_combo_dropdown::<R>(&mut layers, open_id, sx, sy, font, text_sz);
+        }
+
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
+    }
+
+    fn push_live_detail_controls<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        sx: f32,
+        sy: f32,
+        font: iced_core::Font,
+        text_sz: f32,
+    ) {
+        let gold = Color::from_rgb8(255, 248, 32);
+        let red = Color::from_rgb8(255, 0, 0);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
+        let border_gray = Color::from_rgba(0.75, 0.75, 0.75, 0.65);
+        let sel_blue = Color::from_rgb8(0, 0, 255);
+        let radio_on = &self.assets.chrome.controls.radio.checked;
+        let radio_off = &self.assets.chrome.controls.radio.unchecked;
+        let chk_on = &self.assets.chrome.controls.checkbox.checked;
+        let chk_off = &self.assets.chrome.controls.checkbox.unchecked;
+        let arrow = &self.assets.chrome.controls.combo.arrow;
+        let thumb = &self.assets.chrome.controls.slider.thumb;
+
+        for dc in &self.snapshot.detail_controls {
+            let x = dc.rect[0];
+            let y = dc.rect[1];
+            let w = (dc.rect[2] - dc.rect[0]).max(1.0);
+            let h = (dc.rect[3] - dc.rect[1]).max(1.0);
+            let rect = Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy };
+
+            let el: Element<'a, Message, R> = match dc.kind {
+                DetailControlKind::Label | DetailControlKind::RedLabel => {
+                    let color = if dc.kind == DetailControlKind::RedLabel { red } else { gold };
+                    let mut c = container(text(dc.text.as_str()).font(font).size(text_sz).color(color))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        });
+                    if dc.centered {
+                        c = c.align_x(alignment::Horizontal::Center);
+                    } else {
+                        c = c.padding([0.0, 3.0 * sx]);
+                    }
+                    c.into()
+                }
+                DetailControlKind::Edit => {
+                    let multi = h > 30.0;
+                    let mut c = container(text(dc.text.as_str()).font(font).size(text_sz).color(gold))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .padding([1.0 * sy, 3.0 * sx])
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        });
+                    if !multi {
+                        c = c.align_y(alignment::Vertical::Center);
+                    }
+                    theme::bevel_frame(c.into(), 1.0, true)
+                }
+                DetailControlKind::Combo => {
+                    let arrow_w = (16.0 * sx).min(w * sx * 0.45);
+                    let arrow_h = 16.0 * sy;
+                    let text_box = container(text(dc.text.as_str()).font(font).size(text_sz).color(gold))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .padding([0.0, 3.0 * sx])
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        });
+                    let inner = row![
+                        container(theme::bevel_frame(text_box.into(), 2.0, true))
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                        image::Image::new(arrow.clone())
+                            .width(Length::Fixed(arrow_w))
+                            .height(Length::Fixed(arrow_h))
+                            .content_fit(ContentFit::Fill),
+                    ]
+                    .spacing(1.0 * sx)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_y(alignment::Vertical::Center);
+                    button(inner)
+                        .padding(0)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(|_, _| button::Style {
+                            background: None,
+                            border: Border::default(),
+                            ..button::Style::default()
+                        })
+                        .on_press(Message::ToggleCombo(dc.id))
+                        .into()
+                }
+                DetailControlKind::Radio | DetailControlKind::Check => {
+                    let icon = match (dc.kind, dc.checked) {
+                        (DetailControlKind::Radio, true) => radio_on,
+                        (DetailControlKind::Radio, false) => radio_off,
+                        (_, true) => chk_on,
+                        (_, false) => chk_off,
+                    };
+                    let icon_w = (h.min(20.0) * sx).min(w * sx);
+                    let mut r = row![image::Image::new(icon.clone())
+                        .width(Length::Fixed(icon_w))
+                        .height(Length::Fill)
+                        .content_fit(ContentFit::Fill)]
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_y(alignment::Vertical::Center);
+                    if w > 24.0 {
+                        r = r.push(
+                            container(text(dc.text.as_str()).font(font).size(text_sz).color(gold))
+                                .width(Length::Fill)
+                                .height(Length::Fill)
+                                .align_y(alignment::Vertical::Center)
+                                .padding([0.0, 3.0 * sx])
+                                .style(move |_| container::Style {
+                                    background: Some(Background::Color(dark_bg)),
+                                    border: Border::default(),
+                                    ..container::Style::default()
+                                }),
+                        );
+                    }
+                    button(r)
+                        .padding(0)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(|_, _| button::Style {
+                            background: None,
+                            border: Border::default(),
+                            ..button::Style::default()
+                        })
+                        .on_press(Message::ClickDetailControl(dc.id))
+                        .into()
+                }
+                DetailControlKind::Button => {
+                    let inner = container(text(dc.text.as_str()).font(font).size(text_sz).color(gold))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_x(alignment::Horizontal::Center)
+                        .align_y(alignment::Vertical::Center)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
+                            ..container::Style::default()
+                        });
+                    button(inner)
+                        .padding(0)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(|_, _| button::Style {
+                            background: None,
+                            border: Border::default(),
+                            ..button::Style::default()
+                        })
+                        .on_press(Message::ClickDetailControl(dc.id))
+                        .into()
+                }
+                DetailControlKind::Slider => container(
+                    image::Image::new(thumb.clone())
+                        .width(Length::Fixed(16.0 * sx))
+                        .height(Length::Fill)
+                        .content_fit(ContentFit::Fill),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
+                    ..container::Style::default()
+                })
+                .into(),
+                DetailControlKind::List => {
+                    let rows: Vec<Element<'_, Message, R>> = dc
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .map(|(i, line)| {
+                            let is_sel = dc.selected == Some(i);
+                            let bg = if is_sel { Some(Background::Color(sel_blue)) } else { None };
+                            container(text(line.as_str()).font(font).size(text_sz).color(gold))
+                                .width(Length::Fill)
+                                .padding([1.0, 3.0 * sx])
+                                .style(move |_| container::Style { background: bg, ..container::Style::default() })
+                                .into()
+                        })
+                        .collect();
+                    container(scrollable(column(rows).spacing(0)).width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
+                            ..container::Style::default()
+                        })
+                        .into()
+                }
+            };
+            layers.push(place_rect(rect, el));
+        }
+    }
+
+    fn push_open_combo_dropdown<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        open_id: u32,
+        sx: f32,
+        sy: f32,
+        font: iced_core::Font,
+        text_sz: f32,
+    ) {
+        let gold = Color::from_rgb8(255, 248, 32);
+        let sel_blue = Color::from_rgb8(0, 0, 255);
+        let menu_bg = Color::from_rgba(0.06, 0.05, 0.03, 0.94);
+        let border_gray = Color::from_rgba(0.75, 0.75, 0.75, 0.80);
+
+        let (rect, items): ([f32; 4], Vec<(String, bool, Message)>) = if open_id == CTL_CONDITION_TYPE_COMBO {
+            let items = ConditionType::COMBO_TYPES
+                .iter()
+                .enumerate()
+                .map(|(i, &ty)| {
+                    (
+                        self.snapshot.condition_type_labels[i].clone(),
+                        self.snapshot.condition_type == ty,
+                        Message::SelectConditionType(ty),
+                    )
+                })
+                .collect();
+            ([329.0, 548.0, 200.0, 114.0], items)
+        } else if open_id == CTL_EFFECT_TYPE_COMBO {
+            let items = EffectType::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, &ty)| {
+                    (
+                        self.snapshot.effect_type_labels[i].clone(),
+                        self.snapshot.effect_type == ty,
+                        Message::SelectEffectType(ty),
+                    )
+                })
+                .collect();
+            ([329.0, 548.0, 200.0, 114.0], items)
+        } else if open_id == CTL_AREA_MODE_COMBO {
+            let items = vec![
+                (self.snapshot.area_mode_labels[0].clone(), self.snapshot.area_is_rectangle, Message::SetAreaMode(true)),
+                (
+                    self.snapshot.area_mode_labels[1].clone(),
+                    !self.snapshot.area_is_rectangle,
+                    Message::SetAreaMode(false),
+                ),
+            ];
+            ([329.0, 524.0, 250.0, 42.0], items)
+        } else if let Some(dc) = self.snapshot.detail_controls.iter().find(|d| d.id == open_id) {
+            let w = (dc.rect[2] - dc.rect[0]).max(80.0);
+            let h = (dc.lines.len() as f32 * 18.0 + 4.0).clamp(24.0, 110.0);
+            let y = if dc.rect[3] + h <= 735.0 { dc.rect[3] } else { (dc.rect[1] - h).max(450.0) };
+            let items = dc
+                .lines
+                .iter()
+                .enumerate()
+                .map(|(i, lbl)| {
+                    (lbl.clone(), dc.selected == Some(i), Message::SelectDetailCombo { control: open_id, line: i })
+                })
+                .collect();
+            ([dc.rect[0], y, w, h], items)
+        } else {
+            return;
+        };
+
+        if items.is_empty() {
+            return;
+        }
+        let rows: Vec<Element<'_, Message, R>> = items
+            .into_iter()
+            .map(|(lbl, active, msg)| {
+                let bg = if active { Some(Background::Color(sel_blue)) } else { None };
+                let row_el = container(text(lbl).font(font).size(text_sz).color(gold))
+                    .width(Length::Fill)
+                    .height(Length::Fixed((18.0 * sy).clamp(14.0, 24.0)))
+                    .align_y(alignment::Vertical::Center)
+                    .padding([0.0, 4.0 * sx])
+                    .style(move |_| container::Style { background: bg, ..container::Style::default() });
+                button(row_el)
+                    .padding(0)
+                    .width(Length::Fill)
+                    .style(|_, _| button::Style {
+                        background: None,
+                        border: Border::default(),
+                        ..button::Style::default()
+                    })
+                    .on_press(msg)
+                    .into()
+            })
+            .collect();
+
+        let menu = container(scrollable(column(rows).spacing(0)).width(Length::Fill).height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(1.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(menu_bg)),
+                border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
+                ..container::Style::default()
+            });
+        layers.push(place_rect(
+            Rectangle { x: rect[0] * sx, y: rect[1] * sy, width: rect[2] * sx, height: rect[3] * sy },
+            menu,
+        ));
+    }
+
+    fn push_fallback_detail_pane<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        sx: f32,
+        sy: f32,
+        skin: &EditorWidgetSkin,
+    ) {
+        let detail: Element<'a, Message, R> = match self.snapshot.active_sub {
+            TriggerSubScreen::Triggers => self.view_triggers_pane::<R>(sx, sy, skin),
+            TriggerSubScreen::Conditions => self.view_conditions_pane::<R>(sx, sy, skin),
+            TriggerSubScreen::Effects => self.view_effects_pane::<R>(sx, sy, skin),
+            TriggerSubScreen::Objects => self.view_objects_pane::<R>(sx, sy, skin),
+            TriggerSubScreen::Areas => return,
+        };
+        layers.push(place_rect(
+            Rectangle { x: 4.0 * sx, y: 616.0 * sy, width: 840.0 * sx, height: 112.0 * sy },
+            detail,
+        ));
     }
 
     fn view_triggers_pane<R: UiRenderer + 'static>(
@@ -1788,24 +2483,25 @@ impl EditorTriggersScreen {
     ) -> Element<'_, Message, R> {
         let props =
             PropertyGrid::new(skin.clone(), "et_trigger_props", &self.snapshot.trigger_props, Message::PropertyChanged)
-                .width(Length::Fill)
-                .height(Length::FillPortion(5))
+                .width(Length::FillPortion(4))
+                .height(Length::Fill)
                 .view::<R>();
 
-        // IF Conditions statement strip (2 visible slots + Prev/Next)
         let cond_header = row![
             section_heading(self.snapshot.if_label.as_str(), sy),
             Space::new().width(Length::Fill),
             container(
-                FlatButton::new(flat_btn_skin(sy, false), "et_cond_prev", "<").on_press(Message::StepConditions(-1)),
+                FlatButton::new(parchment_btn_skin(sy, false), "et_cond_prev", "<")
+                    .on_press(Message::StepConditions(-1)),
             )
-            .width(Length::Fixed(24.0 * sx))
-            .height(Length::Fixed(20.0 * sy)),
+            .width(Length::Fixed(22.0 * sx))
+            .height(Length::Fixed(18.0 * sy)),
             container(
-                FlatButton::new(flat_btn_skin(sy, false), "et_cond_next", ">").on_press(Message::StepConditions(1)),
+                FlatButton::new(parchment_btn_skin(sy, false), "et_cond_next", ">")
+                    .on_press(Message::StepConditions(1)),
             )
-            .width(Length::Fixed(24.0 * sx))
-            .height(Length::Fixed(20.0 * sy)),
+            .width(Length::Fixed(22.0 * sx))
+            .height(Length::Fixed(18.0 * sy)),
         ]
         .spacing(4.0 * sx)
         .align_y(alignment::Vertical::Center);
@@ -1820,64 +2516,63 @@ impl EditorTriggersScreen {
                 let line = row![
                     container(
                         FlatButton::new(
-                            flat_btn_skin(sy, clause.negated),
+                            parchment_btn_skin(sy, clause.negated),
                             not_key,
                             if clause.negated { self.snapshot.not_label.as_str() } else { "   " },
                         )
                         .on_press(Message::ToggleConditionNot(slot)),
                     )
-                    .width(Length::Fixed(38.0 * sx))
-                    .height(Length::Fixed(22.0 * sy)),
+                    .width(Length::Fixed(34.0 * sx))
+                    .height(Length::Fixed(19.0 * sy)),
                     container(
                         text(&clause.condition_name)
                             .font(theme::sans(iced_core::font::Weight::Normal))
-                            .size((11.5 * sy).clamp(10.0, 16.0))
-                            .color(Color::WHITE),
+                            .size((11.0 * sy).clamp(9.0, 15.0))
+                            .color(Color::from_rgb8(255, 248, 32)),
                     )
                     .width(Length::Fill)
-                    .padding([3.0, 6.0])
-                    .style(|_| box_style()),
+                    .padding([2.0, 5.0])
+                    .style(|_| parchment_box_style()),
                     container(
                         FlatButton::new(
-                            flat_btn_skin(sy, false),
+                            parchment_btn_skin(sy, false),
                             op_key,
                             self.snapshot.operator_label(clause.operator),
                         )
                         .on_press(Message::CycleConditionOperator(slot)),
                     )
-                    .width(Length::Fixed(46.0 * sx))
-                    .height(Length::Fixed(22.0 * sy)),
+                    .width(Length::Fixed(42.0 * sx))
+                    .height(Length::Fixed(19.0 * sy)),
                     container(
                         FlatButton::new(
-                            flat_btn_skin(sy, false),
+                            parchment_btn_skin(sy, false),
                             rem_key,
                             self.snapshot.remove_label.as_str(),
                         )
                         .on_press(Message::RemoveConditionClause(slot)),
                     )
-                    .width(Length::Fixed(32.0 * sx))
-                    .height(Length::Fixed(22.0 * sy)),
+                    .width(Length::Fixed(30.0 * sx))
+                    .height(Length::Fixed(19.0 * sy)),
                 ]
-                .spacing(4.0 * sx)
+                .spacing(3.0 * sx)
                 .align_y(alignment::Vertical::Center);
                 cond_slots.push(line.into());
             }
         }
 
-        // THEN Effects statement strip (2 visible slots + Prev/Next)
         let eff_header = row![
             section_heading(self.snapshot.then_label.as_str(), sy),
             Space::new().width(Length::Fill),
             container(
-                FlatButton::new(flat_btn_skin(sy, false), "et_eff_prev", "<").on_press(Message::StepEffects(-1)),
+                FlatButton::new(parchment_btn_skin(sy, false), "et_eff_prev", "<").on_press(Message::StepEffects(-1)),
             )
-            .width(Length::Fixed(24.0 * sx))
-            .height(Length::Fixed(20.0 * sy)),
+            .width(Length::Fixed(22.0 * sx))
+            .height(Length::Fixed(18.0 * sy)),
             container(
-                FlatButton::new(flat_btn_skin(sy, false), "et_eff_next", ">").on_press(Message::StepEffects(1)),
+                FlatButton::new(parchment_btn_skin(sy, false), "et_eff_next", ">").on_press(Message::StepEffects(1)),
             )
-            .width(Length::Fixed(24.0 * sx))
-            .height(Length::Fixed(20.0 * sy)),
+            .width(Length::Fixed(22.0 * sx))
+            .height(Length::Fixed(18.0 * sy)),
         ]
         .spacing(4.0 * sx)
         .align_y(alignment::Vertical::Center);
@@ -1892,117 +2587,81 @@ impl EditorTriggersScreen {
                     container(
                         text(format!("+{}s", clause.delay_secs))
                             .font(theme::sans(iced_core::font::Weight::Normal))
-                            .size((11.0 * sy).clamp(9.0, 15.0))
-                            .color(theme::BUTTON_FOCUS_COLOR),
+                            .size((10.5 * sy).clamp(8.5, 14.0))
+                            .color(Color::from_rgb8(255, 248, 32)),
                     )
-                    .padding([3.0, 5.0])
-                    .style(|_| box_style()),
+                    .padding([2.0, 4.0])
+                    .style(|_| parchment_box_style()),
                     container(
                         text(&clause.effect_name)
                             .font(theme::sans(iced_core::font::Weight::Normal))
-                            .size((11.5 * sy).clamp(10.0, 16.0))
-                            .color(Color::WHITE),
+                            .size((11.0 * sy).clamp(9.0, 15.0))
+                            .color(Color::from_rgb8(255, 248, 32)),
                     )
                     .width(Length::Fill)
-                    .padding([3.0, 6.0])
-                    .style(|_| box_style()),
+                    .padding([2.0, 5.0])
+                    .style(|_| parchment_box_style()),
                     container(
                         FlatButton::new(
-                            flat_btn_skin(sy, false),
+                            parchment_btn_skin(sy, false),
                             op_key,
                             self.snapshot.operator_label(clause.operator),
                         )
                         .on_press(Message::CycleEffectOperator(slot)),
                     )
-                    .width(Length::Fixed(46.0 * sx))
-                    .height(Length::Fixed(22.0 * sy)),
+                    .width(Length::Fixed(42.0 * sx))
+                    .height(Length::Fixed(19.0 * sy)),
                     container(
                         FlatButton::new(
-                            flat_btn_skin(sy, false),
+                            parchment_btn_skin(sy, false),
                             rem_key,
                             self.snapshot.remove_label.as_str(),
                         )
                         .on_press(Message::RemoveEffectClause(slot)),
                     )
-                    .width(Length::Fixed(32.0 * sx))
-                    .height(Length::Fixed(22.0 * sy)),
+                    .width(Length::Fixed(30.0 * sx))
+                    .height(Length::Fixed(19.0 * sy)),
                 ]
-                .spacing(4.0 * sx)
+                .spacing(3.0 * sx)
                 .align_y(alignment::Vertical::Center);
                 eff_slots.push(line.into());
             }
         }
 
         let statement = container(
-            iced_widget::scrollable(
+            scrollable(
                 column![
                     cond_header,
-                    column(cond_slots).spacing(3.0 * sy),
+                    column(cond_slots).spacing(2.0 * sy),
                     eff_header,
-                    column(eff_slots).spacing(3.0 * sy),
+                    column(eff_slots).spacing(2.0 * sy),
                 ]
-                .spacing(4.0 * sy),
+                .spacing(3.0 * sy),
             )
             .width(Length::Fill)
             .height(Length::Fill),
         )
-        .width(Length::Fill)
-        .height(Length::FillPortion(5))
-        .padding(6.0 * sy)
-        .style(|_| box_style());
+        .width(Length::FillPortion(6))
+        .height(Length::Fill)
+        .padding(4.0 * sy)
+        .style(|_| parchment_box_style());
 
-        column![
-            section_heading(self.snapshot.statement_label.as_str(), sy),
+        row![
             props,
             ProbeWrap::new("et_trigger_statement", self.snapshot.statement_label.as_str(), statement),
         ]
-        .spacing(5.0 * sy)
-        .width(Length::FillPortion(7))
+        .spacing(6.0 * sx)
+        .width(Length::Fill)
         .height(Length::Fill)
         .into()
     }
 
     fn view_conditions_pane<R: UiRenderer + 'static>(
         &self,
-        sx: f32,
+        _sx: f32,
         sy: f32,
         skin: &EditorWidgetSkin,
     ) -> Element<'_, Message, R> {
-        let row1: Vec<Element<'_, Message, R>> = ConditionType::COMBO_TYPES[..3]
-            .iter()
-            .enumerate()
-            .map(|(i, &ty)| {
-                container(
-                    FlatButton::new(
-                        flat_btn_skin(sy, self.snapshot.condition_type == ty),
-                        ty.probe_key(),
-                        self.snapshot.condition_type_labels[i].as_str(),
-                    )
-                    .on_press(Message::SelectConditionType(ty)),
-                )
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .into()
-            })
-            .collect();
-        let row2: Vec<Element<'_, Message, R>> = ConditionType::COMBO_TYPES[3..]
-            .iter()
-            .enumerate()
-            .map(|(i, &ty)| {
-                container(
-                    FlatButton::new(
-                        flat_btn_skin(sy, self.snapshot.condition_type == ty),
-                        ty.probe_key(),
-                        self.snapshot.condition_type_labels[i + 3].as_str(),
-                    )
-                    .on_press(Message::SelectConditionType(ty)),
-                )
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .into()
-            })
-            .collect();
-
         let props = PropertyGrid::new(
             skin.clone(),
             "et_condition_props",
@@ -2013,42 +2672,19 @@ impl EditorTriggersScreen {
         .height(Length::Fill)
         .view::<R>();
 
-        column![
-            section_heading(self.snapshot.condition_title.as_str(), sy),
-            row(row1).spacing(4.0 * sx).width(Length::Fill),
-            row(row2).spacing(4.0 * sx).width(Length::Fill),
-            props,
-        ]
-        .spacing(5.0 * sy)
-        .width(Length::FillPortion(7))
-        .height(Length::Fill)
-        .into()
+        column![section_heading(self.snapshot.condition_title.as_str(), sy), props]
+            .spacing(4.0 * sy)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
     }
 
     fn view_effects_pane<R: UiRenderer + 'static>(
         &self,
         sx: f32,
-        sy: f32,
+        _sy: f32,
         skin: &EditorWidgetSkin,
     ) -> Element<'_, Message, R> {
-        let type_btns: Vec<Element<'_, Message, R>> = EffectType::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, &ty)| {
-                container(
-                    FlatButton::new(
-                        flat_btn_skin(sy, self.snapshot.effect_type == ty),
-                        ty.probe_key(),
-                        self.snapshot.effect_type_labels[i].as_str(),
-                    )
-                    .on_press(Message::SelectEffectType(ty)),
-                )
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .into()
-            })
-            .collect();
-
         let palette = PaletteList::new(
             skin.clone(),
             "et_action_palette",
@@ -2070,15 +2706,7 @@ impl EditorTriggersScreen {
                 .height(Length::Fill)
                 .view::<R>();
 
-        column![
-            section_heading(self.snapshot.effect_title.as_str(), sy),
-            row(type_btns).spacing(4.0 * sx).width(Length::Fill),
-            row![palette, props].spacing(6.0 * sx).height(Length::Fill),
-        ]
-        .spacing(5.0 * sy)
-        .width(Length::FillPortion(7))
-        .height(Length::Fill)
-        .into()
+        row![palette, props].spacing(6.0 * sx).width(Length::Fill).height(Length::Fill).into()
     }
 
     fn view_objects_pane<R: UiRenderer + 'static>(
@@ -2090,24 +2718,24 @@ impl EditorTriggersScreen {
         let mode_row = row![
             container(
                 FlatButton::new(
-                    flat_btn_skin(sy, self.snapshot.object_select_on_map),
+                    parchment_btn_skin(sy, self.snapshot.object_select_on_map),
                     "et_obj_mode_map",
                     self.snapshot.object_mode_labels[0].as_str(),
                 )
                 .on_press(Message::SetObjectSelectOnMap(true)),
             )
             .width(Length::Fixed(140.0 * sx))
-            .height(Length::Fixed(22.0 * sy)),
+            .height(Length::Fixed(20.0 * sy)),
             container(
                 FlatButton::new(
-                    flat_btn_skin(sy, !self.snapshot.object_select_on_map),
+                    parchment_btn_skin(sy, !self.snapshot.object_select_on_map),
                     "et_obj_mode_spec",
                     self.snapshot.object_mode_labels[1].as_str(),
                 )
                 .on_press(Message::SetObjectSelectOnMap(false)),
             )
             .width(Length::Fixed(160.0 * sx))
-            .height(Length::Fixed(22.0 * sy)),
+            .height(Length::Fixed(20.0 * sy)),
         ]
         .spacing(4.0 * sx);
 
@@ -2126,15 +2754,15 @@ impl EditorTriggersScreen {
                 button(
                     text(label)
                         .font(theme::sans(iced_core::font::Weight::Normal))
-                        .size((11.5 * sy).clamp(10.0, 16.0))
-                        .color(Color::WHITE),
+                        .size((11.0 * sy).clamp(9.0, 15.0))
+                        .color(Color::from_rgb8(255, 248, 32)),
                 )
                 .width(Length::Fill)
-                .padding([3.0, 6.0])
+                .padding([2.0, 5.0])
                 .style(|_, _| button::Style {
-                    background: Some(Background::Color(Color::from_rgba(0.12, 0.14, 0.18, 0.9))),
-                    text_color: Color::WHITE,
-                    border: Border { color: Color::from_rgb8(110, 125, 135), width: 1.0, radius: 0.0.into() },
+                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                    text_color: Color::from_rgb8(255, 248, 32),
+                    border: Border::default(),
                     ..button::Style::default()
                 })
                 .on_press(Message::SelectMapUnit(idx))
@@ -2147,72 +2775,13 @@ impl EditorTriggersScreen {
             container(scrollable(column(unit_rows).spacing(2.0)).height(Length::Fill))
                 .width(Length::FillPortion(4))
                 .height(Length::Fill)
-                .padding(4.0)
-                .style(|_| box_style()),
+                .padding(3.0)
+                .style(|_| parchment_box_style()),
         );
 
-        column![
-            section_heading(self.snapshot.object_details_label.as_str(), sy),
-            mode_row,
-            row![props, unit_list].spacing(6.0 * sx).height(Length::Fill),
-        ]
-        .spacing(5.0 * sy)
-        .width(Length::FillPortion(7))
-        .height(Length::Fill)
-        .into()
-    }
-
-    fn view_areas_pane<R: UiRenderer + 'static>(
-        &self,
-        sx: f32,
-        sy: f32,
-        skin: &EditorWidgetSkin,
-    ) -> Element<'_, Message, R> {
-        let mode_row = row![
-            container(
-                FlatButton::new(
-                    flat_btn_skin(sy, self.snapshot.area_is_rectangle),
-                    "et_area_mode_rect",
-                    self.snapshot.area_mode_labels[0].as_str(),
-                )
-                .on_press(Message::SetAreaMode(true)),
-            )
-            .width(Length::Fixed(140.0 * sx))
-            .height(Length::Fixed(22.0 * sy)),
-            container(
-                FlatButton::new(
-                    flat_btn_skin(sy, !self.snapshot.area_is_rectangle),
-                    "et_area_mode_town",
-                    self.snapshot.area_mode_labels[1].as_str(),
-                )
-                .on_press(Message::SetAreaMode(false)),
-            )
-            .width(Length::Fixed(140.0 * sx))
-            .height(Length::Fixed(22.0 * sy)),
-            Space::new().width(Length::Fill),
-            container(
-                FlatButton::new(
-                    flat_btn_skin(sy, false),
-                    "et_area_center_cam",
-                    self.snapshot.area_center_label.as_str()
-                )
-                .on_press(Message::CenterCameraOnArea),
-            )
-            .width(Length::Fixed(120.0 * sx))
-            .height(Length::Fixed(22.0 * sy)),
-        ]
-        .spacing(4.0 * sx)
-        .width(Length::Fill);
-
-        let props =
-            PropertyGrid::new(skin.clone(), "et_area_props", &self.snapshot.area_props, Message::PropertyChanged)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .view::<R>();
-
-        column![section_heading(self.snapshot.area_title_label.as_str(), sy), mode_row, props]
-            .spacing(5.0 * sy)
-            .width(Length::FillPortion(7))
+        column![mode_row, row![props, unit_list].spacing(6.0 * sx).height(Length::Fill)]
+            .spacing(4.0 * sy)
+            .width(Length::Fill)
             .height(Length::Fill)
             .into()
     }
@@ -2240,35 +2809,59 @@ fn apply_row_change(rows: &mut [PropertyRow], change: &PropertyChange) {
     }
 }
 
-fn flat_btn_skin(sy: f32, active: bool) -> FlatButtonSkin {
+fn parchment_editor_skin(sx: f32, sy: f32) -> EditorWidgetSkin {
+    EditorWidgetSkin {
+        background: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
+        row_background: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+        row_alt_background: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+        selected_background: Color::from_rgb8(0, 0, 255),
+        hover_background: Color::from_rgba(0.0, 0.0, 0.55, 0.65),
+        control_background: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+        border_color: Color::from_rgba(0.75, 0.75, 0.75, 0.65),
+        accent_color: Color::from_rgb8(255, 248, 32),
+        text_color: Color::from_rgb8(255, 248, 32),
+        muted_text_color: Color::from_rgb8(245, 225, 145),
+        selected_text_color: Color::from_rgb8(255, 248, 32),
+        font: theme::sans(iced_core::font::Weight::Normal),
+        text_size: (11.0 * sy).clamp(9.0, 15.0),
+        row_height: (19.0 * sy).clamp(15.0, 26.0),
+        indent_px: (10.0 * sx).clamp(6.0, 18.0),
+    }
+}
+
+fn parchment_btn_skin(sy: f32, active: bool) -> FlatButtonSkin {
     FlatButtonSkin {
         background: if active {
-            Color::from_rgba(0.18, 0.34, 0.54, 0.94)
+            Color::from_rgba(0.0, 0.0, 0.0, 0.58)
         } else {
-            Color::from_rgba(0.08, 0.10, 0.14, 0.90)
+            Color::from_rgba(0.0, 0.0, 0.0, 0.40)
         },
-        pressed_background: Color::from_rgba(0.24, 0.40, 0.60, 0.96),
-        border_color: if active { theme::BUTTON_FOCUS_COLOR } else { theme::CONTROL_BORDER_COLOR },
-        font: theme::sans(iced_core::font::Weight::Bold),
-        text_size: (11.5 * sy).clamp(9.5, 16.0),
-        text_color: if active { Color::from_rgb8(255, 240, 180) } else { Color::WHITE },
+        pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.70),
+        border_color: if active {
+            Color::from_rgba(0.85, 0.85, 0.85, 0.85)
+        } else {
+            Color::from_rgba(0.65, 0.65, 0.65, 0.60)
+        },
+        font: theme::sans(iced_core::font::Weight::Normal),
+        text_size: (11.0 * sy).clamp(8.5, 15.0),
+        text_color: Color::from_rgb8(255, 248, 32),
         focus_color: theme::BUTTON_FOCUS_COLOR,
     }
 }
 
-fn box_style() -> container::Style {
+fn parchment_box_style() -> container::Style {
     container::Style {
-        background: Some(Background::Color(Color::from_rgba(0.05, 0.06, 0.09, 0.88))),
-        border: Border { color: Color::from_rgb8(130, 145, 155), width: 1.0, radius: 0.0.into() },
+        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+        border: Border { color: Color::from_rgba(0.75, 0.75, 0.75, 0.65), width: 1.0, radius: 0.0.into() },
         ..container::Style::default()
     }
 }
 
 fn section_heading<'a, M: 'a, R: UiRenderer + 'a>(title: &str, sy: f32) -> Element<'a, M, R> {
     text(title.to_string())
-        .font(theme::sans(iced_core::font::Weight::Bold))
-        .size((12.5 * sy).clamp(10.0, 18.0))
-        .color(theme::BUTTON_FOCUS_COLOR)
+        .font(theme::sans(iced_core::font::Weight::Normal))
+        .size((11.5 * sy).clamp(9.5, 16.0))
+        .color(Color::from_rgb8(255, 248, 32))
         .into()
 }
 
