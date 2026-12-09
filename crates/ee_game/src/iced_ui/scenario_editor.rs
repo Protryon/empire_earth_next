@@ -543,6 +543,7 @@ pub struct EditorChromeAssets {
     pub scroll_down: iced_core::image::Handle,
     pub scroll_down_normal: iced_core::image::Handle,
     pub scroll_thumb: iced_core::image::Handle,
+    pub alpha_sort: iced_core::image::Handle,
     pub controls: theme::ControlSkins,
 }
 
@@ -590,6 +591,7 @@ impl EditorChromeAssets {
         let scroll_down = controls_sheet.cut(100 * cs..120 * cs, 20 * cs..40 * cs).handle();
         let scroll_down_normal = controls_sheet.cut(80 * cs..100 * cs, 20 * cs..40 * cs).handle();
         let scroll_thumb = controls_sheet.cut(80 * cs..100 * cs, 40 * cs..60 * cs).handle();
+        let alpha_sort = controls_sheet.cut(40 * cs..60 * cs, 60 * cs..80 * cs).handle();
         Self {
             panel_bg,
             tab_icons: tab_icons.try_into().expect("8 tab icons"),
@@ -599,6 +601,7 @@ impl EditorChromeAssets {
             scroll_down,
             scroll_down_normal,
             scroll_thumb,
+            alpha_sort,
             controls: theme::control_skins(controls_sheet),
         }
     }
