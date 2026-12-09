@@ -996,6 +996,7 @@ ICED_HALT_HUD_PT = 30
 ICED_HALT_SELECTED_PT = 1000
 ICED_HALT_ONE_UNIT_PT = 2000
 ICED_HALT_BUILDING_PT = 3000
+ICED_HALT_TRAINING_CHECK_PT = 3600   # the Citizen clicks checked (fixture_game iced: hud-training-queue)
 ICED_HALT_TRAINING_PT = 4000
 ICED_PT_PER_CT = 8   # PTs per communications tick (7.3 measured: ct 77 -> 141 over PT 30 -> 500), rounded up
 ICED_TRAINED = 4   # citizens queued at the capitol (about 600 PTs each: the queue still trains at the milestone)
@@ -1552,10 +1553,24 @@ def iced_tour(g, a, summary):
     # grid's second: the first is the gather point flag), four times (the 200 food buy four; longer than the milestone's
     # PTs: the queue still trains there). The hotkey (C) is not used: the game reads keys only while its window has
     # the focus, which the other harness slots' games take.
+    # Each click's press and release (orders.rs lclick: 300 ms, then 200 ms) ends before the next starts. A loaded
+    # machine can starve the UI thread so that it never sees a press and its release: the clicks are checked at an
+    # earlier held tick (the queue grown) and given once more when none landed, before the milestone's tick.
     queue_before = kinds[bldg_sel[0]]['queue']
     win_w, win_h = g.state().get('window') or (1024, 768)
-    for _ in range(ICED_TRAINED):
-        lclick(g, GAME, ICED_CITIZEN_BUTTON[0] * win_w, ICED_CITIZEN_BUTTON[1] * win_h, 'the Citizen button', 0.4)
+
+    def citizen_clicks():
+        for _ in range(ICED_TRAINED):
+            lclick(g, GAME, ICED_CITIZEN_BUTTON[0] * win_w, ICED_CITIZEN_BUTTON[1] * win_h, 'the Citizen button', 1.0)
+
+    citizen_clicks()
+    hold_at(ICED_HALT_TRAINING_CHECK_PT, 'hud-training-queue (the clicks landed)')
+    queue_now = fixture_driver.box_state(g.raw())['kinds'].get(bldg_sel[0], {}).get('queue', 0)
+    if queue_now <= queue_before:
+        g.note(f'HUD hud-training-queue: no Citizen click landed by PT {ICED_HALT_TRAINING_CHECK_PT} (queue '
+               f'{queue_now}): the clicks again')
+        summary['hud_training_requeued'] = True
+        citizen_clicks()
     hold_at(ICED_HALT_TRAINING_PT, 'hud-training-queue')
     _, kinds = selected_kinds(
         'hud-training-queue',

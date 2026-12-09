@@ -88,6 +88,11 @@ def iced_on(a):
     return any(c.replace(' ', '').lower() in ('ui_iced.lan_lobby=true', 'ui_iced.lan_lobby=1') for c in a.config)
 
 
+def pause_iced_on(a):
+    """The run draws the iced pause menu (--config ui_iced.pause_menu=true)."""
+    return any(c.replace(' ', '').lower() in ('ui_iced.pause_menu=true', 'ui_iced.pause_menu=1') for c in a.config)
+
+
 def staging_iced_on(a):
     """The run drives the iced staging room (--config ui_iced.won_staging=true)."""
     return any(c.replace(' ', '').lower() in ('ui_iced.won_staging=true', 'ui_iced.won_staging=1') for c in a.config)
@@ -477,8 +482,11 @@ def launch_holds(host, joiner, a, launch, summary):
         fixture_driver.dismiss(g, g.state())
     summary['halt_pt'] = MP_HALT_PT
     fixture_game.press(host, a, {}, GAME, 'hud_options', fixture_game.EV['mg_options'], (PAUSE,), 'the pause menu')
-    # the halted multiplayer game presents few frames: an iced menu took some seconds to reach one (the same wait in
-    # both runs)
+    # the halted multiplayer game presents few frames: an iced menu takes some seconds to reach one. With the iced
+    # pause menu on, wait for its widgets (its frame drawn: up to 60 s on a loaded machine); then the same wait in
+    # both runs
+    if pause_iced_on(a):
+        host.iced_index('return_to_game', 'the iced pause menu drawn', timeout=60)
     time.sleep(5)
     fixture_driver.pointer(host, PAUSE, *fixture_driver.PARK)   # off the menu, at one place in both runs
     host.capture('pause-menu-mp', view=pause_view)
@@ -623,11 +631,27 @@ def host_game_iced(g, name, launch_key='lan_launch', password=None):
     g.capture('staging-host')
 
 
+def iced_join_prompt(g, what, timeout=90):
+    """The first iced LAN game selected and joined until its password prompt shows: the iced Join does nothing while
+    the lobby lists the game as not yet joinable (its details still arriving on a loaded machine), so it is given
+    again until the prompt is there."""
+    end = time.monotonic() + timeout
+    while True:
+        g.iclick('lan_game_row_0', f'the first LAN game ({what})')
+        g.iclick('lan_join', f'Join Game ({what})')
+        try:
+            g.iced_index('lan_join_password', f'the password prompt ({what})', timeout=8)
+            return
+        except RuntimeError:
+            if time.monotonic() > end:
+                raise
+            g.note(f'ICED {what}: no password prompt yet: Join again')
+
+
 def join_password_iced(g):
     """The protected game's join through the iced LAN screen: its password prompt captured, a wrong password (the
     lobby's message box, drawn by iced, captured and closed: the join ends), then the right one."""
-    g.iclick('lan_join', 'Join Game')
-    g.iced_index('lan_join_password', 'the password prompt')
+    iced_join_prompt(g, 'the join')
     time.sleep(1)
     g.capture('lan-password', view=lobby_view)
     g.itype('lan_join_password', WRONG_PASSWORD, 'a wrong password')
@@ -639,8 +663,7 @@ def join_password_iced(g):
     g.iclick('won_error_back', 'OK (the message)')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 0,
                  'the join ended', 60)
-    g.iclick('lan_game_row_0', 'the first LAN game again')
-    g.iclick('lan_join', 'Join Game again')
+    iced_join_prompt(g, 'the join again')
     g.itype('lan_join_password', GAME_PASSWORD, 'the password')
     g.iclick('lan_join_confirm', 'OK (the password)')
 
@@ -678,10 +701,10 @@ def join_game_iced(g, name, timeout, ready_key='lan_ready', password=False):
             g.iclick('lan_refresh', 'Refresh')
         time.sleep(1)
     g.capture('lan-list')
-    g.iclick('lan_game_row_0', 'the first LAN game')
     if password:
         join_password_iced(g)
     else:
+        g.iclick('lan_game_row_0', 'the first LAN game')
         g.iclick('lan_join', 'Join Game')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1, 'the joined game', 90)
     if name and st['lobby']['name'] != name:
