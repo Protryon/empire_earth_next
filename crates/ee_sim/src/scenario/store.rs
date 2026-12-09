@@ -8,7 +8,7 @@
 //! Callers access the store in short [`with`] / [`with_mut`] windows (no host call back into `ee_game` while the
 //! store is borrowed).
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, RwLock};
 
 use crate::units::player_objects::UWideStringHandle;
 
@@ -405,19 +405,19 @@ impl ScenarioStore {
     }
 }
 
-static STORE: LazyLock<Mutex<ScenarioStore>> = LazyLock::new(|| Mutex::new(ScenarioStore::new()));
+static STORE: LazyLock<RwLock<ScenarioStore>> = LazyLock::new(|| RwLock::new(ScenarioStore::new()));
 
 /// Runs `f` with shared access to the global [`ScenarioStore`].
 #[track_caller]
 pub fn with<R>(f: impl FnOnce(&ScenarioStore) -> R) -> R {
-    let guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let guard = STORE.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     f(&guard)
 }
 
 /// Runs `f` with mutable access to the global [`ScenarioStore`].
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut ScenarioStore) -> R) -> R {
-    let mut guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = STORE.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     f(&mut guard)
 }
 
