@@ -1,6 +1,6 @@
 //! Render-time font-family auditor: wraps any [`crate::UiRenderer`] to capture every [`iced_core::Font`] actually
-//! requested while laying out and drawing an iced widget tree, and verifies each requested font resolves to a
-//! compiled-in face via [`crate::check_builtin_font`].
+//! requested while laying out and drawing an iced widget tree (including `text`, `text_input`, `text_editor`, and
+//! `PlacedText`), and verifies each requested font resolves to a compiled-in face via [`crate::check_builtin_font`].
 
 use iced_core::text::Paragraph as _;
 use iced_core::{
@@ -10,7 +10,95 @@ use iced_core::{
 
 use crate::UiRenderer;
 
-/// Transparent [`UiRenderer`] wrapper that records every [`Font`] passed to `fill_paragraph` or `fill_text`.
+/// Transparent [`text::Editor`] wrapper that tracks every [`Font`] passed to `update` or `highlight` so
+/// [`FontAuditRenderer::fill_editor`] can audit multi-line text editors as well as paragraphs and `text_input`s.
+#[derive(Default)]
+pub struct AuditEditor<E> {
+    inner: E,
+    fonts: Vec<Font>,
+}
+
+impl<E: text::Editor<Font = Font>> AuditEditor<E> {
+    fn record_font(&mut self, font: Font) {
+        if !self.fonts.contains(&font) {
+            self.fonts.push(font);
+        }
+    }
+}
+
+impl<E: text::Editor<Font = Font>> text::Editor for AuditEditor<E> {
+    type Font = Font;
+
+    fn with_text(text: &str) -> Self {
+        Self { inner: E::with_text(text), fonts: Vec::new() }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+
+    fn cursor(&self) -> text::editor::Cursor {
+        self.inner.cursor()
+    }
+
+    fn selection(&self) -> text::editor::Selection {
+        self.inner.selection()
+    }
+
+    fn copy(&self) -> Option<String> {
+        self.inner.copy()
+    }
+
+    fn line(&self, index: usize) -> Option<text::editor::Line<'_>> {
+        self.inner.line(index)
+    }
+
+    fn line_count(&self) -> usize {
+        self.inner.line_count()
+    }
+
+    fn perform(&mut self, action: text::editor::Action) {
+        self.inner.perform(action);
+    }
+
+    fn move_to(&mut self, cursor: text::editor::Cursor) {
+        self.inner.move_to(cursor);
+    }
+
+    fn bounds(&self) -> Size {
+        self.inner.bounds()
+    }
+
+    fn min_bounds(&self) -> Size {
+        self.inner.min_bounds()
+    }
+
+    fn update(
+        &mut self,
+        new_bounds: Size,
+        new_font: Self::Font,
+        new_size: Pixels,
+        new_line_height: text::LineHeight,
+        new_wrapping: text::Wrapping,
+        new_highlighter: &mut impl text::Highlighter,
+    ) {
+        self.record_font(new_font);
+        self.inner.update(new_bounds, new_font, new_size, new_line_height, new_wrapping, new_highlighter);
+    }
+
+    fn highlight<H: text::Highlighter>(
+        &mut self,
+        font: Self::Font,
+        highlighter: &mut H,
+        format_highlight: impl Fn(&H::Highlight) -> text::highlighter::Format<Self::Font>,
+    ) {
+        self.record_font(font);
+        self.inner.highlight(font, highlighter, format_highlight);
+    }
+}
+
+/// Transparent [`UiRenderer`] wrapper that records every [`Font`] passed to `fill_paragraph`, `fill_editor`, or
+/// `fill_text`.
 pub struct FontAuditRenderer<R> {
     inner: R,
     requested: Vec<Font>,
@@ -85,7 +173,7 @@ impl<R: image::Renderer<Handle = image::Handle>> image::Renderer for FontAuditRe
 impl<R: text::Renderer<Font = Font>> text::Renderer for FontAuditRenderer<R> {
     type Font = Font;
     type Paragraph = R::Paragraph;
-    type Editor = R::Editor;
+    type Editor = AuditEditor<R::Editor>;
 
     const ICON_FONT: Self::Font = R::ICON_FONT;
     const CHECKMARK_ICON: char = R::CHECKMARK_ICON;
@@ -110,7 +198,10 @@ impl<R: text::Renderer<Font = Font>> text::Renderer for FontAuditRenderer<R> {
     }
 
     fn fill_editor(&mut self, editor: &Self::Editor, position: Point, color: Color, clip_bounds: Rectangle) {
-        self.inner.fill_editor(editor, position, color, clip_bounds);
+        for &font in &editor.fonts {
+            self.record(font);
+        }
+        self.inner.fill_editor(&editor.inner, position, color, clip_bounds);
     }
 
     fn fill_text(&mut self, t: text::Text<String, Self::Font>, position: Point, color: Color, clip_bounds: Rectangle) {
@@ -203,5 +294,69 @@ mod tests {
         let requested = audit_rendered_fonts(el, size, tiny_skia()).expect("built-in families must pass");
         assert!(requested.contains(&serif));
         assert!(requested.contains(&sans_bold));
+    }
+
+    #[test]
+    fn text_input_and_text_editor_fonts_are_audited() {
+        let _guard = crate::font_tests::font_test_lock();
+        crate::load_test_fonts();
+        let size = Size::new(240.0, 80.0);
+
+        // 1. text_input with non-empty value and unknown family must fail.
+        let bad_input: Element<'_, String, Theme, FontAuditRenderer<iced_tiny_skia::Renderer>> =
+            iced_widget::text_input("Placeholder", "Typed value")
+                .font(Font::with_name("Arial"))
+                .size(14.0)
+                .on_input(std::convert::identity)
+                .into();
+        let err = audit_rendered_fonts(bad_input, size, tiny_skia()).expect_err("text_input with Arial must fail");
+        assert!(err.iter().any(|e| e.contains("Arial")), "unexpected errors: {err:?}");
+
+        // 2. text_input with empty value (placeholder only) and unknown family must also fail.
+        let bad_placeholder: Element<'_, String, Theme, FontAuditRenderer<iced_tiny_skia::Renderer>> =
+            iced_widget::text_input("Enter name...", "")
+                .font(Font::with_name("Segoe UI"))
+                .size(14.0)
+                .on_input(std::convert::identity)
+                .into();
+        let err = audit_rendered_fonts(bad_placeholder, size, tiny_skia())
+            .expect_err("placeholder-only text_input with Segoe UI must fail");
+        assert!(err.iter().any(|e| e.contains("Segoe UI")), "unexpected errors: {err:?}");
+
+        // 3. text_input with built-in Liberation Sans passes and records the font.
+        let good_font = Font::with_name("Liberation Sans");
+        let good_input: Element<'_, String, Theme, FontAuditRenderer<iced_tiny_skia::Renderer>> =
+            iced_widget::text_input("Placeholder", "Typed value")
+                .font(good_font)
+                .size(14.0)
+                .on_input(std::convert::identity)
+                .into();
+        let requested = audit_rendered_fonts(good_input, size, tiny_skia()).expect("built-in text_input must pass");
+        assert!(requested.contains(&good_font));
+
+        // 4. text_editor (fill_editor) with unknown family must fail, and with built-in family must pass.
+        let content_bad = iced_widget::text_editor::Content::with_text("Line 1\nLine 2");
+        let bad_editor: Element<
+            '_,
+            iced_widget::text_editor::Action,
+            Theme,
+            FontAuditRenderer<iced_tiny_skia::Renderer>,
+        > = iced_widget::text_editor(&content_bad)
+            .font(Font::with_name("Tahoma"))
+            .size(14.0)
+            .on_action(std::convert::identity)
+            .into();
+        let err = audit_rendered_fonts(bad_editor, size, tiny_skia()).expect_err("text_editor with Tahoma must fail");
+        assert!(err.iter().any(|e| e.contains("Tahoma")), "unexpected errors: {err:?}");
+
+        let content_good = iced_widget::text_editor::Content::with_text("Line 1\nLine 2");
+        let good_editor: Element<
+            '_,
+            iced_widget::text_editor::Action,
+            Theme,
+            FontAuditRenderer<iced_tiny_skia::Renderer>,
+        > = iced_widget::text_editor(&content_good).font(good_font).size(14.0).on_action(std::convert::identity).into();
+        let requested = audit_rendered_fonts(good_editor, size, tiny_skia()).expect("built-in text_editor must pass");
+        assert!(requested.contains(&good_font));
     }
 }

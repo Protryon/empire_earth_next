@@ -1134,3 +1134,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+#[path = "font_audit_tests.rs"]
+mod font_audit_tests;
