@@ -946,3 +946,363 @@ fn store_loaded_marks_root_static_loaded_for_lazy_registration() {
         testing::delete_ustring(n);
     }
 }
+
+/// A self-contained test host for `EeGeModel::store_loaded` backed by real `CppArray`s (`EeGeVertexArray`,
+/// `EeGePolygonArray`), real `EeGeMat`s, and real child `EeGeModel`s so tests can exercise `ge_mesh_key`,
+/// `ge_mesh_data`, and `EeGeModel::destroy` on actual GE arrays.
+unsafe fn real_array_host(
+    _owner: *mut c_void,
+    op: EeGeModOp,
+    obj: *mut c_void,
+    a: isize,
+    b: isize,
+    _c: isize,
+) -> isize {
+    use crate::ge::vertarr::{
+        ee_ge_pa_destroy, ee_ge_pa_indices, ee_ge_pa_new, ee_ge_va_destroy, ee_ge_va_new, ee_ge_va_vertices,
+    };
+    let o = obj as usize;
+    match op {
+        EeGeModOp::RasterActive => RASTERIZER as isize,
+        EeGeModOp::RasterScreenId => 0,
+        EeGeModOp::RasterVertexArray => {
+            let v = ee_ge_va_new(a as u32, b as u32);
+            let boxed = Box::new(cppobj::CppArray { data: ee_ge_va_vertices(&mut *v), rust: v as *mut c_void });
+            Box::into_raw(boxed) as isize
+        }
+        EeGeModOp::RasterPolygonArray => {
+            let p = ee_ge_pa_new(a as u32);
+            let boxed =
+                Box::new(cppobj::CppArray { data: ee_ge_pa_indices(&mut *p) as *mut c_void, rust: p as *mut c_void });
+            Box::into_raw(boxed) as isize
+        }
+        EeGeModOp::VertexDelete => {
+            let arr = Box::from_raw(o as *mut cppobj::CppArray);
+            if !arr.rust.is_null() {
+                ee_ge_va_destroy(arr.rust.cast());
+            }
+            0
+        }
+        EeGeModOp::PolygonDelete => {
+            let arr = Box::from_raw(o as *mut cppobj::CppArray);
+            if !arr.rust.is_null() {
+                ee_ge_pa_destroy(arr.rust.cast());
+            }
+            0
+        }
+        EeGeModOp::MaterialNew => {
+            let (screens, lods) = (a as u32, b as u32);
+            let h = testing::new_counted(std::ptr::null_mut());
+            let m = ee_ge_mat_new(object_host, h as *mut c_void, screens, lods);
+            (*(h as *mut CppCounted)).rust = m as *mut c_void;
+            h as isize
+        }
+        EeGeModOp::MaterialDereference => {
+            let c = &mut *(o as *mut CppCounted);
+            c.count = c.count.saturating_sub(1);
+            if c.count == 0 && !c.rust.is_null() {
+                let m = c.rust.cast::<EeGeMat>();
+                c.rust = std::ptr::null_mut();
+                ee_ge_mat_destroy(m);
+            }
+            0
+        }
+        EeGeModOp::ModelBaseDereference => {
+            let c = &mut *(o as *mut CppCounted);
+            c.count = c.count.saturating_sub(1);
+            if c.count == 0 && !c.rust.is_null() {
+                let m = c.rust.cast::<EeGeModel>();
+                c.rust = std::ptr::null_mut();
+                EeGeModel::destroy(m);
+            }
+            0
+        }
+        EeGeModOp::ModelNew => {
+            let h = testing::new_counted(std::ptr::null_mut());
+            let p = EeGeModel::create(real_array_host, h, o);
+            (*(h as *mut CppCounted)).rust = p as *mut c_void;
+            h as isize
+        }
+        EeGeModOp::ManagerRemove => {
+            let c = &mut *(a as usize as *mut CppCounted);
+            c.count = c.count.saturating_sub(1);
+            if c.count == 0 && !c.rust.is_null() {
+                let m = c.rust.cast::<EeGeModel>();
+                c.rust = std::ptr::null_mut();
+                EeGeModel::destroy(m);
+            }
+            0
+        }
+        EeGeModOp::StrNew => testing::new_ustring_default() as isize,
+        EeGeModOp::StrDelete => {
+            testing::delete_ustring(o);
+            0
+        }
+        EeGeModOp::StrArrayNew => testing::new_ustring_array(a as usize) as isize,
+        EeGeModOp::StrArrayDelete => {
+            testing::delete_ustring_array(o);
+            0
+        }
+        other => panic!("unexpected op in real_array_host: {other:?}"),
+    }
+}
+
+/// Allocates a root `EeGeModel` backed by real GE vertex/polygon arrays and populates it via `store_loaded`.
+pub(crate) unsafe fn load_real_ge_model(cem: &CemModel, shared: &[(u32, i32)]) -> (usize, *mut EeGeModel) {
+    let h = testing::new_counted(std::ptr::null_mut());
+    let p = EeGeModel::create(real_array_host, h, MODEL_MANAGER + 1);
+    (*(h as *mut CppCounted)).rust = p as *mut c_void;
+    assert_eq!((*p).store_loaded(cem, shared), 0);
+    (h, p)
+}
+
+#[test]
+fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
+    use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use crate::renderer::Renderer;
+
+    let child_cem = CemModel {
+        result: 0,
+        counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 1 }),
+        name: b"turret_sub".to_vec(),
+        center: vec![0.5, 0.25, 1.0],
+        lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
+        materials: vec![CemMaterial {
+            name: b"sub_mat".to_vec(),
+            values: vec![0, 0, 1, 0, 3],
+            texture_filename: Vec::new(),
+        }],
+        tag_point_names: Vec::new(),
+        frames: vec![
+            CemFrame {
+                radius: Some(1.5),
+                target: 0,
+                points: vec![
+                    Ge3DPoint::new(0.0, 0.0, 0.0),
+                    Ge3DPoint::new(1.0, 0.0, 0.0),
+                    Ge3DPoint::new(0.0, 1.0, 0.5),
+                ],
+                normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
+                uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+                tag_points: Vec::new(),
+                transform: vec![1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.5],
+            },
+            CemFrame {
+                radius: Some(2.0),
+                target: 1,
+                points: vec![
+                    Ge3DPoint::new(0.0, 0.0, 0.25),
+                    Ge3DPoint::new(1.5, 0.0, 0.25),
+                    Ge3DPoint::new(0.0, 1.5, 0.75),
+                ],
+                normals: vec![GeVector::new(0.0, 1.0, 0.0); 3],
+                uvs: vec![[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]],
+                tag_points: Vec::new(),
+                transform: vec![1.0, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                bbox: vec![0.0, 0.0, 0.25, 1.5, 1.5, 0.75],
+            },
+        ],
+        sub_models: Vec::new(),
+    };
+
+    let root_cem = CemModel {
+        result: 0,
+        counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 2, frame: 2, sub_model: 1, lod: 2 }),
+        name: b"tank_root".to_vec(),
+        center: vec![0.1, 0.2, 0.3],
+        lods: vec![
+            CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
+            CemPolygons { created: Some(1), indices: vec![0, 1, 3] },
+        ],
+        materials: vec![
+            CemMaterial { name: b"hull_mat".to_vec(), values: vec![0, 0, 1, 0, 1, 0, 3], texture_filename: Vec::new() },
+            CemMaterial { name: b"trim_mat".to_vec(), values: vec![0, 1, 1, 0, 0, 1, 3], texture_filename: Vec::new() },
+        ],
+        tag_point_names: Vec::new(),
+        frames: vec![
+            CemFrame {
+                radius: Some(3.0),
+                target: 0,
+                points: vec![
+                    Ge3DPoint::new(-1.0, -1.0, 0.0),
+                    Ge3DPoint::new(1.0, -1.0, 0.0),
+                    Ge3DPoint::new(1.0, 1.0, 0.0),
+                    Ge3DPoint::new(-1.0, 1.0, 0.0),
+                ],
+                normals: vec![GeVector::new(0.0, 0.0, 1.0); 4],
+                uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                tag_points: Vec::new(),
+                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                bbox: vec![-1.0, -1.0, 0.0, 1.0, 1.0, 0.0],
+            },
+            CemFrame {
+                radius: Some(3.5),
+                target: 1,
+                points: vec![
+                    Ge3DPoint::new(-1.2, -1.2, 0.5),
+                    Ge3DPoint::new(1.2, -1.2, 0.5),
+                    Ge3DPoint::new(1.2, 1.2, 0.5),
+                    Ge3DPoint::new(-1.2, 1.2, 0.5),
+                ],
+                normals: vec![GeVector::new(0.0, 0.0, 1.0); 4],
+                uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                tag_points: Vec::new(),
+                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                bbox: vec![-1.2, -1.2, 0.5, 1.2, 1.2, 0.5],
+            },
+        ],
+        sub_models: vec![child_cem],
+    };
+
+    // 1. Eager registration directly from CemModel.
+    let mut eager_ren = Renderer::new();
+    let eager_id = eager_ren.register_cem_model(&root_cem, &[]).expect("eager register_cem_model");
+
+    // 2. Lazy static registration built from EeGeModel / ge_mesh_key / ge_mesh_data (as in ro_models.rs).
+    let mut lazy_ren = Renderer::new();
+    // SAFETY: real_array_host backs all GE arrays and materials for the duration of this test.
+    unsafe {
+        let (root_handle, root_ptr) = load_real_ge_model(&root_cem, &[]);
+        assert!((*root_ptr).is_static_loaded());
+
+        // BFS matching ro_models.rs's lazy static hierarchy builder.
+        let mut proc_nodes: Vec<(*mut c_void, Option<usize>)> = vec![(root_handle as *mut c_void, None)];
+        let mut proc_keys = vec![ge_mesh_key(root_handle as *mut c_void, &[])];
+        let mut queue: Vec<(*mut c_void, usize, Vec<u32>)> = Vec::new();
+        for (sub_i, sub_ptr) in (*root_ptr).sub_model_ptrs() {
+            queue.push((sub_ptr, 0, vec![sub_i as u32]));
+        }
+        let mut qi = 0;
+        while qi < queue.len() {
+            let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
+            let idx = proc_nodes.len();
+            proc_keys.push(ge_mesh_key(sub_ptr, &path));
+            proc_nodes.push((sub_ptr, Some(parent_idx)));
+            let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
+            for (sub_i, child_ptr) in m.sub_model_ptrs() {
+                let mut sub_path = path.clone();
+                sub_path.push(sub_i as u32);
+                queue.push((child_ptr, idx, sub_path));
+            }
+            qi += 1;
+        }
+
+        let lazy_id = lazy_ren
+            .register_static_loaded(|meshes| {
+                let mut built: Vec<Option<LoadedNode>> = proc_nodes
+                    .iter()
+                    .zip(proc_keys.iter())
+                    .map(|(&(raw_handle, _), key)| {
+                        let mesh = meshes.id(key.clone(), || ge_mesh_data(raw_handle));
+                        let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
+                        let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
+                        let lod_count = m.lod_count();
+                        let mat_handles = m.material_handles();
+                        let mut proc_materials = Vec::with_capacity(mat_handles.len());
+                        for &mh in mat_handles {
+                            if mh == 0 {
+                                proc_materials.push(LoadedMaterial::default());
+                                continue;
+                            }
+                            let mat: *mut EeGeMat = cppobj::counted(mh);
+                            let mut lod_ranges = Vec::with_capacity(lod_count as usize);
+                            for lod in 0..lod_count {
+                                lod_ranges.push((
+                                    ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
+                                    ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
+                                ));
+                            }
+                            proc_materials.push(LoadedMaterial {
+                                lod_ranges,
+                                vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
+                                vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
+                                ..LoadedMaterial::default()
+                            });
+                        }
+                        let frame_boxes = m
+                            .frame_boxes()
+                            .iter()
+                            .map(|b| ModelBounds {
+                                min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
+                                max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
+                            })
+                            .collect();
+                        let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
+                        Some(LoadedNode {
+                            mesh,
+                            name: key.name.clone(),
+                            key: key.clone(),
+                            center: m.center(),
+                            frame_radii: m.frame_radii().to_vec(),
+                            frame_boxes,
+                            internal_transforms,
+                            lods,
+                            materials: proc_materials,
+                            frame_count: m.frame_count(),
+                            vertex_count: m.vertex_count(),
+                            sub_models: Vec::new(),
+                        })
+                    })
+                    .collect();
+                for idx in (1..built.len()).rev() {
+                    if let Some(mut child) = built[idx].take() {
+                        child.sub_models.reverse();
+                        if let Some(p) = proc_nodes[idx].1 {
+                            if let Some(parent_node) = built[p].as_mut() {
+                                parent_node.sub_models.push(child);
+                            }
+                        }
+                    }
+                }
+                let mut root = built.first_mut()?.take()?;
+                root.sub_models.reverse();
+                Some(LoadedModel { root })
+            })
+            .expect("lazy register_static_loaded");
+
+        assert!(eager_ren.model_store().is_static(eager_id));
+        assert!(lazy_ren.model_store().is_static(lazy_id));
+
+        fn assert_nodes_match(
+            eager: &LoadedNode,
+            lazy: &LoadedNode,
+            eager_meshes: &mut crate::renderer::models::MeshTable,
+            lazy_meshes: &mut crate::renderer::models::MeshTable,
+        ) {
+            assert_eq!(lazy.name, eager.name, "node name");
+            assert_eq!(lazy.key, eager.key, "MeshKey (including content_hash)");
+            assert_eq!(lazy.center, eager.center, "center");
+            assert_eq!(lazy.frame_radii, eager.frame_radii, "frame_radii");
+            assert_eq!(lazy.frame_boxes, eager.frame_boxes, "frame_boxes");
+            assert_eq!(lazy.internal_transforms, eager.internal_transforms, "internal_transforms");
+            assert_eq!(lazy.lods, eager.lods, "lods");
+            assert_eq!(lazy.frame_count, eager.frame_count, "frame_count");
+            assert_eq!(lazy.vertex_count, eager.vertex_count, "vertex_count");
+            assert_eq!(lazy.materials.len(), eager.materials.len(), "material count");
+            for (lm, em) in lazy.materials.iter().zip(eager.materials.iter()) {
+                assert_eq!(lm.lod_ranges, em.lod_ranges, "material lod_ranges");
+                assert_eq!(lm.vertex_start, em.vertex_start, "material vertex_start");
+                assert_eq!(lm.vertex_count, em.vertex_count, "material vertex_count");
+            }
+            let edata = eager_meshes.take_data(eager.mesh).expect("eager mesh data");
+            let ldata = lazy_meshes.take_data(lazy.mesh).expect("lazy mesh data");
+            assert_eq!(ldata, edata, "MeshData (vertices, indices, lods)");
+            assert_eq!(lazy.sub_models.len(), eager.sub_models.len(), "sub_model count");
+            for (ls, es) in lazy.sub_models.iter().zip(eager.sub_models.iter()) {
+                assert_nodes_match(es, ls, eager_meshes, lazy_meshes);
+            }
+        }
+
+        let eager_loaded = eager_ren.model_store().get(eager_id).unwrap().clone();
+        let lazy_loaded = lazy_ren.model_store().get(lazy_id).unwrap().clone();
+        assert_nodes_match(
+            &eager_loaded.root,
+            &lazy_loaded.root,
+            eager_ren.models_parts().0,
+            lazy_ren.models_parts().0,
+        );
+
+        EeGeModel::destroy(root_ptr);
+    }
+}

@@ -676,21 +676,16 @@ mod live {
                         },
                     })
                 };
-                if root.is_static_loaded() && existing_id.is_none() {
-                    let registered = with_renderer(|r| r.register_static_loaded(build_root));
-                    if registered.is_some() {
-                        (*cppobj::counted::<EeGeModel>(model.addr())).set_render_model_id(registered);
-                    }
-                    registered
-                } else {
-                    let existing_dyn = root.dynamic_render_model_id();
-                    let synced =
-                        with_renderer(|r| r.sync_dynamic_model(existing_dyn, std::slice::from_ref(&key), build_root));
-                    if synced != existing_dyn {
-                        (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
-                    }
-                    synced
+                // `draw_model_with_state` only builds a root-only `LoadedModel` (`sub_models: Vec::new()`), so never
+                // register it as static here; otherwise a multi-node model preloaded before DirectDraw existed would
+                // get locked to a root-only static `ModelStore` entry.
+                let existing_dyn = root.dynamic_render_model_id();
+                let synced =
+                    with_renderer(|r| r.sync_dynamic_model(existing_dyn, std::slice::from_ref(&key), build_root));
+                if synced != existing_dyn {
+                    (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
                 }
+                synced
             };
             (state, stage, model_id)
         };
