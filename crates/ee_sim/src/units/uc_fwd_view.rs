@@ -459,9 +459,8 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UC_R_UPGRADE_INIT) | (_, EE_UNITS_UC_R_UPGRADE_INIT_FINISH) => {
                 let s = crate::world::view::StatsView::of(x.t, a)?;
                 // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                let (sf, cf) = (unsafe { mut_at(s.fields().ptr() as usize) }, unsafe {
-                    ref_at(s.class()?.fields().ptr() as usize)
-                });
+                let sf = unsafe { mut_at(s.fields().ptr() as usize) };
+                let cf = s.class()?.fields().get();
                 if op == EE_UNITS_UC_R_UPGRADE_INIT {
                     crate::units::stats::init(sf, cf);
                 } else {
@@ -589,12 +588,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCA_COMPUTE_ROLL) => {
                 let model = physics_model(x)?;
-                if model.is_null() {
-                    return None;
-                }
-                // EEPhysicsModel's one member, its kind (a long)
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let kind = *unsafe { ref_at::<i32>(model.as_ptr() as usize) };
+                let kind = crate::units::uc_view::physics_model_kind(model.raw())?;
                 let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
                 crate::units::rec::with_unit_mut(unit, |me| {
                     if me.complex.mF220 != roll {

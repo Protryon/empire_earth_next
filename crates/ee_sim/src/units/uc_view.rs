@@ -28,6 +28,42 @@ pub(crate) fn class_mut(c: &ClassView<'_>) -> *mut EeUnitsUnitClassFields {
     c.fields().ptr().cast_mut()
 }
 
+/// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
+pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
+    if handle == 0 {
+        return None;
+    }
+    (0..12).find(|&k| crate::units::pm::ee_units_pm_model(k) as usize == handle)
+}
+
+/// Fills `class`'s `EeUnitsUnitClassFields` from owned `ee_data::tables::OBJECTS` record `record` and `input`.
+pub(crate) fn class_fill(class: u64, record: u64, input: &crate::units::unit_class_fields::EeUnitsUnitClassFillIn) {
+    let Some(bytes) = ee_data::tables::ee_data_objects_bytes_by_addr(record as usize) else {
+        return;
+    };
+    let filled = crate::units::unit_class_fields::fill_from_bytes(&bytes, input);
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(uc) = w.unit_classes_mut().by_handle_mut(class) {
+            uc.fields = filled;
+        }
+    });
+}
+
+fn db_row_i32(p: u64, off: usize) -> Option<i32> {
+    let bytes = ee_data::tables::ee_data_objects_bytes_by_addr(p as usize)?;
+    Some(i32::from_ne_bytes(bytes[off..off + 4].try_into().unwrap()))
+}
+
+fn db_row_f32(p: u64, off: usize) -> Option<f32> {
+    let bytes = ee_data::tables::ee_data_objects_bytes_by_addr(p as usize)?;
+    Some(f32::from_ne_bytes(bytes[off..off + 4].try_into().unwrap()))
+}
+
+fn db_row_u8(p: u64, off: usize) -> Option<u8> {
+    let bytes = ee_data::tables::ee_data_objects_bytes_by_addr(p as usize)?;
+    Some(bytes[off])
+}
+
 /// Mutates a class's `UnitClass` in place.
 fn with_unit_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut crate::world::UnitClass) -> R) -> R {
     let handle = c.handle();
@@ -236,8 +272,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let u = || x.u();
     let o = || x.o();
     let oc = || x.oc();
-    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-    let row = |p: u64| unsafe { crate::world::view::Record::<DbUnitClass>::at_offset(p as usize, 0) }.get();
     let world = || x.world();
     Some(match op {
         // the constructor's (the unit is the class's db row)
@@ -265,8 +299,8 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             });
             0
         }
-        EE_UNITS_UC_RECORD_ATTRIBUTES => i64::from(row(unit).mNumAttributes),
-        EE_UNITS_UC_LOS_TOO_FAR => i64::from(row(unit).mLineOfSight > 32.0),
+        EE_UNITS_UC_RECORD_ATTRIBUTES => i64::from(db_row_i32(unit, core::mem::offset_of!(DbUnitClass, mNumAttributes))?),
+        EE_UNITS_UC_LOS_TOO_FAR => i64::from(db_row_f32(unit, core::mem::offset_of!(DbUnitClass, mLineOfSight))? > 32.0),
         EE_UNITS_UC_SET_EFFECT => {
             with_links_mut(&cls()?, |l| {
                 *l.effect_slot(b as usize) = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(a as usize)
@@ -274,30 +308,21 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_AI_SCRIPT => cls()?.links().mAIScript.raw() as i64,
-        EE_UNITS_UC_CLASS_FILL => {
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            let r = unsafe {
-                crate::world::view::Record::<ee_data::generated::specs_gen::records::EEUnitClassRecord>::at_offset(
-                    unit as usize,
-                    0,
-                )
-            }
-            .get();
-            let input =
-                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                unsafe { crate::world::view::Record::<crate::units::unit_class_fields::EeUnitsUnitClassFillIn>::at_offset(
-                    a as usize, 0,
-                ) }
-                .get();
-            let filled = crate::units::unit_class_fields::fill(r, input);
-            with_class_mut(&cls()?, |f| *f = filled);
-            0
-        }
         // CreateUnitClasses' (a the row or the class)
-        EE_UNITS_UC_RECORD_ENABLED => i64::from(row(a).mIsEnabled),
-        EE_UNITS_UC_RECORD_TYPE => i64::from(row(a).mUnitType),
-        EE_UNITS_UC_RECORD_CATEGORY => i64::from(row(a).mCategory),
-        EE_UNITS_UC_RECORD_RELATED => i64::from(crate::world::unit_class_fields::record_related(row(a), b as usize)),
+        EE_UNITS_UC_RECORD_ENABLED => i64::from(db_row_u8(a, core::mem::offset_of!(DbUnitClass, mIsEnabled))?),
+        EE_UNITS_UC_RECORD_TYPE => i64::from(db_row_i32(a, core::mem::offset_of!(DbUnitClass, mUnitType))?),
+        EE_UNITS_UC_RECORD_CATEGORY => i64::from(db_row_i32(a, core::mem::offset_of!(DbUnitClass, mCategory))?),
+        EE_UNITS_UC_RECORD_RELATED => {
+            let off = [
+                core::mem::offset_of!(DbUnitClass, mProjectileType),
+                core::mem::offset_of!(DbUnitClass, mScaffoldingType),
+                core::mem::offset_of!(DbUnitClass, mDeathType),
+                core::mem::offset_of!(DbUnitClass, mDeathSpawnType),
+                core::mem::offset_of!(DbUnitClass, mPackedType),
+                core::mem::offset_of!(DbUnitClass, mRemainsType),
+            ][b as usize];
+            i64::from(db_row_i32(a, off)?)
+        }
         EE_UNITS_UC_SET_RELATED => {
             let to = ClassView::by_index(t, c as usize).map(|k| k.unit_class().id());
             with_links_mut(&oc()?, |l| *l.related_slot(b as usize) = to);
@@ -546,7 +571,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         // the constructor's tables (the unit is the class's db row; a negative index is past the end: NULL)
         EE_UNITS_UC_SET_IMPROVEMENTS => {
-            let index = row(unit).mUpgradeTableIndex as usize;
+            let index = db_row_i32(unit, core::mem::offset_of!(DbUnitClass, mUpgradeTableIndex))? as usize;
             let p = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::Upgrades, index);
             with_links_mut(&cls()?, |l| {
                 l.mImprovements = crate::world::unit_class_fields::UpgradeDataHandle::from_ptr(p.cast())
@@ -554,7 +579,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_CLASS_BEHAVIOR => {
-            let index = row(unit).mBehavior as usize;
+            let index = db_row_i32(unit, core::mem::offset_of!(DbUnitClass, mBehavior))? as usize;
             let id = crate::world::unit_fields::behavior_id_from_index(index);
             with_links_mut(&cls()?, |l| l.mBehavior = id);
             0

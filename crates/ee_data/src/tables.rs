@@ -2538,6 +2538,20 @@ pub fn ee_data_objects_get(index: usize) -> *mut u8 {
     }
 }
 
+/// Copies the owned dbobjects record whose heap buffer is at `addr` (None if not found).
+pub fn ee_data_objects_bytes_by_addr(addr: usize) -> Option<[u8; EE_DATA_OBJECT_RECORD]> {
+    if addr == 0 {
+        return None;
+    }
+    let guard = OBJECTS.read().unwrap_or_else(|e| e.into_inner());
+    for slot in guard.iter().flatten() {
+        if slot.as_ptr() as usize == addr {
+            return Some(**slot);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod object_tests {
     use super::*;

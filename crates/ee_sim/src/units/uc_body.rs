@@ -173,6 +173,16 @@ pub trait UcHost {
     /// one statement (`EE_UNITS_UC_*`) of class `class`'s body on unit `unit`
     #[allow(clippy::too_many_arguments)]
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
+
+    /// Fills `class`'s `EeUnitsUnitClassFields` from dbobjects record `record` and `input`.
+    fn class_fill(
+        &mut self,
+        class: u64,
+        record: u64,
+        _input: &crate::units::unit_class_fields::EeUnitsUnitClassFillIn,
+    ) {
+        self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4]);
+    }
 }
 
 /// One body's statements on its class and unit.

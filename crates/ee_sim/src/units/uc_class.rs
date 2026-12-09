@@ -218,7 +218,7 @@ pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_comp
         s.s(EE_UNITS_UC_CLEAR_AI_SCRIPT);
     }
     input.ai_script = s.s(EE_UNITS_UC_AI_SCRIPT) as u64;
-    s.a(EE_UNITS_UC_CLASS_FILL, addr(&mut input));
+    s.h.class_fill(s.class, s.unit, &input);
     s.s(EE_UNITS_UC_SET_CLASS_BEHAVIOR);
 }
 
@@ -319,6 +319,9 @@ pub mod game {
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class (and record)
             uc_host(op, [class, unit, a], [b, c], f)
+        }
+        fn class_fill(&mut self, class: u64, record: u64, input: &EeUnitsUnitClassFillIn) {
+            crate::units::uc_view::class_fill(class, record, input);
         }
     }
 
