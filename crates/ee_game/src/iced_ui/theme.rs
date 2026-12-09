@@ -360,61 +360,9 @@ impl CjkLocale {
     }
 }
 
-/// Returns candidate system CJK font paths ordered by `locale` preference.
-pub fn system_cjk_font_candidates(locale: Option<CjkLocale>) -> Vec<PathBuf> {
-    let ko: &[&str] = &[
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-        "/usr/share/fonts/truetype/unfonts-core/UnDotum.ttf",
-        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-        r"C:\Windows\Fonts\malgun.ttf",
-        r"C:\Windows\Fonts\gulim.ttc",
-    ];
-    let zh_cn: &[&str] = &[
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-        "/System/Library/Fonts/PingFang.ttc",
-        "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        r"C:\Windows\Fonts\msyh.ttc",
-        r"C:\Windows\Fonts\simsun.ttc",
-    ];
-    let zh_tw: &[&str] = &[
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-        "/System/Library/Fonts/PingFang.ttc",
-        r"C:\Windows\Fonts\msjh.ttc",
-        r"C:\Windows\Fonts\mingliu.ttc",
-    ];
-    let fallback: &[&str] =
-        &["/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", "/Library/Fonts/Arial Unicode.ttf"];
-
-    let groups: [&[&str]; 4] = match locale {
-        Some(CjkLocale::Korean) => [ko, zh_cn, zh_tw, fallback],
-        Some(CjkLocale::TraditionalChinese) => [zh_tw, zh_cn, ko, fallback],
-        Some(CjkLocale::SimplifiedChinese) | None => [zh_cn, zh_tw, ko, fallback],
-    };
-
-    let mut out = Vec::new();
-    for group in groups {
-        for &p in group {
-            let pb = PathBuf::from(p);
-            if !out.contains(&pb) {
-                out.push(pb);
-            }
-        }
-    }
-    out
-}
-
-/// Discovers existing CJK fallback font files from `root` (`config.cjk_fallback_fonts` first) and system font paths.
-pub fn discover_cjk_fonts(root: &Path, config: &ThemeConfig, locale: Option<CjkLocale>) -> Vec<PathBuf> {
+/// Discovers open-license CJK fallback font files from `root` (`config.cjk_fallback_fonts` only; host OS font
+/// directories such as `C:\Windows\Fonts`, `/System/Library/Fonts`, and `/usr/share/fonts` are never read).
+pub fn discover_cjk_fonts(root: &Path, config: &ThemeConfig, _locale: Option<CjkLocale>) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for rel in &config.cjk_fallback_fonts {
         let p = Path::new(rel);
@@ -423,19 +371,12 @@ pub fn discover_cjk_fonts(root: &Path, config: &ThemeConfig, locale: Option<CjkL
             found.push(candidate);
         }
     }
-    for candidate in system_cjk_font_candidates(locale) {
-        if candidate.is_file() && !found.contains(&candidate) {
-            found.push(candidate);
-        }
-    }
     found
 }
 
-/// Loads up to `max_fonts` discovered CJK fallback fonts into iced's text system (`cosmic-text` fontdb) and returns
-/// the loaded [`ee_iced::HostFallbackFont`] handles directly to the caller (no process-global registry).
-///
-/// Note: CJK host fallback loading is strictly locale-gated (non-CJK locales load zero host faces) pending owner
-/// decision on bundling open-data CJK font faces in the repository.
+/// Loads up to `max_fonts` discovered open-license CJK fallback fonts from `root` into iced's text system
+/// (`cosmic-text` fontdb) and returns the loaded [`ee_iced::HostFallbackFont`] handles directly to the caller
+/// (no process-global registry; no host OS font paths).
 pub fn load_cjk_fallback_fonts(
     root: &Path,
     config: &ThemeConfig,
@@ -1179,13 +1120,14 @@ mod tests {
         assert_eq!(CjkLocale::from_win32_lang_id(0x0404), Some(CjkLocale::TraditionalChinese));
         assert_eq!(CjkLocale::from_win32_lang_id(0x0409), None);
 
-        // Discovery puts Data/Fonts candidates from ThemeConfig first when present
+        // Discovery loads ONLY open-license Data/Fonts candidates under `root`, never host OS font paths.
         let root = temp_dir("cjk");
+        assert!(discover_cjk_fonts(&root, &ThemeConfig::default(), Some(CjkLocale::Korean)).is_empty());
         let font_file = root.join("Data/Fonts/NotoSansKR-Regular.ttf");
         std::fs::create_dir_all(font_file.parent().unwrap()).unwrap();
         std::fs::write(&font_file, b"fake-ttf").unwrap();
         let found = discover_cjk_fonts(&root, &ThemeConfig::default(), Some(CjkLocale::Korean));
-        assert_eq!(found.first(), Some(&font_file));
+        assert_eq!(found, vec![font_file]);
 
         let _ = std::fs::remove_dir_all(&root);
     }

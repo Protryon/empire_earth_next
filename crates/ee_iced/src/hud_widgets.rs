@@ -529,7 +529,8 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             };
             let pos = Point::new(bounds.x + 3.0, bounds.y + 1.0);
             if self.text_shadow {
-                renderer.fill_text(text.clone(), Point::new(pos.x + 1.0, pos.y + 1.0), Color::BLACK, clip);
+                let sh = crate::shadow_offset_logical();
+                renderer.fill_text(text.clone(), Point::new(pos.x + sh, pos.y + sh), Color::BLACK, clip);
             }
             renderer.fill_text(text, pos, Color::WHITE, clip);
         }
@@ -558,8 +559,9 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             };
             let pos = Point::new(tx, bounds.center_y());
             if self.text_shadow {
+                let sh = crate::shadow_offset_logical();
                 let shade = if color.r + color.g + color.b > 0.1 { Color::BLACK } else { Color::WHITE };
-                renderer.fill_text(text.clone(), Point::new(pos.x + 1.0, pos.y + 1.0), shade, clip);
+                renderer.fill_text(text.clone(), Point::new(pos.x + sh, pos.y + sh), shade, clip);
             }
             renderer.fill_text(text, pos, color, clip);
         }
@@ -1295,6 +1297,118 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
 
 impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudStatusBar> for Element<'a, M, iced_core::Theme, R> {
     fn from(w: HudStatusBar) -> Self {
+        Element::new(w)
+    }
+}
+
+// =====================================================================================================================
+// PortraitProgressOverlay (`EEUICPortrait::DrawPolygons` training/research & improvement bars)
+// =====================================================================================================================
+
+/// Translucent training/research (green) and unit-improvement (yellow) progress bars drawn over the
+/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder (`hud_draw.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PortraitProgressOverlay {
+    /// Training / research progress (`0.0..=1.0`), rendered in translucent green + red remainder.
+    pub training: Option<f32>,
+    /// Unit-type improvement progress (`0.0..=1.0`), rendered in translucent yellow + red remainder.
+    pub improvement: Option<f32>,
+}
+
+impl PortraitProgressOverlay {
+    const TRAINING_COLOR: Color = Color::from_rgba(0.15, 1.0, 0.15, 0.5);
+    const IMPROVEMENT_COLOR: Color = Color::from_rgba(1.0, 1.0, 0.15, 0.5);
+    const REMAINDER_COLOR: Color = Color::from_rgba(1.0, 0.15, 0.15, 0.5);
+
+    pub const fn new(training: Option<f32>, improvement: Option<f32>) -> Self {
+        Self { training, improvement }
+    }
+
+    fn draw_bar<R: crate::UiRenderer>(renderer: &mut R, rect: Rectangle, frac: f32, fill: Color) {
+        let f = frac.clamp(0.0, 1.0);
+        let split_x = (rect.width * f).clamp(0.0, rect.width);
+        if split_x > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle { x: rect.x, y: rect.y, width: split_x, height: rect.height },
+                    ..renderer::Quad::default()
+                },
+                Background::Color(fill),
+            );
+        }
+        let rem_w = (rect.width - split_x).max(0.0);
+        if rem_w > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: Rectangle { x: rect.x + split_x, y: rect.y, width: rem_w, height: rect.height },
+                    ..renderer::Quad::default()
+                },
+                Background::Color(Self::REMAINDER_COLOR),
+            );
+        }
+    }
+}
+
+impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for PortraitProgressOverlay {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        if bounds.width <= 0.0 || bounds.height <= 0.0 {
+            return;
+        }
+        let Some(clip) = bounds.intersection(viewport) else { return };
+        // Draw in a dedicated layer so the translucent progress quads composite ON TOP OF the portrait image
+        // (`iced_wgpu` draws same-layer quads before same-layer images).
+        renderer.with_layer(clip, |renderer| match (self.training, self.improvement) {
+            (Some(t), Some(i)) => {
+                let half_h = bounds.height * 0.5;
+                Self::draw_bar(
+                    renderer,
+                    Rectangle { x: bounds.x, y: bounds.y, width: bounds.width, height: half_h },
+                    t,
+                    Self::TRAINING_COLOR,
+                );
+                Self::draw_bar(
+                    renderer,
+                    Rectangle {
+                        x: bounds.x,
+                        y: bounds.y + half_h,
+                        width: bounds.width,
+                        height: bounds.height - half_h,
+                    },
+                    i,
+                    Self::IMPROVEMENT_COLOR,
+                );
+            }
+            (Some(t), None) => {
+                Self::draw_bar(renderer, bounds, t, Self::TRAINING_COLOR);
+            }
+            (None, Some(i)) => {
+                Self::draw_bar(renderer, bounds, i, Self::IMPROVEMENT_COLOR);
+            }
+            (None, None) => {}
+        });
+    }
+}
+
+impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<PortraitProgressOverlay> for Element<'a, M, iced_core::Theme, R> {
+    fn from(w: PortraitProgressOverlay) -> Self {
         Element::new(w)
     }
 }
@@ -2087,5 +2201,105 @@ mod tests {
         let right_xs: Vec<u32> = (40..w).filter(|&x| (0..h).any(|y| pixmap.pixel(x, y).unwrap().alpha() > 0)).collect();
         assert!(left_ink, "expected visible glyphs to the left of the excluded rect");
         assert!(right_xs.is_empty(), "expected zero ink inside the excluded dialog rect, got x={right_xs:?}");
+    }
+
+    #[test]
+    fn sprite_button_text_shadow_draws_dark_offset_pixels() {
+        crate::load_test_fonts();
+        let font = iced_core::Font::with_name("Liberation Sans");
+        let (w, h) = (96u32, 32u32);
+        let size = Size::new(w as f32, h as f32);
+
+        let render = |shadow: bool| {
+            let widget: SpriteButton<'_, ()> = SpriteButton::new("btn")
+                .backdrop(Some(Color::from_rgb8(180, 180, 180)))
+                .label("123", font, 16.0, Color::WHITE)
+                .text_shadow(shadow);
+            let mut renderer = iced_tiny_skia::Renderer::new(font, Pixels(16.0));
+            let element: Element<'_, (), iced_core::Theme, iced_tiny_skia::Renderer> = widget.into();
+            let cache = iced_runtime::user_interface::Cache::default();
+            let mut ui = iced_runtime::UserInterface::build(element, size, cache, &mut renderer);
+            let style = renderer::Style { text_color: Color::WHITE };
+            ui.draw(&mut renderer, &iced_core::Theme::Dark, &style, mouse::Cursor::Unavailable);
+            let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("pixmap");
+            let mut mask = tiny_skia::Mask::new(w, h).expect("mask");
+            let viewport = iced_graphics::Viewport::with_physical_size(Size::new(w, h), 1.0);
+            renderer.draw(
+                &mut pixmap.as_mut(),
+                &mut mask,
+                &viewport,
+                &[Rectangle::with_size(size)],
+                Color::TRANSPARENT,
+            );
+            pixmap
+        };
+
+        let dark_pixels = |pm: &tiny_skia::Pixmap| -> usize {
+            (0..w)
+                .flat_map(|x| (0..h).map(move |y| (x, y)))
+                .filter(|&(x, y)| {
+                    let p = pm.pixel(x, y).unwrap();
+                    p.red() < 80 && p.green() < 80 && p.blue() < 80
+                })
+                .count()
+        };
+
+        let plain = render(false);
+        let shadowed = render(true);
+        assert_eq!(dark_pixels(&plain), 0, "plain white label on light backdrop must have no dark shadow pixels");
+        assert!(dark_pixels(&shadowed) > 0, "text_shadow(true) must draw dark drop-shadow pixels");
+    }
+
+    #[test]
+    fn portrait_progress_overlay_renders_training_and_improvement_bars() {
+        let (w, h) = (48u32, 48u32);
+        let size = Size::new(w as f32, h as f32);
+        let render = |overlay: PortraitProgressOverlay| {
+            let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, Pixels(12.0));
+            let element: Element<'_, (), iced_core::Theme, iced_tiny_skia::Renderer> = overlay.into();
+            let cache = iced_runtime::user_interface::Cache::default();
+            let mut ui = iced_runtime::UserInterface::build(element, size, cache, &mut renderer);
+            let style = renderer::Style { text_color: Color::WHITE };
+            ui.draw(&mut renderer, &iced_core::Theme::Dark, &style, mouse::Cursor::Unavailable);
+            let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("pixmap");
+            let mut mask = tiny_skia::Mask::new(w, h).expect("mask");
+            let viewport = iced_graphics::Viewport::with_physical_size(Size::new(w, h), 1.0);
+            renderer.draw(
+                &mut pixmap.as_mut(),
+                &mut mask,
+                &viewport,
+                &[Rectangle::with_size(size)],
+                Color::TRANSPARENT,
+            );
+            pixmap
+        };
+
+        // `iced_tiny_skia` renders BGRA into `tiny_skia::Pixmap`, so `(p.blue(), p.green(), p.red(), p.alpha())` is RGBA.
+        let rgba = |pm: &tiny_skia::Pixmap, x: u32, y: u32| {
+            let p = pm.pixel(x, y).unwrap();
+            (p.blue(), p.green(), p.red(), p.alpha())
+        };
+
+        // Idle: completely transparent.
+        let idle = render(PortraitProgressOverlay::new(None, None));
+        assert!(idle.pixels().iter().all(|p| p.alpha() == 0), "idle overlay must draw nothing");
+
+        // Training only (50%): green on left half, red on right half.
+        let training = render(PortraitProgressOverlay::new(Some(0.5), None));
+        let (lr, lg, _lb, la) = rgba(&training, 10, 24);
+        let (rr, rg, _rb, ra) = rgba(&training, 38, 24);
+        assert!(la > 0 && lg > lr, "left half must be green, got rgba=({lr},{lg},{_lb},{la})");
+        assert!(ra > 0 && rr > rg, "right half must be red, got rgba=({rr},{rg},{_rb},{ra})");
+
+        // Both active (50% each): top-left green, bottom-left yellow, right halves red.
+        let both = render(PortraitProgressOverlay::new(Some(0.5), Some(0.5)));
+        let (tlr, tlg, _tlb, _) = rgba(&both, 10, 10);
+        let (blr, blg, blb, _) = rgba(&both, 10, 38);
+        let (trr, trg, _, _) = rgba(&both, 38, 10);
+        let (brr, brg, _, _) = rgba(&both, 38, 38);
+        assert!(tlg > tlr, "top-left must be green, got ({tlr},{tlg})");
+        assert!(blr > 80 && blg > 80 && blb < 40, "bottom-left must be yellow, got ({blr},{blg},{blb})");
+        assert!(trr > trg, "top-right must be red, got ({trr},{trg})");
+        assert!(brr > brg, "bottom-right must be red, got ({brr},{brg})");
     }
 }

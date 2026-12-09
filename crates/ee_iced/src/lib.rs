@@ -31,16 +31,46 @@ pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
-pub use font_audit::{audit_rendered_fonts, FontAuditRenderer};
+pub use font_audit::{audit_rendered_fonts, audit_rendered_fonts_with_count, FontAuditRenderer};
 pub use hud_widgets::{
     subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
-    MinimapButton, MinimapEvent, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
+    MinimapButton, MinimapEvent, PortraitProgressOverlay, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
 };
 pub use overlay::{Backdrop, Layer, Overlay, Target};
 pub use placed_text::{LineMetrics, PlacedGlyph, PlacedText};
 pub use probe::{ProbeWrap, Probed};
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
 pub use wgpu;
+
+thread_local! {
+    static CURRENT_RENDER_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// The current frame's physical-to-logical DPI render scale (set by [`Overlay::frame`], `1.0` in unit tests).
+pub fn render_scale() -> f32 {
+    CURRENT_RENDER_SCALE.with(std::cell::Cell::get)
+}
+
+/// Runs `f` with [`render_scale`] temporarily set to `scale` (clamped to `>= 1.0`).
+pub fn with_render_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
+    let clamped = if scale > 1.0 { scale } else { 1.0 };
+    let prev = CURRENT_RENDER_SCALE.with(|cell| cell.replace(clamped));
+    struct Guard(f32);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            CURRENT_RENDER_SCALE.with(|cell| cell.set(self.0));
+        }
+    }
+    let _guard = Guard(prev);
+    f()
+}
+
+/// The toolkit's drop-shadow offset in logical pixels at the current [`render_scale`] (`draw2d.rs`:
+/// `round(scale).max(1)` physical pixels down-right, converted to logical pixels by dividing by `scale`).
+pub fn shadow_offset_logical() -> f32 {
+    let s = render_scale();
+    s.round().max(1.0) / s
+}
 
 /// The renderer the game draws with (the tests draw the same widgets with `iced_tiny_skia`'s).
 pub type Renderer = iced_wgpu::Renderer;

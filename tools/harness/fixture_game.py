@@ -934,7 +934,11 @@ EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x06
 TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
 ICED_HALT_SELECTED_PT = 500
+ICED_HALT_ONE_UNIT_PT = 700
+ICED_HALT_BUILDING_PT = 1300
+ICED_HALT_TRAINING_PT = 1900
 ICED_FROZEN_MS = 10000
+DIK_C = 46
 
 
 def iced_switches(a):
@@ -1220,6 +1224,59 @@ def iced_tour(g, a, summary):
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
     ms('hud-selected', GAME)
+
+    # 1. Single-unit selection (box-select the isolated citizen on the right of the Capitol -> 1 unit selected)
+    win_w, win_h = g.state().get('window') or (1024, 768)
+    cmd(f'freeze {GAME} 0 0', ('frozen',))
+    cmd(f'halt {GAME} 0 {ICED_HALT_ONE_UNIT_PT}', ('halted',))
+    one_box = (left + 0.55 * vw, top + 0.35 * vh, right - 0.25 * vw, bottom - 0.25 * vh)
+    one_step = fixture_driver.box_step(g, GAME, 'iced-select-one', 'select', one_box)
+    one_unit_sel = one_step.get('selection') or []
+    if len(one_unit_sel) != 1:
+        raise RuntimeError(f'iced_tour: hud-one-unit expected 1 selected unit, got {one_unit_sel}')
+    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_ONE_UNIT_PT,
+           f'PT {ICED_HALT_ONE_UNIT_PT}', 120)
+    time.sleep(0.5)
+    ticks_now = g.state()['telemetry'].get('ticks')
+    if ticks_now != ICED_HALT_ONE_UNIT_PT:
+        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_ONE_UNIT_PT} landed on PT {ticks_now}')
+    fixture_driver.dismiss(g, g.state())
+    cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
+    time.sleep(1.0)
+    ms('hud-one-unit', GAME)
+
+    # 2. Building selection (left-click the Capitol dome center at (445, 344) -> Capitol selected)
+    cmd(f'freeze {GAME} 0 0', ('frozen',))
+    cmd(f'halt {GAME} 0 {ICED_HALT_BUILDING_PT}', ('halted',))
+    cmd(f'lclick {GAME} {int(win_w * 0.435)} {int(win_h * 0.448)}', ('clicked',))
+    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_BUILDING_PT,
+           f'PT {ICED_HALT_BUILDING_PT}', 120)
+    time.sleep(0.5)
+    ticks_now = g.state()['telemetry'].get('ticks')
+    if ticks_now != ICED_HALT_BUILDING_PT:
+        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_BUILDING_PT} landed on PT {ticks_now}')
+    bldg_sel = fixture_driver.box_state(g.raw()).get('selection') or []
+    if len(bldg_sel) != 1 or bldg_sel == one_unit_sel:
+        raise RuntimeError(f'iced_tour: hud-building expected Capitol selection != {one_unit_sel}, got {bldg_sel}')
+    fixture_driver.dismiss(g, g.state())
+    cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
+    time.sleep(1.0)
+    ms('hud-building', GAME)
+
+    # 3. Building training queue (C hotkey on Capitol -> queue a citizen in training)
+    cmd(f'freeze {GAME} 0 0', ('frozen',))
+    cmd(f'halt {GAME} 0 {ICED_HALT_TRAINING_PT}', ('halted',))
+    cmd(f'key {GAME} {DIK_C} 100', ('key-pressed',))
+    g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_TRAINING_PT,
+           f'PT {ICED_HALT_TRAINING_PT}', 120)
+    time.sleep(0.5)
+    ticks_now = g.state()['telemetry'].get('ticks')
+    if ticks_now != ICED_HALT_TRAINING_PT:
+        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_TRAINING_PT} landed on PT {ticks_now}')
+    fixture_driver.dismiss(g, g.state())
+    cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
+    time.sleep(1.0)
+    ms('hud-training-queue', GAME)
 
     dialogs = (('pause-menu', 'hud_options', EV['mg_options'], PAUSE, 'return_to_game', EV['go_return']),
                ('chat-input', 'hud_chat', EV['mg_chat'], CHAT_INPUT, None, EV['ch_escape']),
