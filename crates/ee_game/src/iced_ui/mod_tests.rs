@@ -272,8 +272,7 @@ fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_buil
     let font_path = tmp_dir.join("host_cjk_sample.ttf");
     std::fs::write(&font_path, ee_base::plat_ui::font::builtin_sans()[0]).expect("write temp font");
 
-    let mut cfg = theme::ThemeConfig::default();
-    cfg.cjk_fallback_fonts = vec!["host_cjk_sample.ttf".to_string()];
+    let cfg = theme::ThemeConfig { cjk_fallback_fonts: vec!["host_cjk_sample.ttf".to_string()], ..Default::default() };
     let loaded = theme::load_cjk_fallback_fonts(&tmp_dir, &cfg, Some(theme::CjkLocale::SimplifiedChinese), 1);
     assert_eq!(loaded, 1);
 
