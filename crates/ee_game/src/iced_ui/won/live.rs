@@ -255,6 +255,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
         won_internet::Action::SelectRootTab(won_internet::RootTab::Lan) => ee_won_lobby::lanview::show_lan_screen(),
+        won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
+        won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
+        won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);
@@ -287,11 +290,15 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
             ee_won_lobby::lanview::end_dialog(false);
         }
+        won_dialogs::Action::AddFriend(name) => {
+            ee_won_lobby::lanview::submit_add_friend(&name);
+        }
+        won_dialogs::Action::SubmitPassword(password) => {
+            ee_won_lobby::lanview::submit_password(&password);
+        }
         won_dialogs::Action::DirectConnect { .. }
         | won_dialogs::Action::DirectConnectSaveHistory(_)
         | won_dialogs::Action::SetLanPort(_)
-        | won_dialogs::Action::SubmitPassword(_)
-        | won_dialogs::Action::AddFriend(_)
         | won_dialogs::Action::SelectNetworkAdapter(_)
         | won_dialogs::Action::SaveLobbyOptions(_)
         | won_dialogs::Action::AbortLaunch

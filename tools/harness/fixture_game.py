@@ -146,7 +146,7 @@ def stage(a, tree):
     if getattr(a, 'exercise', None) == 'editor':   # (lan_game.py stages through here too)
         stage_campaign_scenarios(tree)
     elif getattr(a, 'exercise', None) == 'iced':
-        # custom_campaign pops up a modal "none found" (form 0xffffffff) if Data/Campaigns has no non-builtin *.ssa
+        # custom_campaign pops up a modal "none found" (form 0xfffffffe) if Data/Campaigns has no non-builtin *.ssa
         camp_dir = STAGE / 'Data' / 'Campaigns'
         camp_dir.mkdir(parents=True, exist_ok=True)
         src_camp = camp_dir / 'AOCPacific.ssa'
@@ -233,7 +233,14 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None, vi
     post_st = fixture_driver.parse_state(raw)
     post_tel = fixture_driver.parse_telemetry(raw)
     post_box = fixture_driver.box_state(raw)
-    row = dict(milestone=name, form=st['form'], command=st['command'])
+    if post_st.get('form') != form:
+        raise RuntimeError(
+            f'{name}: expected form {form} at capture time, got form {post_st.get("form")} '
+            f'(stack {post_st.get("stack")}, iced_top_form {post_st.get("iced_top_form")})'
+        )
+    row = dict(milestone=name, form=post_st['form'], command=st['command'])
+    if post_st.get('iced_top_form') is not None:
+        row['iced_top_form'] = post_st['iced_top_form']
     if post_st.get('stack'):
         row['stack'] = post_st['stack']
     if post_st.get('editor_tab') is not None:
@@ -549,8 +556,14 @@ def tour(g, a, summary):
     summary['simulation'] = tel
     fixture_driver.civ_preempt(g)
     fixture_driver.dismiss(g, g.state())
-    if 'hud' in iced_switches(a):
+    hud_iced = 'hud' in iced_switches(a)
+    if hud_iced:
         iced_layers_settle(g, GAME, 'Hud', 'the HUD after the civilization builder')
+    g.wait(
+        lambda s: s['form'] == GAME and (not hud_iced or s.get('iced_top_form') == GAME),
+        f'form {GAME}' + (f' (iced_top_form {GAME})' if hud_iced else '') + ' after civ preempt',
+        30,
+    )
     # the pointer at one place in both runs (the settle above moves it)
     fixture_driver._command(g, f'pointer {GAME} 500 300', ('pointer-moved',), 'the pointer for gameplay')
     time.sleep(0.5)

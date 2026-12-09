@@ -439,7 +439,6 @@ impl CampaignEditorScreen {
 
     /// Builds the iced element tree for form 24 (`campaign_editor_form`), matching `dbuicontrols.csv` geometry.
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
-        let sx = size.width / theme::DESIGN.width;
         let sy = size.height / theme::DESIGN.height;
         let input_font = theme::sans(iced_core::font::Weight::Normal);
         let desc_size = (14.0 * sy).clamp(10.0, 24.0);
@@ -536,7 +535,7 @@ impl CampaignEditorScreen {
                         .on_submit(Message::SubmitPassword)
                         .font(input_font)
                         .size(edit_size_for(pw_frac))
-                        .padding([1.0 * sy, 3.0 * sx])
+                        .padding(0)
                         .style(black_input_style_borderless),
                 ))
                 .width(Length::Fill)
@@ -564,7 +563,7 @@ impl CampaignEditorScreen {
                         .on_input(Message::DescriptionChanged)
                         .font(input_font)
                         .size(desc_size)
-                        .padding([2.0 * sy, 3.0 * sx])
+                        .padding(0)
                         .style(black_input_style_borderless),
                 ))
                 .width(Length::Fill)
@@ -715,7 +714,7 @@ fn black_input<'a, R: UiRenderer + 'a>(
                 .on_input(on_input)
                 .font(body_font)
                 .size(text_size)
-                .padding([1.0, 3.0])
+                .padding(0)
                 .style(black_input_style_borderless),
         ))
         .width(Length::Fill)
@@ -740,7 +739,7 @@ fn list_box<'a, R: UiRenderer + 'static>(
     let mut rows: Vec<Element<'a, Message, R>> = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let is_sel = selected == Some(i);
-        let fg = if is_sel { Color::WHITE } else { Color::from_rgb8(230, 230, 230) };
+        let fg = Color::WHITE;
         let bg = if is_sel { Color::from_rgba(0.10, 0.10, 0.10, 0.35) } else { Color::TRANSPARENT };
         let (row_text, row_h): (Element<'a, Message, R>, f32) = match font {
             Some(f) => {
@@ -774,7 +773,7 @@ fn list_box<'a, R: UiRenderer + 'static>(
     ))
     .width(Length::Fill)
     .height(Length::Fill)
-    .padding([1.0, 0.0])
+    .padding(0)
     .style(|_| container::Style {
         background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
         ..container::Style::default()
@@ -809,7 +808,7 @@ fn readonly_list_box<'a, R: UiRenderer + 'static>(
     ))
     .width(Length::Fill)
     .height(Length::Fill)
-    .padding([1.0, 0.0])
+    .padding(0)
     .style(|_| container::Style {
         background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
         ..container::Style::default()

@@ -877,11 +877,11 @@ pub fn fixture_lines() -> String {
         if m.stack.is_empty() {
             return String::new();
         }
+        let mut out = format!("iced_top_form {}\n", m.top_form);
         #[cfg(not(test))]
         if m.top_form != live_form && !m.stack.last().is_some_and(|&s| won::is_lobby_screen(s)) {
-            return String::new();
+            return out;
         }
-        let mut out = String::new();
         if let Some((tab, sub, pp, hidden)) = probed_editor_state_ext(&m.probed) {
             out.push_str(&format!(
                 "iced_editor_tab {tab} iced_trigger_sub {sub} iced_players_page {pp} iced_ui_hidden {hidden}\n"

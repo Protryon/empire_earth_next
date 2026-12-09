@@ -278,7 +278,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: click History button inside Scenario Intro",
       "milestone": "scenario-intro-history",
       "exercise": "iced",
-      "golden": "scenario_intro_hints",
+      "golden": "scenario_intro_history",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
       "exclusion_reason": null,
       "code": [
@@ -293,7 +293,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Map button inside Scenario Intro",
       "milestone": "scenario-intro-map",
       "exercise": "iced",
-      "golden": "scenario_intro_briefing",
+      "golden": "scenario_intro_map",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
       "exclusion_reason": null,
       "code": [
@@ -446,7 +446,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Epoch tab on Post-Game Summary screen",
       "milestone": "post-game-epoch",
       "exercise": "iced",
-      "golden": "post_game_defeat_economy",
+      "golden": "post_game_epoch",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
       "exclusion_reason": null,
       "code": [
@@ -461,7 +461,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Society tab on Post-Game Summary screen",
       "milestone": "post-game-society",
       "exercise": "iced",
-      "golden": "post_game_defeat_economy",
+      "golden": "post_game_society",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
       "exclusion_reason": null,
       "code": [
@@ -476,7 +476,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Misc tab on Post-Game Summary screen",
       "milestone": "post-game-misc",
       "exercise": "iced",
-      "golden": "post_game_defeat_economy",
+      "golden": "post_game_misc",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
       "exclusion_reason": null,
       "code": [
@@ -929,7 +929,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> Player Page 2",
       "milestone": "editor-players-page2",
       "exercise": "iced",
-      "golden": "editor_subscreens_players",
+      "golden": "editor_subscreens_players_page2",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
       "exclusion_reason": null,
       "code": [
@@ -944,7 +944,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> AI Settings",
       "milestone": "editor-players-ai",
       "exercise": "iced",
-      "golden": "editor_subscreens_players",
+      "golden": "editor_subscreens_players_ai",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
       "exclusion_reason": null,
       "code": [
@@ -959,7 +959,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> Options",
       "milestone": "editor-players-options",
       "exercise": "iced",
-      "golden": "editor_subscreens_players",
+      "golden": "editor_subscreens_players_options",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
       "exclusion_reason": null,
       "code": [
@@ -1358,7 +1358,7 @@
       "fixture_reach": "lan_game.py --lobby-only: Internet Lobby -> Add Friend dialog (woninternet 6)",
       "milestone": "host-dialog-add-friend",
       "exercise": "won",
-      "golden": "won_dialog_password",
+      "golden": "won_dialog_add_friend",
       "simulator_test": "won_dialogs_tests::simulator_password_and_add_friend_and_probes",
       "exclusion_reason": null,
       "code": [

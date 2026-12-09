@@ -23,12 +23,12 @@ use crate::screens::post_game::{
     EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME,
 };
 
-/// Panel rectangles (`dbuiback.csv`: `post_game_summary_graph_bg`).
+/// Panel rectangles (`dbuiback.csv`: `post_game_summary_graph_bg`) and control rectangles (`dbuicontrols.csv`).
 const MAIN_PANEL_RECT: [f32; 4] = [0.029325513, 0.08604954, 0.9814272, 0.9322034];
-const TITLE_RECT: [f32; 4] = [0.0196, 0.0978, 0.9814, 0.1434];
-const GRAPH_RECT: [f32; 4] = [0.2444, 0.1565, 0.9238, 0.8540];
-pub(crate) const EXIT_RECT: [f32; 4] = [0.4027, 0.9387, 0.5982, 0.9713];
-pub(crate) const NEXT_GRAPH_RECT: [f32; 4] = [0.5103, 0.8553, 0.6579, 0.8814];
+const TITLE_RECT: [f32; 4] = [0.019550342, 0.09778357, 0.9814272, 0.14341591];
+const GRAPH_RECT: [f32; 4] = [0.24437928, 0.15645371, 0.9237537, 0.85397655];
+pub(crate) const EXIT_RECT: [f32; 4] = [0.40273705, 0.9387223, 0.5982405, 0.9713168];
+pub(crate) const NEXT_GRAPH_RECT: [f32; 4] = [0.5102639, 0.85528034, 0.65786904, 0.88135594];
 
 /// Maximum players listed on the post-game summary (`dbuicontrols.csv` controls 1..=16).
 pub const MAX_PLAYERS: usize = 16;
@@ -75,7 +75,9 @@ const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
 const GRAPH_GRID_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
 const BAR_OPACITY: f32 = 0.38;
 const EPOCH_BAR_OPACITY_ODD: f32 = 0.19;
-const BAR_BORDER_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.5);
+/// Toolkit 1px sunken bevel border colours (`UIBar` / `UIRadioButton` with `border = 1`).
+const BEVEL_DARK: Color = Color::from_rgb8(89, 101, 100);
+const BEVEL_LIGHT: Color = Color::from_rgb8(176, 194, 193);
 
 /// Active post-game summary tab (1-based page indices 1..=7 match `screens::post_game`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -130,44 +132,50 @@ pub const TABS: [TabDef; 7] = [
         key: "tab_summary",
         label_id: 31237,
         help_id: 31247,
-        rect: [0.1095, 0.0130, 0.3040, 0.0443],
+        rect: [0.109481916, 0.01303781, 0.30400783, 0.04432855],
     },
     TabDef {
         tab: Tab::TimeLine,
         key: "tab_timeline",
         label_id: 31238,
         help_id: 31248,
-        rect: [0.2072, 0.0456, 0.4018, 0.0769],
+        rect: [0.20723362, 0.045632333, 0.40175954, 0.07692308],
     },
     TabDef {
         tab: Tab::Military,
         key: "tab_military",
         label_id: 31239,
         help_id: 31249,
-        rect: [0.3050, 0.0130, 0.4995, 0.0443],
+        rect: [0.30498534, 0.01303781, 0.49951124, 0.04432855],
     },
     TabDef {
         tab: Tab::Economy,
         key: "tab_economy",
         label_id: 31240,
         help_id: 31250,
-        rect: [0.5005, 0.0130, 0.6950, 0.0443],
+        rect: [0.50048876, 0.01303781, 0.69501466, 0.04432855],
     },
     TabDef {
         tab: Tab::Epoch,
         key: "tab_epoch",
         label_id: 31241,
         help_id: 31251,
-        rect: [0.4027, 0.0456, 0.5973, 0.0769],
+        rect: [0.40273705, 0.045632333, 0.597263, 0.07692308],
     },
     TabDef {
         tab: Tab::Society,
         key: "tab_society",
         label_id: 31242,
         help_id: 31252,
-        rect: [0.6960, 0.0130, 0.8905, 0.0443],
+        rect: [0.6959922, 0.01303781, 0.89051807, 0.04432855],
     },
-    TabDef { tab: Tab::Misc, key: "tab_misc", label_id: 31244, help_id: 31253, rect: [0.5982, 0.0456, 0.7928, 0.0769] },
+    TabDef {
+        tab: Tab::Misc,
+        key: "tab_misc",
+        label_id: 31244,
+        help_id: 31253,
+        rect: [0.5982405, 0.045632333, 0.7927664, 0.07692308],
+    },
 ];
 
 /// Column header string IDs for each stat tab (`dbuicontrols.csv`).
@@ -528,6 +536,102 @@ fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     db.screen_fonts(&[(FORM_POST_GAME, &controls)])
 }
 
+/// Lightweight widget drawing a toolkit 1px bevel box (sunken: dark top/left + light bottom/right;
+/// raised: light top/left + dark bottom/right), with optional interior background fill and proportional bar fill.
+struct BevelBox {
+    background: Option<Color>,
+    fill: Option<(Color, f32)>,
+    sunken: bool,
+}
+
+impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for BevelBox {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut tree::Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn draw(
+        &self,
+        _tree: &tree::Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let b = layout.bounds();
+        if b.width < 2.0 || b.height < 2.0 {
+            return;
+        }
+        let inner = Rectangle {
+            x: b.x + 1.0,
+            y: b.y + 1.0,
+            width: (b.width - 2.0).max(0.0),
+            height: (b.height - 2.0).max(0.0),
+        };
+        if let Some(bg) = self.background {
+            renderer.fill_quad(
+                renderer::Quad { bounds: inner, border: Border::default(), ..Default::default() },
+                Background::Color(bg),
+            );
+        }
+        if let Some((color, frac)) = self.fill {
+            let fill_w = (inner.width * frac.clamp(0.0, 1.0)).round();
+            if fill_w >= 1.0 {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle { x: inner.x, y: inner.y, width: fill_w, height: inner.height },
+                        border: Border::default(),
+                        ..Default::default()
+                    },
+                    Background::Color(color),
+                );
+            }
+        }
+        let (tl, br) = if self.sunken { (BEVEL_DARK, BEVEL_LIGHT) } else { (BEVEL_LIGHT, BEVEL_DARK) };
+        renderer.fill_quad(
+            renderer::Quad { bounds: Rectangle { x: b.x, y: b.y, width: b.width, height: 1.0 }, ..Default::default() },
+            Background::Color(tl),
+        );
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle { x: b.x, y: b.y + 1.0, width: 1.0, height: b.height - 1.0 },
+                ..Default::default()
+            },
+            Background::Color(tl),
+        );
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle { x: b.x + 1.0, y: b.y + b.height - 1.0, width: b.width - 1.0, height: 1.0 },
+                ..Default::default()
+            },
+            Background::Color(br),
+        );
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle {
+                    x: b.x + b.width - 1.0,
+                    y: b.y + 1.0,
+                    width: 1.0,
+                    height: (b.height - 2.0).max(0.0),
+                },
+                ..Default::default()
+            },
+            Background::Color(br),
+        );
+    }
+}
+
+impl<'a, R: UiRenderer + 'static> From<BevelBox> for Element<'a, Message, R> {
+    fn from(w: BevelBox) -> Self {
+        Element::new(w)
+    }
+}
+
 /// Lightweight custom widget that draws the toolkit `UILineGraph` plot background, 15x10 grid lines, and
 /// coloured per-player polylines using `fill_quad` (works on both `iced_wgpu` and `iced_tiny_skia`).
 struct LineGraphPlot {
@@ -568,10 +672,12 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
             Background::Color(GRAPH_BG_COLOR),
         );
 
-        // 15x10 grid lines (`UIGraph::DrawPolygons`, white at opacity 0.25)
+        // 15x10 grid lines (`ee_ui::graph::draw_grid`, white at opacity 0.25 over inclusive `UiRect`)
+        let ui_w = (bounds.width - 1.0).max(1.0);
+        let ui_h = (bounds.height - 1.0).max(1.0);
         let (cols, rows) = self.divisions;
         if cols > 0 {
-            let step_x = bounds.width / cols as f32;
+            let step_x = ui_w / cols as f32;
             for c in 0..=cols {
                 let x = (bounds.x + c as f32 * step_x).round();
                 renderer.fill_quad(
@@ -585,7 +691,7 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
             }
         }
         if rows > 0 {
-            let step_y = bounds.height / rows as f32;
+            let step_y = ui_h / rows as f32;
             for r in 0..=rows {
                 let y = (bounds.y + r as f32 * step_y).round();
                 renderer.fill_quad(
@@ -605,7 +711,7 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
         let map_pt = |(px, py): (i32, i32)| -> (f32, f32) {
             let fx = ((px as f32 - self.min_x) / span_x).clamp(0.0, 1.0);
             let fy = ((py as f32 - self.min_y) / span_y).clamp(0.0, 1.0);
-            (bounds.x + fx * bounds.width, bounds.y + (1.0 - fy) * bounds.height)
+            (bounds.x + fx * ui_w, bounds.y + (1.0 - fy) * ui_h)
         };
         for (color, pts) in &self.series {
             for win in pts.windows(2) {
@@ -711,11 +817,13 @@ impl PostGameScreen {
         match message {
             Message::SelectTab(tab) => {
                 self.active_tab = tab;
+                self.help = None;
                 Some(tab.event())
             }
             Message::TogglePlayer(i) => {
                 if i < MAX_PLAYERS {
                     self.player_enabled[i] = !self.player_enabled[i];
+                    self.help = None;
                     let ev = if self.player_enabled[i] {
                         EE_SCREENS_PGS_CHECKED + i as u32
                     } else {
@@ -728,6 +836,7 @@ impl PostGameScreen {
             }
             Message::NextGraph => {
                 self.graph_index = (self.graph_index + 1) % TIMELINE_GRAPH_COUNT;
+                self.help = None;
                 Some(EE_SCREENS_PGS_NEXT_GRAPH)
             }
             Message::Exit => Some(EE_SCREENS_PGS_EXIT),
@@ -747,6 +856,7 @@ impl PostGameScreen {
         headers: &[String],
         (header_controls, first_value): (&[u32], u32),
         col_bounds: &[(f32, f32)],
+        bar_bounds: &[(f32, f32)],
         values: &[Vec<u32>],
         low_is_best: &[bool],
         suffix: &[&str],
@@ -768,32 +878,23 @@ impl PostGameScreen {
             let min_val = (0..player_count).map(|p| values[p][c]).min().unwrap_or(0);
             let prefer_low = low_is_best.get(c).copied().unwrap_or(false);
             let unit = suffix.get(c).copied().unwrap_or("");
+            let (bx0, bx1) = bar_bounds.get(c).copied().unwrap_or((x0 + 0.0078, x1 - 0.0078));
 
             for (p, player) in self.texts.players.iter().take(player_count).enumerate() {
                 let val = values[p][c];
                 let (top, bottom) = player_row_y(p);
-                let br = theme::scale_frac_rect([x0 + 0.0078, top, x1 - 0.0078, bottom], size);
+                let br = theme::scale_frac_rect([bx0, top, bx1, bottom], size);
                 let frac = if max_val > 0 { (val as f32 / max_val as f32).clamp(0.0, 1.0) } else { 0.0 };
-                let fill_w = (br.width * frac).max(0.0);
                 let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], BAR_OPACITY);
                 let is_best = if prefer_low { val == min_val } else { val == max_val && val > 0 };
 
-                // Bar background
-                let bg = container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
-                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, BAR_OPACITY).into()),
-                    border: Border { color: BAR_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                });
-                layers.push(theme::place(bg, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
-
-                // Filled bar proportion
-                if fill_w >= 1.0 {
-                    let fill = container(Space::new())
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .style(move |_| container::Style { background: Some(bar_color.into()), ..Default::default() });
-                    layers.push(theme::place(fill, br.x, br.y, Length::Fixed(fill_w), Length::Fixed(br.height)));
-                }
+                // Bar background + proportional fill inside 1px sunken bevel (`UIBar`)
+                let bar_box = BevelBox {
+                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, BAR_OPACITY)),
+                    fill: if frac > 0.0 { Some((bar_color, frac)) } else { None },
+                    sunken: true,
+                };
+                layers.push(theme::place(bar_box, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
 
                 // Gold star icon on the left of winning bars (`screens::post_game`: square `br.height x br.height`)
                 if is_best {
@@ -846,21 +947,14 @@ impl PostGameScreen {
                 let (top, bottom) = player_row_y(p);
                 let br = theme::scale_frac_rect([x0, top, x1, bottom], size);
                 let opacity = if c % 2 == 0 { EPOCH_BAR_OPACITY_ODD } else { BAR_OPACITY };
-                // `UIBar` draws a dark background at `opacity` underneath the full-width player-colour bar.
-                let bg =
-                    container(Space::new()).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
-                        background: Some(Color::from_rgba(0.0, 0.0, 0.0, opacity).into()),
-                        border: Border { color: BAR_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                        ..Default::default()
-                    });
-                layers.push(theme::place(bg, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
-
+                // `UIBar` draws a dark background + full-width player-colour fill inside a 1px sunken bevel.
                 let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], opacity);
-                let fill = container(Space::new())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(move |_| container::Style { background: Some(bar_color.into()), ..Default::default() });
-                layers.push(theme::place(fill, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
+                let bar_box = BevelBox {
+                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, opacity)),
+                    fill: Some((bar_color, 1.0)),
+                    sunken: true,
+                };
+                layers.push(theme::place(bar_box, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
 
                 let label = match player.epoch_times.get(c).copied().flatten() {
                     Some(ms) => format_epoch_time(ms),
@@ -924,28 +1018,52 @@ impl PostGameScreen {
         }
 
         // Layout inside `GRAPH_RECT` matching `ee_ui::graph::copy_layout` (`TEXT_SPACING = 5.0`, `tahoma_10`).
-        let title_h = 11.0 * sy;
-        let val_h = 11.0 * sy;
-        let x_lbl_h = 11.0 * sy;
-        let max_y_str = format!("{}", max_y);
-        let val_w = ((max_y_str.len().max(1) as f32) * 6.0 + GRAPH_TEXT_SPACING * 2.0) * sy;
+        let graph_font = {
+            let f = self.font(CTL_GRAPH);
+            self.fonts.get(f.face, f.px, f.bold)
+        };
+        let font_h = graph_font.as_ref().map(|f| f.line_height() as f32).unwrap_or(11.0 * sy);
+        let max_y_str = format!("{max_y}");
+        let max_y_w = graph_font
+            .as_ref()
+            .map(|f| f.measure(&max_y_str) as f32)
+            .unwrap_or_else(|| (max_y_str.len().max(1) as f32) * 6.0);
+        let title_h = if title_str.is_empty() { 0.0 } else { font_h };
+        let val_h = font_h;
+        let x_lbl_h = if x_axis_str.is_empty() { 0.0 } else { font_h };
+        let val_w = max_y_w + GRAPH_TEXT_SPACING * 2.0;
 
+        // Inclusive `UiRect` of `GRAPH_RECT`: `right = gr.x + gr.width - 1.0`, `bottom = gr.y + gr.height - 1.0`.
+        let ui_right = gr.x + gr.width - 1.0;
+        let ui_bottom = gr.y + gr.height - 1.0;
+        let plot_left = gr.x + GRAPH_TEXT_SPACING * 2.0 + val_w;
+        let plot_top = gr.y + title_h + GRAPH_TEXT_SPACING * 2.0;
+        let plot_right = ui_right - (GRAPH_TEXT_SPACING * 2.0 + val_w);
+        let plot_bottom = ui_bottom - (x_lbl_h + GRAPH_TEXT_SPACING * 2.0 + val_h);
         let plot = Rectangle {
-            x: gr.x + GRAPH_TEXT_SPACING * 2.0 + val_w,
-            y: gr.y + title_h + GRAPH_TEXT_SPACING * 2.0,
-            width: (gr.width - (GRAPH_TEXT_SPACING * 4.0 + val_w * 2.0)).max(1.0),
-            height: (gr.height - (title_h + x_lbl_h + val_h + GRAPH_TEXT_SPACING * 4.0)).max(1.0),
+            x: plot_left,
+            y: plot_top,
+            width: (plot_right - plot_left + 1.0).max(1.0),
+            height: (plot_bottom - plot_top + 1.0).max(1.0),
         };
 
-        // Graph title centered at top of `GRAPH_RECT`
-        let title_rect = Rectangle { x: gr.x, y: gr.y + GRAPH_TEXT_SPACING, width: gr.width, height: title_h };
-        layers.push(theme::place(
-            placed(tk.label(title_str, title_rect, self.font(CTL_GRAPH), 0.0, Align::Center, false, Color::WHITE)),
-            title_rect.x,
-            title_rect.y,
-            Length::Fixed(title_rect.width),
-            Length::Fixed(title_rect.height),
-        ));
+        // Graph title centered at top of `GRAPH_RECT` (`title.top = rect.top + TEXT_SPACING`)
+        if let Some(font) = graph_font.as_ref() {
+            if !title_str.is_empty() {
+                let tw = font.measure(title_str) as f32;
+                let tx = (gr.x + (gr.width - 1.0) * 0.5 - tw * 0.5).floor();
+                let ty = (gr.y + GRAPH_TEXT_SPACING).floor();
+                let mut glyphs = Vec::new();
+                font.place(title_str, 0.0, font.ascent() as f32, &mut glyphs);
+                layers.push(theme::place(
+                    font.text(glyphs, Color::WHITE),
+                    tx,
+                    ty,
+                    Length::Fixed(tw.max(1.0)),
+                    Length::Fixed(font_h),
+                ));
+            }
+        }
 
         // Plot area background, 15x10 grid lines, and player polylines
         let plot_widget = LineGraphPlot {
@@ -958,61 +1076,67 @@ impl PostGameScreen {
         };
         layers.push(theme::place(plot_widget, plot.x, plot.y, Length::Fixed(plot.width), Length::Fixed(plot.height)));
 
-        // X-axis grid values (`M:SS` below each column line)
+        // X-axis and Y-axis grid values (`ee_ui::graph::draw_grid_text`)
         let (cols, rows) = GRAPH_GRID_DIVISIONS;
-        let step_x = plot.width / cols as f32;
-        let x_val_step = (max_x - min_x) as f32 / cols as f32;
-        for c in 0..=cols {
-            let x_val = (min_x as f32 + c as f32 * x_val_step).min(max_x as f32);
-            let lbl = format_graph_time(x_val);
-            let r = Rectangle {
-                x: plot.x + c as f32 * step_x - 16.0,
-                y: plot.y + plot.height + 2.0,
-                width: 32.0,
-                height: val_h,
-            };
-            layers.push(theme::place(
-                placed(tk.label(&lbl, r, self.font(CTL_GRAPH), 0.0, Align::Center, false, Color::WHITE)),
-                r.x,
-                r.y,
-                Length::Fixed(r.width),
-                Length::Fixed(r.height),
-            ));
+        let plot_ui_w = (plot.width - 1.0).max(1.0);
+        let plot_ui_h = (plot.height - 1.0).max(1.0);
+        if let Some(font) = graph_font.as_ref() {
+            let step_x = plot_ui_w / cols as f32;
+            let x_val_step = (max_x - min_x) as f32 / cols as f32;
+            for c in 0..=cols {
+                let x_val = (min_x as f32 + c as f32 * x_val_step).min(max_x as f32);
+                let lbl = format_graph_time(x_val);
+                let lw = font.measure(&lbl) as f32;
+                let lx = (plot_left + c as f32 * step_x).floor();
+                let ly = plot_bottom.floor();
+                let mut glyphs = Vec::new();
+                font.place(&lbl, 0.0, font.ascent() as f32, &mut glyphs);
+                layers.push(theme::place(
+                    font.text(glyphs, Color::WHITE),
+                    lx,
+                    ly,
+                    Length::Fixed(lw.max(1.0)),
+                    Length::Fixed(font_h),
+                ));
+            }
+
+            let step_y = plot_ui_h / rows as f32;
+            let y_val_step = (max_y - min_y) as f32 / rows as f32;
+            for r_idx in 0..rows {
+                let y_val = (max_y as f32 - r_idx as f32 * y_val_step).max(min_y as f32);
+                let lbl = format!("{}", (y_val + 0.5) as i32);
+                let lw = font.measure(&lbl) as f32;
+                let lx = (plot_left - lw).floor();
+                let ly = (plot_top + r_idx as f32 * step_y).floor();
+                let mut glyphs = Vec::new();
+                font.place(&lbl, 0.0, font.ascent() as f32, &mut glyphs);
+                layers.push(theme::place(
+                    font.text(glyphs, Color::WHITE),
+                    lx,
+                    ly,
+                    Length::Fixed(lw.max(1.0)),
+                    Length::Fixed(font_h),
+                ));
+            }
+
+            // X-axis label ("Game Time (minutes:seconds)") centered at bottom (`bottom = rect.bottom - TEXT_SPACING`)
+            if !x_axis_str.is_empty() {
+                let xw = font.measure(x_axis_str) as f32;
+                let xx = (gr.x + (gr.width - 1.0) * 0.5 - xw * 0.5).floor();
+                let xy = (ui_bottom - GRAPH_TEXT_SPACING - font_h).floor();
+                let mut glyphs = Vec::new();
+                font.place(x_axis_str, 0.0, font.ascent() as f32, &mut glyphs);
+                layers.push(theme::place(
+                    font.text(glyphs, Color::WHITE),
+                    xx,
+                    xy,
+                    Length::Fixed(xw.max(1.0)),
+                    Length::Fixed(font_h),
+                ));
+            }
         }
 
-        // Y-axis grid values (left of each row line except bottom)
-        let step_y = plot.height / rows as f32;
-        let y_val_step = (max_y - min_y) as f32 / rows as f32;
-        for r_idx in 0..rows {
-            let y_val = (max_y as f32 - r_idx as f32 * y_val_step).max(min_y as f32);
-            let lbl = format!("{}", (y_val + 0.5) as i32);
-            let r = Rectangle {
-                x: gr.x,
-                y: plot.y + r_idx as f32 * step_y - val_h * 0.5,
-                width: (plot.x - gr.x - GRAPH_TEXT_SPACING).max(1.0),
-                height: val_h,
-            };
-            layers.push(theme::place(
-                placed(tk.label(&lbl, r, self.font(CTL_GRAPH), 0.0, Align::Right, false, Color::WHITE)),
-                r.x,
-                r.y,
-                Length::Fixed(r.width),
-                Length::Fixed(r.height),
-            ));
-        }
-
-        // X-axis label ("Game Time (minutes:seconds)") centered at bottom of `GRAPH_RECT`
-        let x_lbl_rect =
-            Rectangle { x: gr.x, y: gr.y + gr.height - x_lbl_h - GRAPH_TEXT_SPACING, width: gr.width, height: x_lbl_h };
-        layers.push(theme::place(
-            placed(tk.label(x_axis_str, x_lbl_rect, self.font(CTL_GRAPH), 0.0, Align::Center, false, Color::WHITE)),
-            x_lbl_rect.x,
-            x_lbl_rect.y,
-            Length::Fixed(x_lbl_rect.width),
-            Length::Fixed(x_lbl_rect.height),
-        ));
-
-        // Next Graph button (`pgs_next_graph`, control 42: rgb(100, 100, 20), opacity 0.5, `tahoma_10`)
+        // Next Graph button (`pgs_next_graph`, control 42: rgb(100, 100, 20), opacity 0.5, border 1, `tahoma_10`)
         let ngr = theme::scale_frac_rect(NEXT_GRAPH_RECT, size);
         let mut ng_skin = theme::flat_button_skin(0.5, 11.0 * sy);
         ng_skin.background = GRAPH_BG_COLOR;
@@ -1054,9 +1178,9 @@ impl PostGameScreen {
             Length::Fixed(mpr.height),
         ));
 
-        // Main title (`pgs_main_title`, control 43): "<Post Game Statistics> - <Tab>"
+        // Main title (`pgs_main_title`, control 43): "<Post Game Statistics> <spaced_dash> <Tab>"
         let tab_label = &self.texts.tab_labels[self.active_tab.index()];
-        let full_title = format!("{}{}{}", self.texts.main_title_prefix, self.texts.spaced_dash, tab_label);
+        let full_title = format!("{} {} {}", self.texts.main_title_prefix, self.texts.spaced_dash, tab_label);
         let title_r = theme::scale_frac_rect(TITLE_RECT, size);
         let tk = self.text_layout(size);
         let title_el =
@@ -1073,7 +1197,7 @@ impl PostGameScreen {
         let player_count = self.texts.players.len().min(MAX_PLAYERS);
         if self.active_tab == Tab::TimeLine {
             let mut cb_skin = self.assets.controls.checkbox.clone();
-            cb_skin.icon_size = 16.0 * sy;
+            cb_skin.icon_size = 20.0 * sy;
             let cb_help = self.texts.checkbox_help.clone();
             for (i, &key) in PLAYER_CHECKBOX_KEYS.iter().enumerate().take(player_count) {
                 let r = player_checkbox_rect(i, size);
@@ -1123,30 +1247,42 @@ impl PostGameScreen {
         // Seven tab radio buttons (`pgs_tab_*`, controls 34..=40 in exact toolkit control order)
         let mut tab_skin = self.assets.controls.radio.clone();
         tab_skin.text_size = 15.0 * sy;
-        tab_skin.icon_size = 20.0 * sy;
+        tab_skin.icon_size = 23.0 * sy;
         tab_skin.gap = 6.0 * sx;
         for (idx, def) in TABS.iter().enumerate() {
             let r = tab_rect(def, size);
-            let tab_bg = container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
-                background: Some(Color::from_rgba(0.0, 0.0, 20.0 / 255.0, 0.6).into()),
-                border: Border { color: Color::from_rgb8(89, 101, 100), width: 1.0, radius: 0.0.into() },
-                ..Default::default()
-            });
-            layers.push(theme::place(tab_bg, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
+            let selected = self.active_tab == def.tab;
+            let tab_fill =
+                container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
+                    background: Some(Color::from_rgba(0.0, 0.0, 20.0 / 255.0, 0.6).into()),
+                    ..Default::default()
+                });
+            layers.push(theme::place(
+                tab_fill,
+                r.x + 1.0,
+                r.y + 1.0,
+                Length::Fixed((r.width - 2.0).max(0.0)),
+                Length::Fixed((r.height - 2.0).max(0.0)),
+            ));
             let label = self.texts.tab_labels[idx].clone();
             let help = self.texts.tab_helps[idx].clone();
-            let placed_tab = tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, false, Color::WHITE);
-            let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, self.active_tab == def.tab)
+            let placed_tab = tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, true, Color::WHITE);
+            let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, selected)
                 .placed_label(placed_tab)
                 .on_press(Message::SelectTab(def.tab))
                 .on_hover(move |over| Message::Hover(if over { Some(help.clone()) } else { None }));
             layers.push(theme::place(toggle, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
+            // 1px bevel perimeter drawn cleanly on top (sunken for active tab, raised for inactive tabs).
+            let tab_border = BevelBox { background: None, fill: None, sunken: selected };
+            layers.push(theme::place(tab_border, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Tab-specific content
+        // Tab-specific content (bar bounds exact from `dbuicontrols.csv`)
         match self.active_tab {
             Tab::Summary => {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
+                let bars =
+                    [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.summary.to_vec()).collect();
                 self.push_stat_columns(
                     &mut layers,
@@ -1154,6 +1290,7 @@ impl PostGameScreen {
                     &self.texts.summary_cols,
                     (&SUMMARY_TITLES, SUMMARY_VALUES),
                     &cols,
+                    &bars,
                     &vals,
                     &[],
                     &[],
@@ -1164,12 +1301,20 @@ impl PostGameScreen {
             }
             Tab::Military => {
                 let cols = [
-                    (0.2444, 0.3568),
-                    (0.3568, 0.4692),
-                    (0.4692, 0.5816),
-                    (0.5816, 0.6940),
-                    (0.6940, 0.8065),
-                    (0.8065, 0.9189),
+                    (0.24437928, 0.35679373),
+                    (0.35679373, 0.4692082),
+                    (0.4692082, 0.58162266),
+                    (0.58162266, 0.69403714),
+                    (0.69403714, 0.8064516),
+                    (0.8064516, 0.9188661),
+                ];
+                let bars = [
+                    (0.2512219, 0.34995112),
+                    (0.36363637, 0.4623656),
+                    (0.47605082, 0.56891495),
+                    (0.5884653, 0.6871945),
+                    (0.70087975, 0.799609),
+                    (0.81329423, 0.9120235),
                 ];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.military.to_vec()).collect();
                 let low_best = [false, true, false, true, false, false];
@@ -1179,6 +1324,7 @@ impl PostGameScreen {
                     &self.texts.military_cols,
                     (&MILITARY_TITLES, MILITARY_VALUES),
                     &cols,
+                    &bars,
                     &vals,
                     &low_best,
                     &[],
@@ -1186,13 +1332,22 @@ impl PostGameScreen {
             }
             Tab::Economy => {
                 let cols = [
-                    (0.2395, 0.3441),
-                    (0.3441, 0.4487),
-                    (0.4487, 0.5533),
-                    (0.5533, 0.6579),
-                    (0.6579, 0.7625),
-                    (0.7625, 0.8671),
-                    (0.8671, 0.9717),
+                    (0.23949169, 0.34408602),
+                    (0.34408602, 0.44868034),
+                    (0.44868034, 0.5532747),
+                    (0.5532747, 0.65786904),
+                    (0.65786904, 0.76246333),
+                    (0.76246333, 0.8670577),
+                    (0.8670577, 0.97165203),
+                ];
+                let bars = [
+                    (0.24437928, 0.33919844),
+                    (0.3489736, 0.44477028),
+                    (0.45454547, 0.5483871),
+                    (0.5581623, 0.6529814),
+                    (0.6627566, 0.75757575),
+                    (0.7673509, 0.8621701),
+                    (0.87194526, 0.9667644),
                 ];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.economy.to_vec()).collect();
                 self.push_stat_columns(
@@ -1201,6 +1356,7 @@ impl PostGameScreen {
                     &self.texts.economy_cols,
                     (&ECONOMY_TITLES, ECONOMY_VALUES),
                     &cols,
+                    &bars,
                     &vals,
                     &[],
                     &[],
@@ -1211,12 +1367,20 @@ impl PostGameScreen {
             }
             Tab::Society => {
                 let cols = [
-                    (0.2444, 0.3568),
-                    (0.3568, 0.4692),
-                    (0.4692, 0.5816),
-                    (0.5816, 0.6940),
-                    (0.6940, 0.8065),
-                    (0.8065, 0.9189),
+                    (0.24437928, 0.35679373),
+                    (0.35679373, 0.4692082),
+                    (0.4692082, 0.58162266),
+                    (0.58162266, 0.69403714),
+                    (0.69403714, 0.8064516),
+                    (0.8064516, 0.9188661),
+                ];
+                let bars = [
+                    (0.2512219, 0.34995112),
+                    (0.36363637, 0.4623656),
+                    (0.47605082, 0.56891495),
+                    (0.5884653, 0.6871945),
+                    (0.70087975, 0.799609),
+                    (0.81329423, 0.9120235),
                 ];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.society.to_vec()).collect();
                 self.push_stat_columns(
@@ -1225,6 +1389,7 @@ impl PostGameScreen {
                     &self.texts.society_cols,
                     (&SOCIETY_TITLES, SOCIETY_VALUES),
                     &cols,
+                    &bars,
                     &vals,
                     &[],
                     &[],
@@ -1232,6 +1397,8 @@ impl PostGameScreen {
             }
             Tab::Misc => {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
+                let bars =
+                    [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.misc.to_vec()).collect();
                 self.push_stat_columns(
                     &mut layers,
@@ -1239,6 +1406,7 @@ impl PostGameScreen {
                     &self.texts.misc_cols,
                     (&MISC_TITLES, MISC_VALUES),
                     &cols,
+                    &bars,
                     &vals,
                     &[],
                     &["%", "", "", ""],

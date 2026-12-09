@@ -321,7 +321,10 @@ class IcedCompareGateTests(unittest.TestCase):
             for idx, name in enumerate(expected):
                 if name == omitted:
                     continue
-                txt = f'form {20 + idx} controls 5\nstack 12 {20 + idx}\n'
+                exp_form = iced_compare.EXPECTED_TOUR_FORM[name]
+                txt = f'form {exp_form} controls 5\nstack 12 {exp_form}\n'
+                if exp_form == iced_compare.GAME_FORM:
+                    txt += 'game ms 1000 ticks 30 over 0 players 2 map 1 local 0\nselection 0 -\n'
                 ev_a, ev_b = make_pair(base, name, diff_pixels=0, total_w=10, total_h=10, txt_a=txt, txt_b=txt)
                 # Give each milestone a distinct pixel so settings tabs are not flagged as hollow
                 write_bmp24(ev_a / f'{name}.bmp', 10, 10, lambda x, y, c=idx * 25: (c % 250, 40, 60))
@@ -609,6 +612,27 @@ class IcedCompareGateTests(unittest.TestCase):
                                              expected_milestones=('editor-hidden-ui',))
             self.assertTrue(rep4['passed'], rep4['failures'])
 
+            # 5. Both A and B missing players_page must FAIL (strict check, no silent pass)
+            txt_pp_missing = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 5 trigger_sub -1\n'
+            txt_pp_missing_b = txt_pp_missing + 'iced_editor_tab 5 iced_trigger_sub -1 iced_players_page 2 iced_ui_hidden 0\n'
+            ev_a5, ev_b5 = make_pair(base / 'pp_both_missing', 'editor-players-ai', diff_pixels=0,
+                                     txt_a=txt_pp_missing, txt_b=txt_pp_missing_b)
+            rep5 = iced_compare.compare_runs(ev_a5, ev_b5, base / 'out_pp_both_missing', expected_size=(10, 10),
+                                             expected_milestones=('editor-players-ai',))
+            self.assertFalse(rep5['passed'])
+            self.assertIn('players sub-page mismatch',
+                          rep5['milestones']['editor-players-ai']['state_mismatch_reason'])
+
+            # 6. Missing iced_players_page probe on B must FAIL
+            txt_pp_b_no_probe = txt_pp_a + 'iced_editor_tab 5 iced_trigger_sub -1\n'
+            ev_a6, ev_b6 = make_pair(base / 'pp_no_iced_probe', 'editor-players-ai', diff_pixels=0,
+                                     txt_a=txt_pp_a, txt_b=txt_pp_b_no_probe)
+            rep6 = iced_compare.compare_runs(ev_a6, ev_b6, base / 'out_pp_no_iced_probe', expected_size=(10, 10),
+                                             expected_milestones=('editor-players-ai',))
+            self.assertFalse(rep6['passed'])
+            self.assertIn('iced probe players sub-page mismatch',
+                          rep6['milestones']['editor-players-ai']['state_mismatch_reason'])
+
     def test_per_region_diff_limits_catch_wrong_region_under_global_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)
@@ -784,6 +808,110 @@ class IcedCompareGateTests(unittest.TestCase):
             for e in data['regions']:
                 self.assertEqual(e['right_view_diff_pct'], 0.0)
                 self.assertEqual(e['min_wrong_view_diff_pct'], 100.0)
+
+    def test_won_internet_milestone_identity_and_distinctness(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+
+            # 1. Missing wonstate on WON Internet milestone must FAIL even at 0% pixel diff
+            txt_no_won = 'form 31 controls 2\nstack 12 31\n'
+            ev_a, ev_b = make_pair(base / 'won_missing', 'host-internet-login', diff_pixels=0,
+                                   txt_a=txt_no_won, txt_b=txt_no_won)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_won_missing', expected_size=(10, 10),
+                                            expected_milestones=('host-internet-login',))
+            self.assertFalse(rep['passed'])
+            self.assertIn('won subview mismatch',
+                          rep['milestones']['host-internet-login']['state_mismatch_reason'])
+
+            # 2. Wrong dialog kind (e.g. credits instead of tou) on B must FAIL
+            txt_tou_ok = txt_no_won + 'wonstate subview login dialog tou\n'
+            txt_tou_bad = txt_no_won + 'wonstate subview login dialog credits\n'
+            ev_a2, ev_b2 = make_pair(base / 'won_dlg_bad', 'host-internet-tou', diff_pixels=0,
+                                     txt_a=txt_tou_ok, txt_b=txt_tou_bad)
+            rep2 = iced_compare.compare_runs(ev_a2, ev_b2, base / 'out_won_dlg_bad', expected_size=(10, 10),
+                                             expected_milestones=('host-internet-tou',))
+            self.assertFalse(rep2['passed'])
+            self.assertIn('won dialog mismatch: expected tou',
+                          rep2['milestones']['host-internet-tou']['state_mismatch_reason'])
+
+            # 3. Pixel-identical WON Internet milestones must FAIL DISTINCT_MILESTONE_GROUPS
+            ev_a3, ev_b3 = base / 'won_dup_a', base / 'won_dup_b'
+            ev_a3.mkdir()
+            ev_b3.mkdir()
+            ms_specs = (
+                ('host-internet-login', 'wonstate subview login dialog none\n'),
+                ('host-internet-create-account', 'wonstate subview create_account dialog none\n'),
+                ('host-dialog-add-friend', 'wonstate subview internet_lobby dialog add_friend\n'),
+            )
+            for name, won_line in ms_specs:
+                write_bmp24(ev_a3 / f'{name}.bmp', 10, 10, lambda x, y: (30, 40, 50))
+                write_bmp24(ev_b3 / f'{name}.bmp', 10, 10, lambda x, y: (30, 40, 50))
+                (ev_a3 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
+                (ev_b3 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
+            rep3 = iced_compare.compare_runs(
+                ev_a3, ev_b3, base / 'out_won_dup', expected_size=(10, 10),
+                expected_milestones=tuple(n for n, _ in ms_specs),
+            )
+            self.assertFalse(rep3['passed'])
+            self.assertIn('hollow milestone',
+                          rep3['milestones']['host-internet-create-account']['content_mismatch_reason'])
+
+            # 4. Distinct pixels + matching wonstate -> PASS
+            ev_a4, ev_b4 = base / 'won_ok_a', base / 'won_ok_b'
+            ev_a4.mkdir()
+            ev_b4.mkdir()
+            for idx, (name, won_line) in enumerate(ms_specs):
+                c = (30 + idx * 40, 40 + idx * 30, 50 + idx * 20)
+                write_bmp24(ev_a4 / f'{name}.bmp', 10, 10, lambda x, y, col=c: col)
+                write_bmp24(ev_b4 / f'{name}.bmp', 10, 10, lambda x, y, col=c: col)
+                (ev_a4 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
+                (ev_b4 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
+            rep4 = iced_compare.compare_runs(
+                ev_a4, ev_b4, base / 'out_won_ok', expected_size=(10, 10),
+                expected_milestones=tuple(n for n, _ in ms_specs),
+            )
+            self.assertTrue(rep4['passed'], rep4['failures'])
+
+    def test_expected_tour_form_and_iced_top_form_check(self):
+        """Tour milestones must match EXPECTED_TOUR_FORM on A, B, and iced_top_form on B."""
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            txt_ok_a = (
+                'form 11 controls 300\n'
+                'stack 12 6 11\n'
+                'game ms 1000 ticks 30 over 0 players 2 map 1 local 0\n'
+                'selection 0 -\n'
+            )
+            txt_ok_b = txt_ok_a + 'iced_top_form 11\n'
+            ev_a, ev_b = make_pair(base, 'gameplay', diff_pixels=0, txt_a=txt_ok_a, txt_b=txt_ok_b)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_ok', expected_size=(10, 10),
+                                            expected_milestones=('gameplay',), exercise='tour')
+            self.assertTrue(rep['passed'])
+
+            # B is drawing Civ Builder (form 7) while toolkit top form is 11 -> must FAIL on iced_top_form
+            txt_stale_b = txt_ok_a + 'iced_top_form 7\n'
+            ev_a, ev_b = make_pair(base, 'gameplay', diff_pixels=0, txt_a=txt_ok_a, txt_b=txt_stale_b)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_stale_iced', expected_size=(10, 10),
+                                            expected_milestones=('gameplay',), exercise='tour')
+            self.assertFalse(rep['passed'])
+            self.assertFalse(rep['milestones']['gameplay']['state_match'])
+            self.assertIn('iced_top_form mismatch: expected 11 for gameplay (B_iced=7)',
+                          rep['milestones']['gameplay']['state_mismatch_reason'])
+
+            # Both A and B captured Civ Builder (form 7) instead of gameplay (form 11) -> must FAIL on expected form
+            txt_wrong_form = (
+                'form 7 controls 40\n'
+                'stack 12 6 11 7\n'
+                'game ms 1000 ticks 30 over 0 players 2 map 1 local 0\n'
+                'selection 0 -\n'
+            )
+            ev_a, ev_b = make_pair(base, 'gameplay', diff_pixels=0, txt_a=txt_wrong_form, txt_b=txt_wrong_form)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_wrong_form', expected_size=(10, 10),
+                                            expected_milestones=('gameplay',), exercise='tour')
+            self.assertFalse(rep['passed'])
+            self.assertFalse(rep['milestones']['gameplay']['state_match'])
+            self.assertIn('expected form 11 for gameplay (A=7, B=7)',
+                          rep['milestones']['gameplay']['state_mismatch_reason'])
 
 
 if __name__ == '__main__':

@@ -2556,7 +2556,7 @@ impl EditorSubscreensScreen {
         let p_rect = Rectangle {
             x: 0.0,
             y: 0.0,
-            width: (140.0 * sx - 19.0 * sx - 4.0).max(1.0),
+            width: (140.0 * sx - 20.0 * sx - 4.0).max(1.0),
             height: (19.0 * sy - 4.0).max(1.0),
         };
         let p_lbl: Element<'a, Message, R> = if let Some(placed) =
@@ -2578,8 +2578,8 @@ impl EditorSubscreensScreen {
             19.0,
             row![
                 theme::bevel_frame(p_inner.into(), 2.0, true),
-                image::Image::new(self.assets.chrome.scroll_down_normal.clone())
-                    .width(Length::Fixed(19.0 * sx))
+                image::Image::new(self.assets.chrome.controls.combo.arrow.clone())
+                    .width(Length::Fixed(20.0 * sx))
                     .height(Length::Fixed(19.0 * sy))
                     .content_fit(ContentFit::Fill),
             ]
@@ -2595,11 +2595,11 @@ impl EditorSubscreensScreen {
             make_hdr(self.snapshot.tech_unit_types_label.as_str(), 140.0, 16.0, false),
         ));
 
-        // 4 unit-type radio buttons (`0x14a..=0x14d`, x=5, y=220 + i*26, 140x24; `EE_SCREENS_SEPL_UNIT_TYPE`)
+        // 4 unit-type radio buttons (`0x14a..=0x14d`, x=5, y=220 + i*25, 140x24; `EE_SCREENS_SEPL_UNIT_TYPE`)
         let type_keys = ["esub_tech_type_0", "esub_tech_type_1", "esub_tech_type_2", "esub_tech_type_3"];
         let radio_label_rect = Rectangle { x: 0.0, y: 0.0, width: (120.0 * sx).max(1.0), height: 24.0 * sy };
         for (i, key) in type_keys.into_iter().enumerate() {
-            let y = 220.0 + i as f32 * 26.0;
+            let y = 220.0 + i as f32 * 25.0;
             let active = self.snapshot.tech_active_type == i;
             let radio_icon = if active {
                 &self.assets.chrome.controls.radio.checked
@@ -2615,10 +2615,15 @@ impl EditorSubscreensScreen {
                 text(caption).font(font).size(text_sz).color(gold).into()
             };
             let radio_row = row![
-                image::Image::new(radio_icon.clone())
-                    .width(Length::Fixed(20.0 * sx))
-                    .height(Length::Fixed(20.0 * sy))
-                    .content_fit(ContentFit::Fill),
+                container(
+                    image::Image::new(radio_icon.clone())
+                        .width(Length::Fixed(20.0 * sx))
+                        .height(Length::Fixed(20.0 * sy))
+                        .content_fit(ContentFit::Fill),
+                )
+                .padding(iced_core::Padding { top: 1.0 * sy, right: 0.0, bottom: 0.0, left: 0.0 })
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Top),
                 container(lbl_el).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center).style(
                     move |_| container::Style {
                         background: Some(Background::Color(dark_bg)),
@@ -2627,7 +2632,7 @@ impl EditorSubscreensScreen {
                     },
                 ),
             ]
-            .spacing(2.0 * sx)
+            .spacing(0.0)
             .align_y(alignment::Vertical::Center);
             let radio_btn = button(radio_row)
                 .padding(0)
@@ -2670,12 +2675,12 @@ impl EditorSubscreensScreen {
                 .content_fit(ContentFit::Fill),
             chk_lbl,
         ]
-        .spacing(2.0 * sx)
+        .spacing(0.0)
         .align_y(alignment::Vertical::Center);
         let chk_btn = button(chk_row)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([0.0, 2.0 * sx])
+            .padding(0)
             .style(move |_, _| button::Style {
                 background: Some(Background::Color(dark_bg)),
                 text_color: gold,
@@ -2692,24 +2697,24 @@ impl EditorSubscreensScreen {
                 .into(),
         ));
 
-        // Enable / Disable Technologies headers (`0x147` at x=245, `0x148` at x=545; y=50, 250x20)
+        // Enable / Disable Technologies headers (`0x147` at x=245, `0x148` at x=545; y=50, 250x16)
         layers.push(place(
             245.0,
             50.0,
             250.0,
-            20.0,
-            make_hdr(self.snapshot.tech_enable_label.as_str(), 250.0, 20.0, true),
+            16.0,
+            make_hdr(self.snapshot.tech_enable_label.as_str(), 250.0, 16.0, true),
         ));
         layers.push(place(
             545.0,
             50.0,
             250.0,
-            20.0,
-            make_hdr(self.snapshot.tech_disable_label.as_str(), 250.0, 20.0, true),
+            16.0,
+            make_hdr(self.snapshot.tech_disable_label.as_str(), 250.0, 16.0, true),
         ));
 
-        let row_h = (16.5 * sy).max(12.0);
-        let list_row_rect = Rectangle { x: 0.0, y: 0.0, width: (224.0 * sx).max(1.0), height: row_h };
+        let row_h = (17.0 * sy).max(12.0);
+        let tech_list_font = self.fonts.get(super::toolkit_text::Face::Sans, 14, false);
         let hidden_sb = scrollable::Direction::Vertical(scrollable::Scrollbar::hidden());
         let tech_list_box = |title: &'a str,
                              items: &'a [String],
@@ -2720,10 +2725,12 @@ impl EditorSubscreensScreen {
             let mut rows = column![].spacing(0.0).width(Length::Fill);
             for (idx, item) in items.iter().enumerate() {
                 let is_sel = selected == Some(idx) && idx > 0;
-                let item_lbl: Element<'a, Message, R> = if let Some(placed) =
-                    text_layout.label(item.as_str(), list_row_rect, large_font, 0.0, Align::Left, false, gold)
-                {
-                    placed.width(Length::Fill).height(Length::Fixed(row_h)).into()
+                let item_lbl: Element<'a, Message, R> = if let Some(ref tf) = tech_list_font {
+                    let mut glyphs = Vec::new();
+                    let top = ((row_h - tf.line_height() as f32) * 0.5).floor().max(0.0);
+                    let baseline = top + tf.ascent() as f32;
+                    tf.place(item.as_str(), 0.0, baseline, &mut glyphs);
+                    tf.text(glyphs, gold).width(Length::Fill).height(Length::Fixed(row_h)).into()
                 } else {
                     container(text(item.as_str()).font(font).size(text_sz).color(gold))
                         .width(Length::Fill)
@@ -2733,23 +2740,21 @@ impl EditorSubscreensScreen {
                         .into()
                 };
                 let row_btn =
-                    button(item_lbl).width(Length::Fill).padding([0.0, 2.0 * sx]).on_press(on_select(idx)).style(
-                        move |_, status| {
-                            let bg = if is_sel {
-                                sel_blue
-                            } else if matches!(status, button::Status::Hovered) {
-                                Color::from_rgba(0.0, 0.0, 0.75, 0.45)
-                            } else {
-                                Color::TRANSPARENT
-                            };
-                            button::Style {
-                                background: Some(Background::Color(bg)),
-                                text_color: gold,
-                                border: Border::default(),
-                                ..button::Style::default()
-                            }
-                        },
-                    );
+                    button(item_lbl).width(Length::Fill).padding(0).on_press(on_select(idx)).style(move |_, status| {
+                        let bg = if is_sel {
+                            sel_blue
+                        } else if matches!(status, button::Status::Hovered) {
+                            Color::from_rgba(0.0, 0.0, 0.75, 0.45)
+                        } else {
+                            Color::TRANSPARENT
+                        };
+                        button::Style {
+                            background: Some(Background::Color(bg)),
+                            text_color: gold,
+                            border: Border::default(),
+                            ..button::Style::default()
+                        }
+                    });
                 rows = rows.push(row_btn);
             }
             let inner = container(scrollable(rows).direction(hidden_sb).height(Length::Fill))
@@ -2760,27 +2765,28 @@ impl EditorSubscreensScreen {
                     border: Border::default(),
                     ..container::Style::default()
                 });
-            let list_bevel = theme::bevel_frame(inner.into(), 2.0, true);
+            let list_bevel = theme::bevel_frame(inner.into(), 3.0, true);
+            let sb_track = theme::bevel_frame(Space::new().width(Length::Fill).height(Length::Fill).into(), 3.0, true);
             let sb = column![
                 image::Image::new(self.assets.chrome.scroll_up_normal.clone())
-                    .width(Length::Fixed(19.0))
+                    .width(Length::Fixed(20.0))
                     .height(Length::Fixed(20.0))
                     .content_fit(ContentFit::Fill),
                 image::Image::new(self.assets.chrome.scroll_thumb.clone())
-                    .width(Length::Fixed(19.0))
+                    .width(Length::Fixed(20.0))
                     .height(Length::Fixed(20.0))
                     .content_fit(ContentFit::Fill),
-                Space::new().width(Length::Fixed(19.0)).height(Length::Fill),
-                image::Image::new(self.assets.chrome.scroll_down_normal.clone())
-                    .width(Length::Fixed(19.0))
+                container(sb_track).width(Length::Fixed(21.0)).height(Length::Fill),
+                image::Image::new(self.assets.chrome.scroll_down.clone())
+                    .width(Length::Fixed(20.0))
                     .height(Length::Fixed(20.0))
                     .content_fit(ContentFit::Fill),
             ]
-            .width(Length::Fixed(19.0))
+            .width(Length::Fixed(21.0))
             .height(Length::Fill);
             let list_box = Stack::with_children(vec![
                 list_bevel,
-                theme::place(sb, 250.0 * sx - 20.0, 2.0, Length::Fixed(19.0), Length::Fixed(446.0 * sy)),
+                theme::place(sb, 250.0 * sx - 21.0, 3.0, Length::Fixed(21.0), Length::Fixed(443.0 * sy)),
             ])
             .width(Length::Fill)
             .height(Length::Fill);

@@ -22,7 +22,9 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::won::skin::{place_design, EtchedSeparator, NineSlicePanel, WonButton, WonSkinAssets, WonSpriteButton};
+use super::won::skin::{
+    place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonSkinAssets, WonSpriteButton,
+};
 
 /// Synthetic form ID for the WON dialogs overlay (`ui_iced.won_dialogs`).
 pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
@@ -1111,7 +1113,7 @@ impl Action {
 /// Graphics assets for WON dialogs.
 #[derive(Clone)]
 pub struct Assets {
-    won: WonSkinAssets,
+    pub(super) won: WonSkinAssets,
     button: ButtonSkin,
     controls: ControlSkins,
 }
@@ -1883,6 +1885,20 @@ impl WonDialogsScreen {
         let t = &self.texts;
         let close_btn: Element<'a, Message, R> =
             WonSpriteButton::new(won.close_button.clone(), Some(Message::AddFriendCancel)).into();
+        layers.push(place_rect(
+            container(text(t.add_friend_title.clone()).size(title_px).font(font_bold).color(Color::WHITE))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+            theme::scale_rect([415.0, 329.0, 588.0, 351.0], size),
+        ));
+        layers.push(place_rect(close_btn, theme::scale_rect([591.0, 330.0, 608.0, 347.0], size)));
+        layers.push(place_rect(Element::from(EtchedSeparator), theme::scale_rect([405.0, 351.0, 618.0, 353.0], size)));
+
+        layers.push(place_rect(
+            SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) },
+            theme::scale_rect([416.0, 364.0, 608.0, 384.0], size),
+        ));
         let input = ProbeWrap::new(
             "won_add_friend_input",
             d.username_input.clone(),
@@ -1891,24 +1907,19 @@ impl WonDialogsScreen {
                 .on_submit(Message::AddFriendOk)
                 .size(body_px)
                 .font(font_norm)
-                .padding([3.0 * sy, 6.0 * sx])
+                .padding([2.0 * sy, 5.0 * sx])
                 .style(|_, _| text_input::Style {
-                    background: iced_core::Background::Color(Color::BLACK),
-                    border: iced_core::Border {
-                        color: Color::from_rgb8(140, 140, 140),
-                        width: 1.0,
-                        radius: 0.0.into(),
-                    },
+                    background: iced_core::Background::Color(Color::TRANSPARENT),
+                    border: iced_core::Border::default(),
                     icon: Color::WHITE,
                     placeholder: MUTED_TEXT,
                     value: Color::WHITE,
                     selection: Color::from_rgb8(49, 106, 197),
                 }),
         );
+        layers.push(place_rect(input, theme::scale_rect([417.0, 365.0, 607.0, 383.0], size)));
 
-        let mut ok_w = WonButton::new(won.option_button.clone(), t.ok.clone(), btn_px, sx, sy)
-            .translucent(true)
-            .disabled(!d.is_valid());
+        let mut ok_w = WonButton::new(won.option_button.clone(), t.ok.clone(), btn_px, sx, sy).translucent(true);
         if d.is_valid() {
             ok_w = ok_w.on_press(Message::AddFriendOk);
         }
@@ -1922,30 +1933,8 @@ impl WonDialogsScreen {
         )
         .into();
 
-        let body = column![
-            row![
-                text(t.add_friend_title.clone()).size(title_px).font(font_bold).color(Color::WHITE).width(Length::Fill),
-                container(close_btn).width(Length::Fixed(18.0 * sx)).height(Length::Fixed(18.0 * sy)),
-            ]
-            .align_y(alignment::Vertical::Center),
-            Space::new().height(3.0 * sy),
-            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
-            Space::new().height(8.0 * sy),
-            container(input).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
-            Space::new().height(10.0 * sy),
-            row![
-                Space::new().width(Length::Fill),
-                container(ok_btn).width(Length::Fixed(100.0 * sx)).height(Length::Fixed(27.0 * sy)),
-                Space::new().width(10.0 * sx),
-                container(cancel_btn).width(Length::Fixed(100.0 * sx)).height(Length::Fixed(27.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([10.0 * sy, 20.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+        layers.push(place_rect(ok_btn, theme::scale_rect([407.0, 394.0, 507.0, 423.0], size)));
+        layers.push(place_rect(cancel_btn, theme::scale_rect([517.0, 394.0, 617.0, 423.0], size)));
     }
 
     fn push_choose_adapter<'a, R: UiRenderer + 'static>(

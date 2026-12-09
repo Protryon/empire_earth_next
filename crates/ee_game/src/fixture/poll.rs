@@ -521,8 +521,9 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0);
         result = "camera-moved";
-    } else if let Some(forced) =
-        (op == "dialog" && on_form).then(|| super::force::ForcedDialog::try_from(b).ok()).flatten()
+    } else if let Some(forced) = (cfg!(feature = "test_profile") && op == "dialog" && on_form)
+        .then(|| super::force::ForcedDialog::try_from(b).ok())
+        .flatten()
     {
         super::force::dialog(forced);
         result = "dialog-shown";
@@ -532,6 +533,12 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
         result = "list-selected";
     } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {
         result = "edit-set";
+    }
+    #[cfg(not(test))]
+    if result != "rejected"
+        && matches!(op, "click" | "clickevent" | "screenevent" | "iclick" | "itype" | "select" | "check")
+    {
+        crate::iced_ui::pump_begin();
     }
     verdict(result, op, b, c, a, seq, form_id);
 }

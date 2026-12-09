@@ -589,7 +589,7 @@ def box_state(text):
 BOX_MODES = {'select': 0, 'add': 1, 'dead': 2}
 
 
-def box_step(g, form, name, mode, box, timeout=None):
+def box_step(g, form, name, mode, box, timeout=None, on_released=None):
     """One box selection through the fixture's boxselect command (the real press, drag and release) -> the step's
     evidence; raises when the fixture refuses it, no box selection message is built, or the selected group does not
     settle on the expected units (the original's rule over the box's ids) within timeout s (30; the dead step 120:

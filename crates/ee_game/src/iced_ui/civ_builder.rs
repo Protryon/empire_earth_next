@@ -1287,8 +1287,11 @@ pub struct CivBuilderScreen {
     assets: Assets,
     snap: Snapshot,
     help: Option<HelpTarget>,
+    /// Current toolkit scrollbar offsets (`EeUiListCall::DisplayLine`) for the four lists.
     scroll: ScrollOffsets,
     pending_scrolls: Vec<ScrollSync>,
+    /// True while Form 15 (`DialogSnapshot::Name`) has its initial all-selected text (`UIEditBox` focus highlight).
+    name_all_selected: bool,
     /// The toolkit's fonts for the labels (`toolkit_text`; every civ builder text control scales to its rectangle).
     fonts: FontCache,
 }
@@ -1333,7 +1336,16 @@ impl CivBuilderScreen {
 
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
         let scroll = snap.scroll;
-        CivBuilderScreen { assets, snap, help: None, scroll, pending_scrolls: Vec::new(), fonts: FontCache::default() }
+        let name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
+        CivBuilderScreen {
+            assets,
+            snap,
+            help: None,
+            scroll,
+            pending_scrolls: Vec::new(),
+            name_all_selected,
+            fonts: FontCache::default(),
+        }
     }
 
     /// Drains any pending toolkit scrollbar syncs produced by `Message::ScrollSet`.
@@ -1365,6 +1377,7 @@ impl CivBuilderScreen {
     /// Replaces the snapshot when a form (re)opens.
     pub fn set_snapshot(&mut self, snap: Snapshot) {
         self.scroll = snap.scroll;
+        self.name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
         self.snap = snap;
         self.help = None;
         self.pending_scrolls.clear();
@@ -1374,6 +1387,7 @@ impl CivBuilderScreen {
     pub fn refresh_snapshot(&mut self, snap: Snapshot) {
         if self.snap.dialog.form_id() != snap.dialog.form_id() {
             self.help = None;
+            self.name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
             self.scroll.save_files = snap.scroll.save_files;
             self.scroll.load_files = snap.scroll.load_files;
         }
@@ -1421,6 +1435,7 @@ impl CivBuilderScreen {
                 }
             }
             Message::NameDialogInput(text) => {
+                self.name_all_selected = false;
                 if let DialogSnapshot::Name { name, .. } = &mut self.snap.dialog {
                     *name = text.clone();
                 }
@@ -1539,6 +1554,7 @@ impl CivBuilderScreen {
         let needs_sb = list_needs_scrollbar(rows.len(), list_height, row_h);
         let max_scroll = rows.len().saturating_sub(visible_rows);
         let scroll_offset = self.scroll.get(list_id).min(max_scroll);
+        let _ = sx;
         let text_w = (list_rect.width - if needs_sb { SCROLL_BAR_WIDTH } else { 0.0 }).max(1.0);
         let mut col = column![].spacing(0.0).width(Length::Fill);
         for row_item in rows.iter().skip(scroll_offset).take(visible_rows) {
@@ -1570,8 +1586,10 @@ impl CivBuilderScreen {
                                 clip_text(covering_rect, font.text(glyphs, Color::BLACK).into());
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
+                                // Match `screens::civ_list::SPACER` (two trailing spaces right-aligned to `text.right + 1`).
                                 let pw = font.measure(points) as f32;
-                                let px = (text_w - pw - 6.0 * sx).max(0.0).floor();
+                                let spacer_w = font.measure("  ") as f32;
+                                let px = (text_w - pw - spacer_w).max(0.0).floor();
                                 font.place(points, px, base_y, &mut pt_glyphs);
                                 let pt_el: Element<'_, Message, R> =
                                     clip_text(covering_rect, font.text(pt_glyphs, DARK_BLUE_TEXT).into());
@@ -1630,7 +1648,11 @@ impl CivBuilderScreen {
                 row_h,
                 interactive,
             );
-            row![scroll, bar].width(Length::Fill).height(Length::Fill).into()
+            // Toolkit `List::check_scroll_bar` places the 20px scrollbar at `rect.right - 20` (inclusive `rect.right`
+            // = `width - 1`, so 1px left of the right edge) with height `text.bottom - text.top` (`height - 1`).
+            let bar_col =
+                column![bar, Space::new().height(1.0)].width(Length::Fixed(SCROLL_BAR_WIDTH)).height(Length::Fill);
+            row![scroll, bar_col, Space::new().width(1.0)].width(Length::Fill).height(Length::Fill).into()
         } else {
             scroll
         }
@@ -1972,10 +1994,11 @@ impl CivBuilderScreen {
         selected: Option<usize>,
         on_select: impl Fn(usize) -> Message + 'a,
         scrollbar_key: &'static str,
-        list_height: f32,
+        list_rect: Rectangle,
         _sx: f32,
         sy: f32,
     ) -> Element<'a, Message, R> {
+        let list_height = list_rect.height;
         // the list's record font, the table's size (not scaled)
         let file_font = self.fonts.control(
             self.font(form, INDEX_FILE_LIST),
@@ -1997,7 +2020,7 @@ impl CivBuilderScreen {
             let row_text: Element<'_, Message, R> = match &file_font {
                 Some(font) => {
                     let mut glyphs = Vec::new();
-                    font.place(file, 1.0, font.ascent() as f32, &mut glyphs);
+                    font.place(file, 0.0, 1.0 + font.ascent() as f32, &mut glyphs);
                     font.text(glyphs, fg).width(Length::Fill).height(Length::Fixed(row_h)).into()
                 }
                 None => Space::new().height(Length::Fixed(row_h)).into(),
@@ -2034,7 +2057,15 @@ impl CivBuilderScreen {
             .height(Length::Fill)
             .style(|_| container::Style { background: Some(FILE_LIST_BG.into()), ..Default::default() })
             .into();
-        let body: Element<'_, Message, R> = if needs_sb {
+        if needs_sb {
+            let framed = theme::bevel_frame(
+                row![scroll, Space::new().width(SCROLL_BAR_WIDTH - 1.0)]
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+                2.0,
+                true,
+            );
             let bar = self.view_scrollbar::<R>(
                 list_id,
                 scrollbar_key,
@@ -2044,11 +2075,15 @@ impl CivBuilderScreen {
                 row_h,
                 true,
             );
-            row![scroll, bar].width(Length::Fill).height(Length::Fill).into()
+            // Toolkit `List::check_scroll_bar` places the 20px scrollbar at `rect.right - 20` (`width - 21`),
+            // `y = border` (2), `length = text.bottom - text.top` (`height - 5`).
+            let bar_x = (list_rect.width - SCROLL_BAR_WIDTH - 1.0).max(0.0);
+            let bar_h = (list_height - 5.0).max(0.0);
+            let placed_bar = theme::place(bar, bar_x, 2.0, Length::Fixed(SCROLL_BAR_WIDTH), Length::Fixed(bar_h));
+            Stack::with_children(vec![framed, placed_bar]).width(Length::Fill).height(Length::Fill).into()
         } else {
-            scroll
-        };
-        theme::bevel_frame(body, 2.0, true)
+            theme::bevel_frame(scroll, 2.0, true)
+        }
     }
 
     /// Styled dark edit box matching Forms 15 / 16.
@@ -2077,6 +2112,58 @@ impl CivBuilderScreen {
         let inner = container(input).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).style(|_| {
             container::Style { background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.5).into()), ..Default::default() }
         });
+        theme::bevel_frame(inner.into(), 2.0, true)
+    }
+
+    /// Focused Form 15 edit box with solid black background and toolkit blue `(0, 0, 255)` all-text selection highlight.
+    #[allow(clippy::too_many_arguments)]
+    fn focused_selected_edit_box<'a, R: UiRenderer + 'static>(
+        &'a self,
+        value: &'a str,
+        rect: Rectangle,
+        tk: &TextLayout<'_>,
+        on_input: impl Fn(String) -> Message + 'a,
+        on_submit: Message,
+        sx: f32,
+        sy: f32,
+    ) -> Element<'a, Message, R> {
+        let mut inner_layers: Vec<Element<'a, Message, R>> = Vec::with_capacity(3);
+        let edit_font = tk.font(ControlFont::tahoma(14, false, super::toolkit_text::FontScale::Control), rect, 2.0);
+        if let Some(font) = &edit_font {
+            let sel_w = font.measure(value) as f32;
+            let sel_h = font.line_height() as f32;
+            if sel_w > 0.0 {
+                let highlight =
+                    container(Space::new()).width(Length::Fixed(sel_w)).height(Length::Fixed(sel_h)).style(|_| {
+                        container::Style { background: Some(Color::from_rgb8(0, 0, 255).into()), ..Default::default() }
+                    });
+                inner_layers.push(highlight.into());
+            }
+            let mut glyphs = Vec::new();
+            font.place(value, 0.0, font.ascent() as f32, &mut glyphs);
+            inner_layers.push(font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fill).into());
+        }
+        // Transparent interactive text_input overlay so keyboard/mouse editing works immediately.
+        let input = text_input("", value)
+            .on_input(on_input)
+            .on_submit(on_submit)
+            .font(theme::sans(iced_core::font::Weight::Normal))
+            .size(13.0 * sy)
+            .padding([2.0 * sy, 5.0 * sx])
+            .width(Length::Fill)
+            .style(|_theme, _status| text_input::Style {
+                background: Color::TRANSPARENT.into(),
+                border: Border::default(),
+                icon: Color::TRANSPARENT,
+                placeholder: Color::TRANSPARENT,
+                value: Color::TRANSPARENT,
+                selection: Color::TRANSPARENT,
+            });
+        inner_layers.push(container(input).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).into());
+        let inner = container(Stack::with_children(inner_layers).width(Length::Fill).height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style { background: Some(Color::BLACK.into()), ..Default::default() });
         theme::bevel_frame(inner.into(), 2.0, true)
     }
 
@@ -2115,9 +2202,21 @@ impl CivBuilderScreen {
                     Length::Fixed(r.width),
                     Length::Fixed(r.height),
                 ));
-                // Control 1 (410): Edit box
+                // Control 1 (410): Edit box (opens focused with all text selected in blue on solid black)
                 let r = control_rect(RECT_NAME_EDIT, size);
-                let edit = Self::edit_box::<R>(name, Message::NameDialogInput, Message::NameDialogSubmit, sx, sy);
+                let edit = if self.name_all_selected {
+                    self.focused_selected_edit_box::<R>(
+                        name,
+                        r,
+                        &tk,
+                        Message::NameDialogInput,
+                        Message::NameDialogSubmit,
+                        sx,
+                        sy,
+                    )
+                } else {
+                    Self::edit_box::<R>(name, Message::NameDialogInput, Message::NameDialogSubmit, sx, sy)
+                };
                 layers.push(theme::place(
                     ProbeWrap::new("new_civ_name", name.clone(), edit),
                     r.x,
@@ -2205,7 +2304,7 @@ impl CivBuilderScreen {
                     *selected,
                     Message::SelectSaveFile,
                     "save_file_scrollbar",
-                    r.height,
+                    r,
                     sx,
                     sy,
                 );
@@ -2288,7 +2387,7 @@ impl CivBuilderScreen {
                     *selected,
                     Message::SelectLoadFile,
                     "load_file_scrollbar",
-                    r.height,
+                    r,
                     sx,
                     sy,
                 );

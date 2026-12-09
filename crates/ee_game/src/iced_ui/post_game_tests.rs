@@ -326,6 +326,36 @@ fn pixels_victory_timeline_military_and_defeat() {
         check(&mut ui, "post_game_defeat_economy")
     };
     assert_ne!(summary, defeat_econ);
+
+    s.update(Message::SelectTab(Tab::Epoch));
+    let epoch = {
+        let mut ui = simulator(&s);
+        check(&mut ui, "post_game_epoch")
+    };
+    s.update(Message::SelectTab(Tab::Society));
+    let society = {
+        let mut ui = simulator(&s);
+        check(&mut ui, "post_game_society")
+    };
+    s.update(Message::SelectTab(Tab::Misc));
+    let misc = {
+        let mut ui = simulator(&s);
+        check(&mut ui, "post_game_misc")
+    };
+    let all = [
+        ("summary", &summary),
+        ("timeline", &timeline),
+        ("military", &military),
+        ("economy", &defeat_econ),
+        ("epoch", &epoch),
+        ("society", &society),
+        ("misc", &misc),
+    ];
+    for i in 0..all.len() {
+        for j in (i + 1)..all.len() {
+            assert_ne!(all[i].1, all[j].1, "{} and {} should differ", all[i].0, all[j].0);
+        }
+    }
 }
 
 #[test]

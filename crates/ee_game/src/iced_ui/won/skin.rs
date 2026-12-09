@@ -284,6 +284,21 @@ pub struct WonSkinAssets {
     pub password_icon: image::Handle,
 }
 
+impl WonSkinAssets {
+    /// Large WON background and logo pictures that must upload synchronously before frame 1
+    /// (prevents `iced_wgpu` background-upload race where `bkg_fleet.jpg` misses the first frame).
+    pub fn preload_handles(&self) -> Vec<image::Handle> {
+        vec![
+            self.main_bg.clone(),
+            self.main_bg_tile.clone(),
+            self.fleet_bg.clone(),
+            self.game_logo.clone(),
+            self.sierra_logo.clone(),
+            self.default_banner.clone(),
+        ]
+    }
+}
+
 fn find_won_file(rel: &str) -> Option<PathBuf> {
     let base = Path::new("Data/WONLobby Resources");
     let direct = base.join(rel);
@@ -1436,6 +1451,66 @@ impl<'a, M: 'a, R: UiRenderer + 'a> From<SunkenFrame3D> for Element<'a, M, R> {
     }
 }
 
+/// 2px etched 3D group frame (`MSEtchedFrameGroup`: outer `BORDER_SHADOW`, inner `BORDER_LIGHT` on all 4 sides).
+pub struct EtchedFrame3D {
+    pub fill: Option<Color>,
+}
+
+impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for EtchedFrame3D {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let b = layout.bounds();
+        let x0 = b.x.round();
+        let y0 = b.y.round();
+        let w = b.width.round();
+        let h = b.height.round();
+        if w <= 2.0 || h <= 2.0 {
+            return;
+        }
+        let quad = |x: f32, y: f32, qw: f32, qh: f32| renderer::Quad {
+            bounds: Rectangle { x, y, width: qw, height: qh },
+            border: Border::default(),
+            shadow: Default::default(),
+            snap: false,
+        };
+        if let Some(bg) = self.fill {
+            renderer.fill_quad(quad(x0 + 1.0, y0 + 1.0, w - 2.0, h - 2.0), Background::Color(bg));
+        }
+        // Top & left etched groove: outer shadow, inner light
+        renderer.fill_quad(quad(x0, y0, w - 1.0, 1.0), Background::Color(BORDER_SHADOW));
+        renderer.fill_quad(quad(x0, y0, 1.0, h - 1.0), Background::Color(BORDER_SHADOW));
+        renderer.fill_quad(quad(x0 + 1.0, y0 + 1.0, w - 3.0, 1.0), Background::Color(BORDER_LIGHT));
+        renderer.fill_quad(quad(x0 + 1.0, y0 + 1.0, 1.0, h - 3.0), Background::Color(BORDER_LIGHT));
+        // Bottom & right etched groove: inner shadow, outer light
+        renderer.fill_quad(quad(x0 + 1.0, y0 + h - 2.0, w - 2.0, 1.0), Background::Color(BORDER_SHADOW));
+        renderer.fill_quad(quad(x0 + w - 2.0, y0 + 1.0, 1.0, h - 2.0), Background::Color(BORDER_SHADOW));
+        renderer.fill_quad(quad(x0, y0 + h - 1.0, w, 1.0), Background::Color(BORDER_LIGHT));
+        renderer.fill_quad(quad(x0 + w - 1.0, y0, 1.0, h), Background::Color(BORDER_LIGHT));
+    }
+}
+
+impl<'a, M: 'a, R: UiRenderer + 'a> From<EtchedFrame3D> for Element<'a, M, R> {
+    fn from(w: EtchedFrame3D) -> Self {
+        Element::new(w)
+    }
+}
+
 /// Places `content` at exact native pixel rectangle `[x0, y0, x1, y1]`.
 pub fn place_native<'a, M: 'a, R: UiRenderer + 'a>(
     rect: [f32; 4],
@@ -1527,15 +1602,14 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     on_logout: Option<M>,
     content_layers: Vec<Element<'a, M, R>>,
 ) -> Element<'a, M, R> {
-    let tab_x = skin.layout.internet.internet_tab_x;
     won_root_chrome_tabs_slice(
         skin,
         size,
         &tab_labels,
         &tab_probe_keys,
         &tab_on_press,
-        &tab_x,
-        &tab_x,
+        &skin.layout.internet.internet_tab_x,
+        &skin.layout.internet.internet_tab_inactive_x,
         active_tab,
         game_tab_enabled,
         logout_label,

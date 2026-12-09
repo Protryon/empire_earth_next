@@ -1016,7 +1016,7 @@ pub enum Action {
 /// Graphics assets for the Multiplayer Staging Room screen.
 #[derive(Clone)]
 pub struct Assets {
-    won: WonSkinAssets,
+    pub(super) won: WonSkinAssets,
     /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `won::fonts`).
     fonts: LobbyFonts,
 }
@@ -2065,7 +2065,7 @@ impl WonStagingScreen {
                     swatch = swatch.on_press(Message::CycleSlotColor(idx));
                 }
                 layers.push(place_design(
-                    [812.0, y0, 835.0, y1],
+                    [812.0, y0, 834.0, y0 + 22.0],
                     size,
                     ProbeWrap::new(SLOT_COLOR_KEYS[idx], String::new(), swatch),
                 ));

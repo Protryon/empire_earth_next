@@ -106,7 +106,8 @@ impl Screen {
             Screen::LanLobby(s) => s.preload_images(),
             Screen::WonInternet(s) => s.preload_images(),
             Screen::WonStaging(s) => s.preload_images(),
-            // no full-screen picture (dialogs, the HUD, the editors)
+            // no full-screen picture (dialogs, the HUD, the editors), or screens whose large pictures are
+            // preloaded via `Runtime::preload_images_for` from cached shared assets (editors, WON dialogs)
             Screen::PauseMenu(_)
             | Screen::ChatLog(_)
             | Screen::Hud(_)
@@ -433,6 +434,26 @@ impl Runtime {
             Screen::ScenarioEditor(_) => {
                 if let Some(a) = &self.scenario_editor_assets {
                     handles.push(a.chrome.panel_bg.clone());
+                }
+            }
+            Screen::LanLobby(_) => {
+                if let Some(a) = &self.lan_lobby_assets {
+                    handles.extend(a.won.preload_handles());
+                }
+            }
+            Screen::WonInternet(_) => {
+                if let Some(a) = &self.won_internet_assets {
+                    handles.extend(a.won.preload_handles());
+                }
+            }
+            Screen::WonDialogs(_) => {
+                if let Some(a) = &self.won_dialogs_assets {
+                    handles.extend(a.won.preload_handles());
+                }
+            }
+            Screen::WonStaging(_) => {
+                if let Some(a) = &self.won_staging_assets {
+                    handles.extend(a.won.preload_handles());
                 }
             }
             _ => {}

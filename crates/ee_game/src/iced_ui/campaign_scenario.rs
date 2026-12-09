@@ -45,7 +45,7 @@ const RECT_SCENARIO_LIST: [f32; 4] = [0.05083089, 0.18122555, 0.44183773, 0.5071
 const RECT_INTRO_LABEL: [f32; 4] = [0.5591398, 0.12907432, 0.9501466, 0.15514994];
 const RECT_INTRO_TEXT: [f32; 4] = [0.5591398, 0.18122555, 0.9501466, 0.5071708];
 const RECT_DIFFICULTY_LABEL: [f32; 4] = [0.12903225, 0.5202086, 0.37341154, 0.5462842];
-pub(crate) const RECT_DIFFICULTY_COMBO: [f32; 4] = [0.12903225, 0.547588, 0.37341154, 0.5736];
+pub(crate) const RECT_DIFFICULTY_COMBO: [f32; 4] = [0.12903225, 0.547588, 0.37341154, 0.5723];
 pub(crate) const RECT_BTN_START: [f32; 4] = [0.05083089, 0.88265973, 0.44183773, 0.9908735];
 pub(crate) const RECT_BTN_BACK: [f32; 4] = [0.5591398, 0.88265973, 0.9501466, 0.9908735];
 
@@ -555,7 +555,7 @@ impl CampaignScenarioScreen {
         .placed_label(tk.combo(selected_diff, dr, font(CTL_DIFFICULTY_COMBO), BOX_BORDER, Color::WHITE));
         layers.push(theme::place(combo, dr.x, dr.y, Length::Fixed(dr.width), Length::Fixed(dr.height)));
 
-        // Start Game button (`cs_start_game_button`, control 7)
+        // Start Game button (`cs_start_game_button`, control 7: `tahoma_22_bold`, `mScaleToControl = 0`)
         let mut btn_skin = self.assets.button.clone();
         btn_skin.text_size = 22.0 * sy;
         let sr = theme::scale_frac_rect(RECT_BTN_START, size);

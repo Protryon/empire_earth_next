@@ -215,6 +215,7 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
             }
             ("lobby-rejected", None)
         }
+        #[cfg(feature = "test_profile")]
         "woninternet" => match a {
             0 => {
                 ee_won_lobby::lanview::internet_show_login_page(0);
@@ -247,6 +248,42 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
             _ => ("lobby-rejected", None),
         },
         _ => ("lobby-rejected", None),
+    }
+}
+
+fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) -> &'static str {
+    use ee_won_lobby::lanview::LobbyDialogKind as K;
+    match kind {
+        None => "none",
+        Some(K::MessageBox) => "message_box",
+        Some(K::YesNo) => "yes_no",
+        Some(K::StatusWait { .. }) => "status_wait",
+        Some(K::TermsOfUse) => "tou",
+        Some(K::Credits) => "credits",
+        Some(K::AddFriend) => "add_friend",
+        Some(K::Password) => "password",
+    }
+}
+
+fn won_subview_name(
+    on_internet: bool,
+    on_lan: bool,
+    on_create_account: bool,
+    init_failed: bool,
+    on_login: bool,
+) -> &'static str {
+    if on_internet {
+        "internet_lobby"
+    } else if on_lan {
+        "lan"
+    } else if on_create_account {
+        "create_account"
+    } else if init_failed {
+        "init_failed"
+    } else if on_login {
+        "login"
+    } else {
+        "none"
     }
 }
 
@@ -285,39 +322,28 @@ pub fn work() {
         flag(Op::FxGameAllReady, game),
         if game != 0 { gui_text(Op::FxGameNameLen, Op::FxGameNameAt, game) } else { "-".into() }
     );
-    if let Some(dialog) = ee_won_lobby::lanview::active_dialog() {
-        text.push_str(&format!(
-            "lobbydialog {}
-",
-            dialog_kind_name(dialog.kind)
-        ));
-    }
+    let subview = won_subview_name(
+        ee_won_lobby::lanview::on_internet_screen(),
+        ee_won_lobby::lanview::on_lan_screen(),
+        ee_won_lobby::lanview::internet_on_create_account(),
+        ee_won_lobby::lanview::internet_init_failed(),
+        ee_won_lobby::lanview::on_login_screen(),
+    );
+    let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog().map(|d| d.kind));
+    text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
     let mut lists = Vec::new();
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
     POSTED.store(false, Ordering::SeqCst);
+    #[cfg(feature = "test_profile")]
     match deferred_modal {
         Some(3) => ee_won_lobby::lanview::internet_show_tou(),
         Some(4) => ee_won_lobby::lanview::internet_show_credits(),
         Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
         _ => {}
     }
-}
-
-/// The snapshot's name of the lobby's active modal dialog kind (`lobbydialog <name>`: the dialogs the lobby runs
-/// through `lobbyops.rs` / `logicshell.rs`, which an iced screen may stand in for).
-pub fn dialog_kind_name(kind: ee_won_lobby::lanview::LobbyDialogKind) -> &'static str {
-    use ee_won_lobby::lanview::LobbyDialogKind as K;
-    match kind {
-        K::MessageBox => "message_box",
-        K::YesNo => "yes_no",
-        K::StatusWait { cancelable: true } => "status_wait_cancelable",
-        K::StatusWait { cancelable: false } => "status_wait",
-        K::TermsOfUse => "terms_of_use",
-        K::Credits => "credits",
-        K::AddFriend => "add_friend",
-        K::Password => "password",
-    }
+    #[cfg(not(feature = "test_profile"))]
+    let _ = deferred_modal;
 }
 
 /// Queues the lobby work on the lobby's message loop when none is queued (any thread).
@@ -368,19 +394,27 @@ mod tests {
     }
 
     #[test]
-    fn dialog_kinds_have_one_word_names() {
-        use ee_won_lobby::lanview::LobbyDialogKind as K;
-        assert_eq!(dialog_kind_name(K::MessageBox), "message_box");
-        assert_eq!(dialog_kind_name(K::StatusWait { cancelable: true }), "status_wait_cancelable");
-        assert_eq!(dialog_kind_name(K::Password), "password");
-    }
-
-    #[test]
     fn commands_parse_as_sscanf_does() {
         assert_eq!(lobby_command("wonclick 12 0"), ("wonclick".into(), 12, 0));
         assert_eq!(lobby_command("wonclickat -5 7x"), ("wonclickat".into(), -5, 7));
         assert_eq!(lobby_command("wonkey"), ("wonkey".into(), 0, 0));
         assert_eq!(lobby_command("wonselect x 3"), ("wonselect".into(), 0, 0));
         assert_eq!(lobby_command(&format!("{} 1 2", "o".repeat(40))).0.len(), 31);
+    }
+
+    #[test]
+    fn won_state_names_cover_subviews_and_dialogs() {
+        use ee_won_lobby::lanview::LobbyDialogKind as K;
+        assert_eq!(won_subview_name(true, false, false, false, false), "internet_lobby");
+        assert_eq!(won_subview_name(false, true, false, false, false), "lan");
+        assert_eq!(won_subview_name(false, false, true, false, true), "create_account");
+        assert_eq!(won_subview_name(false, false, false, true, true), "init_failed");
+        assert_eq!(won_subview_name(false, false, false, false, true), "login");
+        assert_eq!(won_subview_name(false, false, false, false, false), "none");
+        assert_eq!(won_dialog_kind_name(None), "none");
+        assert_eq!(won_dialog_kind_name(Some(K::TermsOfUse)), "tou");
+        assert_eq!(won_dialog_kind_name(Some(K::Credits)), "credits");
+        assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
+        assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");
     }
 }

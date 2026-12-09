@@ -742,7 +742,46 @@ impl Snapshot {
         let area_no_selection_visible = host.is_visible(CTL_AREA_NO_SELECTION_LABEL);
         let entry_name = host.label_text(CTL_NAME_EDIT);
         let entry_description = host.label_text(CTL_TEXT_EDIT);
-        let detail_controls = host.detail_controls(active_sub);
+        let mut detail_controls = host.detail_controls(active_sub);
+        if active_sub == TriggerSubScreen::Objects && !detail_controls.is_empty() {
+            // `editor_object.rs` shares control ID `0x849` between `near_mode` (visible "Los" combo) and
+            // `near_object` (hidden), and `0x84a` between `attribute_check` (visible "Has Attribute" check) and
+            // `attribute_min` (hidden). When `control_by_id` resolves the hidden twin, synthesize the visible
+            // counterpart at its exact toolkit rect (`editor_object.rs:447-456`).
+            if let Some(near_chk) = detail_controls.iter().find(|c| c.id == 0x848) {
+                if !detail_controls.iter().any(|c| c.id == 0x849) {
+                    let x = near_chk.rect[2] + 2.0;
+                    let y = near_chk.rect[1];
+                    let lines: Vec<String> = (0..3).map(|i| tr(host, 29001 + i)).collect();
+                    let text = lines.first().cloned().unwrap_or_default();
+                    detail_controls.push(DetailControl {
+                        id: 0x849,
+                        kind: DetailControlKind::Combo,
+                        rect: [x, y, x + 80.0, y + 19.0],
+                        text,
+                        checked: false,
+                        centered: false,
+                        lines,
+                        selected: Some(0),
+                    });
+                }
+            }
+            if detail_controls.iter().any(|c| c.id == CTL_OBJECT_AREA_CHECK)
+                && !detail_controls.iter().any(|c| c.id == CTL_OBJECT_ATTR_CHECK)
+            {
+                let text = tr(host, 30320); // IDS_HAS_ATTRIBUTE
+                detail_controls.push(DetailControl {
+                    id: CTL_OBJECT_ATTR_CHECK,
+                    kind: DetailControlKind::Check,
+                    rect: [4.0, 688.0, 114.0, 708.0],
+                    text,
+                    checked: host.is_checked(CTL_OBJECT_ATTR_CHECK),
+                    centered: false,
+                    lines: Vec::new(),
+                    selected: None,
+                });
+            }
+        }
 
         let trigger_props = read_trigger_props(host, &entry_name, &entry_description);
         let trigger_conditions = read_trigger_conditions(host);
@@ -2391,15 +2430,16 @@ impl EditorTriggersScreen {
                                 .into()
                         })
                         .collect();
-                    container(scrollable(column(rows).spacing(0)).width(Length::Fill).height(Length::Fill))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .style(move |_| container::Style {
-                            background: Some(Background::Color(dark_bg)),
-                            border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
-                            ..container::Style::default()
-                        })
-                        .into()
+                    let list_inner =
+                        container(scrollable(column(rows).spacing(0)).width(Length::Fill).height(Length::Fill))
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(dark_bg)),
+                                border: Border::default(),
+                                ..container::Style::default()
+                            });
+                    theme::bevel_frame(list_inner.into(), 3.0, true)
                 }
             };
             layers.push(place_rect(rect, el));
