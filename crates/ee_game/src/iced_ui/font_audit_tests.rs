@@ -10,9 +10,9 @@ use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, pause_menu,
-    post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash, theme,
-    won_dialogs, won_internet, won_staging,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
+    pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash,
+    theme, won_dialogs, won_internet, won_staging,
 };
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
@@ -470,6 +470,15 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
     total_calls += audit_screen("load_save", s.view::<AuditR>(SIZE), 5);
     audited += 1;
 
+    // 6b. in_game_load (file_picker InGameLoad form 4 with real English texts + 2 save files)
+    let s = file_picker::FilePicker::new(
+        file_picker::FilePickerKind::InGameLoad,
+        file_picker::Assets::synthetic(),
+        file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::InGameLoad),
+    );
+    total_calls += audit_screen("in_game_load", s.view::<AuditR>(SIZE), 5);
+    audited += 1;
+
     // 7. scenario_picker (file_picker Scenario with real English texts + 2 scenario files)
     let s = file_picker::FilePicker::new(
         file_picker::FilePickerKind::Scenario,
@@ -836,6 +845,21 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
     total_calls += audit_screen("won_staging", s.view::<AuditR>(SIZE), 10);
     audited += 1;
 
-    assert_eq!(audited, 29, "every one of the 29 iced screens must be audited");
+    // 31. modal_dialog (EEUIFError Question mode with real localized strings: Yes=30288, No=30289)
+    let md_snap = modal_dialog::Snapshot {
+        mode: modal_dialog::DialogMode::Question,
+        message: real_str(10013),
+        align: modal_dialog::TextAlign::Center,
+        ok_label: real_str(30288),
+        no_label: real_str(30289),
+        cancel_label: String::new(),
+        edit_text: String::new(),
+        is_password: false,
+    };
+    let s = modal_dialog::ModalDialogScreen::new(modal_dialog::Assets::synthetic(), md_snap);
+    total_calls += audit_screen("modal_dialog", s.view::<AuditR>(SIZE), 3);
+    audited += 1;
+
+    assert_eq!(audited, 31, "every one of the 31 iced screens must be audited");
     eprintln!("OK: audited {audited} iced screens with {total_calls} total non-empty text draw calls");
 }

@@ -34,6 +34,7 @@ mod golden;
 pub mod hud;
 pub mod lan_lobby;
 pub mod main_menu;
+pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
 pub mod random_map;
@@ -90,6 +91,8 @@ pub const FORM_RANDOM_MAP: u32 = 26;
 pub const FORM_CAMPAIGN: u32 = 8;
 /// The single player load game form (`dbuiforms.csv`, `single_player_load_game_screen`).
 pub const FORM_SP_LOAD: u32 = 13;
+/// The in-game load game form (`dbuiforms.csv`, `in_game_scenario_load_game_screen`).
+pub const FORM_IN_GAME_LOAD: u32 = 4;
 /// The scenario picker form (`dbuiforms.csv`, `scenario_load_screen`).
 pub const FORM_SCENARIO_LOAD: u32 = 20;
 /// The in-game pause/options menu (`dbuiforms.csv`, `in_game_options_form`).
@@ -134,6 +137,8 @@ pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
 /// The WON Internet lobby & account screens (`ee_won_lobby` Internet/Login mode).
 pub const FORM_WON_INTERNET: u32 = won_internet::FORM_WON_INTERNET;
+/// The generic modal dialog (`EEUIFError`, `screens/dialog.rs`).
+pub const FORM_MODAL_DIALOG: u32 = modal_dialog::FORM_MODAL_DIALOG;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +149,7 @@ pub enum ScreenId {
     RandomMap,
     Campaign,
     LoadSave,
+    InGameLoad,
     ScenarioPicker,
     PauseMenu,
     ChatLog,
@@ -170,15 +176,17 @@ pub enum ScreenId {
     WonInternet,
     WonDialogs,
     WonStaging,
+    ModalDialog,
 }
 
-const ALL_SCREENS: [ScreenId; 32] = [
+const ALL_SCREENS: [ScreenId; 34] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
     ScreenId::RandomMap,
     ScreenId::Campaign,
     ScreenId::LoadSave,
+    ScreenId::InGameLoad,
     ScreenId::ScenarioPicker,
     ScreenId::PauseMenu,
     ScreenId::ChatLog,
@@ -205,6 +213,7 @@ const ALL_SCREENS: [ScreenId; 32] = [
     ScreenId::WonInternet,
     ScreenId::WonDialogs,
     ScreenId::WonStaging,
+    ScreenId::ModalDialog,
 ];
 
 impl ScreenId {
@@ -220,6 +229,7 @@ impl ScreenId {
             ScreenId::RandomMap => FORM_RANDOM_MAP,
             ScreenId::Campaign => FORM_CAMPAIGN,
             ScreenId::LoadSave => FORM_SP_LOAD,
+            ScreenId::InGameLoad => FORM_IN_GAME_LOAD,
             ScreenId::ScenarioPicker => FORM_SCENARIO_LOAD,
             ScreenId::PauseMenu => FORM_PAUSE_MENU,
             ScreenId::ChatLog => FORM_CHAT_LOG,
@@ -242,6 +252,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
             ScreenId::WonInternet => FORM_WON_INTERNET,
+            ScreenId::ModalDialog => FORM_MODAL_DIALOG,
             ScreenId::EditorTriggers | ScreenId::WonDialogs | ScreenId::WonStaging => return None,
         })
     }
@@ -256,6 +267,7 @@ impl ScreenId {
             FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
             FORM_CAMPAIGN => Some(ScreenId::Campaign),
             FORM_SP_LOAD => Some(ScreenId::LoadSave),
+            FORM_IN_GAME_LOAD => Some(ScreenId::InGameLoad),
             FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
             FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
             FORM_CHAT_LOG => Some(ScreenId::ChatLog),
@@ -278,6 +290,7 @@ impl ScreenId {
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
             FORM_WON_INTERNET => Some(ScreenId::WonInternet),
+            FORM_MODAL_DIALOG => Some(ScreenId::ModalDialog),
             _ => None,
         }
     }
@@ -311,7 +324,7 @@ impl ScreenId {
             ScreenId::Settings => s.mIcedSettings,
             ScreenId::RandomMap => s.mIcedRandomMap && !crate::gamecpp::records::lobby_options().mIsMultiplayer,
             ScreenId::Campaign => s.mIcedCampaign,
-            ScreenId::LoadSave => s.mIcedLoadSave,
+            ScreenId::LoadSave | ScreenId::InGameLoad => s.mIcedLoadSave,
             ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
             ScreenId::PauseMenu => s.mIcedPauseMenu,
             ScreenId::ChatLog => s.mIcedChatLog,
@@ -335,6 +348,7 @@ impl ScreenId {
             ScreenId::WonInternet => s.mIcedWonInternet,
             ScreenId::WonDialogs => s.mIcedWonDialogs,
             ScreenId::WonStaging => s.mIcedWonStaging,
+            ScreenId::ModalDialog => s.mIcedModalDialog,
         };
         flag && !mailbox(|m| m.failed.contains(self))
     }
@@ -351,6 +365,7 @@ impl ScreenId {
                 | ScreenId::RandomMap
                 | ScreenId::Campaign
                 | ScreenId::LoadSave
+                | ScreenId::InGameLoad
                 | ScreenId::ScenarioPicker
                 | ScreenId::PostGame
                 | ScreenId::CivBuilder
@@ -386,6 +401,7 @@ impl ScreenId {
             ScreenId::RandomMap => "random map setup",
             ScreenId::Campaign => "campaign picker",
             ScreenId::LoadSave => "load game screen",
+            ScreenId::InGameLoad => "in-game load game screen",
             ScreenId::ScenarioPicker => "scenario picker",
             ScreenId::PauseMenu => "pause menu",
             ScreenId::ChatLog => "chat log dialog",
@@ -412,6 +428,7 @@ impl ScreenId {
             ScreenId::WonInternet => "WON Internet lobby",
             ScreenId::WonDialogs => "WON multiplayer dialogs",
             ScreenId::WonStaging => "multiplayer staging room",
+            ScreenId::ModalDialog => "modal dialog",
         }
     }
 }
@@ -860,14 +877,22 @@ pub fn fixture_lines() -> String {
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
-    mailbox(|m| {
+    let ok = mailbox(|m| {
         if form == 0 || m.stack.is_empty() || m.top_form != form {
             return false;
         }
         let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
         true
-    })
+    });
+    #[cfg(not(test))]
+    if ok {
+        let manager = ui_manager();
+        if !manager.is_null() {
+            direct::manager_call(manager, EeUiManagerCall::RedrawAll, 0, 0, 0);
+        }
+    }
+    ok
 }
 
 /// The characters the fixture's `itype` clear deletes (more than any input takes).
