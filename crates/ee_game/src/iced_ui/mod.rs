@@ -746,18 +746,21 @@ fn debug_out(text: &str) {
     ee_base::error::debug_out_str(&format!("!{text}"));
 }
 
-/// Derives iced's own drawn editor tab and trigger sub-screen `(tab, trigger_sub)` purely from iced's rendered
-/// widget probe tree (`probed`), independent of any toolkit slot.
+/// Extended iced probed editor state: `(tab, trigger_sub, players_page, ui_hidden)`.
 ///
-/// Tab indices match `editor_form` (`0=Map, 1=Elevation, 2=Terrain, 3=Units, 4=Triggers, 5=Players, 6=Instructions`).
-/// Trigger sub-screen indices match `editor_tscreen` (`0=Triggers, 1=Conditions, 2=Effects, 3=Objects, 4=Areas`, or
-/// `-1` when not on a trigger sub-screen). Returns `None` when `probed` does not contain a recognized editor body.
-pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
+/// - `tab`: `0=Map, 1=Elevation, 2=Terrain, 3=Units, 4=Triggers, 5=Players, 6=Instructions`.
+/// - `trigger_sub`: `0..=4` when on Triggers, else `-1`.
+/// - `players_page`: `0=Page1, 1=Page2, 2=AI, 3=Tech, 4=Options` when on Players, else `-1`.
+/// - `ui_hidden`: `1` when the editor workbench is hidden via Hide UI, else `0`.
+pub fn probed_editor_state_ext(probed: &[ee_iced::Probed]) -> Option<(i32, i32, i32, i32)> {
     let has = |key: &str| probed.iter().any(|p| p.key == key);
 
     // 1. EditorTriggers screen (`et_*` body widgets — always editor tab 4).
     if has("et_entry_tree") || has("et_btn_new") || has("et_chk_hide_ui") {
-        let sub = if has("et_cond_type_combo") || has("et_condition_props") {
+        let ui_hidden = i32::from(has("et_chk_hide_ui") && !has("et_entry_tree") && !has("et_btn_new"));
+        let sub = if ui_hidden != 0 {
+            -1
+        } else if has("et_cond_type_combo") || has("et_condition_props") {
             1
         } else if has("et_eff_type_combo") || has("et_action_palette") || has("et_effect_props") {
             2
@@ -772,7 +775,7 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
         } else {
             0
         };
-        return Some((4, sub));
+        return Some((4, sub, -1, ui_hidden));
     }
 
     // 2. EditorSubscreens full-view tabs (`esub_*` body widgets).
@@ -782,7 +785,10 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
         || has("esub_map_props")
         || has("esub_map_create_btn")
     {
-        return Some((0, -1));
+        return Some((0, -1, -1, 0));
+    }
+    if has("esub_tech_player_label") || has("esub_tech_enabled_list") {
+        return Some((5, -1, 3, 0));
     }
     if has("esub_players_general")
         || has("esub_players_diplomacy")
@@ -791,39 +797,57 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
         || has("esub_players_set_all")
         || has("esub_players_page_general")
     {
-        return Some((5, -1));
+        let pp = if has("esub_players_page2_body") {
+            1
+        } else if has("esub_players_ai_body") {
+            2
+        } else if has("esub_players_options_body") {
+            4
+        } else {
+            0
+        };
+        return Some((5, -1, pp, 0));
     }
     if has("esub_instr_media") || has("esub_instr_texts") || has("esub_instr_import") {
-        return Some((6, -1));
+        return Some((6, -1, -1, 0));
     }
     if has("esub_areas_tree") || has("esub_area_props") {
-        return Some((4, 4));
+        return Some((4, 4, -1, 0));
     }
     if has("esub_groups_tree") || has("esub_group_props") {
-        return Some((3, -1));
+        return Some((3, -1, -1, 0));
     }
 
     // 3. ScenarioEditor bottom-panel tabs (`se_*` body widgets — never the always-present bottom tab strip).
+    if has("se_chk_hide_ui") && !has("se_tab_map") {
+        return Some((0, -1, -1, 1));
+    }
     if has("se_btn_create_map") {
-        return Some((0, -1));
+        return Some((0, -1, -1, 0));
     }
     if has("se_elev_hills") || has("se_elev_cliffs") || has("se_elev_cliff_paths") || has("se_elevation_props") {
-        return Some((1, -1));
+        return Some((1, -1, -1, 0));
     }
     if has("se_terrain_mode_paint") || has("se_terrain_mode_bulldozer") || has("se_terrain_palette") {
-        return Some((2, -1));
+        return Some((2, -1, -1, 0));
     }
     if has("se_unit_palette") || has("se_unit_props") {
-        return Some((3, -1));
+        return Some((3, -1, -1, 0));
     }
     if has("se_trigger_tree") || has("se_trigger_props") {
-        return Some((4, -1));
+        return Some((4, -1, -1, 0));
     }
     if has("se_player_props") {
-        return Some((5, -1));
+        return Some((5, -1, -1, 0));
     }
 
     None
+}
+
+/// Derives iced's own drawn editor tab and trigger sub-screen `(tab, trigger_sub)` purely from iced's rendered
+/// widget probe tree (`probed`), independent of any toolkit slot.
+pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
+    probed_editor_state_ext(probed).map(|(tab, sub, _, _)| (tab, sub))
 }
 
 /// The fixture's `ui-state.txt` lines for the screen: `iced <n> <key> <x> <y> <width> <height>` (the game's pixels),
@@ -840,8 +864,10 @@ pub fn fixture_lines() -> String {
             return String::new();
         }
         let mut out = String::new();
-        if let Some((tab, sub)) = probed_editor_state(&m.probed) {
-            out.push_str(&format!("iced_editor_tab {tab} iced_trigger_sub {sub}\n"));
+        if let Some((tab, sub, pp, hidden)) = probed_editor_state_ext(&m.probed) {
+            out.push_str(&format!(
+                "iced_editor_tab {tab} iced_trigger_sub {sub} iced_players_page {pp} iced_ui_hidden {hidden}\n"
+            ));
         }
         for (n, p) in m.probed.iter().enumerate() {
             let b = p.bounds;

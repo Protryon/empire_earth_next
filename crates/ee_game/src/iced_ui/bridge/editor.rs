@@ -545,13 +545,13 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x837, 0x838, 0x84c, 0x84d] {
                 push(id, K::Edit, false);
             }
-            for id in [0x839, 0x83a, 0x83b, 0x83c, 0x83d, 0x83e, 0x83f, 0x840, 0x855, 0x856] {
+            for id in [0x839, 0x83a, 0x83b, 0x83c, 0x83d, 0x83e, 0x83f, 0x840, 0x845, 0x855, 0x856] {
                 push(id, K::Label, false);
             }
             for id in [0x841, 0x842, 0x843, 0x847, 0x849, 0x84b, 0x84f, 0x851, 0x853, 0x854] {
                 push(id, K::Combo, false);
             }
-            for id in [0x844, 0x845, 0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852, 0x857] {
+            for id in [0x844, 0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852, 0x857] {
                 push(id, K::Check, false);
             }
         }
@@ -602,6 +602,11 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                     0,
                     0,
                 );
+            } else if control == editor_triggers::CTL_HIDE_UI_CHECKBOX {
+                let ctl = control_by_id(form, control);
+                if !ctl.is_null() {
+                    direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::CheckToggle, 0, 0);
+                }
             } else {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
