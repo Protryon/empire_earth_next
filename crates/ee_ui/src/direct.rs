@@ -261,6 +261,11 @@ pub fn form_by_id(manager: Cpp, id: u32) -> Cpp {
     manager_call(manager, EeUiManagerCall::FormById, id as isize, 0, 0) as Cpp
 }
 
+/// The manager's `GetCurrentForm()`, or null if the stack is empty.
+pub fn manager_current_form(manager: Cpp) -> Cpp {
+    self::manager(manager).map_or(core::ptr::null_mut(), |m| m.current_form_ptr())
+}
+
 /// The manager's `GetStackedForm(index)`, or null if out of bounds.
 pub fn manager_stacked_form(manager: Cpp, index: usize) -> Cpp {
     self::manager(manager).map_or(core::ptr::null_mut(), |m| m.stacked_form_ptr(index))
