@@ -12,6 +12,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_path_after_load: crate::path_host::ee_path_after_load,
     ee_path_after_load_last: crate::path_host::ee_path_after_load_last,
     ee_cp_animal_host: crate::gamecpp::player_hosts::hosts::ee_cp_animal_host,
+    ee_cp_animal_fields: crate::gamecpp::player_hosts::hosts::cp_animal_fields,
     ee_cp_player_host: crate::gamecpp::player_hosts::hosts::ee_cp_player_host,
     ee_cp_engine_sees_all: crate::ai_host::ee_cp_engine_sees_all,
     ee_cp_engine_fills_garrison: crate::ai_host::ee_cp_engine_fills_garrison,
