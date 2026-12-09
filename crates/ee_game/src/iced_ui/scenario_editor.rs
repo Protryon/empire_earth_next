@@ -733,8 +733,9 @@ impl EditorChromeAssets {
         };
         let unit_panel_bg = match unit_panel_rgba {
             Some(u) if u.width >= 224 && u.height >= 256 => {
-                // `scenunit.png` is 256x256 tiled vertically to cover 224x606 (`editor_unit.rs:82`).
-                let tiled = Rgba::tiles(&[u.clone(), u.clone(), u.clone()], 1);
+                // `scenunit.png` is 256x256 tiled vertically at 255px stride to cover 224x606 (`editor_unit.rs:82`).
+                let tile = u.cut(0..224, 0..255);
+                let tiled = Rgba::tiles(&[tile.clone(), tile.clone(), tile], 1);
                 tiled.cut(0..224, 0..606.min(tiled.height)).handle()
             }
             Some(u) => u.handle(),
@@ -1942,7 +1943,7 @@ impl ScenarioEditorScreen {
                     }
                 };
 
-                // 3. World Player / Players radios (`editor_unit.rs:333-336`: x=0, y=30 & 52, w=140, h=20)
+                // 3. World Player / Players radios (`editor_unit.rs:333-336`: x=0, y=30 & 51, w=140, h=20)
                 layers.push(place(
                     0.0,
                     30.0,
@@ -1956,7 +1957,7 @@ impl ScenarioEditorScreen {
                 ));
                 layers.push(place(
                     0.0,
-                    52.0,
+                    51.0,
                     140.0,
                     20.0,
                     make_unit_radio(
@@ -1997,7 +1998,7 @@ impl ScenarioEditorScreen {
                 ]
                 .spacing(0.0)
                 .align_y(alignment::Vertical::Center);
-                layers.push(place(0.0, 74.0, 140.0, 19.0, p_combo.into()));
+                layers.push(place(0.0, 72.0, 140.0, 19.0, p_combo.into()));
 
                 // 5. Sort label (`editor_unit.rs:338`: x=145, y=30, w=67, h=16) & Alpha/Epoch/Family radios
                 let sort_rect = Rectangle { x: 0.0, y: 0.0, width: 67.0 * sx, height: 16.0 * sy };
@@ -2032,7 +2033,7 @@ impl ScenarioEditorScreen {
                 for i in 0..3 {
                     layers.push(place(
                         145.0,
-                        48.0 + i as f32 * 22.0,
+                        47.0 + i as f32 * 21.0,
                         67.0,
                         20.0,
                         make_unit_radio(
@@ -2043,8 +2044,8 @@ impl ScenarioEditorScreen {
                     ));
                 }
 
-                // 6. Unit class list (`editor_unit.rs:351-359`: 0, 125, 212x481; Tahoma 10, blue selection, 2px bevel + scrollbar)
-                let row_h = 12.5 * sy;
+                // 6. Unit class list (`editor_unit.rs:351-359`: 0, 125, 212x481; Tahoma 10, blue selection, 3px bevel + scrollbar)
+                let row_h = 12.0 * sy;
                 let row_font = self.fonts.get(Face::Sans, 10, false);
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.unit_palette.len());
                 for item in &self.snapshot.unit_palette {
@@ -2052,7 +2053,7 @@ impl ScenarioEditorScreen {
                     let row_content: Element<'_, Message, R> = if let Some(ref tf) = row_font {
                         let mut glyphs = Vec::new();
                         let baseline = tf.ascent() as f32;
-                        tf.place(item.label.as_str(), 2.0 * sx, baseline, &mut glyphs);
+                        tf.place(item.label.as_str(), 0.0, baseline, &mut glyphs);
                         tf.text(glyphs, gold).width(Length::Fill).height(Length::Fill).into()
                     } else {
                         container(text(item.label.as_str()).font(font).size(text_sz).color(gold))
@@ -2086,8 +2087,8 @@ impl ScenarioEditorScreen {
                     border: Border::default(),
                     ..container::Style::default()
                 });
-                let list_bevel = theme::bevel_frame(list_rows.into(), 2.0, true);
-                let sb_w = 19.0;
+                let list_bevel = theme::bevel_frame(list_rows.into(), 3.0, true);
+                let sb_w = 20.0;
                 let sb_btn = 20.0;
                 let unit_sb = column![
                     image::Image::new(self.assets.chrome.scroll_up_normal.clone())
@@ -2108,7 +2109,7 @@ impl ScenarioEditorScreen {
                 .height(Length::Fill);
                 let list_el = Stack::with_children(vec![
                     list_bevel,
-                    theme::place(unit_sb, 212.0 * sx - 19.0, 2.0, Length::Fixed(19.0), Length::Fixed(477.0 * sy)),
+                    theme::place(unit_sb, 212.0 * sx - 21.0, 3.0, Length::Fixed(20.0), Length::Fixed(475.0 * sy)),
                 ])
                 .width(Length::Fill)
                 .height(Length::Fill);
