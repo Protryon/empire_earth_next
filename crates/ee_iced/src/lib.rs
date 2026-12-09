@@ -31,7 +31,7 @@ pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
-pub use font_audit::{audit_rendered_fonts, FontAuditRenderer};
+pub use font_audit::{audit_rendered_fonts, audit_rendered_fonts_with_count, FontAuditRenderer};
 pub use hud_widgets::{
     subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
     MinimapButton, MinimapEvent, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
