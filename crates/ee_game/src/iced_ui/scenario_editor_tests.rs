@@ -272,10 +272,10 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
         vec![Action::ScenarioEvent(EE_SCREENS_SE_NEW_ENTRY)]
     );
 
-    // Hide UI toggle
-    screen.update(Message::ToggleHideUi);
+    // Hide UI toggle emits toolkit control trigger action
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
     assert!(screen.snapshot().ui_hidden);
-    screen.update(Message::ToggleHideUi);
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
     assert!(!screen.snapshot().ui_hidden);
 }
 
@@ -345,6 +345,7 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
         "se_brush_tiny",
         "se_brush_huge",
         "se_terrain_palette",
+        "se_chk_hide_ui",
     ] {
         assert!(keys.contains(&expected), "missing probed key {expected} in {keys:?}");
     }
@@ -483,5 +484,119 @@ fn toolbar_and_tab_actions_emit_valid_scenario_editor_events() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let mut host = FakeEditorHost::sample();
     let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
-    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("scenario_editor", |size| screen.view::<Cpu>(size));
+    for viewport in crate::iced_ui::golden::LAYOUT_VIEWPORTS {
+        let mut renderer = Cpu::new(Font::DEFAULT, Pixels(16.0));
+        let probed = ee_iced::probe::probe(screen.view::<Cpu>(viewport), viewport, &mut renderer);
+        assert!(!probed.is_empty());
+        for p in &probed {
+            let b = p.bounds;
+            assert!(b.width > 0.0 && b.height > 0.0, "{} non-positive {b:?}", p.key);
+            assert!(
+                b.x >= -1.0
+                    && b.y >= -1.0
+                    && b.x + b.width <= viewport.width + 1.0
+                    && b.y + b.height <= viewport.height + 1.0,
+                "{} out of bounds {b:?} at {viewport:?}",
+                p.key
+            );
+        }
+        // Check non-overlap for all sibling pairs except `se_chk_hide_ui` (849..869, 718..738), which intentionally
+        // sits on the toolkit's bottom-left minimap corner over `hud_minimap` and the corner of `se_btn_exit`.
+        for i in 0..probed.len() {
+            for j in (i + 1)..probed.len() {
+                let (ka, kb) = (probed[i].key, probed[j].key);
+                if matches!(
+                    (ka, kb),
+                    ("se_btn_exit" | "hud_minimap", "se_chk_hide_ui")
+                        | ("se_chk_hide_ui", "se_btn_exit" | "hud_minimap")
+                ) {
+                    continue;
+                }
+                let (a, b) = (probed[i].bounds, probed[j].bounds);
+                let overlaps = a.x < b.x + b.width - 1.5
+                    && a.x + a.width > b.x + 1.5
+                    && a.y < b.y + b.height - 1.5
+                    && a.y + a.height > b.y + 1.5;
+                assert!(
+                    !overlaps,
+                    "scenario_editor: widgets `{ka}` ({a:?}) and `{kb}` ({b:?}) overlap at {viewport:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
+    use iced_core::renderer::Headless;
+    theme::load_test_fonts();
+    let render_rgba = |s: &ScenarioEditorScreen| -> Vec<u8> {
+        let mut r = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+        let mut elem = s.view::<Cpu>(SIZE);
+        let mut tree = iced_core::widget::Tree::new(&elem);
+        let node = elem.as_widget_mut().layout(&mut tree, &r, &iced_core::layout::Limits::new(Size::ZERO, SIZE));
+        let viewport = Rectangle::with_size(SIZE);
+        elem.as_widget().draw(
+            &tree,
+            &mut r,
+            &Theme::Dark,
+            &iced_core::renderer::Style { text_color: Color::WHITE },
+            iced_core::Layout::new(&node),
+            iced_core::mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        r.screenshot(iced_core::Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK)
+    };
+
+    let mut host = FakeEditorHost::sample();
+    // Build assets with distinct checked (green) vs unchecked (red) checkbox sprites so we verify visual state.
+    let mut assets = synthetic_assets();
+    assets.chrome.controls.checkbox.checked = iced_core::image::Handle::from_rgba(2, 2, [0, 220, 0, 255].repeat(4));
+    assets.chrome.controls.checkbox.unchecked = iced_core::image::Handle::from_rgba(2, 2, [220, 0, 0, 255].repeat(4));
+
+    let mut screen = ScenarioEditorScreen::new(assets, Snapshot::read(&mut host));
+    assert!(!screen.snapshot().ui_hidden);
+
+    // 1. Visible mode: checkbox is probed at (849, 718, 20x20), renders checked (green), and clicking emits ToggleHideUi.
+    let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let probed_vis = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let chk_vis = probed_vis.iter().find(|p| p.key == "se_chk_hide_ui").expect("visible mode draws se_chk_hide_ui");
+    assert!((chk_vis.bounds.x - 849.0).abs() < 1.0 && (chk_vis.bounds.y - 718.0).abs() < 1.0);
+    assert!((chk_vis.bounds.width - 20.0).abs() < 1.0 && (chk_vis.bounds.height - 20.0).abs() < 1.0);
+
+    let px_vis = render_rgba(&screen);
+    let idx = (728 * 1024 + 859) * 4;
+    assert!(px_vis[idx + 1] > 180 && px_vis[idx] < 50, "visible Hide UI should render checked (green) sprite");
+
+    let mut ui_vis: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    ui_vis.point_at(chk_vis.bounds.center());
+    ui_vis.simulate(ee_iced::events::click_at(chk_vis.bounds.center()));
+    let msgs: Vec<Message> = ui_vis.into_messages().collect();
+    assert_eq!(msgs, vec![Message::ToggleHideUi]);
+
+    // 2. Dispatching ToggleHideUi emits Action::TriggerControl(CTL_HIDE_UI_CHECKBOX); host updates & refresh_snapshot keeps ui_hidden=true.
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert!(screen.snapshot().ui_hidden);
+    host.ui_hidden = true;
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(screen.snapshot().ui_hidden, "refresh_snapshot must keep ui_hidden=true once host reflects toggle");
+
+    // 3. Hidden mode: only checkbox is probed at (849, 718, 20x20), renders unchecked (red), and clicking emits ToggleHideUi.
+    let probed_hid = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    assert_eq!(probed_hid.len(), 1);
+    assert_eq!(probed_hid[0].key, "se_chk_hide_ui");
+    let px_hid = render_rgba(&screen);
+    assert!(px_hid[idx] > 180 && px_hid[idx + 1] < 50, "hidden Hide UI should render unchecked (red) sprite");
+
+    let mut ui_hid: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    ui_hid.point_at(probed_hid[0].bounds.center());
+    ui_hid.simulate(ee_iced::events::click_at(probed_hid[0].bounds.center()));
+    assert_eq!(ui_hid.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
+
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    host.ui_hidden = false;
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(!screen.snapshot().ui_hidden);
 }

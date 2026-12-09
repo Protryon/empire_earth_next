@@ -1459,7 +1459,7 @@ impl EditorTriggersScreen {
             }
             Message::ToggleHideUi => {
                 self.snapshot.ui_hidden = !self.snapshot.ui_hidden;
-                Vec::new()
+                vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]
             }
             Message::EntryToolbar(op) => {
                 if op == EntryToolbarOp::ShowDebugIds {
@@ -1687,7 +1687,7 @@ impl EditorTriggersScreen {
         if self.snapshot.ui_hidden {
             let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
             let chk = button(
-                image::Image::new(self.assets.chrome.controls.checkbox.checked.clone())
+                image::Image::new(self.assets.chrome.controls.checkbox.unchecked.clone())
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .content_fit(ContentFit::Fill),
@@ -2124,7 +2124,7 @@ impl EditorTriggersScreen {
             },
         ));
 
-        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`851, 719, 16x16`)
+        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`849, 718, 20x20`)
         layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
         let hide_ui_icon = if self.snapshot.ui_hidden {
             &self.assets.chrome.controls.checkbox.unchecked
@@ -2142,12 +2142,9 @@ impl EditorTriggersScreen {
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(Message::ToggleHideUi);
-        layers.push(place(
-            851.0,
-            719.0,
-            16.0,
-            16.0,
-            ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), hide_ui_btn).into(),
+        layers.push(place_rect(
+            scale_rect(RECT_HIDE_UI_CHECKBOX, size),
+            ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), hide_ui_btn),
         ));
 
         // 9. Active combo dropdown overlay (rendered above all panels so options are clickable)

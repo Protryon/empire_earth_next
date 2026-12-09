@@ -920,7 +920,7 @@ impl ScenarioEditorScreen {
             },
             Message::ToggleHideUi => {
                 self.snapshot.ui_hidden = !self.snapshot.ui_hidden;
-                Vec::new()
+                vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]
             }
             Message::CyclePlayer(delta) => {
                 if !self.snapshot.players.is_empty() {
@@ -1029,20 +1029,28 @@ impl ScenarioEditorScreen {
         let sx = size.width / DESIGN.width;
         let sy = size.height / DESIGN.height;
 
+        let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
+        let hide_ui_icon = if self.snapshot.ui_hidden {
+            &self.assets.chrome.controls.checkbox.unchecked
+        } else {
+            &self.assets.chrome.controls.checkbox.checked
+        };
+        let hide_ui_chk = button(
+            image::Image::new(hide_ui_icon.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(Message::ToggleHideUi);
+        let hide_ui_layer =
+            place_rect(hide_rect, ProbeWrap::new("se_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), hide_ui_chk));
+
         if self.snapshot.ui_hidden {
-            let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
-            let chk = button(
-                image::Image::new(self.assets.chrome.controls.checkbox.checked.clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .content_fit(ContentFit::Fill),
-            )
-            .padding(0)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
-            .on_press(Message::ToggleHideUi);
-            return place_rect(hide_rect, ProbeWrap::new("se_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), chk));
+            return hide_ui_layer;
         }
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
@@ -1071,8 +1079,9 @@ impl ScenarioEditorScreen {
             Message::Toolbar,
         ));
 
-        // 4. Bottom-right minimap (`854.16..1024, 598.16..768`)
+        // 4. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`849, 718, 20x20`)
         layers.push(view_editor_minimap::<Message, R>(size, self.active_minimap()));
+        layers.push(hide_ui_layer);
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
