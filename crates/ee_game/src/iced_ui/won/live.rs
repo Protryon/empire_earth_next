@@ -40,13 +40,21 @@ fn lobby_modal_open() -> bool {
 
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
 pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
+    use ee_won_lobby::lanview::LobbyDialogKind;
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
-    let state = shown.then(|| LobbyState {
-        modal: lobby_modal_open(),
-        iced_dialog: ee_won_lobby::lanview::active_dialog().is_some(),
-        in_game: ee_won_lobby::lanview::in_game(),
-        internet: ee_won_lobby::gameprv::ee_won_lobby_on_login_screen() || ee_won_lobby::lanview::on_internet_screen(),
-        lan: ee_won_lobby::lanview::on_lan_screen(),
+    let state = shown.then(|| {
+        let dlg = ee_won_lobby::lanview::active_dialog();
+        let internet_dialog =
+            matches!(dlg.as_ref().map(|d| d.kind), Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
+        LobbyState {
+            modal: lobby_modal_open(),
+            iced_dialog: dlg.is_some() && !internet_dialog,
+            internet_dialog,
+            in_game: ee_won_lobby::lanview::in_game(),
+            internet: ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
+                || ee_won_lobby::lanview::on_internet_screen(),
+            lan: ee_won_lobby::lanview::on_lan_screen(),
+        }
     });
     super::choose_stack(state, ScreenId::is_enabled)
 }
@@ -54,8 +62,13 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
 /// The platform wait's filter (UI thread): `None` as a wait begins, then each event; true takes the event.
 fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
     let Some(input) = event else {
+        use ee_won_lobby::lanview::LobbyDialogKind;
         let depth = ee_won_lobby::lanview::dialog_depth();
-        let won_dialogs_on = ScreenId::WonDialogs.is_enabled();
+        let dlg = ee_won_lobby::lanview::active_dialog();
+        let internet_dialog =
+            matches!(dlg.as_ref().map(|d| d.kind), Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
+        let won_dialogs_on =
+            ScreenId::WonDialogs.is_enabled() || (internet_dialog && ScreenId::WonInternet.is_enabled());
         let covered = lobby_covered();
         let modal = lobby_modal_open();
         MODAL_PUMP.with(|pump| {
@@ -177,6 +190,24 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
         Vec::new()
     }
+
+    fn active_sub_view(&mut self) -> Option<won_internet::WonSubView> {
+        use ee_won_lobby::lanview::LobbyDialogKind;
+        if let Some(d) = ee_won_lobby::lanview::active_dialog() {
+            match d.kind {
+                LobbyDialogKind::TermsOfUse => return Some(won_internet::WonSubView::TermsOfUse),
+                LobbyDialogKind::Credits => return Some(won_internet::WonSubView::Credits),
+                _ => {}
+            }
+        }
+        if ee_won_lobby::lanview::on_internet_screen() {
+            Some(won_internet::WonSubView::InternetLobby)
+        } else if ee_won_lobby::lanview::internet_on_create_account() {
+            Some(won_internet::WonSubView::CreateAccount)
+        } else {
+            Some(won_internet::WonSubView::Login)
+        }
+    }
 }
 
 struct LiveWonDialogsHost;
@@ -198,6 +229,15 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
             ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
                 won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
             }
+            ee_won_lobby::lanview::LobbyDialogKind::AddFriend => {
+                won_dialogs::WonDialog::AddFriend(won_dialogs::AddFriendDialog::new())
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::Password => {
+                won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(d.details))
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse | ee_won_lobby::lanview::LobbyDialogKind::Credits => {
+                return None;
+            }
         })
     }
 }
@@ -215,12 +255,15 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
+        won_internet::Action::SelectRootTab(won_internet::RootTab::Lan) => ee_won_lobby::lanview::show_lan_screen(),
+        won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
+        won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
+            ee_won_lobby::lanview::end_dialog(false);
+        }
         won_internet::Action::SelectRootTab(_)
         | won_internet::Action::OpenOptions
         | won_internet::Action::Login { .. }
         | won_internet::Action::CreateAccount { .. }
-        | won_internet::Action::AcceptTou
-        | won_internet::Action::DeclineTou
         | won_internet::Action::JoinRoom { .. }
         | won_internet::Action::CreateRoom { .. }
         | won_internet::Action::JoinGame { .. }
