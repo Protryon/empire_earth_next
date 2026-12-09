@@ -287,8 +287,7 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                 0
             }
             EE_UNITS_CU_AFFECTING_KIND => {
-                let items = rec::cx(u).mAffectingAreaEffects.mItems;
-                let ae = *items.add(b as usize) as usize;
+                let ae = rec::cx(u).mAffectingAreaEffects.items()[b as usize] as usize;
                 let ae_fields =
                     (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
                 let tmpl = (*ae_fields).mTemplate as usize;
@@ -297,8 +296,7 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                 (*tmpl_fields).mKind as i64
             }
             EE_UNITS_CU_SET_OUT_EFFECT => {
-                let items = rec::cx(u).mAffectingAreaEffects.mItems;
-                let ae = *items.add(b as usize) as usize;
+                let ae = rec::cx(u).mAffectingAreaEffects.items()[b as usize] as usize;
                 let ae_fields =
                     (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
                 let tmpl = (*ae_fields).mTemplate as usize;

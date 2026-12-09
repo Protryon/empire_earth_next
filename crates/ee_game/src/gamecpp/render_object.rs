@@ -984,7 +984,7 @@ impl FillHost for GameFill {
         let list = &super::records::cx(super::records::complex_of(unit)).mAffectingAreaEffects;
         // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
         #[cfg(not(test))]
-        for &item in super::slice_from_raw(list.mItems, list.mCount) {
+        for &item in list.items() {
             let effect = item as usize;
             let template =
                 crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));

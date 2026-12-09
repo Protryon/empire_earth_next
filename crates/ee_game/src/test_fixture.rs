@@ -1155,11 +1155,10 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     return Some(0);
                 }
                 let list = &rec::cx(p).mAffectingAreaEffects;
-                if (a[0] as usize) >= list.mCount || list.mItems.is_null() {
+                let Some(&item) = list.items().get(a[0] as usize) else {
                     return Some(0);
-                }
-                // SAFETY: bounds checked above
-                let ae = { *list.mItems.add(a[0] as usize) } as *const ee_sim::world::heads::AreaEffectHead;
+                };
+                let ae = item as *const ee_sim::world::heads::AreaEffectHead;
                 if ae.is_null() {
                     return Some(0);
                 }
@@ -1209,14 +1208,14 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 if p == 0 {
                     0
                 } else {
-                    rec::cx(p).mAreaEffects.mCount as i64
+                    rec::cx(p).mAreaEffects.len() as i64
                 }
             }
             O::DmCxAffectingCount => {
                 if p == 0 {
                     0
                 } else {
-                    rec::cx(p).mAffectingAreaEffects.mCount as i64
+                    rec::cx(p).mAffectingAreaEffects.len() as i64
                 }
             }
             O::DmCalClass => {
@@ -1383,11 +1382,10 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
                     return Some(0.0);
                 }
                 let list = &rec::cx(p).mAreaEffects;
-                if (a[0] as usize) >= list.mCount || list.mItems.is_null() {
+                let Some(&item) = list.items().get(a[0] as usize) else {
                     return Some(0.0);
-                }
-                // SAFETY: bounds checked above
-                let ae = { *list.mItems.add(a[0] as usize) } as *const ee_sim::world::heads::AreaEffectHead;
+                };
+                let ae = item as *const ee_sim::world::heads::AreaEffectHead;
                 if ae.is_null() {
                     0.0
                 } else {
@@ -1400,11 +1398,10 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
                     return Some(0.0);
                 }
                 let list = &rec::cx(p).mAreaEffects;
-                if (a[0] as usize) >= list.mCount || list.mItems.is_null() {
+                let Some(&item) = list.items().get(a[0] as usize) else {
                     return Some(0.0);
-                }
-                // SAFETY: bounds checked above
-                let ae = { *list.mItems.add(a[0] as usize) } as *const ee_sim::world::heads::AreaEffectHead;
+                };
+                let ae = item as *const ee_sim::world::heads::AreaEffectHead;
                 if ae.is_null() {
                     0.0
                 } else {
