@@ -18,7 +18,6 @@
 pub mod capture;
 pub mod effect_pass;
 pub mod effects;
-pub mod engine;
 pub mod frame;
 pub mod gltf_mesh;
 pub mod ids;
@@ -59,7 +58,6 @@ mod water_tests;
 #[cfg(test)]
 mod world2d_tests;
 
-pub use engine::Engine;
 pub use frame::FrameDesc;
 pub use plan::Pass;
 pub use stats::FrameStats;
