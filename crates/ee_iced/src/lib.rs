@@ -83,7 +83,7 @@ pub fn load_font_owned(bytes: Vec<u8>) -> bool {
 
 /// Removes every face iced's text system took from the machine (it loads the system's fonts when it starts), keeping
 /// the faces loaded from bytes ([`load_font`], [`load_font_owned`] and iced's own), and names the built-in Liberation
-/// faces as the generic families. Text then shapes the same on every machine: the tests' goldens call it first.
+/// faces as the generic families. Text then shapes the same on every machine in both game runs and tests.
 pub fn forget_system_fonts() {
     use iced_graphics::text::cosmic_text::fontdb::Source;
     let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
@@ -94,6 +94,9 @@ pub fn forget_system_fonts() {
     }
     db.set_sans_serif_family("Liberation Sans");
     db.set_serif_family("Liberation Serif");
+    db.set_monospace_family("Liberation Sans");
+    db.set_cursive_family("Liberation Sans");
+    db.set_fantasy_family("Liberation Serif");
 }
 
 /// The faces in iced's text system: each one's first family name, and whether it was loaded from bytes (not taken
@@ -110,4 +113,107 @@ pub fn font_faces() -> Vec<(String, bool)> {
             (family, matches!(f.source, Source::Binary(_)))
         })
         .collect()
+}
+
+/// Resolves `font` against iced's loaded font database and returns the matched face's primary family name, or `None`
+/// when no loaded face matches (for example, an unknown family name).
+pub fn resolve_font_family(font: iced_core::Font) -> Option<String> {
+    use iced_core::font::{Family, Stretch, Style, Weight};
+    use iced_graphics::text::cosmic_text::fontdb::{
+        Family as DbFamily, Query, Stretch as DbStretch, Style as DbStyle, Weight as DbWeight,
+    };
+
+    let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
+    let db = fonts.raw().db();
+    let db_family = match font.family {
+        Family::Name(name) => DbFamily::Name(name),
+        Family::Serif => DbFamily::Serif,
+        Family::SansSerif => DbFamily::SansSerif,
+        Family::Cursive => DbFamily::Cursive,
+        Family::Fantasy => DbFamily::Fantasy,
+        Family::Monospace => DbFamily::Monospace,
+    };
+    let db_weight = match font.weight {
+        Weight::Thin => DbWeight::THIN,
+        Weight::ExtraLight => DbWeight::EXTRA_LIGHT,
+        Weight::Light => DbWeight::LIGHT,
+        Weight::Normal => DbWeight::NORMAL,
+        Weight::Medium => DbWeight::MEDIUM,
+        Weight::Semibold => DbWeight::SEMIBOLD,
+        Weight::Bold => DbWeight::BOLD,
+        Weight::ExtraBold => DbWeight::EXTRA_BOLD,
+        Weight::Black => DbWeight::BLACK,
+    };
+    let db_stretch = match font.stretch {
+        Stretch::UltraCondensed => DbStretch::UltraCondensed,
+        Stretch::ExtraCondensed => DbStretch::ExtraCondensed,
+        Stretch::Condensed => DbStretch::Condensed,
+        Stretch::SemiCondensed => DbStretch::SemiCondensed,
+        Stretch::Normal => DbStretch::Normal,
+        Stretch::SemiExpanded => DbStretch::SemiExpanded,
+        Stretch::Expanded => DbStretch::Expanded,
+        Stretch::ExtraExpanded => DbStretch::ExtraExpanded,
+        Stretch::UltraExpanded => DbStretch::UltraExpanded,
+    };
+    let db_style = match font.style {
+        Style::Normal => DbStyle::Normal,
+        Style::Italic => DbStyle::Italic,
+        Style::Oblique => DbStyle::Oblique,
+    };
+    let id = db.query(&Query { families: &[db_family], weight: db_weight, stretch: db_stretch, style: db_style })?;
+    let face = db.face(id)?;
+    Some(face.families.first().map(|(name, _)| name.clone()).unwrap_or_default())
+}
+
+/// Verifies that no host/system fonts remain in iced's font database and that `font` resolves to a loaded built-in
+/// face, returning its resolved family name. Returns `Err` if any system font is present or if `font` names an
+/// unknown/unloaded family.
+pub fn check_builtin_font(font: iced_core::Font) -> Result<String, String> {
+    let host: Vec<String> =
+        font_faces().into_iter().filter_map(|(family, from_bytes)| (!from_bytes).then_some(family)).collect();
+    if !host.is_empty() {
+        return Err(format!("system/host fonts still loaded in fontdb: {host:?}"));
+    }
+    resolve_font_family(font).ok_or_else(|| format!("font {font:?} did not resolve to any loaded built-in face"))
+}
+
+#[cfg(test)]
+pub(crate) fn load_test_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        forget_system_fonts();
+        for face in ee_base::plat_ui::font::builtin_sans().into_iter().chain(ee_base::plat_ui::font::builtin_serif()) {
+            load_font(face);
+        }
+    });
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+    use iced_core::Font;
+
+    #[test]
+    fn only_builtin_faces_are_loaded_and_unknown_families_fail() {
+        load_test_fonts();
+        let faces = font_faces();
+        assert!(!faces.is_empty(), "built-in faces must be loaded");
+        assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "no host/system fonts allowed: {faces:?}");
+
+        assert_eq!(check_builtin_font(Font::DEFAULT).as_deref(), Ok("Liberation Sans"));
+        assert_eq!(check_builtin_font(Font::MONOSPACE).as_deref(), Ok("Liberation Sans"));
+        assert_eq!(check_builtin_font(Font::with_name("Liberation Sans")).as_deref(), Ok("Liberation Sans"));
+        assert_eq!(check_builtin_font(Font::with_name("Liberation Serif")).as_deref(), Ok("Liberation Serif"));
+
+        for unknown in ["NoSuchFontFamily", "Arial", "Segoe UI", "Times New Roman", "Tahoma"] {
+            assert!(
+                resolve_font_family(Font::with_name(unknown)).is_none(),
+                "unknown family {unknown:?} must not resolve"
+            );
+            assert!(
+                check_builtin_font(Font::with_name(unknown)).is_err(),
+                "unknown family {unknown:?} must fail check_builtin_font"
+            );
+        }
+    }
 }

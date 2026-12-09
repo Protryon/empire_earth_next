@@ -455,8 +455,10 @@ fn builtin_faces() -> impl Iterator<Item = &'static [u8]> {
     ee_base::plat_ui::font::builtin_sans().into_iter().chain(ee_base::plat_ui::font::builtin_serif())
 }
 
-/// Loads the game's built-in Liberation Sans and Serif faces and any discovered CJK fallback fonts into iced.
+/// Loads only the game's built-in Liberation Sans and Serif faces (dropping host system fonts unconditionally),
+/// plus discovered CJK fallback fonts when the active locale is CJK.
 pub fn load_runtime_fonts() {
+    ee_iced::forget_system_fonts();
     builtin_faces().for_each(ee_iced::load_font);
     let locale = {
         let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
@@ -464,7 +466,9 @@ pub fn load_runtime_fonts() {
         let lang = if strings != 0 { strings } else { os };
         CjkLocale::from_win32_lang_id(lang)
     };
-    let _ = load_cjk_fallback_fonts(Path::new("."), active_theme(), locale, 2);
+    if locale.is_some() {
+        let _ = load_cjk_fallback_fonts(Path::new("."), active_theme(), locale, 2);
+    }
 }
 
 /// Liberation Sans (the game's Tahoma) in a weight.
