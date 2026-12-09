@@ -2060,10 +2060,7 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
 }
 
 /// The answer of `ee_units_dm_host`'s statement `op` (None: the C++ host answers it).
-///
-/// # Safety
-/// As the host's: live objects.
-pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
@@ -2094,12 +2091,8 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         EE_UNITS_DM_IS_WONDER => i64::from(node_kind(a) == 4),
         EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
         crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
-            let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
-            let dop =
-                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                unsafe { crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(ptr as usize, 0) }
-                    .get();
-            let model = unit_stats_model(dop.mUnit.raw() as u64) as usize as u64;
+            let unit = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
+            let model = unit_stats_model(unit) as usize as u64;
             (crate::host::game().ee_units_media_load)(model, op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA);
             0
         }
