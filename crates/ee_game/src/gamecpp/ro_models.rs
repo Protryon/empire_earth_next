@@ -33,7 +33,7 @@ pub fn scene_effects(on: bool) {
 /// Records a flushed effect quad batch (`batch_draw`) into `Pass::Effects`.
 pub fn record_batch(
     batch: ee_render::renderer::effects::EffectBatchKind,
-    vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
+    vertices: &[ee_render::renderer::effects::EffectVertex],
     texture: usize,
 ) {
     #[cfg(not(test))]
@@ -312,10 +312,10 @@ mod live {
 
     pub(super) fn record_batch(
         batch: ee_render::renderer::effects::EffectBatchKind,
-        vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
+        verts: &[ee_render::renderer::effects::EffectVertex],
         texture: usize,
     ) {
-        if with_renderer(|r| r.recording()) != RecordTarget::Effects || vertices.len() < 4 {
+        if with_renderer(|r| r.recording()) != RecordTarget::Effects || verts.len() < 4 {
             return;
         }
         let (_, dx7) = rast::rasterizer_objects();
@@ -332,18 +332,10 @@ mod live {
                 .flatten();
             (state, stage, tex_id)
         };
-        let verts: Vec<ee_render::renderer::effects::EffectVertex> = vertices
-            .iter()
-            .map(|v| ee_render::renderer::effects::EffectVertex {
-                position: [v.x, v.y, v.z],
-                color: v.color,
-                uv: [v.tu, v.tv],
-            })
-            .collect();
         with_renderer(|r| {
             let (_, _, frame) = r.models_parts();
             let Some(frame) = frame else { return };
-            frame.effects.push_quad_batch(batch, &verts, tex_id, state, lod_bias, address_mode, color_mode, alpha_mode);
+            frame.effects.push_quad_batch(batch, verts, tex_id, state, lod_bias, address_mode, color_mode, alpha_mode);
         });
     }
 
