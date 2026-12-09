@@ -272,13 +272,12 @@ impl Cp {
 
 /// The context `EECPPlaceContext` builds, from the player's layout.
 pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    let (player_id, fields, placement) = crate::cp::cp_world_mut(|w| {
-        let id = w.player_id_of_addr(player as usize).expect("ee_sim::cp: live player handle");
-        let p = w.player_mut(id).expect("ee_sim::cp: live player");
+    let (player_id, fields, placement) = crate::units::player::with_player_mut(player, |p| {
         let player_id = p.raw_id();
         let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
         (player_id, std::ptr::from_mut(&mut cp_state.fields), cp_state.objects.placement.clone())
-    });
+    })
+    .expect("ee_sim::cp: null player handle");
     EeCpPlaceCtx { player, player_id, fields, placement, capture: u8::from(capture_record::active()) }
 }
 
