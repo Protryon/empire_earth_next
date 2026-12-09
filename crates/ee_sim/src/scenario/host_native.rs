@@ -1134,11 +1134,14 @@ pub fn world(
                     ctx_run.as_deref_mut().expect("effect run").mTown as i64
                 }
                 EE_SCENARIO_WX_TOWN_PATROL => {
-                    ctx_run.as_deref_mut().expect("effect run").mPatrol = (*crate::cp::town_game::ee_cp_town_record(
+                    let pg = (*crate::cp::town_game::ee_cp_town_record(
                         ctx_run.as_deref_mut().expect("effect run").mTown as u64,
                     ))
-                    .mPatrolGroup;
-                    ctx_run.as_deref_mut().expect("effect run").mPatrol as i64
+                    .mPatrolGroup
+                    .map_or(0, crate::ids::PatrolGroupId::to_raw);
+                    ctx_run.as_deref_mut().expect("effect run").mPatrol =
+                        core::ptr::with_exposed_provenance_mut(pg as usize);
+                    pg as i64
                 }
                 EE_SCENARIO_WX_PATROL_NEAREST => {
                     let (x, y) = read_complex(unit(a[0]), |_, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));

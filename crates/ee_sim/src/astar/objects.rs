@@ -6,7 +6,6 @@
 //! [`EeAStarAreaObj`] as their base). Allocation order is tracked by [`AreaId`] slot index so
 //! continent passes (`assign_kind_ids`, H2) are independent of heap addresses.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::mem::offset_of;
 use std::sync::{LazyLock, Mutex};
@@ -286,8 +285,10 @@ impl TownTable {
     }
 
     fn alloc_town(&mut self, player: u64) -> (AreaId, u64) {
-        let town =
-            EeTownFields { mPlayer: std::ptr::with_exposed_provenance_mut(player as usize), ..EeTownFields::default() };
+        let town = EeTownFields {
+            mPlayer: crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize),
+            ..EeTownFields::default()
+        };
         let mut obj = Box::new(EeCpTownObj { area: EeAStarAreaObj::default(), town });
         let handle = std::ptr::from_mut(obj.as_mut()).expose_provenance() as u64;
         let id = self.towns.insert(obj);
@@ -315,9 +316,7 @@ impl TownTable {
     }
 }
 
-thread_local! {
-    static TOWN_STORE: RefCell<TownTable> = RefCell::new(TownTable::new());
-}
+static TOWN_STORE: LazyLock<Mutex<TownTable>> = LazyLock::new(|| Mutex::new(TownTable::new()));
 
 impl AreaTable {
     /// Creates an empty area table.
@@ -522,11 +521,9 @@ pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &
             return Some(f(&mut obj.area.area, &mut obj.area.tiles));
         }
     }
-    TOWN_STORE.with(|t| {
-        let mut towns = t.borrow_mut();
-        let obj = towns.get_mut(handle)?;
-        Some(f(&mut obj.area.area, &mut obj.area.tiles))
-    })
+    let mut towns = TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let obj = towns.get_mut(handle)?;
+    Some(f(&mut obj.area.area, &mut obj.area.tiles))
 }
 
 fn area_ref_in<'a>(store: &'a AreaTable, towns: &'a TownTable, handle: u64) -> Option<&'a EeAStarAreaObj> {
@@ -548,12 +545,10 @@ pub(crate) fn with_two_areas<R>(
     f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray, &EeAStarAreaRecord, &EeSparseArray) -> R,
 ) -> Option<R> {
     let store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
-    TOWN_STORE.with(|t| {
-        let towns = t.borrow();
-        let oa = area_ref_in(&store, &towns, a)?;
-        let ob = area_ref_in(&store, &towns, b)?;
-        Some(f(&oa.area, &oa.tiles, &ob.area, &ob.tiles))
-    })
+    let towns = TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let oa = area_ref_in(&store, &towns, a)?;
+    let ob = area_ref_in(&store, &towns, b)?;
+    Some(f(&oa.area, &oa.tiles, &ob.area, &ob.tiles))
 }
 
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
@@ -630,7 +625,7 @@ pub fn delete_herd_storage(h: u64) {
 
 /// Allocates a new CP town in `TOWN_STORE`; returns its transitional handle.
 pub fn new_town_storage(player: u64) -> u64 {
-    TOWN_STORE.with(|t| t.borrow_mut().alloc_town(player).1)
+    TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner()).alloc_town(player).1
 }
 
 /// Removes a CP town from `TOWN_STORE` and frees its area hull and tile set.
@@ -638,7 +633,7 @@ pub fn delete_town_storage(h: u64) {
     if h == 0 {
         return;
     }
-    drop(TOWN_STORE.with(|t| t.borrow_mut().remove_town(h)));
+    drop(TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_town(h));
 }
 
 /// Resolves a transitional area handle's [`AreaKind`] across CM areas, herds, and towns.
@@ -649,7 +644,7 @@ pub fn area_kind_of(handle: u64) -> Option<AreaKind> {
     if let Some(kind) = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).area_kind_of(handle) {
         return Some(kind);
     }
-    TOWN_STORE.with(|t| t.borrow().contains(handle).then_some(AreaKind::Town))
+    TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner()).contains(handle).then_some(AreaKind::Town)
 }
 
 /// Resolves a herd handle's `EeHerdFields` pointer via `AREA_STORE` (falling back to `HERD_FIELDS` for test fakes).
@@ -668,7 +663,12 @@ pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    if let Some(ptr) = TOWN_STORE.with(|t| t.borrow().get(handle).map(|o| core::ptr::from_ref(&o.town).cast_mut())) {
+    if let Some(ptr) = TOWN_STORE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(handle)
+        .map(|o| core::ptr::from_ref(&o.town).cast_mut())
+    {
         return ptr;
     }
     std::ptr::with_exposed_provenance_mut(handle as usize + TOWN_FIELDS)
@@ -691,7 +691,7 @@ pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> 
     if handle == 0 {
         return None;
     }
-    TOWN_STORE.with(|t| t.borrow().get(handle).map(|obj| f(&obj.town)))
+    TOWN_STORE.lock().unwrap_or_else(|e| e.into_inner()).get(handle).map(|obj| f(&obj.town))
 }
 
 /// Resolves an area handle's `mTiles` sparse-array pointer via `AREA_STORE` / `TOWN_STORE`.
@@ -702,8 +702,11 @@ pub fn area_tiles_ptr(handle: u64) -> *mut EeSparseArray {
     if let Some(ptr) = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).area_tiles_ptr(handle) {
         return ptr;
     }
-    if let Some(ptr) =
-        TOWN_STORE.with(|t| t.borrow_mut().get_mut(handle).map(|obj| std::ptr::from_mut(&mut obj.area.tiles)))
+    if let Some(ptr) = TOWN_STORE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(handle)
+        .map(|obj| std::ptr::from_mut(&mut obj.area.tiles))
     {
         return ptr;
     }
