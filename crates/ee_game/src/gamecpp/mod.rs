@@ -379,7 +379,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE);
                 0
             }
-            HostCmd::Fflush(file) => libc::fflush(file as *mut libc::FILE) as isize,
+            HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
             HostCmd::UrandomGenerate(rng, out) => {
                 *out = ee_base::random::ee_urandom_generate(rng);
                 0
