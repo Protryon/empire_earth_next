@@ -2967,6 +2967,22 @@ pub fn game_variant(index: usize) -> Option<EeDataGameVariantFields> {
     }
 }
 
+/// Safe typed read of an upgrade table entry by its table address (`EeDataList::Upgrades`).
+pub fn upgrade_by_addr(addr: usize) -> Option<EeDataUpgradeFields> {
+    if addr == 0 {
+        return None;
+    }
+    let t = tables();
+    for entry in t[EeDataList::Upgrades as usize].iter().flatten() {
+        if let Entry::Upgrade(f) = entry.as_ref() {
+            if std::ptr::from_ref(f) as usize == addr {
+                return Some(*f);
+            }
+        }
+    }
+    None
+}
+
 /// The list's length.
 pub fn ee_data_list_count(list: EeDataList) -> usize {
     tables()[list as usize].len()

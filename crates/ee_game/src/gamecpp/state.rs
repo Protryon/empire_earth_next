@@ -679,7 +679,15 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         let gen = super::wstr::obj(opt + super::global_objects::OPT_MAP_TYPE).string();
-        super::rmap_host::create_random_map(opt, &rmap_players, local_index as u32, gen, seed as u32, map, &mut place);
+        super::rmap_host::create_random_map(
+            opts(opt).mEpochStart,
+            &rmap_players,
+            local_index as u32,
+            gen,
+            seed as u32,
+            map,
+            &mut place,
+        );
         *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
     }
     if opts(opt).mLoadType == 3 {
