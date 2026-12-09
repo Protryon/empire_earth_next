@@ -476,16 +476,16 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_LAUNCH_PROJECTILE => {
-                let pt = [f[0], f[1], f[2]];
+                let mut pt = [f[0], f[1], f[2]];
                 i64::from(
                     crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                         crate::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE,
                         p(a),
                         p(b as u64),
-                        std::ptr::addr_of!(pt) as usize as u64,
                         0,
                         0,
-                        null_mut(),
+                        0,
+                        pt.as_mut_ptr(),
                     ) != 0,
                 )
             }
