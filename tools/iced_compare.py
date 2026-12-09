@@ -36,6 +36,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GAME_FORM = 11
 EDITOR_FORM = 4294967295
 
+# Expected toolkit/iced top form ID for each tour milestone.
+EXPECTED_TOUR_FORM = {
+    'main-menu': 12,
+    'settings-video': 5,
+    'settings-audio': 5,
+    'settings-interface': 5,
+    'settings-closed': 12,
+    'single-player': 6,
+    'random-map-setup': 26,
+    'gameplay': 11,
+}
+
 # Expected editor tab (0=Map, 1=Elevation, 2=Terrain, 3=Units, 4=Triggers, 5=Players, 6=Instructions),
 # trigger sub-screen (0=Triggers, 1=Conditions, 2=Effects, 3=Objects, 4=Areas),
 # players sub-page (0=Page1, 1=Page2, 2=AI, 3=Tech, 4=Options), and ui_hidden (0/1) for each editor milestone.
@@ -469,6 +481,7 @@ def parse_ui_state(text):
     info = dict(
         form=None,
         stack=None,
+        iced_top_form=None,
         pt=None,
         selection=None,
         editor_tab=None,
@@ -489,6 +502,8 @@ def parse_ui_state(text):
                 info['form'] = int(p[1])
             elif p[:1] == ['stack'] and len(p) >= 2:
                 info['stack'] = [int(v) for v in p[1:]]
+            elif p[:1] == ['iced_top_form'] and len(p) >= 2:
+                info['iced_top_form'] = int(p[1])
             elif p[:2] == ['game', 'ms'] and len(p) >= 5 and p[3] == 'ticks':
                 info['pt'] = int(p[4])
             elif p[:1] == ['selection'] and len(p) == 3:
@@ -586,6 +601,7 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
     state = dict(
         form=None,
         stack=None,
+        iced_top_form=None,
         pt=None,
         selection=None,
         editor_tab=None,
@@ -608,6 +624,8 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
             state['form'] = int(row['form'])
         if row.get('stack') is not None:
             state['stack'] = [int(v) for v in row['stack']]
+        if row.get('iced_top_form') is not None:
+            state['iced_top_form'] = int(row['iced_top_form'])
         if row.get('pt') is not None:
             state['pt'] = int(row['pt'])
         if row.get('selection') is not None:
@@ -679,6 +697,14 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
     if stack_a is not None or stack_b is not None:
         if stack_a != stack_b:
             issues.append(f'stack mismatch (A={stack_a}, B={stack_b})')
+
+    exp_form = EXPECTED_TOUR_FORM.get(name)
+    if exp_form is not None and require_form:
+        if form_a != exp_form or form_b != exp_form:
+            issues.append(f'expected form {exp_form} for {name} (A={form_a}, B={form_b})')
+        iced_top_b = state_b.get('iced_top_form')
+        if iced_top_b is not None and iced_top_b != exp_form:
+            issues.append(f'iced_top_form mismatch: expected {exp_form} for {name} (B_iced={iced_top_b})')
 
     exp_ed = EXPECTED_EDITOR_STATE.get(name)
     if exp_ed is not None:

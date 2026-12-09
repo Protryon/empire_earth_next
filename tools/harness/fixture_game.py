@@ -230,7 +230,14 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
     post_st = fixture_driver.parse_state(raw)
     post_tel = fixture_driver.parse_telemetry(raw)
     post_box = fixture_driver.box_state(raw)
-    row = dict(milestone=name, form=st['form'], command=st['command'])
+    if post_st.get('form') != form:
+        raise RuntimeError(
+            f'{name}: expected form {form} at capture time, got form {post_st.get("form")} '
+            f'(stack {post_st.get("stack")}, iced_top_form {post_st.get("iced_top_form")})'
+        )
+    row = dict(milestone=name, form=post_st['form'], command=st['command'])
+    if post_st.get('iced_top_form') is not None:
+        row['iced_top_form'] = post_st['iced_top_form']
     if post_st.get('stack'):
         row['stack'] = post_st['stack']
     if post_st.get('editor_tab') is not None:
@@ -522,6 +529,13 @@ def tour(g, a, summary):
     summary['simulation'] = tel
     fixture_driver.civ_preempt(g)
     fixture_driver.dismiss(g, g.state())
+    hud_iced = 'hud' in iced_switches(a)
+    g.wait(
+        lambda s: s['form'] == GAME and (not hud_iced or s.get('iced_top_form') == GAME),
+        f'form {GAME}' + (f' (iced_top_form {GAME})' if hud_iced else '') + ' after civ preempt',
+        30,
+    )
+    time.sleep(0.5)
     fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
     time.sleep(1.0)
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')
@@ -1293,16 +1307,20 @@ def iced_tour(g, a, summary):
     ms('hud', GAME, differ='random-map-setup')
 
     # select unit(s) in the game view so the command grid & portrait are visible:
-    # set the target halt BEFORE unfreezing/box_step so the simulation can never overshoot ICED_HALT_SELECTED_PT
+    # keep physics halted at ICED_HALT_HUD_PT while boxselect presses/drags/releases, and only advance the halt to
+    # ICED_HALT_SELECTED_PT in on_released (after EEMSelectUnits is queued) so fast GPUs/CPUs cannot hit the target
+    # PT before the selection message is processed.
     cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_SELECTED_PT}', ('halted',))
     bst = fixture_driver.box_state(g.raw())
     if not bst['view']:
         raise RuntimeError('iced_tour: the fixture reports no game view for unit selection')
     left, top, right, bottom = bst['view']
     vw, vh = right - left, bottom - top
     sel_box = (left + 0.2 * vw, top + 0.2 * vh, right - 0.2 * vw, bottom - 0.2 * vh)
-    sel_step = fixture_driver.box_step(g, GAME, 'iced-select', 'select', sel_box)
+    sel_step = fixture_driver.box_step(
+        g, GAME, 'iced-select', 'select', sel_box,
+        on_released=lambda: cmd(f'halt {GAME} 0 {ICED_HALT_SELECTED_PT}', ('halted',)),
+    )
     if not sel_step['selection']:
         raise RuntimeError(f'iced_tour: selection box {sel_step["box"]} caught no units')
     summary['hud_selection'] = sel_step
@@ -1320,9 +1338,11 @@ def iced_tour(g, a, summary):
     # 1. Single-unit selection (box-select the isolated citizen on the right of the Capitol -> 1 unit selected)
     win_w, win_h = g.state().get('window') or (1024, 768)
     cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_ONE_UNIT_PT}', ('halted',))
     one_box = (left + 0.55 * vw, top + 0.35 * vh, right - 0.25 * vw, bottom - 0.25 * vh)
-    one_step = fixture_driver.box_step(g, GAME, 'iced-select-one', 'select', one_box)
+    one_step = fixture_driver.box_step(
+        g, GAME, 'iced-select-one', 'select', one_box,
+        on_released=lambda: cmd(f'halt {GAME} 0 {ICED_HALT_ONE_UNIT_PT}', ('halted',)),
+    )
     one_unit_sel = one_step.get('selection') or []
     if len(one_unit_sel) != 1:
         raise RuntimeError(f'iced_tour: hud-one-unit expected 1 selected unit, got {one_unit_sel}')
@@ -1338,9 +1358,11 @@ def iced_tour(g, a, summary):
     ms('hud-one-unit', GAME)
 
     # 2. Building selection (left-click the Capitol dome center at (445, 344) -> Capitol selected)
+    # Keep physics halted at ICED_HALT_ONE_UNIT_PT until lclick's press/release (300ms + 200ms) finishes queueing.
     cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_BUILDING_PT}', ('halted',))
     cmd(f'lclick {GAME} {int(win_w * 0.435)} {int(win_h * 0.448)}', ('clicked',))
+    time.sleep(0.8)
+    cmd(f'halt {GAME} 0 {ICED_HALT_BUILDING_PT}', ('halted',))
     g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_BUILDING_PT,
            f'PT {ICED_HALT_BUILDING_PT}', 120)
     time.sleep(0.5)
@@ -1356,9 +1378,11 @@ def iced_tour(g, a, summary):
     ms('hud-building', GAME)
 
     # 3. Building training queue (C hotkey on Capitol -> queue a citizen in training)
+    # Keep physics halted at ICED_HALT_BUILDING_PT until the 100ms key press finishes queueing.
     cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 {ICED_HALT_TRAINING_PT}', ('halted',))
     cmd(f'key {GAME} {DIK_C} 100', ('key-pressed',))
+    time.sleep(0.4)
+    cmd(f'halt {GAME} 0 {ICED_HALT_TRAINING_PT}', ('halted',))
     g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_TRAINING_PT,
            f'PT {ICED_HALT_TRAINING_PT}', 120)
     time.sleep(0.5)
