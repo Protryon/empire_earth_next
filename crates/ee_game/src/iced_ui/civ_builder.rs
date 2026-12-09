@@ -171,13 +171,33 @@ pub enum ScrollList {
     LoadFiles,
 }
 
-/// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine`).
+impl ScrollList {
+    /// Toolkit `(form_id, control_id)` owning this list's scrollbar (`EeUiListCall::DisplayLine` / `SetScrollValue`).
+    pub const fn toolkit_target(self) -> (u32, u32) {
+        match self {
+            ScrollList::Available => (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
+            ScrollList::Purchased => (FORM_CIV_BUILDER, CTL_PURCHASED_LIST),
+            ScrollList::SaveFiles => (FORM_CIV_SAVE, CTL_SAVE_FILE_LIST),
+            ScrollList::LoadFiles => (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST),
+        }
+    }
+}
+
+/// Pending toolkit scrollbar sync (`EeUiListCall::SetScrollValue` -> `Op::BarSetValue`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollSync {
+    pub form: u32,
+    pub control: u32,
+    pub offset: usize,
+}
+
+/// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine` / `EeUiListCall::DisplayLine`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ScrollOffsets {
-    available: usize,
-    purchased: usize,
-    save_files: usize,
-    load_files: usize,
+pub struct ScrollOffsets {
+    pub available: usize,
+    pub purchased: usize,
+    pub save_files: usize,
+    pub load_files: usize,
 }
 
 impl ScrollOffsets {
@@ -197,15 +217,6 @@ impl ScrollOffsets {
             ScrollList::SaveFiles => self.save_files = offset,
             ScrollList::LoadFiles => self.load_files = offset,
         }
-    }
-
-    fn reset_all(&mut self) {
-        *self = Self::default();
-    }
-
-    fn reset_dialog(&mut self) {
-        self.save_files = 0;
-        self.load_files = 0;
     }
 }
 
@@ -303,13 +314,17 @@ impl ScrollGeometry {
     }
 }
 
-fn wheel_delta_rows(delta: mouse::ScrollDelta, row_height: f32) -> i32 {
+/// Toolkit wheel step per notch (`ee_ui::manager::wheel_scroll_amount` -> `listobj.rs:1193` `BarIncrementBy`):
+/// 1 row per wheel notch.
+pub(crate) const WHEEL_STEP_ROWS: f32 = 1.0;
+
+pub(crate) fn wheel_delta_rows(delta: mouse::ScrollDelta, row_height: f32) -> i32 {
     match delta {
         mouse::ScrollDelta::Lines { y, .. } => {
             if y == 0.0 {
                 0
             } else {
-                let d = (-y * 3.0).round() as i32;
+                let d = (-y * WHEEL_STEP_ROWS).round() as i32;
                 if d == 0 {
                     if y > 0.0 {
                         -1
@@ -883,6 +898,10 @@ pub trait CivUiHost {
     /// Returns `(file_names, selected_index)` for a file list box (forms 16 / 17).
     fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>);
     fn is_locked(&mut self) -> bool;
+    /// Current toolkit scroll offset (`EeUiListCall::DisplayLine` / `Op::BarValue`) for a list box.
+    fn list_scroll_offset(&mut self, _form: u32, _control: u32) -> usize {
+        0
+    }
 }
 
 /// One parsed row of an `EECBUIListBox` (`Available Bonuses` or `Purchased Bonuses`).
@@ -1080,11 +1099,29 @@ impl DialogSnapshot {
 pub struct Snapshot {
     pub main: MainSnapshot,
     pub dialog: DialogSnapshot,
+    /// Current toolkit scrollbar offsets (`EeUiListCall::DisplayLine`) for the four lists.
+    pub scroll: ScrollOffsets,
 }
 
 impl Snapshot {
     pub fn read(host: &mut impl CivUiHost, active_form: u32) -> Self {
-        Snapshot { main: MainSnapshot::read(host), dialog: DialogSnapshot::read(host, active_form) }
+        let main = MainSnapshot::read(host);
+        let dialog = DialogSnapshot::read(host, active_form);
+        let scroll = ScrollOffsets {
+            available: host.list_scroll_offset(FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
+            purchased: host.list_scroll_offset(FORM_CIV_BUILDER, CTL_PURCHASED_LIST),
+            save_files: if active_form == FORM_CIV_SAVE {
+                host.list_scroll_offset(FORM_CIV_SAVE, CTL_SAVE_FILE_LIST)
+            } else {
+                0
+            },
+            load_files: if active_form == FORM_CIV_LOAD {
+                host.list_scroll_offset(FORM_CIV_LOAD, CTL_LOAD_FILE_LIST)
+            } else {
+                0
+            },
+        };
+        Snapshot { main, dialog, scroll }
     }
 }
 
@@ -1227,6 +1264,7 @@ pub struct CivBuilderScreen {
     snap: Snapshot,
     help: Option<HelpTarget>,
     scroll: ScrollOffsets,
+    pending_scrolls: Vec<ScrollSync>,
     /// The toolkit's fonts for the labels (`toolkit_text`; every civ builder text control scales to its rectangle).
     fonts: FontCache,
 }
@@ -1259,7 +1297,20 @@ impl CivBuilderScreen {
     }
 
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
-        CivBuilderScreen { assets, snap, help: None, scroll: ScrollOffsets::default(), fonts: FontCache::default() }
+        let scroll = snap.scroll;
+        CivBuilderScreen {
+            assets,
+            snap,
+            help: None,
+            scroll,
+            pending_scrolls: Vec::new(),
+            fonts: FontCache::default(),
+        }
+    }
+
+    /// Drains any pending toolkit scrollbar syncs produced by `Message::ScrollSet`.
+    pub fn take_pending_scroll_syncs(&mut self) -> Vec<ScrollSync> {
+        std::mem::take(&mut self.pending_scrolls)
     }
 
     /// Current scroll offset (first visible row index) for `list`.
@@ -1285,16 +1336,30 @@ impl CivBuilderScreen {
 
     /// Replaces the snapshot when a form (re)opens.
     pub fn set_snapshot(&mut self, snap: Snapshot) {
+        self.scroll = snap.scroll;
         self.snap = snap;
         self.help = None;
-        self.scroll.reset_all();
+        self.pending_scrolls.clear();
     }
 
     /// Refreshes the snapshot on live state changes (e.g. after buying/returning an upgrade).
     pub fn refresh_snapshot(&mut self, snap: Snapshot) {
         if self.snap.dialog.form_id() != snap.dialog.form_id() {
             self.help = None;
-            self.scroll.reset_dialog();
+            self.scroll.save_files = snap.scroll.save_files;
+            self.scroll.load_files = snap.scroll.load_files;
+        }
+        if snap.scroll.available != self.snap.scroll.available {
+            self.scroll.available = snap.scroll.available;
+        }
+        if snap.scroll.purchased != self.snap.scroll.purchased {
+            self.scroll.purchased = snap.scroll.purchased;
+        }
+        if snap.scroll.save_files != self.snap.scroll.save_files {
+            self.scroll.save_files = snap.scroll.save_files;
+        }
+        if snap.scroll.load_files != self.snap.scroll.load_files {
+            self.scroll.load_files = snap.scroll.load_files;
         }
         self.snap = snap;
     }
@@ -1368,6 +1433,8 @@ impl CivBuilderScreen {
             }
             Message::ScrollSet { list, offset } => {
                 self.scroll.set(list, offset);
+                let (form, control) = list.toolkit_target();
+                self.pending_scrolls.push(ScrollSync { form, control, offset });
                 Vec::new()
             }
         }

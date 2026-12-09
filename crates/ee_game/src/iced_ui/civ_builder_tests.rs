@@ -75,7 +75,7 @@ fn sample_main() -> MainSnapshot {
 }
 
 fn sample_snapshot(dialog: DialogSnapshot) -> Snapshot {
-    Snapshot { main: sample_main(), dialog }
+    Snapshot { main: sample_main(), dialog, scroll: ScrollOffsets::default() }
 }
 
 fn screen_with(dialog: DialogSnapshot) -> CivBuilderScreen {
@@ -769,12 +769,12 @@ fn scrollbar_arrows_track_drag_and_wheel_work_in_simulator() {
             s.update(m);
         }
     }
-    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(6));
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(2));
 
     // refresh_snapshot on same form preserves scroll offset; set_snapshot resets it.
     let snap2 = s.snap.clone();
     s.refresh_snapshot(snap2.clone());
-    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(6));
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(2));
     s.set_snapshot(snap2);
     assert_eq!(s.scroll_offset(ScrollList::Available), 0);
 }
@@ -910,4 +910,83 @@ fn name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads() {
         }
     }
     assert!(hl_diffs > 50, "Selected row highlight quad must remain drawn (diffs={hl_diffs})");
+}
+
+#[test]
+fn scroll_offset_syncs_from_toolkit_host_and_emits_scroll_sync_on_scroll_set() {
+    struct ScrollHost;
+    impl CivUiHost for ScrollHost {
+        fn string(&mut self, _id: u32) -> String {
+            String::new()
+        }
+        fn label_text(&mut self, _form: u32, _control: u32) -> String {
+            String::new()
+        }
+        fn edit_text(&mut self, _form: u32, _control: u32) -> String {
+            String::new()
+        }
+        fn is_visible(&mut self, _form: u32, _control: u32) -> bool {
+            true
+        }
+        fn upgrade_list_lines(&mut self, _form: u32, _control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
+            (Vec::new(), None, false)
+        }
+        fn is_power_level(&mut self, _level: u32) -> bool {
+            false
+        }
+        fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
+            (Vec::new(), None)
+        }
+        fn is_locked(&mut self) -> bool {
+            false
+        }
+        fn list_scroll_offset(&mut self, form: u32, control: u32) -> usize {
+            match (form, control) {
+                (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST) => 7,
+                (FORM_CIV_BUILDER, CTL_PURCHASED_LIST) => 3,
+                (FORM_CIV_SAVE, CTL_SAVE_FILE_LIST) => 4,
+                (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST) => 2,
+                _ => 0,
+            }
+        }
+    }
+
+    let snap = Snapshot::read(&mut ScrollHost, FORM_CIV_SAVE);
+    assert_eq!(snap.scroll.available, 7);
+    assert_eq!(snap.scroll.purchased, 3);
+    assert_eq!(snap.scroll.save_files, 4);
+    assert_eq!(snap.scroll.load_files, 0);
+
+    theme::load_test_fonts();
+    let mut screen = CivBuilderScreen::new(Assets::synthetic(), snap);
+    assert_eq!(screen.scroll_offset(ScrollList::Available), 7);
+    assert_eq!(screen.scroll_offset(ScrollList::Purchased), 3);
+    assert_eq!(screen.scroll_offset(ScrollList::SaveFiles), 4);
+
+    // Scrolling in iced updates local state and queues ScrollSync targeting the toolkit list control.
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::Available, offset: 11 }).is_empty());
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::Purchased, offset: 5 }).is_empty());
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::SaveFiles, offset: 2 }).is_empty());
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::LoadFiles, offset: 1 }).is_empty());
+    assert_eq!(
+        screen.take_pending_scroll_syncs(),
+        vec![
+            ScrollSync { form: FORM_CIV_BUILDER, control: CTL_AVAILABLE_LIST, offset: 11 },
+            ScrollSync { form: FORM_CIV_BUILDER, control: CTL_PURCHASED_LIST, offset: 5 },
+            ScrollSync { form: FORM_CIV_SAVE, control: CTL_SAVE_FILE_LIST, offset: 2 },
+            ScrollSync { form: FORM_CIV_LOAD, control: CTL_LOAD_FILE_LIST, offset: 1 },
+        ]
+    );
+    assert!(screen.take_pending_scroll_syncs().is_empty());
+}
+
+#[test]
+fn wheel_delta_rows_matches_toolkit_one_row_per_notch() {
+    use iced_core::mouse::ScrollDelta;
+    assert_eq!(WHEEL_STEP_ROWS, 1.0);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 0.0 }, 15.0), 0);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 1.0 }, 15.0), -1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -1.0 }, 15.0), 1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 2.0 }, 15.0), -2);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -3.0 }, 15.0), 3);
 }
