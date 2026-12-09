@@ -698,6 +698,7 @@ name = "ee_lobby_api"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde-saphyr",
  "serde_json",
  "time",
  "url",

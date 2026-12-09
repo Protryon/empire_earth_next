@@ -1,8 +1,9 @@
 //! The lobby service's contract (docs/progress/lobby-protocol-plan.md, P0 "the contract"): every request, response
-//! and pushed event of the HTTPS lobby as serde types, the problem codes, and the relay's binary frame codec.
+//! and pushed event of the HTTPS lobby as serde types, the problem codes, the relay's binary frame codec, and the
+//! OpenAPI document derived from them (`docs/lobby/openapi.yaml` is checked against it).
 //!
 //! The JSON field names are the spec's (camelCase). Request bodies carry their constraints twice, once for the
-//! document (`#[schema(...)]`) and once for the code ([`Validate`]).
+//! document (`#[schema(...)]`) and once for the code ([`Validate`]); the tests keep the two equal.
 //!
 //! Shared by the server and the client; no game crate, no networking.
 
@@ -12,6 +13,7 @@ pub mod game;
 pub mod id;
 pub mod info;
 pub mod lobby;
+pub mod openapi;
 pub mod patch;
 pub mod problem;
 pub mod relay;

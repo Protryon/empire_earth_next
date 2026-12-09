@@ -1,7 +1,7 @@
 //! The constraints the spec puts on request bodies, as code: the limits, the patterns, and [`Validate`].
 //!
 //! The `#[schema(...)]` attributes repeat these numbers and patterns as literals (the derive takes no constants);
-//! the tests compare them with the constants here.
+//! `tests/constraints.rs` reads them back from the derived document and compares them with the constants here.
 
 use std::fmt;
 
