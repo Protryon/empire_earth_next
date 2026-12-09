@@ -819,11 +819,11 @@ impl Lists for HostLists<'_> {
         self.elem(p)
     }
     fn effect_objects(&mut self, element: Element) -> &mut [u32] {
-        use crate::world::unit_arrays::RawArray;
+        use crate::world::unit_arrays::VecMember;
         self.elem::<crate::scenario::elements::EESMEffect>(element).mObjects.as_mut_slice()
     }
     fn entry_count(&mut self, trigger: Element, effects: bool) -> usize {
-        use crate::world::unit_arrays::RawArray;
+        use crate::world::unit_arrays::VecMember;
         let t = self.elem::<crate::scenario::elements::EESMTrigger>(trigger);
         if effects {
             t.mEffects.len()
@@ -832,7 +832,7 @@ impl Lists for HostLists<'_> {
         }
     }
     fn entry(&mut self, trigger: Element, effects: bool, index: usize) -> &mut u32 {
-        use crate::world::unit_arrays::RawArray;
+        use crate::world::unit_arrays::VecMember;
         let t = self.elem::<crate::scenario::elements::EESMTrigger>(trigger);
         if effects {
             &mut crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTEffectWrapper>(

@@ -1,8 +1,5 @@
-//! Rust-owned raw-pointer array trait ([`RawArray`]) still used by scenario record arrays (`scenario/elements.rs`),
+//! The array members of records ([`VecMember`]: scenario record arrays, `scenario/elements.rs`, and the area effect lists),
 //! plus safe helpers for `EEComplexUnit`'s owned `Vec` containers.
-
-use std::mem::ManuallyDrop;
-use std::ptr::null_mut;
 
 use super::unit_fields::EeUnitsComplexUnitFields;
 
@@ -63,52 +60,31 @@ pub(crate) unsafe fn cstr_bytes_at(addr: usize) -> Vec<u8> {
     unsafe { std::ffi::CStr::from_ptr(std::ptr::with_exposed_provenance(addr)) }.to_bytes().to_vec()
 }
 
-/// An array member's parts.
-///
-/// # Safety
-/// `data()` returns the parts of a `Vec<Self::T>` this trait's [`RawArray::with`] made (or null and 0), owned by
-/// `self`, and `parts()` the same fields.
-pub unsafe trait RawArray {
+/// An array member of a record: a `Vec` the record owns (were raw `Vec` parts until the census-laundering fix).
+pub trait VecMember {
     type T;
-    fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize);
-    fn data(&self) -> (*mut Self::T, usize);
+    fn vec(&self) -> &Vec<Self::T>;
+    fn vec_mut(&mut self) -> &mut Vec<Self::T>;
 
     /// The elements.
     fn as_slice(&self) -> &[Self::T] {
-        let (data, count) = self.data();
-        // SAFETY: the trait's contract: `count` elements of a Vec `self` owns
-        unsafe { slice_at(data as usize, count) }
+        self.vec()
     }
     /// The elements, writable.
     fn as_mut_slice(&mut self) -> &mut [Self::T] {
-        let (data, count) = self.data();
-        // SAFETY: the trait's contract: `count` elements of a Vec `self` owns, borrowed through `&mut self`
-        unsafe { slice_at_mut(data as usize, count) }
+        self.vec_mut()
     }
     fn len(&self) -> usize {
-        self.data().1
+        self.vec().len()
     }
     fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.vec().is_empty()
     }
     /// `f` on the array as a `Vec` (the record reads empty meanwhile; its storage kept or handed back).
     fn with<R>(&mut self, f: impl FnOnce(&mut Vec<Self::T>) -> R) -> R {
-        let (data, count, capacity) = self.parts();
-        let mut v = if data.is_null() || *capacity == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: the parts of a Vec this module made (or zeroed: handled above)
-            unsafe { Vec::from_raw_parts(*data, *count, *capacity) }
-        };
-        *data = null_mut();
-        *count = 0;
-        *capacity = 0;
+        let mut v = std::mem::take(self.vec_mut());
         let r = f(&mut v);
-        let mut v = ManuallyDrop::new(v);
-        let (data, count, capacity) = self.parts();
-        *capacity = v.capacity();
-        *count = v.len();
-        *data = if *capacity == 0 { null_mut() } else { v.as_mut_ptr() };
+        *self.vec_mut() = v;
         r
     }
     fn push(&mut self, value: Self::T) {
@@ -135,17 +111,26 @@ pub unsafe trait RawArray {
             v.extend_from_slice(other);
         });
     }
-    /// The storage freed, the array zeroed.
+    /// The storage freed, the array emptied.
     fn free(&mut self) {
         self.with(|v| *v = Vec::new());
     }
-    /// The parts zeroed without freeing (the constructor's: the member is not yet initialized).
-    fn init(&mut self) {
-        let (data, count, capacity) = self.parts();
-        *data = null_mut();
-        *count = 0;
-        *capacity = 0;
-    }
+}
+
+/// [`VecMember`] for a record type whose `items` field is its `Vec`.
+#[macro_export]
+macro_rules! vec_member {
+    ($t:ty, $item:ty) => {
+        impl $crate::world::unit_arrays::VecMember for $t {
+            type T = $item;
+            fn vec(&self) -> &Vec<$item> {
+                &self.items
+            }
+            fn vec_mut(&mut self) -> &mut Vec<$item> {
+                &mut self.items
+            }
+        }
+    };
 }
 
 /// Clears all owned `Vec` containers on `EEComplexUnit`.

@@ -300,7 +300,7 @@ pub mod game {
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::EeScenarioStream;
     use crate::scenario::{cinematic, objeval, placement, save, text, trigger_members};
-    use crate::world::unit_arrays::RawArray;
+    use crate::world::unit_arrays::VecMember;
     use ee_base::ustring::EeUWideStringObj;
 
     mod sys {
@@ -1171,7 +1171,7 @@ pub mod game {
                 });
             }
             (EE_SCENARIO_IO_MESSAGES_COUNT, StreamArg::U32Ref(v)) => {
-                *v = messages_of(c.manager).mCount as u32;
+                *v = messages_of(c.manager).len() as u32;
                 return Some(0);
             }
             (EE_SCENARIO_IO_MESSAGES_RESIZE, StreamArg::U32(v)) => {
@@ -1280,7 +1280,7 @@ pub mod game {
         use crate::scenario::round::{EE_SCENARIO_ROUND_MESSAGE_AT, EE_SCENARIO_ROUND_MESSAGE_COUNT};
         let list = messages_of(m);
         Some(match op {
-            EE_SCENARIO_ROUND_MESSAGE_COUNT => list.mCount as i64,
+            EE_SCENARIO_ROUND_MESSAGE_COUNT => list.len() as i64,
             EE_SCENARIO_ROUND_MESSAGE_AT => {
                 core::ptr::from_mut(&mut list.as_mut_slice()[a as usize].mFields) as usize as i64
             }

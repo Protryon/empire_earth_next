@@ -157,7 +157,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
     use ee_sim::scenario::lists::*;
     use ee_sim::scenario::trigger_members::*;
-    use ee_sim::world::unit_arrays::RawArray;
+    use ee_sim::world::unit_arrays::VecMember;
     const GET_CONDITIONS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS as u32;
     const GET_EFFECTS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS as u32;
     const SET_ON: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON as u32;
@@ -284,8 +284,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEOBX_UNITS_GET => {
                 let u = &of::<EESMObject>(p[0]).mUnits;
-                let v =
-                    if u.mCount == 0 { Vec::new() } else { core::slice::from_raw_parts(u.mData, u.mCount).to_vec() };
+                let v = u.items.clone();
                 SEOB_UNITS.with(|s| *s.borrow_mut() = v);
                 0
             }
@@ -325,8 +324,8 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             EE_SCREENS_SETRX_CONDITION_COUNT => {
                 manager_lists(manager()).list(EE_SCENARIO_LIST_CONDITIONS).len() as u32 as i32
             }
-            GET_CONDITIONS => trigger().mConditions.mCount as i32,
-            GET_EFFECTS => trigger().mEffects.mCount as i32,
+            GET_CONDITIONS => trigger().mConditions.items.len() as i32,
+            GET_EFFECTS => trigger().mEffects.items.len() as i32,
             SET_ON => {
                 trigger().mFields.mIsOn = i[0] != 0;
                 0

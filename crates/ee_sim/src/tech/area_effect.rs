@@ -245,34 +245,53 @@ impl Default for EeAreaEffectTemplateList {
     }
 }
 
-/// A Rust-owned array of pointers in a record (a `Vec`'s parts).
+/// A Rust-owned array of pointers in a record (a `Vec`'s parts in pub fields, which ee_game's render_object.rs reads:
+/// a plain `Vec` once that file is free, docs/progress/census-laundering.md). Every reader is unsafe: a safe caller
+/// could set the fields.
 macro_rules! pointer_array {
     ($t:ty, $item:ty) => {
-        // SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
-        unsafe impl crate::world::unit_arrays::RawArray for $t {
-            type T = *mut $item;
-            fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
-                (&mut self.mItems, &mut self.mCount, &mut self.mCapacity)
-            }
-            fn data(&self) -> (*mut Self::T, usize) {
-                (self.mItems, self.mCount)
-            }
-        }
-
         impl $t {
             /// The items (a copy of the pointers).
-            pub fn items(&self) -> &[*mut $item] {
-                crate::world::unit_arrays::RawArray::as_slice(self)
+            ///
+            /// # Safety
+            /// The fields are null and 0, or the parts of a `Vec` [`Self::with_vec`] made.
+            pub unsafe fn items(&self) -> &[*mut $item] {
+                if self.mItems.is_null() || self.mCount == 0 {
+                    return &[];
+                }
+                // SAFETY: the caller's contract
+                unsafe { std::slice::from_raw_parts(self.mItems, self.mCount) }
             }
 
             /// `f` on the array as a `Vec` (the record reads empty meanwhile), then the parts written back.
-            pub fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<*mut $item>) -> R) -> R {
-                crate::world::unit_arrays::RawArray::with(self, f)
+            ///
+            /// # Safety
+            /// As [`Self::items`].
+            pub unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<*mut $item>) -> R) -> R {
+                let mut v = if self.mItems.is_null() || self.mCapacity == 0 {
+                    Vec::new()
+                } else {
+                    // SAFETY: the caller's contract: a Vec's parts this fn made
+                    unsafe { Vec::from_raw_parts(self.mItems, self.mCount, self.mCapacity) }
+                };
+                self.mItems = core::ptr::null_mut();
+                self.mCount = 0;
+                self.mCapacity = 0;
+                let r = f(&mut v);
+                let mut v = std::mem::ManuallyDrop::new(v);
+                self.mCapacity = v.capacity();
+                self.mCount = v.len();
+                self.mItems = if self.mCapacity == 0 { core::ptr::null_mut() } else { v.as_mut_ptr() };
+                r
             }
 
             /// The array freed (its items must already be released).
-            pub fn free(&mut self) {
-                self.with_vec(|v| *v = Vec::new());
+            ///
+            /// # Safety
+            /// As [`Self::items`].
+            pub unsafe fn free(&mut self) {
+                // SAFETY: the caller's contract
+                unsafe { self.with_vec(|v| *v = Vec::new()) };
             }
         }
 

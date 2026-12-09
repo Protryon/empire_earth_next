@@ -77,11 +77,11 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
             let errors = &data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void).mImportErrors;
             if op == EE_SCREENS_SELTX_ERROR_COUNT {
-                return errors.mCount as i64;
+                return errors.items.len() as i64;
             }
             // SAFETY: a0 indexes the errors (the caller's loop); p2 holds a3 bytes
             unsafe {
-                let text = (*errors.mData.add(a[0] as usize)).bytes();
+                let text = errors.items[a[0] as usize].bytes();
                 let n = text.len().min(a[3].max(0) as usize);
                 core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
                 text.len() as i64

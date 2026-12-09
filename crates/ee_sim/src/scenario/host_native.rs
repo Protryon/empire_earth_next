@@ -397,7 +397,7 @@ pub fn world(
                     // `!mIsShowingDialog && mMessages.size() == 0` (the manager's records)
                     let m = manager();
                     let idle = !(*m.cast::<EeScenarioManagerFields>()).mIsShowingDialog
-                        && crate::scenario::entry::messages_of(m).mCount == 0;
+                        && crate::scenario::entry::messages_of(m).items.is_empty();
                     idle as i64
                 }
                 // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
@@ -728,7 +728,7 @@ pub fn world(
                 }
                 EE_SCENARIO_WORLD_RUN_CREATED => run_state().lists().created.len() as i64,
                 EE_SCENARIO_WORLD_RUN_SET_UNITS => {
-                    use crate::world::unit_arrays::RawArray;
+                    use crate::world::unit_arrays::VecMember;
                     let created = std::mem::take(&mut run_state().lists().created);
                     (*context().object.cast::<crate::scenario::elements::EESMObject>()).mUnits.assign(&created);
                     run_state().lists().created = created;
@@ -1201,7 +1201,7 @@ pub fn world(
                 }
                 // Create Units' object's unit's class
                 EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {
-                    use crate::world::unit_arrays::RawArray;
+                    use crate::world::unit_arrays::VecMember;
                     let o = &*context().object.cast::<crate::scenario::elements::EESMObject>();
                     let id = o.mUnits.as_slice()[a[0] as u32 as usize];
                     class_of(unit(id as i64)) as i64
@@ -1394,7 +1394,7 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
         let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
         let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
         Some(match op {
-            EE_SCENARIO_CAP_MESSAGES => messages_of(p(object)).mCount as i64,
+            EE_SCENARIO_CAP_MESSAGES => messages_of(p(object)).items.len() as i64,
             EE_SCENARIO_CAP_TIMED => en_value(EE_SCENARIO_EN_MANAGER_TIMED, p(object)),
             EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
             EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {

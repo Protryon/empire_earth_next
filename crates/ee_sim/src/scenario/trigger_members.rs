@@ -297,7 +297,7 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
 fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
     use crate::scenario::elements::EESMTrigger;
     use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
-    use crate::world::unit_arrays::RawArray;
+    use crate::world::unit_arrays::VecMember;
     let tr = crate::scenario::elements::of_handle::<EESMTrigger>(t as usize);
     if let Some(r) = entry_field(op, v, &mut |at| {
         if at == EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_AT {
@@ -309,7 +309,7 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
         return Some(r);
     }
     /// One list's statement (its boxed entries).
-    fn on<L: RawArray<T = *mut W>, W: Default>(l: &mut L, n: u32, i: usize) -> i64 {
+    fn on<L: VecMember<T = *mut W>, W: Default>(l: &mut L, n: u32, i: usize) -> i64 {
         match n {
             EE_SCENARIO_TR_COUNT => return l.len() as i64,
             EE_SCENARIO_TR_PUSH_NEW => l.push(Box::into_raw(Box::<W>::default())),
