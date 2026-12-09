@@ -457,6 +457,12 @@ pub fn in_game() -> bool {
     my_game() != 0
 }
 
+/// This player is in the game's staging room, as the lobby shows it: the lobby switches to its staging screen when
+/// the game is entered (hosted, or the join completed), not while a join still asks for its password or connects.
+pub fn in_staging() -> bool {
+    is_open() && crate::lobbyprv::staging().is_some_and(|s| s.in_staging())
+}
+
 fn my_game() -> isize {
     if !is_open() {
         return 0;

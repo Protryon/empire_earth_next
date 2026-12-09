@@ -47,7 +47,8 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
             modal: lobby_modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
             internet_dialog,
-            in_game: ee_won_lobby::lanview::in_game(),
+            // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
+            in_game: ee_won_lobby::lanview::in_staging(),
             internet: ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
                 || ee_won_lobby::lanview::on_internet_screen(),
             lan: ee_won_lobby::lanview::on_lan_screen(),
