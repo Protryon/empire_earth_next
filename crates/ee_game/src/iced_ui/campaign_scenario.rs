@@ -393,10 +393,13 @@ impl CampaignScenarioScreen {
         } else {
             &self.snapshot.description
         };
-        let intro_inner = Rectangle { width: ir.width - 2.0 * BOX_BORDER, height: ir.height - 2.0 * BOX_BORDER, ..ir };
+        // `UITextLabel` with `label_type == 1` (`ee_ui::labelobj::EeUiLabel::new`) always sets
+        // `text_rect.left = r.left + border + 1`, `text_rect.right = r.right - SCROLL_BAR_WIDTH - 1`
+        // (reserving the 20 px scrollbar strip even when no scrollbar is shown).
+        let intro_inner = Rectangle { width: ir.width - BOX_BORDER, height: ir.height - 2.0 * BOX_BORDER, ..ir };
         let intro_text: Element<'_, Message, R> = match &box_font {
             Some(font) => {
-                let (glyphs, height) = toolkit_text::multi_line_label(font, intro_body, intro_inner, 0.0, false);
+                let (glyphs, height) = toolkit_text::multi_line_label(font, intro_body, intro_inner, 0.0, true);
                 font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)).into()
             }
             None => Space::new().into(),

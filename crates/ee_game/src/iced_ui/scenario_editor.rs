@@ -703,7 +703,9 @@ pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(
     if let Some((view, revision)) = minimap.source.gpu_view() {
         mm = mm.gpu_texture(view.clone(), revision);
     }
-    place_rect(rect, mm)
+    // `editor_sefmx_direct.rs` creates the editor `EEUIMiniMap` with `border = 3` (`make_mini_map(..., 8, 3)`),
+    // which draws a 3 px sunken bevel frame and insets the map + camera trapezoid by 3 px on every side.
+    place_rect(rect, theme::bevel_frame(mm.into(), 3.0, true))
 }
 
 /// GPU/CPU visual assets for [`ScenarioEditorScreen`].

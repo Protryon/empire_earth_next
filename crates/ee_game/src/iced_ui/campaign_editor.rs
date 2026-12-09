@@ -416,7 +416,7 @@ impl CampaignEditorScreen {
         layers.push(place(
             [0.7790811, 0.10430248, 0.9178886, 0.13559322],
             theme::bevel_frame(
-                ProbeWrap::new(
+                container(ProbeWrap::new(
                     "ce_input_password",
                     &self.snapshot.password,
                     text_input("", &self.snapshot.password)
@@ -426,7 +426,13 @@ impl CampaignEditorScreen {
                         .size(body_size)
                         .padding([1.0 * sy, 3.0 * sx])
                         .style(black_input_style_borderless),
-                )
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::BLACK)),
+                    ..container::Style::default()
+                })
                 .into(),
                 2.0,
                 true,
@@ -580,7 +586,7 @@ fn black_input<'a, R: UiRenderer + 'a>(
 ) -> Element<'a, Message, R> {
     let body_font = theme::sans(iced_core::font::Weight::Normal);
     theme::bevel_frame(
-        ProbeWrap::new(
+        container(ProbeWrap::new(
             probe_key,
             value,
             text_input("", value)
@@ -589,7 +595,13 @@ fn black_input<'a, R: UiRenderer + 'a>(
                 .size(text_size)
                 .padding([1.0, 3.0])
                 .style(black_input_style_borderless),
-        )
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_| container::Style {
+            background: Some(Background::Color(Color::BLACK)),
+            ..container::Style::default()
+        })
         .into(),
         2.0,
         true,
