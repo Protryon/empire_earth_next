@@ -401,7 +401,7 @@ mod live {
         let (state, model_id, draw) = unsafe {
             let (state, _) = ge_model_state(dx7, screen, 0);
             let (plan, mut draw, root_materials) = {
-                let root = &*cppobj::counted::<EeGeModel>(model.addr());
+                let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
                 let existing_id = root.render_model_id();
                 let is_static_loaded = root.is_static_loaded();
                 let existing_dyn = root.dynamic_render_model_id();
@@ -498,7 +498,7 @@ mod live {
                     let mut qi = 0;
                     while qi < queue.len() {
                         let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
-                        let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
+                        let m = &mut *cppobj::counted::<EeGeModel>(sub_ptr.addr());
                         let mats = read_mats(m);
                         let sub_pre = m.pre_transform();
                         let sub_post = m.post_transform();
@@ -697,7 +697,7 @@ mod live {
             let (state, stage) = ge_model_state(dx7, screen, texture);
             let resolved_tex = if !draw.materials.is_empty() { None } else { resolve_ge_texture(texture) };
             let (existing_id, existing_dyn) = {
-                let root = &*cppobj::counted::<EeGeModel>(model.addr());
+                let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
                 (root.render_model_id(), root.dynamic_render_model_id())
             };
             let model_id = if let Some(id) = existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))

@@ -1177,7 +1177,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
         while qi < queue.len() {
             let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
             let idx = proc_nodes.len();
-            let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
+            let m = &mut *cppobj::counted::<EeGeModel>(sub_ptr.addr());
             proc_keys.push(m.mesh_key(&path));
             proc_nodes.push((sub_ptr, Some(parent_idx)));
             for (sub_i, child_ptr) in m.sub_model_ptrs() {
@@ -1435,5 +1435,84 @@ fn store_loaded_and_destroy_unregister_static_and_dynamic_models() {
             assert!(r.model_store().get(reloaded_static).is_none(), "destroy unregistered static slot");
             assert!(r.model_store().get(destroy_dyn).is_none(), "destroy unregistered dynamic slot");
         });
+    }
+}
+
+#[test]
+fn mesh_key_caches_steady_calls_and_invalidates_on_vertex_uv_and_index_writes() {
+    use crate::ge::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts};
+    use crate::geval::vertarr::{ee_ge_pa_set_index, ee_ge_va_set, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
+
+    let cem = CemModel {
+        result: 0,
+        counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 1, sub_model: 0, lod: 1 }),
+        name: b"cached_mesh".to_vec(),
+        center: vec![0.0, 0.0, 0.0],
+        lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
+        materials: vec![CemMaterial {
+            name: b"m0".to_vec(),
+            values: vec![0, 0, 1, 0, 3],
+            texture_filename: Vec::new(),
+        }],
+        tag_point_names: Vec::new(),
+        frames: vec![CemFrame {
+            radius: Some(1.0),
+            target: 0,
+            points: vec![Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 0.0, 0.0), Ge3DPoint::new(0.0, 1.0, 0.0)],
+            normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            tag_points: Vec::new(),
+            transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+        }],
+        sub_models: Vec::new(),
+    };
+
+    // SAFETY: real_array_host backs all GE arrays and materials for the duration of this test.
+    unsafe {
+        let (_h, p) = load_real_ge_model(&cem, &[]);
+        let m = &mut *p;
+        assert_eq!(m.mesh_key_computes(), 0);
+
+        // First call hashes; subsequent steady calls reuse the cached MeshKey without re-hashing.
+        let key0 = m.mesh_key(&[]);
+        assert_eq!(m.mesh_key_computes(), 1);
+        for _ in 0..10 {
+            assert_eq!(m.mesh_key(&[]), key0);
+        }
+        assert_eq!(m.mesh_key_computes(), 1, "steady frames must reuse cached MeshKey");
+
+        // Mutating a vertex position bumps va0 revision and recomputes a distinct MeshKey.
+        let va0_handle = m.vertex_array_handle(0);
+        let va0 =
+            &mut *(*core::ptr::with_exposed_provenance::<cppobj::CppArray>(va0_handle)).rust.cast::<EeGeVertexArray>();
+        ee_ge_va_set(va0, EeGeVaField::Point, 1, &[2.5, 0.0, 0.0]);
+        let key_pos = m.mesh_key(&[]);
+        assert_eq!(m.mesh_key_computes(), 2);
+        assert_ne!(key_pos, key0, "vertex position mutation must change MeshKey");
+        assert_eq!(m.mesh_key(&[]), key_pos);
+        assert_eq!(m.mesh_key_computes(), 2);
+
+        // Mutating a UV coordinate (e.g. volcano crater UV scroll) invalidates and recomputes.
+        ee_ge_va_set(va0, EeGeVaField::Uv, 2, &[0.25, 0.75]);
+        let key_uv = m.mesh_key(&[]);
+        assert_eq!(m.mesh_key_computes(), 3);
+        assert_ne!(key_uv, key_pos, "UV mutation must change MeshKey");
+
+        // Mutating a polygon index invalidates and recomputes.
+        let pa0_handle = m.polygon_array_handle(0);
+        let pa0 =
+            &mut *(*core::ptr::with_exposed_provenance::<cppobj::CppArray>(pa0_handle)).rust.cast::<EeGePolygonArray>();
+        ee_ge_pa_set_index(pa0, 0, 2, 1);
+        let key_idx = m.mesh_key(&[]);
+        assert_eq!(m.mesh_key_computes(), 4);
+        assert_ne!(key_idx, key_uv, "polygon index mutation must change MeshKey");
+
+        // Explicit invalidation forces recomputation on the next call.
+        m.invalidate_mesh_key();
+        assert_eq!(m.mesh_key(&[]), key_idx);
+        assert_eq!(m.mesh_key_computes(), 5);
+
+        EeGeModel::destroy(p);
     }
 }
