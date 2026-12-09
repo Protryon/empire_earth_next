@@ -1,5 +1,6 @@
-Wrote /home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/docs/progress/iced-views.md
-n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
+# Iced UI View Inventory
+
+Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 96
 - **Covered by live parity milestone**: 78
@@ -120,3 +121,15 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | 37 | `update_sierra_account_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut()) |
 | 38 | `select_server_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC) |
 | 39 | `demo_outro_form` | Retail demo-only outro screen; unreachable in full game |
+
+## Known Action Gaps
+
+| screen | action | reason |
+|---|---|---|
+| `won_dialogs` | `DirectConnect / DirectConnectSaveHistory` | Direct Connect modal submission and IP history persistence are not yet bridged from iced won_dialogs to LanLogic (LAN tab Direct Connect is exercised via the toolkit tab in host-direct-connect). |
+| `won_dialogs` | `SetLanPort` | LAN port prompt modal is not yet pushed onto lanview::DIALOG_STACK or bridged to LanLogic::LanPortDialog. |
+| `won_dialogs` | `SelectNetworkAdapter` | Multi-NIC adapter picker (InitLogic::INIT_ADAPTER) is host-dependent and not yet bridged to iced won_dialogs. |
+| `won_dialogs` | `SaveLobbyOptions` | Standalone LobbyOptionsDialog save action is not yet bridged; live LAN Options tab runs inside the toolkit LobbyOptionsCtrl. |
+| `won_dialogs` | `AbortLaunch` | Connect-wait launch abort is not yet bridged to StagingLogic. |
+| `won_dialogs` | `LoadSavedGame / DeleteSavedGame` | Lobby saved-game/scenario file browser actions are not yet bridged to StagingLogic. |
+| `won_dialogs` | `RetryLobby` | Fatal lobby-error retry is not yet bridged to InitLogic. |

@@ -262,6 +262,18 @@ def render_markdown(inventory_path=DEFAULT_INVENTORY, dbuiforms_path=DEFAULT_DBU
         for n in non_iced:
             lines.append(f'| {n["form_id"]} | `{n["id"]}` | {n["reason"]} |')
 
+    action_gaps = inv.get('known_action_gaps', [])
+    if action_gaps:
+        lines += [
+            '',
+            '## Known Action Gaps',
+            '',
+            '| screen | action | reason |',
+            '|---|---|---|',
+        ]
+        for g in action_gaps:
+            lines.append(f'| `{g["screen"]}` | `{g["action"]}` | {g["reason"]} |')
+
     return '\n'.join(lines) + '\n'
 
 

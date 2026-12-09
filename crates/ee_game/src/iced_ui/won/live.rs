@@ -288,11 +288,15 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
             ee_won_lobby::lanview::end_dialog(false);
         }
+        won_dialogs::Action::AddFriend(name) => {
+            ee_won_lobby::lanview::submit_add_friend(&name);
+        }
+        won_dialogs::Action::SubmitPassword(password) => {
+            ee_won_lobby::lanview::submit_password(&password);
+        }
         won_dialogs::Action::DirectConnect { .. }
         | won_dialogs::Action::DirectConnectSaveHistory(_)
         | won_dialogs::Action::SetLanPort(_)
-        | won_dialogs::Action::SubmitPassword(_)
-        | won_dialogs::Action::AddFriend(_)
         | won_dialogs::Action::SelectNetworkAdapter(_)
         | won_dialogs::Action::SaveLobbyOptions(_)
         | won_dialogs::Action::AbortLaunch

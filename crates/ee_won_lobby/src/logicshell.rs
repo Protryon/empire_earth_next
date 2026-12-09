@@ -933,7 +933,8 @@ pub(crate) fn route_op(
                 6 => (ROUTING_ROOM, None),
                 _ => return Some(0),
             };
-            let _guard = kind.map(|k| crate::lanview::push_dialog(k, 0, 0));
+            let _guard =
+                kind.map(|k| crate::lanview::push_dialog_with_input(k, 0, 0, logic as isize, slot as usize, 0));
             return dlg_do(logic, slot);
         }
         R::DialogReset => {
@@ -1376,7 +1377,17 @@ pub(crate) fn lobby_op(
         L::LanPortDo => dlg_do(logic, LAN_PORT),
         L::LanPortDialogPort => dlg_lcall(logic, LAN_PORT, LD::GetPort, 0, 0).map(|r| r as u16 as isize),
         L::LanNameDialogRun => dlg_reset_do(logic, LAN_NAME, 0),
-        L::LanPasswordDialog => dlg_reset_do(logic, LAN_PASSWORD, 0),
+        L::LanPasswordDialog => {
+            let _guard = crate::lanview::push_dialog_with_input(
+                crate::lanview::LobbyDialogKind::Password,
+                0,
+                0,
+                logic as isize,
+                LAN_PASSWORD as usize,
+                0,
+            );
+            dlg_reset_do(logic, LAN_PASSWORD, 0)
+        }
         L::LanDirectReset => dlg_lcall(logic, LAN_DIRECT_CONNECT, LD::Reset, 0, 0).map(|_| 0),
         L::LanDirectDo => dlg_do(logic, LAN_DIRECT_CONNECT),
         // the staging logic's create game dialog
