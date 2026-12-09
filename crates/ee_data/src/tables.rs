@@ -2944,6 +2944,15 @@ pub fn unit_behavior(index: usize) -> Option<EeDataUnitBehaviorFields> {
     }
 }
 
+/// Safe typed read of a game variant entry from [`EeDataList::GameVariants`].
+pub fn game_variant(index: usize) -> Option<EeDataGameVariantFields> {
+    let t = tables();
+    match t[EeDataList::GameVariants as usize].get(index)?.as_deref()? {
+        Entry::GameVariant(f) => Some(*f),
+        _ => None,
+    }
+}
+
 /// The list's length.
 pub fn ee_data_list_count(list: EeDataList) -> usize {
     tables()[list as usize].len()

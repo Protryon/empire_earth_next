@@ -292,7 +292,13 @@ pub fn kill<H: EuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             // volume, pan, pitch (units round 14: the body's, was a C++ scratch static)
             let mut sound = [0.0f32; 3];
             s.h.death_sound_parameters(s.unit, &mut sound);
-            s.qa(EE_UNITS_EU_DEATH_SOUND_PLAY, sound.as_ptr() as usize as u64);
+            s.h.eu(
+                EE_UNITS_EU_DEATH_SOUND_PLAY,
+                s.unit,
+                u64::from(sound[0].to_bits()),
+                i64::from(sound[1].to_bits()),
+                i64::from(sound[2].to_bits()),
+            );
         }
     }
     let category = s.q(EE_UNITS_EU_CATEGORY);
