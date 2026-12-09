@@ -55,6 +55,8 @@ DISTINCT_MILESTONE_GROUPS = (
     ('editor', 'editor-map-tab', 'editor-players-tab', 'editor-terrain-tab', 'editor-triggers-tab'),
     ('editor-triggers-tab', 'editor-triggers-conditions', 'editor-triggers-effects', 'editor-triggers-areas'),
     ('settings-video', 'settings-audio', 'settings-interface'),
+    ('post-game', 'post-game-timeline', 'post-game-military', 'post-game-economy',
+     'post-game-epoch', 'post-game-society', 'post-game-misc'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -183,6 +185,12 @@ EXPECTED_MILESTONES = {
         'main-menu',
         'pause-menu',
         'post-game',
+        'post-game-economy',
+        'post-game-epoch',
+        'post-game-military',
+        'post-game-misc',
+        'post-game-society',
+        'post-game-timeline',
         'random-map-setup',
         'save-game',
         'scenario-intro',

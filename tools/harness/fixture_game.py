@@ -927,7 +927,9 @@ EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x06
           cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305, si_back=0x1303,
           mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
           go_return=0x1c01, go_resign=0x1c02, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
-          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307, pgs_exit=0x1908,
+          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307,
+          pgs_summary=0x1901, pgs_timeline=0x1902, pgs_military=0x1903, pgs_economy=0x1904,
+          pgs_epoch=0x1905, pgs_society=0x1906, pgs_misc=0x1907, pgs_exit=0x1908,
           editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
           editors_civ=0x0905, cb_show_name=0x0701, cb_show_save=0x0705, cb_cancel_save=0x0706, cb_cancel_name=0x0708,
           cb_cancel=0x0710, ce_main=0x180d)
@@ -1314,6 +1316,19 @@ def iced_tour(g, a, summary):
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
     time.sleep(1.0)
     ms('post-game', POST_GAME)
+    prev_pgs = 'post-game'
+    for name, key, ev_key in (
+        ('post-game-timeline', 'tab_timeline', 'pgs_timeline'),
+        ('post-game-military', 'tab_military', 'pgs_military'),
+        ('post-game-economy', 'tab_economy', 'pgs_economy'),
+        ('post-game-epoch', 'tab_epoch', 'pgs_epoch'),
+        ('post-game-society', 'tab_society', 'pgs_society'),
+        ('post-game-misc', 'tab_misc', 'pgs_misc'),
+    ):
+        press(g, a, cov, POST_GAME, key, EV[ev_key], (POST_GAME,), name)
+        time.sleep(0.5)
+        ms(name, POST_GAME, differ=prev_pgs)
+        prev_pgs = name
     press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]

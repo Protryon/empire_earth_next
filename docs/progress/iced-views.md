@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 80
-- **Covered by live parity milestone**: 49
-- **Explicitly excluded (with reason)**: 31
-- **Backed by snapshot golden**: 73/80
+- **Total reachable iced views**: 83
+- **Covered by live parity milestone**: 55
+- **Explicitly excluded (with reason)**: 28
+- **Backed by snapshot golden**: 76/83
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -32,9 +32,12 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `game_tools_default` | `game_tools` | 9 | Game Tools Menu | `iced:game-tools` | `game_tools_plain` | `game_tools_tests::pixels_plain_and_hovered` |  |
 | `campaign_editor_default` | `campaign_editor` | 24 | Campaign Editor | `iced:campaign-editor` | `campaign_editor_plain` | `campaign_editor_tests::golden_snapshots_for_campaign_editor` |  |
 | `post_game_summary` | `post_game` | 25 | Post-Game Summary — Summary Tab | `iced:post-game` | `post_game_victory_summary` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
-| `post_game_timeline` | `post_game` | 25 | Post-Game Summary — Timeline Tab | — | `post_game_timeline` | `post_game_tests::pixels_victory_timeline_military_and_defeat` | Deferred: secondary post-game tabs verified via Simulator goldens |
-| `post_game_military` | `post_game` | 25 | Post-Game Summary — Military Tab | — | `post_game_military` | `post_game_tests::pixels_victory_timeline_military_and_defeat` | Deferred: secondary post-game tabs verified via Simulator goldens |
-| `post_game_economy_other` | `post_game` | 25 | Post-Game Summary — Economy / Epoch / Society / Misc Tabs | — | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` | Deferred: secondary post-game tabs verified via Simulator goldens |
+| `post_game_timeline` | `post_game` | 25 | Post-Game Summary — Timeline Tab | `iced:post-game-timeline` | `post_game_timeline` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_military` | `post_game` | 25 | Post-Game Summary — Military Tab | `iced:post-game-military` | `post_game_military` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_economy` | `post_game` | 25 | Post-Game Summary — Economy Tab | `iced:post-game-economy` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_epoch` | `post_game` | 25 | Post-Game Summary — Epoch Tab | `iced:post-game-epoch` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_society` | `post_game` | 25 | Post-Game Summary — Society Tab | `iced:post-game-society` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_misc` | `post_game` | 25 | Post-Game Summary — Misc Tab | `iced:post-game-misc` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `pause_menu_sp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Single Player) | `iced:pause-menu` | `pause_menu_plain` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
 | `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | — | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` | Deferred: requires live multiplayer gameplay beyond --lobby-only |
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
