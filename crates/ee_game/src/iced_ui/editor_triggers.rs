@@ -1739,7 +1739,7 @@ impl EditorTriggersScreen {
             if !top_align {
                 c = c.align_y(alignment::Vertical::Center);
             }
-            theme::bevel_frame(c.into(), 1.0, true)
+            theme::bevel_frame(c.into(), 2.0, true)
         };
 
         let arrow = &self.assets.chrome.controls.combo.arrow;
@@ -1759,11 +1759,11 @@ impl EditorTriggersScreen {
                     .width(Length::Fill)
                     .height(Length::Fill),
                 image::Image::new(arrow.clone())
-                    .width(Length::Fixed(16.0 * sx))
-                    .height(Length::Fixed(16.0 * sy))
+                    .width(Length::Fixed(20.0 * sx))
+                    .height(Length::Fill)
                     .content_fit(ContentFit::Fill),
             ]
-            .spacing(1.0 * sx)
+            .spacing(0.0)
             .width(Length::Fill)
             .height(Length::Fill)
             .align_y(alignment::Vertical::Center);
@@ -2028,9 +2028,9 @@ impl EditorTriggersScreen {
                     ));
                     layers.push(place(
                         329.0,
-                        528.0,
+                        527.0,
                         200.0,
-                        20.0,
+                        19.0,
                         make_combo(cur_label, CTL_CONDITION_TYPE_COMBO, "et_cond_type_combo"),
                     ));
                 }
@@ -2046,9 +2046,9 @@ impl EditorTriggersScreen {
                     ));
                     layers.push(place(
                         329.0,
-                        528.0,
+                        527.0,
                         200.0,
-                        20.0,
+                        19.0,
                         make_combo(cur_label, CTL_EFFECT_TYPE_COMBO, "et_eff_type_combo"),
                     ));
                 }
@@ -2199,11 +2199,10 @@ impl EditorTriggersScreen {
                     if !multi {
                         c = c.align_y(alignment::Vertical::Center);
                     }
-                    theme::bevel_frame(c.into(), 1.0, true)
+                    theme::bevel_frame(c.into(), 2.0, true)
                 }
                 DetailControlKind::Combo => {
-                    let arrow_w = (16.0 * sx).min(w * sx * 0.45);
-                    let arrow_h = 16.0 * sy;
+                    let arrow_w = (20.0 * sx).min(w * sx * 0.45);
                     let text_box = container(text(dc.text.as_str()).font(font).size(text_sz).color(gold))
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2220,10 +2219,10 @@ impl EditorTriggersScreen {
                             .height(Length::Fill),
                         image::Image::new(arrow.clone())
                             .width(Length::Fixed(arrow_w))
-                            .height(Length::Fixed(arrow_h))
+                            .height(Length::Fill)
                             .content_fit(ContentFit::Fill),
                     ]
-                    .spacing(1.0 * sx)
+                    .spacing(0.0)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .align_y(alignment::Vertical::Center);
