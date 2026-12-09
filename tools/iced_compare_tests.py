@@ -662,8 +662,8 @@ class IcedCompareGateTests(unittest.TestCase):
 
     def test_wrong_view_fails_every_region_limit(self):
         """Real captures: each REGION_LIMITS milestone's toolkit capture against the iced capture of each of its
-        wrong-view peers (another screen or tab of the family, iced_compare.WRONG_VIEW_PEERS) must fail every region
-        limit, and against its own iced capture pass them.
+        wrong-view peers (another screen or tab of the family, iced_compare.WRONG_VIEW_PEERS) must fail at least one
+        of its region limits, and against its own iced capture pass them all.
 
         The captures are a gate run's side-by-side PNGs (retail pictures: never committed): EE_ICED_CAPTURES names
         their folder (default build/gates/iced_compare/iced, which `tools/gates.sh --iced` writes and then runs this
@@ -689,26 +689,29 @@ class IcedCompareGateTests(unittest.TestCase):
             for label, box_frac, max_pct in regions:
                 right = iced_compare._region_diff_pct(imgs_a[milestone], imgs_b[milestone], box_frac, tolerance=8)
                 self.assertLessEqual(right, max_pct, f'{milestone}/{label}: right view {right:.2f}% > {max_pct}%')
-                for peer in iced_compare.WRONG_VIEW_PEERS[milestone]:
-                    wrong = iced_compare._region_diff_pct(imgs_a[milestone], imgs_b[peer], box_frac, tolerance=8)
-                    self.assertGreater(
-                        wrong, max_pct,
-                        f'wrong view {peer!r} for {milestone!r} region {label!r}: {wrong:.2f}% <= limit {max_pct}%',
-                    )
-            # and the gate's own check says so
+            # each wrong view exceeds the limit of at least one region, and the gate's own check says so
             for peer in iced_compare.WRONG_VIEW_PEERS[milestone]:
+                wrong = {label: iced_compare._region_diff_pct(imgs_a[milestone], imgs_b[peer], box_frac, tolerance=8)
+                         for label, box_frac, _ in regions}
+                self.assertTrue(
+                    any(wrong[label] > max_pct for label, _, max_pct in regions),
+                    f'wrong view {peer!r} for {milestone!r} passes every region: {wrong}',
+                )
                 failures = iced_compare.check_content_assertions(
                     {milestone: imgs_a[milestone]}, {milestone: imgs_b[peer]}, tolerance=8)
                 self.assertIn(milestone, failures, f'wrong view {peer!r} for {milestone!r} must fail REGION_LIMITS')
 
     def test_calibration_json_matches_region_limits_and_catches_all_wrong_views(self):
-        """Committed docs/progress/iced-region-calibration.json must cover every REGION_LIMITS entry
-        and prove every limit is strictly below its real wrong-view diff."""
+        """The committed docs/progress/iced-region-calibration.json (the calibration script's output from a Windows
+        gate run) covers every REGION_LIMITS entry with its box and limit, every limit sits at or above its measured
+        right view, and every wrong view is caught by at least one of its milestone's regions."""
         cal_path = iced_compare.ROOT / 'docs' / 'progress' / 'iced-region-calibration.json'
         self.assertTrue(cal_path.is_file(), f'missing calibration data {cal_path}')
         cal = json.loads(cal_path.read_text(encoding='utf-8'))
+        self.assertTrue(cal.get('platform', '').startswith('Windows'), 'the calibration is measured on Windows')
+        self.assertTrue(cal.get('commit'), 'the calibration records its commit')
         self.assertTrue(cal['all_limits_pass_right_view'], 'calibration reports right-view failure')
-        self.assertTrue(cal['all_limits_catch_wrong_views'], 'calibration reports uncaught wrong view')
+        self.assertTrue(cal['all_wrong_views_caught'], f'uncaught wrong view: {cal["wrong_views_caught_by"]}')
 
         by_key = {(e['milestone'], e['region']): e for e in cal['regions']}
         expected_keys = {
@@ -717,21 +720,14 @@ class IcedCompareGateTests(unittest.TestCase):
             for label, _, _ in regions
         }
         self.assertEqual(set(by_key.keys()), expected_keys)
-
         for milestone, regions in iced_compare.REGION_LIMITS.items():
             for label, box_frac, limit_pct in regions:
                 entry = by_key[(milestone, label)]
                 for a, b in zip(box_frac, entry['box_frac']):
                     self.assertAlmostEqual(a, b, places=5, msg=f'box drift for {milestone}/{label}')
-                self.assertLess(
-                    limit_pct, entry['min_wrong_view_diff_pct'],
-                    f'{milestone}/{label}: limit {limit_pct}% is not strictly below real wrong-view diff '
-                    f'{entry["min_wrong_view_diff_pct"]}%',
-                )
-                self.assertTrue(
-                    entry['catches_all_wrong_views'],
-                    f'{milestone}/{label}: calibration entry did not catch all wrong views',
-                )
+                self.assertEqual(limit_pct, entry['limit_pct'], f'{milestone}/{label}: limit changed since calibration')
+                self.assertGreaterEqual(limit_pct, entry['right_view_diff_pct'])
+            self.assertEqual(set(cal['wrong_views_caught_by'][milestone]), set(iced_compare.WRONG_VIEW_PEERS[milestone]))
 
     def test_region_calibrate_script_roundtrip(self):
         """tools/iced_region_calibrate.py must decode side-by-side PNGs and compute exact region diffs."""
@@ -755,7 +751,7 @@ class IcedCompareGateTests(unittest.TestCase):
             data = iced_region_calibrate.calibrate(cap_dir, tolerance=8)
             self.assertEqual(data['resolution'], [w, h])
             self.assertTrue(data['all_limits_pass_right_view'])
-            self.assertTrue(data['all_limits_catch_wrong_views'])
+            self.assertTrue(data['all_wrong_views_caught'])
             self.assertEqual(len(data['regions']), sum(len(v) for v in iced_compare.REGION_LIMITS.values()))
             for e in data['regions']:
                 self.assertEqual(e['right_view_diff_pct'], 0.0)

@@ -157,16 +157,23 @@ def calibrate(captures_dir, tolerance=8, commit=None):
                 'min_wrong_view_diff_pct': min_wrong,
                 'headroom_above_right_pct': round(limit_pct - right_pct, 2),
                 'margin_below_wrong_pct': round(min_wrong - limit_pct, 2),
-                'catches_all_wrong_views': bool(limit_pct < min_wrong),
+                'catches_all_wrong_views': bool(limit_pct < min_wrong),   # this region alone
             })
 
+    # each wrong view must be caught by at least one of the milestone's regions
+    caught = {}
+    for milestone, peers in WRONG_VIEW_PEERS.items():
+        mine = [e for e in entries if e['milestone'] == milestone]
+        caught[milestone] = {peer: [e['region'] for e in mine if e['wrong_view_diffs_pct'][peer] > e['limit_pct']]
+                             for peer in peers}
     return {
         'platform': f'{platform.system()} {platform.release()} {platform.machine()}',
         'commit': commit or _commit(),
         'resolution': [size[0], size[1]],
         'tolerance': tolerance,
         'all_limits_pass_right_view': all(e['right_view_diff_pct'] <= e['limit_pct'] for e in entries),
-        'all_limits_catch_wrong_views': all(e['catches_all_wrong_views'] for e in entries),
+        'all_wrong_views_caught': all(regions for peers in caught.values() for regions in peers.values()),
+        'wrong_views_caught_by': caught,
         'regions': entries,
     }
 
@@ -197,12 +204,14 @@ def main():
     out_path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(f'Wrote {len(data["regions"])} calibrated regions to {out_path}')
     for e in data['regions']:
-        status = 'OK' if (e['right_view_diff_pct'] <= e['limit_pct'] and e['catches_all_wrong_views']) else 'WARN'
+        status = 'OK' if e['right_view_diff_pct'] <= e['limit_pct'] else 'WARN'
         print(
             f'  [{status}] {e["milestone"]:28s} {e["region"]:14s} '
             f'right={e["right_view_diff_pct"]:5.2f}% limit={e["limit_pct"]:5.2f}% '
             f'min_wrong={e["min_wrong_view_diff_pct"]:5.2f}% ({e["wrong_view_diffs_pct"]})'
         )
+    uncaught = [f'{m} vs {p}' for m, peers in data['wrong_views_caught_by'].items() for p, r in peers.items() if not r]
+    print('every wrong view caught' if not uncaught else f'UNCAUGHT wrong views: {uncaught}')
     return 0
 
 

@@ -106,40 +106,55 @@ TRIGGER_WORKBENCH_MILESTONES = (
 # Per-region diff limits against A for the key regions each milestone is about:
 # {milestone: ((region_label, (x0_frac, y0_frac, x1_frac, y1_frac), max_region_diff_pct), ...)}
 #
-# Calibrated from real A/B and cross-milestone wrong-view captures by `tools/iced_region_calibrate.py`
-# and recorded in `docs/progress/iced-region-calibration.json` (every limit sits above the measured
-# right-view A/B diff and strictly below every cross-milestone wrong-view diff).
+# Measured on Windows (1024 x 768, tolerance 8; docs/progress/iced-region-calibration.json, the script's output,
+# commit 4d94d5699): each limit is the right view's A/B diff + 0.5, rounded up to 0.5; each wrong view must exceed
+# the limit of at least one region of its milestone (the conditions / effects detail panes are alike: the workbench
+# tells them apart).
+#   milestone                   | region        | right A/B | wrong views (iced capture of the peer vs A)            | limit
+#   editor                      | tab body      |   4.43%  | 36.88 terrain-tab, 89.72 players-tab, 23.75 tab        | 5.0%
+#   editor-map-tab              | tab body      |   4.43%  | 41.36 terrain-tab, 89.72 players-tab, 23.75 tab        | 5.0%
+#   editor-terrain-tab          | tab body      |   7.79%  | 37.45 editor, 41.93 map-tab, 91.80 players-tab, 40.27  | 8.5%
+#   editor-players-tab          | players panel |   2.30%  | 99.94 editor, 99.94 map-tab, 99.94 terrain-tab, 98.00  | 3.0%
+#   editor-triggers-tab         | workbench     |   1.17%  | 21.59 conditions, 22.33 effects, 16.38 areas           | 2.0%
+#   editor-triggers-tab         | detail pane   |   0.16%  | 38.63 conditions, 38.63 effects, 40.79 areas           | 1.0%
+#   editor-triggers-conditions  | workbench     |   4.16%  | 21.91 tab, 8.60 effects, 11.67 areas                   | 5.0%
+#   editor-triggers-conditions  | detail pane   |   3.14%  | 38.61 tab, 2.86 effects, 12.58 areas                   | 4.0%
+#   editor-triggers-effects     | workbench     |   3.28%  | 22.68 tab, 8.29 conditions, 12.31 areas                | 4.0%
+#   editor-triggers-effects     | detail pane   |   2.17%  | 38.61 tab, 2.66 conditions, 12.23 areas                | 3.0%
+#   editor-triggers-areas       | workbench     |   2.65%  | 16.29 tab, 11.16 conditions, 11.77 effects             | 3.5%
+#   editor-triggers-areas       | detail pane   |   3.91%  | 40.53 tab, 12.01 conditions, 11.68 effects             | 4.5%
+#   civ-builder                 | bonuses list  |  15.55%  | 86.50 civ-save, 99.04 civ-choice, 99.38 main-menu      | 16.5%
 REGION_LIMITS = {
     'editor': (
-        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 6.0),
+        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 5.0),
     ),
     'editor-map-tab': (
-        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 6.0),
+        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 5.0),
     ),
     'editor-terrain-tab': (
-        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 9.0),
+        ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 8.5),
     ),
     'editor-players-tab': (
-        ('players panel', (0.0, 0.0, 800.0 / 1024.0, 600.0 / 768.0), 3.5),
+        ('players panel', (0.0, 0.0, 800.0 / 1024.0, 600.0 / 768.0), 3.0),
     ),
     'editor-triggers-tab': (
-        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 2.5),
-        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 1.5),
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 2.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 1.0),
     ),
     'editor-triggers-conditions': (
-        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 5.5),
-        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 10.0),
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 5.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 4.0),
     ),
     'editor-triggers-effects': (
-        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.5),
-        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 8.0),
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 3.0),
     ),
     'editor-triggers-areas': (
-        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.0),
-        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 5.0),
+        ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 3.5),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 4.5),
     ),
     'civ-builder': (
-        ('bonuses list', (520.0 / 1024.0, 208.0 / 768.0, 770.0 / 1024.0, 625.0 / 768.0), 17.0),
+        ('bonuses list', (520.0 / 1024.0, 208.0 / 768.0, 770.0 / 1024.0, 625.0 / 768.0), 16.5),
     ),
 }
 
@@ -828,15 +843,18 @@ def check_content_assertions(images_a, images_b, tolerance):
             pct = _region_diff_pct(images_a[name], images_b[name], box_frac, tolerance)
             if pct > max_pct:
                 fail(name, f'region {label!r} diff {pct:.2f}% exceeds limit {max_pct:.2f}%')
-            # 5. ... and each limit must tell this milestone from its peers in this very run: the iced capture of a
-            # peer (another screen or tab of the same family) must exceed it against this milestone's toolkit one
-            for peer in WRONG_VIEW_PEERS.get(name, ()):
-                if peer not in images_b or images_b[peer][:2] != images_a[name][:2]:
-                    continue
-                wrong = _region_diff_pct(images_a[name], images_b[peer], box_frac, tolerance)
-                if wrong <= max_pct:
-                    fail(name, f'region {label!r} limit {max_pct:.2f}% does not catch the wrong view {peer!r} '
-                               f'({wrong:.2f}%)')
+        # 5. ... and the limits must tell this milestone from its peers in this very run: the iced capture of each
+        # peer (another screen or tab of the same family) against this milestone's toolkit one must exceed the limit
+        # of at least one of its regions (a region can be alike on two views: the conditions and effects detail
+        # panes, which the workbench tells apart)
+        for peer in WRONG_VIEW_PEERS.get(name, ()):
+            if peer not in images_b or images_b[peer][:2] != images_a[name][:2]:
+                continue
+            wrong = [(label, _region_diff_pct(images_a[name], images_b[peer], box_frac, tolerance), max_pct)
+                     for label, box_frac, max_pct in regions]
+            if not any(pct > max_pct for _, pct, max_pct in wrong):
+                shown = ', '.join(f'{label!r} {pct:.2f}% <= {max_pct:.2f}%' for label, pct, max_pct in wrong)
+                fail(name, f'no region limit catches the wrong view {peer!r} ({shown})')
 
     return failures
 
