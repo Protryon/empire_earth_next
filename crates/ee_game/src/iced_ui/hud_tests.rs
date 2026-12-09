@@ -22,6 +22,7 @@ struct FakeHudHost {
     pressed_ctls: BTreeSet<u32>,
     status_bars: BTreeMap<u32, (i32, i32)>,
     help_ids: BTreeMap<u32, u32>,
+    queue_counts: BTreeMap<u32, i32>,
     minimap: MinimapSnapshot,
 }
 
@@ -124,6 +125,7 @@ impl FakeHudHost {
             pressed_ctls: BTreeSet::new(),
             status_bars: BTreeMap::new(),
             help_ids,
+            queue_counts: BTreeMap::new(),
             minimap,
         }
     }
@@ -149,6 +151,24 @@ impl FakeHudHost {
             let help_id = 50000 + i;
             h.help_ids.insert(ctl, help_id);
             h.strings.insert(help_id, format!("Command: {label}"));
+        }
+        h
+    }
+
+    /// The capitol selected: its name, hit points and the buildings' commands (no secondary bar: no resources).
+    fn with_building_selected() -> Self {
+        let mut h = Self::with_unit_selected();
+        h.visible_ctls.remove(&CTL_SECONDARY_BAR);
+        h.status_bars.remove(&CTL_SECONDARY_BAR);
+        h.labels.insert(CTL_UNIT_NAME, "Capitol".to_owned());
+        h.status_bars.insert(CTL_HP_BAR, (3000, 3000));
+        for i in 0..CTL_ACTION_COUNT as u32 {
+            h.visible_ctls.remove(&(CTL_ACTION_FIRST + i));
+        }
+        for (i, label) in [(0u32, "Citizen"), (1, "Set Gather Point"), (2, "Ungarrison")] {
+            let ctl = CTL_ACTION_FIRST + i;
+            h.visible_ctls.insert(ctl);
+            h.labels.insert(ctl, label.to_owned());
         }
         h
     }
@@ -203,6 +223,10 @@ impl HudHost for FakeHudHost {
 
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         self.minimap.clone()
+    }
+
+    fn button_queue_count(&mut self, control: u32) -> i32 {
+        self.queue_counts.get(&control).copied().unwrap_or(0)
     }
 }
 
@@ -910,4 +934,62 @@ fn font_spec_reads_bold_and_shadow_from_dbuifonts() {
     // `tahoma_14` has `mBold = 0, mStyle10 = 0`.
     let (size14, bold14, shadow14) = font_spec("tahoma_14");
     assert_eq!((size14, bold14, shadow14), (13.0, false, false));
+}
+
+/// Each HUD selection state the parity milestones capture has its own golden: one unit (`hud-one-unit`), several
+/// units (`hud-selected`: the group's icon bar), a building (`hud-building`) and a building's training queue
+/// (`hud-training-queue`: the count on the trained unit's button).
+#[test]
+fn pixels_one_unit_several_units_building_and_training_queue() {
+    theme::load_test_fonts();
+    let assets = Assets::synthetic();
+
+    let one = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+    assert!(one.unit_icon_bar.slots.is_empty());
+    let one_hash = golden::check(&mut sim_of(&HudScreen::new(assets.clone(), one), DESIGN), "hud_one_unit");
+
+    // the group's icon bar (control 222) from the committed form 11 tables: the built-in layout leaves it out
+    let tables = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .expect("the committed form 11 tables");
+    let bar_def = tables.controls.into_iter().find(|c| c.index == CTL_UNIT_ICON_BAR).expect("control 222");
+    let mut group_assets = assets.clone();
+    group_assets.db.controls.push(bar_def);
+    let mut several_host = FakeHudHost::with_unit_selected();
+    several_host.visible_ctls.insert(CTL_UNIT_ICON_BAR);
+    let mut several = Snapshot::read_with_db(&mut several_host, &group_assets.db);
+    several.unit_icon_bar = UnitIconBarSnapshot {
+        icon_w: 36.0,
+        icon_h: 36.0,
+        spacing: 1.0,
+        slots: (0..5).map(|i| LiveUnitIcon { button_id: 0, health: 1.0 - 0.1 * i as f32, marked: false }).collect(),
+    };
+    let several_screen = HudScreen::new(group_assets, several);
+    let probes = collect_probes(&several_screen, DESIGN);
+    assert!(
+        probes.iter().any(|p| p.key == "hud_unit_icon_bar"),
+        "the group's icon bar: {:?}",
+        probes.iter().map(|p| (p.key, p.bounds)).collect::<Vec<_>>()
+    );
+    let several_hash = golden::check(&mut sim_of(&several_screen, DESIGN), "hud_several_units");
+
+    let mut building_host = FakeHudHost::with_building_selected();
+    let building = Snapshot::read(&mut building_host);
+    assert_eq!(building.controls.iter().find(|c| c.index == CTL_UNIT_NAME).map(|c| c.text.as_str()), Some("Capitol"));
+    assert!(building.controls.iter().all(|c| c.queue_count == 0));
+    let building_hash = golden::check(&mut sim_of(&HudScreen::new(assets.clone(), building), DESIGN), "hud_building");
+
+    building_host.queue_counts.insert(CTL_ACTION_FIRST, 1);
+    let queue = Snapshot::read(&mut building_host);
+    assert_eq!(queue.controls.iter().find(|c| c.index == CTL_ACTION_FIRST).map(|c| c.queue_count), Some(1));
+    let queue_hash = golden::check(&mut sim_of(&HudScreen::new(assets, queue), DESIGN), "hud_training_queue");
+
+    let hashes = [("one", &one_hash), ("several", &several_hash), ("building", &building_hash), ("queue", &queue_hash)];
+    for (i, (na, a)) in hashes.iter().enumerate() {
+        for (nb, b) in &hashes[i + 1..] {
+            assert_ne!(a, b, "the HUD's {na} and {nb} states drew the same pixels");
+        }
+    }
 }
