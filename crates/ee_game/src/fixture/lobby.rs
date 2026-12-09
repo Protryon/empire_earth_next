@@ -11,8 +11,10 @@
 //! The commands: "<seq> wonclick <controlId> 0" (a mouse move, press and release at the component's centre through
 //! the window's event queue; the modal dialog's components are searched first), "<seq> wonactivate <controlId> 0"
 //! (Button::Activate), "<seq> wonselect <k> <item>" (the k-th list area's selection), "<seq> wonkey <code> 0" (one
-//! typed character to the focus), "<seq> wonclickat <x> <y>" (a click at root coordinates). The verdict ("TEST UI
-//! lobby-...") is printed by the lobby thread when the command ran.
+//! typed character to the focus), "<seq> wonclickat <x> <y>" (a click at root coordinates); in the test profile
+//! "<seq> wonhold <1|0>" (the launch's connect dialog held as listed, or let go on: eeglue hold_connect_status) and
+//! "<seq> wongametype <n>" (the game room's Game Type as its combo box sets it; 1, a saved game, opens the lobby's
+//! file dialog). The verdict ("TEST UI lobby-...") is printed by the lobby thread when the command ran.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -247,9 +249,23 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
             }
             _ => ("lobby-rejected", None),
         },
+        // the launch's connect dialog held as listed (1) or let go on (0) (eeglue hold_connect_status)
+        #[cfg(feature = "test_profile")]
+        "wonhold" if a == 0 || a == 1 => {
+            ee_won_lobby::eeglue::hold_connect_status(a == 1);
+            ("lobby-held", None)
+        }
+        // the game room's Game Type (the lobby's ChangeGameType: a saved game opens its file dialog, a modal run
+        // after this pass)
+        #[cfg(feature = "test_profile")]
+        "wongametype" if (0..=2).contains(&a) => ("lobby-selected", Some(DEFERRED_GAME_TYPE + a)),
         _ => ("lobby-rejected", None),
     }
 }
+
+/// A deferred `wongametype <n>`: this plus n.
+#[cfg(feature = "test_profile")]
+const DEFERRED_GAME_TYPE: i64 = 100;
 
 fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) -> &'static str {
     use ee_won_lobby::lanview::LobbyDialogKind as K;
@@ -345,6 +361,9 @@ pub fn work() {
         Some(3) => ee_won_lobby::lanview::internet_show_tou(),
         Some(4) => ee_won_lobby::lanview::internet_show_credits(),
         Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
+        Some(n) if (DEFERRED_GAME_TYPE..=DEFERRED_GAME_TYPE + 2).contains(&n) => {
+            ee_won_lobby::lanview::choose_game_type((n - DEFERRED_GAME_TYPE) as u32)
+        }
         _ => {}
     }
     #[cfg(not(feature = "test_profile"))]

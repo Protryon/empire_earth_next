@@ -350,6 +350,12 @@ fn poll(dir: &str, last: &mut u64) {
                 form_handle as usize,
             )));
         }
+        #[cfg(not(test))]
+        if form_id == i64::from(crate::iced_ui::chat_input::FORM_CHAT_INPUT) && form_handle != 0 {
+            out.push_str(&crate::iced_ui::fixture_chat_input_line(core::ptr::with_exposed_provenance_mut(
+                form_handle as usize,
+            )));
+        }
         out.push_str(&super::scene::load_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
         telemetry(&mut out);
@@ -529,6 +535,9 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
         // (any top form: it is set before the start, while the lobby has the screen)
         super::scene::load_hold(c != 0);
         result = "load-held";
+    } else if cfg!(feature = "test_profile") && op == "chatobserver" && five && on_form && c <= 1 {
+        super::force::force_chat_observer(c != 0);
+        result = "chat-observer";
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0);
         result = "camera-moved";

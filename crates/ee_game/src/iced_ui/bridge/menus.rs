@@ -302,6 +302,13 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
     }
 }
 
+/// Whether the toolkit `form`'s control `control` is shown (its display mode 1).
+#[cfg(not(test))]
+pub(crate) fn control_shown(form: Cpp, control: u32) -> bool {
+    let ctl = direct::control(form, control);
+    !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
+}
+
 #[cfg(not(test))]
 struct LiveSplashHost(Cpp);
 
