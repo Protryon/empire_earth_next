@@ -194,13 +194,11 @@ mod live {
     use ee_render::dx7::draw_ffi::ge_model_state;
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
-    use ee_render::ge::smallobj::{
-        ee_ge_mat_color, ee_ge_mat_get, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat, EeGeMatField,
-    };
+    use ee_render::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat};
     use ee_render::ge::texobj_tex::{ee_ge_tex_stage, EeGeTexture};
     use ee_render::gfx::raster::EeGfxModel;
     use ee_render::gx::ffi::with_renderer;
-    use ee_render::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds, IDENTITY_TRANSFORM};
+    use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode, IDENTITY_TRANSFORM};
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView, NodeOverride};
     use ee_render::renderer::models::{AddressMode, MeshKey, StageOp};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
@@ -550,54 +548,7 @@ mod live {
                         .zip(proc_keys.iter())
                         .map(|(&(raw_handle, _), key)| {
                             let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
-                            let mesh = meshes.id(key.clone(), || m.mesh_data());
-                            let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                            let lod_count = m.lod_count();
-                            let mat_handles = m.material_handles();
-                            let mut proc_materials = Vec::with_capacity(mat_handles.len());
-                            for &mh in mat_handles {
-                                if mh == 0 {
-                                    proc_materials.push(LoadedMaterial::default());
-                                    continue;
-                                }
-                                let mat: *mut EeGeMat = cppobj::counted(mh);
-                                let mut lod_ranges = Vec::with_capacity(lod_count as usize);
-                                for lod in 0..lod_count {
-                                    lod_ranges.push((
-                                        ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                                        ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                                    ));
-                                }
-                                proc_materials.push(LoadedMaterial {
-                                    lod_ranges,
-                                    vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-                                    vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                                    ..LoadedMaterial::default()
-                                });
-                            }
-                            let frame_boxes = m
-                                .frame_boxes()
-                                .iter()
-                                .map(|b| ModelBounds {
-                                    min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
-                                    max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
-                                })
-                                .collect();
-                            let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
-                            Some(LoadedNode {
-                                mesh,
-                                name: key.name.clone(),
-                                key: key.clone(),
-                                center: m.center(),
-                                frame_radii: m.frame_radii().to_vec(),
-                                frame_boxes,
-                                internal_transforms,
-                                lods,
-                                materials: proc_materials,
-                                frame_count: m.frame_count(),
-                                vertex_count: m.vertex_count(),
-                                sub_models: Vec::new(),
-                            })
+                            Some(m.build_loaded_node(key, meshes))
                         })
                         .collect();
                     for idx in (1..built.len()).rev() {
@@ -707,56 +658,7 @@ mod live {
                 let key = (*cppobj::counted::<EeGeModel>(model.addr())).mesh_key(&[]);
                 let build_root = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
                     let m = &*cppobj::counted::<EeGeModel>(model.addr());
-                    let mesh = meshes.id(key.clone(), || m.mesh_data());
-                    let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                    let lod_count = m.lod_count();
-                    let mat_handles = m.material_handles();
-                    let mut proc_materials = Vec::with_capacity(mat_handles.len());
-                    for &mh in mat_handles {
-                        if mh == 0 {
-                            proc_materials.push(LoadedMaterial::default());
-                            continue;
-                        }
-                        let mat: *mut EeGeMat = cppobj::counted(mh);
-                        let mut lod_ranges = Vec::with_capacity(lod_count as usize);
-                        for lod in 0..lod_count {
-                            lod_ranges.push((
-                                ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                                ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                            ));
-                        }
-                        proc_materials.push(LoadedMaterial {
-                            lod_ranges,
-                            vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-                            vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                            ..LoadedMaterial::default()
-                        });
-                    }
-                    let frame_boxes = m
-                        .frame_boxes()
-                        .iter()
-                        .map(|b| ModelBounds {
-                            min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
-                            max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
-                        })
-                        .collect();
-                    let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
-                    Some(LoadedModel {
-                        root: LoadedNode {
-                            mesh,
-                            name: key.name.clone(),
-                            key: key.clone(),
-                            center: m.center(),
-                            frame_radii: m.frame_radii().to_vec(),
-                            frame_boxes,
-                            internal_transforms,
-                            lods,
-                            materials: proc_materials,
-                            frame_count: m.frame_count(),
-                            vertex_count: m.vertex_count(),
-                            sub_models: Vec::new(),
-                        },
-                    })
+                    Some(LoadedModel { root: m.build_loaded_node(&key, meshes) })
                 };
                 // `draw_model_with_state` only builds a root-only `LoadedModel` (`sub_models: Vec::new()`), so never
                 // register it as static here; otherwise a multi-node model preloaded before DirectDraw existed would

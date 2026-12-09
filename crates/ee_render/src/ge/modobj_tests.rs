@@ -1058,7 +1058,7 @@ pub(crate) unsafe fn load_real_ge_model(cem: &CemModel, shared: &[(u32, i32)]) -
 
 #[test]
 fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
-    use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
     use crate::renderer::Renderer;
 
     let child_cem = CemModel {
@@ -1195,54 +1195,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
                     .zip(proc_keys.iter())
                     .map(|(&(raw_handle, _), key)| {
                         let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
-                        let mesh = meshes.id(key.clone(), || m.mesh_data());
-                        let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                        let lod_count = m.lod_count();
-                        let mat_handles = m.material_handles();
-                        let mut proc_materials = Vec::with_capacity(mat_handles.len());
-                        for &mh in mat_handles {
-                            if mh == 0 {
-                                proc_materials.push(LoadedMaterial::default());
-                                continue;
-                            }
-                            let mat: *mut EeGeMat = cppobj::counted(mh);
-                            let mut lod_ranges = Vec::with_capacity(lod_count as usize);
-                            for lod in 0..lod_count {
-                                lod_ranges.push((
-                                    ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                                    ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                                ));
-                            }
-                            proc_materials.push(LoadedMaterial {
-                                lod_ranges,
-                                vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-                                vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                                ..LoadedMaterial::default()
-                            });
-                        }
-                        let frame_boxes = m
-                            .frame_boxes()
-                            .iter()
-                            .map(|b| ModelBounds {
-                                min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
-                                max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
-                            })
-                            .collect();
-                        let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
-                        Some(LoadedNode {
-                            mesh,
-                            name: key.name.clone(),
-                            key: key.clone(),
-                            center: m.center(),
-                            frame_radii: m.frame_radii().to_vec(),
-                            frame_boxes,
-                            internal_transforms,
-                            lods,
-                            materials: proc_materials,
-                            frame_count: m.frame_count(),
-                            vertex_count: m.vertex_count(),
-                            sub_models: Vec::new(),
-                        })
+                        Some(m.build_loaded_node(key, meshes))
                     })
                     .collect();
                 for idx in (1..built.len()).rev() {

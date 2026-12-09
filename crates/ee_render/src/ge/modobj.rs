@@ -1976,6 +1976,88 @@ impl EeGeModel {
         }
         data
     }
+
+    /// Builds a [`crate::renderer::gltf_mesh::LoadedNode`] for this model node (without sub-models), uploading or
+    /// reusing its mesh in `meshes` under `key` and populating materials (`name`, `texture_filename`, `texture_index`,
+    /// `lod_ranges`, `vertex_start`, `vertex_count`, `diffuse`, `opacity`), bounding volumes, and internal transforms.
+    ///
+    /// # Safety
+    /// The model's vertex/polygon arrays, materials, and texture filename strings are live.
+    pub unsafe fn build_loaded_node(
+        &self,
+        key: &crate::renderer::models::MeshKey,
+        meshes: &mut crate::renderer::models::MeshTable,
+    ) -> crate::renderer::gltf_mesh::LoadedNode {
+        use crate::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity};
+        use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
+
+        let mesh = meshes.id(key.clone(), || self.mesh_data());
+        let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
+        let lod_count = self.lod_count();
+        let mat_handles = self.material_handles();
+        let mut materials = Vec::with_capacity(mat_handles.len());
+        for (mat_idx, &mh) in mat_handles.iter().enumerate() {
+            if mh == 0 {
+                materials.push(LoadedMaterial::default());
+                continue;
+            }
+            let mat: *mut EeGeMat = cppobj::counted(mh);
+            let mat_name_addr = ee_ge_mat_name(&*mat).addr();
+            let name = if mat_name_addr != 0 { cppobj::ustr(mat_name_addr).text_bytes().to_vec() } else { Vec::new() };
+            let texture_filename = if self.texture_filenames != 0 {
+                let slot = cppobj::str_at(self.texture_filenames, mat_idx);
+                if slot != 0 {
+                    cppobj::ustr(slot).text_bytes().to_vec()
+                } else {
+                    Vec::new()
+                }
+            } else {
+                Vec::new()
+            };
+            let mut lod_ranges = Vec::with_capacity(lod_count as usize);
+            for lod in 0..lod_count {
+                lod_ranges.push((
+                    ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
+                    ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
+                ));
+            }
+            let c = core::slice::from_raw_parts(ee_ge_mat_color(mat), 3);
+            materials.push(LoadedMaterial {
+                name,
+                texture_filename,
+                texture_index: ee_ge_mat_get(mat, EeGeMatField::TextureIndex, 0),
+                lod_ranges,
+                vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
+                vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
+                diffuse: [c[0], c[1], c[2]],
+                opacity: ee_ge_mat_opacity(mat),
+                ..LoadedMaterial::default()
+            });
+        }
+        let frame_boxes = self
+            .frame_boxes()
+            .iter()
+            .map(|b| ModelBounds {
+                min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
+                max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
+            })
+            .collect();
+        let internal_transforms = self.internal_transforms().iter().map(|t| t.m).collect();
+        LoadedNode {
+            mesh,
+            name: key.name.clone(),
+            key: key.clone(),
+            center: self.center(),
+            frame_radii: self.frame_radii().to_vec(),
+            frame_boxes,
+            internal_transforms,
+            lods,
+            materials,
+            frame_count: self.frame_count(),
+            vertex_count: self.vertex_count(),
+            sub_models: Vec::new(),
+        }
+    }
 }
 
 fn with_initialized_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
