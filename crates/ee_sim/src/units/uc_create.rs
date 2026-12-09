@@ -337,8 +337,8 @@ impl<H: UcHost + ?Sized> S<'_, H> {
         r
     }
     /// reads `target`'s `mPhysicalModel.GetLocation()` into `out`
-    pub(crate) fn location_matrix(&mut self, op: i32, target: u64, out: &mut [[f32; 4]; 4]) {
-        self.h.location_matrix(op, self.class, self.unit, target, out);
+    pub(crate) fn location_matrix(&mut self, stmt: i32, target: u64, out: &mut [[f32; 4]; 4]) {
+        self.h.uc_typed(UcTypedOp::LocationMatrix { op: stmt, class: self.class, unit: self.unit, target, out });
     }
 }
 
@@ -1081,7 +1081,7 @@ pub mod game {
             if count <= 0 {
                 return Vec::new();
             }
-            chain_with(|floats| floats.chunks_exact(16).take(count as usize).map(|c| c.try_into().unwrap()).collect())
+            chain_with(|floats| floats.as_chunks::<16>().0.iter().take(count as usize).copied().collect())
         }
     }
 

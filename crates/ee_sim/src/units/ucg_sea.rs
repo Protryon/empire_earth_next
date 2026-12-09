@@ -232,7 +232,13 @@ fn create_at<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    s.h.base_create_at(s.class, s.unit, t.m, player.wrapping_mul(2) | i64::from(foundation), creator) as u64
+    s.h.uc_typed(UcTypedOp::BaseCreateAt {
+        class: s.class,
+        unit: s.unit,
+        m: t.m,
+        player_flag: player.wrapping_mul(2) | i64::from(foundation),
+        creator,
+    }) as u64
 }
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the
@@ -458,17 +464,8 @@ pub(crate) mod game {
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             crate::units::ucg_ground::GameG.uc(op, class, unit, a, b, c, f)
         }
-        fn location_matrix(&mut self, _op: i32, _class: u64, _unit: u64, target: u64, out: &mut [[f32; 4]; 4]) {
-            crate::units::uc_scratch_view::location_matrix(target, out);
-        }
-        fn base_create_at(&mut self, class: u64, _unit: u64, m: [[f32; 4]; 4], player_flag: i64, creator: u64) -> i64 {
-            crate::units::uc_create::game::call(
-                EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT,
-                [class, 0, creator],
-                [(player_flag >> 1) as i32 as i64, player_flag & 1],
-                None,
-                Some(m),
-            )
+        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
+            crate::units::uc_scratch_view::run_typed(op)
         }
     }
 

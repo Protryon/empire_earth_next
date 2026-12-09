@@ -168,56 +168,53 @@ const ACTION_RESOURCES_ROTTING: i64 = 6001;
 const ACTION_UNIT_ROTTING: i64 = 6002;
 const ACTION_ADVANCE: i64 = 10003;
 
+/// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
+pub enum UcTypedOp<'a> {
+    ClassFill { class: u64, record: u64, input: &'a crate::units::unit_class_fields::EeUnitsUnitClassFillIn },
+    LocationMatrix { op: i32, class: u64, unit: u64, target: u64, out: &'a mut [[f32; 4]; 4] },
+    AlignYaw { class: u64, unit: u64, target: u64, placement: &'a [[f32; 4]; 4], adjusted: &'a mut [[f32; 4]; 4] },
+    BaseCreateAt { class: u64, unit: u64, m: [[f32; 4]; 4], player_flag: i64, creator: u64 },
+    TurnGatePart { class: u64, unit: u64, m: &'a mut [[f32; 4]; 4], direction: i64, index: i64 },
+}
+
 /// The C++ statements of the bodies.
 pub trait UcHost {
     /// one statement (`EE_UNITS_UC_*`) of class `class`'s body on unit `unit`
     #[allow(clippy::too_many_arguments)]
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
 
-    /// Fills `class`'s `EeUnitsUnitClassFields` from dbobjects record `record` and `input`.
-    fn class_fill(
-        &mut self,
-        class: u64,
-        record: u64,
-        _input: &crate::units::unit_class_fields::EeUnitsUnitClassFillIn,
-    ) {
-        self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4]);
-    }
-
-    /// Reads `target`'s `mPhysicalModel.GetLocation()` into `out`.
-    fn location_matrix(&mut self, op: i32, class: u64, unit: u64, target: u64, _out: &mut [[f32; 4]; 4]) {
-        let a = if op == crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX { 0 } else { target };
-        self.uc(op, class, unit, a, 0, 0, &mut [0.0; 4]);
-    }
-
-    /// Aligns `target`'s yaw to `placement`'s yaw, writing the result into `adjusted` and updating `target`.
-    fn align_yaw(
-        &mut self,
-        class: u64,
-        unit: u64,
-        target: u64,
-        _placement: &[[f32; 4]; 4],
-        _adjusted: &mut [[f32; 4]; 4],
-    ) {
-        self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4]);
-    }
-
-    /// `EEUnitClass::BaseCreateUnitAt` with transformation `m`.
-    fn base_create_at(&mut self, class: u64, unit: u64, _m: [[f32; 4]; 4], player_flag: i64, creator: u64) -> i64 {
-        self.uc(
-            crate::units::ucg_sea::EE_UNITS_UCG_BASE_CREATE_AT,
-            class,
-            unit,
-            0,
-            player_flag,
-            creator as i64,
-            &mut [0.0; 4],
-        )
-    }
-
-    /// `turn_gate_part(m, direction, index)`.
-    fn turn_gate_part(&mut self, class: u64, unit: u64, _m: &mut [[f32; 4]; 4], direction: i64, index: i64) -> i64 {
-        self.uc(crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART, class, unit, 0, direction, index, &mut [0.0; 4])
+    /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
+    fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
+        match op {
+            UcTypedOp::ClassFill { class, record, .. } => {
+                self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4])
+            }
+            UcTypedOp::LocationMatrix { op, class, unit, target, .. } => {
+                let a = if op == crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX { 0 } else { target };
+                self.uc(op, class, unit, a, 0, 0, &mut [0.0; 4])
+            }
+            UcTypedOp::AlignYaw { class, unit, target, .. } => {
+                self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
+            }
+            UcTypedOp::BaseCreateAt { class, unit, player_flag, creator, .. } => self.uc(
+                crate::units::ucg_sea::EE_UNITS_UCG_BASE_CREATE_AT,
+                class,
+                unit,
+                0,
+                player_flag,
+                creator as i64,
+                &mut [0.0; 4],
+            ),
+            UcTypedOp::TurnGatePart { class, unit, direction, index, .. } => self.uc(
+                crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART,
+                class,
+                unit,
+                0,
+                direction,
+                index,
+                &mut [0.0; 4],
+            ),
+        }
     }
 }
 
@@ -462,18 +459,8 @@ pub(crate) mod game {
             }
             uc_host(op, [class, unit, a], [b, c], f)
         }
-        fn location_matrix(&mut self, _op: i32, _class: u64, _unit: u64, target: u64, out: &mut [[f32; 4]; 4]) {
-            crate::units::uc_scratch_view::location_matrix(target, out);
-        }
-        fn align_yaw(
-            &mut self,
-            _class: u64,
-            _unit: u64,
-            target: u64,
-            placement: &[[f32; 4]; 4],
-            adjusted: &mut [[f32; 4]; 4],
-        ) {
-            crate::units::uc_scratch_view::align_yaw(target, placement, adjusted);
+        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
+            crate::units::uc_scratch_view::run_typed(op)
         }
     }
 

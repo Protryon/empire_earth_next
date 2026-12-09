@@ -2539,7 +2539,7 @@ pub fn ee_data_objects_get(index: usize) -> *mut u8 {
 }
 
 /// Copies the owned dbobjects record whose heap buffer is at `addr` (None if not found).
-pub fn ee_data_objects_bytes_by_addr(addr: usize) -> Option<[u8; EE_DATA_OBJECT_RECORD]> {
+pub fn object_bytes_by_addr(addr: usize) -> Option<[u8; EE_DATA_OBJECT_RECORD]> {
     if addr == 0 {
         return None;
     }

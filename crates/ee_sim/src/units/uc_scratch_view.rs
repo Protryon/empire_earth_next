@@ -140,28 +140,56 @@ fn i(v: i32) -> i32 {
     v as i32
 }
 
-/// Reads `target`'s `mPhysicalModel.GetLocation()` into `out`.
-pub(crate) fn location_matrix(target: u64, out: &mut [[f32; 4]; 4]) {
-    if let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) {
-        *out = m;
+/// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
+pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
+    match op {
+        UcTypedOp::ClassFill { class, record, input } => {
+            if let Some(bytes) = ee_data::tables::object_bytes_by_addr(record as usize) {
+                let filled = crate::units::unit_class_fields::fill_from_bytes(&bytes, input);
+                crate::world::game_hooks::with_world_mut(|w| {
+                    if let Some(uc) = w.unit_classes_mut().by_handle_mut(class) {
+                        uc.fields = filled;
+                    }
+                });
+            }
+            0
+        }
+        UcTypedOp::LocationMatrix { target, out, .. } => {
+            if let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) {
+                *out = m;
+            }
+            0
+        }
+        UcTypedOp::AlignYaw { target, placement, adjusted, .. } => {
+            let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) else {
+                return 0;
+            };
+            let mut adj = GeTransformation { m };
+            let yaw = GeTransformation { m: *placement }.orientation().yaw;
+            adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+            *adjusted = adj.m;
+            crate::units::u12a_small::game::call(
+                crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
+                [target, std::ptr::from_mut(adjusted) as usize as u64],
+                [1, 0],
+                [adj.m[0][3], adj.m[1][3], 0.0],
+            );
+            0
+        }
+        UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
+            EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT,
+            [class, 0, creator],
+            [(player_flag >> 1) as i32 as i64, player_flag & 1],
+            None,
+            Some(m),
+        ),
+        UcTypedOp::TurnGatePart { m, direction, index, .. } => {
+            let mut t = GeTransformation { m: *m };
+            let r = crate::units::ucn_noted::turn_gate_part(&mut t, direction as i32, index as i32) as i64;
+            *m = t.m;
+            r
+        }
     }
-}
-
-/// ProduceUnit's ship and flier: `*adjusted = target`'s location at `placement`'s yaw (no pitch or roll), set.
-pub(crate) fn align_yaw(target: u64, placement: &[[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
-    let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) else {
-        return;
-    };
-    let mut adj = GeTransformation { m };
-    let yaw = GeTransformation { m: *placement }.orientation().yaw;
-    adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-    *adjusted = adj.m;
-    crate::units::u12a_small::game::call(
-        crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-        [target, std::ptr::from_mut(adjusted) as usize as u64],
-        [1, 0],
-        [adj.m[0][3], adj.m[1][3], 0.0],
-    );
 }
 
 /// The statement `op` when it is one of the scratch values'.
@@ -229,12 +257,14 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             0
         }
         EE_UNITS_UC_HEAL_BETWEEN | EE_UNITS_UC_HEAL_ON_TARGET => {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let target = crate::combat::goal_heal::ee_combat_heal_target(b as u64);
-            let created = if op == EE_UNITS_UC_HEAL_BETWEEN {
-                crate::units::uc_host_fwd::create_between_units(x.unit, target, x.a)
+            let place = if op == EE_UNITS_UC_HEAL_BETWEEN {
+                EffectPlace::BetweenUnits { from: x.unit, to: target }
             } else {
-                crate::units::uc_host_fwd::create_unit_effect(target, x.a, false)
+                EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 }
             };
+            let created = effects().create(&EffectRequest { graphic_effect: x.a, place });
             if !created.handle.is_none() {
                 HANDLE.set(EeUnitsEffectHandle { mValue: created.handle.0 });
             }

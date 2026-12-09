@@ -368,10 +368,22 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         } else {
             created = p.ab(EE_UNITS_UC_CREATE_AT, made, placement.as_mut_ptr() as i64) as u64;
             if p.a(EE_UNITS_UC_CLASS_DOMAINS, made) & MOVEMENT_SEA != 0 {
-                p.h.align_yaw(p.class, p.unit, created, &placement, &mut adjusted);
+                p.h.uc_typed(UcTypedOp::AlignYaw {
+                    class: p.class,
+                    unit: p.unit,
+                    target: created,
+                    placement: &placement,
+                    adjusted: &mut adjusted,
+                });
             }
             if p.a(EE_UNITS_UC_CLASS_FLIES_OVER, made) != 0 {
-                p.h.align_yaw(p.class, p.unit, created, &placement, &mut adjusted);
+                p.h.uc_typed(UcTypedOp::AlignYaw {
+                    class: p.class,
+                    unit: p.unit,
+                    target: created,
+                    placement: &placement,
+                    adjusted: &mut adjusted,
+                });
             }
             let effect = p.a(EE_UNITS_UC_AREA_EFFECT_AT, created) as u64;
             if effect != 0

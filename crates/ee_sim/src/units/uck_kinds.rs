@@ -380,14 +380,9 @@ pub mod game {
         run(&mut GameK, stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
     }
 
-    /// `FindBoardingLocation` with typed `at` and `out` points.
-    pub(crate) fn boarding_location_at(
-        class: u64,
-        unit: u64,
-        transport: u64,
-        at: [f32; 3],
-        out: &mut [f32; 3],
-    ) -> bool {
+    /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
+    pub(crate) fn boarding_location_at(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
+        let [class, unit, transport] = objs;
         let mut s = S { h: &mut GameK, class, unit };
         if kinds(&mut s) & EE_CLASS_KIND_TRANSPORT != 0 {
             return crate::units::ucx_transports::game::ee_units_ucx_boarding(

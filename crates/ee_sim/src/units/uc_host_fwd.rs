@@ -188,32 +188,22 @@ fn current_player() -> Option<u64> {
     })
 }
 
-/// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)` (world effects.rs: the game's
-/// registered effects): returns the [`EffectCreated`] result and handle.
-pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> crate::world::effects::EffectCreated {
-    use crate::world::effects::{effects, EffectPlace};
-    let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
-    effects().create(&crate::world::effects::EffectRequest { graphic_effect: effect, place })
-}
-
-/// `CreateEffectBetweenUnits(from, to, effect, out)`: returns the [`EffectCreated`] result and handle.
-pub(crate) fn create_between_units(from: u64, to: u64, effect: u64) -> crate::world::effects::EffectCreated {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    effects().create(&EffectRequest { graphic_effect: effect, place: EffectPlace::BetweenUnits { from, to } })
-}
-
 /// `CreateUnitEffect` ignoring its output handle.
 fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
-    i64::from(create_unit_effect(unit, effect, keeps_unit).result)
+    use crate::world::effects::{effects, EffectPlace, EffectRequest};
+    let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
+    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
 /// `CreateEffectBetweenUnits` ignoring its output handle.
 fn between_units(from: u64, to: u64, effect: u64) -> i64 {
-    i64::from(create_between_units(from, to, effect).result)
+    use crate::world::effects::{effects, EffectPlace, EffectRequest};
+    let place = EffectPlace::BetweenUnits { from, to };
+    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
 /// `EEGraphicEffect::Get(index)`
-pub(crate) fn graphic_effect(index: u32) -> u64 {
+fn graphic_effect(index: u32) -> u64 {
     crate::world::effects::effects().graphic_effect(index)
 }
 

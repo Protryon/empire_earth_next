@@ -199,7 +199,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
 pub fn naval_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    h.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, class, unit, unit, &mut t.m);
+    h.uc_typed(UcTypedOp::LocationMatrix { op: EE_UNITS_UC_LOCATION_MATRIX, class, unit, target: unit, out: &mut t.m });
     base_unit_created(&mut *h, class, unit);
     let mut s = S { h, class, unit };
     t.m[2][3] = 0.0;
@@ -286,8 +286,8 @@ pub(crate) mod game {
             }
             uc_host(op, [class, unit, a], [b, c], f)
         }
-        fn location_matrix(&mut self, _op: i32, _class: u64, _unit: u64, target: u64, out: &mut [[f32; 4]; 4]) {
-            crate::units::uc_scratch_view::location_matrix(target, out);
+        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
+            crate::units::uc_scratch_view::run_typed(op)
         }
     }
 
