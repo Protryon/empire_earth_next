@@ -269,33 +269,20 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             i64::from(crate::units::ucn_noted::tiles_level(&tiles))
         }
         EE_AI_UNITS_HOST_EVENT_EFFECTS => {
-            let e = crate::scenario::event::ee_scenario_ev_event(a as i32);
-            if e.is_null() {
-                -1
-            } else {
-                (*e).mNumEffects as i64
-            }
+            crate::scenario::event::event_effect_count(a as i32).map_or(-1, |n| n as i64)
         }
         EE_AI_UNITS_HOST_EVENT_EFFECT => {
-            let e = crate::scenario::event::ee_scenario_ev_event(a as i32);
-            let i = b as u32;
-            if i < (*e).mNumEffects {
-                *(*e).mEffects.add(i as usize) as i32 as i64
-            } else {
-                100000
-            }
+            crate::scenario::event::event_effect_index(a as i32, b as u32 as usize).map_or(100000, i64::from)
         }
         // an event effect's kind, unit class and attribute
-        EE_AI_UNITS_HOST_EFFECT_FIELDS => {
-            let e = crate::scenario::event::ee_scenario_ev_effect_at(a as u32);
-            if e.is_null() {
-                -1
-            } else {
-                (((((*e).mKind & 0xffff) as u64) << 48)
-                    | (((*e).mUnitClass as u32 as u64) << 16)
-                    | (((*e).mAttribute & 0xffff) as u64)) as i64
+        EE_AI_UNITS_HOST_EFFECT_FIELDS => match crate::scenario::event::effect_by_index(a as u32) {
+            None => -1,
+            Some(e) => {
+                ((((e.mKind & 0xffff) as u64) << 48)
+                    | ((e.mUnitClass as u32 as u64) << 16)
+                    | ((e.mAttribute & 0xffff) as u64)) as i64
             }
-        }
+        },
         _ => return None,
     })
 }
