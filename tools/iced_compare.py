@@ -105,7 +105,7 @@ REGION_LIMITS = {
     ),
 }
 
-# All 29 ui_iced config switches (crates/ee_game/src/app/settings.rs).
+# All 30 ui_iced config switches (crates/ee_game/src/app/settings.rs).
 ALL_ICED_SWITCHES = (
     'ui_iced.main_menu',
     'ui_iced.single_player',
@@ -136,6 +136,7 @@ ALL_ICED_SWITCHES = (
     'ui_iced.won_internet',
     'ui_iced.won_dialogs',
     'ui_iced.won_staging',
+    'ui_iced.modal_dialog',
 )
 
 # Built-in per-milestone overrides: {milestone_name: {"max_diff": float_percent, "reason": str}}.
@@ -163,6 +164,7 @@ EXPECTED_MILESTONES = {
         'civ-builder',
         'civ-choice',
         'civ-save',
+        'confirm-dialog',
         'custom-campaign',
         'diplomacy',
         'editor',
@@ -179,6 +181,7 @@ EXPECTED_MILESTONES = {
         'hud-one-unit',
         'hud-selected',
         'hud-training-queue',
+        'in-game-load',
         'load-game',
         'main-menu',
         'pause-menu',

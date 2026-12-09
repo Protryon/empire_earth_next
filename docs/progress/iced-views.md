@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 80
-- **Covered by live parity milestone**: 49
-- **Explicitly excluded (with reason)**: 31
-- **Backed by snapshot golden**: 73/80
+- **Total reachable iced views**: 86
+- **Covered by live parity milestone**: 51
+- **Explicitly excluded (with reason)**: 35
+- **Backed by snapshot golden**: 79/86
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -92,13 +92,18 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_staging_host_team_chat` | `won_staging` | — | WON Staging — Host Team Chat Tab | `won:host-staging-team-chat` | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` |  |
 | `won_staging_joiner_options` | `won_staging` | — | WON Staging — Joiner Game Options | `won:joiner-staging-joiner` | `won_staging_client_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
 | `won_staging_joiner_team_chat` | `won_staging` | — | WON Staging — Joiner Team Chat Tab | `won:joiner-staging-team-chat` | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` |  |
+| `file_picker_in_game_load` | `file_picker` | 4 | In-Game Load Game Screen | `iced:in-game-load` | `in_game_load_plain` | `file_picker_tests::pixels_load_game_and_scenario_picker` |  |
+| `modal_dialog_question` | `modal_dialog` | — | Generic Modal Dialog (Question Yes/No) | `iced:confirm-dialog` | `modal_dialog_question` | `modal_dialog_tests::pixels_modal_dialog_modes` |  |
+| `modal_dialog_message` | `modal_dialog` | — | Generic Modal Dialog (Message OK) | — | `modal_dialog_message` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
+| `modal_dialog_yes_no_cancel` | `modal_dialog` | — | Generic Modal Dialog (Yes/No/Cancel) | — | `modal_dialog_yes_no_cancel` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
+| `modal_dialog_password` | `modal_dialog` | — | Generic Modal Dialog (Password / Text Prompt) | — | `modal_dialog_password` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
+| `modal_dialog_cancel` | `modal_dialog` | — | Generic Modal Dialog (Cancel Only) | — | `modal_dialog_cancel` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
 
 ## Non-Iced `dbuiforms.csv` Forms
 
 | form_id | dbuiforms id | reason |
 |---|---|---|
 | 2 | `test_form` | Legacy developer test form; unreachable in normal game flow |
-| 4 | `in_game_scenario_load_game_screen` | In-game load dialog shares file_picker implementation (Form 13/20) |
 | 10 | `choose_campaign_screen` | Superseded by play_campaign_form (Form 8) in retail flow |
 | 14 | `campaign_screen` | Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33) |
 | 21 | `won_net_stat_screen` | Requires live Sierra/WON internet stats server |

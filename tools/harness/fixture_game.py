@@ -576,7 +576,7 @@ CE_ADD_SCENARIO, CE_SAVE, CE_SELECTED, CE_NEW, CE_MAIN_SCREEN = 0x1803, 0x1807, 
 CE_NAME_EDIT, CE_FILE_LIST, CE_AVAILABLE_LIST, CE_SCENARIOS_LIST = 2, 10, 14, 40
 CE_SCENARIOS = ('UI Test A', 'UI Test B')
 CE_NAME = 4242   # the campaign's name (the fixture's editnum: a number into the name box)
-MESSAGE_BOX = 0xffffffff   # the message box (EEUIFError: UIForm id -1 as the fixture prints it)
+MESSAGE_BOX = 0xfffffffe   # the message box (EEUIFError: FORM_MODAL_DIALOG = u32::MAX - 1)
 
 
 def stage_campaign_scenarios(tree):
@@ -914,19 +914,20 @@ def editor(g, a, summary):
 # a button of the form on top: the iced widget (iclick by its probe key) when the form's screen is iced, else the
 # toolkit's screen event that button sends (the fixture's screenevent). A form whose switch is on must list the key.
 ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign', 34: 'custom_campaign',
-               33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save',
+               33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save', 4: 'load_save',
                20: 'scenario_picker', 23: 'splash', 26: 'random_map', 11: 'hud', 28: 'pause_menu', 29: 'chat_log',
                18: 'chat_input', 27: 'diplomacy', 3: 'save_game', 25: 'post_game', 9: 'game_tools',
-               7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor'}
-PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
-    8, 13, 20, 34, 33, 35, 19, 23
+               7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor',
+               MESSAGE_BOX: 'modal_dialog'}
+PLAY_CAMPAIGN, SP_LOAD, IN_GAME_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
+    8, 13, 4, 20, 34, 33, 35, 19, 23
 PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE = \
     28, 29, 18, 27, 3, 25, 7, 15, 16
 EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x0607, sp_load=0x0605,
           pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205,
           cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305, si_back=0x1303,
           mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
-          go_return=0x1c01, go_resign=0x1c02, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
+          go_return=0x1c01, go_resign=0x1c02, go_load=0x1c05, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
           cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307, pgs_exit=0x1908,
           editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
           editors_civ=0x0905, cb_show_name=0x0701, cb_show_save=0x0705, cb_cancel_save=0x0706, cb_cancel_name=0x0708,
@@ -1304,6 +1305,47 @@ def iced_tour(g, a, summary):
     time.sleep(1)
     ms('save-game', SAVE_GAME)
     press(g, a, cov, SAVE_GAME, 'cancel', EV['sl_cancel'], (PAUSE, GAME), 'save game cancelled')
+    # In-Game Load Game (Form 4) via Pause Menu -> Play Saved Game
+    if g.state()['form'] != PAUSE:
+        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for in-game load')
+    press(g, a, cov, PAUSE, 'play_saved_game', EV['go_load'], (IN_GAME_LOAD,), 'in-game load')
+    time.sleep(1)
+    ms('in-game-load', IN_GAME_LOAD)
+    ig_wanted = ICED_SWITCH.get(IN_GAME_LOAD) in iced_switches(a)
+    ig_listing = iced_listing(g, IN_GAME_LOAD, ig_wanted, keys=('cancel',))
+    ig_seen = cov.setdefault(str(IN_GAME_LOAD), dict(switch=ICED_SWITCH.get(IN_GAME_LOAD), iced=bool(ig_listing),
+                                                     keys=sorted({w['key'] for w in ig_listing.values()}), clicked=[]))
+    if ig_wanted and not ig_listing:
+        raise RuntimeError(f'in-game load cancelled: form {IN_GAME_LOAD} (load_save on) lists no iced widget')
+    ig_match = [i for i, w in ig_listing.items() if w['key'] == 'cancel']
+    if ig_match:
+        seq = g.command(f'iclick {IN_GAME_LOAD} {ig_match[0]}')
+        ig_seen['clicked'].append('cancel')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'in-game load cancelled', 60)
+    else:
+        seq = g.command(f'click {IN_GAME_LOAD} 2')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'in-game load cancelled', 60)
+    # Generic modal confirmation dialog (EEUIFError Question Yes/No) via Pause Menu -> Resign -> No
+    if g.state()['form'] != PAUSE:
+        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for confirm dialog')
+    press(g, a, cov, PAUSE, 'resign', EV['go_resign'], (MESSAGE_BOX,), 'confirm dialog')
+    time.sleep(1)
+    ms('confirm-dialog', MESSAGE_BOX)
+    md_wanted = ICED_SWITCH.get(MESSAGE_BOX) in iced_switches(a)
+    md_listing = iced_listing(g, MESSAGE_BOX, md_wanted, keys=('no',))
+    md_seen = cov.setdefault(str(MESSAGE_BOX), dict(switch=ICED_SWITCH.get(MESSAGE_BOX), iced=bool(md_listing),
+                                                    keys=sorted({w['key'] for w in md_listing.values()}), clicked=[]))
+    if md_wanted and not md_listing:
+        raise RuntimeError(f'confirm dialog dismissed: form {MESSAGE_BOX} (modal_dialog on) lists no iced widget')
+    md_match = [i for i, w in md_listing.items() if w['key'] == 'no']
+    if md_match:
+        seq = g.command(f'iclick {MESSAGE_BOX} {md_match[0]}')
+        md_seen['clicked'].append('no')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
+    else:
+        win_w, win_h = g.state().get('window') or (1024, 768)
+        seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * 575 / 1024)} {int(win_h * 478 / 768)}')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
     # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
