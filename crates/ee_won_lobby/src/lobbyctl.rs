@@ -2109,6 +2109,15 @@ impl EeWonLobbyCtl {
 
     // ---- GameBrowserCtrl
 
+    /// The `BrowserComponent` held by a `GameBrowserCtrl` (`0` for any other control kind).
+    pub(crate) fn browser_component(&self) -> isize {
+        if self.kind == Kind::Browser {
+            self.m(B_BROWSER)
+        } else {
+            0
+        }
+    }
+
     fn enable_buttons(&self) {
         let browser = self.m(B_BROWSER);
         let v = self.op(Op::BrowserBackEnabled, browser, 0, 0);
@@ -3298,6 +3307,11 @@ pub(crate) fn ee_won_lobbyctl_make(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlH
 pub(crate) fn ee_won_lobbyctl_of(c: *const c_void, kind: u32) -> Option<LobbyCtlRef> {
     let ctl = ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(c as isize)?;
     (kind == u32::MAX || ctl.kind as u32 == kind).then_some(LobbyCtlRef(ctl))
+}
+
+/// Looks up a Rust-made `EeWonLobbyCtl` by its component handle (`isize`).
+pub(crate) fn lobbyctl_of_handle(comp: isize) -> Option<LobbyCtlRef> {
+    ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(comp).map(LobbyCtlRef)
 }
 
 /// `new LobbyRustDialogCtrl(kind)`: a Rust-made Dialog with the kind's Rust control over `host`.
