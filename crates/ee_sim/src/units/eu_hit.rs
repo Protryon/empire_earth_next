@@ -208,10 +208,8 @@ pub fn take_hit<H: EuHost + ?Sized>(h: &mut H, unit: u64, attacker: u64, damage_
     let mut suppress = false;
     if complex != 0 {
         if mode != 2 {
-            // the modifiers' input and the area damage (units round 14: the body's, were C++ scratch statics)
-            let mut v: [i32; 2] = [damage_in as i32; 2];
-            s.qa(EE_UNITS_EU_APPLY_MODIFIERS, v.as_mut_ptr() as usize as u64);
-            damage = s.qb(EE_UNITS_EU_APPLY_MORALE, i64::from(v[1]));
+            let area_damage = s.qb(EE_UNITS_EU_APPLY_MODIFIERS, damage_in);
+            damage = s.qb(EE_UNITS_EU_APPLY_MORALE, area_damage);
         }
         if attacker != 0 && s.qa(EE_UNITS_EU_ON_MAP, attacker) != 0 && s.qa(EE_UNITS_EU_IS_ENEMY, attacker) != 0 {
             let mut target = 0u64;
