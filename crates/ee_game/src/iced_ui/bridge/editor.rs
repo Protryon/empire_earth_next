@@ -146,6 +146,14 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         read_is_visible(self.0, control)
     }
 
+    fn slider_value(&mut self, control: u32) -> Option<i32> {
+        read_slider_value(self.0, control)
+    }
+
+    fn unit_type_mode(&mut self) -> usize {
+        crate::screens::shells_unit::ee_screens_shell_unit_type_mode().max(0) as usize
+    }
+
     fn active_tab_index(&mut self) -> usize {
         crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB)
     }
@@ -194,6 +202,11 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                     0,
                     0,
                 );
+            } else if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
+                let ctl = control_by_id(form, control);
+                if !ctl.is_null() {
+                    direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::CheckToggle, 0, 0);
+                }
             } else {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
