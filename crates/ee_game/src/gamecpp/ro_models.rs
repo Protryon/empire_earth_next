@@ -403,10 +403,10 @@ mod live {
                 let existing_id = root.render_model_id();
                 let is_static_loaded = root.is_static_loaded();
                 let existing_dyn = root.dynamic_render_model_id();
-                // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key`
-                // or `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached
-                // `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a
-                // `MeshTable` cache miss.
+                // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no
+                // `EeGeModel::mesh_key` or `EeGeModel::mesh_data`); procedural/dynamic models and UV-scrolled effect
+                // models reuse their cached `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract
+                // vertex data lazily on a `MeshTable` cache miss.
                 let existing_id_is_static =
                     existing_id.is_some_and(|id| with_renderer(|r| r.model_store().is_static(id)));
                 let plan =

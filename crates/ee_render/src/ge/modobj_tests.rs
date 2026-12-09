@@ -948,8 +948,8 @@ fn store_loaded_marks_root_static_loaded_for_lazy_registration() {
 }
 
 /// A self-contained test host for `EeGeModel::store_loaded` backed by real `CppArray`s (`EeGeVertexArray`,
-/// `EeGePolygonArray`), real `EeGeMat`s, and real child `EeGeModel`s so tests can exercise `ge_mesh_key`,
-/// `ge_mesh_data`, and `EeGeModel::destroy` on actual GE arrays.
+/// `EeGePolygonArray`), real `EeGeMat`s, and real child `EeGeModel`s so tests can exercise `EeGeModel::mesh_key`,
+/// `EeGeModel::mesh_data`, and `EeGeModel::destroy` on actual GE arrays.
 unsafe fn real_array_host(
     _owner: *mut c_void,
     op: EeGeModOp,
@@ -1159,7 +1159,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
     let mut eager_ren = Renderer::new();
     let eager_id = eager_ren.register_cem_model(&root_cem, &[]).expect("eager register_cem_model");
 
-    // 2. Lazy static registration built from EeGeModel / ge_mesh_key / ge_mesh_data (as in ro_models.rs).
+    // 2. Lazy static registration built from `EeGeModel::mesh_key` / `build_loaded_node` (as in ro_models.rs).
     let mut lazy_ren = Renderer::new();
     // SAFETY: real_array_host backs all GE arrays and materials for the duration of this test.
     unsafe {
