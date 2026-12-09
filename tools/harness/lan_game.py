@@ -47,6 +47,11 @@ GAME_SCREEN = 30             # the form EELobbyShowGameScreen pushes when the lo
 # WONLobbyResourceGlobals.h LobbyResourceCtrlId (200000 + n) and WONLobbyGUI.h ControlIdType
 ID_LAN, ID_LOGOUT, ID_HOST, ID_JOIN, ID_LEAVE, ID_START, ID_REFRESH = 200009, 200010, 200011, 200013, 200014, 200015, 200016
 ID_ADD_LAN_NAME = 200019
+ID_CHOOSE_ADAPTER = 200023   # Options -> Choose Network Adapter... (lobbyids.rs ID_ChooseNetworkAdapter)
+# TEST ONLY (test profile, ctlgame.rs adapter_list): one more adapter after this machine's, the same on both ends
+FAKE_ADAPTER = 'Fixture Adapter,10.11.12.13'
+# the saved games the host's file dialog lists (the stage's Data/Saved Games: data\Saved Games\*.ees)
+FIXTURE_SAVES = ('Fixture Game', 'Fixture Game 2')
 ID_OK, ID_CANCEL = 100001, 100002
 TAB_DIRECT, TAB_GAME, TAB_OPTIONS, TAB_HELP = 1, 2, 3, 4   # the LAN screen's tab buttons (WONTabCtrl: ids by index; the LAN tab is 0)
 LOBBY_KEYS = ('shown', 'screen', 'lan', 'login', 'modal', 'game', 'host', 'clients', 'ready', 'allready', 'name')
@@ -263,7 +268,11 @@ LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confir
                    'message_box': {'won_error_back'},
                    'yes_no': {'won_confirm_ok', 'won_confirm_cancel'},
                    'lan_name': {'won_lan_name_input', 'won_lan_name_ok', 'won_lan_name_cancel'},
-                   'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'}}
+                   'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'},
+                   'choose_adapter': {'won_adapter_ok', 'won_adapter_cancel'},
+                   'lobby_file': {'won_file_delete', 'won_file_load', 'won_file_cancel'}}
+# the connect dialog's one button: the host's Abort Launch, a player's Leave Game
+CONNECT_KEYS = {True: {'won_connect_abort'}, False: {'won_connect_leave'}}
 
 
 def lobby_view(raw):
@@ -289,6 +298,8 @@ def lobby_view(raw):
     else:
         view = 'none'
     want = LOBBY_VIEW_KEYS.get(view)
+    if view == 'connect_wait' and st['lobby'] is not None:
+        want = CONNECT_KEYS[st['lobby']['host'] == 1]
     if keys and want is not None and not want <= keys:
         view += ':iced=' + ','.join(sorted(keys))
     return view
@@ -342,6 +353,34 @@ def capture_lan_name_port(g):
     time.sleep(1)
     g.capture('dialog-lan-port', view=lobby_view)
     close_lobby_dialog(g, 'lan_port', 'won_lan_port_cancel')
+    # Choose Network Adapter...: the lobby's adapter dialog (the test profile's fake adapter after this machine's)
+    g.wonclick(ID_CHOOSE_ADAPTER, 'Choose Network Adapter')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'choose_adapter', 'the adapter dialog', 30)
+    time.sleep(1)
+    g.capture('dialog-adapter', view=lobby_view)
+    close_lobby_dialog(g, 'choose_adapter', 'won_adapter_cancel')
+
+
+def capture_file_dialog(g):
+    """The host's Game Type -> Saved Game (the lobby's own change, on both runs: the fixture's wongametype): the lobby's
+    file dialog lists the stage's saved games; captured with its identity and cancelled (the room stays a random
+    map)."""
+    seq = g.command('wongametype 1 0')
+    verdict = g.lobby_verdict(seq)
+    if verdict != 'lobby-selected':
+        raise RuntimeError(f'[{g.label}] Game Type -> Saved Game: the lobby says {verdict!r}')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file dialog', 30)
+    time.sleep(1)
+    g.capture('dialog-file', view=lobby_view)
+    close_lobby_dialog(g, 'lobby_file', 'won_file_cancel')
+
+
+def write_fixture_saves():
+    """The saved games the file dialog lists (empty files: only their names are read until one is loaded)."""
+    folder = fixture_game.STAGE / 'Data' / 'Saved Games'
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in FIXTURE_SAVES:
+        (folder / f'{name}.ees').write_bytes(b'')
 
 
 def capture_staging_team_chat(host, joiner, staging_iced=False):
@@ -454,7 +493,22 @@ def launch_holds(host, joiner, a, launch, summary):
     ends = (host, joiner)
     for g in ends:   # set before the start (any top form): the load must not report itself loaded before the hold
         fixture_cmd(g, 'loadhold 0 0 1', 'load-held', 'the load hold')
+    # the launch's connect dialog held as listed on both ends (the test profile's wonhold: the players' connection
+    # statuses wait), captured, then let go on
+    for g in ends:
+        seq = g.command('wonhold 1 0')
+        if g.lobby_verdict(seq) != 'lobby-held':
+            raise RuntimeError(f'[{g.label}] the connect hold: the lobby says {g.lobby_verdict(seq)!r}')
     launch()
+    for g in ends:
+        g.wait_lobby(lambda s, g=g: lobby_dialog(g.raw()) == 'connect_wait', 'the connect dialog', 120)
+    time.sleep(1)
+    for g in ends:
+        g.capture('connect-wait', view=lobby_view)
+    for g in ends:
+        seq = g.command('wonhold 0 0')
+        if g.lobby_verdict(seq) != 'lobby-held':
+            raise RuntimeError(f'[{g.label}] the connect hold released: the lobby says {g.lobby_verdict(seq)!r}')
     for g in ends:
         g.wait(lambda s: s['form'] == SPLASH, 'the loading screen', 180)
     for g in ends:
@@ -793,6 +847,8 @@ def run(a):
     wait_lobby_port_free(getattr(a, 'slot', None))
     tree = fixture_game.data_tree(a)
     pins = fixture_game.stage(a, tree)
+    if getattr(a, 'lobby_only', False):
+        write_fixture_saves()
     summary = dict(exercise='lan-game', exe=str(a.exe), data=str(tree), config=pins, started=time.strftime('%Y-%m-%d %H:%M:%S'),
                    result='FAIL', game_name=a.game_name)
     ends = []
@@ -836,6 +892,7 @@ def run(a):
         host.capture('staging-ready')
         capture_staging_team_chat(host, joiner, staging_iced)
         if getattr(a, 'lobby_only', False):
+            capture_file_dialog(host)
             capture_leave_confirm(host, staging_iced)
             if getattr(a, 'launch_holds', False):
                 def launch():
@@ -950,6 +1007,7 @@ def main():
     a = ap.parse_args()
     a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None
+    a.extra_env = {'EE_TEST_FAKE_ADAPTER': FAKE_ADAPTER}
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()

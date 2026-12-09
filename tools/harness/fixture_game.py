@@ -166,8 +166,9 @@ class Game(fixture_driver.Game):
     def __init__(self, a, out, label=None):
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
         for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
-                     'EE_DATA_ROOT', 'EE_RENDER_STATS'):
+                     'EE_DATA_ROOT', 'EE_RENDER_STATS', 'EE_TEST_FAKE_ADAPTER'):
             env.pop(name, None)   # only this run's switches
+        env.update(getattr(a, 'extra_env', None) or {})   # a driver's own test switches (lan_game.py)
         if getattr(a, 'session', None) and a.session.get('render_stats'):
             env['EE_RENDER_STATS'] = str(a.session['render_stats'])
         if a.time_factor:
@@ -1211,6 +1212,24 @@ def combo_open_view(raw):
     return 'combo_open' if any(line.split()[:1] == ['comboopen'] for line in raw.splitlines()) else 'combo_closed'
 
 
+CHAT_RADIO_KEYS = {'ally', 'all', 'enemy', 'custom'}   # the iced chat input's recipient radios (chat_input.rs)
+
+
+def chat_input_view(raw):
+    """'chat_input:observer' when the toolkit's chat input was opened as an observer's (the fixture's line: the
+    observer answer yes and none of its four recipient radios shown) and, when iced draws, no iced radio either;
+    'chat_input:player' with the radios; '...:iced=<keys>' when the iced screen draws other widgets."""
+    lines = [line.split() for line in raw.splitlines() if line.split()[:2] == ['chat_input', 'observer']]
+    if not lines or len(lines[-1]) < 5:
+        return 'none'
+    observer, radios = lines[-1][2] == '1', int(lines[-1][4])
+    view = 'chat_input:observer' if observer and radios == 0 else f'chat_input:player radios {radios}'
+    keys = iced_keys(raw)
+    if keys and (keys & CHAT_RADIO_KEYS) != (set() if observer else CHAT_RADIO_KEYS):
+        view += ':iced=' + ','.join(sorted(keys))
+    return view
+
+
 def forced_dialogs(g, a, cov, results):
     """Each message box mode the game shows, forced over the main menu (fixture `dialog`), captured, then closed by
     its own button (the iced one when the iced box draws)."""
@@ -1594,6 +1613,16 @@ def iced_tour(g, a, summary):
             g.wait(lambda s, f=form: s['command'] >= seq and s['form'] != f, f'{name} closed', 30)
         else:
             press(g, a, cov, form, close, close_event, (GAME,), f'{name} closed')
+    # the chat input as an observer's (the test profile's chatobserver: the toolkit's own open hides the recipients;
+    # a LAN game seats no observer), the same forced answer in both runs
+    fixture_driver.dismiss(g, g.state())
+    cmd(f'chatobserver {GAME} 0 1', ('chat-observer',))
+    press(g, a, cov, GAME, 'hud_chat', EV['mg_chat'], (CHAT_INPUT,), 'chat-input-observer')
+    time.sleep(1)
+    ms('chat-input-observer', CHAT_INPUT, view=chat_input_view)
+    seq = g.command(f'screenevent {CHAT_INPUT} {EV["ch_escape"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] != CHAT_INPUT, 'chat-input-observer closed', 30)
+    cmd(f'chatobserver {GAME} 0 0', ('chat-observer',))
     # Previous Messages button is hidden in single-player on both HUD and Pause Menu; open form 29 via mg_prev
     # (0xb26) and close it via its own 'close' button (iclick when ui_iced.chat_log is on).
     fixture_driver.dismiss(g, g.state())
