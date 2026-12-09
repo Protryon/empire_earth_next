@@ -1514,15 +1514,14 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     on_logout: Option<M>,
     content_layers: Vec<Element<'a, M, R>>,
 ) -> Element<'a, M, R> {
-    let tab_x = skin.layout.internet.internet_tab_x;
     won_root_chrome_tabs_slice(
         skin,
         size,
         &tab_labels,
         &tab_probe_keys,
         &tab_on_press,
-        &tab_x,
-        &tab_x,
+        &skin.layout.internet.internet_tab_x,
+        &skin.layout.internet.internet_tab_inactive_x,
         active_tab,
         game_tab_enabled,
         logout_label,
