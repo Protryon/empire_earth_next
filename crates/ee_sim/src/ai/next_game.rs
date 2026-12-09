@@ -396,8 +396,8 @@ fn attack(u: &UnitView<'_>) -> Option<f32> {
     u.stats().map(|s| s.upgrade().fields.mAttack)
 }
 
-fn node_data<'t>(n: &NodeView<'t>) -> Option<&'t crate::tech::nodes::EeTechNodeDataFields> {
-    Some(n.data()?.get())
+fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
+    n.data()
 }
 
 fn armed(u: &UnitView<'_>) -> bool {

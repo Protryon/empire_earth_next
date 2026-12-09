@@ -727,14 +727,14 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
             EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             // units round 16: a tech node's and its data's members, a model's (graphic object's) frames by state
-            EE_UNITS_CU_NODE_MAKES_UNIT => i64::from(rec::with_node_data(a, |d| d.mMakesUnit).unwrap_or(false)),
+            EE_UNITS_CU_NODE_MAKES_UNIT => i64::from(rec::with_node_data(a, |d| d.fields.mMakesUnit).unwrap_or(false)),
             EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => {
-                long(rec::with_node_data(a, |d| d.mUnitClass).unwrap_or(0))
+                long(rec::with_node_data(a, |d| d.fields.mUnitClass).unwrap_or(0))
             }
-            EE_UNITS_CU_NODE_KIND => long(rec::with_node_data(a, |d| d.mKind).unwrap_or(0)),
-            EE_UNITS_CU_NODE_ALLOWED => i64::from((*rec::node(a)).mIsAllowed),
+            EE_UNITS_CU_NODE_KIND => long(rec::with_node_data(a, |d| d.fields.mKind).unwrap_or(0)),
+            EE_UNITS_CU_NODE_ALLOWED => i64::from(rec::update_node(a, |n| n.mIsAllowed)),
             EE_UNITS_CU_SET_NODE_ALLOWED => {
-                (*rec::node(a)).mIsAllowed = b != 0;
+                rec::update_node(a, |n| n.mIsAllowed = b != 0);
                 0
             }
             EE_UNITS_CU_MODEL_START_FRAME => long((*rec::graphic(a)).mStartFrames[b as usize] as i32),
@@ -2126,9 +2126,8 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
         EE_UNITS_UH_NODE_BUNDESWEHR => {
             let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
             let t = crate::world::WorldRead::begin();
-            let first = crate::world::tech_view::NodeView::of(&t, b)
-                .and_then(|n| n.data())
-                .map(|d| d.get().mPrerequisite1 as i64);
+            let first =
+                crate::world::tech_view::NodeView::of(&t, b).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
             i64::from(
                 crate::tech::civ::tables().power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology))),
             )
@@ -2765,10 +2764,10 @@ pub(crate) fn dop_view(
             }
             // units round 16: a tech node's and its data's members
             EE_UNITS_DOP_NODE_DISALLOW => {
-                (*rec::node(a)).mIsAllowed = false;
+                rec::update_node(a, |n| n.mIsAllowed = false);
                 0
             }
-            EE_UNITS_DOP_NODE_KIND => long(rec::with_node_data(a, |d| d.mKind).unwrap_or(0)),
+            EE_UNITS_DOP_NODE_KIND => long(rec::with_node_data(a, |d| d.fields.mKind).unwrap_or(0)),
             // the complex unit's
             EE_UNITS_DOP_COMMAND_IS_NULL => i64::from((*u.cx()).mCommand.is_none()),
             EE_UNITS_DOP_HAS_CLASS => i64::from((*u.uf()).mUnitClass.is_some()),

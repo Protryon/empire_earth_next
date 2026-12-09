@@ -158,7 +158,7 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         }
         // node `b`'s `mData->mMakesUnit`
         EE_UNITS_UH_NODE_MAKES_UNIT => {
-            i64::from(crate::units::rec::with_node_data(b, |d| d.mMakesUnit).unwrap_or(false))
+            i64::from(crate::units::rec::with_node_data(b, |d| d.fields.mMakesUnit).unwrap_or(false))
         }
         // `EEIsEpochID(c)`
         EE_UNITS_UH_IS_EPOCH => {

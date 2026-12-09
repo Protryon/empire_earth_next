@@ -162,8 +162,8 @@ fn click(window: u64, x: i64, y: i64) {
     }
 }
 
-/// The command's verdict.
-fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) -> &'static str {
+/// The command's verdict and optional deferred modal action (run after `POSTED` is cleared so modal loops accept polls).
+fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) -> (&'static str, Option<i64>) {
     let (op, a, b) = lobby_command(command);
     let scope = if manager != 0 && modal != 0 { modal } else { root };
     match op.as_str() {
@@ -173,7 +173,7 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
                 target = find_by_id(root, a);
             }
             if target == 0 {
-                return "lobby-rejected";
+                return ("lobby-rejected", None);
             }
             if op == "wonclick" {
                 let at = Call::new(Op::FxCompLocalToRoot)
@@ -186,24 +186,24 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
                 let target_window = handle(Op::FxCompRootWindow, target);
                 if target_window != 0 {
                     click(target_window, at.i(0) as i32 as i64, at.i(1) as i32 as i64);
-                    return "lobby-clicked";
+                    return ("lobby-clicked", None);
                 }
             } else {
                 let button = handle(Op::FxAsButton, target);
                 if button != 0 {
                     go(Op::FxButtonActivate, button, &[]);
-                    return "lobby-activated";
+                    return ("lobby-activated", None);
                 }
             }
-            "lobby-rejected"
+            ("lobby-rejected", None)
         }
         "wonclickat" if window != 0 => {
             click(window, a as i32 as i64, b as i32 as i64);
-            "lobby-clicked"
+            ("lobby-clicked", None)
         }
         "wonkey" if window != 0 && a > 0 => {
             go(Op::FxWindowKeyChar, window, &[a as i32 as i64]);
-            "lobby-typed"
+            ("lobby-typed", None)
         }
         "wonselect" => {
             let mut unused = String::new();
@@ -211,11 +211,42 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
             walk(root, 0, false, &mut unused, &mut lists);
             if a >= 0 && (a as usize) < lists.len() && b >= 0 && b < go(Op::FxListItemCount, lists[a as usize], &[]) {
                 go(Op::FxListSetSel, lists[a as usize], &[b]);
-                return "lobby-selected";
+                return ("lobby-selected", None);
             }
-            "lobby-rejected"
+            ("lobby-rejected", None)
         }
-        _ => "lobby-rejected",
+        "woninternet" => match a {
+            0 => {
+                ee_won_lobby::lanview::internet_show_login_page(0);
+                ("lobby-clicked", None)
+            }
+            1 => {
+                if ee_won_lobby::lanview::internet_simulate_init_complete() {
+                    ("lobby-clicked", None)
+                } else {
+                    ("lobby-rejected", None)
+                }
+            }
+            2 => {
+                ee_won_lobby::lanview::internet_show_login_page(1);
+                ("lobby-clicked", None)
+            }
+            3 | 4 | 6 => ("lobby-clicked", Some(a)),
+            5 => {
+                ee_won_lobby::lanview::internet_show_internet_screen();
+                ("lobby-clicked", None)
+            }
+            7 => {
+                ee_won_lobby::lanview::end_dialog(false);
+                ("lobby-clicked", None)
+            }
+            8 => {
+                ee_won_lobby::lanview::internet_show_login_screen();
+                ("lobby-clicked", None)
+            }
+            _ => ("lobby-rejected", None),
+        },
+        _ => ("lobby-rejected", None),
     }
 }
 
@@ -229,8 +260,10 @@ pub fn work() {
     let manager = handle(Op::FxLobbyManager, 0);
     let root = if window != 0 { handle(Op::FxWindowRoot, window) } else { 0 };
     let modal = |m: u64| if m != 0 { handle(Op::FxManagerModal, m) } else { 0 };
+    let mut deferred_modal = None;
     if !command.is_empty() {
-        let verdict = run_command(&command, root, manager, window, modal(manager));
+        let (verdict, deferred) = run_command(&command, root, manager, window, modal(manager));
+        deferred_modal = deferred;
         let (op, a, b) = lobby_command(&command);
         host::stderr(&format!("TEST UI {verdict} {op} control {a} value {b} on form 0 (seq {seq}, top form 0)\n"));
     }
@@ -256,6 +289,12 @@ pub fn work() {
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
     POSTED.store(false, Ordering::SeqCst);
+    match deferred_modal {
+        Some(3) => ee_won_lobby::lanview::internet_show_tou(),
+        Some(4) => ee_won_lobby::lanview::internet_show_credits(),
+        Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
+        _ => {}
+    }
 }
 
 /// Queues the lobby work on the lobby's message loop when none is queued (any thread).
