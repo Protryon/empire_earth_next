@@ -78,6 +78,8 @@ pub struct GameHost {
     pub ee_units_upgrade_call: fn(i32, [u64; 2], i32) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,
+    /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
+    pub ee_scenario_cap_unit_name: fn(u64) -> Vec<u8>,
     /// One float read.
     pub ee_scenariocpp_capture_f: fn(u32) -> f64,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,

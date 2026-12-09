@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::CString;
 
 use super::*;
 use crate::app::capture_record::Record;
@@ -21,7 +20,7 @@ fn take() -> Vec<Record> {
 struct Table {
     answers: HashMap<(u32, u64, i64), i64>,
     floats: HashMap<(u32, u64), f32>,
-    texts: Vec<CString>,
+    texts: HashMap<(u32, u64, i64), Vec<u8>>,
     reads: Vec<u32>,
 }
 
@@ -30,10 +29,7 @@ impl Table {
         self.answers.insert((op, p, a), v);
     }
     fn text(&mut self, op: u32, p: u64, t: &str) {
-        let c = CString::new(t).unwrap();
-        let at = c.as_ptr() as usize as i64;
-        self.texts.push(c);
-        self.set(op, p, 0, at);
+        self.texts.insert((op, p, 0), t.as_bytes().to_vec());
     }
 }
 
@@ -54,6 +50,16 @@ impl CaptureWorld for Table {
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         *self.floats.get(&(op, p)).unwrap_or(&0.0)
+    }
+    fn text_bytes(&mut self, op: u32, p: u64, a: i64) -> Option<Vec<u8>> {
+        self.reads.push(op);
+        self.texts.get(&(op, p, a)).cloned()
+    }
+    fn location(&mut self, _complex: u64) -> [f32; 16] {
+        [0.0; 16]
+    }
+    fn upgrade_fields(&mut self, _upgrade: u64) -> EeUnitsUnitClassUpgradeFields {
+        EeUnitsUnitClassUpgradeFields::default()
     }
 }
 

@@ -706,6 +706,12 @@ pub(crate) fn capture_f(op: u32) -> f64 {
     }
 }
 
+/// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
+pub(crate) fn cap_unit_name(p: u64) -> Vec<u8> {
+    let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p as P).mStats);
+    wstr::bytes(stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET)
+}
+
 thread_local! {
     static LIST_TEXT: RefCell<Option<EeUWideStringObj>> = const { RefCell::new(None) };
 }

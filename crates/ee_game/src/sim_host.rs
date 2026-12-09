@@ -50,6 +50,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screens_ui_post: ui_post,
     ee_units_upgrade_call: crate::gamecpp::unit_class_host::upgrade_call,
     ee_scenariocpp_capture: crate::gamecpp::scenario_host::capture,
+    ee_scenario_cap_unit_name: crate::gamecpp::scenario_host::cap_unit_name,
     ee_scenariocpp_capture_f: crate::gamecpp::scenario_host::capture_f,
     ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
     ee_units_cls_cond_host: crate::gamecpp::unit_ai_host::cls_cond_host,
