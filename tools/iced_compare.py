@@ -319,6 +319,45 @@ def parse_ui_state(text):
     return info
 
 
+def load_summary_exercise(ev_dir):
+    """Read top-level 'exercise' string from summary.json if present -> str or None."""
+    p = pathlib.Path(ev_dir) / 'summary.json'
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get('exercise'), str) and data['exercise'].strip():
+        return data['exercise'].strip()
+    return None
+
+
+def infer_exercise(ev_a, ev_b):
+    """Infer the exercise name for existing evidence folders (ev_a, ev_b) so EXPECTED_MILESTONES always applies.
+
+    Checks summary.json 'exercise' first, then checks whether the captured milestone names uniquely belong to a single
+    exercise in EXPECTED_MILESTONES. Returns the exercise name, or None if it cannot be unambiguously inferred.
+    Raises ValueError on conflicting or unknown exercise metadata.
+    """
+    ex_a = load_summary_exercise(ev_a)
+    ex_b = load_summary_exercise(ev_b)
+    if ex_a is not None and ex_b is not None and ex_a != ex_b:
+        raise ValueError(f'exercise mismatch between A ({ex_a!r}) and B ({ex_b!r}) in summary.json')
+    ex = ex_a or ex_b
+    if ex is not None:
+        if ex not in EXPECTED_MILESTONES:
+            raise ValueError(f'unknown exercise {ex!r} in summary.json; expected one of: {", ".join(sorted(EXPECTED_MILESTONES))}')
+        return ex
+    captured = set(find_bmps(pathlib.Path(ev_a))) | set(find_bmps(pathlib.Path(ev_b)))
+    if not captured:
+        return None
+    matches = [name for name, expected in EXPECTED_MILESTONES.items() if captured <= set(expected)]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
 def load_summary_milestones(ev_dir):
     """Load per-milestone metadata from summary.json (or milestones.json fallback) -> {name: row}."""
     for fname in ('summary.json', 'milestones.json'):
@@ -500,7 +539,14 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
     out.mkdir(parents=True, exist_ok=True)
     bmps_a = find_bmps(ev_a)
     bmps_b = find_bmps(ev_b)
-    expected = tuple(EXPECTED_MILESTONES.get(exercise, ()) if expected_milestones is None else expected_milestones)
+    if expected_milestones is None:
+        if exercise not in EXPECTED_MILESTONES:
+            raise ValueError(
+                f'unknown or missing exercise {exercise!r}; pass --exercise ({", ".join(sorted(EXPECTED_MILESTONES))})'
+            )
+        expected = tuple(EXPECTED_MILESTONES[exercise])
+    else:
+        expected = tuple(expected_milestones)
     all_names = sorted(set(bmps_a) | set(bmps_b) | set(expected))
     if not all_names:
         raise RuntimeError(f'no capture in {ev_a} or {ev_b}')
@@ -771,7 +817,22 @@ def main(argv=None):
         ap.error(str(e))
     need_run = (a.a is None or a.b is None
                 or ((a.text_mask or a.a_blank or a.b_blank) and (a.a_blank is None or a.b_blank is None)))
-    exercise = a.exercise or ('tour' if need_run else None)
+    if a.exercise is not None:
+        if a.exercise not in EXPECTED_MILESTONES:
+            ap.error(f'unknown --exercise {a.exercise!r}; expected one of: {", ".join(sorted(EXPECTED_MILESTONES))}')
+        exercise = a.exercise
+    elif need_run:
+        exercise = 'tour'
+    else:
+        try:
+            exercise = infer_exercise(a.a, a.b)
+        except ValueError as e:
+            ap.error(str(e))
+        if exercise is None:
+            ap.error(
+                '--exercise is required when comparing --a/--b unless the exercise can be unambiguously inferred '
+                f'from summary.json or captured milestones ({", ".join(sorted(EXPECTED_MILESTONES))})'
+            )
     out = a.out or ROOT / 'build' / 'iced_compare' / time.strftime('%Y%m%d-%H%M%S')
     ev_a = a.a or run(exercise, switches, False, a.data, a.extra, a.owner, size=expected_size)
     ev_b = a.b or run(exercise, switches, True, a.data, a.extra, a.owner, size=expected_size)
