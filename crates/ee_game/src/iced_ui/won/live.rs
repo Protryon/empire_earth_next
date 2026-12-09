@@ -225,6 +225,10 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 // the lobby's question (lobbyops YesNo) is its OkCancelDialog: OK and Cancel
                 won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::ok_cancel(d.title, d.details))
             }
+            // the lobby's Yes / No question (LobbyMessageBoxYesNo: the file dialog's delete)
+            ee_won_lobby::lanview::LobbyDialogKind::Question => {
+                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::yes_no(d.title, d.details))
+            }
             ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
                 won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
             }
@@ -241,6 +245,32 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
             ee_won_lobby::lanview::LobbyDialogKind::LanPort => {
                 let (lan, game) = ee_won_lobby::lanview::lan_port_dialog_ports();
                 won_dialogs::WonDialog::LanPort(won_dialogs::LanPortDialog::new(lan, game))
+            }
+            // the connect dialog of a launch: its rows as the lobby's list shows them
+            ee_won_lobby::lanview::LobbyDialogKind::Connect { host } => {
+                use ee_won_lobby::lanview::ConnectRowState as S;
+                let players = ee_won_lobby::lanview::connect_rows()
+                    .into_iter()
+                    .map(|r| won_dialogs::ConnectPlayerRow {
+                        slot: r.slot,
+                        name: r.name,
+                        state: match r.state {
+                            S::Ready => won_dialogs::ConnectPlayerState::Ready,
+                            S::Searching => won_dialogs::ConnectPlayerState::Searching,
+                            S::Failed => won_dialogs::ConnectPlayerState::Failed,
+                        },
+                    })
+                    .collect();
+                won_dialogs::WonDialog::ConnectWait(won_dialogs::ConnectWaitDialog::new(host, players))
+            }
+            // the game room's saved games (Game Type -> Saved Game): the lobby's list and its selection
+            ee_won_lobby::lanview::LobbyDialogKind::SavedGames => {
+                let (files, selected) = ee_won_lobby::lanview::saved_games();
+                won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::new(files, selected))
+            }
+            // Direct Connect -> Add: both inputs start empty, as the dialog's Reset leaves them
+            ee_won_lobby::lanview::LobbyDialogKind::DirectConnect => {
+                won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog::new())
             }
             ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse | ee_won_lobby::lanview::LobbyDialogKind::Credits => {
                 return None;
@@ -301,7 +331,11 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SetLanPort(port) => {
             ee_won_lobby::lanview::submit_lan_port(port);
         }
-        won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
+        // the connect dialog's one button (the host's Abort Launch, a player's Leave Game): the dialog ends with
+        // Cancel as its own button ends it, and the lobby cancels the launch or leaves the game
+        won_dialogs::Action::AbortLaunch | won_dialogs::Action::LeaveGame => {
+            ee_won_lobby::lanview::cancel_connect();
+        }
         won_dialogs::Action::ConfirmAccepted => ee_won_lobby::lanview::end_dialog(true),
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
             ee_won_lobby::lanview::end_dialog(false);
@@ -312,13 +346,121 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SubmitPassword(password) => {
             ee_won_lobby::lanview::submit_password(&password);
         }
-        won_dialogs::Action::DirectConnect { .. }
-        | won_dialogs::Action::DirectConnectSaveHistory(_)
-        | won_dialogs::Action::SelectNetworkAdapter(_)
-        | won_dialogs::Action::SaveLobbyOptions(_)
-        | won_dialogs::Action::AbortLaunch
-        | won_dialogs::Action::LoadSavedGame { .. }
-        | won_dialogs::Action::DeleteSavedGame { .. }
-        | won_dialogs::Action::RetryLobby => {}
+        // the Direct Connect dialog's Add: its name and address into the lobby's dialog, which adds the game
+        won_dialogs::Action::DirectConnect { name, address } => {
+            ee_won_lobby::lanview::submit_direct_connect(&name, &address);
+        }
+        // the file dialog's Load and Delete on the entry chosen (the lobby loads it, or asks and deletes it)
+        won_dialogs::Action::LoadSavedGame { index, name } => {
+            ee_won_lobby::lanview::load_saved_game(index, &name);
+        }
+        won_dialogs::Action::DeleteSavedGame { index, name } => {
+            ee_won_lobby::lanview::delete_saved_game(index, &name);
+        }
+        // the init failure's Retry: InitFailedCtrl's RetryButton (the WON start again)
+        won_dialogs::Action::RetryLobby => {
+            ee_won_lobby::lanview::internet_retry_init();
+        }
+        // the options' Save: each check box changed set as a click on the lobby's own options tab sets it (its
+        // HandleButton: saved and applied); the friends and ignore lists are the Internet lobby's (its WON servers')
+        won_dialogs::Action::SaveLobbyOptions(prefs) => {
+            for change in lobby_option_changes(&current_lobby_preferences(), &prefs) {
+                match change {
+                    OptionChange::Lobby(flag, value) => ee_won_lobby::lanview::set_lobby_option_flag(flag, value),
+                    OptionChange::Internet(flag, value) => {
+                        ee_won_lobby::lanview::set_internet_option_flag(flag, value);
+                    }
+                }
+            }
+        }
+        won_dialogs::Action::SelectNetworkAdapter(_) => {}
+    }
+}
+
+/// One check box of the lobby's options set to a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OptionChange {
+    Lobby(ee_won_lobby::lanview::LobbyOptionFlag, bool),
+    Internet(ee_won_lobby::lanview::InternetOptionFlag, bool),
+}
+
+/// The lobby's options as saved, in the options dialog's terms.
+fn current_lobby_preferences() -> won_dialogs::LobbyPreferences {
+    use ee_won_lobby::lanview::InternetOptionFlag as I;
+    let o = ee_won_lobby::lanview::lobby_options();
+    let flags = ee_won_lobby::lanview::internet_option_flags();
+    let flag = |f: I| flags.iter().find(|x| x.0 == f).is_some_and(|x| x.1);
+    won_dialogs::LobbyPreferences {
+        show_games_in_progress: o.show_games_in_progress,
+        lobby_sound_effects: o.lobby_sound_effects,
+        lobby_music: o.lobby_music,
+        chat_sound_effects: o.chat_sound_effects,
+        staging_sound_effects: o.staging_sound_effects,
+        show_confirmations: o.show_confirmations,
+        auto_ping_games: flag(I::AutoPingGames),
+        filter_dirty_words: flag(I::FilterDirtyWords),
+        anonymous_to_friends: flag(I::AnonymousToFriends),
+        friends: Vec::new(),
+        ignored: Vec::new(),
+    }
+}
+
+/// The check boxes `wanted` changes from `current`, each as the lobby's options tab sets it, in its order.
+fn lobby_option_changes(
+    current: &won_dialogs::LobbyPreferences,
+    wanted: &won_dialogs::LobbyPreferences,
+) -> Vec<OptionChange> {
+    use ee_won_lobby::lanview::{InternetOptionFlag as I, LobbyOptionFlag as L};
+    let pairs = [
+        (OptionChange::Lobby(L::ShowGamesInProgress, wanted.show_games_in_progress), current.show_games_in_progress),
+        (OptionChange::Lobby(L::LobbySoundEffects, wanted.lobby_sound_effects), current.lobby_sound_effects),
+        (OptionChange::Lobby(L::LobbyMusic, wanted.lobby_music), current.lobby_music),
+        (OptionChange::Lobby(L::ChatSoundEffects, wanted.chat_sound_effects), current.chat_sound_effects),
+        (OptionChange::Lobby(L::StagingSoundEffects, wanted.staging_sound_effects), current.staging_sound_effects),
+        (OptionChange::Lobby(L::ShowConfirmations, wanted.show_confirmations), current.show_confirmations),
+        (OptionChange::Internet(I::AutoPingGames, wanted.auto_ping_games), current.auto_ping_games),
+        (OptionChange::Internet(I::FilterDirtyWords, wanted.filter_dirty_words), current.filter_dirty_words),
+        (OptionChange::Internet(I::AnonymousToFriends, wanted.anonymous_to_friends), current.anonymous_to_friends),
+    ];
+    pairs
+        .into_iter()
+        .filter(|(change, now)| match *change {
+            OptionChange::Lobby(_, v) | OptionChange::Internet(_, v) => v != *now,
+        })
+        .map(|(change, _)| change)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ee_won_lobby::lanview::{InternetOptionFlag as I, LobbyOptionFlag as L};
+
+    #[test]
+    fn saved_options_set_only_the_check_boxes_that_changed() {
+        let current = won_dialogs::LobbyPreferences::default();
+        assert!(lobby_option_changes(&current, &current).is_empty());
+        let wanted = won_dialogs::LobbyPreferences {
+            lobby_music: false,
+            show_confirmations: false,
+            anonymous_to_friends: true,
+            friends: vec!["Caesar".into()],
+            ..current.clone()
+        };
+        assert_eq!(
+            lobby_option_changes(&current, &wanted),
+            vec![
+                OptionChange::Lobby(L::LobbyMusic, false),
+                OptionChange::Lobby(L::ShowConfirmations, false),
+                OptionChange::Internet(I::AnonymousToFriends, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn with_the_lobby_closed_the_current_options_are_the_lobbys_defaults_read_as_off() {
+        // no lobby: nothing is read (every flag off), so a save would set the ones the dialog has on
+        let p = current_lobby_preferences();
+        assert!(!p.lobby_music && !p.auto_ping_games && p.friends.is_empty());
     }
 }

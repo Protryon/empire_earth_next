@@ -257,8 +257,6 @@ pub struct Texts {
     pub send: String,
     /// `ChatCtrl.EnteringRoom` (`"<c9>Entering <c8><s1>"`)
     pub entering_room: String,
-    /// `EELobbyFileDialog.Load`
-    pub load: String,
     /// `EELobbyGame.EveryoneOnSameTeam`
     pub everyone_on_same_team: String,
     /// `LobbyGlobal.Cancel`
@@ -326,7 +324,6 @@ impl Texts {
             player_banned: get("ChatCtrl", "PlayerBanned"),
             send: get("ChatCtrl", "Send"),
             entering_room: get("ChatCtrl", "EnteringRoom"),
-            load: get("EELobbyFileDialog", "Load"),
             everyone_on_same_team: get("EELobbyGame", "EveryoneOnSameTeam"),
             cancel: get("LobbyGlobal", "Cancel"),
         }
@@ -954,7 +951,6 @@ pub enum Message {
     CycleObserverKind(usize),
     // Game settings (Host-only)
     GameModeSelected(usize),
-    RequestLoadFile,
     MapTypeSelected(usize),
     MapSizeSelected(usize),
     StartEpochSelected(usize),
@@ -994,7 +990,6 @@ pub enum Action {
     KickPlayer { player_id: u16, ban: bool },
     SetObserverKind { slot: usize, kind: ObserverKind },
     SetGameMode(GameMode),
-    BrowseGameFile(GameMode),
     SetMapType(usize),
     SetMapSize(usize),
     SetEpochRange { start: usize, end: usize },
@@ -1302,12 +1297,6 @@ impl WonStagingScreen {
                     self.snapshot.file_transfer = None;
                 }
                 vec![Action::SetGameMode(mode)]
-            }
-            Message::RequestLoadFile => {
-                if !self.snapshot.is_host || self.snapshot.settings.game_mode == GameMode::RandomMap {
-                    return Vec::new();
-                }
-                vec![Action::BrowseGameFile(self.snapshot.settings.game_mode)]
             }
             Message::MapTypeSelected(idx) => self.set_option(idx, map_types, |s| {
                 s.map_type_idx = idx;
@@ -1901,18 +1890,6 @@ impl WonStagingScreen {
             g.game_speed_idx,
             Message::GameSpeedSelected,
         );
-
-        if g.game_mode != GameMode::RandomMap && is_host {
-            let load_btn: Element<'a, Message, R> =
-                WonButton::new(won.option_button.clone(), t.load.clone(), lbl_px, sx, sy)
-                    .on_press(Message::RequestLoadFile)
-                    .into();
-            layers.push(place_design(
-                [194.0, 412.0, 224.0, 434.0],
-                size,
-                ProbeWrap::new("ws_load_file", t.load.clone(), load_btn),
-            ));
-        }
 
         // Column 3 checkboxes (`GameOptionsCtrl.cfg`: RevealMapCheck .. VictoryCheck; Victory hidden in Random Map)
         let cy0 = st.options_check_y0;

@@ -282,6 +282,11 @@ pub struct WonSkinAssets {
     pub combo_button: WonSimpleFrames,
     pub close_button: WonSimpleFrames,
     pub password_icon: image::Handle,
+    /// The connect dialog's row images (`_LobbyResource.cfg`): `GameUserListCtrl.Ready` (`icons/bluecheck.png`),
+    /// `LobbyGlobal.Searching` (`icons/flashlight.png`), `ServerListCtrl.PingFailed` (`icons/Tombstone.png`).
+    pub ready_icon: image::Handle,
+    pub searching_icon: image::Handle,
+    pub ping_failed_icon: image::Handle,
 }
 
 impl WonSkinAssets {
@@ -487,6 +492,9 @@ impl WonSkinAssets {
             combo_button: WonSimpleFrames::cut_strip(&strip4([75, 75, 82, 255])),
             close_button: WonSimpleFrames::cut_strip(&strip4([120, 52, 46, 255])),
             password_icon: solid_rgba(16, 16, [235, 200, 70, 255]).handle(),
+            ready_icon: solid_rgba(16, 16, [70, 110, 235, 255]).handle(),
+            searching_icon: solid_rgba(16, 16, [235, 235, 120, 255]).handle(),
+            ping_failed_icon: solid_rgba(16, 16, [150, 150, 150, 255]).handle(),
         }
     }
 
@@ -514,6 +522,9 @@ impl WonSkinAssets {
 
         let password_icon =
             load_won_handle("Icons/Password.png").unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
+        let ready_icon = load_won_handle("Icons/BlueCheck.png")?;
+        let searching_icon = load_won_handle("Icons/Flashlight.png")?;
+        let ping_failed_icon = load_won_handle("Icons/Tombstone.png")?;
 
         let tab_border = WonNineSlice::cut_tiled(
             &tab_border_img,
@@ -555,6 +566,9 @@ impl WonSkinAssets {
             combo_button,
             close_button: WonSimpleFrames::cut_strip(&close_img),
             password_icon,
+            ready_icon,
+            searching_icon,
+            ping_failed_icon,
         })
     }
 }
@@ -664,6 +678,8 @@ pub struct WonButton<M> {
     active: bool,
     disabled: bool,
     translucent: bool,
+    /// the dialog's default button (its focus): drawn with the strip's default frame at rest
+    default: bool,
     on_press: Option<M>,
 }
 
@@ -685,8 +701,15 @@ impl<M> WonButton<M> {
             active: false,
             disabled: false,
             translucent: false,
+            default: false,
             on_press: None,
         }
+    }
+
+    /// The dialog's default button: the strip's default frame (its last) when not pressed, hovered or disabled.
+    pub fn default_button(mut self, default: bool) -> Self {
+        self.default = default;
+        self
     }
 
     pub fn active(mut self, active: bool) -> Self {
@@ -799,6 +822,8 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
             (1, TEXT_ACTIVE)
         } else if hovered {
             (3, TEXT_ACTIVE)
+        } else if self.default {
+            (4, TEXT_NORMAL)
         } else {
             (0, TEXT_NORMAL)
         };

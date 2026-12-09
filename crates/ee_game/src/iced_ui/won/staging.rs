@@ -166,14 +166,9 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             lanview::set_slot_option(slot as u8, SlotOption::Citizens, citizens.clamp(1, 20))
         }
         A::KickPlayer { player_id, ban } => lanview::kick(lanview::ClientId(player_id), ban),
-        A::SetGameMode(mode) => option(
-            GameOption::GameType,
-            match mode {
-                ws::GameMode::RandomMap => 0,
-                ws::GameMode::SavedGame => 1,
-                ws::GameMode::Scenario => 2,
-            },
-        ),
+        // the Game Type combo's choice as the lobby makes it (EELobbyGameOptionsCtrl::ChangeGameType): a saved game
+        // through the lobby's file dialog, set only when one is loaded; anything else a random map
+        A::SetGameMode(mode) => lanview::set_game_type(mode.index() as u32),
         A::SetMapType(v) => option(GameOption::MapType, v),
         A::SetMapSize(v) => option(GameOption::MapSize, v),
         A::SetEpochRange { start, end } => {
@@ -206,6 +201,6 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         A::SelectTab(tab) => lanview::set_staging_bottom_tab(tab.index()),
         A::SetReady(_) | A::LaunchGame => lanview::toggle_ready_or_start(),
         A::LeaveGame => lanview::leave(),
-        A::SetObserverKind { .. } | A::BrowseGameFile(_) => {}
+        A::SetObserverKind { .. } => {}
     }
 }
