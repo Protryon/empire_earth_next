@@ -265,7 +265,21 @@ impl PlayersPage {
             PlayersPage::GameOptions => "esub_players_page_options",
         }
     }
+
+    /// The toolkit's page tab (`editor_players.rs` make_controls: `0x12c`, `0x15d`, `0x170`, `0x12d`, `0x15a`, left to
+    /// right: Player Page 1, Player Page 2, AI Settings, Tech Tree, Options).
+    pub const fn tab_control(self) -> u32 {
+        match self {
+            PlayersPage::General => 0x12c,
+            PlayersPage::Diplomacy => 0x15d,
+            PlayersPage::Ai => 0x170,
+            PlayersPage::GameOptions => 0x15a,
+        }
+    }
 }
+
+/// The Players tab's Tech Tree page tab (`editor_players.rs`; the Tech sub-dialog).
+pub const CTL_PLAYERS_PAGE_TECH: u32 = 0x12d;
 
 /// Diplomatic stance between two players (`editor_players.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -873,6 +887,10 @@ impl EditorSubscreensScreen {
                 if kind == SubscreenKind::Areas {
                     actions.push(Action::ScenarioEvent(EE_SCREENS_SE_SHOW_TAB));
                 }
+                if kind == SubscreenKind::Tech {
+                    // the Players tab's Tech Tree page
+                    actions.push(Action::TriggerControl(CTL_PLAYERS_PAGE_TECH));
+                }
                 actions
             }
             Message::SelectMapMode(mode) => {
@@ -895,7 +913,11 @@ impl EditorSubscreensScreen {
             }
             Message::SelectPlayersPage(page) => {
                 self.snapshot.players_page = page;
-                Vec::new()
+                if self.snapshot.active_subscreen == SubscreenKind::Tech {
+                    self.snapshot.active_subscreen = SubscreenKind::Players;
+                }
+                // the toolkit's page follows (its page tab's ButtonUp), so the page's live controls are the ones read
+                vec![Action::TriggerControl(page.tab_control())]
             }
             Message::SelectPlayer(id) => {
                 self.snapshot.selected_player = id;
