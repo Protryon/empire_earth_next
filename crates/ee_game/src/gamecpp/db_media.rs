@@ -399,6 +399,70 @@ pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
     }
 }
 
+/// A texture as the renderer's animated texture holds it: the named texture it shows a frame of (itself when the
+/// manager holds it by name), which frame (None: itself, so the frame it shows when drawn), and each of the named
+/// texture's frames' file name (`<name>`, `<name>@<frame>`) and load (a still texture has one frame). None for a
+/// texture the manager knows no name for.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) struct TextureAnimation {
+    pub(crate) owner: P,
+    pub(crate) frame: Option<u32>,
+    pub(crate) frames: Vec<(String, ee_render::renderer::textures::TextureLoad)>,
+}
+
+/// The load a texture's file is decoded with: its MIP levels dropped, its MIP chain, and whether its alpha is
+/// ignored (a surface without alpha).
+fn texture_load(texture: P) -> ee_render::renderer::textures::TextureLoad {
+    ee_render::renderer::textures::TextureLoad {
+        drop_levels: tex_get(texture, EeGeTexVal::NumMipLevelsToDrop) as u32,
+        mip_maps: tex_get(texture, EeGeTexVal::CreateMipMaps) != 0,
+        opaque: tex_get(texture, EeGeTexVal::NoAlpha) != 0,
+    }
+}
+
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn texture_animation(texture: P) -> Option<TextureAnimation> {
+    if texture == 0 {
+        return None;
+    }
+    // SAFETY: the live texture manager and its live textures
+    let (owner, name, frame) = unsafe {
+        let manager = &*texture_manager();
+        match manager.name_of(texture) {
+            Some(n) => (texture, String::from_utf8_lossy(n).into_owned(), None),
+            None => manager.entries().find_map(|(name, t)| {
+                let count = ee_ge_tex_get(tex(t), EeGeTexVal::FrameCount) as u32;
+                let frame = (1..count)
+                    .find(|&i| ee_render::ge::texobj_tex::ee_ge_tex_frame_texture(&*tex(t), i) as P == texture)?;
+                Some((t, String::from_utf8_lossy(name).into_owned(), Some(frame)))
+            })?,
+        }
+    };
+    // a texture of frame format 0 has a texture per frame (the first itself); any other shows its surface
+    let frame_textures: Vec<P> = if tex_get(owner, EeGeTexVal::FrameFormat) == 0 {
+        // SAFETY: a live texture
+        let t = unsafe { &*tex(owner) };
+        (0..tex_get(owner, EeGeTexVal::FrameCount) as u32)
+            .map(|i| ee_render::ge::texobj_tex::ee_ge_tex_frame_texture(t, i) as P)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let frames = if frame_textures.len() > 1 {
+        frame_textures
+            .iter()
+            .enumerate()
+            .map(|(i, &f)| {
+                let file = if i == 0 { name.clone() } else { format!("{name}@{i}") };
+                (file, texture_load(if f != 0 { f } else { owner }))
+            })
+            .collect()
+    } else {
+        vec![(name, texture_load(owner))]
+    };
+    Some(TextureAnimation { owner, frame, frames })
+}
+
 /// `gTexturePixelDepth`.
 fn pixel_depth() -> u32 {
     super::records::settings().mTextureBitDepth as u32

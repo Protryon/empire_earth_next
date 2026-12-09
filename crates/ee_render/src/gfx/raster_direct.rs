@@ -19,14 +19,14 @@ use crate::dx7::rastobj::{
 };
 use crate::ge::cppobj;
 use crate::ge::modobj::{
-    ee_ge_mod_compute_bounding_volumes, ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_mod_set_texture,
-    EeGeModPtr, EeGeModVal, EeGeModel,
+    ee_ge_mod_compute_bounding_volumes, ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal,
+    EeGeModel,
 };
 use crate::ge::rastobj::{
     ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
-use crate::ge::smallobj::{ee_ge_mat_get, ee_ge_mat_set, ee_ge_mat_set_texture, EeGeMat, EeGeMatField};
+use crate::ge::smallobj::{ee_ge_mat_get, ee_ge_mat_set, EeGeMat, EeGeMatField};
 use crate::ge::texobj_tex::{
     ee_ge_tex_dereference, ee_ge_tex_frame_texture, ee_ge_tex_get, ee_ge_tex_set_frame, ee_ge_tex_set_stage,
     EeGeTexStageField, EeGeTexVal, EeGeTexture,
@@ -37,6 +37,7 @@ use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel};
 use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
 use crate::renderer::model_store::ModelDrawState;
+use crate::renderer::textures::MaterialTexture;
 
 fn model(m: EeGfxModel) -> *mut EeGeModel {
     // SAFETY: a live GEModel (the drawers')
@@ -175,16 +176,37 @@ pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
     unsafe { *ptr(m, EeGeModPtr::BoundingRadii).cast::<f32>() }
 }
 
-/// `GetMaterial(0)->SetTexture(texture, screen)`.
-pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxModel, screen: u32) {
-    // SAFETY: a live material
-    unsafe { ee_ge_mat_set_texture(material(m, 0), t, screen as u32) }
+/// `GetMaterial(0)->SetTexture(texture, screen)` (in the draw state: R4.5b step 2).
+pub(crate) fn material_texture(m: EeGfxModel, texture: Option<MaterialTexture>) {
+    edit_draw(m, |d, path| d.set_material_texture(path, 0, texture));
 }
 
-/// `SetTexture(texture, screen)` (every material's).
-pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxModel, screen: u32) {
-    // SAFETY: a live model
-    unsafe { ee_ge_mod_set_texture(model(m), t, screen as u32) }
+/// The sub-model paths of `m` and of all its sub-models, below `m`'s own path, each with its material count.
+fn material_paths(m: EeGfxModel) -> Vec<(Vec<u32>, usize)> {
+    fn walk(m: EeGfxModel, path: &mut Vec<u32>, out: &mut Vec<(Vec<u32>, usize)>) {
+        out.push((path.clone(), val(m, EeGeModVal::MaterialCount)));
+        for j in 0..val(m, EeGeModVal::SubModelCount) as u32 {
+            path.push(j);
+            walk(sub_model(m, j), path, out);
+            path.pop();
+        }
+    }
+    let mut path = edit_draw(m, |_, path| path.to_vec());
+    let mut out = Vec::new();
+    walk(m, &mut path, &mut out);
+    out
+}
+
+/// `SetTexture(texture, screen)`: every material's, the sub-models' too (in the draw state).
+pub(crate) fn own_texture(m: EeGfxModel, texture: Option<MaterialTexture>) {
+    let paths = material_paths(m);
+    edit_draw(m, |d, _| {
+        for (path, count) in &paths {
+            for i in 0..*count {
+                d.set_material_texture(path, i, texture);
+            }
+        }
+    });
 }
 
 /// `GetMaterial(0)->SetColor(color)` (in the draw state: R4.5b step 2).
@@ -375,29 +397,38 @@ fn texture_index(mat: *mut EeGeMat) -> u32 {
 }
 
 /// A unit model's frame textures (EEROUnits::DrawUnitModel 0x515cc7: past the frame count, frame 0): for each
-/// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range).
-pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, screen: u32) {
-    for i in 1..val(m, EeGeModVal::MaterialCount) {
-        if t.is_null() {
-            continue;
-        }
-        let first = material(m, i);
-        let index = texture_index(first);
-        let frame = if index < frame_count(t) { frame_texture(t, index) } else { frame_texture(t, 0) };
-        // SAFETY: a live material
-        unsafe { ee_ge_mat_set_texture(first, frame, screen as u32) };
-        for s in 0..val(m, EeGeModVal::SubModelCount) as u32 {
-            let sub = sub_model(m, s);
-            for j in 0..val(sub, EeGeModVal::MaterialCount) {
-                let other = material(sub, j);
-                let index = texture_index(other);
-                if index < frame_count(t) {
-                    // SAFETY: a live material
-                    unsafe { ee_ge_mat_set_texture(other, frame_texture(t, index), screen as u32) };
-                }
+/// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
+/// the draw state as `texture_of` gives each frame's texture. (The original set the sub-models' frames again for
+/// each material after the first: the same frames each time.)
+pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, texture_of: fn(EeGfxModel) -> Option<MaterialTexture>) {
+    let count = val(m, EeGeModVal::MaterialCount);
+    if t.is_null() || count <= 1 {
+        return;
+    }
+    let own = edit_draw(m, |_, path| path.to_vec());
+    let frames = frame_count(t);
+    let mut sets = Vec::new();
+    for i in 1..count {
+        let index = texture_index(material(m, i));
+        let frame = if index < frames { frame_texture(t, index) } else { frame_texture(t, 0) };
+        sets.push((own.clone(), i, texture_of(frame)));
+    }
+    for s in 0..val(m, EeGeModVal::SubModelCount) as u32 {
+        let sub = sub_model(m, s);
+        let mut path = own.clone();
+        path.push(s);
+        for j in 0..val(sub, EeGeModVal::MaterialCount) {
+            let index = texture_index(material(sub, j));
+            if index < frames {
+                sets.push((path.clone(), j, texture_of(frame_texture(t, index))));
             }
         }
     }
+    edit_draw(m, |d, _| {
+        for (path, i, texture) in &sets {
+            d.set_material_texture(path, *i, *texture);
+        }
+    });
 }
 
 pub(crate) fn texture_frame(t: EeGfxModel, frame: u32) {

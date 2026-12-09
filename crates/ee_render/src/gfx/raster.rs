@@ -170,8 +170,11 @@ pub struct EeGfxRaster {
         vertices: &[crate::renderer::effects::EffectVertex],
         texture: EeGfxModel,
     ) -> i32,
-    /// `gScreenIndex` (the screen the models' and materials' textures are set for: raster_direct.rs)
+    /// `gScreenIndex` (the screen the rasterizer's state is set for: raster_direct.rs)
     pub screen: fn() -> u32,
+    /// what a material holding the texture (`GETexture*`) shows: the renderer's animated texture, at a fixed frame or
+    /// the one it shows when drawn (None: untextured); the draws' material textures are these, set in the draw state
+    pub material_texture: fn(texture: EeGfxModel) -> Option<crate::renderer::textures::MaterialTexture>,
     /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (raster_direct.rs makes
     /// the state calls on them)
     pub rasterizer: fn(base: *mut *mut c_void) -> *mut c_void,
@@ -393,7 +396,7 @@ impl Raster for &EeGfxRaster {
         (self.model_draw)(model, opacity)
     }
     fn model_texture(&mut self, model: EeGfxModel, texture: EeGfxModel) {
-        raster_direct::material_texture(model, texture, (self.screen)())
+        raster_direct::material_texture(model, (self.material_texture)(texture))
     }
     fn model_scroll_v(&mut self, model: EeGfxModel, delta: f32) {
         raster_direct::scroll_v(model, delta)
@@ -405,7 +408,7 @@ impl Raster for &EeGfxRaster {
         raster_direct::color(model, color)
     }
     fn model_own_texture(&mut self, model: EeGfxModel, texture: EeGfxModel) {
-        raster_direct::own_texture(model, texture, (self.screen)())
+        raster_direct::own_texture(model, (self.material_texture)(texture))
     }
     fn camera(&mut self) -> GeTransformation {
         (self.camera)()
@@ -612,7 +615,7 @@ impl Raster for &EeGfxRaster {
         self.rast().set_fog_range(start, end)
     }
     fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxModel) {
-        raster_direct::frame_textures(model, texture, (self.screen)())
+        raster_direct::frame_textures(model, texture, self.material_texture)
     }
     fn group_color(&mut self, object: EeGfxModel, color: EeGfxColor, part: u32) {
         raster_direct::group_color(object, color, part)

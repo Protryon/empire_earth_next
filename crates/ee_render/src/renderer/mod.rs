@@ -97,6 +97,8 @@ pub struct Renderer {
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
     terrain_drawn: bool,
     textures: textures::Textures,
+    /// the textures materials hold (their frames in `textures`, the frame they show now, their stage)
+    animated: textures::AnimatedTextures,
     /// the models' meshes (uploaded once), model descriptions, and their pass
     meshes: models::MeshTable,
     model_store: model_store::ModelStore,
@@ -181,6 +183,15 @@ impl Renderer {
         &self.model_store
     }
 
+    /// [`model_store::ModelStore::set_loaded_materials`].
+    pub fn set_loaded_materials(
+        &mut self,
+        id: model_store::ModelId,
+        nodes: &[(Vec<u32>, Vec<model_store::BaseMaterial>)],
+    ) {
+        self.model_store.set_loaded_materials(id, nodes);
+    }
+
     /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into the current frame's
     /// `Pass::Models` draw list.
     pub fn record_model(
@@ -213,7 +224,10 @@ impl Renderer {
             RecordTarget::None => return 0,
         };
         let start = dest.pieces.len();
-        let count = self.model_store.record_model(model, draw, view, detail, state, &self.meshes, dest).unwrap_or(0);
+        let count = self
+            .model_store
+            .record_model(model, draw, view, detail, state, &self.meshes, &self.animated, dest)
+            .unwrap_or(0);
         let end = dest.pieces.len();
         if count > 0 {
             if self.model_store.is_static(model) {
@@ -472,6 +486,16 @@ impl Renderer {
     /// The renderer's textures (loaded by name by the frame's builders).
     pub fn textures_mut(&mut self) -> &mut textures::Textures {
         &mut self.textures
+    }
+
+    /// The textures materials hold, and the frames they show.
+    pub fn animated_textures_mut(&mut self) -> &mut textures::AnimatedTextures {
+        &mut self.animated
+    }
+
+    /// Both: an animated texture's frames are made by name in `textures`.
+    pub fn texture_tables(&mut self) -> (&mut textures::Textures, &mut textures::AnimatedTextures) {
+        (&mut self.textures, &mut self.animated)
     }
 
     /// Draws the frame's diagnostic quads now (tests; R3's 2D pass takes them over).
