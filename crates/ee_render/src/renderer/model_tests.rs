@@ -1277,8 +1277,8 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
     assert!(store.get(id).is_none());
     assert!(store.remove(id).is_none());
 
-    // After clear(), previously issued ModelIds stay stale even when slots are reused
-    store.clear();
+    // After clear_dynamic(), previously issued dynamic ModelIds stay stale even when slots are reused
+    store.clear_dynamic();
     assert!(store.get(dyn_id).is_none());
     assert!(!store.is_dynamic(dyn_id));
     let fresh_id = store.insert(LoadedModel { root });
@@ -1703,4 +1703,130 @@ fn clear_dynamic_meshes_retains_static_models_and_drops_dynamic() {
     assert!(ren.record_model(static_id, &draw, &view, 1.0, ModelState::default()) > 0);
     let line2 = ren.end_frame().expect("stats line on frame 2");
     assert!(line2.contains("1 static, 0 dynamic, 0 dynamic_rebuilds"), "unexpected stats line: {line2}");
+}
+
+#[test]
+fn update_dynamic_never_overwrites_static_slot() {
+    use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use super::shadows::static_shadow_mesh;
+    use super::Renderer;
+
+    let mut ren = Renderer::new();
+    let loaded = ren.load_gltf(&multi_material_hierarchy_gltf(), None, &[]).expect("load glTF");
+    let static_id = ren.model_store.insert(loaded);
+    assert!(ren.model_store().is_static(static_id));
+    let orig_root_mesh = ren.model_store().get(static_id).unwrap().root.mesh;
+    let orig_sub_count = ren.model_store().get(static_id).unwrap().root.sub_models.len();
+
+    // Passing a static ModelId to update_dynamic / sync_dynamic_model must leave the static slot intact
+    // and allocate a distinct dynamic ModelId.
+    let dyn_key = MeshKey {
+        name: b"effect_uv_scroll".to_vec(),
+        vertices: 4,
+        frames: 1,
+        polygons: 2,
+        content_hash: 0xbeef,
+        ..MeshKey::default()
+    };
+    let build_dyn = |meshes: &mut MeshTable| {
+        let mesh = meshes.id(dyn_key.clone(), static_shadow_mesh);
+        let lods = meshes.get(mesh).unwrap().lods.clone();
+        Some(LoadedModel {
+            root: LoadedNode {
+                mesh,
+                key: dyn_key.clone(),
+                name: b"effect_uv_scroll".to_vec(),
+                center: [0.0; 3],
+                frame_radii: vec![2.0],
+                frame_boxes: vec![ModelBounds::UNIT],
+                internal_transforms: vec![super::gltf_mesh::IDENTITY_TRANSFORM],
+                lods,
+                materials: vec![LoadedMaterial { lod_ranges: vec![(0, 2)], ..Default::default() }],
+                frame_count: 1,
+                vertex_count: 4,
+                sub_models: vec![],
+            },
+        })
+    };
+
+    let dyn_id =
+        ren.sync_dynamic_model(Some(static_id), std::slice::from_ref(&dyn_key), build_dyn).expect("dynamic synced");
+    assert_ne!(dyn_id, static_id, "must allocate a distinct dynamic ModelId instead of mutating static slot");
+    assert!(ren.model_store().is_static(static_id), "static entry must remain static");
+    assert!(ren.model_store().is_dynamic(dyn_id), "returned entry must be dynamic");
+    assert_eq!(ren.model_store().get(static_id).unwrap().root.mesh, orig_root_mesh);
+    assert_eq!(ren.model_store().get(static_id).unwrap().root.sub_models.len(), orig_sub_count);
+
+    // Direct ModelStore::update_dynamic(Some(static_id), ...) must also leave static_id untouched.
+    let direct_dyn_id = {
+        let mut meshes = MeshTable::default();
+        let dyn_model = build_dyn(&mut meshes).unwrap();
+        ren.model_store.update_dynamic(Some(static_id), dyn_model)
+    };
+    assert_ne!(direct_dyn_id, static_id);
+    assert!(ren.model_store().is_static(static_id));
+    assert!(ren.model_store().is_dynamic(direct_dyn_id));
+
+    // clear_dynamic_meshes drops the dynamic entries while retaining the static entry and its meshes.
+    ren.clear_dynamic_meshes();
+    assert!(ren.model_store().is_static(static_id), "static entry survives clear_dynamic_meshes");
+    assert!(ren.model_store().get(static_id).is_some());
+    assert!(ren.model_store().get(dyn_id).is_none(), "dynamic entry dropped");
+    assert!(ren.model_store().get(direct_dyn_id).is_none(), "direct dynamic entry dropped");
+}
+
+#[test]
+fn lazy_static_registration_and_unregister_lifecycle() {
+    use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use super::shadows::static_shadow_mesh;
+    use super::Renderer;
+
+    let mut ren = Renderer::new();
+    let key = MeshKey {
+        name: b"early_preloaded_unit".to_vec(),
+        vertices: 4,
+        frames: 1,
+        polygons: 2,
+        content_hash: 0x4242,
+        ..MeshKey::default()
+    };
+
+    // Simulate lazy static registration on first draw after an early preload before DirectDraw existed.
+    let id = ren
+        .register_static_loaded(|meshes| {
+            let mesh = meshes.id(key.clone(), static_shadow_mesh);
+            let lods = meshes.get(mesh).unwrap().lods.clone();
+            Some(LoadedModel {
+                root: LoadedNode {
+                    mesh,
+                    key: key.clone(),
+                    name: b"early_preloaded_unit".to_vec(),
+                    center: [0.0; 3],
+                    frame_radii: vec![2.0],
+                    frame_boxes: vec![ModelBounds::UNIT],
+                    internal_transforms: vec![super::gltf_mesh::IDENTITY_TRANSFORM],
+                    lods,
+                    materials: vec![LoadedMaterial { lod_ranges: vec![(0, 2)], ..Default::default() }],
+                    frame_count: 1,
+                    vertex_count: 4,
+                    sub_models: vec![],
+                },
+            })
+        })
+        .expect("lazy static registration succeeds");
+
+    assert!(ren.model_store().is_static(id), "lazily registered model must be static");
+    let mesh = ren.model_store().get(id).unwrap().root.mesh;
+
+    // Static model survives map teardown (`clear_dynamic_meshes`).
+    ren.clear_dynamic_meshes();
+    assert!(ren.model_store().is_static(id));
+    assert!(ren.models_parts().0.get(mesh).is_some());
+
+    // Unregistering removes the ModelStore slot cleanly; next clear_dynamic_meshes reclaims its mesh.
+    assert!(ren.unregister_model(id));
+    assert!(!ren.unregister_model(id), "second unregister is a no-op");
+    assert!(ren.model_store().get(id).is_none());
+    ren.clear_dynamic_meshes();
+    assert!(ren.models_parts().0.get(mesh).is_none(), "unregistered mesh reclaimed on next teardown");
 }

@@ -18,7 +18,6 @@
 pub mod capture;
 pub mod effect_pass;
 pub mod effects;
-pub mod engine;
 pub mod frame;
 pub mod gltf_mesh;
 pub mod ids;
@@ -59,7 +58,6 @@ mod water_tests;
 #[cfg(test)]
 mod world2d_tests;
 
-pub use engine::Engine;
 pub use frame::FrameDesc;
 pub use plan::Pass;
 pub use stats::FrameStats;
@@ -120,13 +118,6 @@ impl Renderer {
         Renderer::default()
     }
 
-    /// Drops every cached CPU and GPU mesh and model description (full reset).
-    pub fn clear_meshes(&mut self) {
-        self.meshes.clear();
-        self.model_store.clear();
-        self.models.clear_meshes();
-    }
-
     /// Drops dynamic/procedural model descriptions and their CPU/GPU meshes on map teardown while keeping persistent
     /// static (glTF/CEM) models and their preloaded meshes intact across games in the same session.
     pub fn clear_dynamic_meshes(&mut self) {
@@ -136,9 +127,9 @@ impl Renderer {
         self.models.retain_meshes(&keep);
     }
 
-    /// Returns `existing` when it is still live and its hierarchy's [`models::MeshKey`]s match `keys`; otherwise
-    /// invokes `build` with `&mut MeshTable` so missing meshes are extracted lazily and updates (or inserts) the
-    /// dynamic [`gltf_mesh::LoadedModel`] in [`model_store::ModelStore`].
+    /// Returns `existing` when it is still a live dynamic entry and its hierarchy's [`models::MeshKey`]s match `keys`;
+    /// otherwise invokes `build` with `&mut MeshTable` so missing meshes are extracted lazily and updates (or inserts)
+    /// the dynamic [`gltf_mesh::LoadedModel`] in [`model_store::ModelStore`] without touching any static slot.
     pub fn sync_dynamic_model(
         &mut self,
         existing: Option<model_store::ModelId>,
@@ -146,7 +137,7 @@ impl Renderer {
         build: impl FnOnce(&mut models::MeshTable) -> Option<gltf_mesh::LoadedModel>,
     ) -> Option<model_store::ModelId> {
         if let Some(id) = existing {
-            if self.model_store.matches_keys(id, keys) {
+            if self.model_store.is_dynamic(id) && self.model_store.matches_keys(id, keys) {
                 return Some(id);
             }
         }
@@ -163,6 +154,16 @@ impl Renderer {
         shared: &[(u32, i32)],
     ) -> Option<model_store::ModelId> {
         let loaded = self.meshes.load_cem_model(model, shared)?;
+        Some(self.model_store.insert(loaded))
+    }
+
+    /// Registers a static [`gltf_mesh::LoadedModel`] built lazily from an already-loaded `EeGeModel` (used when a
+    /// static glTF model was preloaded before DirectDraw/device initialization).
+    pub fn register_static_loaded(
+        &mut self,
+        build: impl FnOnce(&mut models::MeshTable) -> Option<gltf_mesh::LoadedModel>,
+    ) -> Option<model_store::ModelId> {
+        let loaded = build(&mut self.meshes)?;
         Some(self.model_store.insert(loaded))
     }
 

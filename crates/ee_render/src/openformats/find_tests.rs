@@ -754,27 +754,33 @@ fn gltf_differential_collision_multi_node_multi_lod_multi_material() {
     assert!(scaled_hits > 0, "expected real scaled_walk hits on embedded glTF");
 }
 
+/// Differential collision verification on real decoded retail glTF models (`gltf_to_model` -> `cem_to_collision_model`
+/// -> `CollisionStore` vs `CemReferenceModels` across `line_walk` and `scaled_walk`, exercising the exact decoding and
+/// collision-store conversion used by `EeGeModel::store_loaded` without requiring the C++ `GEModel` host).
 #[test]
 fn gltf_differential_collision_retail_models_when_data_root_present() {
     use std::path::PathBuf;
 
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let candidates = [
         std::env::var_os("EE_DATA_ROOT").map(PathBuf::from),
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../build/data-root")),
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../wise-forest/build/data-root")),
+        Some(repo_root.join("build/data-root")),
+        Some(repo_root.join("build/open_data/tree")),
     ];
     let Some(models_dir) = candidates.into_iter().flatten().map(|root| root.join("Data/Models")).find(|d| d.is_dir())
     else {
+        eprintln!(
+            "SKIP gltf_differential_collision_retail_models_when_data_root_present: \
+             no retail Data/Models found (set EE_DATA_ROOT or populate build/data-root or build/open_data/tree)"
+        );
         return;
     };
 
-    let sample_names = ["air_a10_10.gltf", "air_apache_10.gltf", "bld_capitol_01.gltf"];
+    let sample_names = ["air_a10_10.gltf", "air_apache_10.gltf", "bld_capitol_15.gltf"];
     let mut tested = 0usize;
     for name in sample_names {
         let path = models_dir.join(name);
-        if !path.is_file() {
-            continue;
-        }
+        assert!(path.is_file(), "expected retail sample model {name} at {path:?}");
         let bytes = std::fs::read(&path).expect("read retail glTF");
         let dir = path.parent().unwrap().to_path_buf();
         let mut resolve = |uri: &[u8]| std::str::from_utf8(uri).ok().and_then(|s| std::fs::read(dir.join(s)).ok());
@@ -786,5 +792,5 @@ fn gltf_differential_collision_retail_models_when_data_root_present() {
         assert!(scaled_hits > 0, "expected scaled_walk hits on retail model {name}");
         tested += 1;
     }
-    assert!(tested > 0, "retail Data/Models present at {models_dir:?} but none of the sample models were found");
+    assert_eq!(tested, sample_names.len(), "all retail sample models must be verified");
 }
