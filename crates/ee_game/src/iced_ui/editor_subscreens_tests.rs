@@ -416,7 +416,7 @@ fn simulator_probes_and_clicks_subscreens() {
     assert_eq!((player_lbl.x, player_lbl.y, player_lbl.width), (5.0, 50.0, 140.0));
     for i in 0..4 {
         let r = find_rect(&format!("esub_tech_type_{i}"));
-        assert_eq!((r.x, r.y, r.width, r.height), (5.0, 220.0 + i as f32 * 26.0, 140.0, 24.0));
+        assert_eq!((r.x, r.y, r.width, r.height), (5.0, 220.0 + i as f32 * 25.0, 140.0, 24.0));
     }
     let enabled = find_rect("esub_tech_enabled_list");
     assert_eq!((enabled.x, enabled.y, enabled.width, enabled.height), (245.0, 74.0, 250.0, 450.0));
