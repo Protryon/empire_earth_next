@@ -17,8 +17,11 @@ Enforces that:
    post-game, settings and scenario intro pages, the civ builder's dialogs, the lobby's views, tabs and dialogs,
    the staging room's bottom tabs, the file pickers, the modal dialog's modes), the settings' in-game variant and the HUD's selection states must be named in
    some view's "code" list, and every "code" entry must be such a variant (no stale names).
-7. A view without a milestone needs a reason it cannot be reached by the fixture: "deferred", "next coverage
-   wave" or a Simulator test is not one.
+7. A view without a milestone needs a reason it cannot be reached by the fixture, even forced: "deferred", "next
+   coverage wave", a Simulator test, "transient", "host-dependent", "not on the happy path" or "open item" is not one
+   (NON_REASONS).
+8. No view id, no milestone and no code view twice in the inventory, and docs/progress/iced-views.md is the
+   inventory's rendering (--render-md), so no row is duplicated or stale there.
 
 Usage:
   python3 -I tools/iced_view_coverage.py --check
@@ -61,8 +64,11 @@ CODE_VIEW_ENUMS = (
 # The HUD's selection states (hud.rs draws them from form 11's live controls; there is no enum of them): the unit
 # panel's idle, one unit, several units (the group's icon bar), a building, a building training.
 HUD_SELECTION_STATES = ('idle', 'one_unit', 'several_units', 'building', 'training_queue')
-# Not a reason: the views these words excuse are reachable (the owner's rule, 2026-12-09).
-NON_REASONS = re.compile(r'deferred|next coverage wave|simulator', re.I)
+# Not a reason: the views these words excuse are reachable, or can be forced by the fixture in the test profile (the
+# owner's rules, 2026-12-09): a deferral, a Simulator or probe test, a transient or host-dependent state, an
+# unexercised path ("happy path", "open item", "not yet driven", "not triggered").
+NON_REASONS = re.compile(r'deferred|next coverage wave|simulator|probe test|transient|happy.?path|host.?dependent|'
+                         r'open item|not yet driven|not triggered|verified via', re.I)
 
 
 def _load_expected_milestones():
@@ -278,6 +284,15 @@ def check_coverage(
             if sim not in all_fns:
                 errors.append(f'{vid}: simulator_test function {sim!r} not found in *_tests.rs')
 
+    # 8. A milestone (its exercise and name) names one view: two views on one capture are one view
+    owners = {}
+    for v in views:
+        if isinstance(v, dict) and v.get('milestone'):
+            owners.setdefault((v.get('exercise'), v['milestone']), []).append(v.get('id'))
+    for (ex, ms), ids in sorted(owners.items(), key=lambda kv: str(kv[0])):
+        if len(ids) > 1:
+            errors.append(f'milestone {ex}:{ms} is the milestone of several views: {", ".join(map(str, ids))}')
+
     # 6. Every view of the code is in the inventory
     for key in sorted(code_keys - named_keys):
         errors.append(f'code view {key!r} has no inventory view (a milestone, or a reason it cannot be reached)')
@@ -301,6 +316,23 @@ def check_coverage(
             errors.append(f'dbuiforms.csv row {fid} ({db_rows[fid]}) not accounted for in inventory')
 
     return errors
+
+
+def check_markdown(inventory_path=DEFAULT_INVENTORY, markdown_path=DEFAULT_MARKDOWN):
+    """docs/progress/iced-views.md must be the inventory's rendering: [error] when it differs (a duplicated, missing
+    or hand-edited row)."""
+    markdown_path = pathlib.Path(markdown_path)
+    if not markdown_path.is_file():
+        return [f'{markdown_path.name} missing: python -I tools/iced_view_coverage.py --render-md']
+    want = render_markdown(inventory_path)
+    have = markdown_path.read_text(encoding='utf-8')
+    if have.replace('\r\n', '\n') == want:
+        return []
+    rows = [line.split('|')[1].strip() for line in have.splitlines() if line.startswith('| `')]
+    dup = sorted({r for r in rows if rows.count(r) > 1})
+    detail = f' (duplicated rows: {", ".join(dup)})' if dup else ''
+    return [f'{markdown_path.name} is not the rendering of {pathlib.Path(inventory_path).name}{detail}: '
+            'python -I tools/iced_view_coverage.py --render-md']
 
 
 def render_markdown(inventory_path=DEFAULT_INVENTORY, dbuiforms_path=DEFAULT_DBUIFORMS):
@@ -375,6 +407,8 @@ def main(argv=None):
             return 0
 
     errors = check_coverage(inventory_path=args.inventory)
+    if args.inventory == DEFAULT_INVENTORY:
+        errors += check_markdown(args.inventory)
     if errors:
         print(f'ICED VIEW COVERAGE FAIL ({len(errors)} error(s)):', file=sys.stderr)
         for e in errors:
