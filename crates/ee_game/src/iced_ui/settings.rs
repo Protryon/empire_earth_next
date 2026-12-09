@@ -9,7 +9,8 @@ use iced_core::{Color, Length, Size};
 use iced_widget::{container, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
 use crate::screens::settings_form::{
     SettingsHost, EE_SCREENS_GAME_NOT_KOREAN, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_AUDIO_TAB,
@@ -548,6 +549,8 @@ pub struct Assets {
     background: iced_core::image::Handle,
     panel: PanelSkin,
     controls: ControlSkins,
+    /// The controls' fonts (their `dbuicontrols` records).
+    fonts: ScreenFonts,
 }
 
 impl Assets {
@@ -563,14 +566,15 @@ impl Assets {
             background: theme::synthetic_background(70),
             panel: theme::synthetic_panel_skin(),
             controls: theme::synthetic_control_skins(),
+            fonts: fonts(&UiDb::repo()).expect("form 5's fonts"),
         }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let background = theme::tiled_background("bkg_collage", 4, 3)?;
         let panel = theme::load_panel_skin()?;
         let controls = theme::load_control_skins()?;
-        Ok(Assets { background, panel, controls })
+        Ok(Assets { background, panel, controls, fonts: fonts(db)? })
     }
 }
 
@@ -587,11 +591,28 @@ pub struct SettingsScreen {
 
 // Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`),
 // converted with inclusive `ee_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
-/// The controls' fonts (`dbuicontrols.csv`, every text control scaled to its rectangle): the check boxes, radio
-/// buttons and tabs and the buttons `tahoma_14`; the combo boxes `tahoma_16`, scaled to the window.
-const TOGGLE_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
-const BUTTON_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
-const COMBO_FONT: ControlFont = ControlFont::tahoma(16, false, FontScale::Window);
+/// The form (`dbuiforms`).
+pub const FORM_SETTINGS: u32 = 5;
+
+/// The form's controls that draw text (`dbuicontrols` form 5 by `mFormIndex`; 111..=123 are the port's, added past
+/// the database as copies of a template control: `screens::ui_manager`).
+const TEXT_CONTROLS: [u32; 69] = [
+    0, 1, 2, 3, 11, 13, 18, 19, 23, 24, 26, 27, 28, 29, 31, 32, 33, 34, 36, 37, 38, 40, 41, 42, 43, 47, 48, 50, 51, 52,
+    53, 54, 55, 57, 58, 60, 61, 63, 64, 65, 66, 74, 75, 76, 77, 78, 79, 80, 81, 86, 87, 89, 90, 92, 93, 95, 110, 111,
+    112, 113, 114, 115, 116, 117, 118, 119, 121, 122, 123,
+];
+
+/// The fonts of the form's text controls, from their `dbuicontrols` records (a port control's from its template's).
+fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
+    let (own, added): (Vec<u32>, Vec<u32>) =
+        TEXT_CONTROLS.iter().partition(|&&c| crate::screens::ui_manager::settings_control_template(c).is_none());
+    let mut fonts = db.screen_fonts(&[(FORM_SETTINGS, &own)])?;
+    for index in added {
+        let template = crate::screens::ui_manager::settings_control_template(index).expect("an added control");
+        fonts.insert(FORM_SETTINGS, index, db.row_font(template)?);
+    }
+    Ok(fonts)
+}
 
 pub(crate) const RECT_TAB_PANEL: [f32; 4] = [219.0, 9.0, 806.0, 56.0];
 pub(crate) const RECT_MAIN_PANEL: [f32; 4] = [150.0, 65.0, 879.0, 721.0];
@@ -845,7 +866,13 @@ impl SettingsScreen {
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: DESIGN.height }
+        let designed_height = self.assets.fonts.designed_height(FORM_SETTINGS);
+        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
+    }
+
+    /// The font of the form's control `control` (its `dbuicontrols` record).
+    fn font(&self, control: u32) -> ControlFont {
+        self.assets.fonts.of(FORM_SETTINGS, control)
     }
 
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
@@ -909,7 +936,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.video_tab,
                     px(RECT_VIDEO_TAB),
-                    TOGGLE_FONT,
+                    self.font(1),
                     0.0,
                     true,
                     Color::WHITE,
@@ -924,7 +951,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.audio_tab,
                     px(RECT_AUDIO_TAB),
-                    TOGGLE_FONT,
+                    self.font(2),
                     0.0,
                     true,
                     Color::WHITE,
@@ -939,7 +966,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.interface_tab,
                     px(RECT_INTERFACE_TAB),
-                    TOGGLE_FONT,
+                    self.font(3),
                     0.0,
                     true,
                     Color::WHITE,
@@ -960,21 +987,27 @@ impl SettingsScreen {
         // Bottom buttons (controls 18, 19, 60)
         layers.push(place_rect(
             FlatButton::new(bottom_btn_skin.clone(), "ok", &self.texts.ok)
-                .placed_label(tk.button(&self.texts.ok, px(RECT_OK), BUTTON_FONT, 2.0, Color::WHITE))
+                .placed_label(tk.button(&self.texts.ok, px(RECT_OK), self.font(18), 2.0, Color::WHITE))
                 .on_press(Message::Ok)
                 .into(),
             RECT_OK,
         ));
         layers.push(place_rect(
             FlatButton::new(bottom_btn_skin.clone(), "cancel", &self.texts.cancel)
-                .placed_label(tk.button(&self.texts.cancel, px(RECT_CANCEL), BUTTON_FONT, 2.0, Color::WHITE))
+                .placed_label(tk.button(&self.texts.cancel, px(RECT_CANCEL), self.font(19), 2.0, Color::WHITE))
                 .on_press(Message::Cancel)
                 .into(),
             RECT_CANCEL,
         ));
         layers.push(place_rect(
             FlatButton::new(bottom_btn_skin, "restore_defaults", &self.texts.restore_defaults)
-                .placed_label(tk.button(&self.texts.restore_defaults, px(RECT_RESTORE), BUTTON_FONT, 2.0, Color::WHITE))
+                .placed_label(tk.button(
+                    &self.texts.restore_defaults,
+                    px(RECT_RESTORE),
+                    self.font(60),
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_press(Message::RestoreDefaults)
                 .into(),
             RECT_RESTORE,
@@ -1001,9 +1034,8 @@ impl SettingsScreen {
         };
         let tk = self.text_layout(size);
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
-        let tk_label = |s: &str, bold: bool, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
-            let font = ControlFont::tahoma(16, bold, FontScale::Control);
-            match tk.label(s, px(r), font, 0.0, align, false, Color::WHITE) {
+        let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
+            match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
                 Some(t) => t.into(),
                 None => Space::new().into(),
             }
@@ -1015,7 +1047,7 @@ impl SettingsScreen {
 
         // Video Settings title (idx 0)
         layers.push(place(
-            tk_label(&self.texts.video_title, true, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
+            tk_label(&self.texts.video_title, 0, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
             [20.0, 70.0, 1004.0, 105.0],
         ));
 
@@ -1032,7 +1064,7 @@ impl SettingsScreen {
                 .placed_label(tk.combo(
                     self.texts.window_modes.get(self.state.window_mode).map(String::as_str).unwrap_or(""),
                     px([253.0, 123.0, 472.0, 142.0]),
-                    COMBO_FONT,
+                    self.font(112),
                     2.0,
                     Color::WHITE,
                 ))
@@ -1051,7 +1083,7 @@ impl SettingsScreen {
                 .placed_label(tk.combo(
                     self.texts.ui_scales.get(self.state.ui_scale).map(String::as_str).unwrap_or(""),
                     px([253.0, 165.0, 472.0, 184.0]),
-                    COMBO_FONT,
+                    self.font(113),
                     2.0,
                     Color::WHITE,
                 ))
@@ -1070,7 +1102,7 @@ impl SettingsScreen {
                 .placed_label(tk.combo(
                     self.texts.render_resolutions.get(self.state.render_resolution).map(String::as_str).unwrap_or(""),
                     px([253.0, 207.0, 472.0, 226.0]),
-                    COMBO_FONT,
+                    self.font(114),
                     2.0,
                     Color::WHITE,
                 ))
@@ -1090,7 +1122,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.texture_resolutions.get(self.state.texture_resolution).map(String::as_str).unwrap_or(""),
                 px([253.0, 249.0, 472.0, 268.0]),
-                COMBO_FONT,
+                self.font(111),
                 2.0,
                 Color::WHITE,
             ))
@@ -1109,7 +1141,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.frame_rates.get(self.state.frame_rate).map(String::as_str).unwrap_or(""),
                 px([552.0, 123.0, 771.0, 142.0]),
-                COMBO_FONT,
+                self.font(115),
                 2.0,
                 Color::WHITE,
             ))
@@ -1128,7 +1160,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.texture_filterings.get(self.state.texture_filtering).map(String::as_str).unwrap_or(""),
                 px([552.0, 165.0, 771.0, 184.0]),
-                COMBO_FONT,
+                self.font(116),
                 2.0,
                 Color::WHITE,
             ))
@@ -1147,7 +1179,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.brightnesses.get(self.state.brightness).map(String::as_str).unwrap_or(""),
                 px([552.0, 207.0, 771.0, 226.0]),
-                COMBO_FONT,
+                self.font(117),
                 2.0,
                 Color::WHITE,
             ))
@@ -1158,7 +1190,7 @@ impl SettingsScreen {
 
         // Graphics Options section (idx 11, 13, 123)
         layers.push(place(
-            tk_label(&self.texts.graphics_options_title, true, Align::Center, [20.0, 302.0, 1004.0, 337.0]),
+            tk_label(&self.texts.graphics_options_title, 11, Align::Center, [20.0, 302.0, 1004.0, 337.0]),
             [20.0, 302.0, 1004.0, 337.0],
         ));
         if self.state.show_blood_visible {
@@ -1167,7 +1199,7 @@ impl SettingsScreen {
                     .placed_label(tk.toggle(
                         &self.texts.show_blood,
                         px([590.0, 341.0, 800.0, 361.0]),
-                        TOGGLE_FONT,
+                        self.font(13),
                         0.0,
                         false,
                         Color::WHITE,
@@ -1189,7 +1221,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.qualities.get(self.state.quality).map(String::as_str).unwrap_or(""),
                 px([320.0, 376.0, 539.0, 395.0]),
-                COMBO_FONT,
+                self.font(123),
                 2.0,
                 Color::WHITE,
             ))
@@ -1200,17 +1232,24 @@ impl SettingsScreen {
 
         // Inner detail box: Model Detail (idx 74..=77)
         layers.push(place(
-            tk_label(&self.texts.model_detail, false, Align::Left, [320.0, 465.0, 540.0, 489.0]),
+            tk_label(&self.texts.model_detail, 74, Align::Left, [320.0, 465.0, 540.0, 489.0]),
             [320.0, 465.0, 540.0, 489.0],
         ));
-        for (key, label, lvl, y0, y1) in [
-            ("model_high", &self.texts.high, DetailLevel::High, 490.0, 510.0),
-            ("model_med", &self.texts.medium, DetailLevel::Medium, 520.0, 540.0),
-            ("model_low", &self.texts.low, DetailLevel::Low, 550.0, 570.0),
+        for (control, key, label, lvl, y0, y1) in [
+            (75, "model_high", &self.texts.high, DetailLevel::High, 490.0, 510.0),
+            (76, "model_med", &self.texts.medium, DetailLevel::Medium, 520.0, 540.0),
+            (77, "model_low", &self.texts.low, DetailLevel::Low, 550.0, 570.0),
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, label, self.state.model_detail == lvl)
-                    .placed_label(tk.toggle(label, px([320.0, y0, 500.0, y1]), TOGGLE_FONT, 0.0, false, Color::WHITE))
+                    .placed_label(tk.toggle(
+                        label,
+                        px([320.0, y0, 500.0, y1]),
+                        self.font(control),
+                        0.0,
+                        false,
+                        Color::WHITE,
+                    ))
                     .on_press(Message::ModelDetail(lvl))
                     .on_hover(hover(&self.texts.help_model_detail))
                     .into(),
@@ -1220,17 +1259,24 @@ impl SettingsScreen {
 
         // Effect Detail (idx 78..=81)
         layers.push(place(
-            tk_label(&self.texts.effect_detail, false, Align::Left, [590.0, 465.0, 780.0, 489.0]),
+            tk_label(&self.texts.effect_detail, 78, Align::Left, [590.0, 465.0, 780.0, 489.0]),
             [590.0, 465.0, 780.0, 489.0],
         ));
-        for (key, label, lvl, y0, y1) in [
-            ("effect_high", &self.texts.high, DetailLevel::High, 490.0, 510.0),
-            ("effect_med", &self.texts.medium, DetailLevel::Medium, 520.0, 540.0),
-            ("effect_low", &self.texts.low, DetailLevel::Low, 550.0, 570.0),
+        for (control, key, label, lvl, y0, y1) in [
+            (79, "effect_high", &self.texts.high, DetailLevel::High, 490.0, 510.0),
+            (80, "effect_med", &self.texts.medium, DetailLevel::Medium, 520.0, 540.0),
+            (81, "effect_low", &self.texts.low, DetailLevel::Low, 550.0, 570.0),
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, label, self.state.effect_detail == lvl)
-                    .placed_label(tk.toggle(label, px([590.0, y0, 780.0, y1]), TOGGLE_FONT, 0.0, false, Color::WHITE))
+                    .placed_label(tk.toggle(
+                        label,
+                        px([590.0, y0, 780.0, y1]),
+                        self.font(control),
+                        0.0,
+                        false,
+                        Color::WHITE,
+                    ))
                     .on_press(Message::EffectDetail(lvl))
                     .on_hover(hover(&self.texts.help_effect_detail))
                     .into(),
@@ -1244,7 +1290,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.shadows,
                     px([590.0, 590.0, 780.0, 610.0]),
-                    TOGGLE_FONT,
+                    self.font(86),
                     0.0,
                     false,
                     Color::WHITE,
@@ -1259,7 +1305,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.clouds,
                     px([590.0, 620.0, 780.0, 640.0]),
-                    TOGGLE_FONT,
+                    self.font(87),
                     0.0,
                     false,
                     Color::WHITE,
@@ -1279,7 +1325,7 @@ impl SettingsScreen {
             .placed_label(tk.toggle(
                 &self.texts.battlefield_ambients,
                 px([590.0, 650.0, 780.0, 670.0]),
-                TOGGLE_FONT,
+                self.font(110),
                 0.0,
                 false,
                 Color::WHITE,
@@ -1308,9 +1354,8 @@ impl SettingsScreen {
         };
         let tk = self.text_layout(size);
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
-        let tk_label = |s: &str, bold: bool, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
-            let font = ControlFont::tahoma(16, bold, FontScale::Control);
-            match tk.label(s, px(r), font, 0.0, align, false, Color::WHITE) {
+        let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
+            match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
                 Some(t) => t.into(),
                 None => Space::new().into(),
             }
@@ -1322,11 +1367,11 @@ impl SettingsScreen {
 
         // Music Settings (idx 23..=32)
         layers.push(place(
-            tk_label(&self.texts.audio_title, true, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
+            tk_label(&self.texts.audio_title, 23, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
             [20.0, 70.0, 1004.0, 105.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.music_volume, true, Align::Center, [253.0, 120.0, 473.0, 140.0]),
+            tk_label(&self.texts.music_volume, 24, Align::Center, [253.0, 120.0, 473.0, 140.0]),
             [253.0, 120.0, 473.0, 140.0],
         ));
         layers.push(place(
@@ -1342,26 +1387,33 @@ impl SettingsScreen {
             [253.0, 140.0, 473.0, 160.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.min, false, Align::Left, [253.0, 164.0, 362.0, 184.0]),
+            tk_label(&self.texts.min, 31, Align::Left, [253.0, 164.0, 362.0, 184.0]),
             [253.0, 164.0, 362.0, 184.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.max, false, Align::Right, [362.0, 164.0, 474.0, 184.0]),
+            tk_label(&self.texts.max, 32, Align::Right, [362.0, 164.0, 474.0, 184.0]),
             [362.0, 164.0, 474.0, 184.0],
         ));
 
         layers.push(place(
-            tk_label(&self.texts.music_quality, true, Align::Left, [552.0, 120.0, 775.0, 140.0]),
+            tk_label(&self.texts.music_quality, 26, Align::Left, [552.0, 120.0, 775.0, 140.0]),
             [552.0, 120.0, 775.0, 140.0],
         ));
-        for (key, lbl, q, y0, y1) in [
-            ("music_high", &self.texts.high, MusicQuality::High, 140.0, 160.0),
-            ("music_low", &self.texts.low, MusicQuality::Low, 170.0, 190.0),
-            ("music_off", &self.texts.off, MusicQuality::Off, 200.0, 220.0),
+        for (control, key, lbl, q, y0, y1) in [
+            (27, "music_high", &self.texts.high, MusicQuality::High, 140.0, 160.0),
+            (28, "music_low", &self.texts.low, MusicQuality::Low, 170.0, 190.0),
+            (29, "music_off", &self.texts.off, MusicQuality::Off, 200.0, 220.0),
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, lbl, self.state.music_quality == q)
-                    .placed_label(tk.toggle(lbl, px([552.0, y0, 772.0, y1]), TOGGLE_FONT, 0.0, false, Color::WHITE))
+                    .placed_label(tk.toggle(
+                        lbl,
+                        px([552.0, y0, 772.0, y1]),
+                        self.font(control),
+                        0.0,
+                        false,
+                        Color::WHITE,
+                    ))
                     .on_press(Message::MusicQuality(q))
                     .on_hover(hover(&self.texts.help_music_qual))
                     .into(),
@@ -1371,11 +1423,11 @@ impl SettingsScreen {
 
         // Sound Effects Settings (idx 33..=43, 65, 66, 119..=122)
         layers.push(place(
-            tk_label(&self.texts.sound_fx_title, true, Align::Center, [20.0, 245.0, 1004.0, 280.0]),
+            tk_label(&self.texts.sound_fx_title, 33, Align::Center, [20.0, 245.0, 1004.0, 280.0]),
             [20.0, 245.0, 1004.0, 280.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.sound_volume, true, Align::Center, [253.0, 290.0, 473.0, 310.0]),
+            tk_label(&self.texts.sound_volume, 34, Align::Center, [253.0, 290.0, 473.0, 310.0]),
             [253.0, 290.0, 473.0, 310.0],
         ));
         layers.push(place(
@@ -1391,11 +1443,11 @@ impl SettingsScreen {
             [253.0, 310.0, 473.0, 330.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.min, false, Align::Left, [253.0, 334.0, 362.0, 354.0]),
+            tk_label(&self.texts.min, 36, Align::Left, [253.0, 334.0, 362.0, 354.0]),
             [253.0, 334.0, 362.0, 354.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.max, false, Align::Right, [362.0, 334.0, 474.0, 354.0]),
+            tk_label(&self.texts.max, 37, Align::Right, [362.0, 334.0, 474.0, 354.0]),
             [362.0, 334.0, 474.0, 354.0],
         ));
 
@@ -1405,7 +1457,7 @@ impl SettingsScreen {
                 .placed_label(tk.button(
                     &self.texts.test_sound,
                     px([263.0, 378.0, 463.0, 403.0]),
-                    BUTTON_FONT,
+                    self.font(65),
                     2.0,
                     Color::WHITE,
                 ))
@@ -1416,7 +1468,7 @@ impl SettingsScreen {
         ));
 
         layers.push(place(
-            tk_label(&self.texts.master_volume, true, Align::Center, [253.0, 430.0, 473.0, 449.0]),
+            tk_label(&self.texts.master_volume, 119, Align::Center, [253.0, 430.0, 473.0, 449.0]),
             [253.0, 430.0, 473.0, 449.0],
         ));
         layers.push(place(
@@ -1433,7 +1485,7 @@ impl SettingsScreen {
         ));
 
         layers.push(place(
-            tk_label(&self.texts.max_sounds, true, Align::Center, [532.0, 290.0, 792.0, 310.0]),
+            tk_label(&self.texts.max_sounds, 38, Align::Center, [532.0, 290.0, 792.0, 310.0]),
             [532.0, 290.0, 792.0, 310.0],
         ));
         layers.push(place(
@@ -1443,19 +1495,19 @@ impl SettingsScreen {
             [552.0, 310.0, 772.0, 330.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.best, false, Align::Left, [552.0, 332.0, 662.0, 352.0]),
+            tk_label(&self.texts.best, 40, Align::Left, [552.0, 332.0, 662.0, 352.0]),
             [552.0, 332.0, 662.0, 352.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.performance, false, Align::Left, [552.0, 352.0, 662.0, 372.0]),
+            tk_label(&self.texts.performance, 41, Align::Left, [552.0, 352.0, 662.0, 372.0]),
             [552.0, 352.0, 662.0, 372.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.best, false, Align::Right, [662.0, 332.0, 772.0, 352.0]),
+            tk_label(&self.texts.best, 42, Align::Right, [662.0, 332.0, 772.0, 352.0]),
             [662.0, 332.0, 772.0, 352.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.audio_tab, false, Align::Right, [662.0, 352.0, 772.0, 372.0]),
+            tk_label(&self.texts.audio_tab, 43, Align::Right, [662.0, 352.0, 772.0, 372.0]),
             [662.0, 352.0, 772.0, 372.0],
         ));
 
@@ -1469,7 +1521,7 @@ impl SettingsScreen {
             .placed_label(tk.toggle(
                 &self.texts.ambient_sounds,
                 px([552.0, 383.0, 772.0, 403.0]),
-                TOGGLE_FONT,
+                self.font(66),
                 0.0,
                 false,
                 Color::WHITE,
@@ -1489,7 +1541,7 @@ impl SettingsScreen {
             .placed_label(tk.toggle(
                 &self.texts.mute_in_background,
                 px([552.0, 410.0, 772.0, 430.0]),
-                TOGGLE_FONT,
+                self.font(122),
                 0.0,
                 false,
                 Color::WHITE,
@@ -1510,7 +1562,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.output_devices.get(self.state.output_device).map(String::as_str).unwrap_or(""),
                 px([552.0, 450.0, 771.0, 469.0]),
-                COMBO_FONT,
+                self.font(121),
                 2.0,
                 Color::WHITE,
             ))
@@ -1534,16 +1586,15 @@ impl SettingsScreen {
         };
         let tk = self.text_layout(size);
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
-        let tk_label = |s: &str, bold: bool, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
-            let font = ControlFont::tahoma(16, bold, FontScale::Control);
-            match tk.label(s, px(r), font, 0.0, align, false, Color::WHITE) {
+        let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
+            match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
                 Some(t) => t.into(),
                 None => Space::new().into(),
             }
         };
-        let num_box = |s: String, r: [f32; 4]| -> Element<'a, Message, R> {
+        let num_box = |s: String, control: u32, r: [f32; 4]| -> Element<'a, Message, R> {
             let t: Element<'a, Message, R> =
-                match tk.label(&s, px(r), TOGGLE_FONT, 0.0, Align::Center, false, Color::WHITE) {
+                match tk.label(&s, px(r), self.font(control), 0.0, Align::Center, false, Color::WHITE) {
                     Some(t) => t.into(),
                     None => Space::new().into(),
                 };
@@ -1561,11 +1612,11 @@ impl SettingsScreen {
 
         // Interface Settings (idx 47..=64, 118)
         layers.push(place(
-            tk_label(&self.texts.interface_title, true, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
+            tk_label(&self.texts.interface_title, 47, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
             [20.0, 70.0, 1004.0, 105.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.side_scroll, true, Align::Center, [253.0, 120.0, 473.0, 140.0]),
+            tk_label(&self.texts.side_scroll, 48, Align::Center, [253.0, 120.0, 473.0, 140.0]),
             [253.0, 120.0, 473.0, 140.0],
         ));
         layers.push(place(
@@ -1581,16 +1632,16 @@ impl SettingsScreen {
             [253.0, 140.0, 473.0, 160.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.slow, false, Align::Left, [254.0, 164.0, 363.0, 184.0]),
+            tk_label(&self.texts.slow, 50, Align::Left, [254.0, 164.0, 363.0, 184.0]),
             [254.0, 164.0, 363.0, 184.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.fast, false, Align::Right, [363.0, 164.0, 475.0, 184.0]),
+            tk_label(&self.texts.fast, 51, Align::Right, [363.0, 164.0, 475.0, 184.0]),
             [363.0, 164.0, 475.0, 184.0],
         ));
 
         layers.push(place(
-            tk_label(&self.texts.grab_scroll, true, Align::Center, [253.0, 190.0, 473.0, 210.0]),
+            tk_label(&self.texts.grab_scroll, 61, Align::Center, [253.0, 190.0, 473.0, 210.0]),
             [253.0, 190.0, 473.0, 210.0],
         ));
         layers.push(place(
@@ -1606,11 +1657,11 @@ impl SettingsScreen {
             [253.0, 210.0, 473.0, 230.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.slow, false, Align::Left, [254.0, 234.0, 364.0, 254.0]),
+            tk_label(&self.texts.slow, 64, Align::Left, [254.0, 234.0, 364.0, 254.0]),
             [254.0, 234.0, 364.0, 254.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.fast, false, Align::Right, [364.0, 234.0, 475.0, 254.0]),
+            tk_label(&self.texts.fast, 63, Align::Right, [364.0, 234.0, 475.0, 254.0]),
             [364.0, 234.0, 475.0, 254.0],
         ));
 
@@ -1625,7 +1676,7 @@ impl SettingsScreen {
             .placed_label(tk.combo(
                 self.texts.zoom_outs.get(self.state.zoom_out).map(String::as_str).unwrap_or(""),
                 px([253.0, 261.0, 472.0, 280.0]),
-                COMBO_FONT,
+                self.font(118),
                 2.0,
                 Color::WHITE,
             ))
@@ -1635,7 +1686,7 @@ impl SettingsScreen {
         ));
 
         layers.push(place(
-            tk_label(&self.texts.mouse_sensitivity, true, Align::Center, [552.0, 120.0, 772.0, 140.0]),
+            tk_label(&self.texts.mouse_sensitivity, 55, Align::Center, [552.0, 120.0, 772.0, 140.0]),
             [552.0, 120.0, 772.0, 140.0],
         ));
         layers.push(place(
@@ -1651,16 +1702,16 @@ impl SettingsScreen {
             [552.0, 140.0, 772.0, 160.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.low, false, Align::Left, [553.0, 164.0, 662.0, 184.0]),
+            tk_label(&self.texts.low, 57, Align::Left, [553.0, 164.0, 662.0, 184.0]),
             [553.0, 164.0, 662.0, 184.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.high, false, Align::Right, [662.0, 164.0, 774.0, 184.0]),
+            tk_label(&self.texts.high, 58, Align::Right, [662.0, 164.0, 774.0, 184.0]),
             [662.0, 164.0, 774.0, 184.0],
         ));
 
         layers.push(place(
-            tk_label(&self.texts.mouse_orientation, true, Align::Left, [552.0, 190.0, 772.0, 210.0]),
+            tk_label(&self.texts.mouse_orientation, 52, Align::Left, [552.0, 190.0, 772.0, 210.0]),
             [552.0, 190.0, 772.0, 210.0],
         ));
         layers.push(place(
@@ -1668,7 +1719,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.right_handed,
                     px([552.0, 210.0, 772.0, 230.0]),
-                    TOGGLE_FONT,
+                    self.font(53),
                     0.0,
                     false,
                     Color::WHITE,
@@ -1683,7 +1734,7 @@ impl SettingsScreen {
                 .placed_label(tk.toggle(
                     &self.texts.left_handed,
                     px([552.0, 240.0, 772.0, 260.0]),
-                    TOGGLE_FONT,
+                    self.font(54),
                     0.0,
                     false,
                     Color::WHITE,
@@ -1696,11 +1747,11 @@ impl SettingsScreen {
 
         // Save Options (idx 89..=95)
         layers.push(place(
-            tk_label(&self.texts.save_options_title, true, Align::Center, [20.0, 290.0, 1004.0, 325.0]),
+            tk_label(&self.texts.save_options_title, 89, Align::Center, [20.0, 290.0, 1004.0, 325.0]),
             [20.0, 290.0, 1004.0, 325.0],
         ));
         layers.push(place(
-            tk_label(&self.texts.autosave_freq, true, Align::Center, [402.0, 340.0, 622.0, 360.0]),
+            tk_label(&self.texts.autosave_freq, 90, Align::Center, [402.0, 340.0, 622.0, 360.0]),
             [402.0, 340.0, 622.0, 360.0],
         ));
         layers.push(place(
@@ -1720,10 +1771,10 @@ impl SettingsScreen {
         } else {
             self.state.autosave_minutes.to_string()
         };
-        layers.push(place(num_box(freq_text, [625.0, 360.0, 675.0, 380.0]), [625.0, 360.0, 675.0, 380.0]));
+        layers.push(place(num_box(freq_text, 92, [625.0, 360.0, 675.0, 380.0]), [625.0, 360.0, 675.0, 380.0]));
 
         layers.push(place(
-            tk_label(&self.texts.autosaves_to_keep, true, Align::Center, [402.0, 400.0, 622.0, 420.0]),
+            tk_label(&self.texts.autosaves_to_keep, 93, Align::Center, [402.0, 400.0, 622.0, 420.0]),
             [402.0, 400.0, 622.0, 420.0],
         ));
         layers.push(place(
@@ -1739,7 +1790,7 @@ impl SettingsScreen {
             [402.0, 420.0, 622.0, 440.0],
         ));
         layers.push(place(
-            num_box(self.state.autosave_count.to_string(), [625.0, 420.0, 675.0, 440.0]),
+            num_box(self.state.autosave_count.to_string(), 95, [625.0, 420.0, 675.0, 440.0]),
             [625.0, 420.0, 675.0, 440.0],
         ));
     }

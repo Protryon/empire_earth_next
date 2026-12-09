@@ -270,6 +270,15 @@ impl ControlFont {
         ControlFont { face: Face::Serif, px, bold, scale, shadow: false }
     }
 
+    /// One of the game's global fonts (`gamecpp::startup::FONTS`: Empire Earth.cpp's `kFonts`), the fonts the
+    /// scenario editor's screens draw with (they have no `dbuicontrols` records), at its own size.
+    pub fn global(k: usize) -> ControlFont {
+        let (family, bold, size) = crate::gamecpp::startup::global_font(k);
+        // Times New Roman is the built-in serif; Arial, Courier New and Tahoma the built-in sans
+        let face = if family == 1 { Face::Serif } else { Face::Sans };
+        ControlFont { face, px: size as u32, bold, scale: FontScale::Table, shadow: false }
+    }
+
     /// Marks the font as shadowed (`dbuifonts.csv` `mStyle10 = 1`, `GEFontStyle::kFontStyleShadow = 0x10`).
     pub const fn with_shadow(mut self) -> ControlFont {
         self.shadow = true;

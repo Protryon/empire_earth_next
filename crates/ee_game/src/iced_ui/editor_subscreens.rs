@@ -24,7 +24,8 @@ use iced_widget::{button, column, container, image, row, scrollable, text, Space
 
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction};
 use super::theme;
-use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use crate::gamecpp::startup::{FONT_U531930, FONT_U531938};
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_players::{
     EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS,
@@ -1100,8 +1101,8 @@ impl EditorSubscreensScreen {
             window_height: sy * theme::DESIGN.height,
             designed_height: theme::DESIGN.height,
         };
-        // `editor_sefmx.rs`: Players tab uses `gSeplScreenFont = gU531938` (Arial 14).
-        let large_font = ControlFont::tahoma(14, false, FontScale::Table);
+        // `editor_sefmx.rs`: the Players tab's `gSeplScreenFont = gU531938` (the game's Arial 14)
+        let large_font = ControlFont::global(FONT_U531938);
 
         let dark_hdr = |caption: &'a str, w: f32, h: f32| -> Element<'a, Message, R> {
             let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };
@@ -1526,7 +1527,7 @@ impl EditorSubscreensScreen {
     }
 
     /// Renders the Groups / Units list (`CTL_UNIT_LIST`, `0x3f1`) using the toolkit's `EE_SCREENS_SEPL_FONT_530`
-    /// (`ControlFont::tahoma(12, false, FontScale::Table)`), yellow foreground on `YELLOW_BG` (`0.40`), blue
+    /// (`gU531930`, the game's Arial 10), yellow foreground on `YELLOW_BG` (`0.40`), blue
     /// selection highlight, and sunken 2px bevel frame (`screens/editor_unit.rs:351-359`).
     fn view_groups<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'_, Message, R> {
         let font = theme::sans(iced_core::font::Weight::Normal);
@@ -1539,7 +1540,8 @@ impl EditorSubscreensScreen {
             window_height: sy * theme::DESIGN.height,
             designed_height: theme::DESIGN.height,
         };
-        let unit_font = ControlFont::tahoma(12, false, FontScale::Table);
+        // `editor_unit.rs`: the unit list's `EE_SCREENS_SEPL_FONT_530` (`gU531930`, the game's Arial 10)
+        let unit_font = ControlFont::global(FONT_U531930);
         let row_h = (18.0 * sy).max(14.0);
         let row_rect = Rectangle { x: 0.0, y: 0.0, width: (980.0 * sx).max(1.0), height: row_h };
 
@@ -1624,8 +1626,8 @@ impl EditorSubscreensScreen {
             window_height: sy * theme::DESIGN.height,
             designed_height: theme::DESIGN.height,
         };
-        // `editor_players.rs:691-733` + `editor_sefmx.rs`: Tech page uses `gSeplScreenFont = gU531938` (Tahoma 14).
-        let large_font = ControlFont::tahoma(14, false, FontScale::Table);
+        // `editor_players.rs:691-733` + `editor_sefmx.rs`: the Tech page's `gSeplScreenFont = gU531938` (Arial 14)
+        let large_font = ControlFont::global(FONT_U531938);
 
         let make_hdr = |label: &'a str, w: f32, h: f32, centered: bool| -> Element<'a, Message, R> {
             let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };

@@ -482,7 +482,8 @@ impl Runtime {
                 let assets = match self.settings_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = settings::Assets::load().map_err(|e| (ScreenId::Settings, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Settings, e))?;
+                        let loaded = settings::Assets::load(&db).map_err(|e| (ScreenId::Settings, e))?;
                         self.settings_assets = Some(loaded.clone());
                         loaded
                     }
@@ -551,7 +552,8 @@ impl Runtime {
                 let assets = match self.pause_menu_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = pause_menu::Assets::load().map_err(|e| (ScreenId::PauseMenu, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::PauseMenu, e))?;
+                        let loaded = pause_menu::Assets::load(&db).map_err(|e| (ScreenId::PauseMenu, e))?;
                         self.pause_menu_assets = Some(loaded.clone());
                         loaded
                     }
@@ -567,7 +569,8 @@ impl Runtime {
                 let assets = match self.chat_log_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = chat_log::Assets::load().map_err(|e| (ScreenId::ChatLog, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ChatLog, e))?;
+                        let loaded = chat_log::Assets::load(&db).map_err(|e| (ScreenId::ChatLog, e))?;
                         self.chat_log_assets = Some(loaded.clone());
                         loaded
                     }
@@ -583,7 +586,8 @@ impl Runtime {
                 let assets = match self.post_game_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = post_game::Assets::load().map_err(|e| (ScreenId::PostGame, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::PostGame, e))?;
+                        let loaded = post_game::Assets::load(&db).map_err(|e| (ScreenId::PostGame, e))?;
                         self.post_game_assets = Some(loaded.clone());
                         loaded
                     }
@@ -665,7 +669,8 @@ impl Runtime {
                 let assets = match self.scenario_intro_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = scenario_intro::Assets::load().map_err(|e| (ScreenId::ScenarioIntro, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ScenarioIntro, e))?;
+                        let loaded = scenario_intro::Assets::load(&db).map_err(|e| (ScreenId::ScenarioIntro, e))?;
                         self.scenario_intro_assets = Some(loaded.clone());
                         loaded
                     }
@@ -681,7 +686,8 @@ impl Runtime {
                 let assets = match self.diplomacy_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = diplomacy::Assets::load().map_err(|e| (ScreenId::Diplomacy, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Diplomacy, e))?;
+                        let loaded = diplomacy::Assets::load(&db).map_err(|e| (ScreenId::Diplomacy, e))?;
                         self.diplomacy_assets = Some(loaded.clone());
                         loaded
                     }
@@ -715,7 +721,8 @@ impl Runtime {
                 let assets = match self.custom_campaign_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = custom_campaign::Assets::load().map_err(|e| (ScreenId::CustomCampaign, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CustomCampaign, e))?;
+                        let loaded = custom_campaign::Assets::load(&db).map_err(|e| (ScreenId::CustomCampaign, e))?;
                         self.custom_campaign_assets = Some(loaded.clone());
                         loaded
                     }
@@ -753,7 +760,8 @@ impl Runtime {
                 let assets = match self.civ_choice_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = civ_choice::Assets::load().map_err(|e| (ScreenId::CivChoice, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CivChoice, e))?;
+                        let loaded = civ_choice::Assets::load(&db).map_err(|e| (ScreenId::CivChoice, e))?;
                         self.civ_choice_assets = Some(loaded.clone());
                         loaded
                     }
@@ -769,7 +777,8 @@ impl Runtime {
                 let assets = match self.chat_input_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = chat_input::Assets::load().map_err(|e| (ScreenId::ChatInput, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ChatInput, e))?;
+                        let loaded = chat_input::Assets::load(&db).map_err(|e| (ScreenId::ChatInput, e))?;
                         self.chat_input_assets = Some(loaded.clone());
                         loaded
                     }

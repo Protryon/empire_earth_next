@@ -22,7 +22,8 @@ use iced_widget::{button, column, container, image, row, scrollable, text, Space
 
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, ControlFont, Face, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use crate::gamecpp::startup::FONT_U531930;
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION,
@@ -1226,7 +1227,8 @@ impl ScenarioEditorScreen {
                     window_height: sy * DESIGN.height,
                     designed_height: DESIGN.height,
                 };
-                let small_font = ControlFont::tahoma(10, false, FontScale::Table);
+                // `gSeplScreenFont`'s small font (`EE_SCREENS_SEFMX_FONT_SMALL`: `gU531930`, the game's Arial 10)
+                let small_font = ControlFont::global(FONT_U531930);
                 let yellow_sel = Color::from_rgb8(255, 255, 0);
 
                 // Brush Size (`editor_brush.rs`: x=5, y=616)
@@ -1365,7 +1367,10 @@ impl ScenarioEditorScreen {
                     make_tk_header(self.snapshot.terrain_type_header.as_str(), 200.0),
                 ));
                 let row_h = 16.0 * sy;
-                let row_font = self.fonts.get(Face::Sans, 10, false);
+                let row_font = {
+                    let f = ControlFont::global(FONT_U531930);
+                    self.fonts.get(f.face, f.px, f.bold)
+                };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
                 for item in &self.snapshot.terrain_palette {
                     let is_sel = self.snapshot.selected_terrain == Some(item.id);
@@ -1679,7 +1684,8 @@ impl ScenarioEditorScreen {
         let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
         let text_layout =
             TextLayout { fonts: &self.fonts, window_height: sy * DESIGN.height, designed_height: DESIGN.height };
-        let small_font = ControlFont::tahoma(10, false, FontScale::Table);
+        // the brush group's `gSeplScreenFont` (the small font, `gU531930`)
+        let small_font = ControlFont::global(FONT_U531930);
 
         let hdr_rect = Rectangle { x: 0.0, y: 0.0, width: 100.0 * sx, height: 11.0 * sy };
         let hdr_inner: Element<'_, Message, R> = if let Some(placed) = text_layout.label(

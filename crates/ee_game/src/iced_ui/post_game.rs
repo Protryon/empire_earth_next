@@ -12,7 +12,8 @@ use iced_core::{Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{container, image, text, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::post_game::{
     EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_CHECKED,
@@ -336,6 +337,8 @@ pub struct Assets {
     gold_star: iced_core::image::Handle,
     panel: PanelSkin,
     controls: ControlSkins,
+    /// The controls' fonts (their `dbuicontrols` records).
+    fonts: ScreenFonts,
 }
 
 impl Assets {
@@ -353,16 +356,17 @@ impl Assets {
             gold_star: theme::synthetic_background(220),
             panel: theme::synthetic_panel_skin(),
             controls: theme::synthetic_control_skins(),
+            fonts: fonts(&UiDb::repo()).expect("form 25's fonts"),
         }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let victory_bg = theme::tiled_background("post game victory", 4, 3)?;
         let defeat_bg = theme::tiled_background("post game defeat", 4, 3)?;
         let gold_star = theme::texture("gold star")?.handle();
         let panel = theme::load_panel_skin()?;
         let controls = theme::load_control_skins()?;
-        Ok(Assets { victory_bg, defeat_bg, gold_star, panel, controls })
+        Ok(Assets { victory_bg, defeat_bg, gold_star, panel, controls, fonts: fonts(db)? })
     }
 }
 
@@ -378,12 +382,34 @@ pub struct PostGameScreen {
     fonts: FontCache,
 }
 
-/// The screen's fonts (`dbuicontrols.csv` form 25): the title `tahoma_20_bold`, the player names `tahoma_14` and the
-/// column headers `tahoma_12` at the table's size; the exit button and the tabs `tahoma_14` scaled to the control.
-const TITLE_FONT: ControlFont = ControlFont::tahoma(20, true, FontScale::Table);
-const NAME_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Table);
-const HEADER_FONT: ControlFont = ControlFont::tahoma(12, false, FontScale::Table);
-const CONTROL_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
+/// The form (`dbuiforms`).
+pub const FORM_POST_GAME: u32 = 25;
+
+/// The form's text controls (`dbuicontrols` form 25): the main title, the player names (1..=16), the exit button,
+/// the tabs (34..=40) and each tab's column titles.
+const CTL_MAIN_TITLE: u32 = 43;
+const CTL_PLAYER_NAME_FIRST: u32 = 1;
+const CTL_EXIT: u32 = 33;
+const CTL_TAB_FIRST: u32 = 34;
+const SUMMARY_TITLES: [u32; 5] = [435, 436, 437, 438, 439];
+const MILITARY_TITLES: [u32; 6] = [44, 45, 46, 47, 48, 49];
+const ECONOMY_TITLES: [u32; 7] = [146, 147, 148, 149, 150, 151, 152];
+/// The epoch tab's one column (the iced screen's own, not the toolkit's fifteen epoch columns) takes the summary's
+/// epoch title.
+const EPOCH_TITLES: [u32; 1] = [437];
+const SOCIETY_TITLES: [u32; 6] = [265, 266, 267, 268, 269, 270];
+const MISC_TITLES: [u32; 4] = [367, 368, 369, 370];
+
+/// The fonts of the form's text controls, from their `dbuicontrols` records.
+fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
+    let mut controls = vec![CTL_MAIN_TITLE, CTL_EXIT];
+    controls.extend((0..MAX_PLAYERS as u32).map(|i| CTL_PLAYER_NAME_FIRST + i));
+    controls.extend((0..TABS.len() as u32).map(|i| CTL_TAB_FIRST + i));
+    for titles in [&SUMMARY_TITLES[..], &MILITARY_TITLES, &ECONOMY_TITLES, &SOCIETY_TITLES, &MISC_TITLES] {
+        controls.extend_from_slice(titles);
+    }
+    db.screen_fonts(&[(FORM_POST_GAME, &controls)])
+}
 
 /// A placed text as an element (nothing when there is no text).
 fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
@@ -487,6 +513,7 @@ impl PostGameScreen {
         sx: f32,
         sy: f32,
         headers: &[String],
+        header_controls: &[u32],
         col_bounds: &[(f32, f32)],
         values: &[Vec<u32>],
         low_is_best: &[bool],
@@ -496,8 +523,15 @@ impl PostGameScreen {
         for (c, (&(x0, x1), header)) in col_bounds.iter().zip(headers).enumerate() {
             // Column header (`tahoma_12`)
             let hr = theme::scale_frac_rect([x0, 0.1473, x1, 0.1734], size);
-            let hdr =
-                placed(self.text_layout(size).label(header, hr, HEADER_FONT, 0.0, Align::Center, false, Color::WHITE));
+            let hdr = placed(self.text_layout(size).label(
+                header,
+                hr,
+                self.font(header_controls[c]),
+                0.0,
+                Align::Center,
+                false,
+                Color::WHITE,
+            ));
             layers.push(theme::place(hdr, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
 
             if player_count == 0 {
@@ -565,7 +599,13 @@ impl PostGameScreen {
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: DESIGN.height }
+        let designed_height = self.assets.fonts.designed_height(FORM_POST_GAME);
+        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
+    }
+
+    /// The font of the form's control `control` (its `dbuicontrols` record).
+    fn font(&self, control: u32) -> ControlFont {
+        self.assets.fonts.of(FORM_POST_GAME, control)
     }
 
     /// Lays out form 25 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
@@ -593,7 +633,8 @@ impl PostGameScreen {
         let full_title = format!("{}{}{}", self.texts.main_title_prefix, self.texts.spaced_dash, tab_label);
         let title_r = theme::scale_frac_rect(TITLE_RECT, size);
         let tk = self.text_layout(size);
-        let title_el = placed(tk.label(&full_title, title_r, TITLE_FONT, 0.0, Align::Center, false, Color::WHITE));
+        let title_el =
+            placed(tk.label(&full_title, title_r, self.font(CTL_MAIN_TITLE), 0.0, Align::Center, false, Color::WHITE));
         layers.push(theme::place(
             title_el,
             title_r.x,
@@ -624,7 +665,15 @@ impl PostGameScreen {
             let nr = theme::scale_frac_rect([0.0929, top, 0.2385, bottom], size);
             let display_name =
                 if player.team > 0 { format!("{} (T{})", player.name, player.team) } else { player.name.clone() };
-            let name_el = placed(tk.label(&display_name, nr, NAME_FONT, 0.0, Align::Left, false, Color::WHITE));
+            let name_el = placed(tk.label(
+                &display_name,
+                nr,
+                self.font(CTL_PLAYER_NAME_FIRST + i as u32),
+                0.0,
+                Align::Left,
+                false,
+                Color::WHITE,
+            ));
             layers.push(theme::place(name_el, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
         }
 
@@ -633,7 +682,7 @@ impl PostGameScreen {
         let mut btn_skin = theme::flat_button_skin(1.0, 13.0 * sy);
         btn_skin.font = theme::sans(iced_core::font::Weight::Normal);
         let exit_btn = FlatButton::new(btn_skin.clone(), "exit", self.texts.exit_label.clone())
-            .placed_label(tk.button(&self.texts.exit_label, er, CONTROL_FONT, 2.0, Color::WHITE))
+            .placed_label(tk.button(&self.texts.exit_label, er, self.font(CTL_EXIT), 2.0, Color::WHITE))
             .on_press(Message::Exit);
         layers.push(theme::place(exit_btn, er.x, er.y, Length::Fixed(er.width), Length::Fixed(er.height)));
 
@@ -652,7 +701,7 @@ impl PostGameScreen {
             layers.push(theme::place(tab_bg, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
             let label = self.texts.tab_labels[idx].clone();
             let help = self.texts.tab_helps[idx].clone();
-            let placed_tab = tk.toggle(&label, r, CONTROL_FONT, 1.0, false, Color::WHITE);
+            let placed_tab = tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, false, Color::WHITE);
             let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, self.active_tab == def.tab)
                 .placed_label(placed_tab)
                 .on_press(Message::SelectTab(def.tab))
@@ -665,7 +714,18 @@ impl PostGameScreen {
             Tab::Summary => {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.summary.to_vec()).collect();
-                self.push_stat_columns(&mut layers, size, sx, sy, &self.texts.summary_cols, &cols, &vals, &[], &[]);
+                self.push_stat_columns(
+                    &mut layers,
+                    size,
+                    sx,
+                    sy,
+                    &self.texts.summary_cols,
+                    &SUMMARY_TITLES,
+                    &cols,
+                    &vals,
+                    &[],
+                    &[],
+                );
             }
             Tab::TimeLine => {
                 // Graph box (`pgs_line_graph`, control 0)
@@ -761,6 +821,7 @@ impl PostGameScreen {
                     sx,
                     sy,
                     &self.texts.military_cols,
+                    &MILITARY_TITLES,
                     &cols,
                     &vals,
                     &low_best,
@@ -778,13 +839,24 @@ impl PostGameScreen {
                     (0.8671, 0.9717),
                 ];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.economy.to_vec()).collect();
-                self.push_stat_columns(&mut layers, size, sx, sy, &self.texts.economy_cols, &cols, &vals, &[], &[]);
+                self.push_stat_columns(
+                    &mut layers,
+                    size,
+                    sx,
+                    sy,
+                    &self.texts.economy_cols,
+                    &ECONOMY_TITLES,
+                    &cols,
+                    &vals,
+                    &[],
+                    &[],
+                );
             }
             Tab::Epoch => {
                 let cols = [(0.2444, 0.9208)];
                 let headers = [self.texts.tab_labels[Tab::Epoch.index()].clone()];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| vec![p.epoch_reached]).collect();
-                self.push_stat_columns(&mut layers, size, sx, sy, &headers, &cols, &vals, &[], &[]);
+                self.push_stat_columns(&mut layers, size, sx, sy, &headers, &EPOCH_TITLES, &cols, &vals, &[], &[]);
             }
             Tab::Society => {
                 let cols = [
@@ -796,7 +868,18 @@ impl PostGameScreen {
                     (0.8065, 0.9189),
                 ];
                 let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.society.to_vec()).collect();
-                self.push_stat_columns(&mut layers, size, sx, sy, &self.texts.society_cols, &cols, &vals, &[], &[]);
+                self.push_stat_columns(
+                    &mut layers,
+                    size,
+                    sx,
+                    sy,
+                    &self.texts.society_cols,
+                    &SOCIETY_TITLES,
+                    &cols,
+                    &vals,
+                    &[],
+                    &[],
+                );
             }
             Tab::Misc => {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
@@ -807,6 +890,7 @@ impl PostGameScreen {
                     sx,
                     sy,
                     &self.texts.misc_cols,
+                    &MISC_TITLES,
                     &cols,
                     &vals,
                     &[],

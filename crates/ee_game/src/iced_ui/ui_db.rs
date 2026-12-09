@@ -60,6 +60,7 @@ pub struct UiDb {
     controls: Vec<ControlRecord>,
     control_ids: HashMap<String, usize>,
     by_form_index: HashMap<(u32, u32), usize>,
+    by_row: HashMap<u32, usize>,
 }
 
 /// A compiled table's records (the `Count` container: the row count, then the records).
@@ -162,6 +163,7 @@ impl UiDb {
             if let Some(c) = rows.get(row) {
                 db.control_ids.insert(id, db.controls.len());
                 db.by_form_index.insert((c.form, c.form_index), db.controls.len());
+                db.by_row.insert(row as u32, db.controls.len());
                 db.controls.push(*c);
             }
         }
@@ -211,6 +213,14 @@ impl UiDb {
             .get(&(form, index))
             .map(|&i| &self.controls[i])
             .ok_or_else(|| format!("dbuicontrols: form {form} has no control {index}"))
+    }
+
+    /// The font of the control record in row `row` (a template a control added past the database copies:
+    /// `UIControlsTable::AddControlLike`).
+    pub fn row_font(&self, row: u32) -> Result<ControlFont, String> {
+        let c =
+            self.by_row.get(&row).map(|&i| &self.controls[i]).ok_or_else(|| format!("dbuicontrols: no row {row}"))?;
+        self.record_font(c).ok_or_else(|| format!("dbuicontrols: row {row} has no font"))
     }
 
     /// A control record's font, sized as `SetupFont` sizes it: the table's size; when the record scales it, the size
@@ -265,6 +275,11 @@ pub struct ScreenFonts {
 }
 
 impl ScreenFonts {
+    /// Gives form `form`'s control `index` (one added past the database) the font `font`.
+    pub fn insert(&mut self, form: u32, index: u32, font: ControlFont) {
+        self.fonts.insert((form, index), font);
+    }
+
     /// The font of form `form`'s control `index`. The screen listed the control when its assets loaded (a control
     /// it did not list is a bug in the screen, caught by its tests).
     pub fn of(&self, form: u32, index: u32) -> ControlFont {
