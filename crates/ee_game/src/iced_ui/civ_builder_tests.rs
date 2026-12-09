@@ -778,3 +778,136 @@ fn scrollbar_arrows_track_drag_and_wheel_work_in_simulator() {
     s.set_snapshot(snap2);
     assert_eq!(s.scroll_offset(ScrollList::Available), 0);
 }
+
+#[test]
+fn modal_covering_rect_matches_each_active_modal_form() {
+    let main = screen_with(DialogSnapshot::None);
+    assert_eq!(main.modal_covering_rect(SIZE), None);
+
+    // Form 15 (Name dialog) uses RECT_NAME_BG (y 0.334..0.666), NOT RECT_DIALOG_BG (y 0.25..0.75).
+    let name = screen_with(DialogSnapshot::Name {
+        title: "Civ Name".into(),
+        name: "My Civ".into(),
+        ok_label: "OK".into(),
+        cancel_label: "Cancel".into(),
+    });
+    assert_eq!(name.modal_covering_rect(SIZE), Some(control_rect(RECT_NAME_BG, SIZE)));
+    assert_ne!(name.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+
+    // Form 16 (Save) and Form 17 (Load) use RECT_DIALOG_BG.
+    let save = screen_with(DialogSnapshot::Save {
+        title: "Save".into(),
+        name_label: "Name:".into(),
+        name: "My Civ".into(),
+        files: vec![],
+        selected: None,
+        delete_label: "Delete".into(),
+        save_label: "Save".into(),
+        cancel_label: "Cancel".into(),
+    });
+    assert_eq!(save.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+
+    let load = screen_with(DialogSnapshot::Load {
+        title: "Load".into(),
+        files: vec![],
+        selected: None,
+        delete_label: "Delete".into(),
+        load_label: "Load".into(),
+        cancel_label: "Cancel".into(),
+    });
+    assert_eq!(load.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+}
+
+#[test]
+fn name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads() {
+    theme::load_test_fonts();
+    // Build a screen with Form 15 (Name) open and a selected upgrade row inside the band
+    // y=0.25..0.334 (above RECT_NAME_BG, inside RECT_DIALOG_BG) AND a selected row overlapping RECT_NAME_BG.
+    let mut snap = sample_snapshot(DialogSnapshot::Name {
+        title: "Civ Name".into(),
+        name: "My Civ".into(),
+        ok_label: "OK".into(),
+        cancel_label: "Cancel".into(),
+    });
+    snap.main.available = (0..25)
+        .map(|i| UpgradeRow::Upgrade {
+            line: i,
+            upgrade_id: i,
+            label: format!("Visible Band Bonus {i:02}"),
+            points: "20".into(),
+            selected: i == 2 || i == 8,
+        })
+        .collect();
+    let s_with_text = CivBuilderScreen::new(Assets::synthetic(), snap.clone());
+
+    // Compare against empty labels in the same upper band (y=0.25..0.334): if Form 15 wrongly used
+    // RECT_DIALOG_BG, rows 1..4 in x=0.50..0.75 would have their text hidden and pixels would be identical.
+    let mut snap_blank_band = snap.clone();
+    for row in &mut snap_blank_band.main.available {
+        if let UpgradeRow::Upgrade { label, points, .. } = row {
+            label.clear();
+            points.clear();
+        }
+    }
+    let s_blank = CivBuilderScreen::new(Assets::synthetic(), snap_blank_band);
+
+    fn render_rgba(s: &CivBuilderScreen) -> Vec<u8> {
+        use iced_core::renderer::Headless;
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        let mut elem = s.view::<Cpu>(SIZE);
+        let mut tree = iced_core::widget::Tree::new(&elem);
+        let node = elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, SIZE));
+        let viewport = Rectangle::with_size(SIZE);
+        elem.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &Theme::Dark,
+            &iced_core::renderer::Style { text_color: Color::WHITE },
+            iced_core::Layout::new(&node),
+            iced_core::mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        renderer.screenshot(
+            iced_core::Size::new(SIZE.width as u32, SIZE.height as u32),
+            1.0,
+            Color::BLACK,
+        )
+    }
+
+    let px_text = render_rgba(&s_with_text);
+    let px_blank = render_rgba(&s_blank);
+
+    // Sample the band inside RECT_DIALOG_BG (y=192..255) but above RECT_NAME_BG (y=256), inside available list (x=520..740).
+    let w = SIZE.width as usize;
+    let mut band_diffs = 0usize;
+    for y in 200..250usize {
+        for x in 520..740usize {
+            let i = (y * w + x) * 4;
+            if px_text[i..i + 3] != px_blank[i..i + 3] {
+                band_diffs += 1;
+            }
+        }
+    }
+    assert!(band_diffs > 50, "Form 15 must NOT clip list text in the y=0.25..0.334 band (diffs={band_diffs})");
+
+    // Verify highlight quads are NOT clipped by ClippedText: with row 8 selected vs unselected,
+    // the visible portion of row 8 to the right of RECT_NAME_BG (x=775..845, y=315..340) must show UPGRADE_SELECTED_BG.
+    let mut snap_unsel = snap;
+    for row in &mut snap_unsel.main.available {
+        if let UpgradeRow::Upgrade { selected, .. } = row {
+            *selected = false;
+        }
+    }
+    let s_unsel = CivBuilderScreen::new(Assets::synthetic(), snap_unsel);
+    let px_unsel = render_rgba(&s_unsel);
+    let mut hl_diffs = 0usize;
+    for y in 305..345usize {
+        for x in 775..845usize {
+            let i = (y * w + x) * 4;
+            if px_text[i..i + 3] != px_unsel[i..i + 3] {
+                hl_diffs += 1;
+            }
+        }
+    }
+    assert!(hl_diffs > 50, "Selected row highlight quad must remain drawn (diffs={hl_diffs})");
+}

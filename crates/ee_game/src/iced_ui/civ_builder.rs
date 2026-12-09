@@ -557,8 +557,6 @@ struct ScrollListViewport<'a, R: UiRenderer> {
     scroll_offset: usize,
     row_height: f32,
     interactive: bool,
-    /// Optional covering modal dialog rectangle clipped out of this list (matching toolkit `DrawClippedText`).
-    covering_rect: Option<Rectangle>,
     child: Element<'a, Message, R>,
 }
 
@@ -674,33 +672,17 @@ impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ScrollListViewp
         };
         if let Some(child_layout) = layout.children().next() {
             let child_cursor = if cursor.is_over(bounds) { cursor } else { mouse::Cursor::Unavailable };
-            if let Some(cover) = self.covering_rect {
-                for strip in ee_iced::hud_widgets::subtract_rects(clip, &[cover]) {
-                    renderer.with_layer(strip, |renderer| {
-                        self.child.as_widget().draw(
-                            &tree.children[0],
-                            renderer,
-                            theme,
-                            style,
-                            child_layout,
-                            child_cursor,
-                            &strip,
-                        );
-                    });
-                }
-            } else {
-                renderer.with_layer(clip, |renderer| {
-                    self.child.as_widget().draw(
-                        &tree.children[0],
-                        renderer,
-                        theme,
-                        style,
-                        child_layout,
-                        child_cursor,
-                        &clip,
-                    );
-                });
-            }
+            renderer.with_layer(clip, |renderer| {
+                self.child.as_widget().draw(
+                    &tree.children[0],
+                    renderer,
+                    theme,
+                    style,
+                    child_layout,
+                    child_cursor,
+                    &clip,
+                );
+            });
         }
     }
 }
@@ -708,6 +690,85 @@ impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ScrollListViewp
 impl<'a, R: UiRenderer + 'static> From<ScrollListViewport<'a, R>> for Element<'a, Message, R> {
     fn from(w: ScrollListViewport<'a, R>) -> Self {
         Element::new(w)
+    }
+}
+
+/// Draws a text child clipped out of `covering_rect` (matching toolkit `DrawClippedText`),
+/// while leaving surrounding row highlight quads unclipped.
+struct ClippedText<'a, R: UiRenderer> {
+    covering_rect: Option<Rectangle>,
+    child: Element<'a, Message, R>,
+}
+
+impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ClippedText<'a, R> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.child)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.child));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.child.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &R, limits: &layout::Limits) -> layout::Node {
+        let child_node = self.child.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        let size = child_node.size();
+        layout::Node::with_children(size, vec![child_node])
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &R, operation: &mut dyn Operation) {
+        if let Some(child_layout) = layout.children().next() {
+            self.child.as_widget_mut().operate(&mut tree.children[0], child_layout, renderer, operation);
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut R,
+        theme: &iced_core::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let Some(child_layout) = layout.children().next() else {
+            return;
+        };
+        if let Some(cover) = self.covering_rect {
+            let Some(clip) = layout.bounds().intersection(viewport) else {
+                return;
+            };
+            for strip in ee_iced::hud_widgets::subtract_rects(clip, &[cover]) {
+                renderer.with_layer(strip, |renderer| {
+                    self.child.as_widget().draw(
+                        &tree.children[0],
+                        renderer,
+                        theme,
+                        style,
+                        child_layout,
+                        cursor,
+                        &strip,
+                    );
+                });
+            }
+        } else {
+            self.child.as_widget().draw(&tree.children[0], renderer, theme, style, child_layout, cursor, viewport);
+        }
+    }
+}
+
+fn clip_text<'a, R: UiRenderer + 'static>(
+    covering_rect: Option<Rectangle>,
+    child: Element<'a, Message, R>,
+) -> Element<'a, Message, R> {
+    if covering_rect.is_some() {
+        Element::new(ClippedText { covering_rect, child })
+    } else {
+        child
     }
 }
 
@@ -1212,6 +1273,16 @@ impl CivBuilderScreen {
         self.snap.dialog.form_id()
     }
 
+    /// Rectangle of the covering modal form (Form 15 uses `RECT_NAME_BG`, Forms 16/17 use `RECT_DIALOG_BG`),
+    /// matching toolkit `ResetClippedForms` (`ee_ui/manager.rs:226-235`).
+    pub(crate) fn modal_covering_rect(&self, size: Size) -> Option<Rectangle> {
+        match self.snap.dialog {
+            DialogSnapshot::None => None,
+            DialogSnapshot::Name { .. } => Some(control_rect(RECT_NAME_BG, size)),
+            DialogSnapshot::Save { .. } | DialogSnapshot::Load { .. } => Some(control_rect(RECT_DIALOG_BG, size)),
+        }
+    }
+
     /// Replaces the snapshot when a form (re)opens.
     pub fn set_snapshot(&mut self, snap: Snapshot) {
         self.snap = snap;
@@ -1375,7 +1446,10 @@ impl CivBuilderScreen {
                         Some(font) => {
                             let mut glyphs = Vec::new();
                             font.place(category, 2.0, font.ascent() as f32, &mut glyphs);
-                            font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into()
+                            clip_text(
+                                covering_rect,
+                                font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into(),
+                            )
                         }
                         None => Space::new().height(Length::Fixed(row_h)).into(),
                     };
@@ -1387,13 +1461,15 @@ impl CivBuilderScreen {
                             let mut glyphs = Vec::new();
                             let base_y = font.ascent() as f32;
                             font.place(label, 14.0 * sx, base_y, &mut glyphs);
-                            let name_el: Element<'_, Message, R> = font.text(glyphs, Color::BLACK).into();
+                            let name_el: Element<'_, Message, R> =
+                                clip_text(covering_rect, font.text(glyphs, Color::BLACK).into());
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
                                 let pw = font.measure(points) as f32;
                                 let px = (text_w - pw - 6.0 * sx).max(0.0).floor();
                                 font.place(points, px, base_y, &mut pt_glyphs);
-                                let pt_el: Element<'_, Message, R> = font.text(pt_glyphs, DARK_BLUE_TEXT).into();
+                                let pt_el: Element<'_, Message, R> =
+                                    clip_text(covering_rect, font.text(pt_glyphs, DARK_BLUE_TEXT).into());
                                 Stack::with_children(vec![name_el, pt_el])
                                     .width(Length::Fill)
                                     .height(Length::Fixed(row_h))
@@ -1435,7 +1511,6 @@ impl CivBuilderScreen {
             scroll_offset,
             row_height: row_h,
             interactive,
-            covering_rect,
             child: col.into(),
         }
         .into();
@@ -1606,9 +1681,10 @@ impl CivBuilderScreen {
             Length::Fixed(r.height),
         ));
 
-        // When a modal sub-dialog (Form 15/16/17) is open above Form 7, toolkit `DrawClippedText`
-        // clips underlying `EECBUIListBox` text out of the modal's rectangle.
-        let covering_rect = (!interactive).then(|| control_rect(RECT_DIALOG_BG, size));
+        // When a modal sub-dialog (Form 15/16/17) is open above Form 7, toolkit `ResetClippedForms`
+        // (`ee_ui/manager.rs:226-235`) + `DrawClippedText` (`ee_ui/draw.rs:106`) clips underlying
+        // `EECBUIListBox` text out of each covering form's own rectangle (leaving highlight quads unclipped).
+        let covering_rect = self.modal_covering_rect(size);
 
         // Control 7 (203): Available Bonuses List Box (right column)
         let r = control_rect(RECT_AVAILABLE_LIST, size);
@@ -1836,7 +1912,6 @@ impl CivBuilderScreen {
             scroll_offset,
             row_height: row_h,
             interactive: true,
-            covering_rect: None,
             child: col.into(),
         }
         .into();
