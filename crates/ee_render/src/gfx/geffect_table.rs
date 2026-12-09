@@ -152,7 +152,7 @@ pub fn ee_gfx_geffect_get(index: u32) -> *mut c_void {
 }
 
 /// Copy of `EEGraphicEffect::Get(index)`'s fields record, or `None` past the end / null.
-pub fn ee_gfx_geffect_fields(index: u32) -> Option<EeDataGraphicEffectFields> {
+pub fn geffect_fields(index: u32) -> Option<EeDataGraphicEffectFields> {
     let ptr = EFFECTS.read().unwrap().get(index as usize).copied().unwrap_or(0);
     (ptr != 0).then(|| Effect(ptr).fields())
 }

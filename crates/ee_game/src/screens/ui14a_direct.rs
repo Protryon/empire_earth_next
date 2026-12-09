@@ -1261,7 +1261,8 @@ pub(crate) fn mf_form_gate_create_ghost(rec: usize) {
     gate_ghost(&objects(form(rec)).mBuildGate)
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
-    ee_sim::units::goals::time_left_now(complex_of(unit) as u64, queue as usize) as i64
+    let now = ee_sim::units::goals::game_time_now();
+    ee_sim::units::goals::with_queue(complex_of(unit) as u64, queue as usize, |q| q.time_left(now)).unwrap_or(0) as i64
 }
 pub(crate) fn ib_goals_empty(unit: usize) -> bool {
     ee_sim::units::goals::with_queue(unit as u64, 1, |q| q.is_empty()).unwrap_or(true)

@@ -205,27 +205,9 @@ pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
     Goals.set_owner(goal, owner);
 }
 
-/// `mGoalQueues[index].AddTime(time)` at the current game time without re-entering `with_world`.
-#[cfg(not(test))]
-pub(crate) fn add_time_now(unit: u64, index: usize, time: i32) -> Option<()> {
-    let now = game_time();
-    with_queue(unit, index, |q| q.add_time(time, now))
-}
-
-/// `mGoalQueues[index].ResetTimer(); mGoalQueues[index].AddTime(time)` at the current game time.
-#[cfg(not(test))]
-pub(crate) fn reset_and_add_time_now(unit: u64, index: usize, time: i32) -> Option<()> {
-    let now = game_time();
-    with_queue(unit, index, |q| {
-        q.reset_timer();
-        q.add_time(time, now);
-    })
-}
-
-/// `mGoalQueues[index].GetTimeLeft()` at the current game time (0 when missing).
-pub fn time_left_now(unit: u64, index: usize) -> u32 {
-    let now = game_time();
-    crate::units::rec::with_unit(unit, |u| u.owned_goal_queue(index).map_or(0, |q| q.time_left(now))).unwrap_or(0)
+/// The current game time (`gPhysics->mGameTime`; 0 without a world), read outside `with_queue`.
+pub fn game_time_now() -> u32 {
+    game_time()
 }
 
 /// Clears and drops every owned goal queue on `u` (deleting its goals first).

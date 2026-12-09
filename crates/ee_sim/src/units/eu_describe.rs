@@ -74,7 +74,10 @@ pub mod game {
     use ee_base::ustring::EeUWideStringObj;
 
     /// `EEUnit::Describe(text)` (`long` false) or `DescribeLong(text)` on `unit`.
-    pub fn ee_units_eu_describe(unit: u64, text: &mut EeUWideStringObj, long: bool) {
+    pub fn ee_units_eu_describe(unit: crate::ids::UnitId, text: &mut EeUWideStringObj, long: bool) {
+        let Some(unit) = crate::world::game_hooks::with_world(|w| w.units().handle_of(unit)) else {
+            return;
+        };
         let Some((id, tile, resource_type, resource_amount, hit_points, complex, unit_type, max_hit_points)) =
             rec::with_read(|tok| {
                 let uv = rec::unit_view(tok, unit)?;

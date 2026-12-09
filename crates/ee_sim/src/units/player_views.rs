@@ -39,7 +39,7 @@ pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
 }
 
 /// `EE_UNITS_PLAYER_UNIT_INFO`'s record of unit `u` (the C++ read the class, then the unit, then its complex unit)
-fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
+pub(crate) fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
     let mut r = EeUnitsPlayerUnit::default();
     let x = u.complex_unit();
     r.complex = u.complex_unit_handle();
@@ -68,14 +68,6 @@ fn unit_info(u: &UnitView<'_>) -> EeUnitsPlayerUnit {
     r.current_research = x.map_or(0, |x| x.current_research() as i32);
     r.build_queue = x.map_or(0, |x| x.build_queue_len() as i32);
     r
-}
-
-/// Snapshot of `unit` through `World` views (`PlayerHost::unit_info`).
-pub(crate) fn unit_info_of(unit: u64) -> EeUnitsPlayerUnit {
-    if !crate::world::game_hooks::is_installed() {
-        return EeUnitsPlayerUnit::default();
-    }
-    crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map(|u| unit_info(&u)).unwrap_or_default())
 }
 
 /// The answer of a plain operation `op` of player `player`'s host (None: the C++ answers it).

@@ -113,6 +113,6 @@ impl Effects for RenderEffects {
     }
 
     fn graphic_effect_fields(&self, index: u32) -> Option<ee_data::tables::EeDataGraphicEffectFields> {
-        crate::gfx::geffect_table::ee_gfx_geffect_fields(index)
+        crate::gfx::geffect_table::geffect_fields(index)
     }
 }

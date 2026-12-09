@@ -219,9 +219,12 @@ pub mod game {
     }
 
     /// `EEComplexUnit::Describe(text)` on `unit`.
-    pub fn ee_units_cu_describe(unit: u64, text: &mut ee_base::ustring::EeUWideStringObj) {
+    pub fn ee_units_cu_describe(unit: crate::ids::UnitId, text: &mut ee_base::ustring::EeUWideStringObj) {
         use crate::units::eu_describe::game::ee_units_eu_describe;
         ee_units_eu_describe(unit, text, false);
+        let Some(unit) = crate::world::game_hooks::with_world(|w| w.units().handle_of(unit)) else {
+            return;
+        };
         let Some((has_cmd, tile, collision_state, velocity, has_goal)) = crate::units::rec::with_unit(unit, |u| {
             let cx = &u.complex;
             (

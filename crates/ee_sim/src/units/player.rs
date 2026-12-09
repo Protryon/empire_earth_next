@@ -909,7 +909,12 @@ pub(crate) struct FnHost {
 
 impl PlayerHost for FnHost {
     fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        crate::units::player_views::unit_info_of(unit)
+        if !crate::world::game_hooks::is_installed() {
+            return crate::units::player_units::EeUnitsPlayerUnit::default();
+        }
+        crate::units::rec::with_read(|t| {
+            crate::units::rec::unit_view(t, unit).map(|u| crate::units::player_views::unit_info(&u)).unwrap_or_default()
+        })
     }
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
