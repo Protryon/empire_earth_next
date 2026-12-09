@@ -152,23 +152,14 @@ fn read_bool_ref(field: &bool) -> bool {
     unsafe { std::ptr::read_volatile(std::ptr::from_ref(field).cast::<u8>()) != 0 }
 }
 
-/// Reads `RTSUnit::mObjectKind` from a live unit object at `object`.
-#[inline]
-fn unit_kind_at(object: usize) -> u8 {
-    Record::<EeUnitsRtsUnitFields>::at(object, std::mem::offset_of!(crate::world::unit::Unit, rts) as u64)
-        .get()
-        .mObjectKind
-        .mValue
-}
-
 // ---- the views (partitioned by Phase 3 family ownership: WP-A..E)
 
 // ============================================================================
 // WP-E: Units (`UnitView`)
 // ============================================================================
 
-/// A unit object (`RTSUnit`, `EEUnit` or `EEComplexUnit`) backed by `ee_sim::world::unit::Units`
-/// (`Arena<UnitId, UnitEntry>`), with a transitional raw-address fallback for synthetic test fixtures.
+/// A unit object (`RTSUnit`, `EEUnit` or `EEComplexUnit`) of `ee_sim::world::unit::Units`
+/// (`Arena<UnitId, UnitEntry>`): every view is made from an arena lookup.
 #[derive(Clone, Copy)]
 pub struct UnitView<'t> {
     object: usize,
@@ -204,16 +195,13 @@ impl<'t> UnitView<'t> {
         Some(UnitView { object: handle as usize, unit_id: Some(id), kind, _t: PhantomData })
     }
 
+    /// The view of a unit of the `Units` arena (None for 0 or an address the arena does not hold: a handle is
+    /// never read as an address unchecked).
     fn from_live_handle(handle: usize) -> Option<UnitView<'t>> {
         if handle == 0 {
             return None;
         }
-        if let Some(view) = crate::world::game_hooks::with_world(|w| Self::lookup_handle_in(w, handle as u64)) {
-            return Some(view);
-        }
-        let kind = unit_kind_at(handle);
-        debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
-        Some(UnitView { object: handle, unit_id: None, kind, _t: PhantomData })
+        crate::world::game_hooks::with_world(|w| Self::lookup_handle_in(w, handle as u64))
     }
 
     /// Safe view of a live or dying unit in the `Units` arena by its generational [`crate::ids::UnitId`].
