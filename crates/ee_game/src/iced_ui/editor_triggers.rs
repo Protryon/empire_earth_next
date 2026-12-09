@@ -2585,7 +2585,7 @@ impl EditorTriggersScreen {
                 let rem_key = if slot == 0 { "et_eff_rem_0" } else { "et_eff_rem_1" };
                 let line = row![
                     container(
-                        text(format!("+{}s", clause.delay_secs))
+                        text(clause.delay_secs.to_string())
                             .font(theme::sans(iced_core::font::Weight::Normal))
                             .size((10.5 * sy).clamp(8.5, 14.0))
                             .color(Color::from_rgb8(255, 248, 32)),

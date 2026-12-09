@@ -79,6 +79,7 @@ const IDS_PAINT_HILLS: u32 = 30465;
 const IDS_PAINT_CLIFFS: u32 = 30466;
 const IDS_PAINT_CLIFF_PATHS: u32 = 30467;
 const IDS_ELEVATION_FILE: u32 = 30482;
+const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
@@ -315,6 +316,7 @@ pub trait ScenarioEditorHost {
 pub struct Snapshot {
     pub active_tab: EditorTab,
     pub ui_hidden: bool,
+    pub hide_ui_label: String,
     pub active_player: usize,
     pub players: Vec<String>,
     pub brush_size: usize,
@@ -388,6 +390,7 @@ impl Snapshot {
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
         let active_tab = EditorTab::from_form_tab_index(host.active_tab_index());
         let ui_hidden = host.ui_hidden();
+        let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let status_text = host.label_text(CTL_LOAD_TEXT);
         let help_text = {
             let live = host.label_text(CTL_HELP_LABEL);
@@ -487,6 +490,7 @@ impl Snapshot {
         Self {
             active_tab,
             ui_hidden,
+            hide_ui_label,
             active_player,
             players,
             brush_size,
@@ -1026,8 +1030,8 @@ impl ScenarioEditorScreen {
 
         if self.snapshot.ui_hidden {
             let show_rect = scale_rect(RECT_SHOW_UI_BTN, size);
-            let btn =
-                FlatButton::new(self.flat_skin(sy, true), "se_btn_show_ui", "Show UI").on_press(Message::ToggleHideUi);
+            let btn = FlatButton::new(self.flat_skin(sy, true), "se_btn_show_ui", self.snapshot.hide_ui_label.as_str())
+                .on_press(Message::ToggleHideUi);
             return place_rect(show_rect, btn);
         }
 

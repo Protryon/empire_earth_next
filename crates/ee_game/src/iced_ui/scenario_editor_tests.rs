@@ -30,6 +30,7 @@ impl FakeEditorHost {
     fn with_strings(active_tab: usize) -> Self {
         let mut h = Self { active_tab, ui_hidden: false, ..Default::default() };
         for (id, text) in [
+            (8538, "Hide UI"),
             (20001, "Map Height"),
             (20005, "Blank"),
             (20006, "Random"),
