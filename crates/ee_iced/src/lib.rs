@@ -15,6 +15,7 @@
 pub mod controls;
 pub mod editor;
 pub mod events;
+pub mod font_audit;
 pub mod golden;
 pub mod hud_widgets;
 pub mod overlay;
@@ -30,6 +31,7 @@ pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
+pub use font_audit::{audit_rendered_fonts, FontAuditRenderer};
 pub use hud_widgets::{
     subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
     MinimapButton, MinimapEvent, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
@@ -261,7 +263,7 @@ mod font_tests {
     use super::*;
     use iced_core::Font;
 
-    fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
         LOCK.get_or_init(|| std::sync::Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner())
     }

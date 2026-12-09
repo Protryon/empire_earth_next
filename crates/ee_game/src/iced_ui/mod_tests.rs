@@ -556,3 +556,120 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     let probed_menu = probe(menu.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
     assert_eq!(probed_editor_state(&probed_menu), None);
 }
+
+#[test]
+fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
+    use ee_iced::{audit_rendered_fonts, FontAuditRenderer};
+    use iced_core::{Font, Pixels, Size, Theme};
+
+    type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
+
+    let _guard = font_test_lock();
+    theme::load_runtime_fonts_for_locale(None);
+
+    let size = Size::new(1024.0, 768.0);
+    let make_inner = || iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
+
+    // 1. Rendering a widget with an unknown / host-only family MUST fail the render-time audit.
+    for bad in ["NoSuchFontFamily", "Arial"] {
+        let bad_el: iced_core::Element<'_, (), Theme, AuditR> =
+            iced_widget::text("Bad font").font(Font::with_name(bad)).size(14.0).into();
+        let err = audit_rendered_fonts(bad_el, size, make_inner())
+            .expect_err(&format!("rendering with {bad:?} must fail render-time font audit"));
+        assert!(err.iter().any(|e| e.contains(bad)), "expected {bad:?} in {err:?}");
+    }
+
+    // 2. Real iced screens must pass with 100% compiled-in families.
+    let menu = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::default());
+    let menu_fonts = audit_rendered_fonts(menu.view::<AuditR>(size), size, make_inner())
+        .expect("MainMenu must use only built-in font families");
+    assert!(!menu_fonts.is_empty(), "MainMenu must render at least one text widget");
+
+    let sp = single_player::SinglePlayer::new(single_player::Assets::synthetic(), single_player::Texts::default());
+    let sp_fonts = audit_rendered_fonts(sp.view::<AuditR>(size), size, make_inner())
+        .expect("SinglePlayer must use only built-in font families");
+    assert!(!sp_fonts.is_empty(), "SinglePlayer must render at least one text widget");
+
+    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
+
+    struct StubHost;
+    impl scenario_editor::ScenarioEditorHost for StubHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            "Sample".into()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            vec!["Item 1".into()]
+        }
+        fn active_tab_index(&mut self) -> usize {
+            2
+        }
+        fn ui_hidden(&mut self) -> bool {
+            false
+        }
+    }
+    impl editor_subscreens::EditorSubscreensHost for StubHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            "Sample".into()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            vec!["Item 1".into()]
+        }
+        fn active_tab_index(&mut self) -> usize {
+            5
+        }
+    }
+    impl editor_triggers::EditorTriggersHost for StubHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            "Sample".into()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            vec!["Trigger 1".into()]
+        }
+        fn list_selection(&mut self, _control: u32) -> Option<usize> {
+            Some(0)
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            true
+        }
+        fn is_checked(&mut self, _control: u32) -> bool {
+            false
+        }
+    }
+
+    let mut host = StubHost;
+    let se_snap = scenario_editor::Snapshot::read(&mut host);
+    let se = scenario_editor::ScenarioEditorScreen::new(scenario_editor::Assets { chrome: chrome.clone() }, se_snap);
+    let se_fonts = audit_rendered_fonts(se.view::<AuditR>(size), size, make_inner())
+        .expect("ScenarioEditorScreen must use only built-in font families");
+    assert!(!se_fonts.is_empty());
+
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host);
+    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub = editor_subscreens::EditorSubscreensScreen::new(
+        editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
+        esub_snap,
+    );
+    let esub_fonts = audit_rendered_fonts(esub.view::<AuditR>(size), size, make_inner())
+        .expect("EditorSubscreensScreen must use only built-in font families");
+    assert!(!esub_fonts.is_empty());
+
+    let mut et_snap = editor_triggers::Snapshot::read(&mut host);
+    et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
+    et_snap.has_live_entries = true;
+    et_snap.selected_entry = Some(1);
+    et_snap.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+    let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome }, et_snap);
+    let et_fonts = audit_rendered_fonts(et.view::<AuditR>(size), size, make_inner())
+        .expect("EditorTriggersScreen must use only built-in font families");
+    assert!(!et_fonts.is_empty());
+}
