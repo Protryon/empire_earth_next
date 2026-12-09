@@ -203,3 +203,9 @@ What is left:
 - Retired the last WP-C layout offset (`EeWorldLayout::tile_units` and `Tile::units_len`); ported `tools/gx_test` GPU checks into `ee_render/src/gx/gpu.rs` unit tests, moved `GX.h` to `tools/sdl_test/GX.h`, and deleted `tools/gx_test`.
 - Census (`--ratchet 05591071b` PASS): `ee_game` `ptr_casts` 5006 -> 5005, all other metrics unchanged.
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `gates.sh` GATES PASS.
+
+## Census laundering (sim-launder, 2026-12-09)
+
+Part of the ee_sim 5,798 -> 118 fall above was laundering (safe fns dereferencing addresses they are given).
+The inventory, what was made `unsafe` again or typed, the census rise (ee_sim 118 -> 765) and the follow-up work:
+docs/progress/census-laundering.md.
