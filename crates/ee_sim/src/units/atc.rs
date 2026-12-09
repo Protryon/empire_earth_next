@@ -18,10 +18,36 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::arena::Arena;
+use crate::ids::AtcId;
 use ee_base::math::types::GeTransformation;
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fmt::Write as _;
+
+thread_local! {
+    /// Owned air traffic controllers, addressed by generational [`AtcId`].
+    static ATC_ARENA: RefCell<Arena<AtcId, EeUnitsAtc>> = RefCell::new(Arena::new());
+}
+
+/// Allocates a new `EeUnitsAtc` in the generational arena and returns its encoded handle.
+pub(crate) fn alloc_atc(state: EeUnitsAtc) -> *mut EeUnitsAtc {
+    let id = ATC_ARENA.with(|a| a.borrow_mut().insert(state));
+    id.to_raw() as usize as *mut EeUnitsAtc
+}
+
+/// Borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
+pub fn with_atc<R>(handle: u64, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
+    let id = AtcId::from_raw(handle)?;
+    ATC_ARENA.with(|a| a.borrow().get(id).map(f))
+}
+
+/// Mutably borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
+pub fn with_atc_mut<R>(handle: u64, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> Option<R> {
+    let id = AtcId::from_raw(handle)?;
+    ATC_ARENA.with(|a| a.borrow_mut().get_mut(id).map(f))
+}
 
 /// A unit: the C++ object's address (an `EEComplexUnit*`), or between a load and `RepairPointers` its saved id.
 pub type Unit = *mut c_void;
@@ -199,14 +225,13 @@ pub trait AtcHost {
     }
 }
 
-/// The state behind its raw pointer: each access a fresh borrow that ends before the next host call.
+/// The state behind its generational [`AtcId`] handle: each access a fresh borrow that ends before the next host call.
 #[derive(Clone, Copy)]
 pub struct AtcRef(pub *mut EeUnitsAtc);
 
 impl AtcRef {
     pub(crate) fn with<R>(self, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> R {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::world::unit_arrays::mut_at(self.0 as usize) })
+        with_atc_mut(self.0 as usize as u64, f).expect("live AtcId")
     }
     fn slot_count(self) -> usize {
         self.with(|a| a.slots.len())
@@ -861,7 +886,7 @@ fn host() -> FfiHost {
 /// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
 pub fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
     let _ = HOST.set(f);
-    Box::into_raw(Box::default())
+    alloc_atc(EeUnitsAtc::default())
 }
 
 /// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
@@ -950,16 +975,18 @@ mod game {
 }
 
 /// The destructor's body over the registered host (every queued plane and airport released), then the state
-/// freed. Null does nothing.
-///
-/// # Safety
-/// `p` came from [`ee_units_atc_new`] and is not used again.
-pub unsafe fn delete(p: *mut EeUnitsAtc) {
-    if p.is_null() {
+/// removed from the arena. Null or stale handle does nothing.
+pub fn delete(p: *mut EeUnitsAtc) {
+    let Some(id) = AtcId::from_raw(p as usize as u64) else {
+        return;
+    };
+    if ATC_ARENA.with(|a| a.borrow().get(id).is_none()) {
         return;
     }
     destroy(AtcRef(p), &mut host());
-    drop(Box::from_raw(p));
+    ATC_ARENA.with(|a| {
+        a.borrow_mut().remove(id);
+    });
 }
 
 // ---- internal methods over the registered host

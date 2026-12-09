@@ -258,6 +258,8 @@ define_generational_id! {
     ScenarioCondEntryId;
     /// Generational key for a trigger's effect wrapper (`EeScenarioTEffectWrapper`).
     ScenarioEffEntryId;
+    /// Generational key for an air traffic controller (`EeUnitsAtc`).
+    AtcId;
     /// Generational key for a scenario dialog message (`EESMDialogMessage`).
     ScenarioMessageId;
     /// Generational key for a scenario manager (`ScenarioManager`) in `ScenarioStore`.
