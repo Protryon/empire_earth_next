@@ -162,6 +162,13 @@ class End(fixture_game.Game):
             raise RuntimeError(f'[{self.label}] {what}: the lobby says {verdict!r} for wonselect {index} {item}')
         self.note(f'LOBBY {what}: list {index} item {item} selected')
 
+    def woninternet(self, mode, what):
+        seq = self.command(f'woninternet {mode} 0')
+        verdict = self.lobby_verdict(seq)
+        if verdict != 'lobby-clicked':
+            raise RuntimeError(f'[{self.label}] {what}: the lobby says {verdict!r} for woninternet {mode}')
+        self.note(f'LOBBY {what}: woninternet {mode}')
+
     def iced_index(self, key, what, timeout=60):
         """Waits for the iced LAN lobby's widget `key`; its index in the probe list."""
         end = time.monotonic() + timeout
@@ -256,7 +263,57 @@ def capture_staging_team_chat(host, joiner):
     joiner.capture('staging-team-chat')
 
 
-def open_lan_screen(g):
+def capture_internet_screens(g):
+    """From LoginScreen, exercise Login, Create Account, TOU, Credits, Internet Lobby, and Add Friend."""
+    # 1. Simulate online init complete -> LoginCtrl enabled on LoginScreen
+    g.woninternet(1, 'init complete -> Login')
+    time.sleep(1)
+    g.capture('internet-login')
+
+    # 2. Switch LoginScreen right panel to CreateAccountCtrl
+    g.woninternet(2, 'Create Account')
+    time.sleep(1)
+    g.capture('internet-create-account')
+    g.woninternet(0, 'restore MOTD panel')
+    time.sleep(0.5)
+
+    # 3. Modal Terms of Use dialog
+    g.woninternet(3, 'Terms of Use dialog')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1, 'TOU dialog open', 30)
+    time.sleep(1)
+    g.capture('internet-tou')
+    g.woninternet(7, 'close TOU dialog')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0, 'TOU dialog closed', 30)
+
+    # 4. Modal Credits dialog
+    g.woninternet(4, 'Credits dialog')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1, 'Credits dialog open', 30)
+    time.sleep(1)
+    g.capture('internet-credits')
+    g.woninternet(7, 'close Credits dialog')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0, 'Credits dialog closed', 30)
+
+    # 5. Internet Lobby & Rooms screen
+    g.woninternet(5, 'Internet Lobby screen')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['screen'] == 2, 'Internet Lobby screen', 30)
+    time.sleep(1)
+    g.capture('internet-lobby')
+
+    # 6. Modal Add Friend dialog over Internet Lobby
+    g.woninternet(6, 'Add Friend dialog')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1, 'Add Friend dialog open', 30)
+    time.sleep(1)
+    g.capture('dialog-add-friend')
+    g.woninternet(7, 'close Add Friend dialog')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0, 'Add Friend dialog closed', 30)
+
+    # Return to LoginScreen so Other Multiplayer -> LAN proceeds identically
+    g.woninternet(8, 'return to LoginScreen')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['login'] == 1, 'LoginScreen restored', 30)
+    time.sleep(0.5)
+
+
+def open_lan_screen(g, visit_internet=False):
     """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen)."""
     g.wait(lambda s: s['form'] == MAIN, 'the main menu', 180)
     g.note('MAIN MENU reached')
@@ -266,6 +323,8 @@ def open_lan_screen(g):
     g.note('LOBBY shown')
     time.sleep(2)
     g.capture('lobby-open')
+    if visit_internet:
+        capture_internet_screens(g)
     g.wonclick(ID_LAN, 'Other Multiplayer', 90)
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['lan'] == 1, 'the LAN screen', 60)
     g.note(f'LOBBY LAN screen: lists {st["lists"]}')
@@ -414,7 +473,7 @@ def run(a):
         time.sleep(3)   # the game log's name is the start second
         joiner = End(a, out, 'joiner')
         ends.append(joiner)
-        open_lan_screen(host)
+        open_lan_screen(host, visit_internet=getattr(a, 'lobby_only', False))
         capture_lobby_tabs(host)
         open_lan_screen(joiner)
         summary['switches'] = {g.label: fixture_game.switches_taken(g, a) for g in ends}   # the slot's port offset

@@ -470,7 +470,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WC_TECH_KIND => Some(
                     w.player(a[0] as u32 as usize)
                         .and_then(|p| p.tech_tree()?.node(class_of(a[1])?.technology())?.data())
-                        .map_or(0, |d| rec(d, |r| r.mKind) as i64),
+                        .map_or(0, |d| d.mKind as i64),
                 ),
                 EE_SCENARIO_WC_ATTRIBUTE_CHECK => Some(object(context().object as i64)?.mHasAttributeCheck as i64),
                 EE_SCENARIO_WORLD_CHANGE_UNIT => {
@@ -639,30 +639,30 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WX_EFFECT_TECH => Some(effect()?.mTechnology as i64),
                 EE_SCENARIO_WX_EFFECT_TASK_AREA => Some(effect()?.mTaskArea as i64),
                 EE_SCENARIO_WX_TECH_MAKES_UNIT => {
-                    b(effect_node(a[0]).and_then(|n| n.data()).is_some_and(|d| rec(d, |r| r.mMakesUnit)))
+                    b(effect_node(a[0]).and_then(|n| n.data()).is_some_and(|d| d.mMakesUnit))
                 }
-                EE_SCENARIO_WX_TECH_CLASS_EXISTS => b(effect_node(a[0])
-                    .and_then(|n| n.data())
-                    .is_some_and(|d| class_at(rec(d, |r| r.mUnitClass) as i64).is_some())),
+                EE_SCENARIO_WX_TECH_CLASS_EXISTS => {
+                    b(effect_node(a[0]).and_then(|n| n.data()).is_some_and(|d| class_at(d.mUnitClass as i64).is_some()))
+                }
                 EE_SCENARIO_WX_TECH_KIND => {
-                    Some(effect_node(a[0]).and_then(|n| n.data()).map_or(0, |d| rec(d, |r| r.mKind) as i64))
+                    Some(effect_node(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64))
                 }
                 EE_SCENARIO_WX_TREE_END_EPOCH => Some(
                     player(a[0]).and_then(|p| p.tech_tree()).map_or(0, |k| rec(k.fields(), |f| f.mEndEpoch) as i64),
                 ),
                 EE_SCENARIO_WX_EPOCH_COUNT => Some(epoch_count()),
-                EE_SCENARIO_WX_TECH_EPOCH_ZERO => Some(put_rec(effect_node(a[0])?.fields(), |f| {
+                EE_SCENARIO_WX_TECH_EPOCH_ZERO => Some(effect_node(a[0])?.update(|f| {
                     f.mEpoch = 0;
                     0i64
                 })),
                 EE_SCENARIO_WX_TECH_OBSOLETE_EPOCH => {
                     let v = epoch_count() as i32;
-                    Some(put_rec(effect_node(a[0])?.fields(), |f| {
+                    Some(effect_node(a[0])?.update(|f| {
                         f.mObsoleteEpoch = v;
                         v as i64
                     }))
                 }
-                EE_SCENARIO_WX_TECH_MEDIA_LOADED => b(put_rec(effect_node(a[0])?.fields(), |f| {
+                EE_SCENARIO_WX_TECH_MEDIA_LOADED => b(effect_node(a[0])?.update(|f| {
                     f.mIsUnitMediaLoaded = true;
                     true
                 })),
@@ -739,13 +739,11 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_RX_TECH_NODE => {
                     Some(h(player(a[0]).and_then(|p| p.tech_tree()?.node(a[1] as i32 as i64)).map(|n| n.handle())))
                 }
-                EE_SCENARIO_RX_NODE_MAKES_UNIT => {
-                    b(node_of(a[0]).and_then(|n| n.data()).is_some_and(|d| rec(d, |r| r.mMakesUnit)))
-                }
+                EE_SCENARIO_RX_NODE_MAKES_UNIT => b(node_of(a[0]).and_then(|n| n.data()).is_some_and(|d| d.mMakesUnit)),
                 EE_SCENARIO_RX_NODE_RESEARCHED => b(node_of(a[0]).is_some_and(|n| n.researched())),
                 EE_SCENARIO_RX_NODE_SET_RESEARCHED => {
                     let v = a[1] != 0;
-                    b(put_rec(node_of(a[0])?.fields(), |f| {
+                    b(node_of(a[0])?.update(|f| {
                         f.mIsResearched = v;
                         v
                     }))
@@ -949,18 +947,13 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_COMPLEX_CLASS_TYPE => by(a[0]).and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i64),
             EE_SCENARIO_EV_COMPLEX_AS_UNIT => a[0],
             EE_SCENARIO_EV_TREE_NODE => h(player_of(a[0]).and_then(|p| p.tech_tree()?.node(a[1])).map(|n| n.handle())),
-            EE_SCENARIO_EV_NODE_UNIT_CLASS => {
-                node_of(a[0]).and_then(|n| n.data()).map_or(0, |d| rec(d, |r| r.mUnitClass) as i64)
-            }
-            EE_SCENARIO_EV_NODE_KIND => node_of(a[0]).and_then(|n| n.data()).map_or(0, |d| rec(d, |r| r.mKind) as i64),
-            EE_SCENARIO_EV_NODE_DELAY => {
-                let n = node_of(a[0])?.fields();
-                put_rec(n, |f| {
-                    let delay = f.mResearchDelay;
-                    f.mResearchDelay = delay.wrapping_add(1);
-                    delay
-                }) as i64
-            }
+            EE_SCENARIO_EV_NODE_UNIT_CLASS => node_of(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mUnitClass as i64),
+            EE_SCENARIO_EV_NODE_KIND => node_of(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64),
+            EE_SCENARIO_EV_NODE_DELAY => node_of(a[0])?.update(|f| {
+                let delay = f.mResearchDelay;
+                f.mResearchDelay = delay.wrapping_add(1);
+                delay
+            }) as i64,
             EE_SCENARIO_EV_TREE_SET_MEDIA => {
                 let v = a[1] as i32;
                 put_rec(player_of(a[0])?.tech_tree()?.fields(), |f| {

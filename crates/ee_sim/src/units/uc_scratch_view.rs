@@ -534,8 +534,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // node a's first prerequisite)
         EE_UNITS_UCP_GET_BUNDESWEHR => i64::from(bundeswehr().is_some()),
         EE_UNITS_UCP_POWER_IS_PREREQUISITE => i64::from(
-            bundeswehr().unwrap_or_default().mTechnology as i32
-                == crate::units::tech_cases::node_prerequisite1(x.a as usize),
+            bundeswehr().unwrap_or_default().mTechnology as i32 == crate::units::tech_cases::node_prerequisite1(x.a),
         ),
         _ => return None,
     })

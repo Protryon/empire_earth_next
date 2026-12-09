@@ -1,10 +1,11 @@
-//! Single Player Load Game (form 13, `single_player_load_game_screen`) and Scenario Picker (form 20,
-//! `scenario_load_screen`) in iced.
+//! Single Player Load Game (form 13, `single_player_load_game_screen`), In-Game Load Game (form 4,
+//! `in_game_scenario_load_game_screen`), and Scenario Picker (form 20, `scenario_load_screen`) in iced.
 //!
-//! Both toolkit forms share the exact same layout in `dbuiback.csv` and `dbuicontrols.csv`: the Caesar battle
+//! All three toolkit forms share the exact same layout in `dbuiback.csv` and `dbuicontrols.csv`: the Caesar battle
 //! background, an ornate silver-framed [`SkinnedPanel`] (`EEGenericBack`, opacity 0.7), a centered title, a file-list
 //! label, a scrollable file list box (with toolkit blue selection highlight), and three framed [`FlatButton`]s
-//! (Load, Cancel, Delete). All state changes and commands dispatch through `screens::save_load`.
+//! (Load, Cancel, Delete — opacity 0.75 on forms 13 & 20, 1.0 on form 4). State changes and commands dispatch through
+//! `screens::save_load` (and form 4's Cancel triggers its toolkit control 2 `EEUIECancel` event).
 
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Color, Length, Size};
@@ -15,15 +16,21 @@ use crate::screens::custom_campaign::{
     EE_SCREENS_OP_FORM_LIST_COUNT, EE_SCREENS_OP_FORM_LIST_SELECT, EE_SCREENS_TEXT_FORM_LIST_DATA,
 };
 use crate::screens::save_load::{
-    SaveLoadHost, EE_SCREENS_OP_FORM_LIST_SELECTED, EE_SCREENS_SCL_CANCEL, EE_SCREENS_SCL_DELETE, EE_SCREENS_SCL_LOAD,
-    EE_SCREENS_SPL_CANCEL, EE_SCREENS_SPL_DELETE, EE_SCREENS_SPL_LOAD,
+    SaveLoadHost, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_SCREEN_ACTIVE, EE_SCREENS_OP_FORM_LIST_SELECTED,
+    EE_SCREENS_SCL_CANCEL, EE_SCREENS_SCL_DELETE, EE_SCREENS_SCL_LOAD, EE_SCREENS_SL_DELETE, EE_SCREENS_SL_LOAD_GAME,
+    EE_SCREENS_SL_LOAD_SCENARIO, EE_SCREENS_SPL_CANCEL, EE_SCREENS_SPL_DELETE, EE_SCREENS_SPL_LOAD,
 };
+
+/// Form 4 (`in_game_scenario_load_game_screen`) Cancel button control index (`mFormIndex = 2`, `loads_cancel_button`).
+pub const IN_GAME_LOAD_CANCEL_CONTROL: u32 = 2;
 
 /// Which file picker form this screen represents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilePickerKind {
     /// Form 13 (`single_player_load_game_screen`).
     LoadGame,
+    /// Form 4 (`in_game_scenario_load_game_screen`).
+    InGameLoad,
     /// Form 20 (`scenario_load_screen`).
     Scenario,
 }
@@ -32,34 +39,44 @@ impl FilePickerKind {
     pub const fn form_id(self) -> u32 {
         match self {
             FilePickerKind::LoadGame => 13,
+            FilePickerKind::InGameLoad => 4,
             FilePickerKind::Scenario => 20,
         }
     }
 
     pub const fn list_control(self) -> u32 {
         match self {
-            FilePickerKind::LoadGame => 4,
+            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => 4,
             FilePickerKind::Scenario => 3,
         }
     }
 
     pub const fn title_string(self) -> u32 {
         match self {
-            FilePickerKind::LoadGame => 7059,
+            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => 7059,
             FilePickerKind::Scenario => 7082,
         }
     }
 
     pub const fn list_label_string(self) -> u32 {
         match self {
-            FilePickerKind::LoadGame => 7005,
+            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => 7005,
             FilePickerKind::Scenario => 7081,
+        }
+    }
+
+    /// Button background opacity from `dbuicontrols.csv` (1.0 on form 4, 0.75 on forms 13 & 20).
+    pub const fn button_opacity(self) -> f32 {
+        match self {
+            FilePickerKind::InGameLoad => 1.0,
+            FilePickerKind::LoadGame | FilePickerKind::Scenario => 0.75,
         }
     }
 
     pub const fn load_event(self) -> u32 {
         match self {
             FilePickerKind::LoadGame => EE_SCREENS_SPL_LOAD,
+            FilePickerKind::InGameLoad => EE_SCREENS_SL_LOAD_GAME,
             FilePickerKind::Scenario => EE_SCREENS_SCL_LOAD,
         }
     }
@@ -67,6 +84,8 @@ impl FilePickerKind {
     pub const fn cancel_event(self) -> u32 {
         match self {
             FilePickerKind::LoadGame => EE_SCREENS_SPL_CANCEL,
+            // Form 4's Cancel is `EEUIECancel` attached to toolkit control 2 (`IN_GAME_LOAD_CANCEL_CONTROL`).
+            FilePickerKind::InGameLoad => 0,
             FilePickerKind::Scenario => EE_SCREENS_SCL_CANCEL,
         }
     }
@@ -74,6 +93,7 @@ impl FilePickerKind {
     pub const fn delete_event(self) -> u32 {
         match self {
             FilePickerKind::LoadGame => EE_SCREENS_SPL_DELETE,
+            FilePickerKind::InGameLoad => EE_SCREENS_SL_DELETE,
             FilePickerKind::Scenario => EE_SCREENS_SCL_DELETE,
         }
     }
@@ -113,8 +133,10 @@ pub enum Message {
 pub enum Action {
     /// Sync the selected file index to the toolkit list control (`EE_SCREENS_OP_FORM_LIST_SELECT`).
     SelectLine { form: u32, control: u32, line: u32 },
-    /// Dispatch a `screens::save_load` event (`EE_SCREENS_SPL_*` / `EE_SCREENS_SCL_*`).
+    /// Dispatch a `screens::save_load` event (`EE_SCREENS_SPL_*` / `EE_SCREENS_SCL_*` / `EE_SCREENS_SL_*`).
     Event(u32),
+    /// Trigger a toolkit button control (`ButtonUp`) on the active form (used for form 4's `EEUIECancel`).
+    TriggerControl(u32),
 }
 
 /// Snapshot of the file picker's labels and current file list (read on the UI thread).
@@ -127,6 +149,8 @@ pub struct Snapshot {
     pub delete_label: String,
     pub files: Vec<String>,
     pub selected: Option<usize>,
+    pub in_editor: bool,
+    pub screen_active: bool,
 }
 
 impl Snapshot {
@@ -148,8 +172,21 @@ impl Snapshot {
         }
         let sel_raw = host.call(EE_SCREENS_OP_FORM_LIST_SELECTED, form + 1, control, 0);
         let selected = (sel_raw != u32::MAX && (sel_raw as usize) < files.len()).then_some(sel_raw as usize);
+        let in_editor = kind == FilePickerKind::InGameLoad && host.call(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0) != 0;
+        let screen_active =
+            kind == FilePickerKind::InGameLoad && host.call(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0) != 0;
 
-        Snapshot { title, list_label, load_label, cancel_label, delete_label, files, selected }
+        Snapshot {
+            title,
+            list_label,
+            load_label,
+            cancel_label,
+            delete_label,
+            files,
+            selected,
+            in_editor,
+            screen_active,
+        }
     }
 }
 
@@ -213,11 +250,22 @@ impl FilePicker {
         &self.snapshot.files
     }
 
+    fn active_load_event(&self) -> u32 {
+        if self.kind == FilePickerKind::InGameLoad && !self.snapshot.screen_active && self.snapshot.in_editor {
+            EE_SCREENS_SL_LOAD_SCENARIO
+        } else {
+            self.kind.load_event()
+        }
+    }
+
     /// Processes a widget message; returns actions for the UI thread.
     pub fn update(&mut self, message: Message) -> Vec<Action> {
         match message {
-            Message::Load => vec![Action::Event(self.kind.load_event())],
-            Message::Cancel => vec![Action::Event(self.kind.cancel_event())],
+            Message::Load => vec![Action::Event(self.active_load_event())],
+            Message::Cancel => match self.kind {
+                FilePickerKind::InGameLoad => vec![Action::TriggerControl(IN_GAME_LOAD_CANCEL_CONTROL)],
+                _ => vec![Action::Event(self.kind.cancel_event())],
+            },
             Message::Delete => vec![Action::Event(self.kind.delete_event())],
             Message::SelectFile(idx) => {
                 if idx >= self.snapshot.files.len() {
@@ -227,7 +275,10 @@ impl FilePicker {
                 let control = self.kind.list_control();
                 if self.snapshot.selected == Some(idx) {
                     // Second click on the already-selected file loads it (matching double-click).
-                    vec![Action::SelectLine { form, control, line: idx as u32 }, Action::Event(self.kind.load_event())]
+                    vec![
+                        Action::SelectLine { form, control, line: idx as u32 },
+                        Action::Event(self.active_load_event()),
+                    ]
                 } else {
                     self.snapshot.selected = Some(idx);
                     vec![Action::SelectLine { form, control, line: idx as u32 }]
@@ -289,7 +340,7 @@ impl FilePicker {
         ));
 
         // Three bottom FlatButtons in exact toolkit control order: Load, Cancel, Delete (`tahoma_14` scaled from 800 x 600)
-        let mut btn_skin = theme::flat_button_skin(0.75, 14.0 * sy800);
+        let mut btn_skin = theme::flat_button_skin(self.kind.button_opacity(), 14.0 * sy800);
         btn_skin.focus_color = BUTTON_FOCUS_YELLOW;
 
         let buttons: [(&'static str, &str, Message, [f32; 4], bool); 3] = [

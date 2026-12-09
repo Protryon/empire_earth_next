@@ -130,7 +130,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
                 let player = rec::unit_player_handle(a);
-                let cost = (crate::host::game().ee_gamecpp_tech_obj_cost)(p(b), io.i[0] as u32 as i32, 0x20, 1.0);
+                let node = crate::tech::tree_objects::from_handle(b as i64).expect("a live tech node");
+                let cost = (crate::host::game().ee_gamecpp_tech_obj_cost)(node, io.i[0] as u32 as i32, 0x20, 1.0);
                 crate::units::host_fwd::with_player(player, |pl| {
                     pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
                 })

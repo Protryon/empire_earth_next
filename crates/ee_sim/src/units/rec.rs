@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
+use crate::tech::nodes::EeTechNodeFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -436,15 +436,17 @@ pub(crate) fn with_class_ref<R>(class_handle: u64, f: impl FnOnce(&crate::world:
     crate::world::game_hooks::with_world(|w| w.class(id).map(f))
 }
 
-/// An `EETechTreeNode`'s record (units round 16).
-pub(crate) fn node(node: u64) -> *mut EeTechNodeFields {
-    crate::tech::tree_objects::node(node as usize)
+/// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
+/// the callers pass a live node).
+pub(crate) fn update_node<R>(node: u64, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
+    let n = crate::tech::tree_objects::from_handle(node as i64).expect("a live tech node");
+    crate::tech::tree_objects::with_node_mut(n, f)
 }
 
-/// Runs `f` on an `EETechTreeNode`'s `mData` record, returning `None` if null.
+/// Runs `f` on the data of the tech node a host call names by its handle, returning `None` without node or data.
 #[inline]
-pub(crate) fn with_node_data<R>(n: u64, f: impl FnOnce(&EeTechNodeDataFields) -> R) -> Option<R> {
-    crate::tech::tree_objects::with_node_data(n as usize, f)
+pub(crate) fn with_node_data<R>(n: u64, f: impl FnOnce(&crate::tech::store::TechNodeData) -> R) -> Option<R> {
+    crate::tech::tree_objects::with_node_data(crate::tech::tree_objects::from_handle(n as i64)?, f)
 }
 
 /// An `EEGraphicObject`'s (an `EEModel`'s) record (units round 16).

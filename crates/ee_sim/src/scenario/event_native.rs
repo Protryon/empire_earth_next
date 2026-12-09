@@ -131,7 +131,8 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_NODE_SET_BUTTON => {
-                (crate::host::game().ee_gamecpp_tech_node_set_button)(ptr(a[0]), a[1] as u32);
+                let node = crate::tech::tree_objects::from_handle(a[0]).expect("a live tech node");
+                (crate::host::game().ee_gamecpp_tech_node_set_button)(node, a[1] as u32);
                 0
             }
             EE_SCENARIO_EV_BUTTON => {

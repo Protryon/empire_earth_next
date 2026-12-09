@@ -309,6 +309,89 @@ pub fn internet_retry_init() -> bool {
         .is_some()
 }
 
+/// Completes WON online initialization without contacting remote Sierra servers (enables `LoginCtrl`).
+pub fn internet_simulate_init_complete() -> bool {
+    if !is_open() {
+        return false;
+    }
+    crate::gameprv::clear_init_failed();
+    crate::lobbyprv::logic_call(
+        crate::lobbyprv::Logic::Init,
+        crate::logics::EeWonLogicCall::InitSimulateComplete,
+        0,
+        0,
+        0,
+    )
+    .is_some()
+}
+
+/// Whether `LoginScreen`'s right panel is currently showing `CreateAccountCtrl`.
+pub fn internet_on_create_account() -> bool {
+    is_open() && crate::gameprv::login_screen_on_create_account()
+}
+
+/// Switches `LoginScreen`'s right panel (`0` = MOTD, `1` = Create Account, `2` = Lost Password, `3` = Lost Username).
+pub fn internet_show_login_page(page: i32) {
+    if is_open() {
+        crate::gameprv::ee_won_lobby_show_login_page(page);
+    }
+}
+
+/// Switches `LobbyContainer` to `InternetScreen` (Lobby & Rooms tab).
+pub fn internet_show_internet_screen() {
+    if is_open() {
+        crate::gameprv::ee_won_lobby_show_internet_screen();
+        crate::gameprv::ee_won_lobby_show_lobby_tab();
+    }
+}
+
+/// Switches `LobbyContainer` to `LoginScreen`.
+pub fn internet_show_login_screen() {
+    if is_open() {
+        crate::gameprv::ee_won_lobby_show_login_screen();
+    }
+}
+
+/// Switches `LobbyContainer` to `LanScreen`.
+pub fn show_lan_screen() {
+    if is_open() {
+        crate::gameprv::ee_won_lobby_show_lan_screen();
+    }
+}
+
+/// Opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
+pub fn internet_show_tou() {
+    if is_open() {
+        crate::lobbyprv::logic_call(
+            crate::lobbyprv::Logic::Account,
+            crate::logics::EeWonLogicCall::AcctShowTOU,
+            0,
+            0,
+            0,
+        );
+    }
+}
+
+/// Opens the modal Credits dialog (`AccountLogic::ShowCredits`).
+pub fn internet_show_credits() {
+    if is_open() {
+        crate::lobbyprv::logic_call(
+            crate::lobbyprv::Logic::Account,
+            crate::logics::EeWonLogicCall::AcctCredits,
+            0,
+            0,
+            0,
+        );
+    }
+}
+
+/// Opens the modal Add Friend dialog (`RoutingLogic` `ID_AddFriend`).
+pub fn internet_show_add_friend() {
+    if is_open() {
+        crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Control, 2, 0);
+    }
+}
+
 /// Whether this player is a moderator in the current Internet routing room.
 pub fn internet_is_moderator() -> bool {
     if !is_open() {
@@ -886,7 +969,7 @@ pub fn help_action(action: HelpAction) {
     }
 }
 
-/// Which kind of modal dialog `lobbyops.rs` is currently running on the UI thread.
+/// Which kind of modal dialog `lobbyops.rs` / `logicshell.rs` is currently running on the UI thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyDialogKind {
     /// `Op::MessageBox | Op::MessageBoxRows` (OK-only message/error box).
@@ -895,6 +978,14 @@ pub enum LobbyDialogKind {
     YesNo,
     /// `Op::RunOpWithStatusMode | Op::RunOpWithStatusRows` (async operation status wait).
     StatusWait { cancelable: bool },
+    /// `TOUDialog` (`AccountLogic::ShowTOU`).
+    TermsOfUse,
+    /// `CreditsDialog` (`AccountLogic::ShowCredits`).
+    Credits,
+    /// `AddFriendDialog` (`RoutingLogic`).
+    AddFriend,
+    /// `PasswordDialog` (`RoutingLogic` / `LanLogic`).
+    Password,
 }
 
 /// Description of the lobby's active modal dialog, readable by an external UI (`iced_ui::won_dialogs`).

@@ -624,7 +624,7 @@ fn node_kind(unit: u64) -> i64 {
         let u = crate::units::rec::unit_view(t, unit)?;
         let technology = u.class()?.technology() as i64;
         let node = u.player()?.tech_tree()?.node(technology)?;
-        Some(node.data()?.get().mKind as i64)
+        Some(node.data()?.mKind as i64)
     })
     .unwrap_or(-1)
 }
@@ -2219,7 +2219,9 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             0
         }
         EE_UNITS_UH_NODE_CALAMITY_CLASS => {
-            let cal = crate::tech::tree_objects::with_node_data(b as usize, |d| d.mCalamity).unwrap_or(0);
+            let cal = crate::tech::tree_objects::from_handle(b as i64)
+                .and_then(|n| crate::tech::tree_objects::with_node_data(n, |d| d.fields.mCalamity))
+                .unwrap_or(0);
             (crate::host::game().ee_units_g_calamity_class)(cal as u32) as usize as i64
         }
         EE_UNITS_UH_CLEAR_AIR_TRAFFIC => {
@@ -2518,7 +2520,8 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
                 0
             }
-            EE_UNITS_UB_TECH_CLASS => (crate::host::game().ee_gamecpp_tech_obj_unit_class)(p(a), c as u32) as i64,
+            EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)
+                .map_or(0, |n| crate::tech::tree_objects::unit_class(n, c as u32 as usize) as i64),
             EE_UNITS_UB_SET_GATHER_GOAL => {
                 let goal = goal_calls::ee_units_goal_new_io(
                     K::kGoalGather as u8,
@@ -2561,7 +2564,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             }
             EE_UNITS_UB_CALAMITY_RANGE => {
                 let cal = (crate::host::game().ee_units_g_calamity_class)(
-                    crate::units::rec::with_node_data(a, |d| d.mCalamity).unwrap_or(0) as u32,
+                    crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0) as u32,
                 );
                 crate::units::rec::with_calamity_class(cal as usize as u64, |c| c.mRange as i64).unwrap_or(0)
             }
@@ -2927,7 +2930,7 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
         EE_UNITS_SR_GATHER_RESOURCE => goal_call(rg::EE_UNITS_GOAL_GATHER_FIELDS, a, 0, 0),
         // a tech tree node's (a technology's) mData->mKind
         EE_UNITS_SR_NODE_KIND | EE_UNITS_SR_TECHNOLOGY_KIND => {
-            crate::units::rec::with_node_data(a, |d| d.mKind as i64).unwrap_or(0)
+            crate::units::rec::with_node_data(a, |d| d.fields.mKind as i64).unwrap_or(0)
         }
         // EERetargetAttack(this, goal a, unit c) (uu_body.rs)
         EE_UNITS_SR_RETARGET => {

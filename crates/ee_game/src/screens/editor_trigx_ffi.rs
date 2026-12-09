@@ -62,7 +62,6 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_TRIGGER_FIELDS};
     use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper, EeScenarioTriggerFields};
-    use ee_sim::tech::nodes::EeTechNodeDataFields;
     const ON: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_ON as u32;
     const DURATION: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_DURATION as u32;
     const LOOPING: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_LOOPING as u32;
@@ -70,8 +69,8 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
     // SAFETY: (every read) the live object's record, as the C++ statements read it
     unsafe {
         let class = || &*uc_fields(p[0]);
-        // the node's `mData` (the record itself)
-        let node = || &*((*ee_sim::tech::tree_objects::node(p[0] as usize)).mData as *const EeTechNodeDataFields);
+        // the node's `mData` (a copy)
+        let node = || crate::tech_tree::objects::nd(crate::tech_tree::objects::live(p[0]));
         let trigger = || {
             &*(element_record(EE_SCENARIO_EN_TRIGGER_FIELDS, p[0] as u64) as usize as *const EeScenarioTriggerFields)
         };
@@ -203,8 +202,8 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         let area = || of::<EESMArea>(p[0]);
         let member = |m: u32, k: i64, a: i64, b: i64, c: i64| ee_scenario_trigger_member(e, m, k, a, b, c);
         let manager = scenario_manager;
-        use crate::tech_tree::objects::{get, global_tree, node_data};
-        let tech = |id: i32| get(global_tree(), id as i32);
+        use crate::tech_tree::objects::{get, global_tree, handle_of, nd};
+        let tech = |id: i32| get(global_tree(), id);
         let class = |k: i32| &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::uc_at(k as usize));
         Some(match op {
             // ee_screenscpp_seetx: the elements and their texts
@@ -263,9 +262,9 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             EE_SCREENS_SEETX_CLASS_CATEGORY => class(i[0]).mCategory as i32,
             EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => class(i[0]).mIsScenarioSelectable as i32,
             // the database tree (`gTechTree`, Rust's): node i0, its data's editor flags; the epochs
-            EE_SCREENS_SEETX_TECH_NODE => found(p, tech(i[0])),
-            EE_SCREENS_SEETX_TECH_SHOWN => (*node_data(tech(i[0]))).mShowInEditor as i32,
-            EE_SCREENS_SEETX_TECH_NO_UNIT => !(*node_data(tech(i[0]))).mMakesUnit as i32,
+            EE_SCREENS_SEETX_TECH_NODE => found(p, handle_of(tech(i[0]))),
+            EE_SCREENS_SEETX_TECH_SHOWN => nd(tech(i[0]).expect("the database tree's node")).mShowInEditor as i32,
+            EE_SCREENS_SEETX_TECH_NO_UNIT => !nd(tech(i[0]).expect("the database tree's node")).mMakesUnit as i32,
             EE_SCREENS_SEETX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32 as i32,
             // ee_screenscpp_seobx: the object
             EE_SCREENS_SEOBX_SET_PARENT => {
