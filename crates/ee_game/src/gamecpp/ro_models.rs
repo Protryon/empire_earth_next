@@ -237,13 +237,36 @@ mod live {
         }
     }
 
+    /// Resolves a live `GETexture` handle to its renderer `TextureId`, using the positive cache on `EeGeTexture`
+    /// and never negatively caching `None` so unnamed/unloaded textures retry cleanly on subsequent frames.
+    ///
+    /// # Safety
+    /// `tex_addr` is either `0` or a live `GETexture` handle.
+    unsafe fn resolve_ge_texture(tex_addr: usize) -> Option<ee_render::renderer::textures::TextureId> {
+        if tex_addr == 0 {
+            return None;
+        }
+        let tex_obj = cppobj::counted::<EeGeTexture>(tex_addr);
+        if let Some(id) = (*tex_obj).cached_render_texture() {
+            return Some(id);
+        }
+        // Resolve texture name outside the renderer lock (preserving lock order).
+        let named = ro_views::te_texture_named(tex_addr);
+        let tex_id = named.as_ref().and_then(|(name, load)| {
+            with_renderer(|r| r.textures_mut().named(name, *load, || model_texture_png(name)))
+        });
+        if let Some(id) = tex_id {
+            (*tex_obj).set_cached_render_texture(id);
+        }
+        tex_id
+    }
+
     pub(super) fn record_batch(
         batch: ee_render::renderer::effects::EffectBatchKind,
         vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
         texture: usize,
     ) {
-        let (recording, tex_gen) = with_renderer(|r| (r.recording(), r.textures_mut().generation()));
-        if recording != RecordTarget::Effects || vertices.len() < 4 {
+        if with_renderer(|r| r.recording()) != RecordTarget::Effects || vertices.len() < 4 {
             return;
         }
         let (_, dx7) = rast::rasterizer_objects();
@@ -251,21 +274,7 @@ mod live {
         // SAFETY: the live rasterizer, its screen, and optional live GETexture handle
         let (state, (lod_bias, address_mode, color_mode, alpha_mode), tex_id) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
-            let tex_id = if texture == 0 {
-                None
-            } else if let Some(cached) = (*cppobj::counted::<EeGeTexture>(texture)).cached_render_texture(tex_gen) {
-                cached
-            } else {
-                let named = ro_views::te_texture_named(texture);
-                let (resolved_gen, id) = with_renderer(|r| {
-                    let textures = r.textures_mut();
-                    let id =
-                        named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
-                    (textures.generation(), id)
-                });
-                (*cppobj::counted::<EeGeTexture>(texture)).set_cached_render_texture(resolved_gen, id);
-                id
-            };
+            let tex_id = resolve_ge_texture(texture);
             (state, stage, tex_id)
         };
         let verts: Vec<ee_render::renderer::effects::EffectVertex> = vertices
@@ -329,7 +338,6 @@ mod live {
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
-        let tex_gen = with_renderer(|r| r.textures_mut().generation());
         let mut raw_overrides: Vec<RawNodeOverride> = Vec::new();
         let mut proc_nodes = Vec::new();
         let mut proc_keys: Vec<MeshKey> = Vec::new();
@@ -378,8 +386,8 @@ mod live {
                         } else {
                             let tex_obj = cppobj::counted::<EeGeTexture>(tex_addr);
                             let st = &*ee_ge_tex_stage(tex_obj);
-                            let texture = match (*tex_obj).cached_render_texture(tex_gen) {
-                                Some(id) => MaterialTex::Resolved(id),
+                            let texture = match (*tex_obj).cached_render_texture() {
+                                Some(id) => MaterialTex::Resolved(Some(id)),
                                 None => MaterialTex::Unresolved(tex_addr),
                             };
                             (
@@ -570,26 +578,7 @@ mod live {
                 let mut resolve_mat = |m: RawMaterialDraw| -> MaterialDrawOverride {
                     let texture = match m.texture {
                         MaterialTex::Resolved(id) => id,
-                        MaterialTex::Unresolved(tex_addr) => {
-                            if let Some(cached) =
-                                (*cppobj::counted::<EeGeTexture>(tex_addr)).cached_render_texture(tex_gen)
-                            {
-                                cached
-                            } else {
-                                // Resolve texture name outside the renderer lock (preserving lock order).
-                                let named = ro_views::te_texture_named(tex_addr);
-                                let (resolved_gen, tex_id) = with_renderer(|r| {
-                                    let textures = r.textures_mut();
-                                    let id = named.as_ref().and_then(|(name, load)| {
-                                        textures.named(name, *load, || model_texture_png(name))
-                                    });
-                                    (textures.generation(), id)
-                                });
-                                (*cppobj::counted::<EeGeTexture>(tex_addr))
-                                    .set_cached_render_texture(resolved_gen, tex_id);
-                                tex_id
-                            }
-                        }
+                        MaterialTex::Unresolved(tex_addr) => resolve_ge_texture(tex_addr),
                     };
                     MaterialDrawOverride {
                         texture: Some(texture),
@@ -648,26 +637,11 @@ mod live {
         let view = ModelView::from_viewport(&viewport, orthographic);
         let sampler = current_sampler();
         let (_, dx7) = rast::rasterizer_objects();
-        let tex_gen = with_renderer(|r| r.textures_mut().generation());
 
         // SAFETY: live rasterizer, screen, optional texture, and model handle (only used for procedural mesh sync).
         let (state, stage, model_id, resolved_tex) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
-            let resolved_tex = if !draw.materials.is_empty() || texture == 0 {
-                None
-            } else if let Some(cached) = (*cppobj::counted::<EeGeTexture>(texture)).cached_render_texture(tex_gen) {
-                cached
-            } else {
-                let named = ro_views::te_texture_named(texture);
-                let (resolved_gen, id) = with_renderer(|r| {
-                    let textures = r.textures_mut();
-                    let id =
-                        named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
-                    (textures.generation(), id)
-                });
-                (*cppobj::counted::<EeGeTexture>(texture)).set_cached_render_texture(resolved_gen, id);
-                id
-            };
+            let resolved_tex = if !draw.materials.is_empty() { None } else { resolve_ge_texture(texture) };
             let (existing_id, existing_dyn) = {
                 let root = &*cppobj::counted::<EeGeModel>(model.addr());
                 (root.render_model_id(), root.dynamic_render_model_id())
