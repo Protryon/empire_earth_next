@@ -909,6 +909,13 @@ pub fn fixture_modal_dialog_mode(form: ee_ui::direct::Cpp) -> modal_dialog::Dial
     bridge::dialogs::read_modal_dialog_snapshot(form).mode
 }
 
+/// The toolkit's loading screen `form` (`FORM_SPLASH`), read from its controls as the iced screen reads it: the
+/// fixture's `splash` line ([`splash::fixture_line`]).
+#[cfg(not(test))]
+pub fn fixture_splash_line(form: ee_ui::direct::Cpp) -> String {
+    splash::fixture_line(&bridge::menus::read_splash_snapshot(form))
+}
+
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
     let ok = mailbox(|m| {

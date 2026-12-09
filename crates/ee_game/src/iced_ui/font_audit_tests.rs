@@ -750,8 +750,8 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         load_max: 100,
         load_label: "Loading Empire Earth...".into(),
         players: vec![
-            splash::PlayerProgress { name: "Augustus".into(), current: 100, max: 100 },
-            splash::PlayerProgress { name: "Pericles".into(), current: 60, max: 100 },
+            splash::PlayerProgress { name: "Augustus".into(), color: [0, 0, 255], current: 100, max: 100 },
+            splash::PlayerProgress { name: "Pericles".into(), color: [255, 0, 0], current: 60, max: 100 },
         ],
     };
     let s = splash::SplashScreen::new(splash::Assets::synthetic(), sp_snap);
