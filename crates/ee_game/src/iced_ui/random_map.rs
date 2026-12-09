@@ -943,6 +943,8 @@ impl RandomMap {
                 border: Border { color: BOX_HOVER_BORDER, width: 1.0, radius: 0.0.into() },
                 ..Default::default()
             });
+        // probed as `combo_popup`: the fixture tells the open drop-down from the closed screen by it
+        let list = ProbeWrap::new("combo_popup", options.get(selected).cloned().unwrap_or_default(), list);
         Some(theme::place(list, rect.x, y, Length::Fixed(rect.width), Length::Fixed(popup_h)))
     }
 

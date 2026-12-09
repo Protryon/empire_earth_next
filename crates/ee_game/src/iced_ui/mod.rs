@@ -902,6 +902,13 @@ pub fn fixture_lines() -> String {
     })
 }
 
+/// The mode of the toolkit's message box `form` (`FORM_MODAL_DIALOG`), read from its controls as the iced screen
+/// reads it: the fixture's `modal_dialog mode` line.
+#[cfg(not(test))]
+pub fn fixture_modal_dialog_mode(form: ee_ui::direct::Cpp) -> modal_dialog::DialogMode {
+    bridge::dialogs::read_modal_dialog_snapshot(form).mode
+}
+
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
     let ok = mailbox(|m| {

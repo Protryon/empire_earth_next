@@ -285,6 +285,10 @@ pub fn work() {
         flag(Op::FxGameAllReady, game),
         if game != 0 { gui_text(Op::FxGameNameLen, Op::FxGameNameAt, game) } else { "-".into() }
     );
+    if let Some(dialog) = ee_won_lobby::lanview::active_dialog() {
+        text.push_str(&format!("lobbydialog {}
+", dialog_kind_name(dialog.kind)));
+    }
     let mut lists = Vec::new();
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
@@ -294,6 +298,22 @@ pub fn work() {
         Some(4) => ee_won_lobby::lanview::internet_show_credits(),
         Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
         _ => {}
+    }
+}
+
+/// The snapshot's name of the lobby's active modal dialog kind (`lobbydialog <name>`: the dialogs the lobby runs
+/// through `lobbyops.rs` / `logicshell.rs`, which an iced screen may stand in for).
+pub fn dialog_kind_name(kind: ee_won_lobby::lanview::LobbyDialogKind) -> &'static str {
+    use ee_won_lobby::lanview::LobbyDialogKind as K;
+    match kind {
+        K::MessageBox => "message_box",
+        K::YesNo => "yes_no",
+        K::StatusWait { cancelable: true } => "status_wait_cancelable",
+        K::StatusWait { cancelable: false } => "status_wait",
+        K::TermsOfUse => "terms_of_use",
+        K::Credits => "credits",
+        K::AddFriend => "add_friend",
+        K::Password => "password",
     }
 }
 
@@ -342,6 +362,14 @@ mod tests {
         assert_eq!(text("Join Game"), "Join_Game");
         assert_eq!(text("a|b\u{e9}"), "a_b_");
         assert_eq!(text(&"x".repeat(70)).len(), 60);
+    }
+
+    #[test]
+    fn dialog_kinds_have_one_word_names() {
+        use ee_won_lobby::lanview::LobbyDialogKind as K;
+        assert_eq!(dialog_kind_name(K::MessageBox), "message_box");
+        assert_eq!(dialog_kind_name(K::StatusWait { cancelable: true }), "status_wait_cancelable");
+        assert_eq!(dialog_kind_name(K::Password), "password");
     }
 
     #[test]

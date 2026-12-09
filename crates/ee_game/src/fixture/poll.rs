@@ -281,6 +281,10 @@ fn poll(dir: &str, last: &mut u64) {
                         c.i(3)
                     ));
                     out.push_str(&text::lines(&c.sink.texts));
+                    if c.result == 1 && c.i(4) != 0 {
+                        out.push_str(&format!("comboopen {i}
+"));
+                    }
                 }
                 2 => out.push_str(&format!("check {i} {}\n", c.i(2))),
                 _ => {}
@@ -331,6 +335,11 @@ fn poll(dir: &str, last: &mut u64) {
                 "editor tab {tab} trigger_sub {sub} players_page {players_page} ui_hidden {ui_hidden}
 "
             ));
+        }
+        #[cfg(not(test))]
+        if form_id == i64::from(crate::iced_ui::FORM_MODAL_DIALOG) && form_handle != 0 {
+            let mode = crate::iced_ui::fixture_modal_dialog_mode(core::ptr::with_exposed_provenance_mut(form_handle as usize));
+            out.push_str(&super::force::modal_dialog_line(mode));
         }
         out.push_str(&crate::iced_ui::fixture_lines());
         telemetry(&mut out);
@@ -509,6 +518,8 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0);
         result = "camera-moved";
+    } else if op == "dialog" && on_form && super::force::dialog(b) {
+        result = "dialog-shown";
     } else if op == "editorstep" && on_form {
         result = editor_step(seq, line);
     } else if has_control && op == "lselect" && five && control_op(Op::ListSelect, c) {
