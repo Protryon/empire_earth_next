@@ -933,8 +933,14 @@ pub(crate) fn route_op(
                 6 => (ROUTING_ROOM, None),
                 _ => return Some(0),
             };
-            let _guard =
-                kind.map(|k| crate::lanview::push_dialog_with_input(k, 0, 0, logic as isize, slot as usize, 0));
+            let _guard = kind.map(|k| {
+                crate::lanview::push_dialog_with_input(
+                    k,
+                    0,
+                    0,
+                    crate::lanview::DialogInputTarget { logic: logic as isize, slot: slot as usize, member: 0 },
+                )
+            });
             return dlg_do(logic, slot);
         }
         R::DialogReset => {
@@ -1382,9 +1388,7 @@ pub(crate) fn lobby_op(
                 crate::lanview::LobbyDialogKind::Password,
                 0,
                 0,
-                logic as isize,
-                LAN_PASSWORD as usize,
-                0,
+                crate::lanview::DialogInputTarget { logic: logic as isize, slot: LAN_PASSWORD as usize, member: 0 },
             );
             dlg_reset_do(logic, LAN_PASSWORD, 0)
         }

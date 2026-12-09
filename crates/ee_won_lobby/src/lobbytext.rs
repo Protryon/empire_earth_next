@@ -777,8 +777,14 @@ fn dialog_input(logic: isize, k: usize, member: isize) -> Option<isize> {
 }
 
 /// Sets `L->mDialog[k]->InputText(member)` to `text` (`false` outside the game or if the control has no Rust box).
-pub(crate) fn set_dialog_input(logic: isize, k: usize, member: isize, text: &str) -> bool {
-    let Some(input) = dlg_call(logic_dialog(logic, k), crate::lobbydlg::EeWonLobbyDlgCall::Slot, member, 0, 0) else {
+pub(crate) fn set_dialog_input(target: crate::lanview::DialogInputTarget, text: &str) -> bool {
+    let Some(input) = dlg_call(
+        logic_dialog(target.logic, target.slot),
+        crate::lobbydlg::EeWonLobbyDlgCall::Slot,
+        target.member,
+        0,
+        0,
+    ) else {
         return false;
     };
     let units: Vec<u32> = text.chars().map(u32::from).collect();

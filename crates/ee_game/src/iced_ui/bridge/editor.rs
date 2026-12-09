@@ -662,8 +662,8 @@ mod tests {
     }
 
     impl SeeHost for HideUiHost<'_> {
-        fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-            match op {
+        fn op(&mut self, id: u32, _p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+            match id {
                 EE_SCREENS_SEE_OP_CHECKED => i32::from(self.checked),
                 EE_SCREENS_SEE_OP_POST_VIEWPORT => {
                     self.posted = Some((*f, i[0] != 0));

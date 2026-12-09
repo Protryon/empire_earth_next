@@ -1021,10 +1021,10 @@ pub struct LobbyDialog {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct DialogInputTarget {
-    logic: isize,
-    slot: usize,
-    member: isize,
+pub(crate) struct DialogInputTarget {
+    pub logic: isize,
+    pub slot: usize,
+    pub member: isize,
 }
 
 #[derive(Clone, Debug)]
@@ -1058,19 +1058,16 @@ pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: 
     DialogGuard { _private: () }
 }
 
-/// Pushes the active modal dialog along with the `InputBox` slot `(logic, slot, member)` that receives text
+/// Pushes the active modal dialog along with the `InputBox` slot that receives text
 /// submitted from an external UI (`submit_add_friend` / `submit_password`).
 pub(crate) fn push_dialog_with_input(
     kind: LobbyDialogKind,
     title_ptr: isize,
     details_ptr: isize,
-    logic: isize,
-    slot: usize,
-    member: isize,
+    target: DialogInputTarget,
 ) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
-    let input = Some(DialogInputTarget { logic, slot, member });
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry { dialog, input }));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry { dialog, input: Some(target) }));
     DialogGuard { _private: () }
 }
 
@@ -1104,7 +1101,7 @@ fn submit_dialog_text(expected: LobbyDialogKind, value: &str) -> bool {
         return false;
     }
     if let Some(target) = entry.input {
-        let _ = crate::lobbytext::set_dialog_input(target.logic, target.slot, target.member, value);
+        let _ = crate::lobbytext::set_dialog_input(target, value);
     }
     LAST_SUBMITTED_DIALOG_TEXT.with(|s| *s.borrow_mut() = Some((expected, value.to_owned())));
     end_dialog(true);
@@ -1234,14 +1231,24 @@ mod tests {
         assert_eq!(take_last_submitted_dialog_text(), None);
 
         {
-            let _g = push_dialog_with_input(LobbyDialogKind::AddFriend, 0, 0, 0, 0, 0);
+            let _g = push_dialog_with_input(
+                LobbyDialogKind::AddFriend,
+                0,
+                0,
+                DialogInputTarget { logic: 0, slot: 0, member: 0 },
+            );
             assert!(!submit_password("wrong-dialog"));
             assert!(submit_add_friend("Alice"));
             assert_eq!(take_last_submitted_dialog_text(), Some((LobbyDialogKind::AddFriend, "Alice".into())));
         }
 
         {
-            let _g = push_dialog_with_input(LobbyDialogKind::Password, 0, 0, 0, 5, 0);
+            let _g = push_dialog_with_input(
+                LobbyDialogKind::Password,
+                0,
+                0,
+                DialogInputTarget { logic: 0, slot: 5, member: 0 },
+            );
             assert!(!submit_add_friend("wrong-dialog"));
             assert!(submit_password("hunter2"));
             assert_eq!(take_last_submitted_dialog_text(), Some((LobbyDialogKind::Password, "hunter2".into())));
