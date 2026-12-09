@@ -1830,3 +1830,131 @@ fn lazy_static_registration_and_unregister_lifecycle() {
     ren.clear_dynamic_meshes();
     assert!(ren.models_parts().0.get(mesh).is_none(), "unregistered mesh reclaimed on next teardown");
 }
+
+#[test]
+fn effects_draw_never_mutates_static_model_store_or_models_pass_pieces() {
+    use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use super::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
+    use super::shadows::static_shadow_mesh;
+    use super::textures::{Image, TextureLoad};
+    use super::{RecordTarget, Renderer};
+
+    let mut ren = Renderer::new();
+    let loaded = ren.load_gltf(&multi_material_hierarchy_gltf(), None, &[]).expect("load glTF");
+    let static_id = ren.model_store.insert(loaded);
+    assert!(ren.model_store().is_static(static_id));
+
+    let tex_static = Some(
+        ren.textures_mut()
+            .insert(Image { width: 1, height: 1, rgba: vec![200, 180, 160, 255] }, TextureLoad::default()),
+    );
+    let tex_effect = Some(
+        ren.textures_mut().insert(Image { width: 1, height: 1, rgba: vec![255, 64, 0, 255] }, TextureLoad::default()),
+    );
+    assert_ne!(tex_static, tex_effect);
+
+    let snapshot_static = {
+        let m = ren.model_store().get(static_id).unwrap();
+        (m.root.mesh, m.root.sub_models.len(), m.root.materials.clone())
+    };
+
+    let mut world = super::gltf_mesh::IDENTITY_TRANSFORM;
+    world[1][3] = 20.0;
+    let view = ModelView::default();
+    let baseline_draw = ModelDrawState {
+        world_transform: Some(world),
+        materials: vec![
+            MaterialDrawOverride { diffuse: Some([0.8, 0.7, 0.6]), texture: Some(tex_static), ..Default::default() },
+            MaterialDrawOverride { diffuse: Some([0.4, 0.5, 0.6]), texture: Some(tex_static), ..Default::default() },
+        ],
+        ..ModelDrawState::default()
+    };
+
+    // Frame 1: record the static model in RecordTarget::Models and capture its baseline pieces.
+    ren.begin_frame((64, 64));
+    assert!(
+        ren.record_model_for(RecordTarget::Models, static_id, &baseline_draw, &view, 1.0, ModelState::default()) > 0
+    );
+    let baseline_pieces = ren.frame_mut().unwrap().models.pieces.clone();
+    assert!(!baseline_pieces.is_empty());
+    assert_eq!(baseline_pieces[0].texture, tex_static);
+    assert_eq!(baseline_pieces[0].diffuse, [0.8, 0.7, 0.6, 1.0]);
+
+    // Draw the same static model through RecordTarget::Effects with a dynamic mesh key and modified material overrides.
+    let effect_key = MeshKey {
+        name: b"volcano_effect_uv_scroll".to_vec(),
+        vertices: 4,
+        frames: 1,
+        polygons: 2,
+        content_hash: 0xcafe,
+        ..MeshKey::default()
+    };
+    let effect_id = ren
+        .sync_dynamic_model(Some(static_id), std::slice::from_ref(&effect_key), |meshes| {
+            let mesh = meshes.id(effect_key.clone(), static_shadow_mesh);
+            let lods = meshes.get(mesh).unwrap().lods.clone();
+            Some(LoadedModel {
+                root: LoadedNode {
+                    mesh,
+                    key: effect_key.clone(),
+                    name: b"volcano_effect_uv_scroll".to_vec(),
+                    center: [0.0; 3],
+                    frame_radii: vec![2.0],
+                    frame_boxes: vec![ModelBounds::UNIT],
+                    internal_transforms: vec![super::gltf_mesh::IDENTITY_TRANSFORM],
+                    lods,
+                    materials: vec![LoadedMaterial {
+                        lod_ranges: vec![(0, 2)],
+                        diffuse: [1.0, 0.2, 0.0],
+                        ..Default::default()
+                    }],
+                    frame_count: 1,
+                    vertex_count: 4,
+                    sub_models: vec![],
+                },
+            })
+        })
+        .expect("dynamic effect model synced");
+    assert_ne!(effect_id, static_id);
+    assert!(ren.model_store().is_dynamic(effect_id));
+
+    let effect_draw = ModelDrawState {
+        world_transform: Some(world),
+        opacity: 0.5,
+        materials: vec![MaterialDrawOverride {
+            diffuse: Some([1.0, 0.1, 0.0]),
+            texture: Some(tex_effect),
+            ..Default::default()
+        }],
+        ..ModelDrawState::default()
+    };
+    assert!(
+        ren.record_model_for(RecordTarget::Effects, effect_id, &effect_draw, &view, 1.0, ModelState::default()) > 0
+    );
+    {
+        let effect_pieces = &ren.frame_mut().unwrap().effects.models.pieces;
+        assert_eq!(effect_pieces.len(), 1);
+        assert_eq!(effect_pieces[0].texture, tex_effect);
+        assert_eq!(effect_pieces[0].diffuse, [1.0, 0.1, 0.0, 0.5]);
+    }
+    ren.end_frame();
+
+    // Verify static ModelStore entry was untouched by the Effects draw.
+    assert!(ren.model_store().is_static(static_id));
+    {
+        let m = ren.model_store().get(static_id).unwrap();
+        assert_eq!(m.root.mesh, snapshot_static.0);
+        assert_eq!(m.root.sub_models.len(), snapshot_static.1);
+        assert_eq!(m.root.materials, snapshot_static.2);
+    }
+
+    // Frame 2 (and after clear_dynamic_meshes): subsequent RecordTarget::Models pieces are identical to baseline.
+    ren.clear_dynamic_meshes();
+    ren.begin_frame((64, 64));
+    assert!(
+        ren.record_model_for(RecordTarget::Models, static_id, &baseline_draw, &view, 1.0, ModelState::default()) > 0
+    );
+    let after_pieces = ren.frame_mut().unwrap().models.pieces.clone();
+    assert_eq!(after_pieces, baseline_pieces, "Effects draw must not alter subsequent Models-pass pieces");
+    ren.end_frame();
+}

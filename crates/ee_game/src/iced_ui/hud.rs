@@ -943,9 +943,9 @@ impl Form11Db {
 
 /// Clean seam between the HUD minimap widget and its pixel/texture producer.
 ///
-/// Under `render.engine == wgpu`, [`MinimapSource::GpuView`] binds `Renderer::minimap()`'s persistent
+/// In live wgpu rendering, [`MinimapSource::GpuView`] binds `Renderer::minimap()`'s persistent
 /// `wgpu::TextureView` directly into `iced_wgpu`'s render pass with zero GPU readback.
-/// Under `classic` (and CPU `iced_tiny_skia` golden tests), [`MinimapSource::CpuPixels`] or
+/// In CPU `iced_tiny_skia` golden tests (and software fallbacks), [`MinimapSource::CpuPixels`] or
 /// [`MinimapSource::GpuTexture`] provides an `image::Handle`.
 #[derive(Clone, Debug, Default)]
 pub enum MinimapSource {
@@ -1606,7 +1606,7 @@ impl HudScreen {
             .unwrap_or((128.0 / DESIGN.width, 128.0 / DESIGN.height))
     }
 
-    /// Installs a GPU-composited minimap snapshot from Renderer R3.8 (`render.engine == wgpu`).
+    /// Installs a GPU-composited minimap snapshot from Renderer R3.8.
     pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
         self.gpu_minimap = Some((revision, snapshot));
     }

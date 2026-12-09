@@ -628,12 +628,11 @@ impl EeGeModel {
         // `with_active_renderer` so destroying a model after DirectDraw teardown (mode switch / shutdown) still removes
         // its `ModelId` from `ModelStore` without leaking, while headless `ee-sim` (where GX is never initialized)
         // remains a no-op.
-        #[cfg(not(test))]
         {
             let static_id = m.render_model_id.take();
             let dyn_id = m.dynamic_render_model_id.take();
             if static_id.is_some() || dyn_id.is_some() {
-                crate::gx::ffi::with_initialized_renderer(|r| {
+                with_initialized_renderer(|r| {
                     if let Some(id) = static_id {
                         r.unregister_model(id);
                     }
@@ -952,15 +951,20 @@ impl EeGeModel {
         if self.parent == 0 {
             self.static_loaded = true;
         }
-        #[cfg(not(test))]
         if self.parent == 0 {
-            let old = self.render_model_id.take();
-            if let Some(id) = old {
-                crate::gx::ffi::with_initialized_renderer(|r| {
-                    r.unregister_model(id);
+            let old_static = self.render_model_id.take();
+            let old_dyn = self.dynamic_render_model_id.take();
+            if old_static.is_some() || old_dyn.is_some() {
+                with_initialized_renderer(|r| {
+                    if let Some(id) = old_static {
+                        r.unregister_model(id);
+                    }
+                    if let Some(id) = old_dyn {
+                        r.unregister_model(id);
+                    }
                 });
             }
-            crate::gx::ffi::with_active_renderer(|r| {
+            with_active_renderer(|r| {
                 self.render_model_id = r.register_cem_model(model, shared);
             });
         }
@@ -1747,8 +1751,165 @@ impl EeGeModel {
     pub fn is_static_loaded(&self) -> bool {
         self.static_loaded
     }
+    pub fn has_parent(&self) -> bool {
+        self.parent != 0
+    }
+    pub fn collision_id(&self) -> ee_sim::geom::collision::CollisionModelId {
+        self.collision_id
+    }
+
+    /// This GE model's mesh key: its name, its sub-model indices from the root, its vertex, frame and polygon counts,
+    /// and a 64-bit content hash over its frame-0 vertices and LOD-0 indices so distinct models with identical node
+    /// names and counts (such as maple vs spruce tree variants) or per-unit coloured rings never collide.
+    ///
+    /// # Safety
+    /// The model's name, vertex arrays, and polygon arrays are live.
+    pub unsafe fn mesh_key(&self, path: &[u32]) -> crate::renderer::models::MeshKey {
+        use crate::geval::vertarr::{EeGePolygonArray, EeGeVertexArray};
+        use crate::renderer::models::MeshHasher;
+        let name = self.name_handle();
+        let mut hasher = MeshHasher::default();
+        for c in self.center() {
+            hasher.write_f32(c);
+        }
+        hasher.write_u32(self.lod_count());
+        hasher.write_u32(self.material_count());
+        let va = self.vertex_array_handle(0);
+        if va != 0 {
+            let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(va);
+            match arr.rust.cast::<EeGeVertexArray>().as_ref() {
+                Some(EeGeVertexArray::Standard(a)) => {
+                    hasher.write_u32(0);
+                    for v in a.vertices() {
+                        hasher.write_f32(v.x);
+                        hasher.write_f32(v.y);
+                        hasher.write_f32(v.z);
+                        hasher.write_f32(v.nx);
+                        hasher.write_f32(v.ny);
+                        hasher.write_f32(v.nz);
+                        hasher.write_f32(v.tu);
+                        hasher.write_f32(v.tv);
+                    }
+                }
+                Some(EeGeVertexArray::Color(a)) => {
+                    hasher.write_u32(1);
+                    for v in a.vertices() {
+                        hasher.write_f32(v.x);
+                        hasher.write_f32(v.y);
+                        hasher.write_f32(v.z);
+                        hasher.write_f32(v.nx);
+                        hasher.write_f32(v.ny);
+                        hasher.write_f32(v.nz);
+                        hasher.write_u32(v.color);
+                        hasher.write_f32(v.tu);
+                        hasher.write_f32(v.tv);
+                    }
+                }
+                None => {}
+            }
+        }
+        let pa = self.polygon_array_handle(0);
+        if pa != 0 {
+            let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(pa);
+            if let Some(a) = arr.rust.cast::<EeGePolygonArray>().as_ref() {
+                for &idx in a.0.indices() {
+                    hasher.write_u16(idx);
+                }
+            }
+        }
+        crate::renderer::models::MeshKey {
+            name: if name == 0 { Vec::new() } else { cppobj::ustr(name).text_bytes().to_vec() },
+            path: path.to_vec(),
+            vertices: self.vertex_count(),
+            frames: self.frame_count(),
+            polygons: self.polygon_count(),
+            content_hash: hasher.finish(),
+        }
+    }
+
+    /// This GE model's mesh: every frame's vertex array (standard ones white, as the classic's copy), every level of
+    /// detail's polygon array.
+    ///
+    /// # Safety
+    /// The model's vertex arrays and polygon arrays are live.
+    pub unsafe fn mesh_data(&self) -> crate::renderer::models::MeshData {
+        use crate::geval::vertarr::{EeGePolygonArray, EeGeVertexArray};
+        use crate::renderer::models::{MeshData, ModelVertex};
+        let vertex_count = self.vertex_count();
+        let frame_count = self.frame_count();
+        let lod_count = self.lod_count();
+        let mut data = MeshData { vertex_count, frame_count, ..MeshData::default() };
+        for frame in 0..frame_count {
+            let array = self.vertex_array_handle(frame);
+            let rust = if array == 0 {
+                None
+            } else {
+                let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(array);
+                arr.rust.cast::<EeGeVertexArray>().as_ref()
+            };
+            let mut vertices: Vec<ModelVertex> = match rust {
+                Some(EeGeVertexArray::Standard(a)) => a
+                    .vertices()
+                    .iter()
+                    .map(|v| ModelVertex {
+                        position: [v.x, v.y, v.z],
+                        normal: [v.nx, v.ny, v.nz],
+                        color: 0xffff_ffff,
+                        uv: [v.tu, v.tv],
+                    })
+                    .collect(),
+                Some(EeGeVertexArray::Color(a)) => a
+                    .vertices()
+                    .iter()
+                    .map(|v| ModelVertex {
+                        position: [v.x, v.y, v.z],
+                        normal: [v.nx, v.ny, v.nz],
+                        color: v.color,
+                        uv: [v.tu, v.tv],
+                    })
+                    .collect(),
+                None => Vec::new(),
+            };
+            vertices.resize(vertex_count as usize, ModelVertex::default());
+            data.vertices.extend(vertices);
+        }
+        for lod in 0..lod_count {
+            let array = self.polygon_array_handle(lod);
+            let start = data.indices.len() as u32;
+            if array != 0 {
+                let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(array);
+                if let Some(a) = arr.rust.cast::<EeGePolygonArray>().as_ref() {
+                    data.indices.extend_from_slice(a.0.indices());
+                }
+            }
+            data.lods.push(start..data.indices.len() as u32);
+        }
+        data
+    }
+}
+
+fn with_initialized_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
+    #[cfg(not(test))]
+    {
+        crate::gx::ffi::with_initialized_renderer(f)
+    }
+    #[cfg(test)]
+    {
+        tests::with_initialized_test_renderer(f)
+    }
+}
+
+fn with_active_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
+    #[cfg(not(test))]
+    {
+        crate::gx::ffi::with_active_renderer(f)
+    }
+    #[cfg(test)]
+    {
+        tests::with_active_test_renderer(f)
+    }
 }
 
 #[cfg(test)]
 #[path = "modobj_tests.rs"]
-mod tests;
+pub(crate) mod tests;
