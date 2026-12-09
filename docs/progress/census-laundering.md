@@ -37,6 +37,7 @@ from the host's statement arguments (not from a typed lookup) says so in its SAF
 | `scenario::elements::free` (`Box::from_raw` of any integer) | 2 | (a) |
 | `scenario::entry::data_of`, `messages_of`, `manager_lists`, `with_element` | 32, 9, 26, 18 | (a) |
 | 31 fns with a `# Safety` doc and an `unsafe` body but a safe signature: host_fwd `cu`, `eu`, `dop`, `dm`, `ub`, `sr`, `lf`, `preload_post`; uc_host_fwd `uc`, `cls`; cu_view `cu_view`, `eu_view`, `ai_view`, `ck_view`, `us_view`, `upd_act_view`, `dop_view`; cu_fwd_view `put`, `eu_fwd`, `cu_fwd`; goal_fwd_view `goal_fwd`; grp_fwd_view `uh_fwd`; uai_fwd_view `upd_act_fwd`; player_native `body`; player_views `answer`; waypoints `list`; dop_calls `is_complex`; eu_describe `append`; pm `step_of_class`; scenario event_native `event`, world_views `capture_f` | 41 | (a) |
+| ee_game `gamecpp::mem_zeroed::<T>()` (safe `mem::zeroed` of any `T`) | 9 | (a). Found by the oracle: the scenario manager was zeroed whole, and its arrays are `Vec`s now (`attempted to zero-initialize`); its constructor builds them, and zeroes only the plain records |
 | `world::view::UnitView::of` / `by_id` (fell back to reading any address as a unit) | 31 | (b): every view comes from a `Units` arena lookup; the raw fallback (`unit_kind_at`) is gone |
 
 ## Census
@@ -52,11 +53,13 @@ Before: rust 59bdf152c; after: this branch.
 
 | ee_game | before | after | rise |
 |---|---|---|---|
-| unsafe_blocks | 2076 | 2091 | +15 (callers of the area-effect list readers, scenario handles) |
-| unsafe_total | 2491 | 2506 | +15 |
+| unsafe_blocks | 2076 | 2100 | +24 (callers of the area-effect list readers, scenario handles, `mem_zeroed`) |
+| unsafe_fn | 401 | 402 | +1 (`mem_zeroed`) |
+| unsafe_total | 2491 | 2516 | +25 |
 
 No other crate and no crust count changed. Per commit: unit_arrays readers +321; scenario Vec conversion -4
-(ee_game +9); Record and scenario-handle readers +258 (ee_game +6); the 31 dispatchers +72; UnitView 0.
+(ee_game +9); Record and scenario-handle readers +258 (ee_game +6); the 31 dispatchers +72; UnitView 0; `mem_zeroed` (ee_game
++10).
 
 Every rise is a previously-laundered dereference made explicit; nothing was lowered elsewhere to compensate. The
 ratchet (`--ratchet 59bdf152c`) fails on purpose for ee_sim and ee_game.
