@@ -895,3 +895,63 @@ links; -2 the retired GE setters), `unsafe_total` -9, `raw_ptr_fns` -1, `c_named
   `<= 0.0100%` but `world2d-placement` `0.4640%` (the iced HUD's placement text). Same numbers as the crater fix's
   merge, so no A/B against an `origin/rust` build was needed.
 - `two-games`: PASS (static share 0.5 in both games). `fixture_game.py --exercise editor`: PASS.
+
+### R4.5b Step 2 rest: animated textures, material textures in the draw state (2026-12-09, branch `r45c-textures`)
+
+What moved:
+
+- **A renderer-side animated texture** (`renderer::textures`): `AnimatedTextures` (typed generational ids) holds a
+  texture's frames as `TextureId`s (`<name>`, `<name>@<k>`, decoded by name once), the frame it shows now and its
+  `TextureStage` (MIP bias, addressing, colour/alpha operations: one per texture, as GE sets a format-0 texture's
+  stage on every frame). A material holds a `MaterialTexture`: the texture at a fixed frame (a unit's frame textures)
+  or at the frame it shows when drawn (`frame: None`); the walk resolves it at record time.
+- **Material textures in the draw state**: `model_texture`, `model_own_texture` (every material of the model and its
+  sub-models), `frame_textures` and `GfxCmd::ModelSetTexture` set `MaterialDrawOverride::texture` in the drawn root's
+  `ModelDrawState` (`set_material_texture`), sticky like the other overrides. `texture_frame` and `texture_wrap` still
+  set the GE texture, whose `SetFrame` and stage setters give the frame and stage to its renderer texture
+  (`EeGeTexture::render_texture`, positive only; a reload marks it stale and refills the same id).
+- **`ro_models::read_mats` retired**: the GE materials' textures, colours and opacities (written only by the loader
+  now) are taken once per `ModelId` at its first draw (`ModelStore::set_loaded_materials`, again after a dynamic
+  rebuild) instead of per draw with a sub-model walk. `MaterialDrawOverride`/`LoadedMaterial` lost their stage fields,
+  `lay_materials` and `cached_render_texture` are gone; `cu_material_texture` (a GE material write nothing read) too.
+- **A wgpu regression fixed on the way** (toward the classic baseline): a material holding a named animated
+  `GETexture` resolved to frame 0's file whatever `texture_frame` had set, so fires (`sfx_fire1`, 16 frames), sparks,
+  smoke trails, muzzle flashes, the click confirmation and the effect batches showed one frame. The classic drew
+  `GetFrameTexture`. No core or extended shot shows an animated effect past frame 0, so the reference runs do not
+  move; it is visible in play (a change toward the classic look, reported for the owner's approval).
+
+Census vs `origin/rust` (ratchet reports FAIL; every rise is honest): `ee_game` `unsafe_fn` +2
+(`ro_models::material_texture`, `db_media::texture_animation`: GE textures read by address, as `unsafe fn` with
+their contracts instead of safe readers), `unsafe_blocks` -1 (the arrow's dead material write); `ee_render`
+`unsafe_fn` +2 (the census counts the raster table's `unsafe fn` pointer type, `EeGfxRaster::material_texture` and
+its alias), `unsafe_blocks` -3 (the GE material texture writes), `unsafe_total` not above the base.
+
+Verification (Windows, merged with `origin/rust` 9d32ec8e9): both builds PASS; `rust_build.py gate` PASS (`ee_render`
+921, `ee_game` 1,610, `ee_sim` 2,673, no failure); oracle seed 2 PASS (106 digests, 4 without a golden);
+`gates.sh` GATES PASS (ai-game PT 10398, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT
+2966/2972); `core` vs `20261208-022505-A`: all `<= 0.0072%` but `stone-volcano` 1.4385% (the jitter mode),
+`industrial-home-near` 0.0237% (unsteady), `middle-home-near` 0.0305% (the citizen at 200-260, 560-640, the unit
+animation r4-step2 saw), crater 0% PASS; `extended` vs `20261208-024233-A`: all `<= 0.0100%`
+(`world2d-placement` 0.0071%); `two-games` PASS; editor exercise PASS. Not covered by any shot: an animated effect
+past frame 0 (fires), farms, the command arrow.
+
+Still on GE (3D): the base materials are read from the GE materials once (`record_for`), `frame_textures` reads the
+GE material texture indices, the texture handles in the `Raster` trait are still `GETexture*` (`EeGfxModel`), and
+`texture_frame`/`texture_wrap` write GE textures that push to the renderer. These go with step 5 (`texobj`).
+
+### R4.5b Step 3 rest (procedural models): inventory, not started
+
+`EeGfxModel` (`*mut c_void`) is both the model and the texture handle of the `Raster` trait (334 uses in 19 files).
+A typed procedural model needs, in order: (1) a separate texture handle type in the trait (`texture_frame`,
+`model_texture`, `load_texture`, `batch_draw`, ...); (2) a model handle enum (`Ge(GEModel*)` | `Built(BuiltModelId)`,
+`BuiltModelId` a generational id into a renderer table of `{ ModelId (dynamic, ModelStore), ModelDrawState, vertex
+and index data }`) taken by every model setter, `model_draw` recording a `Built` model straight from the table;
+(3) `create_model`/`create_sub_model`/`store_mesh`/`material_ranges`/`vertex_point`/`set_vertex_point`/
+`copy_vertices`/`model_bounds`/`model_normals`/scrolls on `Built` models operating on the table (the mesh re-keyed on
+change, as `sync_dynamic_model` does by content hash today); (4) the callers: `ro_units::load_media` (area and three
+selection rings, `store_mesh` per drawn unit), `effect_batch::create_planes`, `effect_farm` (ground/crops, sway via
+`set_vertex_point`, `copy_vertices`), `effect_quake`, `effect_weather` (rain drop), `effect_volcano` (vertex edits of
+a loaded model: stays `Ge`), `shadows`' quad, `cu_direct`/`ui15a_direct::cu_model_new` (the arrow:
+`ee_ge_modman_create`, `cu_point`/`cu_vertex*` vertex and polygon writes); (5) retire `GfxCmd::CreateModel`,
+`ee_ge_modman_create*` callers and the `geval/vertarr` uses they leave. The placement ghost is a unit's loaded model
+(stays `Ge` until step 4/6).

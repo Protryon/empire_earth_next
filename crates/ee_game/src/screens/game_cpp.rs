@@ -1696,7 +1696,6 @@ shims! {
     fn cu_set_texture(cu: usize, texture: usize) = uit_direct::cu_set_texture;
     fn texture_alpha_texture(texture: usize) = obj_direct::texture_alpha_texture;
     fn texture_color_texture(texture: usize) = obj_direct::texture_color_texture;
-    fn cu_material_texture(cu: usize) = cu_direct::cu_material_texture;
     fn cu_listener_dereference(cu: usize) = obj_direct::cu_listener_dereference;
     fn cu_model_dereference(cu: usize) = obj_direct::cu_model_dereference;
     fn cu_texture_dereference(cu: usize) = obj_direct::cu_texture_dereference;
