@@ -1340,7 +1340,28 @@ def scenes(g, a, summary):
         home = fixture_driver.camera(g)
     summary['home'] = home
     command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
-    stats_offset = 0
+    stats_offset = len(g.game_output())
+    game1_render_stats = None
+
+    def parse_render_stats(offset):
+        import re
+        tail = g.game_output()[offset:]
+        matches = re.findall(r'(\d+) static, (\d+) dynamic, (\d+) dynamic_rebuilds', tail)
+        if not matches:
+            return None
+        rows = [(int(s), int(d), int(r)) for s, d, r in matches]
+        total_static = sum(s for s, _, _ in rows)
+        total_dynamic = sum(d for _, d, _ in rows)
+        total_draws = total_static + total_dynamic
+        return dict(
+            frames=len(rows),
+            max_static=max(s for s, _, _ in rows),
+            min_rebuilds=min(r for _, _, r in rows),
+            total_static=total_static,
+            total_dynamic=total_dynamic,
+            total_rebuilds=sum(r for _, _, r in rows),
+            static_share=(total_static / total_draws) if total_draws > 0 else 0.0,
+        )
 
     def halt_at(pt):
         command(f'halt {form} 0 {pt}', ('halted',))
@@ -1416,6 +1437,10 @@ def scenes(g, a, summary):
                 halt_at(step['halt'])
             command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
         elif 'restart_game' in step:
+            game1_render_stats = parse_render_stats(stats_offset)
+            if game1_render_stats is not None:
+                summary['game1_render_stats'] = game1_render_stats
+                g.note(f'SCENE game1 render stats: {game1_render_stats}')
             command(f'freeze {form} 0 0', ('frozen',))
             command(f'halt {form} 0 0', ('halted',))
             seq = g.command(f'screenevent {GAME} {EV["mg_options"]}')
@@ -1441,28 +1466,26 @@ def scenes(g, a, summary):
             stats_offset = len(g.game_output())
             g.note(f'SCENE restarted game 2 at PT {first2} ({fixture_driver._fmt(home)})')
         elif 'assert_static_draws' in step:
-            import re
-            tail = g.game_output()[stats_offset:]
-            matches = re.findall(r'(\d+) static, (\d+) dynamic, (\d+) dynamic_rebuilds', tail)
-            if not matches:
+            stats_info = parse_render_stats(stats_offset)
+            if stats_info is None:
                 raise RuntimeError('SCENE assert_static_draws: no renderer stats lines recorded in game 2')
-            rows = [(int(s), int(d), int(r)) for s, d, r in matches]
-            max_static = max(s for s, _, _ in rows)
-            min_rebuilds = min(r for _, _, r in rows)
-            stats_info = dict(
-                frames=len(rows),
-                max_static=max_static,
-                min_rebuilds=min_rebuilds,
-                total_static=sum(s for s, _, _ in rows),
-                total_dynamic=sum(d for _, d, _ in rows),
-                total_rebuilds=sum(r for _, _, r in rows),
-            )
             summary['game2_render_stats'] = stats_info
             g.note(f'SCENE game2 render stats: {stats_info}')
-            if max_static <= 0:
+            if game1_render_stats is None or game1_render_stats['total_static'] <= 0:
+                raise RuntimeError(
+                    f'SCENE assert_static_draws: expected static_draws > 0 in game 1 baseline, got {game1_render_stats}')
+            if stats_info['total_static'] <= 0 or stats_info['max_static'] <= 0:
                 raise RuntimeError(f'SCENE assert_static_draws: expected static_draws > 0 in game 2, got {stats_info}')
-            if min_rebuilds != 0:
-                raise RuntimeError(f'SCENE assert_static_draws: expected steady frame with 0 dynamic_rebuilds in game 2, got {stats_info}')
+            if stats_info['min_rebuilds'] != 0:
+                raise RuntimeError(
+                    f'SCENE assert_static_draws: expected steady frame with 0 dynamic_rebuilds in game 2, got {stats_info}')
+            g1_share = game1_render_stats['static_share']
+            g2_share = stats_info['static_share']
+            min_share = 0.9 * g1_share
+            if g2_share < min_share:
+                raise RuntimeError(
+                    f'SCENE assert_static_draws: game 2 static draw share {g2_share:.4f} dropped below '
+                    f'0.9 * game 1 share ({min_share:.4f}; game1={game1_render_stats}, game2={stats_info})')
         elif 'shot' in step:
             if 'zoom' in step:
                 command(f'zoom {form} 0 {step["zoom"]}', ('zoomed',))

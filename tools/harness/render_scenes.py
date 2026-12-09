@@ -163,14 +163,14 @@ SETS = {
         ]),
     ],
     # two games in one session: verifies persistent static models survive map_destroy() (`clear_dynamic_meshes`)
-    # and the second game draws unit/building models directly from ModelStore (`static_draws > 0`) with parity
+    # and the second game retains Game 1's static draw share (`total_static / (total_static + total_dynamic)`).
     'two-games': [
         dict(name='two-games', lobby={}, ai_players=1, render_stats=1, steps=[
             dict(halt=60),
-            dict(shot='game1-home-near', at=(0, 0), zoom=NEAR),
+            dict(shot='two-games-g1-near', at=(0, 0), zoom=NEAR),
             dict(restart_game=60),
-            dict(shot='stone-home-near', at=(0, 0), zoom=NEAR),
-            dict(shot='stone-home-mid', at=(0, 0), zoom=MID),
+            dict(shot='two-games-g2-near', at=(0, 0), zoom=NEAR),
+            dict(shot='two-games-g2-mid', at=(0, 0), zoom=MID),
             dict(assert_static_draws=True),
         ]),
     ],
