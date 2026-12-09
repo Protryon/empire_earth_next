@@ -92,6 +92,11 @@ pub trait Effects: Sync {
         let _ = index;
         0
     }
+    /// `EEGraphicEffect::Get(index)`'s fields copy, if the index is in range and populated.
+    fn graphic_effect_fields(&self, index: u32) -> Option<ee_data::tables::EeDataGraphicEffectFields> {
+        let _ = index;
+        None
+    }
 }
 
 /// The effects before any are registered (and in the tests that register none): every entry point makes nothing
