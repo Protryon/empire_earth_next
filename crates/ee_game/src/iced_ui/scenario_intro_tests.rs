@@ -224,3 +224,38 @@ fn map_backdrop_spans_the_window_as_ubfull_draws_it() {
     // a picture of one pixel (or none) covers the window exactly
     assert_eq!(theme::map_backdrop_size(1, 0, Size::new(1024.0, 768.0)), Size::new(1024.0, 768.0));
 }
+
+#[test]
+fn overflowing_history_scrolls_and_resets_on_page_switch() {
+    theme::load_test_fonts();
+    let mut snap = sample_snapshot(false);
+    snap.history = (0..45)
+        .map(|i| format!("Paragraph line {i}: Roman legions marched across the Alps."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), snap);
+    dlg.update(Message::Press(2));
+    assert_eq!(dlg.page(), Page::History);
+    {
+        let mut ui_top = simulator(&dlg);
+        ui_top.find("Paragraph line 0: Roman legions marched across the Alps.").expect("line 0 visible at top");
+        assert!(ui_top.find("Paragraph line 40: Roman legions marched across the Alps.").is_err());
+    }
+
+    // Scrolling advances the visible line window.
+    assert_eq!(dlg.update(Message::ScrollSet(15)), None);
+    {
+        let mut ui_scrolled = simulator(&dlg);
+        ui_scrolled
+            .find("Paragraph line 15: Roman legions marched across the Alps.")
+            .expect("line 15 visible after scroll");
+        assert!(ui_scrolled.find("Paragraph line 0: Roman legions marched across the Alps.").is_err());
+    }
+
+    // Switching pages resets the scroll offset back to 0.
+    dlg.update(Message::Press(1));
+    assert_eq!(dlg.page(), Page::Briefing);
+    dlg.update(Message::Press(2));
+    let mut ui_reset = simulator(&dlg);
+    ui_reset.find("Paragraph line 0: Roman legions marched across the Alps.").expect("line 0 visible after reset");
+}
