@@ -7,7 +7,7 @@
 //! edit box for text/password prompts.
 //!
 //! State is read from the live `EEUIFError` toolkit form controls via [`ModalDialogHost`]; button clicks, edit-box
-//! changes, and Enter/Escape keys route back through `bridge::dialogs` (`ButtonUp` on controls 1..=3 and `SetEditText`
+//! changes, and Enter submissions route back through `bridge::dialogs` (`ButtonUp` on controls 1..=3 and `SetEditText`
 //! on control 4).
 
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, PlacedGlyph, ProbeWrap, SkinnedPanel, UiRenderer};
@@ -172,7 +172,6 @@ pub enum Message {
     PressCancel,
     EditChanged(String),
     Submit,
-    Escape,
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -269,12 +268,6 @@ impl ModalDialogScreen {
                     vec![Action::TriggerButton(CTL_OK)]
                 }
                 DialogMode::Message { show_ok: false } | DialogMode::Cancel => Vec::new(),
-            },
-            Message::Escape => match self.snapshot.mode {
-                DialogMode::Cancel | DialogMode::YesNoCancel => vec![Action::TriggerButton(CTL_CANCEL)],
-                DialogMode::Question => vec![Action::TriggerButton(CTL_NO)],
-                DialogMode::Message { show_ok: true } => vec![Action::TriggerButton(CTL_OK)],
-                DialogMode::Message { show_ok: false } | DialogMode::Password => Vec::new(),
             },
         }
     }
