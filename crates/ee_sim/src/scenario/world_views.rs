@@ -647,9 +647,9 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WX_TECH_KIND => {
                     Some(effect_node(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64))
                 }
-                EE_SCENARIO_WX_TREE_END_EPOCH => Some(
-                    player(a[0]).and_then(|p| p.tech_tree()).map_or(0, |k| rec(k.fields(), |f| f.mEndEpoch) as i64),
-                ),
+                EE_SCENARIO_WX_TREE_END_EPOCH => {
+                    Some(player(a[0]).and_then(|p| p.tech_tree()).map_or(0, |k| k.with_fields(|f| f.mEndEpoch) as i64))
+                }
                 EE_SCENARIO_WX_EPOCH_COUNT => Some(epoch_count()),
                 EE_SCENARIO_WX_TECH_EPOCH_ZERO => Some(effect_node(a[0])?.update(|f| {
                     f.mEpoch = 0;
@@ -666,7 +666,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                     f.mIsUnitMediaLoaded = true;
                     true
                 })),
-                EE_SCENARIO_WX_TREE_WONDERS_ZERO => Some(put_rec(player(a[0])?.tech_tree()?.fields(), |f| {
+                EE_SCENARIO_WX_TREE_WONDERS_ZERO => Some(player(a[0])?.tech_tree()?.update(|f| {
                     f.mEpochsBeforeWonders = 0;
                     0i64
                 })),
@@ -956,7 +956,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }) as i64,
             EE_SCENARIO_EV_TREE_SET_MEDIA => {
                 let v = a[1] as i32;
-                put_rec(player_of(a[0])?.tech_tree()?.fields(), |f| {
+                player_of(a[0])?.tech_tree()?.update(|f| {
                     f.mMediaID = v;
                     v
                 }) as i64

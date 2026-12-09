@@ -14,19 +14,18 @@
 use std::marker::PhantomData;
 
 use crate::cp::fields::EeCpFields;
-use crate::ids::TechNodeId;
+use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{
     EeTechHostFn, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, EE_TECH_HOST_EPOCH,
     EE_TECH_HOST_EPOCHS, EE_TECH_HOST_NODE,
 };
 use crate::tech::store;
-use crate::world::heads::TechTreeHead;
 use crate::world::view::{PlayerView, Record, WorldRead};
 
-/// A player's tech tree (an `EETechTree*`).
+/// A player's tech tree: its id in the world's tech store.
 #[derive(Clone, Copy)]
 pub struct TechTreeView<'t> {
-    object: usize,
+    id: TechTreeId,
     _t: PhantomData<&'t WorldRead>,
 }
 
@@ -41,8 +40,8 @@ pub struct NodeView<'t> {
 impl<'t> PlayerView<'t> {
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
-        let tree = self.player().objects.mTechnologies.raw();
-        (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
+        let id = TechTreeId::from_raw(self.player().objects.mTechnologies.raw() as u64)?;
+        Some(TechTreeView { id, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
     pub fn computer_fields(&self) -> Record<'t, EeCpFields> {
@@ -52,22 +51,33 @@ impl<'t> PlayerView<'t> {
 }
 
 impl<'t> TechTreeView<'t> {
-    /// The view of the tree `handle` (None for 0).
-    pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
+    /// The view of the tree `id`.
+    pub fn of_id(token: &'t WorldRead, id: TechTreeId) -> Self {
         let _ = token;
-        (handle != 0).then_some(TechTreeView { object: handle as usize, _t: PhantomData })
+        TechTreeView { id, _t: PhantomData }
+    }
+    /// The view of the tree `handle` ([`TechTreeId::to_raw`]; None for 0).
+    pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
+        TechTreeId::from_raw(handle).map(|id| Self::of_id(token, id))
+    }
+    /// The tree's id in the world's tech store.
+    pub fn tree_id(&self) -> TechTreeId {
+        self.id
     }
     pub fn handle(&self) -> u64 {
-        self.object as u64
+        self.id.to_raw()
     }
-    /// The tree's record (`EeTechTreeFields`)
-    pub fn fields(&self) -> Record<'t, EeTechTreeFields> {
-        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-        unsafe { Record::at_offset(self.object, std::mem::offset_of!(TechTreeHead, fields) as u64) }
+    /// Reads the tree's record (`EeTechTreeFields`) in a short window.
+    pub fn with_fields<R>(&self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+        store::with_tree(self.id, f)
+    }
+    /// Changes the tree's record (a write through a view: the scenario hosts' statements).
+    pub fn update<R>(&self, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
+        store::with_tree_mut(self.id, f)
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
-        self.fields().get().mCurrentEpoch as i64
+        store::with_tree(self.id, |t| t.mCurrentEpoch as i64)
     }
 
     fn host(&self, op: i32, io: &mut EeTechHostIo) -> i32 {
@@ -85,7 +95,7 @@ impl<'t> TechTreeView<'t> {
                 f
             }
         };
-        f(crate::tech::nodes::TechCtx(self.object), op, io)
+        f(crate::tech::nodes::TechCtx(self.id.to_raw() as usize), op, io)
     }
 
     fn node_of(r: Option<TechNodeId>) -> Option<NodeView<'t>> {

@@ -43,15 +43,13 @@ const TB_PREHISTORIC_AGE: i32 = 30145;
 
 /// The tree's player index (`mPlayerIndex`).
 pub(crate) fn player_index(tree: P) -> i32 {
-    ob::tf(tree).mPlayerIndex
+    ob::with_tree(tree, |t| t.mPlayerIndex)
 }
 
 /// The tree's player pointer (`mPlayer`; 0 when none is set).
 pub(crate) fn player_pointer(tree: P) -> P {
-    ob::tf(tree).mPlayer as P
+    ob::with_tree(tree, |t| t.mPlayer.raw() as P)
 }
-
-pub(crate) use super::objects::tree_fields;
 
 pub(crate) fn data_of(node: TechNodeId) -> EeTechNodeDataFields {
     ob::nd(node)
@@ -185,38 +183,35 @@ pub fn ee_gamecpp_tech_epoch_assign(e: TechNodeId, o: TechNodeId) {
 /// The EETechTree constructor's body: every epoch, the prehistoric one current, the end the last.
 pub fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
     let tree = tree as P;
-    {
-        let t = ob::tf(tree);
+    let end_epoch = ee_tech_epoch_count() as i32 - 1;
+    ob::with_tree_mut(tree, |t| {
         t.mCurrentEpoch = 0;
         t.mStartEpoch = 0;
-        t.mEndEpoch = ee_tech_epoch_count() as i32 - 1;
+        t.mEndEpoch = end_epoch;
         t.mMediaID = 0;
         t.mEpochNameID = TB_PREHISTORIC_AGE;
         t.mIsLoaded = false;
         t.mSaved = None;
         t.mEpochsBeforeWonders = 1;
         t.mPlayerIndex = 0;
-        t.mPlayer = std::ptr::null_mut();
+        t.mPlayer = ee_sim::units::player_objects::HumanPlayerHandle::NONE;
         t.mEpochs = None;
-    }
+    });
     ob::epochs_resize(tree, ee_tech_epoch_count() as i64);
 }
 
 /// EETechTree::operator=: another tree's epochs (deep copies), epoch range and player; the copy is not loaded.
 pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_void) -> *mut c_void {
     let (t, o) = (tree as P, other as P);
-    {
-        let (cur, start, end, idx, pl) = {
-            let of = ob::tf(o);
-            (of.mCurrentEpoch, of.mStartEpoch, of.mEndEpoch, of.mPlayerIndex, of.mPlayer)
-        };
-        let tf = ob::tf(t);
+    let (cur, start, end, idx, pl) =
+        ob::with_tree(o, |of| (of.mCurrentEpoch, of.mStartEpoch, of.mEndEpoch, of.mPlayerIndex, of.mPlayer));
+    ob::with_tree_mut(t, |tf| {
         tf.mCurrentEpoch = cur;
         tf.mStartEpoch = start;
         tf.mEndEpoch = end;
         tf.mPlayerIndex = idx;
         tf.mPlayer = pl;
-    }
+    });
     let count = ob::epoch_count(o);
     ob::epochs_resize(t, count);
     for i in 0..count {
@@ -224,16 +219,17 @@ pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_voi
         ob::set_tree(epoch, t);
         ee_gamecpp_tech_epoch_assign(epoch, ob::epoch_at(o, i));
     }
-    ob::tf(t).mIsLoaded = false;
+    ob::with_tree_mut(t, |tf| tf.mIsLoaded = false);
     tree
 }
 
 /// EETechTree::SetPlayer: the tree's player and, for a player, its index.
 pub(crate) fn ee_gamecpp_tech_set_player(tree: *mut c_void, player: *mut c_void) {
-    ob::tf(tree as P).mPlayer = player.cast();
+    let handle = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(player.cast());
+    ob::with_tree_mut(tree as P, |t| t.mPlayer = handle);
     if !player.is_null() {
         let index = ob::player_id(player as P) as i32;
-        ob::tf(tree as P).mPlayerIndex = index;
+        ob::with_tree_mut(tree as P, |t| t.mPlayerIndex = index);
     }
 }
 
@@ -298,7 +294,7 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
     let (_, family) = class_family();
     let f = node_record(n);
     let tree = ob::tree_of(n);
-    let start = ob::tf(tree).mStartEpoch;
+    let start = ob::with_tree(tree, |t| t.mStartEpoch);
     let result = ee_tech_needs_unit_media(
         family.is_some(),
         family.unwrap_or(-1),
@@ -311,18 +307,33 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
         let (unit_class, family) = class_family();
         let nf = ob::nf(n);
         let nd = store::data_fields(n);
-        let tf = (tree != 0).then(|| &*ob::tf(tree));
-        ee_tech_capture_node_walk(
-            10,
-            None,
-            -1,
-            Some(&nf),
-            nd.as_ref(),
-            tf,
-            unit_class,
-            family.unwrap_or(-1),
-            result as i32,
-        );
+        if let Some(tid) = ob::tree_id(tree) {
+            store::with_tree(tid, |tf| {
+                ee_tech_capture_node_walk(
+                    10,
+                    None,
+                    -1,
+                    Some(&nf),
+                    nd.as_ref(),
+                    Some(tf),
+                    unit_class,
+                    family.unwrap_or(-1),
+                    result as i32,
+                );
+            });
+        } else {
+            ee_tech_capture_node_walk(
+                10,
+                None,
+                -1,
+                Some(&nf),
+                nd.as_ref(),
+                None,
+                unit_class,
+                family.unwrap_or(-1),
+                result as i32,
+            );
+        }
     }
     result
 }
@@ -382,18 +393,15 @@ pub(crate) fn ee_gamecpp_tech_tree_save(
 ) -> i32 {
     let mut context = TbSave { tree: tree as P, file: file as P };
     let op = if load { EeTechTreeOp::Load } else { EeTechTreeOp::Save };
-    // SAFETY: the context outlives the walk; the tree's record is live
-    {
-        ee_tech_walk_tree(
-            core::ptr::from_mut(&mut context).cast(),
-            tb_save_host,
-            op,
-            tree_fields(tree as P),
-            major as i32,
-            minor as i32,
-            std::ptr::null_mut(),
-        ) as i32
-    }
+    ee_tech_walk_tree(
+        ee_sim::tech::nodes::TechCtx::from_ptr(core::ptr::from_mut(&mut context)),
+        tb_save_host,
+        op,
+        ob::live_tree(tree as P),
+        major as i32,
+        minor as i32,
+        std::ptr::null_mut(),
+    ) as i32
 }
 
 /// A capture record (EESimCaptureRecord): the payload's bytes, committed whole.

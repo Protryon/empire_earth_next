@@ -40,11 +40,7 @@ fn node_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, n: TechNo
     let count = h.epoch_count();
     let nf = read_node(n);
     let df = crate::tech::store::data_fields(n);
-    let b = if t.0.is_null() {
-        node_bytes(&nf, df.as_ref(), None, count as i32)
-    } else {
-        t.with_ref(|tf| node_bytes(&nf, df.as_ref(), Some(tf), count as i32))
-    };
+    let b = t.with_ref(|tf| node_bytes(&nf, df.as_ref(), Some(tf), count as i32));
     r.0.extend_from_slice(&b.0);
 }
 
@@ -244,16 +240,11 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
     let player = player_index(h);
     let count = h.epoch_count();
     let node_snap = io.node.map(|n| (read_node(n), crate::tech::store::data_fields(n)));
-    if t.0.is_null() {
-        let node = node_snap.as_ref().map(|(nf, df)| (nf, df.as_ref(), None));
-        walk_record(kind, player, count, None, node, a, b, result);
-    } else {
-        t.with_ref(|tf| {
-            let tree = (with_tree != 0).then_some(tf);
-            let node = node_snap.as_ref().map(|(nf, df)| (nf, df.as_ref(), Some(tf)));
-            walk_record(kind, player, count, tree, node, a, b, result);
-        });
-    }
+    t.with_ref(|tf| {
+        let tree = (with_tree != 0).then_some(tf);
+        let node = node_snap.as_ref().map(|(nf, df)| (nf, df.as_ref(), Some(tf)));
+        walk_record(kind, player, count, tree, node, a, b, result);
+    });
 }
 
 /// TNWK / TNMT of a walk (a node's NeedsUnitMedia, kind 10; an epoch's GetBuildTime, 6): `node` and `data` may be
@@ -302,8 +293,8 @@ mod tests {
         node.mIsAvailable = true;
         let data = EeTechNodeDataFields { mID: 1000, mKind: 3, ..Default::default() };
         let n = crate::tech::store::test_node(node, Some(data), false);
-        let mut fields = EeTechTreeFields::default();
-        let t = Tree(&mut fields);
+        let tree_id = crate::tech::store::new_tree();
+        let t = Tree(tree_id);
         let mut h = Host { log: Vec::new() };
         assert_eq!(research_node(&mut h, t, n, std::ptr::null_mut()), tree::RESULT_RESEARCHED);
         assert!(read_node(n).mIsResearched);

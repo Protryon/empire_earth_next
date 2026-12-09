@@ -1493,8 +1493,7 @@ pub(crate) fn sh_select_tab(_control: usize, tab: u8, page: i32) {
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize) {
-    // SAFETY: live tech tree's player record
-    let player = unsafe { (*crate::tech_tree::objects::tree_fields(tree)).mPlayer as u64 };
+    let player = crate::tech_tree::load::player_pointer(tree) as u64;
     // SAFETY: live player's RTS record
     let pid = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID as u32 };
     se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_MARK_CHANGED, pid, 0);

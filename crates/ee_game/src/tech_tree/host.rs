@@ -136,9 +136,9 @@ pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) 
 
 /// The epoch's name (the current epoch's, or `epoch`'s) posted, then the group panel refreshed.
 fn show_epoch_name(tree: P, epoch: Option<i64>) {
-    let epoch = epoch.unwrap_or_else(|| ob::tf(tree).mCurrentEpoch as i64);
+    let epoch = epoch.unwrap_or_else(|| ob::with_tree(tree, |t| t.mCurrentEpoch as i64));
     let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as i32;
-    ob::tf(tree).mEpochNameID = title;
+    ob::with_tree_mut(tree, |t| t.mEpochNameID = title);
     // gUserInterface->PostShowEpochName()
     crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
@@ -338,12 +338,11 @@ pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> i32 {
         count += 1;
     }
     ee_tech_set_epoch_count(count as i32);
-    {
-        let t = ob::tf(tree);
+    ob::with_tree_mut(tree, |t| {
         t.mStartEpoch = 0;
         t.mIsLoaded = false;
         t.mEndEpoch = (count - 1) as i32;
-    }
+    });
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result as i32
 }
@@ -423,7 +422,7 @@ pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i3
         let epoch = node_fields(node).mEpoch;
         input.wonder_epoch_scaled = d.mKind == 4 && epoch != 0;
         if input.wonder_epoch_scaled {
-            input.epochs_since = ob::tf(tree).mCurrentEpoch - epoch;
+            input.epochs_since = ob::with_tree(tree, |t| t.mCurrentEpoch) - epoch;
             // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
             input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
@@ -475,7 +474,8 @@ fn capture_cost(node: TechNodeId, kind: i32, resource: i32, unit_class: i32, sca
         return;
     }
     let tree = ob::tree_of(node);
-    let (player, epoch) = if tree != 0 { (load::player_index(tree), ob::tf(tree).mCurrentEpoch) } else { (-1, -1) };
+    let (player, epoch) =
+        if tree != 0 { (load::player_index(tree), ob::with_tree(tree, |t| t.mCurrentEpoch)) } else { (-1, -1) };
     ee_tech_capture_cost(kind, player, node_data(node).mID, epoch, resource, unit_class, scale, cost);
 }
 
@@ -490,8 +490,7 @@ pub fn ee_gamecpp_tech_node_get_cost(node: TechNodeId, resource: i32, unit_class
 /// variant's first, second or later epoch cost factor: ee_sim's `ee_tech_epoch_cost_scale`), recorded (TCST kind 1).
 pub fn ee_gamecpp_tech_epoch_get_cost(epoch: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
     let v = world_variant_ref();
-    let t = ob::tf(ob::tree_of(epoch));
-    let epochs = t.mCurrentEpoch.wrapping_sub(t.mStartEpoch) as u32;
+    let epochs = ob::with_tree(ob::tree_of(epoch), |t| t.mCurrentEpoch.wrapping_sub(t.mStartEpoch) as u32);
     let s = ee_tech_epoch_cost_scale(
         epochs,
         v.mEpochCostFactor,
