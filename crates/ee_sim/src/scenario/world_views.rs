@@ -1139,7 +1139,7 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
 ///
 /// # Safety
 /// As [`capture`].
-pub fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
+pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
     use crate::scenario::area_fields::EeScenarioAreaFields;
     use crate::scenario::entry::EE_SCENARIO_EN_AREA_FIELDS;
     use crate::scenario::sm_capture::*;

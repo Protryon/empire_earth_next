@@ -610,9 +610,11 @@ pub mod game {
             match op {
                 // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind
                 // (dop_calls.rs; were the hosts' virtual calls)
-                EE_UNITS_DM_IS_COMPLEX => return i64::from(crate::units::dop_calls::is_complex(a)),
+                // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+                EE_UNITS_DM_IS_COMPLEX => return i64::from(unsafe { crate::units::dop_calls::is_complex(a) }),
                 EE_UNITS_DM_COMPLEX_OF => {
-                    return if crate::units::dop_calls::is_complex(a) { a as i64 } else { 0 };
+                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+                    return if unsafe { crate::units::dop_calls::is_complex(a) } { a as i64 } else { 0 };
                 }
                 EE_UNITS_DM_CLEAR | EE_UNITS_DM_COMPLEX_CLEAR => {
                     let d = a as usize as *mut c_void;
@@ -693,7 +695,8 @@ pub mod game {
             }
             // SAFETY: the manager's objects, live for the body (the C++ member's caller holds them)
             {
-                crate::units::host_fwd::dm(op, a, b, c)
+                // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+                unsafe { crate::units::host_fwd::dm(op, a, b, c) }
                     .unwrap_or_else(|| (crate::host::game().ee_units_dm_host)(op, a, b, c))
             }
         }

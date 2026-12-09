@@ -80,7 +80,7 @@ thread_local! {
 ///
 /// # Safety
 /// As the host's: `a` a unit id (or a class index), `b` a unit, `c` and `d` values.
-pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::cu_body::game::ee_units_cu_body;
     let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)

@@ -878,7 +878,7 @@ impl PlayerHost for FnHost {
         let (player, f, stats) = (self.player, self.f, self.stats);
         let direct = |op: i32, io: &mut EeUnitsPlayerIo| -> Option<i64> {
             // SAFETY: the C++ passes a live player and the operations' live objects, holding the world
-            if let Some(v) = crate::units::player_views::answer(player as u64, op, io) {
+            if let Some(v) = unsafe { crate::units::player_views::answer(player as u64, op, io) } {
                 return Some(v);
             }
             if let Some(v) = crate::units::player_upgrades::player(op, player as u64, io) {

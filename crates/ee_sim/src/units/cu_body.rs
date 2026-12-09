@@ -1104,10 +1104,12 @@ pub mod game {
                 }
                 _ => {}
             }
-            if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            if let Some(v) = unsafe { crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) } {
                 return v;
             }
-            if let Some(v) = crate::units::cu_view::cu_view(op, unit, a, b, c, f) {
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            if let Some(v) = unsafe { crate::units::cu_view::cu_view(op, unit, a, b, c, f) } {
                 return v;
             }
             (crate::host::game().ee_units_cu_host)(op, unit, a, b, c, Some(f))

@@ -583,7 +583,7 @@ use crate::astar::cm_unit::PATH_NON_SPACE;
 ///
 /// # Safety
 /// `player` a live player, the preloading object live.
-pub(crate) fn preload_post(message: u32, player: u64, value: i32) {
+pub(crate) unsafe fn preload_post(message: u32, player: u64, value: i32) {
     let id = player_id_of(player) as i32;
     // SAFETY: the caller's contract
     unsafe {
@@ -680,7 +680,7 @@ pub(crate) fn map_size(b: i64) -> i64 {
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object.
-pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
@@ -1577,7 +1577,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
-pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::world::unit_arrays::{mut_at, ref_at, slice_at, slice_at_mut};
     let cls_links = |cls: u64| {
         // SAFETY: a live record (host contract, unverified: census-laundering.md)
@@ -1923,7 +1923,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
 ///
 /// # Safety
 /// As the hosts': live objects.
-pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::world::unit_arrays::{mut_at, ref_at};
     let cls_fields = |u: u64| {
         // SAFETY: a live record (host contract, unverified: census-laundering.md)
@@ -2117,7 +2117,7 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
@@ -2394,13 +2394,15 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             ))
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_POST_LOAD => {
-            preload_post(0x404, a, b as i32);
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            unsafe { preload_post(0x404, a, b as i32) };
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_POST_UNLOAD => {
             let g = g_ref();
             let class = class_type_of(g.mUnitClass as u64) as i32;
-            preload_post(0x409, g.mPlayer as u64, class);
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            unsafe { preload_post(0x409, g.mPlayer as u64, class) };
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
@@ -2446,7 +2448,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 ///
 /// # Safety
 /// As the host's: the handles live objects of the statement's kinds.
-pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_body::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
@@ -2865,7 +2867,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
 ///
 /// # Safety
 /// As the host's: `unit` the searching complex unit, `a` the statement's object, `f` its floats.
-pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_search::*;
     let complex_of = |u: u64| crate::units::rec::complex_handle(u);
     Some(match op {
@@ -3284,7 +3286,7 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
 ///
 /// # Safety
 /// As the host's: the handles live objects of the statement's kinds.
-pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_fill::*;
     use crate::units::uu_line::*;
     use crate::world::unit_arrays::{mut_at, ref_at};

@@ -270,7 +270,8 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
                 1,
             ) != 0,
         ),
-        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => crate::units::waypoints::list(object).len() as u32,
+        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => unsafe { crate::units::waypoints::list(object) }.len() as u32,
         crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => crate::units::goal_obj::goal_path_attempts(goal) as u32,
         EE_COMBAT_Q_TARGETABLE => {
             let class = crate::units::rec::unit_class_handle(object);

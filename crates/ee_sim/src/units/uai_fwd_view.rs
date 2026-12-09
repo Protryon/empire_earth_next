@@ -428,7 +428,7 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
 ///
 /// # Safety
 /// `ctx` is a sequence's live `EEUpdateContext`; `a` the case's object or value.
-pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
+pub(crate) unsafe fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     use crate::world::unit_arrays::{mut_at, ref_at, slice_at};
     let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
     Some(match code {

@@ -212,7 +212,8 @@ pub mod game {
                         as u64;
                 return crate::astar::world_view::registered().random_continent(5, random) as i64;
             }
-            EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            EE_CP_HERD_UNIT_WAYPOINTS => return unsafe { crate::units::waypoints::list(a) }.len() as i64,
             EE_CP_HERD_UNIT_MODEL => {
                 // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
                 let stats = with_unit(a, |u| crate::ids::StatsHandle::opt_raw(u.unit.mStats)).unwrap_or(0);
@@ -405,7 +406,8 @@ pub mod game {
                 .unwrap_or(0);
             }
             EE_CP_HERD_WAYPOINT => {
-                let w = crate::units::waypoints::list(a).get(v[0] as usize).map_or([0.0; 3], |w| w.location);
+                // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+                let w = unsafe { crate::units::waypoints::list(a) }.get(v[0] as usize).map_or([0.0; 3], |w| w.location);
                 io.f[..3].copy_from_slice(&w);
             }
             EE_CP_HERD_POSITION => {

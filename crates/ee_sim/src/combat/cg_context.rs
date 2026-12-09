@@ -214,7 +214,8 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         EE_COMBAT_W_PATH_START_AT => {
             // `GetPathStart(a[0], a[1])`: the point and the length out, each if asked
-            if let Some((point, length)) = crate::units::waypoints::list(object).path_start() {
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            if let Some((point, length)) = unsafe { crate::units::waypoints::list(object) }.path_start() {
                 if a[0] != 0 {
                     // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
                     *unsafe { mut_at::<[f32; 3]>(a[0] as usize) } = point;

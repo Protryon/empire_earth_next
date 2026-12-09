@@ -86,7 +86,7 @@ fn ui_post(message: u32, p1: i64) {
 ///
 /// # Safety
 /// The handles in `a` are the operation's live objects (event.rs's contract), on the simulation thread.
-pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
+pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
     // SAFETY (every statement): the caller's contract
     unsafe {
         Some(match op {

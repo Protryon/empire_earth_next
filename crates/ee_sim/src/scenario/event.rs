@@ -1259,12 +1259,14 @@ impl EvHost for EeScenarioEvGame {
                         (t.effects.as_mut_ptr() as usize as i64, bytes)
                     });
                     let args = [a[0], ptr, bytes, 0];
-                    return crate::scenario::event_native::event(op, &args).unwrap_or(0);
+                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+                    return unsafe { crate::scenario::event_native::event(op, &args) }.unwrap_or(0);
                 }
                 // the world's reads (world_views.rs), then the other statements (event_native.rs; an operation
                 // neither names answers 0, as EEEvent.cpp's host did)
                 crate::scenario::world_views::event(op, &a)
-                    .or_else(|| crate::scenario::event_native::event(op, &a))
+                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+                    .or_else(|| unsafe { crate::scenario::event_native::event(op, &a) })
                     .unwrap_or(0)
             })
         }

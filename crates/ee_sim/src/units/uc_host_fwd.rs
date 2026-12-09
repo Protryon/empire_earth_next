@@ -277,7 +277,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
 /// # Safety
 /// As the host's: `class` a live class (or 0), `unit` its live unit, `a` the statement's object.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let state = || (*cx(unit)).mGoalState.map_or(0, crate::ids::GoalId::to_raw);
@@ -1634,7 +1634,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) fn cls(
+pub(crate) unsafe fn cls(
     op: i32,
     a: u64,
     b: u64,

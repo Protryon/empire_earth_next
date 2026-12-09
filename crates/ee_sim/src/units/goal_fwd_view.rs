@@ -48,7 +48,7 @@ fn waypoint_count(unit: u64) -> usize {
 /// # Safety
 /// As the host's: `a` the goal's live complex unit, `b` its target, `io` the operation's values (`text` the four
 /// tiles of the unload tiles' statements).
-pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
     {
         use crate::world::unit_arrays::{mut_at, ref_at};
         Some(match op {

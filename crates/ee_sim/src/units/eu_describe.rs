@@ -77,7 +77,7 @@ pub(crate) mod game {
     ///
     /// # Safety
     /// `text` is a live `UWideString`.
-    pub(crate) fn append(text: u64, s: &str) {
+    pub(crate) unsafe fn append(text: u64, s: &str) {
         // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
         unsafe { crate::world::unit_arrays::mut_at::<ee_base::ustring::EeUWideStringObj>(text as usize) }.append_str(s);
     }
@@ -122,7 +122,8 @@ pub(crate) mod game {
             has_resource,
             class_name,
         };
-        append(t, &if long { describe_long_text(&f) } else { describe_text(&f) });
+        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+        unsafe { append(t, &if long { describe_long_text(&f) } else { describe_text(&f) }) };
     }
 }
 

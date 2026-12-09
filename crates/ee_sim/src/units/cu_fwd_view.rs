@@ -179,7 +179,7 @@ fn location(unit: u64) -> [f32; 3] {
 ///
 /// # Safety
 /// `file` a live `FILE*` open for writing.
-pub(crate) fn put(file: u64, text: &str) -> i64 {
+pub(crate) unsafe fn put(file: u64, text: &str) -> i64 {
     // SAFETY: the caller's contract
     unsafe { libc::fwrite(text.as_ptr().cast(), 1, text.len(), file as usize as *mut libc::FILE) };
     0
@@ -313,7 +313,7 @@ fn f6(v: f32) -> Option<String> {
 /// # Safety
 /// As the host's: `unit` a live `EEUnit` (or the unit being made: none of these runs on one), `a` the statement's
 /// object.
-pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     {
         use crate::world::unit_arrays::{mut_at, ref_at};
         Some(match op {
@@ -582,7 +582,7 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object (another unit, a file), `f` its floats.
-pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
     {
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;

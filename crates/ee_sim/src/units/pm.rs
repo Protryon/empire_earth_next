@@ -1632,7 +1632,7 @@ pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
 /// # Safety
 /// `class` is a live unit class with a model, `unit` a live complex unit; as [`ee_units_pm_step`].
 #[cfg(not(test))]
-pub fn step_of_class(class: u64, unit: u64) {
+pub unsafe fn step_of_class(class: u64, unit: u64) {
     let model = crate::units::rec::with_class_ref(class, |c| c.links.mPhysicsModel.raw()).unwrap_or(0);
     // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
     let kind = *unsafe { crate::world::view::Record::<i32>::at_offset(model, 0) }.get();
