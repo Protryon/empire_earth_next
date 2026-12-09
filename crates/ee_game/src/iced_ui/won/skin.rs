@@ -630,6 +630,7 @@ pub struct WonButton<M> {
     label: String,
     font: Font,
     text_size: f32,
+    single_line: bool,
     sx: f32,
     sy: f32,
     active: bool,
@@ -650,6 +651,7 @@ impl<M> WonButton<M> {
             label: label.into(),
             font: theme::sans(iced_core::font::Weight::Bold),
             text_size,
+            single_line: false,
             sx,
             sy,
             active: false,
@@ -671,6 +673,11 @@ impl<M> WonButton<M> {
 
     pub fn translucent(mut self, translucent: bool) -> Self {
         self.translucent = translucent;
+        self
+    }
+
+    pub fn single_line(mut self, single_line: bool) -> Self {
+        self.single_line = single_line;
         self
     }
 
@@ -775,7 +782,13 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
         }
         self.frames.frames[frame_idx].draw(renderer, bounds, self.sx, self.sy, viewport);
 
-        let pad_x = if bounds.width > 96.0 * self.sx { (14.0 * self.sx).round() } else { (4.0 * self.sx).round() };
+        let pad_x = if self.single_line {
+            (4.0 * self.sx).round()
+        } else if bounds.width > 96.0 * self.sx {
+            (14.0 * self.sx).round()
+        } else {
+            (4.0 * self.sx).round()
+        };
         let text_bounds = Size::new((bounds.width - pad_x * 2.0).max(1.0), bounds.height.max(1.0));
         renderer.fill_text(
             text::Text {
@@ -787,7 +800,7 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
                 align_x: text::Alignment::Center,
                 align_y: alignment::Vertical::Center,
                 shaping: text::Shaping::Advanced,
-                wrapping: text::Wrapping::Word,
+                wrapping: if self.single_line { text::Wrapping::None } else { text::Wrapping::Word },
             },
             Point::new(bounds.center_x(), bounds.center_y()),
             color,

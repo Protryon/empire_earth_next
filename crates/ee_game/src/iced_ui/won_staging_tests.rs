@@ -604,7 +604,7 @@ fn host_view_interaction_and_probes() {
     let host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(true, true));
     let mut ui = simulator(&host, SIZE_1024);
 
-    ui.find("Mediterranean Conquest 2v2").expect("the game's name");
+    ui.find("Game: Mediterranean Conquest 2v2").expect("the game's name");
     ui.find("Battle_of_Zama.scn").expect("the transfer's file");
     ui.find("Game Options").expect("the options' title");
     ui.click("Load").expect("Load button");
