@@ -385,8 +385,8 @@ impl Raster for &EeGfxRaster {
     fn model_scale(&mut self, model: EeGfxModel, scale: f32) {
         raster_direct::scale(model, scale)
     }
-    fn model_prepare(&mut self, model: EeGfxModel) {
-        raster_direct::prepare(model)
+    fn model_prepare(&mut self, _model: EeGfxModel) {
+        // `PrepareTransforms`: the draw composes the transforms from its draw state (R4.5b step 1)
     }
     fn model_draw(&mut self, model: EeGfxModel, opacity: f32) -> i32 {
         (self.model_draw)(model, opacity)
