@@ -178,6 +178,16 @@ impl hud::HudHost for LiveHudHost {
         mailbox(|m| m.hud_icon_bar.clone())
     }
 
+    fn portrait_progress(&mut self) -> hud::PortraitProgress {
+        let ctl = direct::control(self.0, hud::CTL_PORTRAIT);
+        if ctl.is_null() {
+            return hud::PortraitProgress::default();
+        }
+        let rect = self.control_rect(hud::CTL_PORTRAIT).unwrap_or([0.0; 4]);
+        let (training, improvement) = crate::screens::uit_direct::hud_portrait_progress(ctl, rect);
+        hud::PortraitProgress { training, improvement }
+    }
+
     fn control_help_id(&mut self, control: u32) -> u32 {
         let ctl = direct::control(self.0, control);
         if ctl.is_null() {
