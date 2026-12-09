@@ -270,7 +270,9 @@ def lobby_view(raw):
     st = parse_lobby(raw)
     keys = iced_keys(raw)
     kind = lobby_dialog(raw)
-    if kind is not None:
+    if kind == 'password' and st.get('won_subview') == 'lan':
+        view = 'lan_password_prompt'   # the LAN logic's PasswordDialog (logicshell LanPasswordDialog)
+    elif kind is not None:
         view = kind
     elif keys & LOBBY_VIEW_KEYS['lan_password_prompt']:
         view = 'lan_password_prompt'
@@ -545,8 +547,8 @@ def join_password(g):
     time.sleep(1)
     g.capture('dialog-error', view=lobby_view)
     g.wonclick(ID_CANCEL, 'OK (the message)')   # the lobby's message box: its one button carries the Cancel id
-    g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['modal'] == 1
-                 and ID_OK in s['ctls'], 'the password dialog again', 60)
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) in (None, 'password') and s['lobby'] is not None
+                 and s['lobby']['modal'] == 1 and ID_OK in s['ctls'], 'the password dialog again', 60)
     g.wontype(GAME_PASSWORD, 'the password')
     g.wonclick(ID_OK, 'OK (the password)')
 

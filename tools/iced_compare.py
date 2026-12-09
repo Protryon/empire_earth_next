@@ -98,7 +98,7 @@ EXPECTED_WON_INTERNET_STATE = {
     'host-internet-lobby': dict(won_subview='internet_lobby', won_dialog='none'),
     'host-dialog-add-friend': dict(won_subview='internet_lobby', won_dialog='add_friend'),
     # the LAN gate's lobby dialogs (lan_game.py --password-join): the lobby's own state line on both runs
-    'joiner-lan-password': dict(won_subview='lan', won_dialog='none'),
+    'joiner-lan-password': dict(won_subview='lan'),
     'joiner-dialog-error': dict(won_subview='lan', won_dialog='message_box'),
     'host-dialog-confirm': dict(won_dialog='yes_no'),
     'host-dialog-lan-name': dict(won_subview='lan', won_dialog='lan_name'),

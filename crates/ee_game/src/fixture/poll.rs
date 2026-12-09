@@ -534,9 +534,13 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {
         result = "edit-set";
     }
+    // (not while an iced screen covers the WON lobby: the lobby's screens are pumped on the UI thread by the lobby's
+    // own wait filter, and the lobby's dialog state is that thread's: pumped from here the stack would read no lobby
+    // dialog, drop the covering screen and clear the click just queued for it)
     #[cfg(not(test))]
     if result != "rejected"
         && matches!(op, "click" | "clickevent" | "screenevent" | "iclick" | "itype" | "select" | "check")
+        && !crate::iced_ui::lobby_covered()
     {
         crate::iced_ui::pump_begin();
     }
