@@ -193,6 +193,10 @@ pub struct Texts {
     pub game_options: String,
     pub lobby_chat: String,
     pub team_chat: String,
+    /// `ChatCtrl.NormalChat` ("<l1>: <c1><s1>") and `.TeamChat` ("<c8>(Team) <c1><l1>: <s1>"): a line in the room's
+    /// chat, and a team line shown in the room's chat (the original's `cross_room` team line)
+    pub normal_chat_line: String,
+    pub team_chat_line: String,
     /// `GameStagingCtrl.Ready`, `.NotReady`, `.StartGame`, `.LeaveGame`, `.DissolveGame`
     pub ready: String,
     pub not_ready: String,
@@ -267,6 +271,8 @@ impl Texts {
             game_options: get("GameStagingCtrl", "GameOptions"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             team_chat: get("GameStagingCtrl", "TeamChat"),
+            normal_chat_line: get("ChatCtrl", "NormalChat"),
+            team_chat_line: get("ChatCtrl", "TeamChat"),
             ready: get("GameStagingCtrl", "Ready"),
             not_ready: get("GameStagingCtrl", "NotReady"),
             start_game: get("GameStagingCtrl", "StartGame"),
@@ -328,6 +334,11 @@ impl Texts {
 /// A chat line of the lobby's (`ChatCtrl`'s markup) as plain text: `<l1>` is `name`, the colour and font marks
 /// (`<cN>`, `<fN>`) go.
 pub fn chat_text(markup: &str, name: &str) -> String {
+    chat_text_with(markup, name, None)
+}
+
+/// [`chat_text`] with the said text for `<s1>` (`ChatCtrl.NormalChat`, `.TeamChat`).
+pub fn chat_text_with(markup: &str, name: &str, said: Option<&str>) -> String {
     let mut out = String::with_capacity(markup.len() + name.len());
     let mut rest = markup;
     while let Some(start) = rest.find('<') {
@@ -341,6 +352,10 @@ pub fn chat_text(markup: &str, name: &str) -> String {
             Some(b'c' | b'f') if closed => rest = &tail[3 + digits..],
             Some(b'l') if closed && digits == 1 && tail.as_bytes()[2] == b'1' => {
                 out.push_str(name);
+                rest = &tail[3 + digits..];
+            }
+            Some(b's') if closed && digits == 1 && tail.as_bytes()[2] == b'1' && said.is_some() => {
+                out.push_str(said.unwrap_or_default());
                 rest = &tail[3 + digits..];
             }
             _ => {
@@ -649,6 +664,16 @@ pub struct ChatEntry {
     pub sender: String,
     pub text: String,
     pub is_system: bool,
+    /// sent to the sender's team only (`CHAT_TEAM`)
+    pub team: bool,
+}
+
+/// The staging room's bottom tabs (`GameStagingCtrl`'s BottomTabCtrl).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BottomTab {
+    #[default]
+    GameOptions,
+    TeamChat,
 }
 
 /// Why the Host's Launch button is currently blocked, if at all.
@@ -917,6 +942,10 @@ pub enum Message {
     // Chat
     ChatInputChanged(String),
     SendChat,
+    // The bottom tabs: Game Options / Team Chat (its own edit box, sent to the team)
+    SelectBottomTab(BottomTab),
+    TeamChatInputChanged(String),
+    SendTeamChat,
     // Ready & launch
     ToggleReady,
     LaunchGame,
@@ -945,6 +974,7 @@ pub enum Action {
     SetWonders(usize),
     SetFlag { name: &'static str, value: bool },
     SendChat(String),
+    SendTeamChat(String),
     SetReady(bool),
     LaunchGame,
     LeaveGame,
@@ -972,18 +1002,29 @@ pub struct WonStagingScreen {
     assets: Assets,
     snapshot: Snapshot,
     chat_input: String,
+    team_chat_input: String,
+    bottom_tab: BottomTab,
     fonts: FontCache,
 }
 
 impl WonStagingScreen {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        WonStagingScreen { assets, snapshot, chat_input: String::new(), fonts: FontCache::default() }
+        WonStagingScreen {
+            assets,
+            snapshot,
+            chat_input: String::new(),
+            team_chat_input: String::new(),
+            bottom_tab: BottomTab::GameOptions,
+            fonts: FontCache::default(),
+        }
     }
 
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
         self.chat_input.clear();
+        self.team_chat_input.clear();
+        self.bottom_tab = BottomTab::GameOptions;
     }
 
     /// Live refresh from the UI thread: preserves local chat draft.
@@ -999,8 +1040,21 @@ impl WonStagingScreen {
         &self.chat_input
     }
 
+    pub fn bottom_tab(&self) -> BottomTab {
+        self.bottom_tab
+    }
+
+    /// A chat line as the room shows it: a team line in the room's chat through `ChatCtrl.TeamChat` (its "(Team)"),
+    /// any other through `.NormalChat`; in the Team Chat panel (`in_team_panel`) every line is the team room's own,
+    /// so `.NormalChat`.
+    pub fn chat_line(&self, entry: &ChatEntry, in_team_panel: bool) -> String {
+        let t = &self.snapshot.texts;
+        let template = if entry.team && !in_team_panel { &t.team_chat_line } else { &t.normal_chat_line };
+        chat_text_with(template, &entry.sender, Some(&entry.text))
+    }
+
     fn push_system_chat(&mut self, msg: impl Into<String>) {
-        self.snapshot.chat.push(ChatEntry { sender: String::new(), text: msg.into(), is_system: true });
+        self.snapshot.chat.push(ChatEntry { sender: String::new(), text: msg.into(), is_system: true, team: false });
     }
 
     fn can_edit_slot(&self, slot_idx: usize) -> bool {
@@ -1289,8 +1343,24 @@ impl WonStagingScreen {
                 }
                 self.chat_input.clear();
                 let sender = self.snapshot.local_player_name.clone();
-                self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false });
+                self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, team: false });
                 vec![Action::SendChat(trimmed)]
+            }
+            Message::SelectBottomTab(tab) => {
+                self.bottom_tab = tab;
+                Vec::new()
+            }
+            Message::TeamChatInputChanged(text) => {
+                self.team_chat_input = text;
+                Vec::new()
+            }
+            Message::SendTeamChat => {
+                let trimmed = self.team_chat_input.trim().to_owned();
+                if trimmed.is_empty() {
+                    return Vec::new();
+                }
+                self.team_chat_input.clear();
+                vec![Action::SendTeamChat(trimmed)]
             }
             Message::ToggleReady => {
                 if !self.snapshot.local_can_ready() {
@@ -1420,7 +1490,10 @@ impl WonStagingScreen {
             let (line_str, color) = if entry.is_system {
                 (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
             } else {
-                (format!("{}: {}", entry.sender, entry.text), Color::WHITE)
+                (
+                    self.chat_line(entry, false),
+                    if entry.team { super::lan_lobby::TEAM_CHAT_COLOR } else { Color::WHITE },
+                )
             };
             let line = self.won_label::<R>(&line_str, tk_px, false, color);
             lines = lines.push(line);
@@ -1531,14 +1604,40 @@ impl WonStagingScreen {
                 .on_press_maybe(if can_kick { kick_target.map(Message::KickPlayer) } else { None }),
         ));
 
-        // 5. BottomTabCtrl: Game Options / Team Chat tabs + translucent TabBorder frame
-        layers.push(place_design(
-            st.bottom_tab_1,
+        // 5. BottomTabCtrl: Game Options / Team Chat tabs + translucent TabBorder frame. The selected tab stands
+        // over the frame (its taller rectangle), the other one under it.
+        let team = self.bottom_tab == BottomTab::TeamChat;
+        let (tall, short) = (st.bottom_tab_0, st.bottom_tab_1);
+        let tab_rect = |base: [f32; 4], selected: bool| {
+            let (top, bottom) = if selected { (tall[1], tall[3]) } else { (short[1], short[3]) };
+            [base[0], top, base[2], bottom]
+        };
+        let options_tab = place_design(
+            tab_rect(st.bottom_tab_0, !team),
             size,
-            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), tab_px, sx, sy)
-                .translucent(true)
-                .single_line(true),
-        ));
+            ProbeWrap::new(
+                "ws_tab_game_options",
+                t.game_options.clone(),
+                WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), tab_px, sx, sy)
+                    .translucent(true)
+                    .single_line(true)
+                    .on_press_maybe(team.then_some(Message::SelectBottomTab(BottomTab::GameOptions))),
+            ),
+        );
+        let team_tab = place_design(
+            tab_rect(st.bottom_tab_1, team),
+            size,
+            ProbeWrap::new(
+                "ws_tab_team_chat",
+                t.team_chat.clone(),
+                WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), tab_px, sx, sy)
+                    .translucent(true)
+                    .single_line(true)
+                    .on_press_maybe((!team).then_some(Message::SelectBottomTab(BottomTab::TeamChat))),
+            ),
+        );
+        let (under, over) = if team { (options_tab, team_tab) } else { (team_tab, options_tab) };
+        layers.push(under);
         layers.push(place_design(st.bottom_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
         layers.push(place_design(
             st.bottom_frame,
@@ -1548,19 +1647,68 @@ impl WonStagingScreen {
                 .height(Length::Fill)
                 .style(translucent_box_style),
         ));
-        layers.push(place_design(
-            st.bottom_tab_0,
-            size,
-            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), tab_px, sx, sy)
-                .translucent(true)
-                .single_line(true),
-        ));
+        layers.push(over);
 
-        // 6. Bottom-left GameOptionsCtrl (exact 3-column layout matching `GameOptionsCtrl.cfg`)
-        self.push_game_options_layers(&mut layers, size, sx, sy, font_bold);
+        if team {
+            // 6. The Team Chat panel: the team's lines (and the room's notices), its edit box and Send
+            let mut team_lines = column![].spacing(1.0 * sy).width(Length::Fill);
+            for entry in self.snapshot.chat.iter().filter(|e| e.team || e.is_system) {
+                let (line_str, color) = if entry.is_system {
+                    (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
+                } else {
+                    (self.chat_line(entry, true), Color::WHITE)
+                };
+                team_lines = team_lines.push(self.won_label::<R>(&line_str, tk_px, false, color));
+            }
+            layers.push(place_design(
+                st.team_chat_log,
+                size,
+                SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+            ));
+            layers.push(place_design(
+                [
+                    st.team_chat_log[0] + 2.0,
+                    st.team_chat_log[1] + 2.0,
+                    st.team_chat_log[2] - 2.0,
+                    st.team_chat_log[3] - 2.0,
+                ],
+                size,
+                container(scrollable(team_lines).width(Length::Fill).height(Length::Fill))
+                    .padding([2.0 * sy, 4.0 * sx])
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            ));
+            layers.push(place_design(st.team_chat_input_box, size, SunkenFrame3D { thickness: 2.0, fill: None }));
+            let team_edit = text_input("", &self.team_chat_input)
+                .on_input(Message::TeamChatInputChanged)
+                .on_submit(Message::SendTeamChat)
+                .size(lbl_px)
+                .font(font_norm)
+                .padding([2.0 * sy, 4.0 * sx])
+                .style(transparent_input_style);
+            layers.push(place_design(
+                st.team_chat_input,
+                size,
+                ProbeWrap::new("ws_team_chat_input", self.team_chat_input.clone(), team_edit),
+            ));
+            let team_send: Element<'_, Message, R> =
+                WonButton::new(won.option_button.clone(), t.send.clone(), btn_px, sx, sy)
+                    .translucent(true)
+                    .single_line(true)
+                    .on_press(Message::SendTeamChat)
+                    .into();
+            layers.push(place_design(
+                st.team_chat_send,
+                size,
+                ProbeWrap::new("ws_team_chat_send", t.send.clone(), team_send),
+            ));
+        } else {
+            // 6. Bottom-left GameOptionsCtrl (exact 3-column layout matching `GameOptionsCtrl.cfg`)
+            self.push_game_options_layers(&mut layers, size, sx, sy, font_bold);
 
-        // 7. Bottom-right PlayerOptionsCtrl (exact 8-row layout matching `PlayerOptionsCtrl.cfg`)
-        self.push_player_options_layers(&mut layers, size, sx, sy, font_bold, font_norm);
+            // 7. Bottom-right PlayerOptionsCtrl (exact 8-row layout matching `PlayerOptionsCtrl.cfg`)
+            self.push_player_options_layers(&mut layers, size, sx, sy, font_bold, font_norm);
+        }
 
         skin::won_root_chrome(
             won,
