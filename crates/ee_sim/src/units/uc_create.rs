@@ -336,6 +336,10 @@ impl<H: UcHost + ?Sized> S<'_, H> {
         p.copy_from_slice(&f[..3]);
         r
     }
+    /// reads `target`'s `mPhysicalModel.GetLocation()` into `out`
+    pub(crate) fn location_matrix(&mut self, op: i32, target: u64, out: &mut [[f32; 4]; 4]) {
+        self.h.location_matrix(op, self.class, self.unit, target, out);
+    }
 }
 
 /// A transformation buffer's address (a statement's object)
@@ -624,7 +628,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                     }
                     let mut t = GeTransformation::IDENTITY;
                     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
-                    s.ab(EE_UNITS_UC_LOCATION_MATRIX, complex, addr(&mut t.m) as i64);
+                    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, complex, &mut t.m);
                     t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
                     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
                     s.ab(EE_UNITS_UC_SET_PHYSICAL_LOCATION, complex, addr(&mut t.m) as i64);
@@ -647,7 +651,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     let human;
     {
         let mut s = S { h: &mut *h, class, unit };
-        s.ab(EE_UNITS_UC_LOCATION_MATRIX, unit, addr(&mut t.m) as i64);
+        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
         remains = s.s(EE_UNITS_UC_REMAINS_CLASS) as u64;
         if remains == 0 {
             return;
@@ -784,7 +788,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
         input.turn = i32::from(projectile == 0 || s.a(EE_UNITS_UC_CLASS_CATEGORY_FIELD, projectile) != CATEGORY_BOMB);
         let mut here = GeTransformation::IDENTITY;
-        s.ab(EE_UNITS_UC_LOCATION_MATRIX, unit, addr(&mut here.m) as i64);
+        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
         input.location = flatten(&here);
         input.scale = s.float(EE_UNITS_UC_STATS_SCALE, 0, 0);
         input.target = location;
@@ -848,7 +852,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         let part = s.s(EE_UNITS_UC_TURRET_PART);
         input.kind = LAUNCH_KIND_TURRET;
         let mut here = GeTransformation::IDENTITY;
-        s.ab(EE_UNITS_UC_LOCATION_MATRIX, unit, addr(&mut here.m) as i64);
+        s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
         input.location = flatten(&here);
         input.scale = s.float(EE_UNITS_UC_STATS_SCALE_FIELD, 0, 0);
         input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, part);

@@ -159,7 +159,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
     {
-        use crate::world::unit_arrays::{mut_at, ref_at};
+        use crate::world::unit_arrays::mut_at;
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
             (_, EE_UNITS_UC_DROP_PATH) => {
@@ -391,12 +391,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             // the ground classes'
             (Kind::Ground, EE_UNITS_UCG_SET_TRANSFORMATION) => set_transformation(unit, a),
-            (Kind::Ground, EE_UNITS_UCG_BASE_CREATE_AT) => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let m = *unsafe { ref_at::<[[f32; 4]; 4]>(a as usize) };
-                let w = EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT;
-                uc_call(w, [class, 0, c as u64], [long(b >> 1), b & 1], None, Some(m))
-            }
             (Kind::Ground, EE_UNITS_UCG_SET_LOCATION_OF) => {
                 done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION, o, null(), 1, 0, f[0], f[1], f[2]))
             }
@@ -475,10 +469,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 (c >> 32) as u32,
                 a,
             )),
-            (_, EE_UNITS_UCB_TURN_GATE_PART) => {
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                crate::units::ucn_noted::turn_gate_part(unsafe { mut_at(a as usize) }, b as i32, c as i32) as i64
-            }
             (_, EE_UNITS_UCB_LINK_PART) => {
                 let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, p(from), to as i64, 0, 0))

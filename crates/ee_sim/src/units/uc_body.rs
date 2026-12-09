@@ -183,6 +183,50 @@ pub trait UcHost {
     ) {
         self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4]);
     }
+
+    /// Reads `target`'s `mPhysicalModel.GetLocation()` into `out`.
+    fn location_matrix(&mut self, op: i32, class: u64, unit: u64, target: u64, _out: &mut [[f32; 4]; 4]) {
+        let a = if op == crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX { 0 } else { target };
+        self.uc(op, class, unit, a, 0, 0, &mut [0.0; 4]);
+    }
+
+    /// Aligns `target`'s yaw to `placement`'s yaw, writing the result into `adjusted` and updating `target`.
+    fn align_yaw(
+        &mut self,
+        class: u64,
+        unit: u64,
+        target: u64,
+        _placement: &[[f32; 4]; 4],
+        _adjusted: &mut [[f32; 4]; 4],
+    ) {
+        self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4]);
+    }
+
+    /// `EEUnitClass::BaseCreateUnitAt` with transformation `m`.
+    fn base_create_at(&mut self, class: u64, unit: u64, _m: [[f32; 4]; 4], player_flag: i64, creator: u64) -> i64 {
+        self.uc(
+            crate::units::ucg_sea::EE_UNITS_UCG_BASE_CREATE_AT,
+            class,
+            unit,
+            0,
+            player_flag,
+            creator as i64,
+            &mut [0.0; 4],
+        )
+    }
+
+    /// `turn_gate_part(m, direction, index)`.
+    fn turn_gate_part(&mut self, class: u64, unit: u64, _m: &mut [[f32; 4]; 4], direction: i64, index: i64) -> i64 {
+        self.uc(
+            crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART,
+            class,
+            unit,
+            0,
+            direction,
+            index,
+            &mut [0.0; 4],
+        )
+    }
 }
 
 /// One body's statements on its class and unit.
@@ -425,6 +469,19 @@ pub(crate) mod game {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)
+        }
+        fn location_matrix(&mut self, _op: i32, _class: u64, _unit: u64, target: u64, out: &mut [[f32; 4]; 4]) {
+            crate::units::uc_scratch_view::location_matrix(target, out);
+        }
+        fn align_yaw(
+            &mut self,
+            _class: u64,
+            _unit: u64,
+            target: u64,
+            placement: &[[f32; 4]; 4],
+            adjusted: &mut [[f32; 4]; 4],
+        ) {
+            crate::units::uc_scratch_view::align_yaw(target, placement, adjusted);
         }
     }
 

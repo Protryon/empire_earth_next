@@ -29,13 +29,12 @@ use crate::units::uc_rest::{
     EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
-use crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX;
 use crate::units::ucb_gate::{
-    EE_UNITS_UCB_GATE_TILES_CLEAR, EE_UNITS_UCB_LOCATION_MATRIX_OF, EE_UNITS_UCB_MESH_Z,
-    EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE, EE_UNITS_UCB_RING, EE_UNITS_UCB_SORT_UNIQUE, EE_UNITS_UCB_TILES_LEVEL,
-    EE_UNITS_UCB_TILES_SIZE, EE_UNITS_UCB_TILES_VEC, EE_UNITS_UCB_TILE_X, EE_UNITS_UCB_TILE_Y, EE_UNITS_UCB_UNITS_AT,
-    EE_UNITS_UCB_UNITS_CLEAR, EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES, EE_UNITS_UCB_UNITS_ON, EE_UNITS_UCB_UNITS_SIZE,
-    EE_UNITS_UCB_UNITS_VEC, EE_UNITS_UCB_WALL_GATE_TILES,
+    EE_UNITS_UCB_GATE_TILES_CLEAR, EE_UNITS_UCB_MESH_Z, EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE, EE_UNITS_UCB_RING,
+    EE_UNITS_UCB_SORT_UNIQUE, EE_UNITS_UCB_TILES_LEVEL, EE_UNITS_UCB_TILES_SIZE, EE_UNITS_UCB_TILES_VEC,
+    EE_UNITS_UCB_TILE_X, EE_UNITS_UCB_TILE_Y, EE_UNITS_UCB_UNITS_AT, EE_UNITS_UCB_UNITS_CLEAR,
+    EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES, EE_UNITS_UCB_UNITS_ON, EE_UNITS_UCB_UNITS_SIZE, EE_UNITS_UCB_UNITS_VEC,
+    EE_UNITS_UCB_WALL_GATE_TILES,
 };
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
@@ -139,6 +138,30 @@ fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
 /// `(int32_t)` of a `long` member, as the formulas' inputs took them.
 fn i(v: i32) -> i32 {
     v as i32
+}
+
+/// Reads `target`'s `mPhysicalModel.GetLocation()` into `out`.
+pub(crate) fn location_matrix(target: u64, out: &mut [[f32; 4]; 4]) {
+    if let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) {
+        *out = m;
+    }
+}
+
+/// ProduceUnit's ship and flier: `*adjusted = target`'s location at `placement`'s yaw (no pitch or roll), set.
+pub(crate) fn align_yaw(target: u64, placement: &[[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
+    let Some(m) = crate::units::rec::with_unit(target, |u| u.physical_model.location.m) else {
+        return;
+    };
+    let mut adj = GeTransformation { m };
+    let yaw = GeTransformation { m: *placement }.orientation().yaw;
+    adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+    *adjusted = adj.m;
+    crate::units::u12a_small::game::call(
+        crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
+        [target, std::ptr::from_mut(adjusted) as usize as u64],
+        [1, 0],
+        [adj.m[0][3], adj.m[1][3], 0.0],
+    );
 }
 
 /// The statement `op` when it is one of the scratch values'.
@@ -251,26 +274,6 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             f[1] = at[1];
             host(x, op, x.a, b, player as i64, f)
         }
-        // ProduceUnit's ship and flier: *c = unit a's location at the placement *b's yaw (no pitch or roll), set
-        EE_UNITS_UC_ALIGN_YAW => {
-            let o = x.o()?;
-            let (placement, adjusted) = (
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { crate::world::unit_arrays::ref_at::<GeTransformation>(b as usize) },
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                unsafe { crate::world::unit_arrays::mut_at::<GeTransformation>(c as usize) },
-            );
-            *adjusted = GeTransformation { m: o.transform() };
-            let yaw = placement.orientation().yaw;
-            adjusted.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-            crate::units::u12a_small::game::call(
-                crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-                [x.a, c as u64],
-                [1, 0],
-                [adjusted.m[0][3], adjusted.m[1][3], 0.0],
-            );
-            0
-        }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
         // Counted graphic effects and units still use reference counting.
@@ -309,17 +312,6 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // `gWorld.mTimeOfDay`
         EE_UNITS_UC_TIME_OF_DAY => {
             f[0] = x.world()?.fields().get().mTimeOfDay;
-            0
-        }
-        // `*b = unit a's mPhysicalModel.GetLocation()` (the air bodies': `*a = the unit's`)
-        EE_UNITS_UC_LOCATION_MATRIX | EE_UNITS_UCB_LOCATION_MATRIX_OF | EE_UNITS_UCA_LOCATION_MATRIX => {
-            let (m, dst) = if op == EE_UNITS_UCA_LOCATION_MATRIX {
-                (x.u()?.transform(), x.a)
-            } else {
-                (x.o()?.transform(), b as u64)
-            };
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            *unsafe { crate::world::unit_arrays::mut_at::<GeTransformation>(dst as usize) } = GeTransformation { m };
             0
         }
         // `EEGetRules().mCombat.IsElevationLauncher(b)` (Attacker, Target)

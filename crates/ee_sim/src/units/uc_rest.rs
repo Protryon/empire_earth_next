@@ -267,7 +267,7 @@ pub trait UcRestRust {
 
 fn location<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
-    s.ab(EE_UNITS_UC_LOCATION_MATRIX, unit, addr(&mut t.m) as i64);
+    s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
     t
 }
 
@@ -824,6 +824,9 @@ pub mod game {
             } else {
                 crate::units::uc_body::game::Game.uc(op, class, unit, a, b, c, f)
             }
+        }
+        fn location_matrix(&mut self, _op: i32, _class: u64, _unit: u64, target: u64, out: &mut [[f32; 4]; 4]) {
+            crate::units::uc_scratch_view::location_matrix(target, out);
         }
     }
 
