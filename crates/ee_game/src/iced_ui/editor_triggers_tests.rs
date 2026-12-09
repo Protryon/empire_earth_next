@@ -445,9 +445,9 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
 
     // Back to editor & Hide UI toggle
     assert_eq!(screen.update(Message::BackToEditor), vec![Action::TriggerControl(CTL_TAB_BASE)]);
-    assert!(screen.update(Message::ToggleHideUi).is_empty());
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
     assert!(screen.snapshot().ui_hidden);
-    assert!(screen.update(Message::ToggleHideUi).is_empty());
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
     assert!(!screen.snapshot().ui_hidden);
 }
 
@@ -713,4 +713,77 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
             );
         }
     }
+}
+
+#[test]
+fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
+    use iced_core::renderer::Headless;
+    theme::load_test_fonts();
+    let render_rgba = |s: &EditorTriggersScreen| -> Vec<u8> {
+        let mut r = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+        let mut elem = s.view::<Cpu>(SIZE);
+        let mut tree = iced_core::widget::Tree::new(&elem);
+        let node = elem.as_widget_mut().layout(&mut tree, &r, &iced_core::layout::Limits::new(Size::ZERO, SIZE));
+        let viewport = Rectangle::with_size(SIZE);
+        elem.as_widget().draw(
+            &tree,
+            &mut r,
+            &Theme::Dark,
+            &iced_core::renderer::Style { text_color: Color::WHITE },
+            iced_core::Layout::new(&node),
+            iced_core::mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        r.screenshot(iced_core::Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK)
+    };
+
+    let mut host = FakeTriggersHost::sample();
+    let mut assets = synthetic_assets();
+    assets.chrome.controls.checkbox.checked = iced_core::image::Handle::from_rgba(2, 2, [0, 220, 0, 255].repeat(4));
+    assets.chrome.controls.checkbox.unchecked = iced_core::image::Handle::from_rgba(2, 2, [220, 0, 0, 255].repeat(4));
+
+    let mut screen = EditorTriggersScreen::new(assets, Snapshot::read(&mut host));
+    assert!(!screen.snapshot().ui_hidden);
+
+    // 1. Visible mode: checked (green) sprite at (849, 718, 20x20), clicking emits ToggleHideUi.
+    let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let probed_vis = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let chk_vis = probed_vis.iter().find(|p| p.key == "et_chk_hide_ui").expect("visible mode draws et_chk_hide_ui");
+    assert!((chk_vis.bounds.x - 849.0).abs() < 1.0 && (chk_vis.bounds.y - 718.0).abs() < 1.0);
+    assert!((chk_vis.bounds.width - 20.0).abs() < 1.0 && (chk_vis.bounds.height - 20.0).abs() < 1.0);
+
+    let px_vis = render_rgba(&screen);
+    let idx = (728 * 1024 + 859) * 4;
+    assert!(px_vis[idx + 1] > 180 && px_vis[idx] < 50, "visible Hide UI should render checked (green) sprite");
+
+    let mut ui_vis: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    ui_vis.point_at(chk_vis.bounds.center());
+    ui_vis.simulate(ee_iced::events::click_at(chk_vis.bounds.center()));
+    assert_eq!(ui_vis.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
+
+    // 2. ToggleHideUi emits Action::TriggerControl(CTL_HIDE_UI_CHECKBOX); host unchecks & refresh_snapshot keeps ui_hidden=true.
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    assert!(screen.snapshot().ui_hidden);
+    host.checked.remove(&CTL_HIDE_UI_CHECKBOX);
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(screen.snapshot().ui_hidden, "refresh_snapshot must keep ui_hidden=true once host unchecks box");
+
+    // 3. Hidden mode: unchecked (red) sprite at (849, 718, 20x20), clicking emits ToggleHideUi.
+    let probed_hid = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    assert_eq!(probed_hid.len(), 1);
+    assert_eq!(probed_hid[0].key, "et_chk_hide_ui");
+    let px_hid = render_rgba(&screen);
+    assert!(px_hid[idx] > 180 && px_hid[idx + 1] < 50, "hidden Hide UI should render unchecked (red) sprite");
+
+    let mut ui_hid: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    ui_hid.point_at(probed_hid[0].bounds.center());
+    ui_hid.simulate(ee_iced::events::click_at(probed_hid[0].bounds.center()));
+    assert_eq!(ui_hid.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
+
+    assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
+    host.checked.insert(CTL_HIDE_UI_CHECKBOX);
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(!screen.snapshot().ui_hidden);
 }

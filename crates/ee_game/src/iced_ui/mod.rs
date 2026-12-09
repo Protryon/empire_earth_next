@@ -439,7 +439,7 @@ impl ScreenSet {
 
 #[cfg(not(test))]
 fn ui_manager() -> Cpp {
-    crate::gamecpp::globals::get!(gUIManager) as Cpp
+    crate::gamecpp::globals::get!(gUIManager)
 }
 
 #[cfg(not(test))]
@@ -449,7 +449,7 @@ fn top_form() -> (Cpp, u32) {
     if manager.is_null() {
         return (std::ptr::null_mut(), 0);
     }
-    let form = direct::manager_call(manager, EeUiManagerCall::CurrentForm, 0, 0, 0) as Cpp;
+    let form = direct::manager_current_form(manager);
     if form.is_null() {
         return (form, 0);
     }
@@ -557,12 +557,11 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
     if manager.is_null() {
         return (Vec::new(), Vec::new());
     }
-    let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0);
+    let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0) as usize;
     let visible: Vec<(u32, Cpp)> = (0..count)
         .filter_map(|i| {
-            let form = direct::manager_call(manager, EeUiManagerCall::StackedForm, i, 0, 0) as Cpp;
-            let shown = !form.is_null()
-                && direct::manager_call(manager, EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0;
+            let form = direct::manager_stacked_form(manager, i);
+            let shown = !form.is_null() && direct::manager_is_form_visible(manager, form);
             shown.then(|| (direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32, form))
         })
         .collect();
