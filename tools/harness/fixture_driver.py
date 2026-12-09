@@ -587,11 +587,12 @@ def box_state(text):
 BOX_MODES = {'select': 0, 'add': 1, 'dead': 2}
 
 
-def box_step(g, form, name, mode, box, timeout=None):
+def box_step(g, form, name, mode, box, timeout=None, on_released=None):
     """One box selection through the fixture's boxselect command (the real press, drag and release) -> the step's
     evidence; raises when the fixture refuses it, no box selection message is built, or the selected group does not
     settle on the expected units (the original's rule over the box's ids) within timeout s (30; the dead step 120:
-    its unit must be gone first, about 30 s of a Very Fast game)."""
+    its unit must be gone first, about 30 s of a Very Fast game). When `on_released` is provided, it is called right
+    after `box-released` (once EEMSelectUnits is queued) and before waiting for selection settlement."""
     if timeout is None:
         timeout = 120 if mode == 'dead' else 30
     x0, y0, x1, y1 = (int(v) for v in box)
@@ -605,6 +606,8 @@ def box_step(g, form, name, mode, box, timeout=None):
     verdict = g.verdict(seq)
     if verdict != 'box-released':   # box-stalled: a stage the UI never reached (game.log "BOXSELECT seq N stalled at")
         raise RuntimeError(f'box {name}: the fixture says {verdict!r} for boxselect mode {mode} {box}')
+    if on_released is not None:
+        on_released()
     end = time.monotonic() + timeout
     matched, last, seen = 0, None, []
     while time.monotonic() < end:
