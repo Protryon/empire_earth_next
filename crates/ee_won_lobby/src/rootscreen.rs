@@ -820,6 +820,13 @@ pub(crate) fn set_cur_tab(screen: *mut c_void, tab_id: i32) -> bool {
     true
 }
 
+/// The `HelpTab` (`GameBrowserCtrl`) component of a game root screen (`None` if unset).
+pub(crate) fn help_tab_component(screen: *mut c_void) -> Option<isize> {
+    let root = ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen as isize)?;
+    let c = root.help_tab.get();
+    (c != 0).then_some(c)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

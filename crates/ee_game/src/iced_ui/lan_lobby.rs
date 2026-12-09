@@ -12,7 +12,9 @@
 //! `config.yaml` `ui_iced.lan_lobby` (default off).
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{ClientId, GameKey, LanTab, LobbyOptionFlag, LobbyOptionsState};
+use ee_won_lobby::lanview::{
+    ClientId, GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState,
+};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space};
 
@@ -206,6 +208,14 @@ pub struct Texts {
     pub choose_network_adapter: String,
     pub reset_filters: String,
     pub restore_defaults: String,
+    /// `GameBrowserCtrl.Forward`, `.Stop`, `.Home`, `.Find`, `.FindNext`, `.FindPrev`, `.CaseSensitive`
+    pub forward: String,
+    pub stop: String,
+    pub home: String,
+    pub find: String,
+    pub find_next: String,
+    pub find_prev: String,
+    pub case_sensitive: String,
 }
 
 impl Texts {
@@ -287,6 +297,13 @@ impl Texts {
             choose_network_adapter: get("LobbyOptions", "ChooseNetworkAdapter"),
             reset_filters: get("LobbyOptions", "ResetFilters"),
             restore_defaults: get("LobbyOptions", "RestoreDefaults"),
+            forward: get("GameBrowserCtrl", "Forward"),
+            stop: get("GameBrowserCtrl", "Stop"),
+            home: get("GameBrowserCtrl", "Home"),
+            find: get("GameBrowserCtrl", "Find"),
+            find_next: get("GameBrowserCtrl", "FindNext"),
+            find_prev: get("GameBrowserCtrl", "FindPrev"),
+            case_sensitive: get("GameBrowserCtrl", "CaseSensitive"),
         }
     }
 
@@ -417,6 +434,9 @@ pub trait LanLobbyHost {
     fn lobby_options(&mut self) -> LobbyOptionsState {
         LobbyOptionsState::default()
     }
+    fn help_state(&mut self) -> HelpBrowserState {
+        HelpBrowserState::default()
+    }
 }
 
 /// The lobby's state as the screen shows it.
@@ -433,6 +453,7 @@ pub struct Snapshot {
     pub staging_players: Vec<StagingPlayer>,
     pub game_settings: GameSettingsSummary,
     pub options: LobbyOptionsState,
+    pub help: HelpBrowserState,
     pub is_host: bool,
     pub is_ready: bool,
 }
@@ -460,6 +481,7 @@ impl Snapshot {
             staging_players: host.staging_players(),
             game_settings: host.game_settings(),
             options: host.lobby_options(),
+            help: host.help_state(),
             is_host: host.is_host(),
             is_ready: host.is_ready(),
         }
@@ -530,6 +552,15 @@ pub enum Message {
     ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
+    HelpBack,
+    HelpForward,
+    HelpStop,
+    HelpRefresh,
+    HelpHome,
+    HelpFindChanged(String),
+    HelpToggleCaseSensitive,
+    HelpFindNext,
+    HelpFindPrev,
 }
 
 /// The lobby's actions the screen asks for (run on the UI thread, `won/live.rs`).
@@ -578,6 +609,7 @@ pub enum Action {
     ChooseNetworkAdapter,
     ResetFilters,
     RestoreDefaults,
+    HelpAction(HelpAction),
     ExitLobby,
 }
 
@@ -613,6 +645,8 @@ pub struct LanLobbyScreen {
     team_chat: bool,
     create_form: CreateGameForm,
     join_password: String,
+    help_find_query: String,
+    help_case_sensitive: bool,
 }
 
 impl LanLobbyScreen {
@@ -625,6 +659,8 @@ impl LanLobbyScreen {
             team_chat: false,
             create_form,
             join_password: String::new(),
+            help_find_query: String::new(),
+            help_case_sensitive: false,
         }
     }
 
@@ -861,6 +897,27 @@ impl LanLobbyScreen {
             Message::ChooseNetworkAdapter => vec![Action::ChooseNetworkAdapter],
             Message::ResetFilters => vec![Action::ResetFilters],
             Message::RestoreDefaults => vec![Action::RestoreDefaults],
+            Message::HelpBack => vec![Action::HelpAction(HelpAction::Back)],
+            Message::HelpForward => vec![Action::HelpAction(HelpAction::Forward)],
+            Message::HelpStop => vec![Action::HelpAction(HelpAction::Stop)],
+            Message::HelpRefresh => vec![Action::HelpAction(HelpAction::Refresh)],
+            Message::HelpHome => vec![Action::HelpAction(HelpAction::Home)],
+            Message::HelpFindChanged(q) => {
+                self.help_find_query = q.chars().take(80).collect();
+                Vec::new()
+            }
+            Message::HelpToggleCaseSensitive => {
+                self.help_case_sensitive = !self.help_case_sensitive;
+                Vec::new()
+            }
+            Message::HelpFindNext => vec![Action::HelpAction(HelpAction::FindNext {
+                query: self.help_find_query.clone(),
+                case_sensitive: self.help_case_sensitive,
+            })],
+            Message::HelpFindPrev => vec![Action::HelpAction(HelpAction::FindPrev {
+                query: self.help_find_query.clone(),
+                case_sensitive: self.help_case_sensitive,
+            })],
         }
     }
 
@@ -882,6 +939,7 @@ impl LanLobbyScreen {
             ViewMode::Browser => {
                 match self.snapshot.active_tab {
                     LanTab::Options => self.push_options_layers(&mut layers, size, sx, sy),
+                    LanTab::Help => self.push_help_layers(&mut layers, size, sx, sy),
                     _ => self.push_browser_layers(&mut layers, size, sx, sy),
                 }
                 (self.snapshot.active_tab.index(), false)
@@ -1276,6 +1334,156 @@ impl LanLobbyScreen {
             opt.btn_restore_defaults,
             size,
             ProbeWrap::new("lan_opt_restore_defaults", t.restore_defaults.clone(), restore_btn),
+        ));
+    }
+
+    fn push_help_layers<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let t = &self.snapshot.texts;
+        let h = &self.snapshot.help;
+        let won = &self.assets.won;
+        let hl = &won.layout.help;
+        let lbl_px = (12.0 * sy).max(9.0);
+        let btn_px = (12.0 * sy).max(9.0);
+
+        // Solid `BORDER_FACE` backdrop covering `bkg_fleet.jpg` (`GameBrowserCtrl.cfg`)
+        layers.push(place_design(
+            hl.backdrop,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style { background: Some(skin::BORDER_FACE.into()), ..Default::default() }),
+        ));
+
+        // Black help viewer panel displaying the live text from `BrowserComponent`
+        let body = container(
+            scrollable(
+                container(text(h.text.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                    .padding([6.0 * sy, 8.0 * sx])
+                    .width(Length::Fill),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_| container::Style {
+            background: Some(Color::BLACK.into()),
+            border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+            ..Default::default()
+        });
+        layers.push(place_design(hl.browser, size, body));
+
+        // Bottom navigation toolbar: Back, Forward, Stop, Refresh, Home
+        let nav_buttons: [(&'static str, [f32; 4], &str, bool, Message); 5] = [
+            ("lan_help_back", hl.btn_back, &t.back, h.can_back, Message::HelpBack),
+            ("lan_help_forward", hl.btn_forward, &t.forward, h.can_forward, Message::HelpForward),
+            ("lan_help_stop", hl.btn_stop, &t.stop, h.can_stop, Message::HelpStop),
+            ("lan_help_refresh", hl.btn_refresh, &t.refresh, true, Message::HelpRefresh),
+            ("lan_help_home", hl.btn_home, &t.home, true, Message::HelpHome),
+        ];
+        for (key, rect, label, enabled, msg) in nav_buttons {
+            let btn: Element<'_, Message, R> =
+                WonButton::new(won.option_button.clone(), label.to_owned(), btn_px, sx, sy)
+                    .disabled(!enabled)
+                    .on_press_maybe(enabled.then_some(msg))
+                    .into();
+            layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
+        }
+
+        // Status label and sunken status bar
+        layers.push(place_design(
+            hl.status_label,
+            size,
+            text(t.status.clone()).size(lbl_px).font(normal()).color(Color::WHITE),
+        ));
+        layers.push(place_design(hl.status_box, size, SunkenFrame3D { thickness: 1.0, fill: Some(skin::BORDER_FACE) }));
+        if !h.status.is_empty() {
+            layers.push(place_design(
+                hl.status_box,
+                size,
+                container(text(h.status.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                    .padding([0.0, 4.0 * sx])
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_y(alignment::Vertical::Center),
+            ));
+        }
+
+        // Find framed group (`FindFrame` `MSEtchedFrameGroup`)
+        layers.push(place_design(
+            hl.find_frame,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(skin::BORDER_FACE.into()),
+                    border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+                    ..Default::default()
+                }),
+        ));
+        layers.push(place_design(
+            hl.find_title,
+            size,
+            container(text(t.find.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                .padding([0.0, 3.0 * sx])
+                .style(|_| container::Style { background: Some(skin::BORDER_FACE.into()), ..Default::default() }),
+        ));
+
+        let find_input = text_input("", &self.help_find_query)
+            .on_input(Message::HelpFindChanged)
+            .on_submit(Message::HelpFindNext)
+            .size(lbl_px)
+            .font(normal())
+            .padding([2.0 * sy, 4.0 * sx])
+            .style(input_style);
+        layers.push(place_design(
+            hl.find_input,
+            size,
+            ProbeWrap::new("lan_help_find_input", self.help_find_query.clone(), find_input),
+        ));
+
+        let case_chk: Element<'_, Message, R> = WonCheck::new(
+            won.checkbox.clone(),
+            self.help_case_sensitive,
+            t.case_sensitive.clone(),
+            (11.0 * sy).max(8.0),
+            sx,
+            sy,
+        )
+        .on_press_maybe(Some(Message::HelpToggleCaseSensitive))
+        .into();
+        layers.push(place_design(
+            hl.find_case,
+            size,
+            ProbeWrap::new("lan_help_case", t.case_sensitive.clone(), case_chk),
+        ));
+
+        let next_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.find_next.clone(), btn_px, sx, sy)
+                .on_press(Message::HelpFindNext)
+                .into();
+        layers.push(place_design(
+            hl.btn_find_next,
+            size,
+            ProbeWrap::new("lan_help_find_next", t.find_next.clone(), next_btn),
+        ));
+
+        let prev_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.find_prev.clone(), btn_px, sx, sy)
+                .on_press(Message::HelpFindPrev)
+                .into();
+        layers.push(place_design(
+            hl.btn_find_prev,
+            size,
+            ProbeWrap::new("lan_help_find_prev", t.find_prev.clone(), prev_btn),
         ));
     }
 

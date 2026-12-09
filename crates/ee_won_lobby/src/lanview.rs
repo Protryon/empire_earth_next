@@ -76,6 +76,28 @@ pub struct LobbyOptionsState {
     pub lan_broadcast_port: u16,
 }
 
+/// Live state of the WON lobby `Help` tab (`GameBrowserCtrl.cfg` / `BrowserComponent`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HelpBrowserState {
+    pub text: String,
+    pub status: String,
+    pub can_back: bool,
+    pub can_forward: bool,
+    pub can_stop: bool,
+}
+
+/// Navigation or search action on the WON lobby `Help` tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelpAction {
+    Back,
+    Forward,
+    Stop,
+    Refresh,
+    Home,
+    FindNext { query: String, case_sensitive: bool },
+    FindPrev { query: String, case_sensitive: bool },
+}
+
 /// One game LAN discovery or Direct Connect found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LanGame {
@@ -798,6 +820,53 @@ pub fn reset_filters() {
 pub fn restore_defaults() {
     if is_open() {
         crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::RestoreDefaults, 0, 0);
+    }
+}
+
+/// Reads the live Help tab text and navigation state from `LanScreen`'s `HelpTab` (`GameBrowserCtrl`).
+pub fn help_state() -> HelpBrowserState {
+    if !is_open() {
+        return HelpBrowserState::default();
+    }
+    let help_comp = crate::gameprv::lan_help_tab();
+    if help_comp == 0 {
+        return HelpBrowserState::default();
+    }
+    let Some(ctl) = crate::lobbyctl::ee_won_lobbyctl_of(help_comp as *const std::ffi::c_void, u32::MAX) else {
+        return HelpBrowserState::default();
+    };
+    let browser_comp = ctl.browser_component();
+    let text = ee_won_gui::browserobj::lookup(browser_comp).map(|b| b.page_text()).unwrap_or_default();
+    HelpBrowserState { text, status: String::new(), can_back: false, can_forward: false, can_stop: false }
+}
+
+/// Dispatches a navigation or find action to `LanScreen`'s `HelpTab` (`GameBrowserCtrl` / `BrowserComponent`).
+pub fn help_action(action: HelpAction) {
+    if !is_open() {
+        return;
+    }
+    let help_comp = crate::gameprv::lan_help_tab();
+    if help_comp == 0 {
+        return;
+    }
+    let Some(ctl) = crate::lobbyctl::ee_won_lobbyctl_of(help_comp as *const std::ffi::c_void, u32::MAX) else {
+        return;
+    };
+    match action {
+        HelpAction::Home => {
+            ctl.call(crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
+        }
+        HelpAction::Refresh => {
+            let browser_comp = ctl.browser_component();
+            if let Some(browser) = ee_won_gui::browserobj::lookup(browser_comp) {
+                browser.call(ee_won_gui::browserobj::EeWonBrowserCall::Refresh, 0, 0, 0, 0, 0);
+            }
+        }
+        HelpAction::Back
+        | HelpAction::Forward
+        | HelpAction::Stop
+        | HelpAction::FindNext { .. }
+        | HelpAction::FindPrev { .. } => {}
     }
 }
 

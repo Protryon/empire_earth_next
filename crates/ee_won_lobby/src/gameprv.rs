@@ -1063,6 +1063,15 @@ pub(crate) fn lan_set_active_tab(tab_id: i32) {
     }
 }
 
+/// The `HelpTab` (`GameBrowserCtrl`) component of `LanScreen` (`0` if unavailable).
+pub(crate) fn lan_help_tab() -> isize {
+    let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
+    if lan == 0 {
+        return 0;
+    }
+    crate::rootscreen::help_tab_component(lan as *mut c_void).unwrap_or(0)
+}
+
 pub fn ee_won_lobby_on_login_screen() -> bool {
     screens_call(EeWonLobbyScreensCall::OnLogin, 0) != 0
 }

@@ -733,3 +733,81 @@ fn pixels_of_options_tab() {
     assert_ne!(b, o);
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_options", |size| opt.view::<Cpu>(size));
 }
+
+fn help_snapshot() -> Snapshot {
+    let mut snap = browser();
+    snap.active_tab = LanTab::Help;
+    snap.help = HelpBrowserState {
+        text: "Online Play Help\n\nWelcome to the Online Multiplayer system.".into(),
+        status: String::new(),
+        can_back: false,
+        can_forward: false,
+        can_stop: false,
+    };
+    snap
+}
+
+#[test]
+fn help_tab_renders_and_dispatches_navigation_actions() {
+    theme::load_test_fonts();
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), help_snapshot());
+    {
+        let mut ui = simulator(&s);
+        ui.find("Online Play Help\n\nWelcome to the Online Multiplayer system.").expect("help viewer text");
+        ui.find("Status").expect("Status label");
+        ui.find("Find").expect("Find group label");
+        ui.click("Refresh").expect("Refresh button");
+        ui.click("Home").expect("Home button");
+        ui.click("Case Sensitive").expect("Case Sensitive checkbox");
+        ui.click("Find Next").expect("Find Next button");
+        ui.click("Find Prev").expect("Find Prev button");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(
+            msgs,
+            vec![
+                Message::HelpRefresh,
+                Message::HelpHome,
+                Message::HelpToggleCaseSensitive,
+                Message::HelpFindNext,
+                Message::HelpFindPrev,
+            ]
+        );
+    }
+    assert_eq!(s.update(Message::HelpRefresh), vec![Action::HelpAction(HelpAction::Refresh)]);
+    assert_eq!(s.update(Message::HelpHome), vec![Action::HelpAction(HelpAction::Home)]);
+    assert!(s.update(Message::HelpFindChanged("LAN".into())).is_empty());
+    assert!(s.update(Message::HelpToggleCaseSensitive).is_empty());
+    assert_eq!(
+        s.update(Message::HelpFindNext),
+        vec![Action::HelpAction(HelpAction::FindNext { query: "LAN".into(), case_sensitive: true })]
+    );
+    assert_eq!(
+        s.update(Message::HelpFindPrev),
+        vec![Action::HelpAction(HelpAction::FindPrev { query: "LAN".into(), case_sensitive: true })]
+    );
+
+    let keys = probe_keys(&s);
+    for k in [
+        "lan_help_back",
+        "lan_help_forward",
+        "lan_help_stop",
+        "lan_help_refresh",
+        "lan_help_home",
+        "lan_help_find_input",
+        "lan_help_case",
+        "lan_help_find_next",
+        "lan_help_find_prev",
+    ] {
+        assert!(keys.contains(&k), "missing probe key {k}");
+    }
+}
+
+#[test]
+fn pixels_of_help_tab() {
+    theme::load_test_fonts();
+    let hlp = LanLobbyScreen::new(Assets::synthetic(), help_snapshot());
+    let b = check(&mut simulator(&LanLobbyScreen::new(Assets::synthetic(), browser())), "lan_lobby_browser");
+    let h = check(&mut simulator(&hlp), "lan_lobby_help");
+    assert_ne!(b, h);
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_help", |size| hlp.view::<Cpu>(size));
+}

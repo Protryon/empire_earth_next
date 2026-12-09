@@ -105,6 +105,26 @@ pub struct LanOptionsLayout {
     pub btn_restore_defaults: [f32; 4],
 }
 
+/// `1024x768` rectangles for the WON LAN Help tab (`GameBrowserCtrl.cfg`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanHelpLayout {
+    pub backdrop: [f32; 4],
+    pub browser: [f32; 4],
+    pub btn_back: [f32; 4],
+    pub btn_forward: [f32; 4],
+    pub btn_stop: [f32; 4],
+    pub btn_refresh: [f32; 4],
+    pub btn_home: [f32; 4],
+    pub status_label: [f32; 4],
+    pub status_box: [f32; 4],
+    pub find_frame: [f32; 4],
+    pub find_title: [f32; 4],
+    pub find_input: [f32; 4],
+    pub find_case: [f32; 4],
+    pub btn_find_next: [f32; 4],
+    pub btn_find_prev: [f32; 4],
+}
+
 /// `1024x768` rectangles for the Staging Room.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StagingLayout {
@@ -198,6 +218,7 @@ pub struct WonLayout {
     pub internet: InternetLayout,
     pub lan: LanLobbyLayout,
     pub options: LanOptionsLayout,
+    pub help: LanHelpLayout,
     pub staging: StagingLayout,
     pub dialog: DialogChromeLayout,
 }
@@ -290,6 +311,23 @@ impl WonLayout {
             btn_reset_filters: [742.0, 648.0, 853.0, 677.0],
             btn_restore_defaults: [864.0, 648.0, 1004.0, 677.0],
         };
+        let help = LanHelpLayout {
+            backdrop: [9.0, 104.0, 1015.0, 687.0],
+            browser: [9.0, 104.0, 1015.0, 579.0],
+            btn_back: [10.0, 589.0, 92.0, 618.0],
+            btn_forward: [102.0, 589.0, 185.0, 618.0],
+            btn_stop: [195.0, 589.0, 278.0, 618.0],
+            btn_refresh: [288.0, 589.0, 370.0, 618.0],
+            btn_home: [381.0, 589.0, 463.0, 618.0],
+            status_label: [10.0, 650.0, 100.0, 666.0],
+            status_box: [10.0, 668.0, 732.0, 686.0],
+            find_frame: [744.0, 597.0, 1013.0, 686.0],
+            find_title: [752.0, 589.0, 784.0, 605.0],
+            find_input: [754.0, 614.0, 904.0, 635.0],
+            find_case: [754.0, 643.0, 904.0, 663.0],
+            btn_find_next: [914.0, 614.0, 1004.0, 643.0],
+            btn_find_prev: [914.0, 648.0, 1004.0, 677.0],
+        };
         let staging = StagingLayout {
             game_label: [14.0, 106.0, 587.0, 123.0],
             chat_log: [14.0, 124.0, 587.0, 319.0],
@@ -357,6 +395,6 @@ impl WonLayout {
             credits_dialog: [282.0, 164.0, 742.0, 604.0],
             lobby_modal: [252.0, 174.0, 772.0, 594.0],
         };
-        WonLayout { skin, root, login, internet, lan, options, staging, dialog }
+        WonLayout { skin, root, login, internet, lan, options, help, staging, dialog }
     }
 }

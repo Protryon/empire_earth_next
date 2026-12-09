@@ -85,6 +85,10 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
     fn lobby_options(&mut self) -> lanview::LobbyOptionsState {
         lanview::lobby_options()
     }
+
+    fn help_state(&mut self) -> lanview::HelpBrowserState {
+        lanview::help_state()
+    }
 }
 
 /// The current game's players: its clients with their slots (slot order; clients without a slot last).
@@ -167,6 +171,7 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
         A::ChooseNetworkAdapter => lanview::choose_network_adapter_dialog(),
         A::ResetFilters => lanview::reset_filters(),
         A::RestoreDefaults => lanview::restore_defaults(),
+        A::HelpAction(act) => lanview::help_action(act),
         A::ExitLobby => lanview::exit_lobby(),
     }
 }
