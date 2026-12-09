@@ -290,6 +290,16 @@ pub fn control(form: Cpp, index: u32) -> Cpp {
     form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
 }
 
+/// The form's `GetControlByID(id)`, or null if not found.
+pub fn form_control_by_id(form: Cpp, id: u32) -> Cpp {
+    self::form(form).map_or(core::ptr::null_mut(), |o| o.control_by_id_ptr(id))
+}
+
+/// The form's `GetBackgroundByID(id)`, or null if not found.
+pub fn form_background_by_id(form: Cpp, id: u32) -> Cpp {
+    self::form(form).map_or(core::ptr::null_mut(), |o| o.background_by_id_ptr(id))
+}
+
 /// The Rust `UIHotKey` for `key`, if registered.
 pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
     get_ref(Kind::HotKey, key)

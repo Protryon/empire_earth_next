@@ -10,7 +10,7 @@ use super::hud::LiveHudHost;
 
 #[cfg(not(test))]
 fn control_by_id(form: Cpp, id: u32) -> Cpp {
-    direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as isize, 0) as Cpp
+    direct::form_control_by_id(form, id)
 }
 
 #[cfg(not(test))]
