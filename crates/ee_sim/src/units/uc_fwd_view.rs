@@ -121,17 +121,6 @@ pub(crate) fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foun
     dispatch_create(crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT, [class, creator], tile, player, foundation)
 }
 
-/// `class->CreateUnitAt(*m, player, foundation, creator)`.
-pub(crate) fn create_unit_at(class: u64, creator: u64, m: u64, player: i64, foundation: bool) -> i64 {
-    dispatch_create(
-        crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT_AT,
-        [class, creator],
-        m as i64,
-        player,
-        foundation,
-    )
-}
-
 /// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
 ///
 /// `unit->mComplexUnit` (0 when `unit` is 0 or not in the arena).
@@ -535,10 +524,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UC_CREATE_UNIT_FOR) => create_unit(a, 0, b, long(c), false),
             (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
-            (_, EE_UNITS_UC_CREATE_AT_FOR) => create_unit_at(a, 0, b as u64, long(c), false),
-            (_, EE_UNITS_UC_CREATE_AT_BY) => create_unit_at(a, unit, b as u64, long(c), false),
-            (_, EE_UNITS_UCG_CREATE_PLANE) => complex_of(create_unit_at(a, unit, b as u64, 0, false)),
-            (_, EE_UNITS_UCA_CREATE_CARRIED) => complex_of(create_unit_at(a, unit, b as u64, long(c), false)),
             (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
                 let max = x.o()?.stats()?.max_hit_points();
                 done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, max, 0, 0))

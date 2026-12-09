@@ -679,7 +679,14 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     }
     let mut s = S { h, class, unit };
     let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
-    s.abc(EE_UNITS_UC_CREATE_AT_FOR, remains, addr(&mut t.m) as i64, id);
+    s.h.uc_typed(UcTypedOp::CreateUnitAt {
+        op: EE_UNITS_UC_CREATE_AT_FOR,
+        class,
+        unit,
+        target_class: remains,
+        m: t.m,
+        player: id,
+    });
 }
 
 fn flatten(t: &GeTransformation) -> [f32; 16] {
@@ -859,11 +866,18 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         s.s(EE_UNITS_UC_CHAIN_RESET);
     }
     let out = chained_launch(h, class, unit, &mut input, index as i32, TAG_CBLT);
-    let mut t = unflatten(&out.launch);
+    let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
-    let shot = s.abc(EE_UNITS_UC_CREATE_AT_BY, projectile, addr(&mut t.m) as i64, id) as u64;
+    let shot = s.h.uc_typed(UcTypedOp::CreateUnitAt {
+        op: EE_UNITS_UC_CREATE_AT_BY,
+        class,
+        unit,
+        target_class: projectile,
+        m: t.m,
+        player: id,
+    }) as u64;
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     arm_shot(&mut s, shot, projectile, target, location, false, EE_UNITS_UC_VELOCITY_FIELD);
 }
