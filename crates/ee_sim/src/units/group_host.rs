@@ -240,10 +240,9 @@ fn unit_of(v: &UnitView) -> GroupUnit {
 
 /// Runs `f` on a live player's group lists (`mGroupLists`).
 pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
-    let lists = crate::world::game_hooks::with_world(|w| {
-        w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map(|p| p.objects.mGroupLists.as_ptr())
-    })
-    .expect("live player for mGroupLists");
+    let lists =
+        crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(|p| p.objects.mGroupLists.as_ptr()))
+            .expect("live player for mGroupLists");
     // SAFETY: a live, unaliased player group-lists allocation (`mGroupLists`, unverified: census-laundering.md)
     f(unsafe { &mut *lists })
 }
@@ -265,10 +264,7 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
 
 /// Runs `f` on a live [`crate::world::Player`] mutably.
 fn with_player_mut<R: Default>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.player_id_of_addr(player as usize).and_then(|id| w.player_mut(id)).map(f)
-    })
-    .unwrap_or_default()
+    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(player).map(f)).unwrap_or_default()
 }
 
 /// Runs `f` on a live player's `EeUnitsPlayerFields`.

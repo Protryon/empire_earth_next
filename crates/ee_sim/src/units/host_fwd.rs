@@ -102,7 +102,7 @@ pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fi
 
 /// Runs `f` on the [`crate::world::Player`] identified by `player`, if present.
 pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map(f))
+    crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(f))
 }
 
 /// Runs `f` on the active [`crate::world::map::Map`], if present.

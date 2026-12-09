@@ -92,7 +92,7 @@ fn float(b: i64) -> f32 {
 /// `IsSeenBy`: 1; false for no tile).
 pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
     crate::world::game_hooks::with_world(|w| {
-        let p = w.player_id_of_addr(player as usize).and_then(|id| w.player(id));
+        let p = w.player_by_handle(player);
         let t = w.map().and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)));
         match (t, p) {
             (Some(tile), Some(p)) => tile.visibility(p.raw_id() as usize) > above || p.rts.mSeesAll,
