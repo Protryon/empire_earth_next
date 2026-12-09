@@ -1280,9 +1280,12 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             O::DialogShowing => {
                 let sm = rec::g_fields().mScenarioManager as usize;
                 i64::from(
-                    gc::globals::get!(gScenarioSimDialogs) && sm != 0 && {
-                        (*(sm as *const ee_sim::scenario::manager::EeScenarioManagerFields)).mIsShowingDialog
-                    },
+                    gc::globals::get!(gScenarioSimDialogs)
+                        && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)
+                            .and_then(|mid| {
+                                ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mIsShowingDialog)
+                            })
+                            .unwrap_or(false),
                 )
             }
             O::DmCxWpCount => {
@@ -2670,14 +2673,13 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes_vec()
                 }
             }
-            O::SmMediaSection => {
-                if p == 0 {
-                    return Some(Vec::new());
-                }
-                let media = ee_sim::scenario::entry::manager_media(ptr(p));
-                // SAFETY: media is &SM->mMediaStrings
-                (*media.cast::<ee_sim::scenario::elements::EESMMediaStrings>()).section(a as usize).bytes().to_vec()
-            }
+            O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
+                .and_then(|mid| {
+                    ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+                        mgr.media_strings.section(a as usize).bytes().to_vec()
+                    })
+                })
+                .unwrap_or_default(),
             // SAFETY: p is a live UWideString*
             O::WideText => {
                 if p == 0 {

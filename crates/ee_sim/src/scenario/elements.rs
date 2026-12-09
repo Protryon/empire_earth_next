@@ -10,11 +10,11 @@ use std::ffi::c_void;
 
 use ee_base::ustring::EeUWideStringObj;
 
+use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId};
 use crate::scenario::area_fields::{EeScenarioAreaFields, EeScenarioAreaPoint};
 use crate::scenario::fields::{
     condition_defaults, effect_defaults, object_defaults, EeScenarioConditionFields, EeScenarioEffectFields,
-    EeScenarioMessageFields, EeScenarioObjectFields, EeScenarioTConditionWrapper, EeScenarioTEffectWrapper,
-    EeScenarioTriggerFields,
+    EeScenarioMessageFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
 use crate::scenario::lists::{
     EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
@@ -62,17 +62,20 @@ pub struct EESMCondition {
 impl EESMCondition {
     /// The constructor's: a player-attribute condition with default players, attribute and operator, and no trigger
     /// or time tests (fields.rs [`condition_defaults`]), the strings empty.
-    pub fn boxed() -> *mut EESMCondition {
-        Box::into_raw(Box::new(EESMCondition {
-            mFields: condition_defaults(),
-            mName: wide(),
-            mText: wide(),
-            mChatText: wide(),
-        }))
+    pub fn new() -> Self {
+        EESMCondition { mFields: condition_defaults(), mName: wide(), mText: wide(), mChatText: wide() }
     }
-    /// The strings in the save's order (name, text, chat text), each as its handle's address.
-    pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mName, &mut self.mText, &mut self.mChatText].map(|s| core::ptr::from_mut(s).cast()).to_vec()
+    /// Frees the condition's owned strings.
+    pub fn destroy(&mut self) {
+        free_wide(&mut self.mName);
+        free_wide(&mut self.mText);
+        free_wide(&mut self.mChatText);
+    }
+}
+
+impl Default for EESMCondition {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -105,17 +108,20 @@ pub struct EESMArea {
 
 impl EESMArea {
     /// The constructor's: an unnamed rectangle-mode area with no rectangle or anchor and no cached centre tile.
-    pub fn boxed() -> *mut EESMArea {
-        Box::into_raw(Box::new(EESMArea {
-            mFields: EeScenarioAreaFields::defaults(),
-            mName: wide(),
-            mText: wide(),
-            mTiles: empty_tiles(),
-        }))
+    pub fn new() -> Self {
+        EESMArea { mFields: EeScenarioAreaFields::defaults(), mName: wide(), mText: wide(), mTiles: empty_tiles() }
     }
-    /// The strings in the save's order (name, text).
-    pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mName, &mut self.mText].map(|s| core::ptr::from_mut(s).cast()).to_vec()
+    /// Frees the area's owned strings and tile cache.
+    pub fn destroy(&mut self) {
+        free_wide(&mut self.mName);
+        free_wide(&mut self.mText);
+        self.mTiles.free();
+    }
+}
+
+impl Default for EESMArea {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -148,9 +154,9 @@ pub struct EESMEffect {
 
 impl EESMEffect {
     /// The constructor's (`Reset`): the eight texts set to "", the default numbers, no objects.
-    pub fn boxed() -> *mut EESMEffect {
+    pub fn new() -> Self {
         let empty = || EeUWideStringObj::from_bytes(b"");
-        Box::into_raw(Box::new(EESMEffect {
+        EESMEffect {
             mFields: effect_defaults(),
             mObjects: EeScenarioObjectUnits { items: Vec::new() },
             mName: empty(),
@@ -162,7 +168,7 @@ impl EESMEffect {
             mNewName: empty(),
             mFileName: empty(),
             mDescription: empty(),
-        }))
+        }
     }
     /// The eight texts Reset, Copy, Load and Save touch, in the save's order (name, text, message, s64, s78, new
     /// name, file name, description).
@@ -178,9 +184,13 @@ impl EESMEffect {
             &mut self.mDescription,
         ]
     }
-    /// The texts as their handles' addresses (the stream's string slots).
-    pub fn strings(&mut self) -> Vec<*mut c_void> {
-        self.texts().map(|s| core::ptr::from_mut(s).cast()).to_vec()
+    /// Frees the effect's owned strings and object id list.
+    pub fn destroy(&mut self) {
+        for s in self.texts() {
+            free_wide(s);
+        }
+        free_wide(&mut self.mS3C);
+        self.mObjects.free();
     }
     /// `Copy(*from)` on two distinct live effects: the eight texts, the numbers and the object list.
     pub fn copy_from(&mut self, from: &EESMEffect) {
@@ -202,22 +212,29 @@ impl EESMEffect {
     }
 }
 
-/// A trigger's condition entries (`std::vector<EESMTConditionWrapper*>` until scenario/RTS round 4): a Rust-owned
-/// array of boxed entries (an entry's address stays the same while the editor holds it).
+impl Default for EESMEffect {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A trigger's condition entries (`std::vector<EESMTConditionWrapper*>` until scenario/RTS round 4): generational
+/// ids into [`crate::scenario::store::ScenarioStore`].
 #[derive(Debug)]
 pub struct EeScenarioConditionEntries {
-    pub items: Vec<*mut EeScenarioTConditionWrapper>,
+    pub items: Vec<ScenarioCondEntryId>,
 }
 
-crate::vec_member!(EeScenarioConditionEntries, *mut EeScenarioTConditionWrapper);
+crate::vec_member!(EeScenarioConditionEntries, ScenarioCondEntryId);
 
-/// A trigger's effect entries (`std::vector<EESMTEffectWrapper*>` until scenario/RTS round 4), as the conditions'.
+/// A trigger's effect entries (`std::vector<EESMTEffectWrapper*>` until scenario/RTS round 4): generational ids
+/// into [`crate::scenario::store::ScenarioStore`].
 #[derive(Debug)]
 pub struct EeScenarioEffectEntries {
-    pub items: Vec<*mut EeScenarioTEffectWrapper>,
+    pub items: Vec<ScenarioEffEntryId>,
 }
 
-crate::vec_member!(EeScenarioEffectEntries, *mut EeScenarioTEffectWrapper);
+crate::vec_member!(EeScenarioEffectEntries, ScenarioEffEntryId);
 
 /// One trigger of the scenario (`EESMTrigger`): its numbers, its name and text, and its condition and effect entries
 /// (trigger_members.rs works on them).
@@ -232,22 +249,23 @@ pub struct EESMTrigger {
 }
 
 impl EESMTrigger {
-    /// The constructor's: an enabled, non-looping trigger with one empty condition entry and one empty effect entry
-    /// (trigger_members.rs `construct`).
-    pub fn boxed() -> *mut EESMTrigger {
-        let t = Box::into_raw(Box::new(EESMTrigger {
-            mFields: EeScenarioTriggerFields::default(),
+    /// An enabled, non-looping trigger with empty texts and empty entry lists (`ScenarioStore::new_element` adds
+    /// the constructor's initial condition and effect entries).
+    pub fn new_empty() -> Self {
+        EESMTrigger {
+            mFields: EeScenarioTriggerFields { mIsOn: true, ..EeScenarioTriggerFields::default() },
             mName: wide(),
             mText: wide(),
             mConditions: EeScenarioConditionEntries { items: Vec::new() },
             mEffects: EeScenarioEffectEntries { items: Vec::new() },
-        }));
-        crate::scenario::trigger_members::construct(&mut crate::scenario::trigger_members::game, t as usize as i64);
-        t
+        }
     }
-    /// The strings in the save's order (name, text).
-    pub fn strings(&mut self) -> Vec<*mut c_void> {
-        [&mut self.mName, &mut self.mText].map(|s| core::ptr::from_mut(s).cast()).to_vec()
+    /// Frees the trigger's owned strings and entry id vectors (the store removes the entry records).
+    pub fn destroy(&mut self) {
+        free_wide(&mut self.mName);
+        free_wide(&mut self.mText);
+        self.mConditions.free();
+        self.mEffects.free();
     }
 }
 
@@ -269,17 +287,24 @@ pub struct EESMObject {
 impl EESMObject {
     /// The constructor's: named None, picks units on the map, owned by and selected by player 7, no filters
     /// (fields.rs [`object_defaults`]).
-    pub fn boxed() -> *mut EESMObject {
+    pub fn new() -> Self {
         let name = ee_base::util::strings::resource_string_for_get(IDS_NONE).unwrap_or_default();
-        Box::into_raw(Box::new(EESMObject {
+        EESMObject {
             mFields: object_defaults(),
             mName: EeUWideStringObj::from_bytes(&name),
             mUnits: EeScenarioObjectUnits { items: Vec::new() },
-        }))
+        }
     }
-    /// The name's slot (the save's one string).
-    pub fn strings(&mut self) -> Vec<*mut c_void> {
-        vec![core::ptr::from_mut(&mut self.mName).cast()]
+    /// Frees the object's owned string and unit id list.
+    pub fn destroy(&mut self) {
+        free_wide(&mut self.mName);
+        self.mUnits.free();
+    }
+}
+
+impl Default for EESMObject {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -462,6 +487,40 @@ pub struct EESMMediaStrings {
 }
 
 impl EESMMediaStrings {
+    /// Creates seven empty `UWideString` handles.
+    pub fn new() -> Self {
+        EESMMediaStrings {
+            mAftermath: wide(),
+            mHints: wide(),
+            mHistory: wide(),
+            mMovieFile: wide(),
+            mSoundFile: wide(),
+            mInstructions: wide(),
+            mMapFile: wide(),
+        }
+    }
+    /// Frees all seven owned `UWideString` handles.
+    pub fn destroy(&mut self) {
+        free_wide(&mut self.mAftermath);
+        free_wide(&mut self.mHints);
+        free_wide(&mut self.mHistory);
+        free_wide(&mut self.mMovieFile);
+        free_wide(&mut self.mSoundFile);
+        free_wide(&mut self.mInstructions);
+        free_wide(&mut self.mMapFile);
+    }
+    /// All seven strings as an immutable slice in save order.
+    pub fn as_array(&self) -> [&EeUWideStringObj; 7] {
+        [
+            &self.mAftermath,
+            &self.mHints,
+            &self.mHistory,
+            &self.mMovieFile,
+            &self.mSoundFile,
+            &self.mInstructions,
+            &self.mMapFile,
+        ]
+    }
     /// String `k` in the save's order (aftermath, hints, history, movie, sound, instructions, map: the original's
     /// `sStrings`; past the end: the map).
     pub fn string(&mut self, k: usize) -> &mut EeUWideStringObj {
@@ -487,13 +546,10 @@ impl EESMMediaStrings {
     }
 }
 
-/// The element at handle `h` as its record (`T`), borrowed until the next call that may free it.
-///
-/// # Safety
-/// `h` is a live element (or manager record) of type `T` that nothing else borrows while the result lives.
-pub unsafe fn of_handle<'a, T>(h: usize) -> &'a mut T {
-    // SAFETY: the caller's contract
-    unsafe { crate::world::unit_arrays::mut_at(h) }
+impl Default for EESMMediaStrings {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Whether `kind` names a list of elements (`EE_SCENARIO_LIST_*`: every element is a Rust record).
@@ -509,121 +565,25 @@ pub fn is_record(kind: u32) -> bool {
     )
 }
 
-/// A new element of list `kind` (a Rust record kind: [`is_record`]).
-pub fn new(kind: u32) -> *mut c_void {
-    match kind {
-        EE_SCENARIO_LIST_CONDITIONS => EESMCondition::boxed().cast(),
-        EE_SCENARIO_LIST_AREAS => EESMArea::boxed().cast(),
-        EE_SCENARIO_LIST_OBJECTS => EESMObject::boxed().cast(),
-        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::boxed().cast(),
-        EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::boxed().cast(),
-        _ => std::ptr::null_mut(),
-    }
-}
-
-/// Frees the element handle `h` of list `kind` (0: nothing).
-///
-/// # Safety
-/// `h` is 0 or was made by [`new`] for `kind` and is not used again.
-pub unsafe fn free(kind: u32, h: usize) {
-    if h == 0 {
-        return;
-    }
-    let p = core::ptr::with_exposed_provenance_mut::<c_void>(h);
-    if kind == EE_SCENARIO_LIST_TRIGGERS {
-        // every entry freed, the last first (the destructor's)
-        crate::scenario::trigger_members::destroy(&mut crate::scenario::trigger_members::game, h as i64);
-    }
-    // SAFETY: `h` was made by `new` for `kind`; each record's own strings and arrays are freed once
-    unsafe {
-        match kind {
-            EE_SCENARIO_LIST_CONDITIONS => {
-                let mut b = Box::from_raw(p.cast::<EESMCondition>());
-                b.mName.free();
-                b.mText.free();
-                b.mChatText.free();
-            }
-            EE_SCENARIO_LIST_AREAS => {
-                let mut b = Box::from_raw(p.cast::<EESMArea>());
-                b.mName.free();
-                b.mText.free();
-                b.mTiles.free();
-            }
-            EE_SCENARIO_LIST_OBJECTS => {
-                let mut b = Box::from_raw(p.cast::<EESMObject>());
-                b.mName.free();
-                b.mUnits.free();
-            }
-            EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => {
-                let mut b = Box::from_raw(p.cast::<EESMEffect>());
-                for s in b.texts() {
-                    s.free();
-                }
-                b.mS3C.free();
-                b.mObjects.free();
-            }
-            EE_SCENARIO_LIST_TRIGGERS => {
-                let mut b = Box::from_raw(p.cast::<EESMTrigger>());
-                b.mName.free();
-                b.mText.free();
-                b.mConditions.free();
-                b.mEffects.free();
-            }
-            _ => {}
-        }
-    }
-}
-
-/// The element handle `h`'s name (`mName`).
-pub fn name<'a>(kind: u32, h: usize) -> &'a mut EeUWideStringObj {
-    match kind {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_AREAS => &mut unsafe { of_handle::<EESMArea>(h) }.mName,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_OBJECTS => &mut unsafe { of_handle::<EESMObject>(h) }.mName,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut unsafe { of_handle::<EESMEffect>(h) }.mName,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_TRIGGERS => &mut unsafe { of_handle::<EESMTrigger>(h) }.mName,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        _ => &mut unsafe { of_handle::<EESMCondition>(h) }.mName,
-    }
-}
-
-/// The element handle `h`'s id (`mID`).
-pub fn id<'a>(kind: u32, h: usize) -> &'a mut u32 {
-    match kind {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_AREAS => &mut unsafe { of_handle::<EESMArea>(h) }.mFields.mID,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_OBJECTS => &mut unsafe { of_handle::<EESMObject>(h) }.mFields.mL64,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut unsafe { of_handle::<EESMEffect>(h) }.mFields.mID,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        EE_SCENARIO_LIST_TRIGGERS => &mut unsafe { of_handle::<EESMTrigger>(h) }.mFields.mID,
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        _ => &mut unsafe { of_handle::<EESMCondition>(h) }.mFields.mID,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
+    use crate::scenario::store::{self, ScenarioElement};
 
-    fn with_new<T>(list: u32, set_id: Option<u32>, f: impl FnOnce(&mut T)) {
-        let p = new(list) as usize;
+    fn with_new(list: u32, set_id: Option<u32>, f: impl FnOnce(&mut ScenarioElement)) {
+        let id = store::new_element(list).expect("valid element kind");
         if let Some(v) = set_id {
-            *id(list, p) = v;
+            store::set_element_id(id, v);
         }
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { of_handle::<T>(p) });
-        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
-        unsafe { free(list, p) };
+        store::with_element_mut(id, f).expect("live element");
+        store::remove_element(id);
     }
 
     #[test]
     fn a_condition_starts_with_the_defaults_and_empty_strings() {
-        with_new::<EESMCondition>(EE_SCENARIO_LIST_CONDITIONS, Some(7), |c| {
+        with_new(EE_SCENARIO_LIST_CONDITIONS, Some(7), |e| {
+            let c = e.as_condition_mut().unwrap();
             assert_eq!(c.mFields.mID, 7);
             c.mFields.mID = 0;
             assert_eq!(c.mFields, condition_defaults());
@@ -633,7 +593,8 @@ mod tests {
 
     #[test]
     fn an_area_starts_unset_and_frees_its_tiles() {
-        with_new::<EESMArea>(EE_SCENARIO_LIST_AREAS, None, |a| {
+        with_new(EE_SCENARIO_LIST_AREAS, None, |e| {
+            let a = e.as_area_mut().unwrap();
             assert_eq!(a.mFields, EeScenarioAreaFields::defaults());
             a.mTiles.push(EeScenarioAreaPoint { mX: 3, mY: 4 });
             assert_eq!(a.mTiles.as_slice(), [EeScenarioAreaPoint { mX: 3, mY: 4 }]);
@@ -642,7 +603,8 @@ mod tests {
 
     #[test]
     fn an_object_is_named_none_and_frees_its_units() {
-        with_new::<EESMObject>(EE_SCENARIO_LIST_OBJECTS, Some(9), |o| {
+        with_new(EE_SCENARIO_LIST_OBJECTS, Some(9), |e| {
+            let o = e.as_object_mut().unwrap();
             assert_eq!(o.mFields.mL64, 9);
             o.mFields.mL64 = 0;
             assert_eq!(o.mFields, object_defaults());
@@ -654,7 +616,8 @@ mod tests {
 
     #[test]
     fn an_effect_resets_copies_and_frees() {
-        with_new::<EESMEffect>(EE_SCENARIO_LIST_EFFECTS, None, |e| {
+        let e_id = store::new_element(EE_SCENARIO_LIST_EFFECTS).unwrap();
+        store::with_effect_mut(e_id, |e| {
             assert_eq!(e.mFields, effect_defaults());
             assert!(e.mName.bytes().is_empty() && e.mObjects.is_empty());
             let mut boom = EeUWideStringObj::from_bytes(b"boom.wav");
@@ -662,61 +625,58 @@ mod tests {
             free_wide(&mut boom);
             e.mFields.mObject = 3;
             e.mObjects.push(4);
-            with_new::<EESMEffect>(EE_SCENARIO_LIST_PENDING, Some(6), |c| {
-                c.copy_from(e);
-                assert_eq!((c.mFileName.bytes(), c.mFields.mObject), (&b"boom.wav"[..], 3));
-                assert_eq!(c.mObjects.as_slice(), [4_u32]);
-                c.mFields.mID = 6;
-                assert_eq!(c.mFields.mID, 6);
-            });
+        })
+        .unwrap();
+        let c_id = store::new_element(EE_SCENARIO_LIST_PENDING).unwrap();
+        store::set_element_id(c_id, 6);
+        store::with_two_elements(c_id, e_id, |dst, src| {
+            dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
         });
+        store::with_effect_mut(c_id, |c| {
+            assert_eq!((c.mFileName.bytes(), c.mFields.mObject), (&b"boom.wav"[..], 3));
+            assert_eq!(c.mObjects.as_slice(), [4_u32]);
+            c.mFields.mID = 6;
+            assert_eq!(c.mFields.mID, 6);
+        })
+        .unwrap();
+        store::remove_element(c_id);
+        store::remove_element(e_id);
     }
 
     #[test]
     fn a_trigger_starts_with_one_entry_of_each_and_copies() {
         use crate::scenario::trigger_members::{member, EE_SCENARIO_TRM_COPY, EE_SCENARIO_TRM_SET_OPERATOR};
-        let p = new(EE_SCENARIO_LIST_TRIGGERS) as usize;
-        let q = new(EE_SCENARIO_LIST_TRIGGERS) as usize;
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let t = unsafe { of_handle::<EESMTrigger>(p) };
-        assert!(t.mFields.mIsOn && !t.mFields.mIsLooping && t.mFields.mID == 0);
-        assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
+        let p = store::new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+        let q = store::new_element(EE_SCENARIO_LIST_TRIGGERS).unwrap();
+        store::with_trigger(p, |t| {
+            assert!(t.mFields.mIsOn && !t.mFields.mIsLooping && t.mFields.mID == 0);
+            assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
+        })
+        .unwrap();
         // an operator on the last effect entry appends one
-        let g = &mut crate::scenario::trigger_members::game;
-        member(g, p as i64, EE_SCENARIO_TRM_SET_OPERATOR, 1, 0, 1, 0);
-        assert_eq!(t.mEffects.len(), 2);
-        let mut start = EeUWideStringObj::from_bytes(b"Start");
-        assign_wide(&mut t.mName, &start);
-        free_wide(&mut start);
-        *id(EE_SCENARIO_LIST_TRIGGERS, p) = 5;
-        member(g, q as i64, EE_SCENARIO_TRM_COPY, 0, p as i64, 0, 0);
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let c = unsafe { of_handle::<EESMTrigger>(q) };
-        assert_eq!((c.mName.bytes(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
-        assert_eq!(
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            *unsafe {
-                crate::world::view::Record::<EeScenarioTConditionWrapper>::at_offset(
-                    t.mConditions.as_slice()[0] as usize,
-                    0,
-                )
-            }
-            .get(),
-            EeScenarioTConditionWrapper::default()
-        );
-        assert_eq!(
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            unsafe {
-                crate::world::view::Record::<EeScenarioTEffectWrapper>::at_offset(c.mEffects.as_slice()[0] as usize, 0)
-            }
-            .get()
-            .mOperator,
-            1
-        );
-        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
-        unsafe { free(EE_SCENARIO_LIST_TRIGGERS, p) };
-        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
-        unsafe { free(EE_SCENARIO_LIST_TRIGGERS, q) };
+        let g = &mut crate::scenario::trigger_members::GameTrHost;
+        member(g, p.to_raw() as i64, EE_SCENARIO_TRM_SET_OPERATOR, 1, 0, 1, 0);
+        store::with_trigger_mut(p, |t| {
+            assert_eq!(t.mEffects.len(), 2);
+            let mut start = EeUWideStringObj::from_bytes(b"Start");
+            assign_wide(&mut t.mName, &start);
+            free_wide(&mut start);
+        })
+        .unwrap();
+        store::set_element_id(p, 5);
+        member(g, q.to_raw() as i64, EE_SCENARIO_TRM_COPY, 0, p.to_raw() as i64, 0, 0);
+        store::with_trigger(q, |c| {
+            assert_eq!((c.mName.bytes(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
+            assert_eq!(store::eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, 1);
+        })
+        .unwrap();
+        store::with_trigger(p, |t| {
+            assert_eq!(store::cond_entry(t.mConditions.as_slice()[0]).unwrap(), EeScenarioTConditionWrapper::default());
+        })
+        .unwrap();
+        let _ = EeScenarioTEffectWrapper::default();
+        store::remove_element(p);
+        store::remove_element(q);
     }
 
     #[test]

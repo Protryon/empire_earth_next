@@ -539,23 +539,15 @@ mod imp {
                 AppCmd::StDeleteScenario(p) | AppCmd::WDeleteScenario(p) => {
                     let target =
                         if matches!(cmd, AppCmd::WDeleteScenario(_)) { rec::world(p).mScenarioManager as P } else { p };
-                    if target != 0 {
-                        let mut obj = super::super::take_boxed::<ScenarioManagerObj>(target);
+                    if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(target as u64) {
                         sys::ee_scenario_en_round(
-                            core::ptr::from_mut(&mut *obj).cast(),
+                            id.to_raw() as usize as *mut c_void,
                             ee_sim::scenario::entry::EE_SCENARIO_MN_DESTROY,
                             core::ptr::null(),
                             0,
                             0,
                         );
-                        ee_sim::scenario::manager::ee_scenario_lists_free(obj.fields.mLists.cast());
-                        obj.messages.free();
-                        obj.data.free();
-                        obj.data.mExportFileName.free();
-                        obj.data.mLastChatText.free();
-                        for s in &mut obj.media_strings {
-                            s.free();
-                        }
+                        ee_sim::scenario::store::remove_manager(id);
                     }
                     0
                 }
@@ -823,39 +815,11 @@ mod imp {
         exec(AppCmd::NewGraphics);
     }
 
-    #[repr(C)]
-    pub(crate) struct ScenarioManagerObj {
-        fields: ee_sim::scenario::manager::EeScenarioManagerFields,
-        k008: crate::app::camera::EeAppCameraKey,
-        data: ee_sim::scenario::elements::EeScenarioManagerData,
-        messages: ee_sim::scenario::elements::EeScenarioMessages,
-        media_strings: [EeUWideStringObj; 7],
-    }
-
-    pub(crate) fn scenario_manager_new() -> *mut ScenarioManagerObj {
-        // SAFETY: the manager's numbers and the camera key are plain records, valid all-zero (the C++
-        // constructor's)
-        let (fields, mut k008): (_, crate::app::camera::EeAppCameraKey) =
-            unsafe { (super::super::mem_zeroed(), super::super::mem_zeroed()) };
-        k008.mT00 = ee_base::math::types::GeTransformation::IDENTITY;
-        k008.mT40 = ee_base::math::types::GeTransformation::IDENTITY;
-        let mut obj = ScenarioManagerObj {
-            fields,
-            k008,
-            data: ee_sim::scenario::elements::EeScenarioManagerData {
-                mExportFileName: EeUWideStringObj::new(),
-                mLastChatText: EeUWideStringObj::new(),
-                mUnitClassMedia: ee_sim::scenario::elements::EeScenarioMediaList { items: Vec::new() },
-                mImportErrors: ee_sim::scenario::elements::EeScenarioStrings { items: Vec::new() },
-            },
-            messages: ee_sim::scenario::elements::EeScenarioMessages { items: Vec::new() },
-            media_strings: std::array::from_fn(|_| EeUWideStringObj::new()),
-        };
-        obj.fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
-        obj.fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
-        let ptr = Box::into_raw(Box::new(obj));
-        sys::ee_scenario_en_manager(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_RESET);
-        ptr
+    pub(crate) fn scenario_manager_new() -> *mut c_void {
+        let id = ee_sim::scenario::store::new_manager();
+        let handle = id.to_raw() as usize as *mut c_void;
+        sys::ee_scenario_en_manager(handle, ee_sim::scenario::entry::EE_SCENARIO_MN_RESET);
+        handle
     }
 
     /// Rust-owned `std::vector<T>`-layout buffer (`{ begin, end, cap_end }`), compatible with `{ begin, end }` readers.
