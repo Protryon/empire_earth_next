@@ -94,10 +94,11 @@ pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
 
 // Fractional layout rectangles (1024 x 768 design, matching `editor_form.rs`: PANEL = [0, 606, 1023, 767],
-// MINI_MAP_SIZE = 169.84 at bottom-right; leaving y = 0..606 completely transparent for the 3D world).
+// MINI_MAP_SIZE = 169.84 at bottom-right; Hide UI checkbox `editor_shells.rs:420` at (849, 718, 20x20);
+// leaving y = 0..606 completely transparent for the 3D world).
 pub const RECT_BOTTOM_PANEL: [f32; 4] = [0.0, 606.0 / 768.0, 1.0, 1.0];
 pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - 169.84) / 1024.0, (768.0 - 169.84) / 768.0, 1.0, 1.0];
-pub const RECT_SHOW_UI_BTN: [f32; 4] = [0.90, 0.0, 1.0, 0.044];
+pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.0 / 1024.0, 738.0 / 768.0];
 
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
 pub const BRUSH_SIZE_COUNT: usize = 5;
@@ -885,7 +886,7 @@ impl ScenarioEditorScreen {
     /// terrain canvas (`y = 0..606`) passes mouse clicks, drags, and wheel scrolls straight through to the editor world.
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
-            vec![scale_rect(RECT_SHOW_UI_BTN, size)]
+            vec![scale_rect(RECT_HIDE_UI_CHECKBOX, size)]
         } else {
             vec![scale_rect(RECT_BOTTOM_PANEL, size), scale_rect(RECT_MINIMAP, size)]
         }
@@ -1029,10 +1030,19 @@ impl ScenarioEditorScreen {
         let sy = size.height / DESIGN.height;
 
         if self.snapshot.ui_hidden {
-            let show_rect = scale_rect(RECT_SHOW_UI_BTN, size);
-            let btn = FlatButton::new(self.flat_skin(sy, true), "se_btn_show_ui", self.snapshot.hide_ui_label.as_str())
-                .on_press(Message::ToggleHideUi);
-            return place_rect(show_rect, btn);
+            let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
+            let chk = button(
+                image::Image::new(self.assets.chrome.controls.checkbox.checked.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Fill),
+            )
+            .padding(0)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+            .on_press(Message::ToggleHideUi);
+            return place_rect(hide_rect, ProbeWrap::new("se_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), chk));
         }
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);

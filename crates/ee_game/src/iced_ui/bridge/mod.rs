@@ -28,9 +28,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
         for sync in civ_scrolls {
             let target_form = direct::form_by_id(manager, sync.form);
             if !target_form.is_null() {
-                let ctl =
-                    direct::form_call(target_form, ee_ui::formobj::EeUiFormCall::ControlById, sync.control as isize, 0)
-                        as Cpp;
+                let ctl = direct::form_control_by_id(target_form, sync.control);
                 if !ctl.is_null() {
                     direct::list_call(ctl, ee_ui::listobj::EeUiListCall::SetScrollValue, sync.offset as isize, 0);
                 }

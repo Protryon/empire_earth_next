@@ -186,6 +186,7 @@ pub struct SpriteButton<'a, M> {
     font: iced_core::Font,
     text_size: f32,
     text_color: Color,
+    text_shadow: bool,
     align_x: text::Alignment,
     forced_pressed: bool,
     disabled: bool,
@@ -213,6 +214,7 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             font: iced_core::Font::DEFAULT,
             text_size: 12.0,
             text_color: Color::WHITE,
+            text_shadow: false,
             align_x: text::Alignment::Center,
             forced_pressed: false,
             disabled: false,
@@ -241,6 +243,12 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
         self.count_label = label.into();
         self.font = font;
         self.text_size = size;
+        self
+    }
+
+    /// Enables the toolkit `mStyle10` 1 px down-right drop shadow on button text (`tahoma_12_shadow`).
+    pub fn text_shadow(mut self, shadow: bool) -> Self {
+        self.text_shadow = shadow;
         self
     }
 
@@ -508,22 +516,22 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         }
 
         if !self.count_label.is_empty() {
-            renderer.fill_text(
-                iced_core::Text {
-                    content: self.count_label.clone(),
-                    bounds: Size::new((bounds.width - 4.0).max(1.0), bounds.height),
-                    size: Pixels(self.text_size),
-                    line_height: text::LineHeight::default(),
-                    font: self.font,
-                    align_x: text::Alignment::Left,
-                    align_y: alignment::Vertical::Top,
-                    shaping: text::Shaping::Advanced,
-                    wrapping: text::Wrapping::None,
-                },
-                Point::new(bounds.x + 3.0, bounds.y + 1.0),
-                Color::WHITE,
-                clip,
-            );
+            let text = iced_core::Text {
+                content: self.count_label.clone(),
+                bounds: Size::new((bounds.width - 4.0).max(1.0), bounds.height),
+                size: Pixels(self.text_size),
+                line_height: text::LineHeight::default(),
+                font: self.font,
+                align_x: text::Alignment::Left,
+                align_y: alignment::Vertical::Top,
+                shaping: text::Shaping::Advanced,
+                wrapping: text::Wrapping::None,
+            };
+            let pos = Point::new(bounds.x + 3.0, bounds.y + 1.0);
+            if self.text_shadow {
+                renderer.fill_text(text.clone(), Point::new(pos.x + 1.0, pos.y + 1.0), Color::BLACK, clip);
+            }
+            renderer.fill_text(text, pos, Color::WHITE, clip);
         }
 
         if !self.label.is_empty() {
@@ -537,22 +545,23 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             } else {
                 self.text_color
             };
-            renderer.fill_text(
-                iced_core::Text {
-                    content: self.label.clone(),
-                    bounds: Size::new((bounds.width - 4.0).max(1.0), bounds.height),
-                    size: Pixels(self.text_size),
-                    line_height: text::LineHeight::default(),
-                    font: self.font,
-                    align_x: self.align_x,
-                    align_y: alignment::Vertical::Center,
-                    shaping: text::Shaping::Advanced,
-                    wrapping: text::Wrapping::None,
-                },
-                Point::new(tx, bounds.center_y()),
-                color,
-                clip,
-            );
+            let text = iced_core::Text {
+                content: self.label.clone(),
+                bounds: Size::new((bounds.width - 4.0).max(1.0), bounds.height),
+                size: Pixels(self.text_size),
+                line_height: text::LineHeight::default(),
+                font: self.font,
+                align_x: self.align_x,
+                align_y: alignment::Vertical::Center,
+                shaping: text::Shaping::Advanced,
+                wrapping: text::Wrapping::None,
+            };
+            let pos = Point::new(tx, bounds.center_y());
+            if self.text_shadow {
+                let shade = if color.r + color.g + color.b > 0.1 { Color::BLACK } else { Color::WHITE };
+                renderer.fill_text(text.clone(), Point::new(pos.x + 1.0, pos.y + 1.0), shade, clip);
+            }
+            renderer.fill_text(text, pos, color, clip);
         }
     }
 }

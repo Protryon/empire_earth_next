@@ -74,6 +74,7 @@ pub const CTL_PLAYERS_ALL_START_EPOCH: u32 = 406;
 pub const CTL_PLAYERS_ROW_BASE: u32 = 418;
 pub const CTL_PLAYERS_ROW_STRIDE: u32 = 24;
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
+pub const CTL_TECH_PLAYER_LABEL: u32 = 0x145;
 pub const CTL_TECH_UNIT_TYPES_LABEL: u32 = 0x146;
 pub const CTL_TECH_ENABLE_LABEL: u32 = 0x147;
 pub const CTL_TECH_DISABLE_LABEL: u32 = 0x148;
@@ -376,11 +377,11 @@ pub struct Snapshot {
     pub instr_export_label: String,
     pub instruction_media_props: Vec<PropertyRow>,
     pub instruction_text_props: Vec<PropertyRow>,
-    // Groups
+    // Groups (unit list `CTL_UNIT_LIST`)
     pub groups_tree: Vec<TreeNode>,
     pub selected_group: Option<u32>,
-    pub group_props: Vec<PropertyRow>,
-    // Tech (`screens/editor_players.rs:691-733`: 4 type buttons, 2 lists, 4 arrows, 1 checkbox)
+    // Tech (`screens/editor_players.rs:691-733`: Player label 0x145, 4 type buttons, 2 lists, 4 arrows, 1 checkbox)
+    pub tech_player_label: String,
     pub tech_unit_types_label: String,
     pub tech_enable_label: String,
     pub tech_disable_label: String,
@@ -652,6 +653,7 @@ impl Snapshot {
         let selected_group =
             host.list_selection(CTL_UNIT_LIST).filter(|&i| i < groups_tree.len()).map(|i| i as u32 + 1);
 
+        let tech_player_label = ctl_or_str(host, CTL_TECH_PLAYER_LABEL, EE_SCREENS_SEPL_IDS_SE_PLAYER);
         let tech_unit_types_label = ctl_or_str(host, CTL_TECH_UNIT_TYPES_LABEL, EE_SCREENS_SEPL_IDS_UNIT_TYPES);
         let tech_enable_label = ctl_or_str(host, CTL_TECH_ENABLE_LABEL, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES);
         let tech_disable_label = ctl_or_str(host, CTL_TECH_DISABLE_LABEL, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES);
@@ -716,7 +718,7 @@ impl Snapshot {
             instruction_text_props,
             groups_tree,
             selected_group,
-            group_props: Vec::new(),
+            tech_player_label,
             tech_unit_types_label,
             tech_enable_label,
             tech_disable_label,
@@ -793,8 +795,6 @@ pub enum Message {
     FindText,
     // Groups (unit list)
     GroupTreeSelect(u32),
-    GroupTreeToggle(u32),
-    GroupPropertyChanged(PropertyChange),
     // Tech (`screens/editor_players.rs:691-733`)
     SelectTechType(usize),
     SelectEnabledTech(usize),
@@ -966,14 +966,6 @@ impl EditorSubscreensScreen {
                     Vec::new()
                 }
             }
-            Message::GroupTreeToggle(id) => {
-                toggle_tree_node(&mut self.snapshot.groups_tree, id);
-                Vec::new()
-            }
-            Message::GroupPropertyChanged(change) => {
-                apply_property_change(&mut self.snapshot.group_props, change);
-                Vec::new()
-            }
             Message::SelectTechType(idx) => {
                 if idx < 4 {
                     self.snapshot.tech_active_type = idx;
@@ -1049,14 +1041,15 @@ impl EditorSubscreensScreen {
         // 2. Active sub-screen body
         if self.snapshot.active_subscreen == SubscreenKind::Players {
             self.push_players_full_view::<R>(&mut layers, sx, sy);
+        } else if self.snapshot.active_subscreen == SubscreenKind::Tech {
+            self.push_tech_full_view::<R>(&mut layers, sx, sy);
         } else {
             let body: Element<'_, Message, R> = match self.snapshot.active_subscreen {
                 SubscreenKind::Map => self.view_map(),
-                SubscreenKind::Players => unreachable!(),
+                SubscreenKind::Players | SubscreenKind::Tech => unreachable!(),
                 SubscreenKind::Areas => self.view_areas(),
                 SubscreenKind::Instructions => self.view_instructions(),
                 SubscreenKind::Groups => self.view_groups(),
-                SubscreenKind::Tech => self.view_tech(),
             };
             let content_rect = Rectangle { x: 16.0 * sx, y: 16.0 * sy, width: 992.0 * sx, height: 700.0 * sy };
             layers.push(place_rect(content_rect, container(body).width(Length::Fill).height(Length::Fill)));
@@ -1524,88 +1517,181 @@ impl EditorSubscreensScreen {
         column![media, texts, actions].spacing(8.0).width(Length::Fill).height(Length::Fill).into()
     }
 
+    /// Renders the Groups / Units list (`CTL_UNIT_LIST`, `0x3f1`) without invented PropertyGrid or tree toggles.
     fn view_groups<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
-        let tree = TreeView::new(
-            self.editor_skin(),
-            "esub_groups_tree",
-            &self.snapshot.groups_tree,
-            self.snapshot.selected_group,
-            Message::GroupTreeSelect,
-            Message::GroupTreeToggle,
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .view::<R>();
-
-        let left = container(tree).width(Length::FillPortion(2)).height(Length::Fill);
-
-        let props = PropertyGrid::new(
-            self.editor_skin(),
-            "esub_group_props",
-            &self.snapshot.group_props,
-            Message::GroupPropertyChanged,
-        )
-        .width(Length::FillPortion(3))
-        .height(Length::Fill)
-        .view::<R>();
-
-        row![left, right_wrap(props)].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    fn view_tech<'a, R: UiRenderer + 'static>(&'a self) -> Element<'a, Message, R> {
         let font = theme::sans(iced_core::font::Weight::Normal);
         let gold = Color::from_rgb8(255, 248, 32);
         let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
         let sel_bg = Color::from_rgba(0.18, 0.34, 0.54, 0.85);
 
-        let hdr = |label: &'a str| -> Element<'a, Message, R> {
-            container(text(label).font(font).size(13.0).color(gold))
+        let mut rows = column![].spacing(1.0).width(Length::Fill);
+        for node in &self.snapshot.groups_tree {
+            let is_sel = self.snapshot.selected_group == Some(node.id);
+            let row_btn = button(text(node.label.as_str()).font(font).size(13.0).color(gold))
                 .width(Length::Fill)
-                .padding([4.0, 6.0])
+                .padding([3.0, 6.0])
+                .on_press(Message::GroupTreeSelect(node.id))
+                .style(move |_, status| {
+                    let bg = if is_sel {
+                        sel_bg
+                    } else if matches!(status, button::Status::Hovered) {
+                        Color::from_rgba(0.12, 0.22, 0.36, 0.55)
+                    } else {
+                        Color::TRANSPARENT
+                    };
+                    button::Style {
+                        background: Some(Background::Color(bg)),
+                        text_color: gold,
+                        border: Border::default(),
+                        ..button::Style::default()
+                    }
+                });
+            rows = rows.push(row_btn);
+        }
+
+        let list_box = container(scrollable(rows).height(Length::Fill)).width(Length::Fill).height(Length::Fill).style(
+            move |_| container::Style {
+                background: Some(Background::Color(dark_bg)),
+                border: Border { color: Color::from_rgba(0.7, 0.65, 0.45, 0.6), width: 1.0, radius: 0.0.into() },
+                ..container::Style::default()
+            },
+        );
+
+        let label = self
+            .snapshot
+            .selected_group
+            .and_then(|id| self.snapshot.groups_tree.iter().find(|n| n.id == id))
+            .map(|n| n.label.clone())
+            .unwrap_or_default();
+        ProbeWrap::new("esub_groups_tree", label, list_box).into()
+    }
+
+    /// Renders the Tech view at the toolkit's exact absolute positions (`screens/editor_players.rs:691-733`):
+    /// - Player label (`0x145`) at `(5, 50, 140x18)`
+    /// - Unit Types label (`0x146`) at `(5, 200, 140x18)`
+    /// - 4 type buttons (`0x14a..=0x14d`) at `x=5, y=220..`, `140x24` (+2px gap)
+    /// - `Display Epochs` checkbox (`0x15e`) at `(5, 370, 150x20)`
+    /// - Enable / Disable labels (`0x147`, `0x148`) at `(245, 50, 250x20)` and `(545, 50, 250x20)`
+    /// - 2 tech lists (`0x154`, `0x155`) at `(245, 74, 250x450)` and `(545, 74, 250x450)`
+    /// - 4 arrow buttons (`0x156..=0x159`) at `x=500, y=[240, 271, 302, 333]`, `40x26`
+    fn push_tech_full_view<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        sx: f32,
+        sy: f32,
+    ) {
+        let place = |x: f32, y: f32, w: f32, h: f32, el: Element<'a, Message, R>| -> Element<'a, Message, R> {
+            place_rect(Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }, el)
+        };
+        let font = theme::sans(iced_core::font::Weight::Normal);
+        let text_sz = (12.0 * sy).clamp(9.0, 18.0);
+        let gold = Color::from_rgb8(255, 248, 32);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+        let sel_bg = Color::from_rgba(0.18, 0.34, 0.54, 0.85);
+
+        let make_hdr = |label: &'a str, centered: bool| -> Element<'a, Message, R> {
+            let mut c = container(text(label).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 4.0 * sx])
                 .style(move |_| container::Style {
                     background: Some(Background::Color(dark_bg)),
                     border: Border::default(),
                     ..container::Style::default()
-                })
-                .into()
+                });
+            if centered {
+                c = c.align_x(alignment::Horizontal::Center);
+            }
+            c.into()
         };
 
-        // Left column: Unit Types header + 4 type radio buttons + Display Epochs checkbox (`editor_players.rs:695-730`)
+        // Player label (`0x145`, x=5, y=50, w=140) & Unit Types label (`0x146`, x=5, y=200, w=140)
+        layers.push(place(
+            5.0,
+            50.0,
+            140.0,
+            18.0,
+            ProbeWrap::new(
+                "esub_tech_player_label",
+                self.snapshot.tech_player_label.as_str(),
+                make_hdr(self.snapshot.tech_player_label.as_str(), false),
+            )
+            .into(),
+        ));
+        layers.push(place(5.0, 200.0, 140.0, 18.0, make_hdr(self.snapshot.tech_unit_types_label.as_str(), false)));
+
+        // 4 unit type buttons (`0x14a..=0x14d`, x=5, y=220 + i*26, 140x24)
         let type_keys = ["esub_tech_type_0", "esub_tech_type_1", "esub_tech_type_2", "esub_tech_type_3"];
-        let mut left_col = column![hdr(self.snapshot.tech_unit_types_label.as_str())].spacing(6.0);
         for (i, key) in type_keys.into_iter().enumerate() {
-            left_col = left_col.push(flat_btn::<R>(
-                self.flat_skin(self.snapshot.tech_active_type == i),
-                key,
-                self.snapshot.tech_type_labels[i].as_str(),
-                Message::SelectTechType(i),
-                Length::Fill,
-                Length::Fixed(26.0),
+            let y = 220.0 + i as f32 * 26.0;
+            layers.push(place(
+                5.0,
+                y,
+                140.0,
+                24.0,
+                flat_btn::<R>(
+                    self.flat_skin(self.snapshot.tech_active_type == i),
+                    key,
+                    self.snapshot.tech_type_labels[i].as_str(),
+                    Message::SelectTechType(i),
+                    Length::Fill,
+                    Length::Fill,
+                ),
             ));
         }
-        left_col = left_col.push(Space::new().height(Length::Fixed(16.0)));
-        left_col = left_col.push(flat_btn::<R>(
-            self.flat_skin(self.snapshot.tech_display_epochs),
-            "esub_tech_display_epochs",
-            self.snapshot.tech_display_epochs_label.as_str(),
-            Message::ToggleDisplayEpochs,
-            Length::Fill,
-            Length::Fixed(28.0),
-        ));
-        let left = left_col.width(Length::Fixed(170.0)).height(Length::Fill);
 
-        let tech_list_panel = |title: &'a str,
-                               items: &'a [String],
-                               selected: Option<usize>,
-                               probe_key: &'static str,
-                               on_select: fn(usize) -> Message|
+        // Display Epochs checkbox (`0x15e`, x=5, y=370, w=150)
+        let chk_icon = if self.snapshot.tech_display_epochs {
+            &self.assets.chrome.controls.checkbox.checked
+        } else {
+            &self.assets.chrome.controls.checkbox.unchecked
+        };
+        let chk_row = row![
+            image::Image::new(chk_icon.clone())
+                .width(Length::Fixed(16.0 * sx))
+                .height(Length::Fixed(16.0 * sy))
+                .content_fit(ContentFit::Fill),
+            text(self.snapshot.tech_display_epochs_label.as_str()).font(font).size(text_sz).color(gold),
+        ]
+        .spacing(4.0 * sx)
+        .align_y(alignment::Vertical::Center);
+        let chk_btn = button(chk_row)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding([0.0, 2.0 * sx])
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(dark_bg)),
+                text_color: gold,
+                border: Border::default(),
+                ..button::Style::default()
+            })
+            .on_press(Message::ToggleDisplayEpochs);
+        layers.push(place(
+            5.0,
+            370.0,
+            150.0,
+            20.0,
+            ProbeWrap::new("esub_tech_display_epochs", self.snapshot.tech_display_epochs_label.as_str(), chk_btn)
+                .into(),
+        ));
+
+        // Enable / Disable Technologies headers (`0x147` at x=245, `0x148` at x=545; y=50, 250x20)
+        layers.push(place(245.0, 50.0, 250.0, 20.0, make_hdr(self.snapshot.tech_enable_label.as_str(), true)));
+        layers.push(place(545.0, 50.0, 250.0, 20.0, make_hdr(self.snapshot.tech_disable_label.as_str(), true)));
+
+        let tech_list_box = |title: &'a str,
+                             items: &'a [String],
+                             selected: Option<usize>,
+                             probe_key: &'static str,
+                             on_select: fn(usize) -> Message|
          -> Element<'a, Message, R> {
             let mut rows = column![].spacing(1.0).width(Length::Fill);
             for (idx, item) in items.iter().enumerate() {
                 let is_sel = selected == Some(idx);
-                let row_btn = button(text(item.as_str()).font(font).size(13.0).color(gold))
+                let row_btn = button(text(item.as_str()).font(font).size(text_sz).color(gold))
                     .width(Length::Fill)
-                    .padding([3.0, 6.0])
+                    .padding([3.0 * sy, 6.0 * sx])
                     .on_press(on_select(idx))
                     .style(move |_, status| {
                         let bg = if is_sel {
@@ -1632,47 +1718,55 @@ impl EditorSubscreensScreen {
                     border: Border { color: Color::from_rgba(0.7, 0.65, 0.45, 0.6), width: 1.0, radius: 0.0.into() },
                     ..container::Style::default()
                 });
-            column![hdr(title), ProbeWrap::new(probe_key, title.to_string(), list_box)]
-                .spacing(4.0)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
+            ProbeWrap::new(probe_key, title.to_string(), list_box).into()
         };
 
-        let enabled_col = tech_list_panel(
-            self.snapshot.tech_enable_label.as_str(),
-            &self.snapshot.tech_enabled_items,
-            self.snapshot.tech_enabled_selection,
-            "esub_tech_enabled_list",
-            Message::SelectEnabledTech,
-        );
+        // 2 tech lists (`0x154` at x=245, `0x155` at x=545; y=74, 250x450)
+        layers.push(place(
+            245.0,
+            74.0,
+            250.0,
+            450.0,
+            tech_list_box(
+                self.snapshot.tech_enable_label.as_str(),
+                &self.snapshot.tech_enabled_items,
+                self.snapshot.tech_enabled_selection,
+                "esub_tech_enabled_list",
+                Message::SelectEnabledTech,
+            ),
+        ));
+        layers.push(place(
+            545.0,
+            74.0,
+            250.0,
+            450.0,
+            tech_list_box(
+                self.snapshot.tech_disable_label.as_str(),
+                &self.snapshot.tech_disabled_items,
+                self.snapshot.tech_disabled_selection,
+                "esub_tech_disabled_list",
+                Message::SelectDisabledTech,
+            ),
+        ));
 
+        // 4 arrow buttons (`0x156..=0x159`, x=500, y=[240, 271, 302, 333], 40x26)
         let arrow_keys = ["esub_tech_arrow_0", "esub_tech_arrow_1", "esub_tech_arrow_2", "esub_tech_arrow_3"];
-        let mut arrows_col = column![Space::new().height(Length::FillPortion(1))].spacing(6.0);
-        for (k, key) in arrow_keys.into_iter().enumerate() {
-            arrows_col = arrows_col.push(flat_btn::<R>(
-                self.flat_skin(false),
-                key,
-                self.snapshot.tech_arrow_labels[k].as_str(),
-                Message::TechMoveArrow(k),
-                Length::Fixed(44.0),
-                Length::Fixed(28.0),
+        for (k, (key, y)) in arrow_keys.into_iter().zip([240.0, 271.0, 302.0, 333.0]).enumerate() {
+            layers.push(place(
+                500.0,
+                y,
+                40.0,
+                26.0,
+                flat_btn::<R>(
+                    self.flat_skin(false),
+                    key,
+                    self.snapshot.tech_arrow_labels[k].as_str(),
+                    Message::TechMoveArrow(k),
+                    Length::Fill,
+                    Length::Fill,
+                ),
             ));
         }
-        let arrows = arrows_col
-            .push(Space::new().height(Length::FillPortion(1)))
-            .width(Length::Fixed(48.0))
-            .height(Length::Fill);
-
-        let disabled_col = tech_list_panel(
-            self.snapshot.tech_disable_label.as_str(),
-            &self.snapshot.tech_disabled_items,
-            self.snapshot.tech_disabled_selection,
-            "esub_tech_disabled_list",
-            Message::SelectDisabledTech,
-        );
-
-        row![left, enabled_col, arrows, disabled_col].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
     }
 }
 
@@ -1685,10 +1779,6 @@ fn flat_btn<'a, R: UiRenderer + 'a>(
     height: Length,
 ) -> Element<'a, Message, R> {
     container(FlatButton::new(skin, key, label).on_press(msg)).width(width).height(height).into()
-}
-
-fn right_wrap<'a, M: 'a, R: UiRenderer + 'a>(el: Element<'a, M, R>) -> Element<'a, M, R> {
-    container(el).width(Length::FillPortion(3)).height(Length::Fill).into()
 }
 
 fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(

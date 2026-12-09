@@ -656,6 +656,7 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         border_width: 0.0,
         font_size: 11.0,
         font_bold: false,
+        font_shadow: false,
         text_color: [255, 255, 255, 255],
         align: TextAlign::Left,
         blocks_world_clicks: true,
