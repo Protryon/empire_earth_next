@@ -245,18 +245,20 @@ family.
   enums (ScreenId, EditorTab, SubscreenKind, PlayersPage, TriggerSubScreen, the post-game / settings / intro pages,
   the civ builder's dialogs, the lobby's views, tabs and dialogs, the staging room's bottom tabs), the settings'
   in-game variant and the HUD's selection states; each must be named by an inventory view ("code") with a milestone
-  or a reason it cannot be reached ("deferred", "next coverage wave", "verified via Simulator" are refused). New iced
-  milestones: civ-load, civ-name, editor-elevation-tab, editor-units-tab, editor-instructions-tab,
-  editor-triggers-objects, editor-hidden-ui, editor-players-page2/-ai/-tech/-options, scenario-intro-history/-hints/
-  -map, settings-in-game, post-game-timeline/-military/-economy/-epoch/-society/-misc.
+  or a reason it cannot be reached ("deferred", "next coverage wave", a Simulator test are refused). New iced
+  milestone here: settings-in-game (the others came with iced-coverage-complete).
 - **The HUD states**: the fixture reports what is selected ("selinfo <id> type <t> building <0|1> queue <n>",
   boxsel.rs) and clicks a unit by class where the game's picker finds it (`pickselect <form> <type> 0`, orders.rs);
   hud-building asserts the capitol (type 0x29, a building) and hud-training-queue that its queue grew (C x 5). Each
   state has its own golden (hud_one_unit, hud_several_units, hud_building, hud_training_queue).
-- **Function**: the staging room's Team Chat tab works (its panel, its Send: `lanview::send_chat(text, true)`;
-  lines through the lobby's ChatCtrl.NormalChat / TeamChat templates: "(Team)" from the resource file); the effect
+- **Function**: team lines through the lobby's ChatCtrl.NormalChat / TeamChat templates ("(Team)" from the
+  resource file, in the LAN game room; the staging room's team panel is upstream's iced-coverage-complete, which
+  follows the lobby's live tab); a wire test from `send_chat_line(team)` to the teammate's object; the effect
   palette's "All" chip, filter placeholder and "<NONE>" are back (string table); one Hide UI rule for both editor
-  screens; the Players tab's page buttons turn the toolkit's page tabs; the lobby screens preload their pictures.
+  screens; the lobby screens preload their pictures (joiner-lan-screen 72.25% -> 1.15%).
+- Merged with iced-coverage-complete (2114a9bca): its milestones, its players pages and its staging team panel
+  replaced this round's own versions of them; kept from here: the HUD states' lag-aware steps and assertions, the
+  tour's iced settle, settings-in-game, the Hide UI round trip check, the code-derived coverage, the region work.
 - **Found, not done** (the WON lobby's iced LAN screen): its LAN / Direct Connect / Options / Help root tabs are
   drawn but do nothing, and the screen does not follow the lobby's own tab (lan_game.py clicks the lobby's hidden
   controls): host-direct-connect, host-lobby-options and host-lobby-help compare the toolkit's tab page with the
