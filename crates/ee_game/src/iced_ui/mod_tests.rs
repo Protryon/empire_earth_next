@@ -804,6 +804,240 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
+    impl civ_builder::CivUiHost for RealStringHost {
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn label_text(&mut self, _form: u32, _control: u32) -> String {
+            String::new()
+        }
+        fn edit_text(&mut self, _form: u32, _control: u32) -> String {
+            String::new()
+        }
+        fn is_visible(&mut self, _form: u32, _control: u32) -> bool {
+            false
+        }
+        fn upgrade_list_lines(&mut self, _form: u32, _control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
+            (Vec::new(), None, false)
+        }
+        fn is_power_level(&mut self, _level: u32) -> bool {
+            false
+        }
+        fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
+            (Vec::new(), None)
+        }
+        fn is_locked(&mut self) -> bool {
+            false
+        }
+    }
+
+    impl hud::HudHost for RealStringHost {
+        fn form_size(&mut self) -> (f32, f32) {
+            (1024.0, 768.0)
+        }
+        fn background_state(&mut self, _bg_id: u32) -> Option<(bool, [f32; 4])> {
+            None
+        }
+        fn string(&mut self, id: u32) -> String {
+            self.resolve(id)
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            true
+        }
+        fn control_rect(&mut self, _control: u32) -> Option<[f32; 4]> {
+            None
+        }
+        fn is_pressed(&mut self, _control: u32) -> bool {
+            false
+        }
+        fn status_bar(&mut self, _control: u32) -> Option<(i32, i32)> {
+            None
+        }
+        fn control_help_id(&mut self, control: u32) -> u32 {
+            match control {
+                hud::CTL_DIPLOMACY => hud::IDS_HELP_DIPLOMACY,
+                hud::CTL_CHAT => hud::IDS_HELP_CHAT,
+                hud::CTL_OPTIONS => hud::IDS_HELP_OPTIONS,
+                hud::CTL_CIV_BUILDER => hud::IDS_HELP_CIV_BUILDER,
+                hud::CTL_BRIEFING => hud::IDS_HELP_BRIEFING,
+                hud::CTL_PREV_MESSAGES => hud::IDS_HELP_PREV_MESSAGES,
+                _ => 0,
+            }
+        }
+        fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> hud::MinimapSnapshot {
+            hud::MinimapSnapshot::default()
+        }
+    }
+
+    impl crate::screens::post_game::PostGameHost for RealStringHost {
+        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+            0
+        }
+        fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
+            if which == crate::screens::menus::EE_SCREENS_TEXT_STRING {
+                Some(self.resolve(arg).into_bytes())
+            } else {
+                None
+            }
+        }
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+            0
+        }
+        fn history(&mut self) -> crate::screens::post_game::EeScreensPgsHistory {
+            crate::screens::post_game::EeScreensPgsHistory {
+                records: 0,
+                start_time: 0,
+                end_time: 0,
+                current_record: -1,
+                tile_count: 0,
+                victory_enabled: false,
+                is_scenario: false,
+                is_campaign: false,
+                current_slot: 0,
+                levels: [0; 5],
+            }
+        }
+        fn record(&mut self, _index: u32) -> crate::screens::post_game::EeScreensPgsRecord {
+            unreachable!("records == 0")
+        }
+    }
+
+    impl crate::screens::menus::MenuHost for RealStringHost {
+        fn push(&mut self, _form: u32) {}
+        fn pop(&mut self) {}
+        fn switch_to(&mut self, _form: u32) {}
+        fn set_open_event(&mut self, _form: u32, _event: u32) {}
+        fn show(&mut self, _control: u32, _mode: u32) {}
+        fn set_label(&mut self, _control: u32, _text: &[u8]) {}
+        fn edit_text(&mut self, _control: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
+        fn add_hot_key(&mut self, _key: u32, _m1: u32, _m2: u32, _event: u32) {}
+        fn set_close_event(&mut self, _form: u32, _event: u32) {}
+        fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
+        fn open_form(&mut self, _form: u32) {}
+        fn entity_index(&mut self) -> u32 {
+            0
+        }
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+        fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
+            let s = self.resolve(id);
+            (!s.is_empty()).then(|| s.into_bytes())
+        }
+        fn message(&mut self, _text: &[u8], _last: bool) {}
+        fn set_label_lines(&mut self, _form: u32, _control: u32, _text: &[u8]) {}
+        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn set_campaign(&mut self, _which: u32, _text: &[u8]) {}
+        fn campaign_info(&mut self, _name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+            None
+        }
+        fn set_player_name(&mut self, _name: &[u8]) {}
+        fn call_with(&mut self, _op: u32, _arg: u32) {}
+        fn lobby_fill(
+            &mut self,
+            _slots: &[crate::screens::single_player::EeScreensSinglePlayerSlot; 16],
+            _h: &[u8],
+            _c: &[u8],
+        ) {
+        }
+        fn start_local_server(&mut self, _human: &[u8]) {}
+    }
+
+    impl crate::screens::scenario_screens::ScenarioHost for RealStringHost {
+        fn call(&mut self, _form: u32, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+            0
+        }
+        fn text(&mut self, _form: u32, _which: u32, _arg: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+            0
+        }
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+        fn combo_selection(&mut self, _form: u32, _control: u32) -> u32 {
+            0
+        }
+    }
+
+    impl crate::screens::chat::ChatHost for RealStringHost {
+        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+            0
+        }
+        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+    }
+
+    impl crate::screens::custom_campaign::CustomCampaignHost for RealStringHost {
+        fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
+        fn set_open_event(&mut self, _form: u32, _event: u32) {}
+        fn set_close_event(&mut self, _form: u32, _event: u32) {}
+        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+            0
+        }
+        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+            0
+        }
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+        fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
+            let s = self.resolve(id);
+            (!s.is_empty()).then(|| s.into_bytes())
+        }
+    }
+
+    impl crate::screens::diplomacy::DiplomacyHost for RealStringHost {
+        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+            0
+        }
+        fn player(&mut self, _index: u32) -> Option<crate::screens::diplomacy::EeScreensDiplomacyPlayer> {
+            None
+        }
+        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+            Vec::new()
+        }
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+        fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
+    }
+
+    impl crate::screens::main_game_options::OptionsHost for RealStringHost {
+        fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+            // Return 1 for paused/editor-test queries so pause_menu resolves IDS_UNPAUSE / IDS_RETURN_TO_EDITOR.
+            if op == crate::screens::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSED
+                || op == crate::screens::save_load::EE_SCREENS_GAME_IN_EDITOR
+            {
+                1
+            } else {
+                0
+            }
+        }
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+        fn string(&mut self, id: u32) -> Vec<u8> {
+            self.resolve(id).into_bytes()
+        }
+    }
+
     let mut host = RealStringHost::new();
 
     // 1. Scenario Editor main shell (all 7 form tabs + EDITOR_TABS & TOOLBAR_BUTTONS help strings)
@@ -827,13 +1061,47 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     // 3. Trigger Editor (Triggers, Conditions, Effects, Objects, Areas)
     let _ = editor_triggers::Snapshot::read(&mut host);
 
-    // 4. Campaign Editor
+    // 4. Campaign Editor (all 22 string IDs including labels, buttons, and IDS_SE_MAP_NONE)
     let _ = campaign_editor::Snapshot::read(&mut host);
 
     // 5. Civ Choice
     let _ = civ_choice::Snapshot::read(&mut host);
 
-    assert!(host.seen.len() >= 80, "expected >= 80 resolved string IDs, got {}", host.seen.len());
+    // 6. Civilization Builder (main form + Name / Save / Load dialogs)
+    for form in [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD] {
+        let _ = civ_builder::Snapshot::read(&mut host, form);
+    }
+
+    // 7. In-game HUD (form 11 + all hover help IDs)
+    let _ = hud::Snapshot::read(&mut host);
+    for id in [
+        hud::IDS_HELP_DIPLOMACY,
+        hud::IDS_HELP_CHAT,
+        hud::IDS_HELP_OPTIONS,
+        hud::IDS_HELP_CIV_BUILDER,
+        hud::IDS_HELP_BRIEFING,
+        hud::IDS_HELP_PREV_MESSAGES,
+        hud::IDS_HELP_CANCEL_MODE,
+    ] {
+        host.resolve(id);
+    }
+
+    // 8. Post-Game Statistics (all tabs, column headers, timeline series, and UI strings)
+    let _ = post_game::Texts::read(&mut host);
+
+    // 9. Campaign Selection, Campaign Scenario, Scenario Intro, Custom Campaign
+    let _ = campaign::Texts::read(&mut host);
+    let _ = campaign_scenario::Snapshot::read(&mut host);
+    let _ = scenario_intro::Snapshot::read(&mut host);
+    let _ = custom_campaign::Snapshot::read(&mut host);
+
+    // 10. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
+    let _ = chat_input::Snapshot::read(&mut host);
+    let _ = chat_log::Texts::read(&mut host);
+    let _ = diplomacy::Snapshot::read(&mut host);
+    let _ = pause_menu::Texts::read(&mut host);
+
+    assert!(host.seen.len() >= 200, "expected >= 200 resolved string IDs across all screens, got {}", host.seen.len());
     assert!(
         host.missing.is_empty(),
         "iced screens reference string table IDs missing from the real English string table: {:?}",
@@ -865,4 +1133,185 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         host.seen.len(),
         root.join("Data/db/dbuicontrols.csv").display()
     );
+}
+
+/// Scans `src` (with `#[cfg(test)]` and `//` comments stripped) for hardcoded alphabetic string literals passed
+/// directly to user-facing UI widget constructors (`text("...")`, `FlatButton::new(..., "...")`,
+/// `SkinnedButton::new(..., "...")`, `SkinnedCheckbox::new(..., "...")`, `label("...")`, `tk.button("...")`,
+/// `tk.combo("...")`, `text_input("...", ...)`, `checkbox("...", ...)`).
+fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
+    let code = match src.find("#[cfg(test)]") {
+        Some(idx) => &src[..idx],
+        None => src,
+    };
+    // Strip `//` line comments while preserving line count.
+    let mut clean = String::with_capacity(code.len());
+    for line in code.lines() {
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with("//") {
+            clean.push_str(line);
+        }
+        clean.push('\n');
+    }
+
+    let bytes = clean.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let skip_ws = |mut i: usize| -> usize {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    // Reads a double-quoted string literal starting at `bytes[i] == b'"'`, returning `(literal, next_index)`.
+    let read_str = |start: usize| -> Option<(String, usize)> {
+        if start >= bytes.len() || bytes[start] != b'"' {
+            return None;
+        }
+        let mut i = start + 1;
+        let mut out = String::new();
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'\\' && i + 1 < bytes.len() {
+                out.push(bytes[i + 1] as char);
+                i += 2;
+            } else if b == b'"' {
+                return Some((out, i + 1));
+            } else {
+                out.push(b as char);
+                i += 1;
+            }
+        }
+        None
+    };
+    // Skips one top-level comma-separated argument inside `(...)`, stopping just after the `,`.
+    let skip_arg = |mut i: usize| -> Option<usize> {
+        let mut depth = 0i32;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'"' => {
+                    let (_, next) = read_str(i)?;
+                    i = next;
+                }
+                b'(' | b'[' | b'{' => {
+                    depth += 1;
+                    i += 1;
+                }
+                b')' | b']' | b'}' => {
+                    if depth == 0 {
+                        return None;
+                    }
+                    depth -= 1;
+                    i += 1;
+                }
+                b',' if depth == 0 => return Some(i + 1),
+                _ => i += 1,
+            }
+        }
+        None
+    };
+    let has_words = |lit: &str| -> bool {
+        // Ignore format placeholders `{...}` and non-alphabetic punctuation/symbols (`""`, `">>"`, `"+"`, `"-"`).
+        let mut depth = 0i32;
+        for c in lit.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ if depth == 0 && c.is_alphabetic() => return true,
+                _ => {}
+            }
+        }
+        false
+    };
+
+    // (callee_suffix, 0-based argument index that carries the user-facing caption)
+    const CALLS: &[(&str, usize)] = &[
+        ("text", 0),
+        ("text_input", 0),
+        ("checkbox", 0),
+        ("label", 0),
+        ("make_label", 0),
+        ("tk.button", 0),
+        ("tk.combo", 0),
+        ("FlatButton::new", 2),
+        ("SkinnedButton::new", 2),
+        ("SkinnedCheckbox::new", 2),
+    ];
+
+    let mut findings = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        for &(callee, arg_idx) in CALLS {
+            if clean[i..].starts_with(callee) {
+                let boundary_before = i == 0 || !is_ident(bytes[i - 1]);
+                let after = i + callee.len();
+                let open_pos = skip_ws(after);
+                if boundary_before && open_pos < bytes.len() && bytes[open_pos] == b'(' {
+                    let mut pos = skip_ws(open_pos + 1);
+                    let mut ok = true;
+                    for _ in 0..arg_idx {
+                        if let Some(next) = skip_arg(pos) {
+                            pos = skip_ws(next);
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok {
+                        if let Some((lit, _)) = read_str(pos) {
+                            if has_words(&lit) {
+                                let line_no = clean[..pos].bytes().filter(|&b| b == b'\n').count() + 1;
+                                findings.push((line_no, format!("{callee}(..., {lit:?})")));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    findings
+}
+
+#[test]
+fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
+    // Self-check: verify the scanner catches real user-facing literals and ignores comments/symbols/variables.
+    let sample_bad = r#"
+        let a = text("Hello World");
+        let b = FlatButton::new(skin, "btn_save", "Save");
+        let c = tk.label("Campaign Name", rect, font, 0.0, align, false, Color::BLACK);
+        // let ignored = text("Commented out");
+        let ok1 = text(">>");
+        let ok2 = FlatButton::new(skin, "btn_save", label_var);
+    "#;
+    let self_hits = find_hardcoded_ui_literals(sample_bad);
+    assert_eq!(self_hits.len(), 3, "scanner self-test expected 3 hits, got {self_hits:?}");
+
+    let iced_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/iced_ui");
+    const NON_SCREEN_FILES: &[&str] =
+        &["mod.rs", "runtime.rs", "mailbox.rs", "theme.rs", "toolkit_text.rs", "golden.rs"];
+
+    let mut scanned = 0usize;
+    let mut violations = Vec::new();
+    let mut entries: Vec<_> = std::fs::read_dir(&iced_dir).expect("read src/iced_ui").filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") || NON_SCREEN_FILES.contains(&name) {
+            continue;
+        }
+        scanned += 1;
+        let src = std::fs::read_to_string(&path).expect("read screen source");
+        for (line_no, desc) in find_hardcoded_ui_literals(&src) {
+            violations.push(format!("{name}:{line_no}: {desc}"));
+        }
+    }
+
+    assert!(scanned >= 25, "expected to scan >= 25 iced_ui screen files, scanned {scanned}");
+    assert!(
+        violations.is_empty(),
+        "found hardcoded user-facing literals in iced_ui screen sources (route through string table IDs instead):\n{}",
+        violations.join("\n")
+    );
+    eprintln!("OK: audited {scanned} iced_ui screen source files with 0 hardcoded user-facing literals");
 }
