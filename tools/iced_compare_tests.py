@@ -317,10 +317,14 @@ class IcedCompareGateTests(unittest.TestCase):
             omitted = 'settings-audio'
             self.assertIn(omitted, expected)
             ev_a = ev_b = None
-            for name in expected:
+            for idx, name in enumerate(expected):
                 if name == omitted:
                     continue
-                ev_a, ev_b = make_pair(base, name, diff_pixels=0, total_w=10, total_h=10)
+                txt = f'form {20 + idx} controls 5\nstack 12 {20 + idx}\n'
+                ev_a, ev_b = make_pair(base, name, diff_pixels=0, total_w=10, total_h=10, txt_a=txt, txt_b=txt)
+                # Give each milestone a distinct pixel so settings tabs are not flagged as hollow
+                write_bmp24(ev_a / f'{name}.bmp', 10, 10, lambda x, y, c=idx * 25: (c % 250, 40, 60))
+                write_bmp24(ev_b / f'{name}.bmp', 10, 10, lambda x, y, c=idx * 25: (c % 250, 40, 60))
             out = base / 'out_missing_both'
             rc = iced_compare.main([
                 '--a', str(ev_a), '--b', str(ev_b), '--out', str(out),
@@ -340,7 +344,10 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertIn('**Gate: FAIL**', md)
 
             # Adding the omitted milestone to both runs makes the tour gate PASS
-            make_pair(base, omitted, diff_pixels=0, total_w=10, total_h=10)
+            txt_om = 'form 5 controls 10\nstack 12 5\n'
+            make_pair(base, omitted, diff_pixels=0, total_w=10, total_h=10, txt_a=txt_om, txt_b=txt_om)
+            write_bmp24(ev_a / f'{omitted}.bmp', 10, 10, lambda x, y: (240, 240, 60))
+            write_bmp24(ev_b / f'{omitted}.bmp', 10, 10, lambda x, y: (240, 240, 60))
             out_ok = base / 'out_complete'
             rc = iced_compare.main([
                 '--a', str(ev_a), '--b', str(ev_b), '--out', str(out_ok),
@@ -407,6 +414,90 @@ class IcedCompareGateTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 iced_compare.main(['--a', str(ev_sa), '--b', str(ev_sb), '--out', str(base / 'out_conflict'), '--size', '10x10'])
             self.assertNotEqual(ctx.exception.code, 0)
+
+    def test_universal_state_check_runs_on_non_gameplay_and_editor_milestones(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            # Non-gameplay form mismatch must FAIL even at 0% pixel diff
+            ev_a, ev_b = make_pair(
+                base / 'form_mismatch', 'main-menu', diff_pixels=0,
+                txt_a='form 12 controls 5\nstack 12\n',
+                txt_b='form 9 controls 5\nstack 12 9\n',
+            )
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_fm', expected_size=(10, 10),
+                                            expected_milestones=('main-menu',))
+            self.assertFalse(rep['passed'])
+            self.assertFalse(rep['milestones']['main-menu']['state_match'])
+            self.assertIn('form mismatch', rep['milestones']['main-menu']['state_mismatch_reason'])
+
+            # Editor milestone with wrong trigger sub-tab must FAIL even at 0% pixel diff
+            ed_a, ed_b = make_pair(
+                base / 'ed_sub', 'editor-triggers-conditions', diff_pixels=0,
+                txt_a='form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 1\n',
+                txt_b='form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 0\n',
+            )
+            rep_ed = iced_compare.compare_runs(ed_a, ed_b, base / 'out_ed_sub', expected_size=(10, 10),
+                                               expected_milestones=('editor-triggers-conditions',))
+            self.assertFalse(rep_ed['passed'])
+            self.assertFalse(rep_ed['milestones']['editor-triggers-conditions']['state_match'])
+            self.assertIn('trigger sub-tab mismatch',
+                          rep_ed['milestones']['editor-triggers-conditions']['state_mismatch_reason'])
+
+    def test_hollow_editor_and_trigger_milestones_fail_content_check(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            ev_a, ev_b = base / 'a', base / 'b'
+            ev_a.mkdir()
+            ev_b.mkdir()
+            # 32x24 captures so workbench crop (328/1024..1016/1024, 454/768..602/768) is non-empty (x=10..31, y=14..18)
+            w, h = 32, 24
+            ed_txt = lambda tab, sub: f'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab {tab} trigger_sub {sub}\n'
+
+            # 1. Identical editor & editor-map-tab, and identical trigger sub-tabs -> FAIL
+            for name, tab, sub in (
+                ('editor', 0, -1),
+                ('editor-map-tab', 0, -1),
+                ('editor-triggers-tab', 4, 0),
+                ('editor-triggers-conditions', 4, 1),
+                ('editor-triggers-effects', 4, 2),
+                ('editor-triggers-areas', 4, 4),
+            ):
+                color = (20, 40, 60) if tab == 0 else (80, 60, 40)
+                write_bmp24(ev_a / f'{name}.bmp', w, h, lambda x, y, c=color: c)
+                write_bmp24(ev_b / f'{name}.bmp', w, h, lambda x, y, c=color: c)
+                (ev_a / f'{name}.txt').write_text(ed_txt(tab, sub), encoding='latin-1')
+                (ev_b / f'{name}.txt').write_text(ed_txt(tab, sub), encoding='latin-1')
+
+            names = ('editor', 'editor-map-tab', 'editor-triggers-tab',
+                     'editor-triggers-conditions', 'editor-triggers-effects', 'editor-triggers-areas')
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_hollow', expected_size=(w, h),
+                                            expected_milestones=names)
+            self.assertFalse(rep['passed'])
+            self.assertGreater(rep['summary']['content_mismatches'], 0)
+            self.assertFalse(rep['milestones']['editor-map-tab']['content_match'])
+            self.assertIn('hollow milestone', rep['milestones']['editor-map-tab']['content_mismatch_reason'])
+            self.assertFalse(rep['milestones']['editor-triggers-conditions']['content_match'])
+            self.assertFalse(rep['milestones']['editor-triggers-effects']['content_match'])
+            self.assertFalse(rep['milestones']['editor-triggers-areas']['content_match'])
+
+            # 2. Distinct map view and distinct trigger workbenches -> PASS
+            colors = {
+                'editor': (20, 40, 60),
+                'editor-map-tab': (40, 140, 40),
+                'editor-triggers-tab': (80, 60, 40),
+                'editor-triggers-conditions': (120, 60, 40),
+                'editor-triggers-effects': (80, 120, 40),
+                'editor-triggers-areas': (80, 60, 140),
+            }
+            for name, c in colors.items():
+                write_bmp24(ev_a / f'{name}.bmp', w, h, lambda x, y, col=c: col)
+                write_bmp24(ev_b / f'{name}.bmp', w, h, lambda x, y, col=c: col)
+
+            rep_ok = iced_compare.compare_runs(ev_a, ev_b, base / 'out_ok', expected_size=(w, h),
+                                               expected_milestones=names)
+            self.assertTrue(rep_ok['passed'], rep_ok['failures'])
+            self.assertEqual(rep_ok['summary']['content_mismatches'], 0)
+            self.assertEqual(rep_ok['summary']['state_mismatches'], 0)
 
 
 if __name__ == '__main__':
