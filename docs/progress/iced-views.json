@@ -705,73 +705,72 @@
       "screen": "won_internet",
       "form_id": 31,
       "view": "WON Internet — Init Failed State",
-      "fixture_reach": "server-gated / simulated WON init failure",
-      "milestone": null,
-      "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Error fallback state verified via Simulator text assertions in init_failed_state_and_retry_init_dispatch",
+      "fixture_reach": "lan_game.py --lobby-only: Main Menu -> Multiplayer (WON master server unreachable -> InitFailedCtrl)",
+      "milestone": "host-lobby-open",
+      "exercise": "won",
+      "golden": "won_internet_init_failed_1024x768",
       "simulator_test": "won_internet_tests::init_failed_state_and_retry_init_dispatch",
-      "exclusion_reason": "Requires simulated WON initialization failure"
+      "exclusion_reason": null
     },
     {
       "id": "won_internet_login",
       "screen": "won_internet",
       "form_id": 31,
       "view": "WON Internet — Login Screen",
-      "fixture_reach": "server-gated (requires Sierra/WON auth server)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen after simulated init complete (woninternet 1)",
+      "milestone": "host-internet-login",
+      "exercise": "won",
       "golden": "won_internet_login_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": "Requires live Sierra/WON internet server"
+      "exclusion_reason": null
     },
     {
       "id": "won_internet_create_account",
       "screen": "won_internet",
       "form_id": 36,
       "view": "WON Internet — Create Account Screen",
-      "fixture_reach": "server-gated (requires Sierra/WON auth server)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Create Account right panel (woninternet 2)",
+      "milestone": "host-internet-create-account",
+      "exercise": "won",
       "golden": "won_internet_create_account_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": "Requires live Sierra/WON internet server"
+      "exclusion_reason": null
     },
     {
       "id": "won_internet_tou",
       "screen": "won_internet",
       "form_id": 31,
       "view": "WON Internet — Terms of Use Screen",
-      "fixture_reach": "server-gated (requires Sierra/WON auth server)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Terms of Use modal dialog (woninternet 3)",
+      "milestone": "host-internet-tou",
+      "exercise": "won",
       "golden": "won_internet_tou_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": "Requires live Sierra/WON internet server"
+      "exclusion_reason": null
     },
     {
       "id": "won_internet_credits",
       "screen": "won_internet",
       "form_id": 31,
       "view": "WON Internet — Credits Screen",
-      "fixture_reach": "server-gated (requires Sierra/WON internet root)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Credits modal dialog (woninternet 4)",
+      "milestone": "host-internet-credits",
+      "exercise": "won",
       "golden": "won_internet_credits_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": "Requires live Sierra/WON internet server"
+      "exclusion_reason": null
     },
     {
       "id": "won_internet_lobby",
       "screen": "won_internet",
       "form_id": 32,
       "view": "WON Internet — Lobby & Rooms Screen",
-      "fixture_reach": "server-gated (requires Sierra/WON lobby server)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: WON InternetScreen Lobby & Rooms (woninternet 5)",
+      "milestone": "host-internet-lobby",
+      "exercise": "won",
       "golden": "won_internet_lobby_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": "Requires live Sierra/WON internet server"
+      "exclusion_reason": null
     },
     {
       "id": "lan_lobby_browser_host",
@@ -916,13 +915,13 @@
       "screen": "won_dialogs",
       "form_id": null,
       "view": "WON Dialog — Password / Add Friend Prompts",
-      "fixture_reach": "server-gated / passworded room prompt",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: Internet Lobby -> Add Friend dialog (woninternet 6)",
+      "milestone": "host-dialog-add-friend",
+      "exercise": "won",
       "golden": null,
       "golden_exclusion_reason": "Small input modals verified via Simulator probe tests",
       "simulator_test": "won_dialogs_tests::simulator_password_and_add_friend_and_probes",
-      "exclusion_reason": "Requires live Sierra/WON friends list or passworded room"
+      "exclusion_reason": null
     },
     {
       "id": "won_dialog_message_box",
@@ -1003,10 +1002,10 @@
     {"form_id": 4, "id": "in_game_scenario_load_game_screen", "reason": "In-game load dialog shares file_picker implementation (Form 13/20)"},
     {"form_id": 10, "id": "choose_campaign_screen", "reason": "Superseded by play_campaign_form (Form 8) in retail flow"},
     {"form_id": 14, "id": "campaign_screen", "reason": "Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33)"},
-    {"form_id": 21, "id": "won_net_stat_screen", "reason": "Requires live Sierra/WON internet stats server"},
+    {"form_id": 21, "id": "won_net_stat_screen", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21"},
     {"form_id": 22, "id": "ds_debug_sound_screen", "reason": "Developer DirectSound debug dialog; unreachable in retail UI"},
-    {"form_id": 37, "id": "update_sierra_account_form", "reason": "Requires live Sierra/WON internet auth server"},
-    {"form_id": 38, "id": "select_server_form", "reason": "Requires live Sierra/WON internet server list"},
+    {"form_id": 37, "id": "update_sierra_account_form", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut())"},
+    {"form_id": 38, "id": "select_server_form", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC)"},
     {"form_id": 39, "id": "demo_outro_form", "reason": "Retail demo-only outro screen; unreachable in full game"}
   ]
 }
