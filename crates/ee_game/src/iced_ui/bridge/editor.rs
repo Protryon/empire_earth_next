@@ -23,13 +23,11 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     if !lbl.is_empty() {
         return String::from_utf8_lossy(&lbl).into_owned();
     }
-    if let Some(btn_lbl) = direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::TextLabel, 0, 0) {
-        let btn_lbl = btn_lbl as Cpp;
-        if !btn_lbl.is_null() {
-            let bl = crate::screens::hud_direct::label_text(btn_lbl);
-            if !bl.is_empty() {
-                return String::from_utf8_lossy(&bl).into_owned();
-            }
+    let btn_lbl = direct::button_text_label(ctl);
+    if !btn_lbl.is_null() {
+        let bl = crate::screens::hud_direct::label_text(btn_lbl);
+        if !bl.is_empty() {
+            return String::from_utf8_lossy(&bl).into_owned();
         }
     }
     if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {

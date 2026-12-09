@@ -2,8 +2,6 @@
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
-#[cfg(not(test))]
-use ee_ui::formobj::EeUiFormCall;
 
 #[cfg(not(test))]
 use super::super::{campaign_editor, civ_builder, civ_choice, random_map, ui_manager};
@@ -61,7 +59,7 @@ impl civ_builder::CivUiHost for LiveCivHost {
         if form.is_null() {
             return false;
         }
-        let ctl = direct::form_call(form, EeUiFormCall::ControlById, control_id as isize, 0) as Cpp;
+        let ctl = direct::form_control_by_id(form, control_id);
         if ctl.is_null() {
             return false;
         }
@@ -93,7 +91,7 @@ impl civ_builder::CivUiHost for LiveCivHost {
         if !mgr.is_null() {
             let form = direct::form_by_id(mgr, form_id);
             if !form.is_null() {
-                let ctl = direct::form_call(form, EeUiFormCall::ControlById, control_id as isize, 0) as Cpp;
+                let ctl = direct::form_control_by_id(form, control_id);
                 if !ctl.is_null() {
                     let mut i = 0isize;
                     while let Some(line) = direct::list_line(ctl, i) {
@@ -167,7 +165,7 @@ pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action
             if !mgr.is_null() {
                 let target_form = direct::form_by_id(mgr, form_id);
                 if !target_form.is_null() {
-                    let ctl = direct::form_call(target_form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                    let ctl = direct::form_control_by_id(target_form, control);
                     if !ctl.is_null() {
                         direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
                     }

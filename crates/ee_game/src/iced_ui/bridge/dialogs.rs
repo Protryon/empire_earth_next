@@ -2,8 +2,6 @@
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
-#[cfg(not(test))]
-use ee_ui::formobj::EeUiFormCall;
 
 #[cfg(not(test))]
 use super::super::mailbox::{mailbox, ScreenAction};
@@ -52,18 +50,18 @@ pub(super) fn run_action(form: Cpp, action: ScreenAction) {
             }
         }
         ScreenAction::LobbyEvent { control, event } => {
-            let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+            let entity = direct::form_control_by_id(form, control);
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             crate::screens::lobby_form_ffi::dispatch(&mut host, event);
         }
         ScreenAction::LobbyCombo { control, selection, event } => {
-            let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+            let entity = direct::form_control_by_id(form, control);
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             host.op(crate::screens::lobby_form::EE_SCREENS_OP_LE_TYPE_SELECT, control, 1, selection, 0);
             crate::screens::lobby_form_ffi::dispatch(&mut host, event);
         }
         ScreenAction::LobbyCheckbox { control, checked, event } => {
-            let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+            let entity = direct::form_control_by_id(form, control);
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
             crate::screens::lobby_form_ffi::dispatch(&mut host, event);
@@ -96,13 +94,13 @@ pub(super) fn run_action(form: Cpp, action: ScreenAction) {
         }
         ScreenAction::Diplomacy(act) => match act {
             diplomacy::Action::ToggleCheckbox { control, checked, event } => {
-                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                let entity = direct::form_control_by_id(form, control);
                 let mut host = crate::screens::menus_ffi::Form(form, entity);
                 host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
             diplomacy::Action::TributeClick { control, event } => {
-                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                let entity = direct::form_control_by_id(form, control);
                 let mut host = crate::screens::menus_ffi::Form(form, entity);
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
