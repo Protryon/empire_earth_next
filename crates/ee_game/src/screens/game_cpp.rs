@@ -655,7 +655,7 @@ shims! {
     fn game_window_client_origin() = tk_direct::game_window_client_origin;
     fn rasterizer_screen_count() -> u32 = input_direct::rasterizer_screen_count;
     fn rasterizer_release_screen(index: u32) = ui15a_direct::rasterizer_release_screen;
-    fn delete_effect_batch_buffers() = crate::gamecpp::effect_host::ee_gamecpp_fx_batch_delete;
+    fn delete_effect_batch_buffers() = ee_render::gfx::effect_batch::release_vertices;
     fn rasterizer_deactivate() -> i32 = input_direct::rasterizer_deactivate;
     fn verify_rasterizer_deactivated(result: i32) = ui15a_direct::verify_rasterizer_deactivated;
     fn rasterizer_select(index: i32) = ui15a_direct::rasterizer_select;

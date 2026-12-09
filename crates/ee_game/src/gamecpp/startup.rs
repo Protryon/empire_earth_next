@@ -797,7 +797,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     }
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
-    super::effect_host::ee_gamecpp_fx_batch_delete();
+    ee_render::gfx::effect_batch::release_vertices();
     super::rast::rast().deactivate();
     crate::rts::render_objects::new_user_interface(core::ptr::null_mut());
     super::app_direct_ops::delete_texture_manager();
@@ -889,12 +889,11 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
         super::rast_clear(false, screen as u32, &window_rect(&origin, &old_end));
         super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
         super::app_direct_ops::screen_release_window();
-        super::effect_host::ee_gamecpp_fx_batch_delete();
+        ee_render::gfx::effect_batch::release_vertices();
         super::rast::rast().deactivate();
     }
     let r = super::rast::rast().activate();
     verify(r == KESE_OK, 2978);
-    super::effect_host::ee_gamecpp_fx_batch_create();
     let r = super::app_direct_ops::screen_capture();
     verify(r == KESE_OK, 2987);
     ee_gamecpp_startup_video_mode(
@@ -1033,7 +1032,6 @@ pub fn ee_gamecpp_startup_display() -> bool {
         s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
     }
     super::preferences::save_g_prefs();
-    super::effect_host::ee_gamecpp_fx_batch_create();
     let mut desktop = GeRectangle::default();
     super::app_direct_ops::screen_desktop_rect(core::ptr::from_mut(&mut desktop).cast());
     let origin = [desktop.left, desktop.top];

@@ -46636,3 +46636,21 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   already the plan's `GeTextureSetView` (index `x * height + y`), so a frame no longer copies every set's textures.
 - **Python on Windows rewrites LF as CRLF.** `open(p).read()` / `open(p, 'w').write()` turned whole files into CRLF
   (a 5,000-line diff for a few lines); read and write with `newline=''`.
+
+## R4.5b: the GE models' draw state moved to `ModelDrawState` (r45b-drawstate, 2026-12-09)
+
+- **The GE setters are sticky, and the draws rely on it.** A unit type's `GEModel` is shared by all its units, the
+  placement ghost and the effects that use it; a value set by one draw stays for the next (`effect_shot` sets an
+  opacity and puts 1.0 back after its draw; material colours set at a model's creation last for its life). A draw
+  state built fresh for each draw would have changed what is seen; the `ModelDrawState` the setters now write keeps
+  the stickiness (one per root model, sub-models' values as sparse overrides at their path).
+- **The GE recursion is part of the semantics.** `SetOpacity`, `SetGraphicsCurrentFrame`, `SetGraphicsNextFrame`
+  and `SetFractionalFramePosition` recurse through the sub-models, overwriting what was set on them; `SetGraphicsScale`
+  and the transforms do not. The walk inherits opacity and frames from the parent node and a set on a node drops the
+  overrides below it.
+- **`PrepareTransforms` need not be kept.** Every draw calls it after its last setter, so composing the transforms in
+  the walk gives the same matrices (`compose_graphics_transform` is bit for bit `model_geom::graphics_transform`);
+  the core scenes did not move.
+- **A texture is not a value.** Animated textures change frame after a material takes them (`texture_frame`), so a
+  material's texture cannot become a `TextureId` when it is set: the texture identity has to move with GE's texture
+  objects (step 5).
