@@ -287,6 +287,12 @@ pub(crate) fn difficulty_combo_rect(size: Size) -> iced_core::Rectangle {
 }
 
 impl CampaignScenarioScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     /// The screen's pictures to upload before its first frame ([`Assets::preload_images`] plus any dynamic backdrop).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
         let mut images = self.assets.preload_images();

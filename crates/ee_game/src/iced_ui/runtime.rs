@@ -153,6 +153,30 @@ impl Screen {
         }
     }
 
+    /// The scale the frame is drawn at, for the screens whose text depends on it (the drop shadow's offset).
+    fn set_render_scale(&mut self, scale: f32) {
+        match self {
+            Screen::CampaignEditor(s) => s.set_render_scale(scale),
+            Screen::CampaignScenario(s) => s.set_render_scale(scale),
+            Screen::ChatInput(s) => s.set_render_scale(scale),
+            Screen::ChatLog(s) => s.set_render_scale(scale),
+            Screen::CivBuilder(s) => s.set_render_scale(scale),
+            Screen::CivChoice(s) => s.set_render_scale(scale),
+            Screen::CustomCampaign(s) => s.set_render_scale(scale),
+            Screen::Diplomacy(s) => s.set_render_scale(scale),
+            Screen::EditorSubscreens(s) => s.set_render_scale(scale),
+            Screen::PauseMenu(s) => s.set_render_scale(scale),
+            Screen::PostGame(s) => s.set_render_scale(scale),
+            Screen::RandomMap(s) => s.set_render_scale(scale),
+            Screen::ScenarioEditor(s) => s.set_render_scale(scale),
+            Screen::Settings(s) => s.set_render_scale(scale),
+            Screen::WonStaging(s) => s.set_render_scale(scale),
+            Screen::Hud(s) => s.set_render_scale(scale),
+            Screen::ScenarioIntro(s) => s.set_render_scale(scale),
+            _ => {}
+        }
+    }
+
     fn update(&mut self, message: ScreenMessage) -> Vec<ScreenAction> {
         match (self, message) {
             (Screen::MainMenu(m), ScreenMessage::MainMenu(msg)) => {
@@ -1255,7 +1279,7 @@ pub fn draw_frame() {
                 _ => {}
             }
         }
-        let (layers, overlay) = (&rt.layers, &mut rt.overlay);
+        let (layers, overlay) = (&mut rt.layers, &mut rt.overlay);
         crate::rts::frame::overlay(&mut |t| {
             let target = ee_iced::Target {
                 adapter: t.adapter,
@@ -1266,6 +1290,11 @@ pub fn draw_frame() {
                 physical: t.physical,
                 logical: t.logical,
             };
+            // the frame's scale, handed to the screens before they lay out (no ambient state)
+            let scale = target.scale();
+            for screen in layers.iter_mut() {
+                screen.set_render_scale(scale);
+            }
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
             messages =
                 overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {

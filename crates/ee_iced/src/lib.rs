@@ -42,33 +42,11 @@ pub use probe::{ProbeWrap, Probed};
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
 pub use wgpu;
 
-thread_local! {
-    static CURRENT_RENDER_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
-}
-
-/// The current frame's physical-to-logical DPI render scale (set by [`Overlay::frame`], `1.0` in unit tests).
-pub fn render_scale() -> f32 {
-    CURRENT_RENDER_SCALE.with(std::cell::Cell::get)
-}
-
-/// Runs `f` with [`render_scale`] temporarily set to `scale` (clamped to `>= 1.0`).
-pub fn with_render_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
-    let clamped = if scale > 1.0 { scale } else { 1.0 };
-    let prev = CURRENT_RENDER_SCALE.with(|cell| cell.replace(clamped));
-    struct Guard(f32);
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            CURRENT_RENDER_SCALE.with(|cell| cell.set(self.0));
-        }
-    }
-    let _guard = Guard(prev);
-    f()
-}
-
-/// The toolkit's drop-shadow offset in logical pixels at the current [`render_scale`] (`draw2d.rs`:
-/// `round(scale).max(1)` physical pixels down-right, converted to logical pixels by dividing by `scale`).
-pub fn shadow_offset_logical() -> f32 {
-    let s = render_scale();
+/// The toolkit's drop-shadow offset in logical pixels on a target drawn at `render_scale` physical pixels per
+/// logical one ([`Target::scale`]; `draw2d.rs`: `round(scale).max(1)` physical pixels down-right, divided by the
+/// scale; a scale below 1 counts as 1).
+pub fn shadow_offset_logical(render_scale: f32) -> f32 {
+    let s = if render_scale > 1.0 { render_scale } else { 1.0 };
     s.round().max(1.0) / s
 }
 

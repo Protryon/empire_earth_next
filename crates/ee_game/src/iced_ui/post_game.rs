@@ -435,6 +435,12 @@ pub(crate) fn player_checkbox_rect(i: usize, size: Size) -> Rectangle {
 }
 
 impl PostGameScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
         self.assets.preload_images()

@@ -1315,6 +1315,12 @@ fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Ele
 }
 
 impl CivBuilderScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     /// The font of form `form`'s control `control` (its `dbuicontrols` record).
     fn font(&self, form: u32, control: u32) -> ControlFont {
         self.assets.fonts.of(form, control)

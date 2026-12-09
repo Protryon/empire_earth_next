@@ -324,13 +324,33 @@ pub fn window_scaled_px(table_font: &ToolkitFont, window_height: f32, designed_h
 }
 
 /// A screen's toolkit fonts, made once per face, size and style (a font renders its glyph table when made).
-#[derive(Default)]
-pub struct FontCache(std::cell::RefCell<Vec<(FontKey, std::rc::Rc<ToolkitFont>)>>);
+pub struct FontCache {
+    fonts: std::cell::RefCell<Vec<(FontKey, std::rc::Rc<ToolkitFont>)>>,
+    /// The physical pixels per logical one the screen is drawn at (the frame's target, [`ee_iced::Target::scale`]):
+    /// the drop shadow's offset depends on it.
+    render_scale: f32,
+}
+
+impl Default for FontCache {
+    fn default() -> FontCache {
+        FontCache { fonts: Default::default(), render_scale: 1.0 }
+    }
+}
 
 /// A [`FontCache`] entry's face, pixel size and boldness.
 type FontKey = (Face, u32, bool);
 
 impl FontCache {
+    /// The scale the screen is drawn at (set by the runtime before each frame).
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.render_scale = scale;
+    }
+
+    /// The scale the screen is drawn at.
+    pub fn render_scale(&self) -> f32 {
+        self.render_scale
+    }
+
     /// The font of a control `rect` (inclusive pixels) with `border` on a form designed `designed_height` high in a
     /// window `window_height` high, sized as `SetupFont` sizes it.
     pub fn control(
@@ -369,11 +389,11 @@ impl FontCache {
     /// The font `face` at `px` (bold or not), made on first use; `None` when the faces are not registered.
     pub fn get(&self, face: Face, px: u32, bold: bool) -> Option<std::rc::Rc<ToolkitFont>> {
         let key = (face, px, bold);
-        if let Some((_, f)) = self.0.borrow().iter().find(|(k, _)| *k == key) {
+        if let Some((_, f)) = self.fonts.borrow().iter().find(|(k, _)| *k == key) {
             return Some(f.clone());
         }
         let font = std::rc::Rc::new(ToolkitFont::new(face, px, bold)?);
-        self.0.borrow_mut().push((key, font.clone()));
+        self.fonts.borrow_mut().push((key, font.clone()));
         Some(font)
     }
 }
@@ -395,7 +415,7 @@ impl TextLayout<'_> {
     fn finish(&self, f: &ToolkitFont, font: ControlFont, glyphs: Vec<PlacedGlyph>, color: Color) -> PlacedText {
         let placed = f.text(glyphs, color);
         if font.shadow {
-            placed.shadow(shadow_color(color), shadow_offset(ee_iced::render_scale()))
+            placed.shadow(shadow_color(color), shadow_offset(self.fonts.render_scale()))
         } else {
             placed
         }

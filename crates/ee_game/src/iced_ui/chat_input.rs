@@ -216,6 +216,12 @@ pub(crate) fn edit_rect(size: Size) -> iced_core::Rectangle {
 }
 
 impl ChatInputDialog {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         ChatInputDialog { assets, snapshot, fonts: FontCache::default() }
     }

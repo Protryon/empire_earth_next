@@ -1557,6 +1557,12 @@ fn rgba_color(c: [u8; 4]) -> Color {
 }
 
 impl HudScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         let bg_by_id = assets.db.backgrounds.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
         let ctl_by_index = assets.db.controls.iter().enumerate().map(|(i, c)| (c.index, i)).collect();
@@ -1791,7 +1797,7 @@ impl HudScreen {
                             btn.label(live_ctl.text.clone(), font, text_size, text_color).align_x(def.align.to_iced());
                     }
                     if ctl_font.shadow {
-                        btn = btn.text_shadow(true);
+                        btn = btn.text_shadow(Some(ee_iced::shadow_offset_logical(self.fonts.render_scale())));
                     }
                     items.push((rect, btn.into()));
                 }

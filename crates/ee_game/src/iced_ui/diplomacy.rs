@@ -403,6 +403,12 @@ pub(crate) fn cancel_button_rect(size: Size) -> Rectangle {
 }
 
 impl DiplomacyDialog {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         DiplomacyDialog { assets, snapshot, fonts: FontCache::default() }
     }

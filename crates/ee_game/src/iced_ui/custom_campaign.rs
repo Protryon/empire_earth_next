@@ -198,6 +198,12 @@ pub(crate) fn list_box_rect(size: Size) -> iced_core::Rectangle {
 }
 
 impl CustomCampaignDialog {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         CustomCampaignDialog { assets, snapshot, fonts: FontCache::default() }
     }
