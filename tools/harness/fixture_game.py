@@ -516,6 +516,29 @@ def iced_layers_settle(g, form, screen, what, timeout=30):
         time.sleep(0.3)
 
 
+def iced_stack_settle(g, form, iced, what, timeout=30):
+    """The pointer at (960, 400) (the world view right of the dialogs, left of the mini map, off the scrolling edge)
+    in both runs; with iced screens up, pointer events there (window events: iced pumps on them) until iced's stack
+    (the game log's "iced: layers [...]") has not changed for 2 s."""
+    end = time.monotonic() + timeout
+    stable_since, seen, n = time.monotonic(), None, 0
+    while True:
+        n += 1
+        last = not iced or (seen is not None and time.monotonic() - stable_since >= 2.0)
+        x = 960 if last else 960 + n % 2
+        fixture_driver._command(g, f'pointer {form} {x} 400', ('pointer-moved',), what)
+        if last:
+            time.sleep(0.5)
+            return
+        layers = re.findall(r'iced: layers \[([^\]]*)\]', g.game_output())
+        state = (len(layers), layers[-1] if layers else None)
+        if state != seen:
+            seen, stable_since = state, time.monotonic()
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: iced did not settle (last layers [{seen[1]}])')
+        time.sleep(0.3)
+
+
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
@@ -1162,7 +1185,15 @@ def iced_tour(g, a, summary):
     scenario editor (main shell and map/players/triggers/terrain tabs), and the campaign editor."""
     results = summary['milestones']
     cov = summary['iced_coverage'] = {}
-    ms = lambda name, form, **k: milestone(g, results, name, form, **k)   # noqa: E731
+    in_game = {GAME, PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, IN_GAME_LOAD, MESSAGE_BOX, CIV_CHOICE}
+
+    def ms(name, form, **k):
+        """A milestone; in the game (the HUD and the dialogs over it) the pointer is put at one place of the world
+        view in both runs first, and with iced screens up iced's own stack is let settle (it takes the toolkit's
+        stack on a window event: a dialog just closed and another opened can still be drawn otherwise)."""
+        if form in in_game:
+            iced_stack_settle(g, form, bool(iced_switches(a)), f'{name}: the iced stack')
+        return milestone(g, results, name, form, **k)
 
     def cmd(text, verdicts):
         return fixture_driver._command(g, text, verdicts, text)
