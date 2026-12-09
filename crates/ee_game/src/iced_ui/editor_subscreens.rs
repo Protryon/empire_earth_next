@@ -8,35 +8,36 @@
 //!   Tile mode, coordinates inspector (`PropertyGrid`), list management, and `Center Camera`.
 //! - **Instructions** (`screens/editor_instructions.rs`, `EESEInstructions`): Map/Movie/Sound media files,
 //!   Instructions/Hints/History/Aftermath texts, Localization file, Import/Export, and `///` text lookup.
-//! - **Groups** (`screens/editor_groups.rs`): Scenario unit/object groups hierarchy (`TreeView`) and group properties
-//!   (`PropertyGrid`).
-//! - **Tech** (`screens/editor_tech.rs` & `editor_players.rs`): Per-player epoch range and filterable technology
-//!   enable/disable palette (`PaletteList`), plus `Open Civ Builder`.
+//! - **Groups** (`screens/editor_unit.rs`): Scenario unit list view (`TreeView`) and properties (`PropertyGrid`).
+//! - **Tech** (`screens/editor_players.rs`): Per-player tech tree page with 4 unit-type radios, Enabled/Disabled tech
+//!   lists, 4 move-arrow buttons (`>`, `<`, `>>`, `<<`), and `Display Epochs` checkbox.
 //!
 //! Pure safe Rust, generic over [`ee_iced::UiRenderer`] for both `iced_wgpu` and `iced_tiny_skia`,
 //! dispatching strictly through `screens::scenario_editor_ffi` and safe toolkit control triggers (never `with_world_mut`).
 
 use ee_iced::{
-    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
-    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView, UiRenderer,
+    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, ProbeWrap, PropertyChange,
+    PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView, UiRenderer,
 };
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{button, column, container, image, row, text, Space, Stack};
+use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction};
 use super::theme;
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_players::{
-    EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_END_EPOCH, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES,
+    EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS,
+    EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES,
     EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST, EE_SCREENS_SEPL_IDS_SE_HUMAN,
-    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH,
+    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST, EE_SCREENS_SEPL_IDS_START_EPOCH,
+    EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_AREA_CHECK, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
-    EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DISPLAY_EPOCH, EE_SCREENS_SE_DUPLICATE_ENTRY,
-    EE_SCREENS_SE_FIND_TEXT, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER,
-    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
+    EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_FIND_TEXT,
+    EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER,
+    EE_SCREENS_SE_SHOW_TAB,
 };
 
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_map.rs`, `editor_players.rs`, `editor_area.rs`,
@@ -73,8 +74,15 @@ pub const CTL_PLAYERS_ALL_START_EPOCH: u32 = 406;
 pub const CTL_PLAYERS_ROW_BASE: u32 = 418;
 pub const CTL_PLAYERS_ROW_STRIDE: u32 = 24;
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
+pub const CTL_TECH_UNIT_TYPES_LABEL: u32 = 0x146;
+pub const CTL_TECH_ENABLE_LABEL: u32 = 0x147;
+pub const CTL_TECH_DISABLE_LABEL: u32 = 0x148;
+pub const CTL_TECH_UNIT_TYPE_BASE: u32 = 0x14a;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
+pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
+pub const CTL_TECH_DISPLAY_EPOCH: u32 = 0x15e;
+pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_AREA_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_AREA_NAME_EDIT: u32 = 0x7db;
 pub const CTL_AREA_NAME_LABEL: u32 = 0x7dc;
@@ -110,6 +118,7 @@ const IDS_DEFAULT_TERRAIN: u32 = 20008;
 const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_PLAYERS_TABS: [u32; 5] = [20519, 20520, 20565, 20521, 20546];
+const IDS_SET_ALL_PLAYERS: u32 = 20522;
 const IDS_WATER_DEPTH: u32 = 30484;
 const IDS_LAND_HEIGHT: u32 = 30485;
 const IDS_INSTR_MAP: u32 = 20543;
@@ -337,6 +346,7 @@ pub struct Snapshot {
     pub players_tab_labels: [String; 5],
     pub max_players_label: String,
     pub all_players_label: String,
+    pub set_all_players_label: String,
     pub resources_label: String,
     pub resource_col_labels: [String; 5],
     pub start_epoch_label: String,
@@ -370,11 +380,19 @@ pub struct Snapshot {
     pub groups_tree: Vec<TreeNode>,
     pub selected_group: Option<u32>,
     pub group_props: Vec<PropertyRow>,
-    // Tech
-    pub tech_epoch_props: Vec<PropertyRow>,
-    pub tech_palette: Vec<PaletteItem>,
-    pub selected_tech: Option<u32>,
-    pub disabled_techs: Vec<u32>,
+    // Tech (`screens/editor_players.rs:691-733`: 4 type buttons, 2 lists, 4 arrows, 1 checkbox)
+    pub tech_unit_types_label: String,
+    pub tech_enable_label: String,
+    pub tech_disable_label: String,
+    pub tech_type_labels: [String; 4],
+    pub tech_active_type: usize,
+    pub tech_enabled_items: Vec<String>,
+    pub tech_enabled_selection: Option<usize>,
+    pub tech_disabled_items: Vec<String>,
+    pub tech_disabled_selection: Option<usize>,
+    pub tech_arrow_labels: [String; 4],
+    pub tech_display_epochs_label: String,
+    pub tech_display_epochs: bool,
     // Status
     pub status_text: String,
     pub help_text: String,
@@ -475,10 +493,10 @@ impl Snapshot {
             },
         ];
 
-        let players_tab_labels =
-            core::array::from_fn(|i| ctl_or_str(host, CTL_PLAYERS_TABS[i], IDS_PLAYERS_TABS[i]));
+        let players_tab_labels = core::array::from_fn(|i| ctl_or_str(host, CTL_PLAYERS_TABS[i], IDS_PLAYERS_TABS[i]));
         let max_players_label = ctl_or_str(host, CTL_PLAYERS_MAX_LABEL, EE_SCREENS_SEPL_IDS_MAX_PLAYERS);
         let all_players_label = ctl_or_str(host, CTL_PLAYERS_ALL_LABEL, EE_SCREENS_SEPL_IDS_ALL_PLAYERS);
+        let set_all_players_label = tr(host, IDS_SET_ALL_PLAYERS);
         let resources_label = ctl_or_str(host, CTL_PLAYERS_RES_TITLE, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES);
         let resource_col_labels = core::array::from_fn(|i| {
             ctl_or_str(host, CTL_PLAYERS_RES_COL_BASE + i as u32, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32)
@@ -625,59 +643,39 @@ impl Snapshot {
             },
         ];
 
-        let mut tech_palette = Vec::new();
-        let mut disabled_techs = Vec::new();
-        let enabled_lines = host.list_lines(CTL_TECH_ENABLED_LIST);
-        let enabled_count = enabled_lines.len();
-        for name in enabled_lines {
-            let id = tech_palette.len() as u32;
-            tech_palette.push(PaletteItem::new(id, "Enabled", name).with_subtitle("Enabled"));
-        }
-        let disabled_lines = host.list_lines(CTL_TECH_DISABLED_LIST);
-        let disabled_count = disabled_lines.len();
-        for name in disabled_lines {
-            let id = tech_palette.len() as u32;
-            disabled_techs.push(id);
-            tech_palette.push(PaletteItem::new(id, "Disabled", name).with_subtitle("Disabled"));
-        }
-        let selected_tech =
-            host.list_selection(CTL_TECH_ENABLED_LIST).filter(|&i| i < enabled_count).map(|i| i as u32).or_else(|| {
-                host.list_selection(CTL_TECH_DISABLED_LIST)
-                    .filter(|&i| i < disabled_count)
-                    .map(|i| (enabled_count + i) as u32)
-            });
+        let groups_tree: Vec<TreeNode> = host
+            .list_lines(CTL_UNIT_LIST)
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| TreeNode::leaf(i as u32 + 1, name))
+            .collect();
+        let selected_group =
+            host.list_selection(CTL_UNIT_LIST).filter(|&i| i < groups_tree.len()).map(|i| i as u32 + 1);
 
-        let row_base = CTL_PLAYERS_ROW_BASE + selected_player * CTL_PLAYERS_ROW_STRIDE;
-        let max_epoch =
-            host.list_lines(row_base + 7).len().max(host.list_lines(CTL_PLAYERS_ALL_START_EPOCH).len()).max(14) as i32;
-        let start_epoch_val = host
-            .list_selection(row_base + 7)
-            .or_else(|| host.list_selection(CTL_PLAYERS_ALL_START_EPOCH))
-            .map(|s| (s as i32 + 1).clamp(1, max_epoch))
-            .unwrap_or(1);
-        let end_epoch_val = host
-            .list_selection(row_base + 6)
-            .or_else(|| host.list_selection(CTL_PLAYERS_ALL_END_EPOCH))
-            .map(|s| (s as i32 + 1).clamp(1, max_epoch))
-            .unwrap_or(max_epoch);
-
-        let tech_epoch_props = vec![
-            PropertyRow {
-                id: 1,
-                label: start_epoch_label.clone(),
-                value: PropertyValue::Number { value: start_epoch_val, min: 1, max: max_epoch, step: 1 },
-            },
-            PropertyRow {
-                id: 2,
-                label: end_epoch_label.clone(),
-                value: PropertyValue::Number { value: end_epoch_val, min: 1, max: max_epoch, step: 1 },
-            },
-            PropertyRow {
-                id: 3,
-                label: start_epoch_label.clone(),
-                value: PropertyValue::Number { value: start_epoch_val, min: 1, max: max_epoch, step: 1 },
-            },
-        ];
+        let tech_unit_types_label = ctl_or_str(host, CTL_TECH_UNIT_TYPES_LABEL, EE_SCREENS_SEPL_IDS_UNIT_TYPES);
+        let tech_enable_label = ctl_or_str(host, CTL_TECH_ENABLE_LABEL, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES);
+        let tech_disable_label = ctl_or_str(host, CTL_TECH_DISABLE_LABEL, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES);
+        let tech_type_labels = core::array::from_fn(|i| {
+            ctl_or_str(host, CTL_TECH_UNIT_TYPE_BASE + i as u32, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST + i as u32)
+        });
+        let tech_active_type = (0..4).find(|&i| host.is_checked(CTL_TECH_UNIT_TYPE_BASE + i as u32)).unwrap_or(0);
+        let tech_enabled_items = host.list_lines(CTL_TECH_ENABLED_LIST);
+        let tech_enabled_selection =
+            host.list_selection(CTL_TECH_ENABLED_LIST).filter(|&i| i < tech_enabled_items.len());
+        let tech_disabled_items = host.list_lines(CTL_TECH_DISABLED_LIST);
+        let tech_disabled_selection =
+            host.list_selection(CTL_TECH_DISABLED_LIST).filter(|&i| i < tech_disabled_items.len());
+        const DEFAULT_TECH_ARROWS: [&str; 4] = [">", "<", ">>", "<<"];
+        let tech_arrow_labels = core::array::from_fn(|i| {
+            let s = host.label_text(CTL_TECH_SELECT_BASE + i as u32);
+            if s.is_empty() {
+                DEFAULT_TECH_ARROWS[i].to_string()
+            } else {
+                s
+            }
+        });
+        let tech_display_epochs_label = ctl_or_str(host, CTL_TECH_DISPLAY_EPOCH, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS);
+        let tech_display_epochs = host.is_checked(CTL_TECH_DISPLAY_EPOCH);
 
         Self {
             active_subscreen,
@@ -689,6 +687,7 @@ impl Snapshot {
             players_tab_labels,
             max_players_label,
             all_players_label,
+            set_all_players_label,
             resources_label,
             resource_col_labels,
             start_epoch_label,
@@ -715,13 +714,21 @@ impl Snapshot {
             instr_export_label,
             instruction_media_props,
             instruction_text_props,
-            groups_tree: Vec::new(),
-            selected_group: None,
+            groups_tree,
+            selected_group,
             group_props: Vec::new(),
-            tech_epoch_props,
-            tech_palette,
-            selected_tech,
-            disabled_techs,
+            tech_unit_types_label,
+            tech_enable_label,
+            tech_disable_label,
+            tech_type_labels,
+            tech_active_type,
+            tech_enabled_items,
+            tech_enabled_selection,
+            tech_disabled_items,
+            tech_disabled_selection,
+            tech_arrow_labels,
+            tech_display_epochs_label,
+            tech_display_epochs,
             status_text,
             help_text,
         }
@@ -749,6 +756,8 @@ pub enum Action {
     ScenarioEvent(u32),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
+    /// Select a line in a toolkit list box / combo box control on the live `EEUIFScenarioEditor` form.
+    SelectListLine { control: u32, line: usize },
     /// Select a player on the live `EEUIFScenarioEditor` form.
     SelectPlayer(usize),
 }
@@ -782,20 +791,16 @@ pub enum Message {
     ImportText,
     ExportText,
     FindText,
-    // Groups
+    // Groups (unit list)
     GroupTreeSelect(u32),
     GroupTreeToggle(u32),
     GroupPropertyChanged(PropertyChange),
-    NewGroup,
-    DeleteGroup,
-    // Tech
-    TechEpochChanged(PropertyChange),
-    SelectTech(u32),
-    TechCategory(Option<String>),
-    TechFilter(String),
-    ToggleSelectedTech,
-    EnableAllTechs,
-    DisableAllTechs,
+    // Tech (`screens/editor_players.rs:691-733`)
+    SelectTechType(usize),
+    SelectEnabledTech(usize),
+    SelectDisabledTech(usize),
+    TechMoveArrow(usize),
+    ToggleDisplayEpochs,
     OpenCivBuilder,
     // Switch directly to a scenario editor form tab (0..=6)
     SwitchFormTab(usize),
@@ -833,21 +838,11 @@ pub struct EditorSubscreensScreen {
     fonts: FontCache,
     player_category: Option<String>,
     player_filter: String,
-    tech_category: Option<String>,
-    tech_filter: String,
 }
 
 impl EditorSubscreensScreen {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        Self {
-            assets,
-            snapshot,
-            fonts: FontCache::default(),
-            player_category: None,
-            player_filter: String::new(),
-            tech_category: None,
-            tech_filter: String::new(),
-        }
+        Self { assets, snapshot, fonts: FontCache::default(), player_category: None, player_filter: String::new() }
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -965,7 +960,11 @@ impl EditorSubscreensScreen {
             Message::FindText => vec![Action::ScenarioEvent(EE_SCREENS_SE_FIND_TEXT)],
             Message::GroupTreeSelect(id) => {
                 self.snapshot.selected_group = Some(id);
-                Vec::new()
+                if id > 0 {
+                    vec![Action::SelectListLine { control: CTL_UNIT_LIST, line: (id - 1) as usize }]
+                } else {
+                    Vec::new()
+                }
             }
             Message::GroupTreeToggle(id) => {
                 toggle_tree_node(&mut self.snapshot.groups_tree, id);
@@ -975,71 +974,36 @@ impl EditorSubscreensScreen {
                 apply_property_change(&mut self.snapshot.group_props, change);
                 Vec::new()
             }
-            Message::NewGroup => {
-                let next_id = self.snapshot.groups_tree.iter().map(|n| n.id).max().unwrap_or(0) + 10;
-                self.snapshot.groups_tree.push(TreeNode::leaf(next_id, format!("New Group {next_id}")));
-                self.snapshot.selected_group = Some(next_id);
-                Vec::new()
-            }
-            Message::DeleteGroup => {
-                if let Some(sel) = self.snapshot.selected_group {
-                    self.snapshot.groups_tree.retain(|n| n.id != sel);
-                    self.snapshot.selected_group = self.snapshot.groups_tree.first().map(|n| n.id);
-                }
-                Vec::new()
-            }
-            Message::TechEpochChanged(change) => {
-                if apply_property_change(&mut self.snapshot.tech_epoch_props, change) {
-                    vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]
+            Message::SelectTechType(idx) => {
+                if idx < 4 {
+                    self.snapshot.tech_active_type = idx;
+                    vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + idx as u32)]
                 } else {
                     Vec::new()
                 }
             }
-            Message::SelectTech(id) => {
-                self.snapshot.selected_tech = Some(id);
-                Vec::new()
+            Message::SelectEnabledTech(idx) => {
+                self.snapshot.tech_enabled_selection = Some(idx);
+                vec![Action::SelectListLine { control: CTL_TECH_ENABLED_LIST, line: idx }]
             }
-            Message::TechCategory(cat) => {
-                self.tech_category = cat;
-                Vec::new()
+            Message::SelectDisabledTech(idx) => {
+                self.snapshot.tech_disabled_selection = Some(idx);
+                vec![Action::SelectListLine { control: CTL_TECH_DISABLED_LIST, line: idx }]
             }
-            Message::TechFilter(q) => {
-                self.tech_filter = q;
-                Vec::new()
-            }
-            Message::ToggleSelectedTech => {
-                if let Some(id) = self.snapshot.selected_tech {
-                    if let Some(pos) = self.snapshot.disabled_techs.iter().position(|&d| d == id) {
-                        self.snapshot.disabled_techs.remove(pos);
-                    } else {
-                        self.snapshot.disabled_techs.push(id);
-                    }
-                    self.sync_tech_subtitles();
-                    vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]
+            Message::TechMoveArrow(idx) => {
+                if idx < 4 {
+                    vec![Action::TriggerControl(CTL_TECH_SELECT_BASE + idx as u32)]
                 } else {
                     Vec::new()
                 }
             }
-            Message::EnableAllTechs => {
-                self.snapshot.disabled_techs.clear();
-                self.sync_tech_subtitles();
-                vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]
-            }
-            Message::DisableAllTechs => {
-                self.snapshot.disabled_techs = self.snapshot.tech_palette.iter().map(|t| t.id).collect();
-                self.sync_tech_subtitles();
-                vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]
+            Message::ToggleDisplayEpochs => {
+                self.snapshot.tech_display_epochs = !self.snapshot.tech_display_epochs;
+                vec![Action::TriggerControl(CTL_TECH_DISPLAY_EPOCH)]
             }
             Message::OpenCivBuilder => vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)],
             Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
             Message::CloseDialog => vec![Action::TriggerControl(CTL_TAB_BASE + 2)], // Return to Terrain view
-        }
-    }
-
-    fn sync_tech_subtitles(&mut self) {
-        for item in &mut self.snapshot.tech_palette {
-            let disabled = self.snapshot.disabled_techs.contains(&item.id);
-            item.subtitle = Some(if disabled { "Disabled".into() } else { "Enabled".into() });
         }
     }
 
@@ -1306,7 +1270,7 @@ impl EditorSubscreensScreen {
             91.0,
             100.0,
             25.0,
-            bevel_btn("esub_players_set_all", "Set All Players", 100.0, 25.0, false, None),
+            bevel_btn("esub_players_set_all", self.snapshot.set_all_players_label.as_str(), 100.0, 25.0, false, None),
         ));
 
         // Resources header & 5 columns (`editor_players.rs:633, 637`: x=145, w=290; cols x=145+c*55, w=55, y=50)
@@ -1573,27 +1537,7 @@ impl EditorSubscreensScreen {
         .height(Length::Fill)
         .view::<R>();
 
-        let group_btns = row![
-            flat_btn::<R>(
-                self.flat_skin(false),
-                "esub_group_new",
-                "New Group",
-                Message::NewGroup,
-                Length::Fill,
-                Length::Fixed(28.0),
-            ),
-            flat_btn::<R>(
-                self.flat_skin(false),
-                "esub_group_del",
-                "Delete Group",
-                Message::DeleteGroup,
-                Length::Fill,
-                Length::Fixed(28.0),
-            ),
-        ]
-        .spacing(6.0);
-
-        let left = column![tree, group_btns].spacing(6.0).width(Length::FillPortion(2)).height(Length::Fill);
+        let left = container(tree).width(Length::FillPortion(2)).height(Length::Fill);
 
         let props = PropertyGrid::new(
             self.editor_skin(),
@@ -1608,68 +1552,127 @@ impl EditorSubscreensScreen {
         row![left, right_wrap(props)].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
     }
 
-    fn view_tech<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
-        let epochs = PropertyGrid::new(
-            self.editor_skin(),
-            "esub_tech_epochs",
-            &self.snapshot.tech_epoch_props,
-            Message::TechEpochChanged,
-        )
-        .height(Length::Fixed(104.0))
-        .view::<R>();
+    fn view_tech<'a, R: UiRenderer + 'static>(&'a self) -> Element<'a, Message, R> {
+        let font = theme::sans(iced_core::font::Weight::Normal);
+        let gold = Color::from_rgb8(255, 248, 32);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+        let sel_bg = Color::from_rgba(0.18, 0.34, 0.54, 0.85);
 
-        let palette = PaletteList::new(
-            self.editor_skin(),
-            "esub_tech_palette",
-            &self.snapshot.tech_palette,
-            self.tech_category.as_deref(),
-            &self.tech_filter,
-            self.snapshot.selected_tech,
-            Message::SelectTech,
-            Message::TechCategory,
-            Message::TechFilter,
-        )
-        .height(Length::Fill)
-        .view::<R>();
+        let hdr = |label: &'a str| -> Element<'a, Message, R> {
+            container(text(label).font(font).size(13.0).color(gold))
+                .width(Length::Fill)
+                .padding([4.0, 6.0])
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
+                    ..container::Style::default()
+                })
+                .into()
+        };
 
-        let actions = row![
-            flat_btn::<R>(
-                self.flat_skin(false),
-                "esub_tech_toggle",
-                "Toggle Enabled",
-                Message::ToggleSelectedTech,
-                Length::Fixed(130.0),
-                Length::Fixed(28.0),
-            ),
-            flat_btn::<R>(
-                self.flat_skin(false),
-                "esub_tech_enable_all",
-                "Enable All",
-                Message::EnableAllTechs,
-                Length::Fixed(100.0),
-                Length::Fixed(28.0),
-            ),
-            flat_btn::<R>(
-                self.flat_skin(false),
-                "esub_tech_disable_all",
-                "Disable All",
-                Message::DisableAllTechs,
-                Length::Fixed(100.0),
-                Length::Fixed(28.0),
-            ),
-            Space::new().width(Length::Fill),
-            flat_btn::<R>(
-                self.flat_skin(true),
-                "esub_tech_civ_builder",
-                "Civ Builder",
-                Message::OpenCivBuilder,
-                Length::Fixed(120.0),
-                Length::Fixed(28.0),
-            ),
-        ]
-        .spacing(8.0);
+        // Left column: Unit Types header + 4 type radio buttons + Display Epochs checkbox (`editor_players.rs:695-730`)
+        let type_keys = ["esub_tech_type_0", "esub_tech_type_1", "esub_tech_type_2", "esub_tech_type_3"];
+        let mut left_col = column![hdr(self.snapshot.tech_unit_types_label.as_str())].spacing(6.0);
+        for (i, key) in type_keys.into_iter().enumerate() {
+            left_col = left_col.push(flat_btn::<R>(
+                self.flat_skin(self.snapshot.tech_active_type == i),
+                key,
+                self.snapshot.tech_type_labels[i].as_str(),
+                Message::SelectTechType(i),
+                Length::Fill,
+                Length::Fixed(26.0),
+            ));
+        }
+        left_col = left_col.push(Space::new().height(Length::Fixed(16.0)));
+        left_col = left_col.push(flat_btn::<R>(
+            self.flat_skin(self.snapshot.tech_display_epochs),
+            "esub_tech_display_epochs",
+            self.snapshot.tech_display_epochs_label.as_str(),
+            Message::ToggleDisplayEpochs,
+            Length::Fill,
+            Length::Fixed(28.0),
+        ));
+        let left = left_col.width(Length::Fixed(170.0)).height(Length::Fill);
 
-        column![epochs, palette, actions].spacing(8.0).width(Length::Fill).height(Length::Fill).into()
+        let tech_list_panel = |title: &'a str,
+                               items: &'a [String],
+                               selected: Option<usize>,
+                               probe_key: &'static str,
+                               on_select: fn(usize) -> Message|
+         -> Element<'a, Message, R> {
+            let mut rows = column![].spacing(1.0).width(Length::Fill);
+            for (idx, item) in items.iter().enumerate() {
+                let is_sel = selected == Some(idx);
+                let row_btn = button(text(item.as_str()).font(font).size(13.0).color(gold))
+                    .width(Length::Fill)
+                    .padding([3.0, 6.0])
+                    .on_press(on_select(idx))
+                    .style(move |_, status| {
+                        let bg = if is_sel {
+                            sel_bg
+                        } else if matches!(status, button::Status::Hovered) {
+                            Color::from_rgba(0.12, 0.22, 0.36, 0.55)
+                        } else {
+                            Color::TRANSPARENT
+                        };
+                        button::Style {
+                            background: Some(Background::Color(bg)),
+                            text_color: gold,
+                            border: Border::default(),
+                            ..button::Style::default()
+                        }
+                    });
+                rows = rows.push(row_btn);
+            }
+            let list_box = container(scrollable(rows).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border { color: Color::from_rgba(0.7, 0.65, 0.45, 0.6), width: 1.0, radius: 0.0.into() },
+                    ..container::Style::default()
+                });
+            column![hdr(title), ProbeWrap::new(probe_key, title.to_string(), list_box)]
+                .spacing(4.0)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        };
+
+        let enabled_col = tech_list_panel(
+            self.snapshot.tech_enable_label.as_str(),
+            &self.snapshot.tech_enabled_items,
+            self.snapshot.tech_enabled_selection,
+            "esub_tech_enabled_list",
+            Message::SelectEnabledTech,
+        );
+
+        let arrow_keys = ["esub_tech_arrow_0", "esub_tech_arrow_1", "esub_tech_arrow_2", "esub_tech_arrow_3"];
+        let mut arrows_col = column![Space::new().height(Length::FillPortion(1))].spacing(6.0);
+        for (k, key) in arrow_keys.into_iter().enumerate() {
+            arrows_col = arrows_col.push(flat_btn::<R>(
+                self.flat_skin(false),
+                key,
+                self.snapshot.tech_arrow_labels[k].as_str(),
+                Message::TechMoveArrow(k),
+                Length::Fixed(44.0),
+                Length::Fixed(28.0),
+            ));
+        }
+        let arrows = arrows_col
+            .push(Space::new().height(Length::FillPortion(1)))
+            .width(Length::Fixed(48.0))
+            .height(Length::Fill);
+
+        let disabled_col = tech_list_panel(
+            self.snapshot.tech_disable_label.as_str(),
+            &self.snapshot.tech_disabled_items,
+            self.snapshot.tech_disabled_selection,
+            "esub_tech_disabled_list",
+            Message::SelectDisabledTech,
+        );
+
+        row![left, enabled_col, arrows, disabled_col].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
     }
 }
 
