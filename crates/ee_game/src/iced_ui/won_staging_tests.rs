@@ -812,3 +812,30 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_staging", |size| host.view::<Cpu>(size));
 }
+
+#[test]
+fn team_chat_simulator_and_golden() {
+    theme::load_test_fonts();
+    let mut snap = sample_host_snapshot(false, true);
+    snap.slots[0].team = TeamChoice::Numbered(1);
+    snap.slots[1].team = TeamChoice::Numbered(1);
+    snap.slots[2].team = TeamChoice::Numbered(2);
+    snap.chat = vec![
+        ChatEntry { sender: "Caesar".into(), text: "[Team] Flank from the east at 3:00.".into(), is_system: false },
+        ChatEntry { sender: "Scipio".into(), text: "[Team] Copy, bringing cavalry.".into(), is_system: false },
+    ];
+    let s = WonStagingScreen::new(Assets::synthetic(), snap);
+    let mut ui = simulator(&s, SIZE_1024);
+
+    ui.find("Team Chat").expect("Team Chat tab button");
+    ui.find("Caesar: [Team] Flank from the east at 3:00.").expect("host team chat line");
+    ui.find("Scipio: [Team] Copy, bringing cavalry.").expect("teammate reply line");
+
+    let team_chat_hash = crate::iced_ui::golden::check(&mut ui, "won_staging_team_chat");
+    let host_default_hash = std::fs::read_to_string(format!(
+        "{}/snapshots/won_staging_host_1024x768-tiny-skia.sha256",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("host default golden");
+    assert_ne!(team_chat_hash, host_default_hash, "team chat snapshot must differ from default host snapshot");
+}

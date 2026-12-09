@@ -5,7 +5,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 - **Total reachable iced views**: 80
 - **Covered by live parity milestone**: 41
 - **Explicitly excluded (with reason)**: 39
-- **Backed by snapshot golden**: 71/80
+- **Backed by snapshot golden**: 73/80
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -89,9 +89,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_dialog_message_box` | `won_dialogs` | — | WON Dialog — Status / Confirm / Error Message Boxes | — | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Transient error/confirm popups not triggered on happy-path LAN flow |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
 | `won_staging_host_ready` | `won_staging` | — | WON Staging — Host Ready (Launch Enabled) | `won:host-staging-ready` | `won_staging_host_1024x768` | `won_staging_tests::host_launch_and_kick_interactive_simulator` |  |
-| `won_staging_host_team_chat` | `won_staging` | — | WON Staging — Host Team Chat Tab | — | — | `lan_lobby_tests::the_room_chat_sends_lines_and_team_lines` | Planned for Part 3b (Team Chat live milestones) |
+| `won_staging_host_team_chat` | `won_staging` | — | WON Staging — Host Team Chat Tab | — | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` | Planned for Part 3b (Team Chat live milestones) |
 | `won_staging_joiner_options` | `won_staging` | — | WON Staging — Joiner Game Options | `won:joiner-staging-joiner` | `won_staging_client_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
-| `won_staging_joiner_team_chat` | `won_staging` | — | WON Staging — Joiner Team Chat Tab | — | — | `lan_lobby_tests::the_room_chat_sends_lines_and_team_lines` | Planned for Part 3b (Team Chat live milestones) |
+| `won_staging_joiner_team_chat` | `won_staging` | — | WON Staging — Joiner Team Chat Tab | — | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` | Planned for Part 3b (Team Chat live milestones) |
 
 ## Non-Iced `dbuiforms.csv` Forms
 

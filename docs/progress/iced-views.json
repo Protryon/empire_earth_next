@@ -969,9 +969,8 @@
       "fixture_reach": "lan_game.py --lobby-only: Host switches to Team Chat tab",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Planned for Part 3a (Team Chat snapshot golden)",
-      "simulator_test": "lan_lobby_tests::the_room_chat_sends_lines_and_team_lines",
+      "golden": "won_staging_team_chat",
+      "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
       "exclusion_reason": "Planned for Part 3b (Team Chat live milestones)"
     },
     {
@@ -994,9 +993,8 @@
       "fixture_reach": "lan_game.py --lobby-only: Joiner switches to Team Chat tab",
       "milestone": null,
       "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Planned for Part 3a (Team Chat snapshot golden)",
-      "simulator_test": "lan_lobby_tests::the_room_chat_sends_lines_and_team_lines",
+      "golden": "won_staging_team_chat",
+      "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
       "exclusion_reason": "Planned for Part 3b (Team Chat live milestones)"
     }
   ],

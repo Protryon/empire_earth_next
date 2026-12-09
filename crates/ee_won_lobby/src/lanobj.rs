@@ -1232,4 +1232,60 @@ mod tests {
         assert_eq!(p.call(EeWonLanCall::HostGame, null_mut(), null_mut(), 0, 0), 0);
         drop(p);
     }
+
+    #[test]
+    fn team_chat_delivers_to_teammates_only_not_opponents() {
+        // 4 clients: 0x101 (host, team 1), 0x102 (teammate, team 1), 0x103 (opponent, team 2), 0x104 (no team, team 0).
+        thread_local! {
+            static DELIVERED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+        }
+        const CLIENTS: [(usize, u8); 4] = [(0x101, 1), (0x102, 1), (0x103, 2), (0x104, 0)];
+
+        fn team_of(ptr: *mut c_void) -> u8 {
+            let p = ptr as usize;
+            CLIENTS.iter().find(|&&(c, _)| c == p).map_or(0, |&(_, t)| t)
+        }
+
+        fn route_cb(_logic: *mut c_void, op: Op, a: *mut c_void, b: *mut c_void, c: isize, _d: isize) -> isize {
+            match op {
+                Op::ClientId => a as isize,
+                Op::LanListenSocket => 1,
+                Op::LanClientSocket => a as isize,
+                Op::LanClientCount => CLIENTS.len() as isize,
+                Op::LanClientAt => CLIENTS[c as usize].0 as isize,
+                Op::ClientIsTeammate => isize::from(crate::eegame::is_teammate(team_of(a), team_of(b))),
+                Op::LanMyClient => 0x101,
+                Op::LanFindClient => c,
+                Op::ClientIsIgnored => 0,
+                Op::LanClientSocketSend | Op::LanRecvChat => {
+                    let target = if op == Op::LanClientSocketSend { b as usize } else { 0x101 };
+                    DELIVERED.with(|v| v.borrow_mut().push(target));
+                    1
+                }
+                _ => 0,
+            }
+        }
+
+        let lan = EeWonLan::new(0x52 as *mut c_void, Some(route_cb));
+        lan.is_captain.set(true);
+        let text: Vec<u16> = "flank east".encode_utf16().collect();
+
+        // Team chat from client 0x101 (team 1): must reach 0x101 and 0x102 (team 1), NOT 0x103 (team 2) or 0x104 (team 0).
+        DELIVERED.with(|v| v.borrow_mut().clear());
+        lan.handle_chat_request(lan::CHAT_TEAM, &text, 0, 0x101 as *mut c_void);
+        let team_targets = DELIVERED.with(|v| v.borrow().clone());
+        assert_eq!(team_targets, vec![0x101, 0x102], "team chat must reach teammates only");
+        assert!(!team_targets.contains(&0x103), "opponent on team 2 must not receive team chat");
+        assert!(!team_targets.contains(&0x104), "unassigned player on team 0 must not receive team chat");
+
+        // Team chat from client 0x104 (team 0 / unassigned): reaches nobody (team 0 has no teammates).
+        DELIVERED.with(|v| v.borrow_mut().clear());
+        lan.handle_chat_request(lan::CHAT_TEAM, &text, 0, 0x104 as *mut c_void);
+        assert!(DELIVERED.with(|v| v.borrow().is_empty()), "team 0 has no teammates");
+
+        // Normal (non-team) chat from client 0x101 broadcasts to everyone.
+        DELIVERED.with(|v| v.borrow_mut().clear());
+        lan.handle_chat_request(0, &text, 0, 0x101 as *mut c_void);
+        assert!(DELIVERED.with(|v| !v.borrow().is_empty()), "non-team chat should broadcast");
+    }
 }
