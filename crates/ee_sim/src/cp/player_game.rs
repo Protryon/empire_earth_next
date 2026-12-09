@@ -369,11 +369,17 @@ fn land_building(unit: u64) -> bool {
 // The construction and destruction
 
 /// `Init` (both constructors): the record's tuning values, the lists, the placement, `mComputerPlayer`.
-///
-/// # Safety
-/// `player` is the `EEComputerPlayer` being constructed (its `EEPlayer` base made, `mPlacement` null).
-pub fn ee_cp_pl_init(player: u64) {
-    let cp = Cp::of(player);
+fn ee_cp_pl_init(pl: &mut crate::world::player::Player) {
+    let player = pl.as_handle();
+    let player_id = pl.raw_id();
+    let fields_ptr = std::ptr::from_mut(&mut pl.computer_mut().expect("ee_sim::cp: computer player").fields);
+    let ctx = EeCpPlaceCtx {
+        player,
+        player_id,
+        fields: fields_ptr,
+        placement: None,
+        capture: u8::from(capture_record::active()),
+    };
     let behaviors_guard = ee_data::tables::cp_behaviors();
     let behaviors: [super::init::EeCpBehavior; super::init::EE_CP_BEHAVIORS] = std::array::from_fn(|i| {
         let b = behaviors_guard[i];
@@ -395,39 +401,46 @@ pub fn ee_cp_pl_init(player: u64) {
         }
     });
     drop(behaviors_guard);
-    let level = cp.q(EE_CP_PLAYER_AI_LEVEL, 0, 0, &[]) as i32;
-    let cheat = cp.cheat_on(ops::CHEAT_COST);
-    super::init::init(cp.fields(), &behaviors, level, cp.ctx.player_id as u32, cheat);
-    cp.fields().mLists = Some(Box::default());
-    placement_new(player);
+    let mut io_lvl = io();
+    let level = call(&ctx, EE_CP_PLAYER_AI_LEVEL, 0, 0, &mut io_lvl) as i32;
+    let cheat = crate::ai::personality::cheat_on(player_id as u64, ops::CHEAT_COST as i32);
+    let cp_state = pl.computer_mut().expect("ee_sim::cp: computer player");
+    super::init::init(&mut cp_state.fields, &behaviors, level, player_id as u32, cheat);
+    cp_state.fields.mLists = Some(Box::default());
+    cp_state.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
     // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
-    cp.with_player_mut(|p| {
-        p.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
-    });
+    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
 }
 
 /// The destructor: the units to kill dereferenced, the centres deleted, the lists dropped; the placement and the
 /// engines' states deleted.
-pub fn ee_cp_pl_destroy(player: u64) {
-    let cp = Cp::of(player);
-    pg::lists_free(&cp.ctx);
+pub fn ee_cp_pl_destroy(pl: &mut crate::world::player::Player) {
+    let player = pl.as_handle();
+    let player_id = pl.raw_id();
+    if let Some(cp_state) = pl.computer_mut() {
+        let ctx = EeCpPlaceCtx {
+            player,
+            player_id,
+            fields: std::ptr::from_mut(&mut cp_state.fields),
+            placement: cp_state.objects.placement.clone(),
+            capture: u8::from(capture_record::active()),
+        };
+        pg::lists_free(&ctx);
+    }
+    let handle = crate::ai::CpHandle(player);
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    crate::ai::units_bind::free_state(cp.cp_handle());
-    crate::ai::next_game::free_next_state(cp.cp_handle());
+    crate::ai::units_bind::free_state(handle);
+    crate::ai::next_game::free_next_state(handle);
     // Drop the owned ComputerPlayer state (including its Arc<EeCpPlacementObj>) on this Player
-    crate::units::player::with_player_mut(player, |p| {
-        p.computer = None;
-    });
+    pl.computer = None;
 }
 
 /// The computer player's own part of its construction: attaches `ComputerPlayer` state, sets the kind to Computer,
 /// then runs `Init`.
-pub fn ee_cp_pl_construct(player: u64) {
-    crate::units::player::with_player_mut(player, |p| {
-        p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        p.computer = Some(Box::new(crate::world::player::ComputerPlayer::new()));
-    });
-    ee_cp_pl_init(player);
+pub fn ee_cp_pl_construct(pl: &mut crate::world::player::Player) {
+    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.computer = Some(Box::new(crate::world::player::ComputerPlayer::new()));
+    ee_cp_pl_init(pl);
 }
 
 /// A computer player's `EeCpFields` (the C++ reads its members in place).
@@ -1396,13 +1409,6 @@ fn restore_managers(cp: &Cp, major: u32, minor: u32, result: i32) -> i32 {
 // The load and the save
 
 /// `new EECPPlacement(player)` into `placement`: no town centre tile, a new Rust placement.
-fn placement_new(player: u64) {
-    let object = std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player));
-    Cp::of(player).with_player_mut(|p| {
-        p.computer_mut().expect("ee_sim::cp: player is not a computer player").objects.placement = Some(object);
-    });
-}
-
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when
 /// the file is closed), in its PLCE scope (TEST ONLY: a load records the result and the state after, a save the state
 /// before and the result).
