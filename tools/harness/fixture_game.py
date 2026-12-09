@@ -230,7 +230,14 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
     post_st = fixture_driver.parse_state(raw)
     post_tel = fixture_driver.parse_telemetry(raw)
     post_box = fixture_driver.box_state(raw)
-    row = dict(milestone=name, form=st['form'], command=st['command'])
+    if post_st.get('form') != form:
+        raise RuntimeError(
+            f'{name}: expected form {form} at capture time, got form {post_st.get("form")} '
+            f'(stack {post_st.get("stack")}, iced_top_form {post_st.get("iced_top_form")})'
+        )
+    row = dict(milestone=name, form=post_st['form'], command=st['command'])
+    if post_st.get('iced_top_form') is not None:
+        row['iced_top_form'] = post_st['iced_top_form']
     if post_st.get('stack'):
         row['stack'] = post_st['stack']
     if post_st.get('editor_tab') is not None:
@@ -522,6 +529,13 @@ def tour(g, a, summary):
     summary['simulation'] = tel
     fixture_driver.civ_preempt(g)
     fixture_driver.dismiss(g, g.state())
+    hud_iced = 'hud' in iced_switches(a)
+    g.wait(
+        lambda s: s['form'] == GAME and (not hud_iced or s.get('iced_top_form') == GAME),
+        f'form {GAME}' + (f' (iced_top_form {GAME})' if hud_iced else '') + ' after civ preempt',
+        30,
+    )
+    time.sleep(0.5)
     fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
     time.sleep(1.0)
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')

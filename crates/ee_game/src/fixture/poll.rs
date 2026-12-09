@@ -513,5 +513,11 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {
         result = "edit-set";
     }
+    #[cfg(not(test))]
+    if result != "rejected"
+        && matches!(op, "click" | "clickevent" | "screenevent" | "iclick" | "itype" | "select" | "check")
+    {
+        crate::iced_ui::pump_begin();
+    }
     verdict(result, op, b, c, a, seq, form_id);
 }
