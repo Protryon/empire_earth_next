@@ -123,13 +123,6 @@ impl<'t, T> Record<'t, T> {
     pub(crate) unsafe fn at_offset(object: usize, offset: u64) -> Self {
         Self::at(object, offset)
     }
-    /// The record at a live non-null pointer.
-    ///
-    /// # Safety
-    /// `p` points to a live `T` that no one writes while the record is read.
-    pub(crate) unsafe fn from_ptr(p: *const T) -> Self {
-        Record { p, _t: PhantomData }
-    }
     /// A record directly from a live reference.
     pub(crate) fn from_ref(r: &'t T) -> Self {
         Record { p: r, _t: PhantomData }
