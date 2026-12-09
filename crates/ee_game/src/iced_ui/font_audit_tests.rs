@@ -821,6 +821,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
             sender: "Augustus".into(),
             text: "Pick your civ!".into(),
             is_system: false,
+            is_team: false,
         }],
         ..Default::default()
     };
