@@ -408,8 +408,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
         match plan_window(plan, size) {
             None => draw.empty_view = true,
             Some(window) => {
-                let cliff_count =
-                    if terrain.is_space_map() { super::rast::mesh_cliff_textures(mesh) as u32 } else { 0 };
+                let cliff_count = if terrain.is_space_map() { mesh.space_cliff_texture_count() as u32 } else { 0 };
                 let resolved: Vec<_> = map
                     .iter()
                     .map(|(named, index)| {

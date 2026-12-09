@@ -88,28 +88,6 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
 /// The host: `owner` is the C++ terrain mesh of the object calling.
 pub type EeGeTmHostFn = unsafe fn(owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
-/// The mesh's scalars and lists read through `ee_ge_tm_get` (`unsigned long`) and `ee_ge_tm_get_f` (`float`).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeTmVal {
-    GlobalWaterSetId = 1,
-    NumVisibleTiles,
-    VisibleTileRows,
-    VisiblePolyCount,
-    TerrainMaterialCount,
-    WaterMaterialCount,
-    SpaceCliffTextureCount,
-    EdgeVertexCount,
-    CliffVertexCount,
-    BottomLeftX,
-    BottomLeftY,
-    VisibleTileWidth,
-    VisibleTileHeight,
-    /// floats
-    VisibleWaterPercentage,
-    VisibleSpacePercentage,
-}
-
 /// The arrays of the visible frame and the fixed tables, allocated once.
 struct Arrays {
     color_table: [[f32; 3]; 256],
@@ -496,6 +474,36 @@ impl EeGeTerrainMesh {
         &self.plan
     }
 
+    /// `GetVisibleTileRow`s: the last frame's visible tile rows, each (y, first x, last x).
+    pub fn visible_rows(&self) -> &[[i32; 3]] {
+        &self.visible_rows
+    }
+
+    /// `GetTerrainVisibleBottomLeftIndices`: the visible window's bottom-left point.
+    pub fn visible_bottom_left(&self) -> (u32, u32) {
+        (self.visible_bottom_left_x, self.visible_bottom_left_y)
+    }
+
+    /// `GetTerrainVisibleTileDimensions`: the visible window's width and height in tiles.
+    pub fn visible_tile_size(&self) -> (u32, u32) {
+        (self.visible_tile_width, self.visible_tile_height)
+    }
+
+    /// `GetVisibleWaterPercentage`: the visible water's share, as the last fog of war counted it.
+    pub fn visible_water_percentage(&self) -> f32 {
+        self.visible_water_percentage
+    }
+
+    /// `GetGlobalWaterSetID`: the water's texture set.
+    pub fn global_water_set_id(&self) -> u32 {
+        self.global_water_set_id
+    }
+
+    /// `NumSpaceCliffTextures`.
+    pub fn space_cliff_texture_count(&self) -> usize {
+        self.space_cliff_textures.len()
+    }
+
     /// The water materials' textures, in list order (material i shows the water animation's frame after i).
     pub fn water_textures(&self) -> Vec<usize> {
         self.water_materials.clone()
@@ -529,43 +537,6 @@ pub unsafe fn ee_ge_tm_new(host: EeGeTmHostFn, owner: *mut c_void) -> *mut EeGeT
     EeGeTerrainMesh::create(host, owner as usize)
 }
 
-/// A scalar of the mesh (`unsigned long` values; 0 for the float ones).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_get(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> u32 {
-    let m = &*p;
-    match what {
-        EeGeTmVal::GlobalWaterSetId => m.global_water_set_id,
-        EeGeTmVal::NumVisibleTiles => m.num_visible_tiles,
-        EeGeTmVal::VisibleTileRows => m.visible_rows.len() as u32,
-        EeGeTmVal::VisiblePolyCount => m.visible_poly_count,
-        EeGeTmVal::TerrainMaterialCount => m.terrain_materials.len() as u32,
-        EeGeTmVal::WaterMaterialCount => m.water_materials.len() as u32,
-        EeGeTmVal::SpaceCliffTextureCount => m.space_cliff_textures.len() as u32,
-        EeGeTmVal::EdgeVertexCount => m.plan.edge_points.len() as u32,
-        EeGeTmVal::CliffVertexCount => m.plan.cliff_points.len() as u32,
-        EeGeTmVal::BottomLeftX => m.visible_bottom_left_x,
-        EeGeTmVal::BottomLeftY => m.visible_bottom_left_y,
-        EeGeTmVal::VisibleTileWidth => m.visible_tile_width,
-        EeGeTmVal::VisibleTileHeight => m.visible_tile_height,
-        _ => 0,
-    }
-}
-
-/// A float of the mesh (0 for the `unsigned long` ones).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_get_f(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 {
-    let m = &*p;
-    match what {
-        EeGeTmVal::VisibleWaterPercentage => m.visible_water_percentage,
-        EeGeTmVal::VisibleSpacePercentage => m.visible_space_percentage,
-        _ => 0.0,
-    }
-}
-
 /// `RegisterTextureSet(set, id)`: returns the new id (the mesh deletes the set).
 pub fn ee_ge_tm_register_texture_set(m: &mut EeGeTerrainMesh, set: *mut c_void) -> u32 {
     m.texture_sets.push(set as usize);
@@ -579,21 +550,6 @@ pub fn ee_ge_tm_register_texture_set(m: &mut EeGeTerrainMesh, set: *mut c_void) 
 pub unsafe fn ee_ge_tm_register_texture_set_out(p: *mut EeGeTerrainMesh, set: *mut c_void, out: *mut u32) -> i32 {
     *out = ee_ge_tm_register_texture_set(&mut *p, set);
     0
-}
-
-/// Two of the mesh's values (`GetTerrainVisibleBottomLeftIndices`, `GetTerrainVisibleTileDimensions`).
-///
-/// # Safety
-/// `p` is live; the outs are valid for a write.
-pub unsafe fn ee_ge_tm_get_pair(
-    p: *const EeGeTerrainMesh,
-    a: EeGeTmVal,
-    b: EeGeTmVal,
-    out_a: *mut u32,
-    out_b: *mut u32,
-) {
-    *out_a = ee_ge_tm_get(p, a);
-    *out_b = ee_ge_tm_get(p, b);
 }
 
 /// `GetRegisteredTextureSet(id)` (NULL past the registered ones).
@@ -614,21 +570,6 @@ pub unsafe fn ee_ge_tm_set_space_cliff_textures(p: *mut EeGeTerrainMesh, texture
     } else {
         std::slice::from_raw_parts(textures, count).iter().map(|&t| t as usize).collect()
     };
-}
-
-/// `GetVisibleTileRow(index, outY, outStartX, outEndX)`: the row's three values.
-///
-/// # Safety
-/// `p` is live, `index` one of its rows; the outs are valid for a write.
-pub unsafe fn ee_ge_tm_visible_row_parts(
-    p: *const EeGeTerrainMesh,
-    index: u32,
-    out_y: *mut i32,
-    out_start_x: *mut i32,
-    out_end_x: *mut i32,
-) {
-    let r = (&(*p).visible_rows)[index as usize];
-    (*out_y, *out_start_x, *out_end_x) = (r[0], r[1], r[2]);
 }
 
 #[cfg(test)]

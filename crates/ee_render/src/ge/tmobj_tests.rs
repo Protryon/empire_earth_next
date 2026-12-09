@@ -156,8 +156,8 @@ fn a_frame_references_its_textures_and_the_next_releases_them() {
         }
         crate::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(p, &terrain, &v, false);
         let refs: Vec<String> = take_log().into_iter().filter(|l| l.starts_with("ref")).collect();
-        let materials = ee_ge_tm_get(p, EeGeTmVal::TerrainMaterialCount);
-        assert!(materials > 0 && ee_ge_tm_get(p, EeGeTmVal::NumVisibleTiles) > 0);
+        assert!(!obj(p).terrain_materials.is_empty() && obj(p).num_visible_tiles > 0);
+        assert_eq!(obj(p).visible_rows().len(), obj(p).plan().rows.len() / 3);
         assert_eq!(refs.len() as u32, obj(p).terrain_materials.iter().filter(|&&t| t != 0).count() as u32);
         // the map: one entry per texture, in address order, at its first index
         let entries = obj(p).material_map_in_order();
@@ -227,21 +227,14 @@ fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
 }
 
 #[test]
-fn the_out_forms_write_what_the_plain_ones_return() {
-    // SAFETY: a live mesh and valid outs
+fn the_register_out_form_writes_the_new_id() {
+    // SAFETY: a live mesh and a valid out
     unsafe {
         let p = ee_ge_tm_new(host, std::ptr::null_mut());
         let mut id: u32 = 99;
         assert_eq!(ee_ge_tm_register_texture_set_out(p, 0x1221 as *mut c_void, &mut id), 0);
         assert_eq!(id, 0);
-        let (mut x, mut y): (u32, u32) = (7, 7);
-        ee_ge_tm_get_pair(p, EeGeTmVal::BottomLeftX, EeGeTmVal::BottomLeftY, &mut x, &mut y);
-        assert_eq!((x, y), (ee_ge_tm_get(p, EeGeTmVal::BottomLeftX), ee_ge_tm_get(p, EeGeTmVal::BottomLeftY)));
-        let mesh = &mut *p;
-        mesh.visible_rows.push([3, -4, 5]);
-        let (mut r0, mut r1, mut r2): (i32, i32, i32) = (0, 0, 0);
-        ee_ge_tm_visible_row_parts(p, 0, &mut r0, &mut r1, &mut r2);
-        assert_eq!((r0, r1, r2), (3, -4, 5));
+        assert_eq!((obj(p).visible_bottom_left(), obj(p).visible_tile_size()), ((0, 0), (0, 0)));
         crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }

@@ -15,7 +15,7 @@ use std::ffi::c_void;
 use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_render::ge::tmobj::{ee_ge_tm_register_texture_set_out, EeGeTerrainMesh, EeGeTmVal};
+use ee_render::ge::tmobj::{ee_ge_tm_register_texture_set_out, EeGeTerrainMesh};
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
@@ -305,16 +305,6 @@ fn mesh(m: P) -> *mut EeGeTerrainMesh {
     super::rast::mesh_of(m) as *mut EeGeTerrainMesh
 }
 
-#[derive(Clone, Copy)]
-struct MeshRef(*mut EeGeTerrainMesh);
-
-impl MeshRef {
-    fn get(self, val: EeGeTmVal) -> u32 {
-        // SAFETY: live terrain mesh
-        super::rast::mesh_get(self.0, val) as u32
-    }
-}
-
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
 fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
     u32::from(super::rast::terrain_of(m).tile(x, y).texture_set_id)
@@ -393,8 +383,7 @@ pub fn map_destroy(m: P) {
     free_effect_regions(m);
     #[cfg(not(test))]
     map_delete_tiles(m);
-    // SAFETY: the map's mesh
-    let water = MeshRef(mesh(m)).get(EeGeTmVal::GlobalWaterSetId);
+    let water = super::rast::render_terrain_of(m).global_water_set_id();
     terrain_mesh(m, water as i64, false);
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
@@ -589,8 +578,7 @@ pub fn map_initialize(m: P) {
     map_obj.fields.mChecksumCursor = 0;
     map_register_terrain_sets(m);
     fields(m).mMapCharacteristics = 0;
-    // SAFETY: the map's mesh
-    let water = MeshRef(mesh(m)).get(EeGeTmVal::GlobalWaterSetId);
+    let water = super::rast::render_terrain_of(m).global_water_set_id();
     terrain_mesh(m, water as i64, true);
 }
 

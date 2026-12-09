@@ -37,8 +37,8 @@ use ee_render::geval::viewport_ffi::{
 
 use super::music_io::EeGamecppMusicMembers;
 use super::rast::{
-    game_viewport, mesh_cliff_textures, mesh_visible_row, mesh_visible_rows, rast, rear_clipping, tex_mip_bias,
-    tex_reference, tex_stage, view_rectangle, world_mesh, world_terrain, TexStage,
+    game_viewport, rast, rear_clipping, tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh,
+    world_render_terrain, world_terrain, TexStage,
 };
 use super::records::dop;
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
@@ -621,7 +621,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     }
     if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
         apply_lighting(EeGfxLighting::Terrain);
-        let lights = rast().light_terrain(world_mesh(), world_terrain());
+        let lights = rast().light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
     let hidden = *super::records::at_head_mut::<i32>(super::global_objects::gHiddenUnitsMode.0 as P, 0);
@@ -642,13 +642,13 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
     if !super::globals::get!(gCameraFollowing) {
         ee_gamecpp_ro_fn10c036(ro);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
-            && mesh_cliff_textures(world_mesh()) < 1
+            && world_render_terrain().space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
         {
             load_cliff_textures();
         }
         let need_cliffs = crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
-            && mesh_cliff_textures(world_mesh()) < 1;
+            && world_render_terrain().space_cliff_texture_count() < 1;
         let textures = CLIFF_TEXTURES.lock().unwrap();
         exec_ro(RoCmd::UpdateTerrain(
             world_mesh().cast_mut(),
@@ -659,19 +659,12 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         ));
         drop(textures);
         apply_lighting(EeGfxLighting::Terrain);
-        let lights = rast().light_terrain(world_mesh(), world_terrain());
+        let lights = rast().light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
     if !super::globals::get!(gCameraFollowing) || elapsed >= 100 {
         let following = super::globals::get!(gCameraFollowing);
-        let ripple = rast().transform_to_camera(
-            world_mesh(),
-            world_terrain(),
-            viewport,
-            elapsed as f32 / 1000.0,
-            following,
-            orthographic(),
-        );
+        let ripple = rast().transform_to_camera(world_render_terrain(), elapsed as f32 / 1000.0, following);
         super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
@@ -733,13 +726,9 @@ pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> *mut
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
 pub fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
-    let mesh = world_mesh();
-    let count = mesh_visible_rows(mesh);
-    let mut rows = vec![0i64; count * 3];
-    for j in 0..count {
-        let row = mesh_visible_row(mesh, j);
-        rows[j * 3..j * 3 + 3].copy_from_slice(&[row[0] as i64, row[1] as i64, row[2] as i64]);
-    }
+    let visible = world_render_terrain().visible_rows();
+    let count = visible.len();
+    let rows: Vec<i64> = visible.iter().flat_map(|row| row.map(i64::from)).collect();
     let p = if rows.is_empty() { std::ptr::null() } else { rows.as_ptr() };
     // SAFETY: `count` rows of three
     exec_ro(RoCmd::EffectQueuesFill(p, count));
@@ -1538,9 +1527,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     }
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset();
-    let mesh = world_mesh();
-    for row in 0..mesh_visible_rows(mesh) {
-        let [y, first, last] = mesh_visible_row(mesh, row);
+    for &[y, first, last] in world_render_terrain().visible_rows() {
         for x in first..=last {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             if !super::map::tile_visible_to(tile, player) && !free_camera {
@@ -1694,9 +1681,7 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
     key.add(super::player_id(player) as u32);
     key.add(super::unit_id(super::pobj(player).mViewedUnit.raw()) as u32);
     key.add(super::unit_id(super::pobj(player).mSelectedViewedUnit.raw()) as u32);
-    let mesh = world_mesh();
-    for row in 0..mesh_visible_rows(mesh) {
-        let [y, first, last] = mesh_visible_row(mesh, row);
+    for &[y, first, last] in world_render_terrain().visible_rows() {
         for x in first..=last {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             key.add(x as u32);
