@@ -212,11 +212,18 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     assert_eq!(bits.len(), 29);
 }
 
+fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn the_tests_text_uses_only_the_built_in_faces() {
     use iced_core::{font::Weight, Font};
 
+    let _guard = font_test_lock();
     theme::load_test_fonts();
+    assert!(ee_iced::host_fallback_fonts().is_empty());
     let faces = ee_iced::font_faces();
     assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "no face from the machine: {faces:?}");
     for family in ["Liberation Sans", "Liberation Serif"] {
@@ -243,13 +250,46 @@ fn the_tests_text_uses_only_the_built_in_faces() {
 fn runtime_font_init_forgets_system_fonts_unconditionally() {
     use iced_core::{font::Weight, Font};
 
-    theme::load_runtime_fonts();
+    let _guard = font_test_lock();
+    theme::load_runtime_fonts_for_locale(None);
+    assert!(ee_iced::host_fallback_fonts().is_empty(), "non-CJK runtime init must load zero host fallback faces");
     let faces = ee_iced::font_faces();
     assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "runtime init must not keep host fonts: {faces:?}");
     assert_eq!(ee_iced::check_builtin_font(Font::DEFAULT).as_deref(), Ok("Liberation Sans"));
     assert_eq!(ee_iced::check_builtin_font(theme::sans(Weight::Normal)).as_deref(), Ok("Liberation Sans"));
     assert_eq!(ee_iced::check_builtin_font(theme::serif(Weight::Normal)).as_deref(), Ok("Liberation Serif"));
     assert!(ee_iced::check_builtin_font(Font::with_name("UnknownHostFont")).is_err());
+}
+
+#[test]
+fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_builtins() {
+    let _guard = font_test_lock();
+    theme::load_runtime_fonts_for_locale(None);
+    assert!(ee_iced::host_fallback_fonts().is_empty());
+
+    let tmp_dir = std::env::temp_dir().join(format!("ee_cjk_host_font_test_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let font_path = tmp_dir.join("host_cjk_sample.ttf");
+    std::fs::write(&font_path, ee_base::plat_ui::font::builtin_sans()[0]).expect("write temp font");
+
+    let cfg = theme::ThemeConfig { cjk_fallback_fonts: vec!["host_cjk_sample.ttf".to_string()], ..Default::default() };
+    let loaded = theme::load_cjk_fallback_fonts(&tmp_dir, &cfg, Some(theme::CjkLocale::SimplifiedChinese), 1);
+    assert_eq!(loaded, 1);
+
+    let tracked = ee_iced::host_fallback_fonts();
+    assert_eq!(tracked.len(), 1);
+    assert!(tracked[0].path.ends_with("host_cjk_sample.ttf"), "unexpected path: {:?}", tracked[0].path);
+    assert!(!tracked[0].families.is_empty());
+    assert!(
+        ee_iced::font_faces().iter().any(|(_, is_builtin)| !is_builtin),
+        "host fallback face must be distinguished from built-in faces"
+    );
+
+    // Restore clean non-CJK built-in state for any subsequent tests and remove temp file.
+    theme::load_runtime_fonts_for_locale(None);
+    assert!(ee_iced::host_fallback_fonts().is_empty());
+    let _ = std::fs::remove_file(&font_path);
+    let _ = std::fs::remove_dir(&tmp_dir);
 }
 
 #[test]
@@ -390,4 +430,245 @@ fn first_keystroke_after_clicking_text_input_does_not_fire_game_hotkey() {
     update_focus_on_mouse(&click, Point::new(10.0, 10.0), &input_bounds, &mut text_focused);
     assert!(!text_focused);
     assert!(!key_route(true, text_focused, &hotkey_a).consume);
+}
+
+#[test]
+fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_toolkit() {
+    use ee_iced::probe::probe;
+    use iced_core::{Pixels, Size};
+
+    struct StubEditorHost;
+    impl scenario_editor::ScenarioEditorHost for StubEditorHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn active_tab_index(&mut self) -> usize {
+            0
+        }
+        fn ui_hidden(&mut self) -> bool {
+            false
+        }
+    }
+    impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn active_tab_index(&mut self) -> usize {
+            5
+        }
+    }
+    impl editor_triggers::EditorTriggersHost for StubEditorHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            String::new()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            Vec::new()
+        }
+        fn list_selection(&mut self, _control: u32) -> Option<usize> {
+            None
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            false
+        }
+        fn is_checked(&mut self, _control: u32) -> bool {
+            false
+        }
+    }
+
+    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
+    let size = Size::new(1024.0, 768.0);
+    let mut renderer = iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
+    let mut host = StubEditorHost;
+
+    // ScenarioEditor Map (tab 0) and Terrain (tab 2) — probed directly from rendered widget tree.
+    let mut se_snap = scenario_editor::Snapshot::read(&mut host);
+    se_snap.active_tab = scenario_editor::EditorTab::Map;
+    let se_map =
+        scenario_editor::ScenarioEditorScreen::new(scenario_editor::Assets { chrome: chrome.clone() }, se_snap.clone());
+    let probed_map = probe(se_map.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_map), Some((0, -1)));
+
+    se_snap.active_tab = scenario_editor::EditorTab::Terrain;
+    let se_terrain =
+        scenario_editor::ScenarioEditorScreen::new(scenario_editor::Assets { chrome: chrome.clone() }, se_snap);
+    let probed_terrain = probe(se_terrain.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_terrain), Some((2, -1)));
+
+    // EditorSubscreens Players (tab 5).
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host);
+    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub = editor_subscreens::EditorSubscreensScreen::new(
+        editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
+        esub_snap,
+    );
+    let probed_players = probe(esub.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_players), Some((5, -1)));
+
+    // EditorTriggers: empty Triggers (4, 0), Conditions with entry (4, 1), Effects (4, 2), Objects (4, 3), Areas (4, 4).
+    let mut et_snap = editor_triggers::Snapshot::read(&mut host);
+    et_snap.active_sub = editor_triggers::TriggerSubScreen::Triggers;
+    et_snap.has_live_entries = false;
+    et_snap.selected_entry = None;
+    let et_trig =
+        editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome: chrome.clone() }, et_snap.clone());
+    let probed_et_trig = probe(et_trig.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_et_trig), Some((4, 0)));
+
+    et_snap.has_live_entries = true;
+    et_snap.selected_entry = Some(1);
+    for (sub, expected_sub) in [
+        (editor_triggers::TriggerSubScreen::Conditions, 1),
+        (editor_triggers::TriggerSubScreen::Effects, 2),
+        (editor_triggers::TriggerSubScreen::Objects, 3),
+        (editor_triggers::TriggerSubScreen::Areas, 4),
+    ] {
+        let mut s = et_snap.clone();
+        s.active_sub = sub;
+        s.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+        let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome: chrome.clone() }, s);
+        let probed = probe(et.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+        assert_eq!(
+            probed_editor_state(&probed),
+            Some((4, expected_sub)),
+            "expected iced probe to report (4, {expected_sub}) for {sub:?}"
+        );
+    }
+
+    // Non-editor screen (MainMenu) reports None.
+    let menu = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::default());
+    let probed_menu = probe(menu.view::<iced_tiny_skia::Renderer>(size), size, &mut renderer);
+    assert_eq!(probed_editor_state(&probed_menu), None);
+}
+
+#[test]
+fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
+    use ee_iced::{audit_rendered_fonts, FontAuditRenderer};
+    use iced_core::{Font, Pixels, Size, Theme};
+
+    type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
+
+    let _guard = font_test_lock();
+    theme::load_runtime_fonts_for_locale(None);
+
+    let size = Size::new(1024.0, 768.0);
+    let make_inner = || iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
+
+    // 1. Rendering a widget with an unknown / host-only family MUST fail the render-time audit.
+    for bad in ["NoSuchFontFamily", "Arial"] {
+        let bad_el: iced_core::Element<'_, (), Theme, AuditR> =
+            iced_widget::text("Bad font").font(Font::with_name(bad)).size(14.0).into();
+        let err = audit_rendered_fonts(bad_el, size, make_inner())
+            .expect_err(&format!("rendering with {bad:?} must fail render-time font audit"));
+        assert!(err.iter().any(|e| e.contains(bad)), "expected {bad:?} in {err:?}");
+    }
+
+    // 2. Real iced screens must pass with 100% compiled-in families.
+    let menu = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::default());
+    let menu_fonts = audit_rendered_fonts(menu.view::<AuditR>(size), size, make_inner())
+        .expect("MainMenu must use only built-in font families");
+    assert!(!menu_fonts.is_empty(), "MainMenu must render at least one text widget");
+
+    let sp = single_player::SinglePlayer::new(single_player::Assets::synthetic(), single_player::Texts::default());
+    let sp_fonts = audit_rendered_fonts(sp.view::<AuditR>(size), size, make_inner())
+        .expect("SinglePlayer must use only built-in font families");
+    assert!(!sp_fonts.is_empty(), "SinglePlayer must render at least one text widget");
+
+    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
+
+    struct StubHost;
+    impl scenario_editor::ScenarioEditorHost for StubHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            "Sample".into()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            vec!["Item 1".into()]
+        }
+        fn active_tab_index(&mut self) -> usize {
+            2
+        }
+        fn ui_hidden(&mut self) -> bool {
+            false
+        }
+    }
+    impl editor_subscreens::EditorSubscreensHost for StubHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            "Sample".into()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            vec!["Item 1".into()]
+        }
+        fn active_tab_index(&mut self) -> usize {
+            5
+        }
+    }
+    impl editor_triggers::EditorTriggersHost for StubHost {
+        fn string(&mut self, id: u32) -> String {
+            format!("s{id}")
+        }
+        fn label_text(&mut self, _control: u32) -> String {
+            "Sample".into()
+        }
+        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+            vec!["Trigger 1".into()]
+        }
+        fn list_selection(&mut self, _control: u32) -> Option<usize> {
+            Some(0)
+        }
+        fn is_visible(&mut self, _control: u32) -> bool {
+            true
+        }
+        fn is_checked(&mut self, _control: u32) -> bool {
+            false
+        }
+    }
+
+    let mut host = StubHost;
+    let se_snap = scenario_editor::Snapshot::read(&mut host);
+    let se = scenario_editor::ScenarioEditorScreen::new(scenario_editor::Assets { chrome: chrome.clone() }, se_snap);
+    let se_fonts = audit_rendered_fonts(se.view::<AuditR>(size), size, make_inner())
+        .expect("ScenarioEditorScreen must use only built-in font families");
+    assert!(!se_fonts.is_empty());
+
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host);
+    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub = editor_subscreens::EditorSubscreensScreen::new(
+        editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
+        esub_snap,
+    );
+    let esub_fonts = audit_rendered_fonts(esub.view::<AuditR>(size), size, make_inner())
+        .expect("EditorSubscreensScreen must use only built-in font families");
+    assert!(!esub_fonts.is_empty());
+
+    let mut et_snap = editor_triggers::Snapshot::read(&mut host);
+    et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
+    et_snap.has_live_entries = true;
+    et_snap.selected_entry = Some(1);
+    et_snap.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+    let et = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome }, et_snap);
+    let et_fonts = audit_rendered_fonts(et.view::<AuditR>(size), size, make_inner())
+        .expect("EditorTriggersScreen must use only built-in font families");
+    assert!(!et_fonts.is_empty());
 }
