@@ -18,14 +18,43 @@ pub struct GameKey(pub [u8; 6]);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ClientId(pub u16);
 
-/// One game LAN discovery found.
+/// Active top tab of the WON LAN screen (`LanScreen.cfg` `TabCtrl` order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LanTab {
+    #[default]
+    Lan = 0,
+    DirectConnect = 1,
+    Game = 2,
+    Options = 3,
+    Help = 4,
+}
+
+impl LanTab {
+    pub fn from_raw(id: i32) -> LanTab {
+        match id {
+            1 => LanTab::DirectConnect,
+            2 => LanTab::Game,
+            3 => LanTab::Options,
+            4 => LanTab::Help,
+            _ => LanTab::Lan,
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// One game LAN discovery or Direct Connect found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LanGame {
     pub key: GameKey,
     pub name: String,
+    pub address: String,
     /// players in the game and the slots it has (`GameNumPlayers`, `GameOpenSlots`)
     pub players: u16,
     pub max_players: u16,
+    pub ping: Option<u16>,
     pub has_password: bool,
     pub in_progress: bool,
     /// the game's join status is "can join" (`GameJoinStatus` 0)
@@ -181,6 +210,21 @@ pub fn on_lan_screen() -> bool {
     is_open() && crate::gameprv::ee_won_lobby_on_lan_screen()
 }
 
+/// The active top tab on the WON LAN screen (`LAN`, `Direct Connect`, `Game`, `Options`, `Help`).
+pub fn active_tab() -> LanTab {
+    if !is_open() {
+        return LanTab::Lan;
+    }
+    LanTab::from_raw(crate::gameprv::lan_active_tab())
+}
+
+/// Switches the active top tab on the WON LAN screen.
+pub fn set_active_tab(tab: LanTab) {
+    if is_open() {
+        crate::gameprv::lan_set_active_tab(tab as i32);
+    }
+}
+
 /// The lobby shows its Internet screens (the login or the rooms).
 pub fn on_internet_screen() -> bool {
     is_open() && crate::gameprv::ee_won_lobby_on_internet_screen()
@@ -314,20 +358,26 @@ pub fn game_name() -> String {
     text(modelobj::get(g, MF::GameName))
 }
 
-/// The games LAN discovery found, in the list's order.
-pub fn games() -> Vec<LanGame> {
-    let Some(lan) = crate::gameprv::lan_logic() else { return Vec::new() };
-    let Some(owned) = lan.owned() else { return Vec::new() };
-    modelobj::game_list_games(owned.lan_games())
+fn format_six_addr(six: [u8; 6]) -> String {
+    format!("{}.{}.{}.{}", six[2], six[3], six[4], six[5])
+}
+
+fn read_game_list(list: isize) -> Vec<LanGame> {
+    modelobj::game_list_games(list)
         .into_iter()
         .filter(|&g| g != 0)
         .filter_map(|g| {
             let address = modelobj::game_address(g)?;
+            let six = address.six();
+            let raw_ping = modelobj::get(g, MF::GamePing);
+            let ping = u16::try_from(raw_ping).ok().filter(|&p| p < 0xfffe);
             Some(LanGame {
-                key: GameKey(address.six()),
+                key: GameKey(six),
                 name: text(modelobj::get(g, MF::GameName)),
+                address: format_six_addr(six),
                 players: modelobj::get(g, MF::GameNumPlayers).clamp(0, u16::MAX as isize) as u16,
                 max_players: modelobj::get(g, MF::GameOpenSlots).clamp(0, u16::MAX as isize) as u16,
+                ping,
                 has_password: modelobj::get(g, MF::GameHasPassword) != 0,
                 in_progress: modelobj::get(g, MF::GameInProgress) != 0,
                 joinable: modelobj::call(g, MC::GameJoinStatus, 0, 0, 0) as i16 == 0,
@@ -336,14 +386,54 @@ pub fn games() -> Vec<LanGame> {
         .collect()
 }
 
-/// The discovered game with the key `key` (its shell; 0: gone).
+/// The games LAN discovery found, in the list's order.
+pub fn games() -> Vec<LanGame> {
+    let Some(lan) = crate::gameprv::lan_logic() else { return Vec::new() };
+    let Some(owned) = lan.owned() else { return Vec::new() };
+    read_game_list(owned.lan_games())
+}
+
+/// The games saved in the Direct Connect list, in the list's order.
+pub fn direct_games() -> Vec<LanGame> {
+    let Some(lan) = crate::gameprv::lan_logic() else { return Vec::new() };
+    let Some(owned) = lan.owned() else { return Vec::new() };
+    read_game_list(owned.direct_games())
+}
+
+/// The discovered or direct-connect game with the key `key` (its shell; 0: gone).
 fn find_game(key: GameKey) -> isize {
     let Some(lan) = crate::gameprv::lan_logic() else { return 0 };
     let Some(owned) = lan.owned() else { return 0 };
-    modelobj::game_list_games(owned.lan_games())
+    for list in [owned.lan_games(), owned.direct_games()] {
+        if let Some(g) = modelobj::game_list_games(list)
+            .into_iter()
+            .find(|&g| modelobj::game_address(g).is_some_and(|a| a.six() == key.0))
+        {
+            return g;
+        }
+    }
+    0
+}
+
+/// Opens the lobby's Direct Connect dialog to add a new direct-connect game address.
+pub fn add_direct_connect() {
+    if let Some(lan) = crate::gameprv::lan_logic() {
+        lan.add_direct_connect();
+    }
+}
+
+/// Removes a saved direct-connect game by its key. Returns `true` if the game was found and removed.
+pub fn remove_direct_connect(key: GameKey) -> bool {
+    let Some(lan) = crate::gameprv::lan_logic() else { return false };
+    let Some(owned) = lan.owned() else { return false };
+    let Some(game) = modelobj::game_list_games(owned.direct_games())
         .into_iter()
         .find(|&g| modelobj::game_address(g).is_some_and(|a| a.six() == key.0))
-        .unwrap_or(0)
+    else {
+        return false;
+    };
+    lan.remove_direct_connect(game);
+    true
 }
 
 /// The current game's clients in id order.

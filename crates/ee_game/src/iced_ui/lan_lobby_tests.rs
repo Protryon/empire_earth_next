@@ -30,8 +30,10 @@ fn sample_games() -> Vec<LanGameRow> {
         LanGameRow {
             key: key(10),
             name: "Roman Conquest".into(),
+            address: "192.168.0.10".into(),
             players: 2,
             max_players: 4,
+            ping: Some(12),
             has_password: false,
             in_progress: false,
             joinable: true,
@@ -39,8 +41,10 @@ fn sample_games() -> Vec<LanGameRow> {
         LanGameRow {
             key: key(11),
             name: "Private Tournament".into(),
+            address: "192.168.0.11".into(),
             players: 1,
             max_players: 8,
+            ping: Some(25),
             has_password: true,
             in_progress: false,
             joinable: true,
@@ -48,8 +52,10 @@ fn sample_games() -> Vec<LanGameRow> {
         LanGameRow {
             key: key(12),
             name: "Late Game".into(),
+            address: "192.168.0.12".into(),
             players: 4,
             max_players: 4,
+            ping: Some(40),
             has_password: false,
             in_progress: true,
             joinable: false,
@@ -167,7 +173,11 @@ fn every_text_is_the_lobby_resource_files() {
         &t.name,
         &t.list_summary,
         &t.game_name,
+        &t.game_address,
         &t.players,
+        &t.ping,
+        &t.add,
+        &t.remove,
         &t.status,
         &t.status_open,
         &t.status_full,
@@ -404,6 +414,11 @@ fn the_browser_widgets_send_their_messages() {
             "lan_join",
             "lan_player_name",
             "lan_refresh",
+            "lan_tab_direct",
+            "lan_tab_game",
+            "lan_tab_help",
+            "lan_tab_lan",
+            "lan_tab_options",
         ]
     );
 }
@@ -539,4 +554,81 @@ fn team_chat_simulator_toggles_and_sends_team_message() {
         assert_eq!(msgs, vec![Message::SendChat]);
     }
     assert_eq!(s.update(Message::SendChat), vec![Action::SendChat { text: "Attack at dawn".into(), team: true }]);
+}
+
+fn direct_connect() -> Snapshot {
+    let mut snap = browser();
+    snap.active_tab = LanTab::DirectConnect;
+    snap.direct_games = vec![LanGameRow {
+        key: key(20),
+        name: "Direct Match".into(),
+        address: "10.0.0.20".into(),
+        players: 1,
+        max_players: 4,
+        ping: Some(8),
+        has_password: false,
+        in_progress: false,
+        joinable: true,
+    }];
+    snap.selected_game = Some(key(20));
+    snap
+}
+
+#[test]
+fn direct_connect_tab_switches_and_dispatches_actions() {
+    theme::load_test_fonts();
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    // Clicking Direct Connect tab switches tab and asks the lobby to switch tabs.
+    {
+        let mut ui = simulator(&s);
+        ui.click("Direct Connect").expect("Direct Connect tab");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(msgs, vec![Message::SelectTab(LanTab::DirectConnect)]);
+    }
+    assert_eq!(s.update(Message::SelectTab(LanTab::DirectConnect)), vec![Action::SelectTab(LanTab::DirectConnect)]);
+    assert_eq!(s.snapshot().active_tab, LanTab::DirectConnect);
+
+    // Direct Connect view shows Game Address & Ping headers and Add / Remove / Join / Host / Refresh buttons.
+    let dc = LanLobbyScreen::new(Assets::synthetic(), direct_connect());
+    {
+        let mut ui = simulator(&dc);
+        ui.find("Game Address").expect("Game Address header");
+        ui.find("Ping").expect("Ping header");
+        ui.find("10.0.0.20").expect("direct game address");
+        ui.click("Add").expect("Add button");
+        ui.click("Remove").expect("Remove button");
+        ui.click("Join Game").expect("Join Game button");
+        ui.click("Host Game").expect("Host Game button");
+        ui.click("Refresh List").expect("Refresh List button");
+        ui.click("LAN").expect("LAN tab");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(
+            msgs,
+            vec![
+                Message::AddDirectConnect,
+                Message::RemoveDirectConnect,
+                Message::JoinSelectedGame,
+                Message::OpenCreateModal,
+                Message::RefreshGames,
+                Message::SelectTab(LanTab::Lan),
+            ]
+        );
+    }
+    let mut dc_mut = LanLobbyScreen::new(Assets::synthetic(), direct_connect());
+    assert_eq!(dc_mut.update(Message::AddDirectConnect), vec![Action::AddDirectConnect]);
+    assert_eq!(dc_mut.update(Message::RemoveDirectConnect), vec![Action::RemoveDirectConnect(key(20))]);
+    assert_eq!(dc_mut.update(Message::SelectTab(LanTab::Lan)), vec![Action::SelectTab(LanTab::Lan)]);
+
+    let keys = probe_keys(&dc);
+    assert!(keys.contains(&"lan_dc_add") && keys.contains(&"lan_dc_remove"));
+    assert!(!keys.contains(&"lan_player_name"), "inline name input must not overlap Direct Connect Add button");
+}
+
+#[test]
+fn pixels_of_direct_connect_tab() {
+    theme::load_test_fonts();
+    let dc = LanLobbyScreen::new(Assets::synthetic(), direct_connect());
+    let b = check(&mut simulator(&LanLobbyScreen::new(Assets::synthetic(), browser())), "lan_lobby_browser");
+    let d = check(&mut simulator(&dc), "lan_lobby_direct_connect");
+    assert_ne!(b, d);
 }

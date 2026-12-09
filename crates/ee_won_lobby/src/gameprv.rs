@@ -1046,6 +1046,23 @@ pub fn ee_won_lobby_on_lan_screen() -> bool {
     screens_call(EeWonLobbyScreensCall::OnLan, 0) != 0
 }
 
+/// Active tab id of `LanScreen`'s `TabCtrl` (`0 = LAN`, `1 = Direct Connect`, `2 = Game`, `3 = Options`, `4 = Help`).
+pub(crate) fn lan_active_tab() -> i32 {
+    let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
+    if lan == 0 {
+        return 0;
+    }
+    crate::rootscreen::cur_tab_id(lan as *mut c_void).unwrap_or(0)
+}
+
+/// Switches `LanScreen`'s `TabCtrl` to `tab_id`.
+pub(crate) fn lan_set_active_tab(tab_id: i32) {
+    let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
+    if lan != 0 {
+        crate::rootscreen::set_cur_tab(lan as *mut c_void, tab_id);
+    }
+}
+
 pub fn ee_won_lobby_on_login_screen() -> bool {
     screens_call(EeWonLobbyScreensCall::OnLogin, 0) != 0
 }

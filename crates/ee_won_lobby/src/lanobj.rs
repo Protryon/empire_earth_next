@@ -619,6 +619,18 @@ impl EeWonLan {
         }
     }
 
+    /// Prompts for a direct-connect address and adds or renames the game (`Add` button).
+    pub(crate) fn add_direct_connect(&self) {
+        self.get(Op::LanDirectAdd);
+    }
+
+    /// Removes a saved direct-connect game (`Remove` button).
+    pub(crate) fn remove_direct_connect(&self, game: isize) {
+        if game != 0 {
+            self.on(Op::LanDirectRemove, game as *mut c_void);
+        }
+    }
+
     /// Opens the options popup for a player.
     fn show_client_options(&self, client: *mut c_void, room_spec: isize) {
         if self.my_client().is_null() || client.is_null() {

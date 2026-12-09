@@ -13,6 +13,10 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
         lan_lobby::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
     }
 
+    fn active_tab(&mut self) -> lanview::LanTab {
+        lanview::active_tab()
+    }
+
     fn player_name(&mut self) -> String {
         lanview::player_name()
     }
@@ -23,8 +27,27 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
             .map(|g| lan_lobby::LanGameRow {
                 key: g.key,
                 name: g.name,
+                address: g.address,
                 players: g.players,
                 max_players: g.max_players,
+                ping: g.ping,
+                has_password: g.has_password,
+                in_progress: g.in_progress,
+                joinable: g.joinable,
+            })
+            .collect()
+    }
+
+    fn direct_games(&mut self) -> Vec<lan_lobby::LanGameRow> {
+        lanview::direct_games()
+            .into_iter()
+            .map(|g| lan_lobby::LanGameRow {
+                key: g.key,
+                name: g.name,
+                address: g.address,
+                players: g.players,
+                max_players: g.max_players,
+                ping: g.ping,
                 has_password: g.has_password,
                 in_progress: g.in_progress,
                 joinable: g.joinable,
@@ -112,6 +135,11 @@ pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
     use lan_lobby::Action as A;
     match action {
+        A::SelectTab(tab) => lanview::set_active_tab(tab),
+        A::AddDirectConnect => lanview::add_direct_connect(),
+        A::RemoveDirectConnect(key) => {
+            lanview::remove_direct_connect(key);
+        }
         A::SetPlayerName(name) => lanview::set_player_name(&name),
         A::RefreshGames => lanview::refresh(),
         A::JoinGame { key, password } => {
