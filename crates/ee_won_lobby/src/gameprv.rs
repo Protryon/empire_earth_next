@@ -197,6 +197,7 @@ pub(crate) fn init_failed() -> bool {
     lock().init_failed
 }
 
+#[cfg(feature = "test_profile")]
 pub(crate) fn clear_init_failed() {
     lock().init_failed = false;
 }

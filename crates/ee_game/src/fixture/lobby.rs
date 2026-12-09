@@ -215,6 +215,7 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
             }
             ("lobby-rejected", None)
         }
+        #[cfg(feature = "test_profile")]
         "woninternet" => match a {
             0 => {
                 ee_won_lobby::lanview::internet_show_login_page(0);
@@ -334,12 +335,15 @@ pub fn work() {
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
     POSTED.store(false, Ordering::SeqCst);
+    #[cfg(feature = "test_profile")]
     match deferred_modal {
         Some(3) => ee_won_lobby::lanview::internet_show_tou(),
         Some(4) => ee_won_lobby::lanview::internet_show_credits(),
         Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
         _ => {}
     }
+    #[cfg(not(feature = "test_profile"))]
+    let _ = deferred_modal;
 }
 
 /// Queues the lobby work on the lobby's message loop when none is queued (any thread).

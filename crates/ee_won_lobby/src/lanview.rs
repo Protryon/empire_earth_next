@@ -309,7 +309,8 @@ pub fn internet_retry_init() -> bool {
         .is_some()
 }
 
-/// Completes WON online initialization without contacting remote Sierra servers (enables `LoginCtrl`).
+/// TEST ONLY: completes WON online initialization without contacting remote Sierra servers (enables `LoginCtrl`).
+#[cfg(feature = "test_profile")]
 pub fn internet_simulate_init_complete() -> bool {
     if !is_open() {
         return false;
@@ -330,14 +331,16 @@ pub fn internet_on_create_account() -> bool {
     is_open() && crate::gameprv::login_screen_on_create_account()
 }
 
-/// Switches `LoginScreen`'s right panel (`0` = MOTD, `1` = Create Account, `2` = Lost Password, `3` = Lost Username).
+/// TEST ONLY: switches `LoginScreen`'s right panel (`0` = MOTD, `1` = Create Account, `2` = Lost Password, `3` = Lost Username).
+#[cfg(feature = "test_profile")]
 pub fn internet_show_login_page(page: i32) {
     if is_open() {
         crate::gameprv::ee_won_lobby_show_login_page(page);
     }
 }
 
-/// Switches `LobbyContainer` to `InternetScreen` (Lobby & Rooms tab).
+/// TEST ONLY: switches `LobbyContainer` to `InternetScreen` (Lobby & Rooms tab).
+#[cfg(feature = "test_profile")]
 pub fn internet_show_internet_screen() {
     if is_open() {
         crate::gameprv::ee_won_lobby_show_internet_screen();
@@ -345,7 +348,8 @@ pub fn internet_show_internet_screen() {
     }
 }
 
-/// Switches `LobbyContainer` to `LoginScreen`.
+/// TEST ONLY: switches `LobbyContainer` to `LoginScreen`.
+#[cfg(feature = "test_profile")]
 pub fn internet_show_login_screen() {
     if is_open() {
         crate::gameprv::ee_won_lobby_show_login_screen();
@@ -392,33 +396,20 @@ pub fn open_credits() {
     }
 }
 
-/// Opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
+/// TEST ONLY: opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
+#[cfg(feature = "test_profile")]
 pub fn internet_show_tou() {
-    if is_open() {
-        crate::lobbyprv::logic_call(
-            crate::lobbyprv::Logic::Account,
-            crate::logics::EeWonLogicCall::AcctShowTOU,
-            0,
-            0,
-            0,
-        );
-    }
+    open_tou();
 }
 
-/// Opens the modal Credits dialog (`AccountLogic::ShowCredits`).
+/// TEST ONLY: opens the modal Credits dialog (`AccountLogic::ShowCredits`).
+#[cfg(feature = "test_profile")]
 pub fn internet_show_credits() {
-    if is_open() {
-        crate::lobbyprv::logic_call(
-            crate::lobbyprv::Logic::Account,
-            crate::logics::EeWonLogicCall::AcctCredits,
-            0,
-            0,
-            0,
-        );
-    }
+    open_credits();
 }
 
-/// Opens the modal Add Friend dialog (`RoutingLogic` `ID_AddFriend`).
+/// TEST ONLY: opens the modal Add Friend dialog (`RoutingLogic` `ID_AddFriend`).
+#[cfg(feature = "test_profile")]
 pub fn internet_show_add_friend() {
     if is_open() {
         crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Control, 2, 0);
