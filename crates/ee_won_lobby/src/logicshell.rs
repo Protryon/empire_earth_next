@@ -1107,9 +1107,10 @@ pub(crate) fn logic_op(
             return dlg_lcall(logic, INIT_ADAPTER, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0).map(|_| 0)
         }
         O::AdapterDo => {
-            let _guard = dialog(logic, INIT_ADAPTER).map(|(_, cpp)| {
-                crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ChooseAdapter, cpp)
-            });
+            let _guard = crate::lanview::push_dialog_on(
+                crate::lanview::LobbyDialogKind::ChooseAdapter,
+                dialog(logic, INIT_ADAPTER).map(|(d, _)| d),
+            );
             return dlg_do(logic, INIT_ADAPTER);
         }
         _ => {}

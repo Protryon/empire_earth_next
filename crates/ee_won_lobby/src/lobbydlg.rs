@@ -1742,7 +1742,7 @@ impl EeWonLobbyDlg {
         self.on(CN_LIST, Op::RequestFocus, 0, 0);
         self.ended.set(false);
         self.running.set(true);
-        let _guard = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, self.dialog as isize);
+        let _guard = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
         let result = self.me(Op::DoDialog, 0, 0);
         self.running.set(false);
         result == DIALOG_OK

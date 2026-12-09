@@ -1043,19 +1043,19 @@ pub(crate) struct DialogInputTarget {
     pub member: isize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct DialogEntry {
     dialog: LobbyDialog,
     input: Option<DialogInputTarget>,
-    /// the lobby's dialog (its `LobbyRustDialog*`) whose rows and buttons an external UI reads and presses (0: none)
-    handle: isize,
+    /// the lobby's dialog whose rows and buttons an external UI reads and presses
+    lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>,
     /// the adapter dialog's adapters' names by host (its list holds them as cell texts)
     adapter_names: Vec<(u32, String)>,
 }
 
 impl DialogEntry {
     fn new(dialog: LobbyDialog, input: Option<DialogInputTarget>) -> DialogEntry {
-        DialogEntry { dialog, input, handle: 0, adapter_names: Vec::new() }
+        DialogEntry { dialog, input, lobby_dialog: None, adapter_names: Vec::new() }
     }
 }
 
@@ -1091,13 +1091,16 @@ pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: S
     DialogGuard { _private: () }
 }
 
-/// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `handle` (a
-/// `LobbyRustDialog*`): an external UI reads its rows from that dialog and presses its buttons
-/// ([`adapter_dialog`], [`connect_dialog`], [`file_dialog`]).
-pub(crate) fn push_dialog_on(kind: LobbyDialogKind, handle: isize) -> DialogGuard {
+/// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
+/// external UI reads its rows from that dialog and presses its buttons ([`adapter_dialog`], [`connect_dialog`],
+/// [`file_dialog`]).
+pub(crate) fn push_dialog_on(
+    kind: LobbyDialogKind,
+    lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>,
+) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
     let mut entry = DialogEntry::new(dialog, None);
-    entry.handle = handle;
+    entry.lobby_dialog = lobby_dialog;
     if kind == LobbyDialogKind::ChooseAdapter {
         entry.adapter_names = crate::ctlgame::adapter_list()
             .into_iter()
@@ -1155,10 +1158,10 @@ pub fn end_dialog(accepted: bool) {
 /// The top dialog when it is `kind` and runs on a lobby dialog: that dialog and the entry.
 fn top_dialog(kind: LobbyDialogKind) -> Option<(crate::lobbydlg::LobbyDlgRef, DialogEntry)> {
     let entry = DIALOG_STACK.with(|s| s.borrow().last().cloned())?;
-    if entry.dialog.kind != kind || entry.handle == 0 {
+    if entry.dialog.kind != kind {
         return None;
     }
-    let dlg = crate::lobbydlg::ee_won_lobbydlg_of(entry.handle as *const std::ffi::c_void)?;
+    let dlg = entry.lobby_dialog.clone()?;
     Some((dlg, entry))
 }
 
@@ -1421,7 +1424,7 @@ mod tests {
         assert!(!delete_saved_game(None));
         {
             // a kind pushed without a lobby dialog under it has no rows
-            let _g = push_dialog_on(LobbyDialogKind::LobbyFile, 0);
+            let _g = push_dialog_on(LobbyDialogKind::LobbyFile, None);
             assert_eq!(active_dialog().map(|d| d.kind), Some(LobbyDialogKind::LobbyFile));
             assert_eq!(file_dialog(), None);
             assert_eq!(connect_dialog(), None);
