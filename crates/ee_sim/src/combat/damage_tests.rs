@@ -110,10 +110,6 @@ impl WorldHost for World {
                 args[8] = i64::from(1.0f32.to_bits());
             }
             EE_COMBAT_W_ELEVATION => return u64::from(self.elevation.to_bits()),
-            EE_COMBAT_W_DAMAGE_CAPTURE => {
-                // SAFETY: as above
-                self.records.push(unsafe { *(args[0] as *const EeCombatDamageIn) });
-            }
             EE_COMBAT_W_HIT_CLASS => *args = self.class,
             EE_COMBAT_W_UNIT_EFFECT => return u64::from(self.effect),
             EE_COMBAT_W_TAKE_HIT => {
@@ -133,13 +129,31 @@ impl WorldHost for World {
                 let (key, index) = unnode(object);
                 return self.tiles[&key][index];
             }
-            EE_COMBAT_W_AREA_CAPTURE => {
-                // SAFETY: the operation's contract: `args[1]` handles at `args[0]`
-                self.victims = unsafe { std::slice::from_raw_parts(args[0] as *const u64, args[1] as usize) }.to_vec();
-            }
             _ => {}
         }
         0
+    }
+    fn capture_damage(
+        &mut self,
+        unit: EeCombatHandle,
+        target: EeCombatHandle,
+        input: &EeCombatDamageIn,
+        _output: &EeCombatDamageOut,
+    ) {
+        self.log.push((EE_COMBAT_W_DAMAGE_CAPTURE, unit, target, 0));
+        self.records.push(*input);
+    }
+    fn capture_area(
+        &mut self,
+        unit: EeCombatHandle,
+        target: EeCombatHandle,
+        victims: &[u64],
+        _tile: [i32; 2],
+        _radius: f32,
+        _friendly: bool,
+    ) {
+        self.log.push((EE_COMBAT_W_AREA_CAPTURE, unit, target, 0));
+        self.victims = victims.to_vec();
     }
 }
 

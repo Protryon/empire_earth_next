@@ -424,7 +424,7 @@ pub(crate) mod game {
             if !crate::app::capture_record::active() {
                 return;
             }
-            crate::app::capture_record::commit(TAG_CBGS, crate::combat::captured::bytes_of(i));
+            crate::app::capture_record::commit(TAG_CBGS, &crate::combat::captured::bytes_of(i));
         }
     }
 

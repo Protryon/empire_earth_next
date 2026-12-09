@@ -303,11 +303,8 @@ fn weapon_of(k: &ClassView<'_>) -> i32 {
 
 /// upgrade `stats`'s `GetAttack()`
 fn upgrade_attack(stats: u64) -> f32 {
-    // SAFETY: the live upgrade (the world held)
-    {
-        let t = WorldRead::begin();
-        StatsView::of(&t, stats).map_or(0.0, |s| s.upgrade().fields.mAttack)
-    }
+    let t = WorldRead::begin();
+    StatsView::of(&t, stats).map_or(0.0, |s| s.upgrade().fields.mAttack)
 }
 
 /// `mHelpGoal->GetStartAction()`

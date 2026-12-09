@@ -144,11 +144,8 @@ pub fn compute_damage<H: WorldHost>(
         // `IsCloaked()`: `mCloaked > 0` (an unsigned long)
         i.fanatic = i32::from(call.form == DAMAGE_DIRECT && read(h, EE_COMBAT_Q_CLOAK_TIMER, fanatic) != 0);
     }
-    let mut out: EeCombatDamageOut = damage(&i);
-    let mut args = [0; 12];
-    args[0] = core::ptr::from_mut(&mut i) as usize as i64;
-    args[1] = core::ptr::from_mut(&mut out) as usize as i64;
-    h.op(EE_COMBAT_W_DAMAGE_CAPTURE, unit, target, &mut args);
+    let out: EeCombatDamageOut = damage(&i);
+    h.capture_damage(unit, target, &i, &out);
     (out.hit != 0).then_some(out.amount)
 }
 
@@ -286,14 +283,7 @@ fn area_damage<H: WorldHost>(h: &mut H, unit: EeCombatHandle, class: HitClass, t
     let mut world = AreaWorld { h: &mut *h, unit, class, victims: Vec::new() };
     area_victims(&input, &mut world);
     let victims = world.victims;
-    let mut a = [0; 12];
-    a[0] = victims.as_ptr() as i64;
-    a[1] = victims.len() as i64;
-    a[2] = i64::from(x);
-    a[3] = i64::from(y);
-    a[4] = i64::from(class.radius.to_bits());
-    a[5] = i64::from(class.friendly_factor > 0.0);
-    h.op(EE_COMBAT_W_AREA_CAPTURE, unit, target, &mut a);
+    h.capture_area(unit, target, &victims, [x, y], class.radius, class.friendly_factor > 0.0);
 }
 
 /// `EEUnitClass::ApplyHit(unit, target)` (the class: the host's): the volcano projectile only plays the target's
