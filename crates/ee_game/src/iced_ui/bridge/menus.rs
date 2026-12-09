@@ -2,8 +2,6 @@
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
-#[cfg(not(test))]
-use ee_ui::formobj::EeUiFormCall;
 
 #[cfg(not(test))]
 use super::super::mailbox::{mailbox, OpenedTexts};
@@ -361,7 +359,7 @@ fn read_civ_builder_scroll_offsets(snap: &mut civ_builder::Snapshot) {
         if form.is_null() {
             return 0;
         }
-        let ctl = direct::form_call(form, EeUiFormCall::ControlById, control_id as isize, 0) as Cpp;
+        let ctl = direct::form_control_by_id(form, control_id);
         if ctl.is_null() {
             return 0;
         }

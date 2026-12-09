@@ -401,6 +401,36 @@ fn simulator_probes_and_clicks_subscreens() {
     ui.click("Center Camera On Area").expect("click Center Camera On Area");
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert!(msgs.contains(&Message::CenterOnArea));
+
+    // Switch to Tech and verify toolkit exact positions (`screens/editor_players.rs:691-733`)
+    screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
+    let probed_tech = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let find_rect = |key: &str| {
+        probed_tech.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("missing tech probe key {key}")).bounds
+    };
+    let player_lbl = find_rect("esub_tech_player_label");
+    assert_eq!((player_lbl.x, player_lbl.y, player_lbl.width), (5.0, 50.0, 140.0));
+    for i in 0..4 {
+        let r = find_rect(&format!("esub_tech_type_{i}"));
+        assert_eq!((r.x, r.y, r.width, r.height), (5.0, 220.0 + i as f32 * 26.0, 140.0, 24.0));
+    }
+    let enabled = find_rect("esub_tech_enabled_list");
+    assert_eq!((enabled.x, enabled.y, enabled.width, enabled.height), (245.0, 74.0, 250.0, 450.0));
+    let disabled = find_rect("esub_tech_disabled_list");
+    assert_eq!((disabled.x, disabled.y, disabled.width, disabled.height), (545.0, 74.0, 250.0, 450.0));
+    for (k, y) in [240.0, 271.0, 302.0, 333.0].into_iter().enumerate() {
+        let r = find_rect(&format!("esub_tech_arrow_{k}"));
+        assert_eq!((r.x, r.y), (500.0, y));
+    }
+    let display_epochs = find_rect("esub_tech_display_epochs");
+    assert_eq!((display_epochs.x, display_epochs.y), (5.0, 370.0));
+
+    // Switch to Groups and verify the unit list is probed without the removed invented PropertyGrid
+    screen.update(Message::SelectSubscreen(SubscreenKind::Groups));
+    let probed_groups = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let group_keys: Vec<&str> = probed_groups.iter().map(|p| p.key).collect();
+    assert!(group_keys.contains(&"esub_groups_tree"), "missing esub_groups_tree in {group_keys:?}");
+    assert!(!group_keys.contains(&"esub_group_props"), "invented esub_group_props should be removed");
 }
 
 #[test]

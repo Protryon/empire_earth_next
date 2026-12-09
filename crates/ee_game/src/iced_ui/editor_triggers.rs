@@ -134,6 +134,7 @@ pub const CTL_AREA_CENTER_BUTTON: u32 = 0x89a;
 pub const CTL_AREA_NO_SELECTION_LABEL: u32 = 0x89b;
 
 // String table IDs (`ee/EEStringIDs.h` via `editor_effects_ids.rs`, `editor_tscreen.rs`, `editor_trigger.rs`).
+const IDS_HIDE_UI: u32 = 8538;
 const IDS_TRIGGER_CONDITION_TYPE_FIRST: u32 = 29300;
 const IDS_TRIGGER_EFFECT_TYPE_FIRST: u32 = 29321;
 const IDS_TAB_TRIGGER: u32 = 30299;
@@ -201,7 +202,7 @@ const IDS_SET_INT_VALUE_1: u32 = 20569;
 // Leaves `y = 0..447` completely transparent so the user can see the 3D map, click units, and drag areas.
 pub const RECT_UPPER_PANEL: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 606.0 / 768.0];
 pub const RECT_WORKBENCH: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 1.0];
-pub const RECT_SHOW_UI_BTN: [f32; 4] = [0.90, 0.0, 1.0, 0.044];
+pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = scenario_editor::RECT_HIDE_UI_CHECKBOX;
 
 /// The five trigger-editor sub-screens (`EESETriggerScreenKind`, `editor_ids.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -586,6 +587,7 @@ pub struct Snapshot {
     pub area_mode_labels: [String; 2],
     pub area_center_label: String,
     pub ui_hidden: bool,
+    pub hide_ui_label: String,
     pub show_debug_ids: bool,
     pub alpha_sort_visible: bool,
     pub duplicate_visible: bool,
@@ -708,6 +710,7 @@ impl Snapshot {
         let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BUTTON, IDS_CENTER_CAMERA);
 
         let ui_hidden = host.is_visible(CTL_HIDE_UI_CHECKBOX) && !host.is_checked(CTL_HIDE_UI_CHECKBOX);
+        let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let show_debug_ids = host.is_checked(CTL_SHOW_DEBUG_IDS);
 
         let raw_entries = host.list_lines(CTL_ENTRY_LIST);
@@ -803,6 +806,7 @@ impl Snapshot {
             area_mode_labels,
             area_center_label,
             ui_hidden,
+            hide_ui_label,
             show_debug_ids,
             alpha_sort_visible,
             duplicate_visible,
@@ -1434,7 +1438,7 @@ impl EditorTriggersScreen {
     /// clicks pass through to the upper viewport (`y = 0..447`).
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
-            vec![scale_rect(RECT_SHOW_UI_BTN, size)]
+            vec![scale_rect(RECT_HIDE_UI_CHECKBOX, size)]
         } else {
             vec![scale_rect(RECT_WORKBENCH, size)]
         }
@@ -1681,11 +1685,26 @@ impl EditorTriggersScreen {
         let parchment_skin = parchment_editor_skin(sx, sy);
 
         if self.snapshot.ui_hidden {
-            let show_rect = scale_rect(RECT_SHOW_UI_BTN, size);
-            let btn =
-                FlatButton::new(parchment_btn_skin(sy, true), "et_btn_show_ui", self.snapshot.tab_labels[0].as_str())
-                    .on_press(Message::ToggleHideUi);
-            return Stack::new().width(Length::Fill).height(Length::Fill).push(place_rect(show_rect, btn)).into();
+            let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
+            let chk = button(
+                image::Image::new(self.assets.chrome.controls.checkbox.checked.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Fill),
+            )
+            .padding(0)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+            .on_press(Message::ToggleHideUi);
+            return Stack::new()
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .push(place_rect(
+                    hide_rect,
+                    ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), chk),
+                ))
+                .into();
         }
 
         let font = theme::sans(iced_core::font::Weight::Normal);
@@ -2123,7 +2142,13 @@ impl EditorTriggersScreen {
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(Message::ToggleHideUi);
-        layers.push(place(851.0, 719.0, 16.0, 16.0, ProbeWrap::new("et_chk_hide_ui", "Hide UI", hide_ui_btn).into()));
+        layers.push(place(
+            851.0,
+            719.0,
+            16.0,
+            16.0,
+            ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), hide_ui_btn).into(),
+        ));
 
         // 9. Active combo dropdown overlay (rendered above all panels so options are clickable)
         if let Some(open_id) = self.open_combo {

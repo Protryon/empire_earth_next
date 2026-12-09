@@ -38,9 +38,48 @@ pub const CTL_SCENARIOS_LIST: u32 = 40;
 pub const CTL_BACKGROUND_COMBO: u32 = 44;
 pub const CTL_CIVILIZATION_EDIT: u32 = 47;
 
-// String table IDs (`dbuicontrols.csv`, `campaign_editor_form`: controls 20 and 21).
+// String table IDs (`dbuicontrols.csv`, `campaign_editor_form`).
+const IDS_CAMPAIGN_NAME: u32 = 7084;
+const IDS_CIV_NAME: u32 = 7064;
+const IDS_AUTHOR_NAME: u32 = 7086;
+const IDS_AUTHOR_EMAIL: u32 = 7087;
+const IDS_BACKGROUND_IMAGE: u32 = 7169;
+const IDS_PASSWORD: u32 = 30205;
+const IDS_CAMPAIGNS: u32 = 7042;
+const IDS_CAMPAIGN_DESCRIPTION: u32 = 7088;
+const IDS_AVAILABLE_SCENARIOS: u32 = 7089;
+const IDS_SCENARIOS_IN_CAMPAIGN: u32 = 7090;
+const IDS_CUSTOM_ASSETS: u32 = 7128;
+
+const IDS_NEW: u32 = 7033;
+const IDS_SAVE: u32 = 7001;
+const IDS_DELETE: u32 = 7003;
+const IDS_OK: u32 = 7021;
+const IDS_ADD: u32 = 7035;
+const IDS_REMOVE: u32 = 7036;
+const IDS_MOVE_UP: u32 = 7091;
+const IDS_MOVE_DOWN: u32 = 7092;
+
 const IDS_BACK: u32 = 7063;
 const IDS_SCENARIO_EDITOR: u32 = 30202;
+/// `IDS_SE_MAP_NONE` (`<NONE>`), used by `EE_SCREENS_OP_CE_BG_NONE` when the background combo is empty.
+const IDS_NONE: u32 = 20009;
+
+const LABEL_IDS: [u32; 11] = [
+    IDS_CAMPAIGN_NAME,
+    IDS_CIV_NAME,
+    IDS_AUTHOR_NAME,
+    IDS_AUTHOR_EMAIL,
+    IDS_BACKGROUND_IMAGE,
+    IDS_PASSWORD,
+    IDS_CAMPAIGNS,
+    IDS_CAMPAIGN_DESCRIPTION,
+    IDS_AVAILABLE_SCENARIOS,
+    IDS_SCENARIOS_IN_CAMPAIGN,
+    IDS_CUSTOM_ASSETS,
+];
+
+const ACTION_IDS: [u32; 8] = [IDS_NEW, IDS_SAVE, IDS_DELETE, IDS_OK, IDS_ADD, IDS_REMOVE, IDS_MOVE_UP, IDS_MOVE_DOWN];
 
 /// Read-only host interface for reading form 24's current campaign editor state.
 pub trait CampaignEditorUiHost {
@@ -72,7 +111,9 @@ pub struct Snapshot {
     pub campaign_scenarios: Vec<String>,
     pub selected_scenario: Option<usize>,
     pub assets: Vec<String>,
-    pub status_text: String,
+    pub none_label: String,
+    pub labels: [String; 11],
+    pub action_labels: [String; 8],
     pub scenario_editor_label: String,
     pub back_label: String,
 }
@@ -100,9 +141,10 @@ impl Snapshot {
         let description = host.edit_text(CTL_DESCRIPTION_EDIT);
         let unlocked = host.is_unlocked();
 
+        let none_label = tr(host, IDS_NONE);
         let mut backgrounds = host.combo_lines(CTL_BACKGROUND_COMBO);
         if backgrounds.is_empty() {
-            backgrounds.push("(None)".into());
+            backgrounds.push(none_label.clone());
         }
         let selected_background = host.combo_selected(CTL_BACKGROUND_COMBO).unwrap_or(0).min(backgrounds.len() - 1);
 
@@ -116,8 +158,8 @@ impl Snapshot {
         let selected_scenario = host.list_selected(CTL_SCENARIOS_LIST).filter(|&i| i < campaign_scenarios.len());
 
         let assets = host.list_lines(CTL_ASSETS_LIST);
-        let status_text =
-            if unlocked { "Unlocked — Ready to edit".into() } else { "Locked — Enter password to unlock".into() };
+        let labels = LABEL_IDS.map(|id| tr(host, id));
+        let action_labels = ACTION_IDS.map(|id| tr(host, id));
         let scenario_editor_label = tr(host, IDS_SCENARIO_EDITOR);
         let back_label = tr(host, IDS_BACK);
 
@@ -138,7 +180,9 @@ impl Snapshot {
             campaign_scenarios,
             selected_scenario,
             assets,
-            status_text,
+            none_label,
+            labels,
+            action_labels,
             scenario_editor_label,
             back_label,
         }
@@ -401,20 +445,24 @@ impl CampaignEditorScreen {
         );
 
         // Static black labels (`dbuicontrols.csv`, `tahoma_16_bold`, RGB 0,0,0)
-        for (frac, caption, align) in [
-            ([0.011730205, 0.01303781, 0.2228739, 0.037809648], "Campaign Name", Align::Left),
-            ([0.23167156, 0.01303781, 0.45454547, 0.037809648], "Civilization Name", Align::Left),
-            ([0.5591398, 0.01303781, 0.7683284, 0.037809648], "Author's Name", Align::Left),
-            ([0.7790811, 0.01303781, 0.9892473, 0.037809648], "Author's E-mail", Align::Left),
-            ([0.5591398, 0.07822686, 0.7683284, 0.102998696], "Background Image", Align::Left),
-            ([0.7790811, 0.07822686, 0.9178886, 0.102998696], "Password:", Align::Left),
-            ([0.011730205, 0.14341591, 0.44183773, 0.17470665], "Campaigns", Align::Left),
-            ([0.5591398, 0.14341591, 0.9892473, 0.17470665], "Campaign Description", Align::Left),
-            ([0.011730205, 0.5149935, 0.44183773, 0.5462842], "Available Scenarios", Align::Left),
-            ([0.5493646, 0.5149935, 0.7781036, 0.5462842], "Scenarios in Campaign", Align::Center),
-            ([0.7790811, 0.5149935, 0.9892473, 0.5462842], "Custom Assets", Align::Center),
-        ] {
+        for (idx, (frac, align)) in [
+            ([0.011730205, 0.01303781, 0.2228739, 0.037809648], Align::Left),
+            ([0.23167156, 0.01303781, 0.45454547, 0.037809648], Align::Left),
+            ([0.5591398, 0.01303781, 0.7683284, 0.037809648], Align::Left),
+            ([0.7790811, 0.01303781, 0.9892473, 0.037809648], Align::Left),
+            ([0.5591398, 0.07822686, 0.7683284, 0.102998696], Align::Left),
+            ([0.7790811, 0.07822686, 0.9178886, 0.102998696], Align::Left),
+            ([0.011730205, 0.14341591, 0.44183773, 0.17470665], Align::Left),
+            ([0.5591398, 0.14341591, 0.9892473, 0.17470665], Align::Left),
+            ([0.011730205, 0.5149935, 0.44183773, 0.5462842], Align::Left),
+            ([0.5493646, 0.5149935, 0.7781036, 0.5462842], Align::Center),
+            ([0.7790811, 0.5149935, 0.9892473, 0.5462842], Align::Center),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let r = theme::scale_frac_rect(frac, size);
+            let caption = self.snapshot.labels[idx].as_str();
             layers.push(place_rect(r, placed(tk.label(caption, r, LABEL_FONT, 0.0, align, false, Color::BLACK))));
         }
 
@@ -491,8 +539,12 @@ impl CampaignEditorScreen {
 
         // Background Image combo box (`alpha = 0.5`, white text, `SkinnedCombo`)
         let bg_rect = theme::scale_frac_rect([0.5591398, 0.10560626, 0.7683284, 0.1303385], size);
-        let bg_name =
-            self.snapshot.backgrounds.get(self.snapshot.selected_background).map(String::as_str).unwrap_or("<NONE>");
+        let bg_name = self
+            .snapshot
+            .backgrounds
+            .get(self.snapshot.selected_background)
+            .map(String::as_str)
+            .unwrap_or(self.snapshot.none_label.as_str());
         let mut combo_skin = self.assets.controls.combo.clone();
         combo_skin.background = Color::from_rgba(0.0, 0.0, 0.0, 0.5);
         combo_skin.text_size = body_size;
@@ -505,17 +557,21 @@ impl CampaignEditorScreen {
         layers.push(place_rect(bg_rect, bg_combo.into()));
 
         // Flat action buttons (`alpha = 0.5`, `tahoma_14`)
-        for (frac, key, label, msg) in [
-            ([0.011730205, 0.084745765, 0.109481916, 0.13559322], "ce_btn_new", "New", Message::NewCampaign),
-            ([0.17790811, 0.084745765, 0.27565983, 0.13559322], "ce_btn_save", "Save", Message::SaveCampaign),
-            ([0.34408602, 0.084745765, 0.44183773, 0.13559322], "ce_btn_delete", "Delete", Message::DeleteCampaign),
-            ([0.92864126, 0.084745765, 0.9892473, 0.13559322], "ce_btn_password_ok", "OK", Message::SubmitPassword),
-            ([0.4516129, 0.547588, 0.5493646, 0.59843546], "ce_btn_add", "Add", Message::AddScenario),
-            ([0.4516129, 0.61277705, 0.5493646, 0.6636245], "ce_btn_remove", "Remove", Message::RemoveScenario),
-            ([0.4516129, 0.756193, 0.5493646, 0.8070404], "ce_btn_move_up", "Up", Message::MoveScenarioUp),
-            ([0.4516129, 0.821382, 0.5493646, 0.87222946], "ce_btn_move_down", "Down", Message::MoveScenarioDown),
-        ] {
+        for (idx, (frac, key, msg)) in [
+            ([0.011730205, 0.084745765, 0.109481916, 0.13559322], "ce_btn_new", Message::NewCampaign),
+            ([0.17790811, 0.084745765, 0.27565983, 0.13559322], "ce_btn_save", Message::SaveCampaign),
+            ([0.34408602, 0.084745765, 0.44183773, 0.13559322], "ce_btn_delete", Message::DeleteCampaign),
+            ([0.92864126, 0.084745765, 0.9892473, 0.13559322], "ce_btn_password_ok", Message::SubmitPassword),
+            ([0.4516129, 0.547588, 0.5493646, 0.59843546], "ce_btn_add", Message::AddScenario),
+            ([0.4516129, 0.61277705, 0.5493646, 0.6636245], "ce_btn_remove", Message::RemoveScenario),
+            ([0.4516129, 0.756193, 0.5493646, 0.8070404], "ce_btn_move_up", Message::MoveScenarioUp),
+            ([0.4516129, 0.821382, 0.5493646, 0.87222946], "ce_btn_move_down", Message::MoveScenarioDown),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let r = theme::scale_frac_rect(frac, size);
+            let label = self.snapshot.action_labels[idx].as_str();
             let btn = FlatButton::new(flat.clone(), key, label)
                 .placed_label(tk.button(label, r, BODY_FONT, 2.0, Color::WHITE))
                 .on_press(msg);

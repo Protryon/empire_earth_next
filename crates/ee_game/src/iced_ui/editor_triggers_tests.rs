@@ -30,6 +30,7 @@ impl FakeTriggersHost {
     fn with_strings() -> Self {
         let mut h = Self::default();
         for (id, text) in [
+            (8538, "Hide UI"),
             (20523, "Player"),
             (20569, "Set Int Value 1"),
             (29300, "Player-Attribute"),
@@ -564,8 +565,14 @@ fn upper_3d_viewport_is_transparent_in_hit_rects() {
     screen.update(Message::ToggleHideUi);
     let hidden = screen.hit_rects(SIZE);
     assert_eq!(hidden.len(), 1);
-    assert!(is_point_over_triggers_ui(Point::new(SIZE.width * 0.95, SIZE.height * 0.02), &hidden));
+    assert!(is_point_over_triggers_ui(Point::new(859.0, 728.0), &hidden));
+    assert!(!is_point_over_triggers_ui(Point::new(SIZE.width * 0.95, SIZE.height * 0.02), &hidden));
     assert!(!is_point_over_triggers_ui(Point::new(SIZE.width * 0.5, SIZE.height * 0.70), &hidden));
+    let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    assert_eq!(probed.len(), 1);
+    assert_eq!(probed[0].key, "et_chk_hide_ui");
+    assert_eq!(probed[0].label, "Hide UI");
 }
 
 // =====================================================================================================================

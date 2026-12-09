@@ -26,8 +26,32 @@ struct FakeCampaignEditorHost {
 impl FakeCampaignEditorHost {
     fn with_strings() -> Self {
         let mut h = Self::default();
-        h.strings.insert(7063, "Back".into());
-        h.strings.insert(30202, "Scenario Editor".into());
+        for (id, s) in [
+            (7084, "Campaign Name"),
+            (7064, "Civilization Name"),
+            (7086, "Author's Name"),
+            (7087, "Author's E-mail"),
+            (7169, "Background Image"),
+            (30205, "Password:"),
+            (7042, "Campaigns"),
+            (7088, "Campaign Description"),
+            (7089, "Available Scenarios"),
+            (7090, "Scenarios in Campaign"),
+            (7128, "Custom Assets"),
+            (7033, "New"),
+            (7001, "Save"),
+            (7003, "Delete"),
+            (7021, "OK"),
+            (7035, "Add"),
+            (7036, "Remove"),
+            (7091, "Up"),
+            (7092, "Down"),
+            (7063, "Back"),
+            (30202, "Scenario Editor"),
+            (20009, "<NONE>"),
+        ] {
+            h.strings.insert(id, s.into());
+        }
         h
     }
 
@@ -111,9 +135,10 @@ fn snapshot_reads_host_and_handles_empty_defaults() {
 
     let mut empty = FakeCampaignEditorHost::with_strings();
     let snap_empty = Snapshot::read(&mut empty);
-    assert_eq!(snap_empty.backgrounds, vec!["(None)"]);
+    assert_eq!(snap_empty.backgrounds, vec!["<NONE>"]);
     assert!(!snap_empty.unlocked);
-    assert!(snap_empty.status_text.contains("Locked"));
+    assert_eq!(snap_empty.labels[0], "Campaign Name");
+    assert_eq!(snap_empty.action_labels[0], "New");
 }
 
 #[test]
