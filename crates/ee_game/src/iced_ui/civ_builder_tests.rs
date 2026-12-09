@@ -784,15 +784,20 @@ fn modal_covering_rect_matches_each_active_modal_form() {
     let main = screen_with(DialogSnapshot::None);
     assert_eq!(main.modal_covering_rect(SIZE), None);
 
-    // Form 15 (Name dialog) uses RECT_NAME_BG (y 0.334..0.666), NOT RECT_DIALOG_BG (y 0.25..0.75).
+    // Form 15 (Name dialog) uses RECT_NAME_BG (dbuiforms.csv row 15: x 0.25031..0.74969, y 0.33389..0.66611),
+    // NOT RECT_DIALOG_BG (y 0.25042..0.74958).
     let name = screen_with(DialogSnapshot::Name {
         title: "Civ Name".into(),
         name: "My Civ".into(),
         ok_label: "OK".into(),
         cancel_label: "Cancel".into(),
     });
-    assert_eq!(name.modal_covering_rect(SIZE), Some(control_rect(RECT_NAME_BG, SIZE)));
-    assert_ne!(name.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+    let name_rect = name.modal_covering_rect(SIZE).expect("Form 15 covering rect");
+    let dialog_rect = control_rect(RECT_DIALOG_BG, SIZE);
+    assert_eq!(name_rect, control_rect(RECT_NAME_BG, SIZE));
+    assert_eq!(name_rect.x, dialog_rect.x, "Form 15 left edge must match dbuiforms.csv row 15");
+    assert_eq!(name_rect.width, dialog_rect.width, "Form 15 right edge must match dbuiforms.csv row 15 (0.74968714)");
+    assert_ne!(name_rect, dialog_rect);
 
     // Form 16 (Save) and Form 17 (Load) use RECT_DIALOG_BG.
     let save = screen_with(DialogSnapshot::Save {
