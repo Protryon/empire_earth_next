@@ -2735,9 +2735,8 @@ impl WonDialogsScreen {
         ));
         let lbl_px = (12.0 * sy).max(9.0);
         for b in buttons {
-            let btn: Element<'a, Message, R> = WonButton::new(won.option_button.clone(), b.label.clone(), lbl_px, sx, sy)
-                .on_press(b.on_press)
-                .into();
+            let btn: Element<'a, Message, R> =
+                WonButton::new(won.option_button.clone(), b.label.clone(), lbl_px, sx, sy).on_press(b.on_press).into();
             layers.push(place_design(b.rect, size, ProbeWrap::new(b.key, b.label, btn)));
         }
     }
@@ -2764,7 +2763,17 @@ impl WonDialogsScreen {
                 rect: LOBBY_QUESTION_BUTTONS[1],
             },
         ];
-        self.push_lobby_box(layers, LOBBY_QUESTION_FRAME, &d.title, &d.body, Message::ConfirmCancel, buttons, size, sx, sy);
+        self.push_lobby_box(
+            layers,
+            LOBBY_QUESTION_FRAME,
+            &d.title,
+            &d.body,
+            Message::ConfirmCancel,
+            buttons,
+            size,
+            sx,
+            sy,
+        );
     }
 
     fn push_error<'a, R: UiRenderer + 'static>(
@@ -2784,7 +2793,17 @@ impl WonDialogsScreen {
                 on_press: Message::ErrorBack,
                 rect: LOBBY_MESSAGE_BUTTON,
             };
-            self.push_lobby_box(layers, LOBBY_MESSAGE_FRAME, &d.title, &d.details, Message::ErrorBack, vec![ok], size, sx, sy);
+            self.push_lobby_box(
+                layers,
+                LOBBY_MESSAGE_FRAME,
+                &d.title,
+                &d.details,
+                Message::ErrorBack,
+                vec![ok],
+                size,
+                sx,
+                sy,
+            );
             return;
         }
         let font_bold = theme::sans(iced_core::font::Weight::Bold);

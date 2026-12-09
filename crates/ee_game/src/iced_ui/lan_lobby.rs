@@ -1886,7 +1886,11 @@ impl LanLobbyScreen {
         let ok_btn: Element<'_, Message, R> = WonButton::new(won.option_button.clone(), t.ok.clone(), lbl_px, sx, sy)
             .on_press(Message::ConfirmJoin)
             .into();
-        layers.push(place_design([407.0, 393.0, 507.0, 423.0], size, ProbeWrap::new("lan_join_confirm", t.ok.clone(), ok_btn)));
+        layers.push(place_design(
+            [407.0, 393.0, 507.0, 423.0],
+            size,
+            ProbeWrap::new("lan_join_confirm", t.ok.clone(), ok_btn),
+        ));
 
         let cancel_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.cancel.clone(), lbl_px, sx, sy)

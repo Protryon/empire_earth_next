@@ -286,8 +286,11 @@ pub fn work() {
         if game != 0 { gui_text(Op::FxGameNameLen, Op::FxGameNameAt, game) } else { "-".into() }
     );
     if let Some(dialog) = ee_won_lobby::lanview::active_dialog() {
-        text.push_str(&format!("lobbydialog {}
-", dialog_kind_name(dialog.kind)));
+        text.push_str(&format!(
+            "lobbydialog {}
+",
+            dialog_kind_name(dialog.kind)
+        ));
     }
     let mut lists = Vec::new();
     walk(root, modal_now, false, &mut text, &mut lists);

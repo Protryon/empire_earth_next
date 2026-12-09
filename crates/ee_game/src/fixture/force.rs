@@ -13,22 +13,60 @@
 /// The forced box's message (the same in both runs).
 pub const DIALOG_TEXT: &[u8] = b"Fixture dialog: the same message in both runs.";
 
-/// `dialog`: the message box of `kind` (0..=4) over the top form -> false for another kind.
-pub fn dialog(kind: u64) -> bool {
-    if kind > u64::from(crate::screens::dialog::EE_SCREENS_DIALOG_CANCEL) {
-        return false;
+/// The message box kinds the command forces (`EE_SCREENS_DIALOG_*`, the command's number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForcedDialog {
+    Message,
+    Question,
+    YesNoCancel,
+    Password,
+    Cancel,
+}
+
+impl TryFrom<u64> for ForcedDialog {
+    type Error = ();
+
+    fn try_from(number: u64) -> Result<Self, ()> {
+        use crate::screens::dialog as d;
+        Ok(match u32::try_from(number).map_err(|_| ())? {
+            d::EE_SCREENS_DIALOG_MESSAGE => ForcedDialog::Message,
+            d::EE_SCREENS_DIALOG_QUESTION => ForcedDialog::Question,
+            d::EE_SCREENS_DIALOG_YES_NO_CANCEL => ForcedDialog::YesNoCancel,
+            d::EE_SCREENS_DIALOG_PASSWORD => ForcedDialog::Password,
+            d::EE_SCREENS_DIALOG_CANCEL => ForcedDialog::Cancel,
+            _ => return Err(()),
+        })
     }
+}
+
+impl ForcedDialog {
+    /// The kind `gUIManager->Display*` takes.
+    fn screens_kind(self) -> u32 {
+        use crate::screens::dialog as d;
+        match self {
+            ForcedDialog::Message => d::EE_SCREENS_DIALOG_MESSAGE,
+            ForcedDialog::Question => d::EE_SCREENS_DIALOG_QUESTION,
+            ForcedDialog::YesNoCancel => d::EE_SCREENS_DIALOG_YES_NO_CANCEL,
+            ForcedDialog::Password => d::EE_SCREENS_DIALOG_PASSWORD,
+            ForcedDialog::Cancel => d::EE_SCREENS_DIALOG_CANCEL,
+        }
+    }
+}
+
+/// `dialog`: the message box `forced` over the top form.
+pub fn dialog(forced: ForcedDialog) {
     #[cfg(not(test))]
     crate::gamecpp::server_direct::error_display(
         crate::gamecpp::globals::get!(gUIManager).cast(),
-        kind as u32,
+        forced.screens_kind(),
         DIALOG_TEXT,
         core::ptr::null_mut(),
         None,
         None,
         true,
     );
-    true
+    #[cfg(test)]
+    let _ = forced.screens_kind();
 }
 
 /// The message box's ui-state line, read from the toolkit's box (its controls' visibility, as the iced screen reads
@@ -52,9 +90,13 @@ mod tests {
     use crate::iced_ui::modal_dialog::DialogMode;
 
     #[test]
-    fn only_the_five_kinds_are_shown() {
-        assert!((0..=4).all(dialog));
-        assert!(!dialog(5));
+    fn only_the_five_kinds_are_forced() {
+        for number in 0..=4u64 {
+            let forced = ForcedDialog::try_from(number).expect("a kind");
+            assert_eq!(u64::from(forced.screens_kind()), number);
+            dialog(forced);
+        }
+        assert!(ForcedDialog::try_from(5).is_err());
     }
 
     #[test]
