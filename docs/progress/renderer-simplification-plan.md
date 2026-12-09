@@ -175,9 +175,9 @@ original's look. Each is a small change on the new renderer.
 ## Checks per merge
 
 - Both cargo builds; `tools/rust_build.py gate` with Windows clippy; the census ratchet.
-- `gates.sh` (the tour's rendering checks run on whichever engine is the default; add a tour with
-  `render.engine: wgpu` from R2 on).
-- The scene references (R1) with the report attached to the merge notes; every difference explained.
+- `gates.sh` (tour, AI game, LAN game).
+- The scene references (R1): `render_compare.py` on `core`, `extended`, and `two-games` (verifying Game 2 retains `>= 0.9x` Game 1's static draw share with `0` steady-frame dynamic rebuilds), with the report attached to the merge notes and every difference explained.
+- Retail glTF differential collision tests: `EE_DATA_ROOT=<data-root> cargo test -p ee_render openformats::find::tests::gltf_differential_collision_retail` (verifying `air_a10_10.gltf`, `air_apache_10.gltf`, and `bld_capitol_15.gltf`; prints a visible `SKIP` notice when no data root is available).
 - The oracle, seed 2 at least: nothing here may change the sim (R0 most of all).
 - macOS once per R3 merge (Metal): `xbuild.py`, an ASan `ai-game`, a capture.
 - The full check only at main merges.
@@ -515,7 +515,7 @@ Before deleting `ge/`, `dx7/`, and `gx/`, execute R4's prerequisite steps in ord
   - Run `wgpu` on the current build (`python3 -I tools/render_compare.py run --set core --label wgpu --data <data-root> --into <wgpu-dir>/core`) and compare with `python3 -I tools/render_compare.py compare <baseline-dir>/core <wgpu-dir>/core` (and likewise for `extended`).
 - **Visual parity (`wgpu` vs saved `classic` baseline)**:
   - `extended` (15/15 steady): 14/15 shots `<= 0.0066%`, minimap `0.0000%` (3/3), `space-stars-farthest` `0.0408%`.
-  - `core` (27/27 steady on Linux; `industrial-home-near` is unsteady in both captures on Windows runs from ambient animation/citizen noise): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
+  - `core` (27/27 steady on Linux; `industrial-home-near` varies between ~0.002% and ~0.018% across runs and is unsteady on Windows runs from ambient animation/citizen noise): 24–25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
 - **Sim determinism**: `oracle` seed 2 exact match (`CT 3086 pt=43204 rng=65664aa9 oos=c2b4de7e`).
 
 ### R4.4a Completion (2026-12-08, branch `r4-4-delete-classic-3d`)
@@ -606,7 +606,7 @@ Deleted the retired `dx7/draw_ffi::GeModels` bridge, `ge/physical_walk` (`GameMo
 #### Remaining Live 3D GE Sources (NOT Old-UI 2D)
 Until per-frame 3D draw state and terrain visibility move off `ge/`, these modules remain **live 3D model, texture, and terrain data sources**:
 - `ge/modobj.rs`, `ge/manobj.rs`, `ge/texobj*.rs`, `ge/smallobj.rs`, `ge/cppobj.rs`, and `geval/vertarr.rs`: still hold live 3D `EeGeModel` per-frame transforms/animation/materials/textures and procedural vertex/polygon arrays read by `ro_models.rs` (and `dx7/draw_ffi.rs::ge_mesh_{key,data}` on procedural cache misses).
-- `ge/tmobj.rs`: still holds registered `GETextureSet` lookups (`db_media.rs`), texture-set/global water setup (`map.rs`), and the per-frame camera-frustum visible tile window (`gfxops_direct.rs`). (`effect_host.rs::volcano_light`, `db_media.rs` pixel unpacking, and `calamity_io.rs` value codecs have moved directly onto `ee_sim::terrain::TerrainField`, `ee_data::pixel`, and `ee_data::value_codecs`.)
+- `ge/tmobj.rs`: still holds registered `GETextureSet` lookups (`db_media.rs:36`), texture-set/global water setup (`map.rs:18/88`), and the per-frame camera-frustum visible tile window (`gfxops_direct.rs:152`), plus `ge/tmobj.rs` itself until `EeGeTerrainMesh` is retired. (`effect_host.rs::volcano_light`, `db_media.rs` pixel unpacking, and `calamity_io.rs` value codecs have moved directly onto `ee_sim::terrain::TerrainField`, `ee_data::pixel`, and `ee_data::value_codecs`.)
 
 #### Remaining Old-UI 2D Items Kept for `iced` Phase 3
 - `dx7/draw2d*` & `gx` 2D textured/colored quad, blit, and CPU text surfaces.
@@ -635,7 +635,7 @@ Until per-frame 3D draw state and terrain visibility move off `ge/`, these modul
 | `world2d-dragbox` | 1000 | 0.0057% | 136 | yes/yes | — |
 | `world2d-damaged-bldg` | 1000 | 0.0057% | 136 | yes/yes | 0.0000% |
 
-**`core` (27/27 steady `yes/yes`, 24/27 `<= 0.0054%`, `industrial-home-near` `0.0179%` on Linux / `0.0016%` unsteady in both captures on Windows from ambient animation/citizen noise, `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` particle noise floor):**
+**`core` (27/27 steady `yes/yes` on Linux; `industrial-home-near` varies ~0.002%–0.018% across runs and is unsteady on Windows runs from ambient animation/citizen noise; 24/27 `<= 0.0054%`, `industrial-home-near` `0.0179%` in this capture, `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` particle noise floor):**
 
 | Shot | PT | Diff % | Max Δ | Steady (A/B) |
 |---|---:|---:|---:|:---:|
@@ -671,14 +671,15 @@ Until per-frame 3D draw state and terrain visibility move off `ge/`, these modul
 
 Replaced address-keyed `ModelStore` handles with generational `ModelId`s stored on `EeGeModel`, introduced instance-level `ModelDrawState` + sparse `NodeOverride` with pure-safe `compose_graphics_transform`, and moved `cu_direct.rs` per-frame draw state off `GEModel` (keeping `crates/ee_render/src/renderer/` at **0 `unsafe`, 0 `repr(C)`, 0 crust**):
 
-1. **Typed generational `ModelId` replacing `by_handle: HashMap<u64, ModelId>`** (`664041534`):
-   - Removed `by_handle: HashMap<u64, (ModelId, bool)>` from `ModelStore` (`crates/ee_render/src/renderer/model_store.rs`) and replaced handle-keyed APIs with direct generational `ModelId` (`Id<LoadedModel>`) operations (`insert`, `insert_dynamic`, `update_dynamic`, `is_static`, `is_dynamic`, `matches_keys`, `remove`). `ModelStore::clear()` now removes all live entries through `Table::remove` so slot generations advance across map reloads.
-   - Added `render_model_id: Option<ModelId>` directly on `EeGeModel` (`crates/ee_render/src/ge/modobj.rs`), populated on `store_loaded` and dynamic sync and unregistered on `EeGeModel::destroy`. Removed all `model.addr() as u64` / `owner as u64` address-as-handle casts from `ro_models.rs` and `modobj.rs`.
+1. **Typed generational `ModelId` replacing `by_handle: HashMap<u64, ModelId>`** (`664041534`, refined in R4-C / R4-D):
+   - Removed `by_handle: HashMap<u64, (ModelId, bool)>` from `ModelStore` (`crates/ee_render/src/renderer/model_store.rs`) and replaced handle-keyed APIs with direct generational `ModelId` (`Id<LoadedModel>`) operations (`insert`, `insert_dynamic`, `update_dynamic`, `is_static`, `is_dynamic`, `matches_keys`, `remove`, `clear_dynamic`). `update_dynamic` never overwrites or flips a static slot (allocating a distinct dynamic `ModelId` instead). `clear_dynamic_meshes()` drops dynamic/procedural models and their meshes on map teardown while retaining persistent static models across games; `unregister_model` removes the `ModelStore` slot immediately and leaves its CPU/GPU meshes until the next `clear_dynamic_meshes()`.
+   - Added separate `render_model_id: Option<ModelId>` (static) and `dynamic_render_model_id: Option<ModelId>` (dynamic/effect) handles on `EeGeModel` (`crates/ee_render/src/ge/modobj.rs`). `store_loaded` marks root models `static_loaded = true` and registers immediately when DirectDraw is active (or lazily as static on first draw via `Renderer::register_static_loaded` if preloaded before DirectDraw exists, while keeping headless `ee-sim` allocation-free); `EeGeModel::destroy` unregisters via `with_initialized_renderer` so post-teardown destruction does not leak `ModelStore` slots.
+   - `with_exposed_provenance_mut` moved into `EeGeModel::sub_model_ptrs` (`modobj.rs`); `cppobj::counted(usize)` and `tex_addr: usize` remain in `ro_models.rs` until R4.5b replaces GE handles with renderer `TextureId`s.
 2. **Instance-level `ModelDrawState`, sparse `NodeOverride`, and `cu_direct.rs` off `GEModel`**:
    - Replaced per-node recursive `NodeDrawState` in `model_store.rs` with instance-level `ModelDrawState` (world/pre transform, scale, opacity, current/next frame, fraction, root material overrides, sparse `node_overrides: Vec<NodeOverride>`) and pure-safe `compose_graphics_transform` matching `model_geom::graphics_transform` bit-for-bit.
-   - Simplified `ro_models.rs`: deleted `FlatDrawNode` and per-frame `NodeDrawState` tree reconstruction; static models without sub-models skip the `EeGeModel` sub-model walk completely; static models with sub-models only emit sparse `NodeOverride` entries for sub-models with non-identity transforms or materials without reading `graphics_transform`/`opacity`/`current_frame`/`next_frame`/`fractional` on sub-models.
-   - Added `ro_models::draw_model_with_state` and moved `screens/cu_direct.rs` (`cu_model_frame`/`scale`/`transform`/`prepare`/`draw`) onto `CuState::model_scale` + `ModelDrawState` (removing 4 `unsafe` GE calls from `cu_direct.rs`).
-   - Added `model_draw_state_propagates_animation_and_composes_sparse_overrides` unit test in `model_tests.rs`.
+   - Simplified `ro_models.rs`: deleted `FlatDrawNode` and per-frame `NodeDrawState` tree reconstruction; static models without sub-models skip the `EeGeModel` sub-model walk, while models with sub-models still run a per-frame sub-model BFS collecting `NodeOverride`s (including non-sparse material overrides whenever sub-models have materials). Per-frame `ge_model_state`, `read_mats`, `te_texture_named`, `with_renderer` mutex locks, and `ge_mesh_key` hashing on dynamic/Effects draws remain until R4.5b moves per-frame draw state off GE.
+   - Added `ro_models::draw_model_with_state` and moved `screens/cu_direct.rs` (`cu_model_scale`/`cu_model_draw`) onto `CuState::model_scale` + `ModelDrawState` (removing 4 `unsafe` GE calls and the obsolete `cu_model_{frame,transform,prepare}` stubs).
+   - Added `model_draw_state_propagates_animation_and_composes_sparse_overrides`, `clear_dynamic_meshes_retains_static_models_and_drops_dynamic`, `update_dynamic_never_overwrites_static_slot`, and `lazy_static_registration_and_unregister_lifecycle` unit tests in `model_tests.rs`.
 
 #### Census Before / After R4.5a (`a59faffa3` -> `r4-5a-draw-state-off-ge`)
 
