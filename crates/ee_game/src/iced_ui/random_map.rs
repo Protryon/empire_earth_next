@@ -669,7 +669,7 @@ pub struct RandomMap {
 /// headers and the buttons `tahoma_16_bold`, the game options heading `tahoma_20_bold_shadow`, the rest `tahoma_14`.
 const TITLE_FONT: ControlFont = ControlFont::times(36, true, FontScale::Table);
 const HEADER_FONT: ControlFont = ControlFont::tahoma(16, true, FontScale::Table);
-const OPTIONS_HEADING_FONT: ControlFont = ControlFont::tahoma(20, true, FontScale::Table);
+const OPTIONS_HEADING_FONT: ControlFont = ControlFont::tahoma(20, true, FontScale::Table).with_shadow();
 const TEXT_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Table);
 
 /// A placed text as an element (nothing when there is no text).
@@ -933,12 +933,7 @@ impl RandomMap {
         ];
         for (label, rect, color, font) in headers {
             let r = theme::scale_rect(rect, size);
-            let mut t = tk.label(label, r, font, 0.0, Align::Center, false, color);
-            if font == OPTIONS_HEADING_FONT {
-                // the shadowed face: the text again a pixel down and right, black under light text
-                t = t.map(|t| t.shadow(Color::BLACK, iced_core::Vector::new(1.0, 1.0)));
-            }
-            let w = placed(t);
+            let w = placed(tk.label(label, r, font, 0.0, Align::Center, false, color));
             layers.push(theme::place(w, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
