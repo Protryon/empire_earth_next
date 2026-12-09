@@ -27,7 +27,7 @@
       "exercise": null,
       "golden": "splash_multiplayer",
       "simulator_test": "splash_tests::pixels_single_player_and_multiplayer",
-      "exclusion_reason": "needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game",
+      "exclusion_reason": "needs a launched LAN game: the won exercise stops in the staging room (lan_game.py --lobby-only) and lan_game.py's launch path has no hold that puts both runs at the same loading frame (the multiplayer splash is shown while both ends load)",
       "code": [
         "screen:Splash"
       ]
@@ -508,7 +508,7 @@
       "exercise": null,
       "golden": "pause_menu_multiplayer",
       "simulator_test": "pause_menu_tests::pixels_plain_hovered_and_multiplayer",
-      "exclusion_reason": "needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game",
+      "exclusion_reason": "needs a launched LAN game: lan_game.py's launch path (outside --lobby-only) has no halt / freeze at a shared PT for a multiplayer session, so the in-game capture behind the menu cannot be made the same in runs A and B (the gameplay state check requires equal PT)",
       "code": [
         "screen:PauseMenu"
       ]
@@ -1252,7 +1252,7 @@
       "exercise": null,
       "golden": "won_dialog_lobby_options_chat",
       "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
-      "exclusion_reason": "the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server)",
+      "exclusion_reason": "the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game",
       "code": [
         "lobby_options_tab:Chat"
       ]
@@ -1267,7 +1267,7 @@
       "exercise": null,
       "golden": "won_dialog_lobby_options_friends",
       "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
-      "exclusion_reason": "the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server)",
+      "exclusion_reason": "the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game",
       "code": [
         "lobby_options_tab:Friends"
       ]
