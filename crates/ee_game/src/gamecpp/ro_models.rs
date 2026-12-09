@@ -134,18 +134,71 @@ pub fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModelSlotPlan {
+    /// Reuse the model's existing static `ModelStore` entry without rebuilding procedural meshes.
+    UseStatic(ee_render::renderer::model_store::ModelId),
+    /// Lazily register the static `LoadedModel` and store its ID in `render_model_id`.
+    RegisterStatic,
+    /// Sync through the separate `dynamic_render_model_id` slot (never touching `render_model_id`).
+    SyncDynamic(Option<ee_render::renderer::model_store::ModelId>),
+}
+
+/// Selects how `record_for` resolves a model's `ModelStore` entry for `target`.
+///
+/// `RecordTarget::Effects` must always route through `dynamic_render_model_id` (even for static-loaded models whose
+/// `render_model_id` is already static in `ModelStore`), because effect models (such as the volcano crater lava dome
+/// in `stone-volcano-later`) mutate UVs per frame and must never reuse or overwrite the static entry.
+fn plan_model_slot(
+    target: ee_render::renderer::RecordTarget,
+    existing_id: Option<ee_render::renderer::model_store::ModelId>,
+    existing_id_is_static: bool,
+    is_static_loaded: bool,
+    existing_dyn: Option<ee_render::renderer::model_store::ModelId>,
+) -> ModelSlotPlan {
+    if target != ee_render::renderer::RecordTarget::Effects {
+        if let Some(id) = existing_id.filter(|_| existing_id_is_static) {
+            return ModelSlotPlan::UseStatic(id);
+        }
+        if is_static_loaded && existing_id.is_none() {
+            return ModelSlotPlan::RegisterStatic;
+        }
+    }
+    ModelSlotPlan::SyncDynamic(existing_dyn)
+}
+
+/// Applies the resolved `ModelId` for `plan` back onto `model`, updating only `render_model_id` for
+/// `RegisterStatic` and only `dynamic_render_model_id` for `SyncDynamic`.
+fn apply_model_slot(
+    model: &mut ee_render::ge::modobj::EeGeModel,
+    plan: ModelSlotPlan,
+    resolved: Option<ee_render::renderer::model_store::ModelId>,
+) {
+    match plan {
+        ModelSlotPlan::UseStatic(_) => {}
+        ModelSlotPlan::RegisterStatic => {
+            if resolved.is_some() {
+                model.set_render_model_id(resolved);
+            }
+        }
+        ModelSlotPlan::SyncDynamic(existing_dyn) => {
+            if resolved != existing_dyn {
+                model.set_dynamic_render_model_id(resolved);
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 mod live {
     use ee_render::dx7::draw_ffi::ge_model_state;
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
-    use ee_render::ge::smallobj::{
-        ee_ge_mat_color, ee_ge_mat_get, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat, EeGeMatField,
-    };
+    use ee_render::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat};
     use ee_render::ge::texobj_tex::{ee_ge_tex_stage, EeGeTexture};
     use ee_render::gfx::raster::EeGfxModel;
     use ee_render::gx::ffi::with_renderer;
-    use ee_render::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds, IDENTITY_TRANSFORM};
+    use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode, IDENTITY_TRANSFORM};
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView, NodeOverride};
     use ee_render::renderer::models::{AddressMode, MeshKey, StageOp};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
@@ -237,13 +290,32 @@ mod live {
         }
     }
 
+    /// Resolves a live `EeGeTexture` to its renderer `TextureId`, using the positive cache on `EeGeTexture`
+    /// and never negatively caching `None` so unnamed/unloaded textures retry cleanly on subsequent frames.
+    fn resolve_ge_texture(
+        tex_obj: &mut EeGeTexture,
+        lookup_name: impl FnOnce() -> Option<(String, ee_render::renderer::textures::TextureLoad)>,
+    ) -> Option<ee_render::renderer::textures::TextureId> {
+        if let Some(id) = tex_obj.cached_render_texture() {
+            return Some(id);
+        }
+        // Resolve texture name outside the renderer lock (preserving lock order).
+        let named = lookup_name();
+        let tex_id = named.as_ref().and_then(|(name, load)| {
+            with_renderer(|r| r.textures_mut().named(name, *load, || model_texture_png(name)))
+        });
+        if let Some(id) = tex_id {
+            tex_obj.set_cached_render_texture(id);
+        }
+        tex_id
+    }
+
     pub(super) fn record_batch(
         batch: ee_render::renderer::effects::EffectBatchKind,
         vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
         texture: usize,
     ) {
-        let (recording, tex_gen) = with_renderer(|r| (r.recording(), r.textures_mut().generation()));
-        if recording != RecordTarget::Effects || vertices.len() < 4 {
+        if with_renderer(|r| r.recording()) != RecordTarget::Effects || vertices.len() < 4 {
             return;
         }
         let (_, dx7) = rast::rasterizer_objects();
@@ -251,21 +323,13 @@ mod live {
         // SAFETY: the live rasterizer, its screen, and optional live GETexture handle
         let (state, (lod_bias, address_mode, color_mode, alpha_mode), tex_id) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
-            let tex_id = if texture == 0 {
-                None
-            } else if let Some(cached) = (*cppobj::counted::<EeGeTexture>(texture)).cached_render_texture(tex_gen) {
-                cached
-            } else {
-                let named = ro_views::te_texture_named(texture);
-                let (resolved_gen, id) = with_renderer(|r| {
-                    let textures = r.textures_mut();
-                    let id =
-                        named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
-                    (textures.generation(), id)
-                });
-                (*cppobj::counted::<EeGeTexture>(texture)).set_cached_render_texture(resolved_gen, id);
-                id
-            };
+            let tex_id = (texture != 0)
+                .then(|| {
+                    resolve_ge_texture(&mut *cppobj::counted::<EeGeTexture>(texture), || {
+                        ro_views::te_texture_named(texture)
+                    })
+                })
+                .flatten();
             (state, stage, tex_id)
         };
         let verts: Vec<ee_render::renderer::effects::EffectVertex> = vertices
@@ -329,7 +393,6 @@ mod live {
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
-        let tex_gen = with_renderer(|r| r.textures_mut().generation());
         let mut raw_overrides: Vec<RawNodeOverride> = Vec::new();
         let mut proc_nodes = Vec::new();
         let mut proc_keys: Vec<MeshKey> = Vec::new();
@@ -337,21 +400,20 @@ mod live {
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
         let (state, model_id, draw) = unsafe {
             let (state, _) = ge_model_state(dx7, screen, 0);
-            let (existing_id, is_static_loaded, existing_dyn, static_id, mut draw, root_materials) = {
-                let root = &*cppobj::counted::<EeGeModel>(model.addr());
+            let (plan, mut draw, root_materials) = {
+                let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
                 let existing_id = root.render_model_id();
                 let is_static_loaded = root.is_static_loaded();
                 let existing_dyn = root.dynamic_render_model_id();
-                // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key`
-                // or `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached
-                // `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a
-                // `MeshTable` cache miss.
-                let static_id = if target != RecordTarget::Effects {
-                    existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
-                } else {
-                    None
-                };
-                let need_procedural = static_id.is_none();
+                // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no
+                // `EeGeModel::mesh_key` or `EeGeModel::mesh_data`); procedural/dynamic models and UV-scrolled effect
+                // models reuse their cached `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract
+                // vertex data lazily on a `MeshTable` cache miss.
+                let existing_id_is_static =
+                    existing_id.is_some_and(|id| with_renderer(|r| r.model_store().is_static(id)));
+                let plan =
+                    super::plan_model_slot(target, existing_id, existing_id_is_static, is_static_loaded, existing_dyn);
+                let need_procedural = !matches!(plan, super::ModelSlotPlan::UseStatic(_));
 
                 let read_mats = |m: &EeGeModel| -> Vec<RawMaterialDraw> {
                     let mat_handles = m.material_handles();
@@ -378,8 +440,8 @@ mod live {
                         } else {
                             let tex_obj = cppobj::counted::<EeGeTexture>(tex_addr);
                             let st = &*ee_ge_tex_stage(tex_obj);
-                            let texture = match (*tex_obj).cached_render_texture(tex_gen) {
-                                Some(id) => MaterialTex::Resolved(id),
+                            let texture = match (*tex_obj).cached_render_texture() {
+                                Some(id) => MaterialTex::Resolved(Some(id)),
                                 None => MaterialTex::Unresolved(tex_addr),
                             };
                             (
@@ -436,7 +498,7 @@ mod live {
                     let mut qi = 0;
                     while qi < queue.len() {
                         let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
-                        let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
+                        let m = &mut *cppobj::counted::<EeGeModel>(sub_ptr.addr());
                         let mats = read_mats(m);
                         let sub_pre = m.pre_transform();
                         let sub_post = m.post_transform();
@@ -476,10 +538,10 @@ mod live {
                         qi += 1;
                     }
                 }
-                (existing_id, is_static_loaded, existing_dyn, static_id, draw, root_materials)
+                (plan, draw, root_materials)
             };
 
-            let model_id = if let Some(id) = static_id {
+            let model_id = if let super::ModelSlotPlan::UseStatic(id) = plan {
                 Some(id)
             } else {
                 let build_loaded = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
@@ -488,54 +550,7 @@ mod live {
                         .zip(proc_keys.iter())
                         .map(|(&(raw_handle, _), key)| {
                             let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
-                            let mesh = meshes.id(key.clone(), || m.mesh_data());
-                            let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                            let lod_count = m.lod_count();
-                            let mat_handles = m.material_handles();
-                            let mut proc_materials = Vec::with_capacity(mat_handles.len());
-                            for &mh in mat_handles {
-                                if mh == 0 {
-                                    proc_materials.push(LoadedMaterial::default());
-                                    continue;
-                                }
-                                let mat: *mut EeGeMat = cppobj::counted(mh);
-                                let mut lod_ranges = Vec::with_capacity(lod_count as usize);
-                                for lod in 0..lod_count {
-                                    lod_ranges.push((
-                                        ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                                        ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                                    ));
-                                }
-                                proc_materials.push(LoadedMaterial {
-                                    lod_ranges,
-                                    vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-                                    vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                                    ..LoadedMaterial::default()
-                                });
-                            }
-                            let frame_boxes = m
-                                .frame_boxes()
-                                .iter()
-                                .map(|b| ModelBounds {
-                                    min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
-                                    max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
-                                })
-                                .collect();
-                            let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
-                            Some(LoadedNode {
-                                mesh,
-                                name: key.name.clone(),
-                                key: key.clone(),
-                                center: m.center(),
-                                frame_radii: m.frame_radii().to_vec(),
-                                frame_boxes,
-                                internal_transforms,
-                                lods,
-                                materials: proc_materials,
-                                frame_count: m.frame_count(),
-                                vertex_count: m.vertex_count(),
-                                sub_models: Vec::new(),
-                            })
+                            Some(m.build_loaded_node(key, meshes))
                         })
                         .collect();
                     for idx in (1..built.len()).rev() {
@@ -552,18 +567,18 @@ mod live {
                     root.sub_models.reverse();
                     Some(LoadedModel { root })
                 };
-                if target != RecordTarget::Effects && is_static_loaded && existing_id.is_none() {
-                    let registered = with_renderer(|r| r.register_static_loaded(build_loaded));
-                    if registered.is_some() {
-                        (*cppobj::counted::<EeGeModel>(model.addr())).set_render_model_id(registered);
+                match plan {
+                    super::ModelSlotPlan::UseStatic(id) => Some(id),
+                    super::ModelSlotPlan::RegisterStatic => {
+                        let registered = with_renderer(|r| r.register_static_loaded(build_loaded));
+                        super::apply_model_slot(&mut *cppobj::counted::<EeGeModel>(model.addr()), plan, registered);
+                        registered
                     }
-                    registered
-                } else {
-                    let synced = with_renderer(|r| r.sync_dynamic_model(existing_dyn, &proc_keys, build_loaded));
-                    if synced != existing_dyn {
-                        (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
+                    super::ModelSlotPlan::SyncDynamic(existing_dyn) => {
+                        let synced = with_renderer(|r| r.sync_dynamic_model(existing_dyn, &proc_keys, build_loaded));
+                        super::apply_model_slot(&mut *cppobj::counted::<EeGeModel>(model.addr()), plan, synced);
+                        synced
                     }
-                    synced
                 }
             };
             if model_id.is_some() {
@@ -571,24 +586,9 @@ mod live {
                     let texture = match m.texture {
                         MaterialTex::Resolved(id) => id,
                         MaterialTex::Unresolved(tex_addr) => {
-                            if let Some(cached) =
-                                (*cppobj::counted::<EeGeTexture>(tex_addr)).cached_render_texture(tex_gen)
-                            {
-                                cached
-                            } else {
-                                // Resolve texture name outside the renderer lock (preserving lock order).
-                                let named = ro_views::te_texture_named(tex_addr);
-                                let (resolved_gen, tex_id) = with_renderer(|r| {
-                                    let textures = r.textures_mut();
-                                    let id = named.as_ref().and_then(|(name, load)| {
-                                        textures.named(name, *load, || model_texture_png(name))
-                                    });
-                                    (textures.generation(), id)
-                                });
-                                (*cppobj::counted::<EeGeTexture>(tex_addr))
-                                    .set_cached_render_texture(resolved_gen, tex_id);
-                                tex_id
-                            }
+                            resolve_ge_texture(&mut *cppobj::counted::<EeGeTexture>(tex_addr), || {
+                                ro_views::te_texture_named(tex_addr)
+                            })
                         }
                     };
                     MaterialDrawOverride {
@@ -648,28 +648,19 @@ mod live {
         let view = ModelView::from_viewport(&viewport, orthographic);
         let sampler = current_sampler();
         let (_, dx7) = rast::rasterizer_objects();
-        let tex_gen = with_renderer(|r| r.textures_mut().generation());
 
         // SAFETY: live rasterizer, screen, optional texture, and model handle (only used for procedural mesh sync).
         let (state, stage, model_id, resolved_tex) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
             let resolved_tex = if !draw.materials.is_empty() || texture == 0 {
                 None
-            } else if let Some(cached) = (*cppobj::counted::<EeGeTexture>(texture)).cached_render_texture(tex_gen) {
-                cached
             } else {
-                let named = ro_views::te_texture_named(texture);
-                let (resolved_gen, id) = with_renderer(|r| {
-                    let textures = r.textures_mut();
-                    let id =
-                        named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
-                    (textures.generation(), id)
-                });
-                (*cppobj::counted::<EeGeTexture>(texture)).set_cached_render_texture(resolved_gen, id);
-                id
+                resolve_ge_texture(&mut *cppobj::counted::<EeGeTexture>(texture), || {
+                    ro_views::te_texture_named(texture)
+                })
             };
             let (existing_id, existing_dyn) = {
-                let root = &*cppobj::counted::<EeGeModel>(model.addr());
+                let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
                 (root.render_model_id(), root.dynamic_render_model_id())
             };
             let model_id = if let Some(id) = existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
@@ -679,56 +670,7 @@ mod live {
                 let key = (*cppobj::counted::<EeGeModel>(model.addr())).mesh_key(&[]);
                 let build_root = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
                     let m = &*cppobj::counted::<EeGeModel>(model.addr());
-                    let mesh = meshes.id(key.clone(), || m.mesh_data());
-                    let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                    let lod_count = m.lod_count();
-                    let mat_handles = m.material_handles();
-                    let mut proc_materials = Vec::with_capacity(mat_handles.len());
-                    for &mh in mat_handles {
-                        if mh == 0 {
-                            proc_materials.push(LoadedMaterial::default());
-                            continue;
-                        }
-                        let mat: *mut EeGeMat = cppobj::counted(mh);
-                        let mut lod_ranges = Vec::with_capacity(lod_count as usize);
-                        for lod in 0..lod_count {
-                            lod_ranges.push((
-                                ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                                ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                            ));
-                        }
-                        proc_materials.push(LoadedMaterial {
-                            lod_ranges,
-                            vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-                            vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                            ..LoadedMaterial::default()
-                        });
-                    }
-                    let frame_boxes = m
-                        .frame_boxes()
-                        .iter()
-                        .map(|b| ModelBounds {
-                            min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
-                            max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
-                        })
-                        .collect();
-                    let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
-                    Some(LoadedModel {
-                        root: LoadedNode {
-                            mesh,
-                            name: key.name.clone(),
-                            key: key.clone(),
-                            center: m.center(),
-                            frame_radii: m.frame_radii().to_vec(),
-                            frame_boxes,
-                            internal_transforms,
-                            lods,
-                            materials: proc_materials,
-                            frame_count: m.frame_count(),
-                            vertex_count: m.vertex_count(),
-                            sub_models: Vec::new(),
-                        },
-                    })
+                    Some(LoadedModel { root: m.build_loaded_node(&key, meshes) })
                 };
                 // `draw_model_with_state` only builds a root-only `LoadedModel` (`sub_models: Vec::new()`), so never
                 // register it as static here; otherwise a multi-node model preloaded before DirectDraw existed would
@@ -896,3 +838,7 @@ mod live {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "ro_models_tests.rs"]
+mod tests;

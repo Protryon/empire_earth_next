@@ -879,7 +879,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
         logical: (size, size),
     };
 
-    // Load glTF directly into MeshTable (no GEModel / ge_mesh_data!)
+    // Load glTF directly into MeshTable (no GEModel / EeGeModel::mesh_data!)
     let bytes = multi_material_hierarchy_gltf();
     let mut meshes = MeshTable::default();
     let mut textures = Textures::default();
@@ -1957,4 +1957,79 @@ fn effects_draw_never_mutates_static_model_store_or_models_pass_pieces() {
     let after_pieces = ren.frame_mut().unwrap().models.pieces.clone();
     assert_eq!(after_pieces, baseline_pieces, "Effects draw must not alter subsequent Models-pass pieces");
     ren.end_frame();
+}
+
+/// Regression proof for the `two-games` static-draw-share invariant vs `0acc2ec91`:
+/// - On `0acc2ec91`, `Renderer::clear_meshes()` called `self.model_store.clear()`, wiping persistent static
+///   `ModelStore` entries between Game 1 and Game 2 so Game 2's `is_static(static_id)` dropped to `false` and
+///   `static_draws` dropped to `0` (`SCENE assert_static_draws: expected static_draws > 0 in game 2`).
+/// - With `clear_dynamic_meshes()`, Game 2 retains all persistent static entries with 0 steady-frame rebuilds.
+#[test]
+fn two_games_clear_dynamic_meshes_preserves_static_draw_share_unlike_0acc2ec91() {
+    use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds, IDENTITY_TRANSFORM};
+    use super::model_store::{ModelDrawState, ModelStore, ModelView};
+    use super::shadows::static_shadow_mesh;
+    use super::{RecordTarget, Renderer};
+
+    let mut world = IDENTITY_TRANSFORM;
+    world[1][3] = 20.0;
+    let view = ModelView::default();
+    let draw = ModelDrawState { world_transform: Some(world), ..ModelDrawState::default() };
+    let make_loaded = |meshes: &mut MeshTable, name: &[u8], tag: u64| {
+        let key = MeshKey {
+            name: name.to_vec(),
+            vertices: 4,
+            frames: 1,
+            polygons: 2,
+            content_hash: tag,
+            ..Default::default()
+        };
+        let mesh = meshes.id(key.clone(), static_shadow_mesh);
+        let lods = meshes.get(mesh).unwrap().lods.clone();
+        LoadedModel {
+            root: LoadedNode {
+                mesh,
+                key,
+                name: name.to_vec(),
+                center: [0.0; 3],
+                frame_radii: vec![1.0],
+                frame_boxes: vec![ModelBounds::UNIT],
+                internal_transforms: vec![IDENTITY_TRANSFORM],
+                lods,
+                materials: vec![LoadedMaterial { lod_ranges: vec![(0, 2)], ..Default::default() }],
+                frame_count: 1,
+                vertex_count: 4,
+                sub_models: vec![],
+            },
+        }
+    };
+
+    // 1. Current behavior (`clear_dynamic_meshes` between Game 1 and Game 2): static entry survives and draws.
+    let mut ren = Renderer::new();
+    let static_id =
+        ren.register_static_loaded(|meshes| Some(make_loaded(meshes, b"town_center", 0xA1))).expect("register static");
+    assert!(ren.model_store().is_static(static_id));
+
+    ren.begin_frame((64, 64));
+    let g1_pieces = ren.record_model_for(RecordTarget::Models, static_id, &draw, &view, 1.0, ModelState::default());
+    assert!(g1_pieces > 0, "Game 1 static draw produces pieces");
+    ren.end_frame();
+
+    // Map teardown between Game 1 and Game 2.
+    ren.clear_dynamic_meshes();
+    assert!(ren.model_store().is_static(static_id), "Game 2 retains persistent static ModelId");
+    ren.begin_frame((64, 64));
+    let g2_pieces = ren.record_model_for(RecordTarget::Models, static_id, &draw, &view, 1.0, ModelState::default());
+    assert_eq!(g2_pieces, g1_pieces, "Game 2 retains 100% of Game 1 static draw pieces");
+    ren.end_frame();
+
+    // 2. Contrast with `0acc2ec91`'s `ModelStore::clear()` (which reset the whole store): clearing the whole store
+    //    invalidates `static_id`, so Game 2's static check returns `false` and `static_draws` drops to 0.
+    let mut legacy_meshes = MeshTable::default();
+    let mut legacy_store = ModelStore::default();
+    let legacy_static = legacy_store.insert(make_loaded(&mut legacy_meshes, b"town_center", 0xA1));
+    assert!(legacy_store.is_static(legacy_static));
+    legacy_store = ModelStore::default();
+    assert!(!legacy_store.is_static(legacy_static), "0acc2ec91 ModelStore::clear drops static entry between games");
+    assert!(legacy_store.get(legacy_static).is_none());
 }

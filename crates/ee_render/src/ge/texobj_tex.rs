@@ -255,10 +255,10 @@ pub struct EeGeTexture {
     /// Made by the C++ (`ee_ge_tex_new`): the other textures it reaches are `GETexture`s, read in place (LLE round 8:
     /// `TexObj`, `TexRefCount` and the non-virtual `Dereference` are answered here, not by the host).
     direct: bool,
-    /// Cached renderer `TextureId` (`Some(id)` or `None` when known-missing), tagged with the `Textures::generation()`
-    /// it was resolved against so steady-frame model draws resolve textures in O(1) without `te_texture_named` string
-    /// lookups and automatically invalidate on reload or renderer/table reset.
-    cached_render_texture: Option<(u64, Option<crate::renderer::textures::TextureId>)>,
+    /// Cached renderer `TextureId` once successfully resolved, so steady-frame model draws resolve textures in O(1)
+    /// without `te_texture_named` string lookups. Never negatively caches `None`; invalidated on frame, surface, mip,
+    /// or reload mutations.
+    cached_render_texture: Option<crate::renderer::textures::TextureId>,
 }
 
 /// A texture's calls on a surface's and a screen's Rust objects (`dx7::surfobj`, `dx7::scrobj`; the store gate's
@@ -530,16 +530,14 @@ impl EeGeTexture {
         }))
     }
 
-    /// Returns the cached renderer `TextureId` (`Some(id)` or `Some(None)` for known-missing textures) when resolved
-    /// against `Textures` `generation`, or `None` on a cache miss / stale generation.
-    pub fn cached_render_texture(&self, generation: u64) -> Option<Option<crate::renderer::textures::TextureId>> {
-        let (cached_gen, id) = self.cached_render_texture?;
-        (generation != 0 && cached_gen == generation).then_some(id)
+    /// Returns the cached renderer `TextureId` when previously resolved, or `None` on a cache miss.
+    pub fn cached_render_texture(&self) -> Option<crate::renderer::textures::TextureId> {
+        self.cached_render_texture
     }
 
-    /// Caches a resolved renderer `TextureId` for `Textures` `generation`.
-    pub fn set_cached_render_texture(&mut self, generation: u64, id: Option<crate::renderer::textures::TextureId>) {
-        self.cached_render_texture = (generation != 0).then_some((generation, id));
+    /// Caches a successfully resolved renderer `TextureId` (never negatively caches `None`).
+    pub fn set_cached_render_texture(&mut self, id: crate::renderer::textures::TextureId) {
+        self.cached_render_texture = Some(id);
     }
 
     /// Invalidates any cached renderer `TextureId` (called when the backing surface, mip settings, or frame changes).
@@ -1106,16 +1104,17 @@ pub unsafe fn ee_ge_tex_set_stage_texture(p: *mut EeGeTexture, texture: *mut c_v
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_tex_set_frame(p: *mut EeGeTexture, frame: u32) {
-    let prev = (*p).frame;
+    let prev_frame = (*p).frame;
+    let prev_frame_texture = (*p).frame_texture;
     (*p).frame = frame;
     if (*p).frame_format == 0 {
         (*p).frame_texture = (*p).frame_at(frame);
-        if frame != prev {
-            (*p).invalidate_render_texture();
-        }
     } else {
         let (u, v) = texture::frame_corner(frame, (*p).frames_per_row);
         (*p).corner = EeGeTexCoord { u, v };
+    }
+    if frame != prev_frame || (*p).frame_texture != prev_frame_texture {
+        (*p).invalidate_render_texture();
     }
     (*p).has_changed = true;
 }

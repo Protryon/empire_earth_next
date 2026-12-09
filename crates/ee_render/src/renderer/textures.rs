@@ -3,15 +3,8 @@
 //! renderer's own table, never an address.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::ids::{Id, Table};
-
-static NEXT_TEXTURES_GENERATION: AtomicU64 = AtomicU64::new(1);
-
-fn next_textures_generation() -> u64 {
-    NEXT_TEXTURES_GENERATION.fetch_add(1, Ordering::Relaxed)
-}
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,18 +171,10 @@ pub struct Texture {
 pub type TextureId = Id<Texture>;
 
 /// The renderer's textures, by id and by name.
+#[derive(Default)]
 pub struct Textures {
     table: Table<Texture>,
     by_name: HashMap<(String, TextureLoad), Option<TextureId>>,
-    /// Monotonic non-zero generation bumped on construction and [`Textures::clear`], so cached `TextureId`s stored on
-    /// `EeGeTexture` are invalidated in O(1) whenever the texture table is cleared or the renderer is recreated.
-    generation: u64,
-}
-
-impl Default for Textures {
-    fn default() -> Self {
-        Self { table: Table::default(), by_name: HashMap::new(), generation: next_textures_generation() }
-    }
 }
 
 /// Fallback disk read for a game texture name when the caller's reader returned `None` (on case-sensitive
@@ -286,18 +271,10 @@ impl Textures {
         self.table.is_empty()
     }
 
-    /// The current non-zero generation of this texture table (changes whenever [`Textures::clear`] runs or a new
-    /// `Textures` instance is created).
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    /// Drops all textures and cached name lookups, advancing [`Textures::generation`] so external `TextureId` caches
-    /// invalidate automatically.
+    /// Drops all textures and cached name lookups.
     pub fn clear(&mut self) {
         self.table = Table::default();
         self.by_name.clear();
-        self.generation = next_textures_generation();
     }
 
     /// The texture's view on `device`, uploaded at the first call.
