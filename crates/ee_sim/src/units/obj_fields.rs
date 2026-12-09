@@ -191,6 +191,69 @@ pub fn remove_doppelganger(handle: u64) -> Option<Box<DoppelgangerObj>> {
     DOPPELGANGERS.with(|m| m.borrow_mut().remove(&handle))
 }
 
+/// Rust-owned `EEGhostUnit` allocation (`EeUnitsGhostFields` at offset 0, followed by `GeTransformation`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GhostObj {
+    pub fields: EeUnitsGhostFields,
+    pub transformation: ee_base::math::types::GeTransformation,
+}
+
+impl Default for GhostObj {
+    fn default() -> Self {
+        Self { fields: EeUnitsGhostFields::default(), transformation: ee_base::math::types::GeTransformation::IDENTITY }
+    }
+}
+
+thread_local! {
+    static GHOSTS: std::cell::RefCell<std::collections::HashMap<u64, Box<GhostObj>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Allocates a Rust-owned [`GhostObj`] and returns its stable handle address.
+pub fn new_ghost() -> u64 {
+    let obj = Box::new(GhostObj::default());
+    let handle = std::ptr::from_ref(&*obj) as usize as u64;
+    GHOSTS.with(|m| {
+        m.borrow_mut().insert(handle, obj);
+    });
+    handle
+}
+
+/// Shared checked access to a live [`GhostObj`] by handle.
+pub fn with_ghost<R>(handle: u64, f: impl FnOnce(&GhostObj) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    GHOSTS.with(|m| m.borrow().get(&handle).map(|obj| f(obj)))
+}
+
+/// Mutable checked access to a live [`GhostObj`] by handle.
+pub fn with_ghost_mut<R>(handle: u64, f: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    GHOSTS.with(|m| m.borrow_mut().get_mut(&handle).map(|obj| f(obj)))
+}
+
+/// Returns the stable raw pointer of a live [`GhostObj`] for transitional FFI callbacks.
+pub fn ghost_ptr(handle: u64) -> *mut std::ffi::c_void {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    GHOSTS.with(|m| {
+        m.borrow().get(&handle).map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(&**obj).cast_mut().cast())
+    })
+}
+
+/// Removes and drops a live [`GhostObj`] by handle.
+pub fn remove_ghost(handle: u64) -> Option<Box<GhostObj>> {
+    if handle == 0 {
+        return None;
+    }
+    GHOSTS.with(|m| m.borrow_mut().remove(&handle))
+}
+
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
 pub struct EeCxxPlayer {
     _opaque: [u8; 0],

@@ -818,19 +818,16 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 #[cfg(not(test))]
                 {
                     let corners = UB_SCRATCH.with(|s| s.borrow().corners.clone());
-                    let corners_hdr: [*const i32; 3] = [
-                        corners.as_ptr(),
-                        corners.as_ptr().add(corners.len()),
-                        corners.as_ptr().add(corners.capacity()),
-                    ];
-                    let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
-                        tiles: core::ptr::with_exposed_provenance::<c_void>(a as usize),
-                        corners: corners_hdr.as_ptr().cast(),
-                        technology: c,
-                        player: core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
-                        rotation: 0.0,
-                    };
-                    sys::ee_units_ghost_build_walls(&args);
+                    let w = core::slice::from_raw_parts(a as usize as *const usize, 2);
+                    let n = (w[1] - w[0]) / core::mem::size_of::<[i32; 2]>();
+                    let tiles = if n == 0 { &[] } else { core::slice::from_raw_parts(w[0] as *const [i32; 2], n) };
+                    sys::ee_units_ghost_build_walls(
+                        tiles,
+                        &corners,
+                        c,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
+                        0.0,
+                    );
                 }
                 0
             }
@@ -919,19 +916,16 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             #[cfg(not(test))]
             {
                 let unit_type = rec::uc(a as usize).mUnitType;
-                let obj = Box::into_raw(Box::new(EeGhostUnitObj {
-                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
-                    fields: unsafe { super::mem_zeroed() },
-                    m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
-                }));
+                let handle = ee_sim::units::obj_fields::new_ghost();
+                let ptr = ee_sim::units::obj_fields::ghost_ptr(handle);
                 ee_sim::units::ghost_more::ee_units_ghost_more(
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
-                    obj.cast(),
+                    ptr,
                     core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
                     unit_type as i64,
                     c,
                 );
-                obj as usize as i64
+                handle as i64
             }
             #[cfg(test)]
             0
@@ -944,12 +938,4 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
         EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().mUnitClass as usize) as usize as i64,
         _ => 0,
     }
-}
-
-/// Rust-allocated `EEGhostUnit` (`EeUnitsGhostFields` base + `GETransformation mTransformation`).
-#[cfg(not(test))]
-#[repr(C)]
-pub(crate) struct EeGhostUnitObj {
-    pub fields: ee_sim::records::EeUnitsGhostFields,
-    pub m_transformation: ee_base::math::types::GeTransformation,
 }
