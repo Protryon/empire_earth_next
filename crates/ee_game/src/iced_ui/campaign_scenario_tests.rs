@@ -188,6 +188,19 @@ fn dynamic_backdrop_is_preloaded_and_overrides_default_background() {
 }
 
 #[test]
+fn intro_inner_rect_matches_ee_ui_label_wrap_width() {
+    let ir = theme::scale_frac_rect(RECT_INTRO_TEXT, SIZE);
+    let inner = intro_inner_rect(ir);
+    // `multi_line_label(..., border=0.0, scroll_strip=true)` wraps to `inner.width - 1 - 2 - 21 = inner.width - 24`.
+    let wrap_w = inner.width - 1.0 - 2.0 - 21.0;
+    // `EeUiLabel::new` sets `text_rect.left = r.left + 2 + 1`, `text_rect.right = r.right - 20 - 1`,
+    // so `text_rect.width() = (r.right - r.left) - 24 = (ir.width - 1) - 24 = ir.width - 25 = 376.0` at 1024x768.
+    let expected = (ir.width - 1.0) - BOX_BORDER - 22.0;
+    assert_eq!(wrap_w, expected);
+    assert_eq!(wrap_w, 376.0);
+}
+
+#[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("campaign_scenario", |size| s.view::<Cpu>(size));
