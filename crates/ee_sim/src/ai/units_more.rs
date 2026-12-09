@@ -267,8 +267,8 @@ fn node_flag(g: &Game<'_>, op: i32, n: &NodeView<'_>) -> bool {
     host(op, g.me_ptr, n.handle() as i64, 0, 0) != 0
 }
 
-fn node_data<'t>(n: &NodeView<'t>) -> Option<&'t crate::tech::nodes::EeTechNodeDataFields> {
-    Some(n.data()?.get())
+fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
+    n.data()
 }
 
 fn data_costs(n: &NodeView<'_>) -> [i32; 7] {

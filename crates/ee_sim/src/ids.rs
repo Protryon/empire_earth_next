@@ -246,6 +246,10 @@ define_generational_id! {
     AreaId;
     /// Generational key for an area/visual effect in the world's effect arena.
     EffectId;
+    /// Generational key for a tech tree node or epoch in the world's tech store.
+    TechNodeId;
+    /// Generational key for a tech tree node's data in the world's tech store.
+    TechDataId;
 }
 
 macro_rules! define_opaque_handle {

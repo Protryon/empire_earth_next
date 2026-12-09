@@ -133,7 +133,7 @@ fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> 
 }
 
 fn node_data_unit_class(n: NodeView<'_>) -> i64 {
-    n.data().map_or(0, |d| d.get().mUnitClass as i64)
+    n.data().map_or(0, |d| d.mUnitClass as i64)
 }
 
 fn ptr_mut<T>(h: u64) -> *mut T {
@@ -1744,7 +1744,7 @@ pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, 
         let (scen, first) = cp
             .with_view(|p| {
                 let n = p.tech_tree()?.node(id)?;
-                let scen = n.fields().get().mScenEditorObsoleted;
+                let scen = n.fields().mScenEditorObsoleted;
                 Some((scen, n.unit_class(0)))
             })
             .flatten()?;
