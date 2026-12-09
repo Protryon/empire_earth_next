@@ -231,6 +231,33 @@ family.
     its labels are larger or wider than the lobby GUI's: next, the same layout on the lobby's own fonts.
   - The Internet lobby screens now pass (host/joiner-lobby-open 1.75%: 1.71 text, 0.04 non-text).
 
+#### 5b. Fonts from data, the frame's scale, the CJK fonts (`iced5-fonts`, 2026-12-09)
+
+- **The UI tables at run time.** `iced_ui/ui_db.rs` (`UiDb`) compiles the game's `Data/db` `dbuiforms`, `dbuifonts`
+  and `dbuicontrols` with `ee_data`'s text compiler (the toolkit's own compile), once per iced runtime (no static,
+  no `include_bytes!`): an edit to `Data/db/dbuifonts.csv` reaches iced at the next start. Each screen resolves its
+  text controls' fonts from their records (form + `mFormIndex`) when its assets load (`ScreenFonts`), sized as
+  `SetupFont` sizes them (table / control / window, `ee_ui::font_scales_to_window`), with the form's designed
+  height from `dbuiforms`. Controls the port adds past the database (`AddControlLike`: the settings' port controls,
+  the lobby's engine column) take their template's record. The HUD's size buckets are gone (`FontCache::control_px`).
+- **No `ControlFont::tahoma(...)` literal is left** in the screens. The scenario editor's screens have no records:
+  they draw with the game's global fonts from `gamecpp::startup`'s table (`ControlFont::global`: `gU531930` Arial 10,
+  `gU531938` Arial 14; the unit list was 12 px, the toolkit's is 10).
+- **The WON lobby's fonts** live only in the translations' `_LobbyResource.cfg` `Font:` lines: taken out once into
+  `iced_ui/won/fonts.rs` (`LOBBY_FONTS`, a test keeps it equal to the files; never parsed at run time), the row
+  chosen by the strings' language. The staging room: text `DefaultFont` (13 px), headings `BoldFont`, buttons and
+  option tabs `MediumFont` (15 px bold in English).
+- **No ambient render scale.** `ee_iced`'s `CURRENT_RENDER_SCALE` thread_local is gone: `Target::scale()`, handed by
+  the runtime to each screen's `FontCache` before the frame; `shadow_offset_logical(scale)`.
+- **CJK.** Source: Noto Sans CJK 2.004 region subsets (KR, SC, TC; Regular and Bold; SIL OFL), fetched pinned by
+  `tools/fetch_posix.py fonts-cjk` into `toolchain/fonts-cjk`, copied by `tools/open_data.py` into a tree's
+  `Data/Fonts` (build, sync; `pack` requires them), so the **media release** ships them and `tools/fetch_data.py`
+  puts them in `data/Fonts` (the next `open-media-*` release, published at the merge to `main`, carries them). A
+  CJK locale without its font is an error in the game log (`iced: ERROR: the Korean translation needs a CJK font
+  ...`). The toolkit layout gives a CJK character a full em. The font audit draws every screen with the ko, zh-CN
+  and zh-TW string tables and lobby texts and checks the CJK font draws every CJK character (20 screens show
+  translated text). Chinese lines without spaces are not broken by the toolkit's word wrap (as in the toolkit).
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then
