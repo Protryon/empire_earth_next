@@ -150,11 +150,6 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB)
     }
 
-    fn ui_hidden(&mut self) -> bool {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_HIDE_UI_CHECKBOX);
-        !ctl.is_null() && !self.is_checked(scenario_editor::CTL_HIDE_UI_CHECKBOX)
-    }
-
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_TYPE_LIST);
         crate::screens::editor_terrain::terrain_type_entries(ctl)

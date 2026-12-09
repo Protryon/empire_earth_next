@@ -447,9 +447,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn active_tab_index(&mut self) -> usize {
             0
         }
-        fn ui_hidden(&mut self) -> bool {
-            false
-        }
     }
     impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
         fn string(&mut self, id: u32) -> String {
@@ -602,9 +599,6 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn active_tab_index(&mut self) -> usize {
             2
         }
-        fn ui_hidden(&mut self) -> bool {
-            false
-        }
     }
     impl editor_subscreens::EditorSubscreensHost for StubHost {
         fn string(&mut self, id: u32) -> String {
@@ -714,9 +708,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn active_tab_index(&mut self) -> usize {
             self.active_tab
-        }
-        fn ui_hidden(&mut self) -> bool {
-            false
         }
     }
 

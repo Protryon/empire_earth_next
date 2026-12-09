@@ -824,3 +824,19 @@ fn effect_palette_all_chip_resets_the_category_and_reads_the_string_table() {
     ui.find("<NONE>").expect("the palette's no-match line");
 }
 
+#[test]
+fn hide_ui_reads_the_box_as_the_scenario_editor_does() {
+    // shown and checked: panels shown; shown and unchecked: hidden; a hidden box (a sub-screen's Leave): shown
+    for (visible, checked) in [(true, true), (true, false), (false, false), (false, true)] {
+        let mut host = FakeTriggersHost::with_strings();
+        if visible {
+            host.visible.insert(CTL_HIDE_UI_CHECKBOX);
+        }
+        if checked {
+            host.checked.insert(CTL_HIDE_UI_CHECKBOX);
+        }
+        let snap = Snapshot::read(&mut host);
+        assert_eq!(snap.ui_hidden, scenario_editor::ui_hidden(visible, checked), "visible {visible} checked {checked}");
+        assert_eq!(snap.ui_hidden, visible && !checked);
+    }
+}

@@ -341,9 +341,6 @@ impl scenario_editor::ScenarioEditorHost for RealAuditHost {
     fn active_tab_index(&mut self) -> usize {
         2
     }
-    fn ui_hidden(&mut self) -> bool {
-        false
-    }
 }
 
 impl editor_subscreens::EditorSubscreensHost for RealAuditHost {

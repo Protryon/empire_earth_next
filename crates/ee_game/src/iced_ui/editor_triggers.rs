@@ -719,7 +719,8 @@ impl Snapshot {
         ];
         let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BUTTON, IDS_CENTER_CAMERA);
 
-        let ui_hidden = host.is_visible(CTL_HIDE_UI_CHECKBOX) && !host.is_checked(CTL_HIDE_UI_CHECKBOX);
+        let ui_hidden =
+            scenario_editor::ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
         let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let palette_all_label = tr(host, IDS_ALL);
         let palette_filter_placeholder = tr(host, IDS_FILTER);

@@ -38,6 +38,14 @@ pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
 pub const CTL_HIDE_UI_CHECKBOX: u32 =
     crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
 pub const CTL_TAB_BASE: u32 = 220;
+
+/// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`
+/// shows the box checked (the panels shown) and its `Leave` hides the box (`editor_trigx.rs` `sets_view`, the box made
+/// hidden and checked in `editor_sefmx.rs`); unchecking it hides the panels. A hidden box hides nothing, whatever its
+/// check. Both editor screens (this one and `editor_triggers`) read it here, from the same two control states.
+pub(crate) fn ui_hidden(box_visible: bool, box_checked: bool) -> bool {
+    box_visible && !box_checked
+}
 pub const CTL_BRUSH_BASE: u32 = 2;
 pub const CTL_MAP_CREATE: u32 = 0x65;
 pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
@@ -298,7 +306,6 @@ pub trait ScenarioEditorHost {
         false
     }
     fn active_tab_index(&mut self) -> usize;
-    fn ui_hidden(&mut self) -> bool;
     /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
@@ -390,7 +397,7 @@ impl Snapshot {
     /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
         let active_tab = EditorTab::from_form_tab_index(host.active_tab_index());
-        let ui_hidden = host.ui_hidden();
+        let ui_hidden = ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
         let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let status_text = host.label_text(CTL_LOAD_TEXT);
         let help_text = {
