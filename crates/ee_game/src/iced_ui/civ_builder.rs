@@ -2092,9 +2092,11 @@ impl CivBuilderScreen {
                     Length::Fixed(r.height),
                 ));
                 // Control 2 (411): OK
+                let btn_font = ControlFont::tahoma(14, false, FontScale::Control);
                 let r = control_rect(RECT_NAME_OK, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "new_civ_ok", ok_label.clone())
+                        .placed_label(tk.button(ok_label, r, btn_font, 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_CHANGE_NAME)),
                     r.x,
                     r.y,
@@ -2105,6 +2107,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_NAME_CANCEL, size);
                 layers.push(theme::place(
                     FlatButton::new(flat, "new_civ_cancel", cancel_label.clone())
+                        .placed_label(tk.button(cancel_label, r, btn_font, 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_CANCEL_NAME)),
                     r.x,
                     r.y,
@@ -2276,10 +2279,12 @@ impl CivBuilderScreen {
                     Length::Fixed(r.width),
                     Length::Fixed(r.height),
                 ));
+                let btn_font = ControlFont::tahoma(14, false, FontScale::Control);
                 // Control 2 (426): Delete
                 let r = control_rect(RECT_LOAD_DELETE, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "load_delete", delete_label.clone())
+                        .placed_label(tk.button(delete_label, r, btn_font, 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_DELETE)),
                     r.x,
                     r.y,
@@ -2290,6 +2295,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_LOAD_OK, size);
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "load_ok", load_label.clone())
+                        .placed_label(tk.button(load_label, r, btn_font, 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_LOAD)),
                     r.x,
                     r.y,
@@ -2300,6 +2306,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_LOAD_CANCEL, size);
                 layers.push(theme::place(
                     FlatButton::new(flat, "load_cancel", cancel_label.clone())
+                        .placed_label(tk.button(cancel_label, r, btn_font, 2.0, Color::WHITE))
                         .on_press(Message::Press(EE_SCREENS_CB_CANCEL_LOAD)),
                     r.x,
                     r.y,

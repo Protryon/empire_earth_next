@@ -172,7 +172,7 @@ pub enum WonDialog {
         self.assertEqual(errors, [])
         for key in ('screen:Hud', 'screen:CivName', 'editor_tab:Units', 'editor_tab:Elevation', 'trigger_sub:Objects',
                     'players_page:Ai', 'post_game_tab:Misc', 'civ_dialog:Load', 'intro_page:History',
-                    'won_sub_view:Login', 'staging_tab:TeamChat', 'settings_variant:InGame', 'hud_state:building'):
+                    'won_sub_view:Login', 'staging_tab:TeamChat', 'dialog_mode:Password', 'file_picker:InGameLoad', 'settings_variant:InGame', 'hud_state:building'):
             self.assertIn(key, keys)
 
     def _repo_inventory(self, edit):
@@ -203,7 +203,8 @@ pub enum WonDialog {
         self.assertTrue(any('"code" must be a non-empty list' in e for e in errors), errors)
 
     def test_deferred_is_not_a_reason(self):
-        for reason in ('Deferred: tracked for next coverage wave', 'verified via Simulator golden'):
+        for reason in ('Deferred: tracked for next coverage wave', 'verified via Simulator golden',
+                       'Covered by unit/Simulator tests and pixel golden'):
             def defer(views, reason=reason):
                 v = next(v for v in views if v['id'] == 'editor_units_tab')
                 v.update(milestone=None, exercise=None, exclusion_reason=reason)

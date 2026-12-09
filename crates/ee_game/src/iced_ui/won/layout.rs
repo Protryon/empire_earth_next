@@ -61,6 +61,8 @@ pub struct LanLobbyLayout {
     pub list_body: [f32; 4],
     pub list_summary: [f32; 4],
     pub player_name: [f32; 4],
+    pub btn_add: [f32; 4],
+    pub btn_remove: [f32; 4],
     pub btn_join: [f32; 4],
     pub btn_host: [f32; 4],
     pub btn_refresh: [f32; 4],
@@ -71,6 +73,56 @@ pub struct LanLobbyLayout {
     pub col_ping_w: f32,
     pub create_modal: [f32; 4],
     pub password_modal: [f32; 4],
+}
+
+/// `1024x768` rectangles for the WON LAN Options tab (`LanOptions.cfg` / `CommonOptions.cfg`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanOptionsLayout {
+    pub outer_frame: [f32; 4],
+    pub common_frame: [f32; 4],
+    pub common_title: [f32; 4],
+    pub check_x0: f32,
+    pub check_x1: f32,
+    pub check_y0: f32,
+    pub check_h: f32,
+    pub check_step: f32,
+    pub default_tab_combo: [f32; 4],
+    pub default_tab_label: [f32; 4],
+    pub speed_combo: [f32; 4],
+    pub speed_label: [f32; 4],
+    pub username_combo: [f32; 4],
+    pub username_label: [f32; 4],
+    pub btn_add_user: [f32; 4],
+    pub btn_remove_user: [f32; 4],
+    pub network_frame: [f32; 4],
+    pub network_title: [f32; 4],
+    pub public_addr: [f32; 4],
+    pub local_addr: [f32; 4],
+    pub broadcast_port: [f32; 4],
+    pub btn_change_port: [f32; 4],
+    pub btn_choose_adapter: [f32; 4],
+    pub btn_reset_filters: [f32; 4],
+    pub btn_restore_defaults: [f32; 4],
+}
+
+/// `1024x768` rectangles for the WON LAN Help tab (`GameBrowserCtrl.cfg`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanHelpLayout {
+    pub backdrop: [f32; 4],
+    pub browser: [f32; 4],
+    pub btn_back: [f32; 4],
+    pub btn_forward: [f32; 4],
+    pub btn_stop: [f32; 4],
+    pub btn_refresh: [f32; 4],
+    pub btn_home: [f32; 4],
+    pub status_label: [f32; 4],
+    pub status_box: [f32; 4],
+    pub find_frame: [f32; 4],
+    pub find_title: [f32; 4],
+    pub find_input: [f32; 4],
+    pub find_case: [f32; 4],
+    pub btn_find_next: [f32; 4],
+    pub btn_find_prev: [f32; 4],
 }
 
 /// `1024x768` rectangles for the Staging Room.
@@ -88,11 +140,6 @@ pub struct StagingLayout {
     pub bottom_tab_0: [f32; 4],
     pub bottom_tab_1: [f32; 4],
     pub bottom_frame: [f32; 4],
-    /// the Team Chat tab's panel (`GameStagingCtrl.cfg` TeamChat: its log, its edit box and Send)
-    pub team_chat_log: [f32; 4],
-    pub team_chat_input_box: [f32; 4],
-    pub team_chat_input: [f32; 4],
-    pub team_chat_send: [f32; 4],
     pub options_col1_x: f32,
     pub options_col2_x: f32,
     pub options_col3_x: f32,
@@ -156,6 +203,8 @@ pub struct InternetLayout {
     pub chat_panel: [f32; 4],
     pub users_panel: [f32; 4],
     // `GenericDialog.cfg` modal overlays (`Dialog2.png`)
+    /// 6-tab `InternetScreen` top tab bar (`Quick Play`, `Lobby`, `Game`, `Community`, `Options`, `Help`).
+    pub internet_tab_x: [[f32; 2]; 6],
     pub tou_dialog: [f32; 4],
     pub credits_dialog: [f32; 4],
     pub lobby_modal: [f32; 4],
@@ -170,6 +219,8 @@ pub struct WonLayout {
     pub login: LoginScreenLayout,
     pub internet: InternetLayout,
     pub lan: LanLobbyLayout,
+    pub options: LanOptionsLayout,
+    pub help: LanHelpLayout,
     pub staging: StagingLayout,
     pub dialog: DialogChromeLayout,
 }
@@ -222,6 +273,8 @@ impl WonLayout {
             list_body: [11.0, 156.0, 1013.0, 635.0],
             list_summary: [14.0, 665.0, 156.0, 683.0],
             player_name: [164.0, 656.0, 324.0, 678.0],
+            btn_add: [225.0, 642.0, 365.0, 682.0],
+            btn_remove: [385.0, 642.0, 525.0, 682.0],
             btn_join: [545.0, 642.0, 685.0, 682.0],
             btn_host: [705.0, 642.0, 845.0, 682.0],
             btn_refresh: [865.0, 642.0, 1005.0, 682.0],
@@ -232,6 +285,50 @@ impl WonLayout {
             col_ping_w: 50.0,
             create_modal: [353.0, 257.0, 670.0, 511.0],
             password_modal: [353.0, 290.0, 669.0, 466.0],
+        };
+        let options = LanOptionsLayout {
+            outer_frame: [9.0, 104.0, 1015.0, 687.0],
+            common_frame: [264.0, 154.0, 759.0, 433.0],
+            common_title: [273.0, 165.0, 500.0, 187.0],
+            check_x0: 282.0,
+            check_x1: 515.0,
+            check_y0: 194.0,
+            check_h: 20.0,
+            check_step: 34.0,
+            default_tab_combo: [524.0, 191.0, 639.0, 214.0],
+            default_tab_label: [644.0, 191.0, 752.0, 214.0],
+            speed_combo: [524.0, 219.0, 639.0, 242.0],
+            speed_label: [644.0, 219.0, 752.0, 242.0],
+            username_combo: [524.0, 247.0, 674.0, 270.0],
+            username_label: [679.0, 247.0, 752.0, 270.0],
+            btn_add_user: [524.0, 275.0, 577.0, 304.0],
+            btn_remove_user: [582.0, 275.0, 663.0, 304.0],
+            network_frame: [377.0, 443.0, 646.0, 598.0],
+            network_title: [386.0, 454.0, 640.0, 476.0],
+            public_addr: [386.0, 476.0, 640.0, 494.0],
+            local_addr: [386.0, 496.0, 640.0, 514.0],
+            broadcast_port: [386.0, 524.0, 556.0, 544.0],
+            btn_change_port: [559.0, 520.0, 636.0, 549.0],
+            btn_choose_adapter: [405.0, 559.0, 617.0, 588.0],
+            btn_reset_filters: [742.0, 648.0, 853.0, 677.0],
+            btn_restore_defaults: [864.0, 648.0, 1004.0, 677.0],
+        };
+        let help = LanHelpLayout {
+            backdrop: [9.0, 104.0, 1015.0, 687.0],
+            browser: [9.0, 104.0, 1015.0, 579.0],
+            btn_back: [10.0, 589.0, 92.0, 618.0],
+            btn_forward: [102.0, 589.0, 185.0, 618.0],
+            btn_stop: [195.0, 589.0, 278.0, 618.0],
+            btn_refresh: [288.0, 589.0, 370.0, 618.0],
+            btn_home: [381.0, 589.0, 463.0, 618.0],
+            status_label: [10.0, 650.0, 100.0, 666.0],
+            status_box: [10.0, 668.0, 732.0, 686.0],
+            find_frame: [744.0, 597.0, 1013.0, 686.0],
+            find_title: [752.0, 589.0, 784.0, 605.0],
+            find_input: [754.0, 614.0, 904.0, 635.0],
+            find_case: [754.0, 643.0, 904.0, 663.0],
+            btn_find_next: [914.0, 614.0, 1004.0, 643.0],
+            btn_find_prev: [914.0, 648.0, 1004.0, 677.0],
         };
         let staging = StagingLayout {
             game_label: [14.0, 106.0, 587.0, 123.0],
@@ -246,10 +343,6 @@ impl WonLayout {
             bottom_tab_0: [14.0, 359.0, 139.0, 388.0],
             bottom_tab_1: [141.0, 361.0, 240.0, 387.0],
             bottom_frame: [14.0, 387.0, 1010.0, 682.0],
-            team_chat_log: [18.0, 392.0, 1006.0, 646.0],
-            team_chat_input_box: [18.0, 650.0, 1006.0, 678.0],
-            team_chat_input: [20.0, 652.0, 940.0, 676.0],
-            team_chat_send: [944.0, 652.0, 1004.0, 676.0],
             options_col1_x: 39.0,
             options_col2_x: 228.0,
             options_col3_x: 417.0,
@@ -300,10 +393,18 @@ impl WonLayout {
             splitter_bar: [14.0, 396.0, 1010.0, 424.0],
             chat_panel: [14.0, 430.0, 728.0, 682.0],
             users_panel: [736.0, 430.0, 1010.0, 682.0],
-            tou_dialog: [222.0, 114.0, 802.0, 654.0],
-            credits_dialog: [282.0, 164.0, 742.0, 604.0],
+            internet_tab_x: [
+                [5.0, 145.0],
+                [141.0, 281.0],
+                [277.0, 417.0],
+                [413.0, 553.0],
+                [549.0, 689.0],
+                [685.0, 825.0],
+            ],
+            tou_dialog: [307.0, 153.0, 717.0, 614.0],
+            credits_dialog: [342.0, 225.0, 682.0, 543.0],
             lobby_modal: [252.0, 174.0, 772.0, 594.0],
         };
-        WonLayout { skin, root, login, internet, lan, staging, dialog }
+        WonLayout { skin, root, login, internet, lan, options, help, staging, dialog }
     }
 }

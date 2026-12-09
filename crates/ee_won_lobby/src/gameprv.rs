@@ -197,6 +197,10 @@ pub(crate) fn init_failed() -> bool {
     lock().init_failed
 }
 
+pub(crate) fn clear_init_failed() {
+    lock().init_failed = false;
+}
+
 pub(crate) fn failure_dialog() -> usize {
     lock().failure_dialog
 }
@@ -1029,13 +1033,21 @@ pub(crate) fn ee_won_lobby_show_lobby_tab() {
     }
 }
 
-pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
+fn login_screen_call(call: EeWonLobbyCtlCall, a: isize) -> isize {
     let login = screens_call(EeWonLobbyScreensCall::Screen, 0);
-    if login != 0 {
-        if let Some(ctl) = ee_won_lobbyctl_of(login as *const c_void, 0) {
-            ctl.call(EeWonLobbyCtlCall::Page, page as isize, 0, 0);
-        }
+    if login == 0 {
+        return 0;
     }
+    ee_won_lobbyctl_of(login as *const c_void, u32::MAX).map_or(0, |ctl| ctl.call(call, a, 0, 0))
+}
+
+pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
+    login_screen_call(EeWonLobbyCtlCall::Page, page as isize);
+}
+
+pub(crate) fn login_screen_on_create_account() -> bool {
+    let create = login_screen_call(EeWonLobbyCtlCall::Field, crate::netctl::LS_CREATE as isize);
+    create != 0 && ee_won_gui::compmem::is_visible(create)
 }
 
 pub(crate) fn ee_won_lobby_on_internet_screen() -> bool {
@@ -1044,6 +1056,32 @@ pub(crate) fn ee_won_lobby_on_internet_screen() -> bool {
 
 pub fn ee_won_lobby_on_lan_screen() -> bool {
     screens_call(EeWonLobbyScreensCall::OnLan, 0) != 0
+}
+
+/// Active tab id of `LanScreen`'s `TabCtrl` (`0 = LAN`, `1 = Direct Connect`, `2 = Game`, `3 = Options`, `4 = Help`).
+pub(crate) fn lan_active_tab() -> i32 {
+    let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
+    if lan == 0 {
+        return 0;
+    }
+    crate::rootscreen::cur_tab_id(lan).unwrap_or(0)
+}
+
+/// Switches `LanScreen`'s `TabCtrl` to `tab_id`.
+pub(crate) fn lan_set_active_tab(tab_id: i32) {
+    let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
+    if lan != 0 {
+        crate::rootscreen::set_cur_tab(lan, tab_id);
+    }
+}
+
+/// The `HelpTab` (`GameBrowserCtrl`) component of `LanScreen` (`0` if unavailable).
+pub(crate) fn lan_help_tab() -> isize {
+    let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
+    if lan == 0 {
+        return 0;
+    }
+    crate::rootscreen::help_tab_component(lan).unwrap_or(0)
 }
 
 pub fn ee_won_lobby_on_login_screen() -> bool {

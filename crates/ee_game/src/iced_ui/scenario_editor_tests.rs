@@ -19,6 +19,7 @@ struct FakeEditorHost {
     lists: BTreeMap<u32, Vec<String>>,
     selections: BTreeMap<u32, usize>,
     checked: BTreeSet<u32>,
+    visible: BTreeSet<u32>,
     terrain_entries: Vec<(String, String)>,
     terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     active_tab: usize,
@@ -80,6 +81,7 @@ impl FakeEditorHost {
         h.selections.insert(CTL_TERRAIN_COLOR_LIST, 0);
         h.lists.insert(CTL_UNIT_LIST, vec!["Citizen".into(), "Clubman".into()]);
         h.lists.insert(CTL_TRIGGER_ENTRY_LIST, vec!["Victory Condition".into(), "Reinforcements".into()]);
+        h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h
     }
 }
@@ -110,8 +112,7 @@ impl ScenarioEditorHost for FakeEditorHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
-        // every editor tab shows the Hide UI box (its `Enter`)
-        control == CTL_HIDE_UI_CHECKBOX
+        self.visible.contains(&control)
     }
 
     fn active_tab_index(&mut self) -> usize {

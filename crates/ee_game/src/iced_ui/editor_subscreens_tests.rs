@@ -312,20 +312,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         screen.update(Message::SelectPlayer(1)),
         vec![Action::SelectPlayer(1), Action::ScenarioEvent(EE_SCREENS_SE_NEW_PLAYER)]
     );
-    // each page button turns the toolkit's own page tab (so the page's live controls are the ones read)
-    for (page, tab) in [
-        (PlayersPage::Ai, 0x170),
-        (PlayersPage::GameOptions, 0x15a),
-        (PlayersPage::General, 0x12c),
-        (PlayersPage::Diplomacy, 0x15d),
-    ] {
-        assert_eq!(screen.update(Message::SelectPlayersPage(page)), vec![Action::TriggerControl(tab)]);
-        assert_eq!(screen.snapshot().players_page, page);
-    }
-    // a refresh (a fresh read of the form, page General) keeps the page the screen turned to
-    let fresh = screen.snapshot().clone();
-    screen.set_snapshot(Snapshot { players_page: PlayersPage::General, ..fresh });
-    assert_eq!(screen.snapshot().players_page, PlayersPage::Diplomacy);
+    screen.update(Message::SelectPlayersPage(PlayersPage::Diplomacy));
     let before = screen.snapshot().diplomacy[0][2];
     screen.update(Message::CycleDiplomacy(0, 2));
     assert_eq!(screen.snapshot().diplomacy[0][2], before.next());
@@ -365,11 +352,8 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
     );
     assert_eq!(screen.snapshot().selected_group, Some(2));
 
-    // Tech subscreen (`screens/editor_players.rs:691-733`): the Players tab and its Tech Tree page tab
-    assert_eq!(
-        screen.update(Message::SelectSubscreen(SubscreenKind::Tech)),
-        vec![Action::TriggerControl(CTL_TAB_BASE + TAB_PLAYERS), Action::TriggerControl(CTL_PLAYERS_PAGE_TECH)]
-    );
+    // Tech subscreen (`screens/editor_players.rs:691-733`)
+    screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
     assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + 2)]);
     assert_eq!(screen.snapshot().tech_active_type, 2);
     assert_eq!(

@@ -15,10 +15,10 @@ Enforces that:
 6. The views come from the code, not from the inventory itself: every variant of the iced screens' view enums
    (`CODE_VIEW_ENUMS`: ScreenId, the editor's tabs, sub-dialogs, players pages and trigger sub-screens, the
    post-game, settings and scenario intro pages, the civ builder's dialogs, the lobby's views, tabs and dialogs,
-   the staging room's bottom tabs), the settings' in-game variant and the HUD's selection states must be named in
+   the staging room's bottom tabs, the file pickers, the modal dialog's modes), the settings' in-game variant and the HUD's selection states must be named in
    some view's "code" list, and every "code" entry must be such a variant (no stale names).
 7. A view without a milestone needs a reason it cannot be reached by the fixture: "deferred", "next coverage
-   wave" or "verified via Simulator" is not one.
+   wave" or a Simulator test is not one.
 
 Usage:
   python3 -I tools/iced_view_coverage.py --check
@@ -54,13 +54,15 @@ CODE_VIEW_ENUMS = (
     ('won_sub_view', 'won_internet.rs', 'WonSubView'),
     ('won_dialog', 'won_dialogs.rs', 'WonDialog'),
     ('lobby_options_tab', 'won_dialogs.rs', 'OptionsTab'),
-    ('staging_tab', 'won_staging.rs', 'BottomTab'),
+    ('staging_tab', 'won_staging.rs', 'StagingTab'),
+    ('file_picker', 'file_picker.rs', 'FilePickerKind'),
+    ('dialog_mode', 'modal_dialog.rs', 'DialogMode'),
 )
 # The HUD's selection states (hud.rs draws them from form 11's live controls; there is no enum of them): the unit
 # panel's idle, one unit, several units (the group's icon bar), a building, a building training.
 HUD_SELECTION_STATES = ('idle', 'one_unit', 'several_units', 'building', 'training_queue')
 # Not a reason: the views these words excuse are reachable (the owner's rule, 2026-12-09).
-NON_REASONS = re.compile(r'deferred|next coverage wave|verified via simulator', re.I)
+NON_REASONS = re.compile(r'deferred|next coverage wave|simulator', re.I)
 
 
 def _load_expected_milestones():

@@ -569,15 +569,17 @@ fn upper_3d_viewport_is_transparent_in_hit_rects() {
 
     screen.update(Message::ToggleHideUi);
     let hidden = screen.hit_rects(SIZE);
-    assert_eq!(hidden.len(), 1);
+    // `editor_events.rs:575`: unchecking Hide UI expands the 3D viewport to 0..606, hiding the upper trigger
+    // workbench (447..606) while keeping the bottom panel (606..768) and minimap visible.
+    assert_eq!(hidden.len(), 2);
     assert!(is_point_over_triggers_ui(Point::new(859.0, 728.0), &hidden));
     assert!(!is_point_over_triggers_ui(Point::new(SIZE.width * 0.95, SIZE.height * 0.02), &hidden));
-    assert!(!is_point_over_triggers_ui(Point::new(SIZE.width * 0.5, SIZE.height * 0.70), &hidden));
+    assert!(!is_point_over_triggers_ui(Point::new(SIZE.width * 0.5, 520.0), &hidden));
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
-    assert_eq!(probed.len(), 1);
-    assert_eq!(probed[0].key, "et_chk_hide_ui");
-    assert_eq!(probed[0].label, "Hide UI");
+    let chk = probed.iter().find(|p| p.key == "et_chk_hide_ui").expect("hidden mode draws et_chk_hide_ui");
+    assert_eq!(chk.label, "Hide UI");
+    assert!(!probed.iter().any(|p| p.key == "et_entry_tree"), "upper trigger workbench must be hidden");
 }
 
 // =====================================================================================================================
@@ -774,17 +776,17 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(screen.snapshot().ui_hidden, "refresh_snapshot must keep ui_hidden=true once host unchecks box");
 
-    // 3. Hidden mode: unchecked (red) sprite at (849, 718, 20x20), clicking emits ToggleHideUi.
+    // 3. Hidden mode: unchecked (red) sprite at (849, 718, 20x20), upper trigger workbench hidden, clicking emits ToggleHideUi.
     let probed_hid = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
-    assert_eq!(probed_hid.len(), 1);
-    assert_eq!(probed_hid[0].key, "et_chk_hide_ui");
+    let chk_hid = probed_hid.iter().find(|p| p.key == "et_chk_hide_ui").expect("hidden mode draws et_chk_hide_ui");
+    assert!(!probed_hid.iter().any(|p| p.key == "et_entry_tree"));
     let px_hid = render_rgba(&screen);
     assert!(px_hid[idx] > 180 && px_hid[idx + 1] < 50, "hidden Hide UI should render unchecked (red) sprite");
 
     let mut ui_hid: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
-    ui_hid.point_at(probed_hid[0].bounds.center());
-    ui_hid.simulate(ee_iced::events::click_at(probed_hid[0].bounds.center()));
+    ui_hid.point_at(chk_hid.bounds.center());
+    ui_hid.simulate(ee_iced::events::click_at(chk_hid.bounds.center()));
     assert_eq!(ui_hid.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
 
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);

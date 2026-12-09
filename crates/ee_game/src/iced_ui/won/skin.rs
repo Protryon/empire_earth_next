@@ -1512,6 +1512,39 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     )
 }
 
+/// Renders the 6-tab `InternetScreen` chrome (`Quick Play`, `Lobby`, `Game`, `Community`, `Options`, `Help`).
+#[allow(clippy::too_many_arguments)]
+pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
+    skin: &WonSkinAssets,
+    size: Size,
+    tab_labels: [&str; 6],
+    tab_probe_keys: [Option<&'static str>; 6],
+    tab_on_press: [Option<M>; 6],
+    active_tab: usize,
+    game_tab_enabled: bool,
+    logout_label: &str,
+    logout_probe_key: &'static str,
+    on_logout: Option<M>,
+    content_layers: Vec<Element<'a, M, R>>,
+) -> Element<'a, M, R> {
+    let tab_x = skin.layout.internet.internet_tab_x;
+    won_root_chrome_tabs_slice(
+        skin,
+        size,
+        &tab_labels,
+        &tab_probe_keys,
+        &tab_on_press,
+        &tab_x,
+        &tab_x,
+        active_tab,
+        game_tab_enabled,
+        logout_label,
+        logout_probe_key,
+        on_logout,
+        content_layers,
+    )
+}
+
 /// Variant of [`won_root_chrome`] that also wires optional probe keys and click handlers for each of the 5 top tabs.
 #[allow(clippy::too_many_arguments)]
 pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
@@ -1520,6 +1553,39 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     tab_labels: [&str; 5],
     tab_probe_keys: [Option<&'static str>; 5],
     tab_on_press: [Option<M>; 5],
+    active_tab: usize,
+    game_tab_enabled: bool,
+    logout_label: &str,
+    logout_probe_key: &'static str,
+    on_logout: Option<M>,
+    content_layers: Vec<Element<'a, M, R>>,
+) -> Element<'a, M, R> {
+    won_root_chrome_tabs_slice(
+        skin,
+        size,
+        &tab_labels,
+        &tab_probe_keys,
+        &tab_on_press,
+        &skin.layout.root.top_tab_x,
+        &skin.layout.root.top_tab_inactive_x,
+        active_tab,
+        game_tab_enabled,
+        logout_label,
+        logout_probe_key,
+        on_logout,
+        content_layers,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
+    skin: &WonSkinAssets,
+    size: Size,
+    tab_labels: &[&str],
+    tab_probe_keys: &[Option<&'static str>],
+    tab_on_press: &[Option<M>],
+    top_tab_x: &[[f32; 2]],
+    top_tab_inactive_x: &[[f32; 2]],
     active_tab: usize,
     game_tab_enabled: bool,
     logout_label: &str,
@@ -1574,20 +1640,21 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
 
     // 3. Inactive top tabs (drawn right-to-left BEFORE TabBorder so left tab's right edge overlaps right tab's left edge)
     let tab_font_px = 18.5;
-    for idx in (0..5).rev() {
+    let tab_count = tab_labels.len();
+    for idx in (0..tab_count).rev() {
         if idx == active_tab {
             continue;
         }
         let label = tab_labels[idx];
         let disabled = idx == 2 && !game_tab_enabled;
         let rect = [
-            root.top_tab_inactive_x[idx][0],
+            top_tab_inactive_x[idx][0],
             root.top_tab_inactive_y[0],
-            root.top_tab_inactive_x[idx][1],
+            top_tab_inactive_x[idx][1],
             root.top_tab_inactive_y[1],
         ];
         if let Some(key) = tab_probe_keys[idx] {
-            let probe_rect = [rect[0] + 2.0, rect[1], rect[2] - 2.0, rect[3]];
+            let probe_rect = [rect[0] + 4.0, rect[1], rect[2] - 4.0, rect[3]];
             stack = stack.push(place_native(
                 probe_rect,
                 ProbeWrap::new(key, label, iced_widget::Space::new().width(Length::Fill).height(Length::Fill)),
@@ -1617,15 +1684,11 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     stack = stack.push(place_native(tab_frame_rect, NineSlicePanel::new(skin.tab_border.clone(), 1.0, 1.0)));
 
     // 6. Active top tab (drawn ON TOP of TabBorder)
-    if active_tab < 5 {
-        let rect = [
-            root.top_tab_x[active_tab][0],
-            root.top_tab_active_y[0],
-            root.top_tab_x[active_tab][1],
-            root.top_tab_active_y[1],
-        ];
+    if active_tab < tab_count {
+        let rect =
+            [top_tab_x[active_tab][0], root.top_tab_active_y[0], top_tab_x[active_tab][1], root.top_tab_active_y[1]];
         if let Some(key) = tab_probe_keys[active_tab] {
-            let probe_rect = [rect[0] + 2.0, rect[1], rect[2] - 2.0, rect[3]];
+            let probe_rect = [rect[0] + 4.0, rect[1], rect[2] - 4.0, rect[3]];
             stack = stack.push(place_native(
                 probe_rect,
                 ProbeWrap::new(

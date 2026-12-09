@@ -455,14 +455,16 @@ pub(crate) fn register_gfx_layout() {
 fn file_is_open(context: *mut c_void) -> bool {
     Pf(context as P).is_open()
 }
+// `FSFile::Read(v, 4)`: the bytes read land in `*v` itself, so a failed or short read leaves the rest of the old value
+// in place (as the C++ and the host op these replaced did).
 fn file_read_u32(context: *mut c_void, v: *mut u32) -> i32 {
-    let mut buf = [0u8; 4];
+    let mut buf = super::read_unaligned(v).to_ne_bytes();
     let r = super::cpp_file_read_bytes(context as P, &mut buf);
     super::write_unaligned(v, u32::from_ne_bytes(buf));
     r
 }
 fn file_read_i32(context: *mut c_void, v: *mut i32) -> i32 {
-    let mut buf = [0u8; 4];
+    let mut buf = super::read_unaligned(v).to_ne_bytes();
     let r = super::cpp_file_read_bytes(context as P, &mut buf);
     super::write_unaligned(v, i32::from_ne_bytes(buf));
     r
@@ -678,6 +680,17 @@ mod tests {
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.tiles.is_null() && a.unit == 0 && !a.keeps_unit);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_old_value() {
+        // wave 7 (877a8bae1) read into a zeroed local and always stored it: a failed read wrote 0 over `*v`
+        let f = memory_file();
+        let (mut u, mut i) = (0xdead_beef_u32, -7_i32);
+        assert_ne!((f.read_u32)(f.context, &mut u), 0);
+        assert_ne!((f.read_i32)(f.context, &mut i), 0);
+        memory_file_free(f.context);
+        assert_eq!((u, i), (0xdead_beef, -7));
     }
 
     #[test]

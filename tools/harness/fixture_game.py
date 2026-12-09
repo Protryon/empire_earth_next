@@ -238,10 +238,18 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
         row['editor_tab'] = post_st['editor_tab']
     if post_st.get('editor_trigger_sub') is not None:
         row['editor_trigger_sub'] = post_st['editor_trigger_sub']
+    if post_st.get('editor_players_page') is not None:
+        row['editor_players_page'] = post_st['editor_players_page']
+    if post_st.get('editor_ui_hidden') is not None:
+        row['editor_ui_hidden'] = post_st['editor_ui_hidden']
     if post_st.get('iced_editor_tab') is not None:
         row['iced_editor_tab'] = post_st['iced_editor_tab']
     if post_st.get('iced_trigger_sub') is not None:
         row['iced_trigger_sub'] = post_st['iced_trigger_sub']
+    if post_st.get('iced_players_page') is not None:
+        row['iced_players_page'] = post_st['iced_players_page']
+    if post_st.get('iced_ui_hidden') is not None:
+        row['iced_ui_hidden'] = post_st['iced_ui_hidden']
     if post_tel.get('ticks') is not None:
         row['pt'] = post_tel['ticks']
     if post_box.get('selection') is not None:
@@ -604,7 +612,7 @@ CE_ADD_SCENARIO, CE_SAVE, CE_SELECTED, CE_NEW, CE_MAIN_SCREEN = 0x1803, 0x1807, 
 CE_NAME_EDIT, CE_FILE_LIST, CE_AVAILABLE_LIST, CE_SCENARIOS_LIST = 2, 10, 14, 40
 CE_SCENARIOS = ('UI Test A', 'UI Test B')
 CE_NAME = 4242   # the campaign's name (the fixture's editnum: a number into the name box)
-MESSAGE_BOX = 0xffffffff   # the message box (EEUIFError: UIForm id -1 as the fixture prints it)
+MESSAGE_BOX = 0xfffffffe   # the message box (EEUIFError: FORM_MODAL_DIALOG = u32::MAX - 1)
 
 
 def stage_campaign_scenarios(tree):
@@ -942,33 +950,28 @@ def editor(g, a, summary):
 # a button of the form on top: the iced widget (iclick by its probe key) when the form's screen is iced, else the
 # toolkit's screen event that button sends (the fixture's screenevent). A form whose switch is on must list the key.
 ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign', 34: 'custom_campaign',
-               33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save',
+               33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save', 4: 'load_save',
                20: 'scenario_picker', 23: 'splash', 26: 'random_map', 11: 'hud', 28: 'pause_menu', 29: 'chat_log',
                18: 'chat_input', 27: 'diplomacy', 3: 'save_game', 25: 'post_game', 9: 'game_tools',
-               7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor'}
-PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
-    8, 13, 20, 34, 33, 35, 19, 23
+               7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor',
+               MESSAGE_BOX: 'modal_dialog'}
+PLAY_CAMPAIGN, SP_LOAD, IN_GAME_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
+    8, 13, 4, 20, 34, 33, 35, 19, 23
 PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE, CIV_LOAD = \
     28, 29, 18, 27, 3, 25, 7, 15, 16, 17
 EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x0607, sp_load=0x0605,
           pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205,
-          cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305, si_back=0x1303,
+          cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305,
+          si_back=0x1303, si_briefing=0x1304, si_hints=0x1305, si_history=0x1306, si_map=0x1307,
           mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
-          go_return=0x1c01, go_resign=0x1c02, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
-          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307, pgs_exit=0x1908,
+          go_return=0x1c01, go_resign=0x1c02, go_load=0x1c05, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
+          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307,
+          pgs_summary=0x1901, pgs_timeline=0x1902, pgs_military=0x1903, pgs_economy=0x1904,
+          pgs_epoch=0x1905, pgs_society=0x1906, pgs_misc=0x1907, pgs_exit=0x1908,
           editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
-          editors_civ=0x0905, cb_show_name=0x0701, cb_show_save=0x0705, cb_cancel_save=0x0706, cb_cancel_name=0x0708,
-          cb_cancel=0x0710, ce_main=0x180d, cb_show_load=0x0703, cb_cancel_load=0x0707, go_settings=0x1c0b,
-          si_briefing=0x1304, si_hints=0x1305, si_history=0x1306, si_map=0x1307, pgs_tab=0x1901)
-# the post-game summary's tabs after the first (post_game.rs TABS: their probe keys, their toolkit events 0x1901 + n)
-POST_GAME_TABS = (('timeline', 1), ('military', 2), ('economy', 3), ('epoch', 4), ('society', 5), ('misc', 6))
-# the editor's Players tab's page buttons (editor_players.rs: x = 0, 150, ..., 600, w 150, h 25): the iced probe key,
-# the toolkit's button centre, the milestone (page 1 is editor-players-tab itself)
-EDITOR_PLAYERS_PAGES = (('esub_players_diplomacy', 225, 12, 'editor-players-page2'),
-                        ('esub_players_ai', 375, 12, 'editor-players-ai'),
-                        ('esub_tab_tech', 525, 12, 'editor-players-tech'),
-                        ('esub_players_options', 675, 12, 'editor-players-options'),
-                        ('esub_players_general', 75, 12, None))
+          editors_civ=0x0905, cb_show_name=0x0701, cb_show_load=0x0703, cb_show_save=0x0705,
+          cb_cancel_save=0x0706, cb_cancel_load=0x0707, cb_cancel_name=0x0708,
+          cb_cancel=0x0710, ce_main=0x180d, go_settings=0x1c0b)
 TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
 # the HUD's selection states' ticks: each 1,000 PTs past the one before, past the lag of an input given while halted
@@ -1078,7 +1081,7 @@ def editor_trigger_sub(g, a, coverage, form, sub_idx, key, what):
 
 
 def editor_trigger_new_entry(g, a, coverage, form, what):
-    """Create a live entry on the active trigger sub-tab so the detail workbench (conditions/effects/areas) renders."""
+    """Create a live entry on the active trigger sub-tab so the detail workbench (conditions/effects/objects/areas) renders."""
     wanted = bool(iced_switches(a) & {'editor_triggers'})
     listing = iced_listing(g, form, wanted, keys=('et_btn_new',))
     seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
@@ -1097,66 +1100,57 @@ def editor_trigger_new_entry(g, a, coverage, form, what):
     time.sleep(1.0)
 
 
-def screen_event(g, form, event, then, what, timeout=60):
-    """The form's screen event `event` (the fixture's screenevent, either toolkit) -> the state once a form of `then`
-    is on top."""
-    seq = g.command(f'screenevent {form} {event}')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
-    g.note(f'UI {what}: form {form} screenevent {event:#x} -> form {st["form"]}')
-    return st
-
-
-def editor_players_page(g, a, cov, form, key, x, y, what):
-    """A page of the editor's Players tab: its iced button `key` (iclick) when the sub-dialogs are iced, else a click
-    on the toolkit's button at its design point (x, y)."""
+def editor_players_page(g, a, coverage, form, page_idx, key, what):
+    """Switch to one of the 5 Players sub-pages (0=Page1, 1=Page2, 2=AI, 3=Tech, 4=Options/Diplomacy)."""
     wanted = bool(iced_switches(a) & {'editor_subscreens'})
     listing = iced_listing(g, form, wanted, keys=(key,))
-    seen = cov.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
-                                         clicked=[]))
-    match = [i for i, w in listing.items() if w['key'] == key]
-    if wanted and not match:
-        raise RuntimeError(f'{what}: no iced widget {key!r} on the players tab: {sorted(w["key"] for w in listing.values())}')
+    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                              clicked=[]))
+    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
+    match = [(i, w['key']) for i, w in listing.items() if w['key'] == key]
     if match:
-        seq = g.command(f'iclick {form} {match[0]}')
+        seq = g.command(f'iclick {form} {match[0][0]}')
         g.wait(lambda s: s['command'] >= seq, what, 30)
         if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
-        seen['clicked'].append(key)
-        g.note(f'UI {what}: iclick {key}')
-        time.sleep(1.5)
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
+        seen['clicked'].append(match[0][1])
+        g.note(f'UI {what}: iclick {match[0][1]}')
     else:
-        lclick(g, form, x, y, what)
+        # Top 5 EESETab buttons: x = 0, 151, 302, 453, 604; w = 150, h = 25 (screens/editor_players.rs:678-688).
+        lclick(g, form, 75 + page_idx * 151, 12, what, settle=0.5)
+    time.sleep(1.5)
 
 
-def editor_hide_ui(g, a, cov, form, hide):
-    """The Hide UI box of the editor's triggers tab: its iced box (et_chk_hide_ui) when the triggers screen is iced,
-    else the toolkit's box set (editorstep check). Then the live round trip: the toolkit's game view must be the full one
-    (hidden) or the panels' (shown) ("editorstep view": hidden=1|0), and the iced screen must draw its hidden mode
-    (only the box) or its panels again."""
-    what = 'Hide UI ' + ('on' if hide else 'off')
-    key = 'et_chk_hide_ui'
-    wanted = bool(iced_switches(a) & {'editor_triggers'})
-    listing = iced_listing(g, form, wanted, keys=(key,))
-    match = [i for i, w in listing.items() if w['key'] == key]
-    if wanted and not match:
-        raise RuntimeError(f'{what}: the iced triggers screen lists no {key}')
+def editor_toggle_hide_ui(g, a, coverage, form, what):
+    """Toggle the Scenario Editor Hide UI checkbox (849, 718, 20x20) on the Triggers tab."""
+    wanted = bool(iced_switches(a) & {'editor_triggers', 'scenario_editor'})
+    listing = iced_listing(g, form, wanted, keys=('et_chk_hide_ui', 'se_chk_hide_ui'))
+    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                              clicked=[]))
+    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
+    match = [(i, w['key']) for i, w in listing.items() if w['key'] in ('et_chk_hide_ui', 'se_chk_hide_ui')]
     if match:
-        seq = g.command(f'iclick {form} {match[0]}')
+        seq = g.command(f'iclick {form} {match[0][0]}')
         g.wait(lambda s: s['command'] >= seq, what, 30)
         if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
-        cov.setdefault('editor', dict(switch='editor_triggers', keys=[], clicked=[]))['clicked'].append(key)
-    else:   # the toolkit's box set as its click sets it (CheckSetChecked fires the box's checked / unchecked event)
-        editor_step(g, form, f'check 0x12 {0 if hide else 1}')   # EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
+        seen['clicked'].append(match[0][1])
+        g.note(f'UI {what}: iclick {match[0][1]}')
+    else:
+        # Click left side of Hide UI checkbox (849..869, 718..738) strictly left of the minimap (x >= 854.16).
+        lclick(g, form, 851, 728, what, settle=0.5)
     time.sleep(1.5)
+    # the live round trip: the toolkit's game view hidden (606 high) or shown (447), and the iced triggers screen
+    # drawing only its box when hidden, its panels again when shown
+    hide = what.endswith(' on')
     view = ' '.join(editor_step(g, form, 'view'))
     if f'hidden={int(hide)}' not in view:
-        raise RuntimeError(f'{what}: the toolkit\'s editor view says {view!r}')
-    if wanted:
+        raise RuntimeError(f"{what}: the toolkit editor's view says {view!r}")
+    if wanted and iced_switches(a) & {'editor_triggers'}:
         keys = {w['key'] for w in g.state()['iced'].values()}
-        panels = any(k.startswith('et_') and k != key for k in keys)
-        if key not in keys or panels == hide:
-            raise RuntimeError(f'{what}: the iced editor draws {sorted(keys)} (panels expected {not hide})')
+        panels = any(k.startswith('et_') and k != 'et_chk_hide_ui' for k in keys)
+        if 'et_chk_hide_ui' not in keys or panels == hide:
+            raise RuntimeError(f'{what}: the iced triggers screen draws {sorted(keys)} (panels expected {not hide})')
     g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
 
 
@@ -1188,18 +1182,17 @@ def iced_tour(g, a, summary):
     press(g, a, cov, EDITORS, 'civ_builder', EV['editors_civ'], (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
     assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
+    seq_name = g.command(f'screenevent {CIV_BUILDER} {EV["cb_show_name"]}')
+    g.wait(lambda s: s['command'] >= seq_name and s['form'] == CIV_NAME, 'civilization name dialog', 60)
+    time.sleep(0.5)
+    ms('civ-name', CIV_NAME, differ='civ-builder')
+    press(g, a, cov, CIV_NAME, 'new_civ_cancel', EV['cb_cancel_name'], (CIV_BUILDER,), 'name dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'save_civ', EV['cb_show_save'], (CIV_SAVE,), 'civilization save dialog')
-    ms('civ-save', CIV_SAVE)
+    ms('civ-save', CIV_SAVE, differ='civ-builder')
     press(g, a, cov, CIV_SAVE, 'save_cancel', EV['cb_cancel_save'], (CIV_BUILDER,), 'save dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'load_civ', EV['cb_show_load'], (CIV_LOAD,), 'civilization load dialog')
-    time.sleep(0.5)   # the file list fills
-    ms('civ-load', CIV_LOAD)
+    ms('civ-load', CIV_LOAD, differ='civ-save')
     press(g, a, cov, CIV_LOAD, 'load_cancel', EV['cb_cancel_load'], (CIV_BUILDER,), 'load dialog cancelled')
-    # the name dialog: its New button is hidden when the builder is entered from Game Tools (as the original's), so
-    # the dialog is opened by the button's own event (both toolkits; the iced screen draws the form the event shows)
-    screen_event(g, CIV_BUILDER, EV['cb_show_name'], (CIV_NAME,), 'civilization name dialog')
-    ms('civ-name', CIV_NAME)
-    press(g, a, cov, CIV_NAME, 'new_civ_cancel', EV['cb_cancel_name'], (CIV_BUILDER,), 'name dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'exit_civ', EV['cb_cancel'], (EDITORS, MAIN), 'civilization builder closed', 120)
     time.sleep(0.5)
     if g.state()['form'] == MAIN:
@@ -1210,16 +1203,18 @@ def iced_tour(g, a, summary):
     ms('editor', form)
     editor_tab(g, a, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
     ms('editor-players-tab', form, differ='editor')
-    for key, x, y, name in EDITOR_PLAYERS_PAGES:
-        editor_players_page(g, a, cov, form, key, x, y, name or 'editor-players-page1')
-        if name:
-            ms(name, form, differ='editor-players-tab')
+    prev_pl = 'editor-players-tab'
+    for name, page_idx, key in (('editor-players-page2', 1, 'esub_players_diplomacy'),
+                                ('editor-players-ai', 2, 'esub_players_ai'),
+                                ('editor-tech-tab', 3, 'esub_tab_tech'),
+                                ('editor-players-options', 4, 'esub_players_options')):
+        editor_players_page(g, a, cov, form, page_idx, key, name)
+        ms(name, form, differ=prev_pl)
+        prev_pl = name
+    editor_tab(g, a, cov, form, 6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')
+    ms('editor-instructions-tab', form, differ=prev_pl)
     editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
-    ms('editor-triggers-tab', form, differ='editor-players-tab')
-    # Hide UI (the box the triggers tab shows: its view 447 high, 606 hidden): on, captured, off again
-    editor_hide_ui(g, a, cov, form, True)
-    ms('editor-hidden-ui', form, differ='editor-triggers-tab')
-    editor_hide_ui(g, a, cov, form, False)
+    ms('editor-triggers-tab', form, differ='editor-instructions-tab')
     prev_trig = 'editor-triggers-tab'
     for name, sub_idx, key in (('editor-triggers-conditions', 1, 'et_tab_conditions'),
                                ('editor-triggers-effects', 2, 'et_tab_effects'),
@@ -1229,15 +1224,15 @@ def iced_tour(g, a, summary):
         editor_trigger_new_entry(g, a, cov, form, f'{name} new entry')
         ms(name, form, differ=prev_trig)
         prev_trig = name
+    editor_toggle_hide_ui(g, a, cov, form, 'editor-hidden-ui on')
+    ms('editor-hidden-ui', form, differ=prev_trig)
+    editor_toggle_hide_ui(g, a, cov, form, 'editor-hidden-ui off')
     editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
     ms('editor-terrain-tab', form, differ=prev_trig)
-    prev_tab = 'editor-terrain-tab'
-    for tab, keys, name in ((1, ('se_tab_elevation',), 'editor-elevation-tab'),
-                            (3, ('se_tab_units',), 'editor-units-tab'),
-                            (6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')):
-        editor_tab(g, a, cov, form, tab, keys, name)
-        ms(name, form, differ=prev_tab)
-        prev_tab = name
+    editor_tab(g, a, cov, form, 1, ('se_tab_elevation',), 'editor-elevation-tab')
+    ms('editor-elevation-tab', form, differ='editor-terrain-tab')
+    editor_tab(g, a, cov, form, 3, ('se_tab_units',), 'editor-units-tab')
+    ms('editor-units-tab', form, differ='editor-elevation-tab')
     editor_tab(g, a, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
     editor_step(g, form, 'blank 40 40 3')
     time.sleep(1.5)
@@ -1268,14 +1263,17 @@ def iced_tour(g, a, summary):
     press(g, a, cov, CAMPAIGN_SCENARIO, 'start', EV['cs_start'], (SCENARIO_INTRO,), 'scenario intro')
     time.sleep(1.0)
     ms('scenario-intro', SCENARIO_INTRO)
-    for key, event, name in (('history', EV['si_history'], 'scenario-intro-history'),
-                             ('hints', EV['si_hints'], 'scenario-intro-hints'),
-                             ('map', EV['si_map'], 'scenario-intro-map'),
-                             ('briefing', EV['si_briefing'], None)):
-        press(g, a, cov, SCENARIO_INTRO, key, event, (SCENARIO_INTRO,), f'scenario intro {key} page')
-        time.sleep(1.0)
-        if name:
-            ms(name, SCENARIO_INTRO, differ='scenario-intro')
+    prev_si = 'scenario-intro'
+    blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
+    for name, key, ev_key in (
+        ('scenario-intro-hints', 'hints', 'si_hints'),
+        ('scenario-intro-history', 'history', 'si_history'),
+        ('scenario-intro-map', 'map', 'si_map'),
+    ):
+        press(g, a, cov, SCENARIO_INTRO, key, EV[ev_key], (SCENARIO_INTRO,), name)
+        time.sleep(0.5)
+        ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
+        prev_si = name
     st = press(g, a, cov, SCENARIO_INTRO, 'back', EV['si_back'], (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
         press(g, a, cov, CAMPAIGN_SCENARIO, 'back', EV['cs_back'], (PLAY_CAMPAIGN,), 'campaign scenario closed')
@@ -1479,6 +1477,47 @@ def iced_tour(g, a, summary):
     time.sleep(1)
     ms('save-game', SAVE_GAME)
     press(g, a, cov, SAVE_GAME, 'cancel', EV['sl_cancel'], (PAUSE, GAME), 'save game cancelled')
+    # In-Game Load Game (Form 4) via Pause Menu -> Play Saved Game
+    if g.state()['form'] != PAUSE:
+        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for in-game load')
+    press(g, a, cov, PAUSE, 'play_saved_game', EV['go_load'], (IN_GAME_LOAD,), 'in-game load')
+    time.sleep(1)
+    ms('in-game-load', IN_GAME_LOAD)
+    ig_wanted = ICED_SWITCH.get(IN_GAME_LOAD) in iced_switches(a)
+    ig_listing = iced_listing(g, IN_GAME_LOAD, ig_wanted, keys=('cancel',))
+    ig_seen = cov.setdefault(str(IN_GAME_LOAD), dict(switch=ICED_SWITCH.get(IN_GAME_LOAD), iced=bool(ig_listing),
+                                                     keys=sorted({w['key'] for w in ig_listing.values()}), clicked=[]))
+    if ig_wanted and not ig_listing:
+        raise RuntimeError(f'in-game load cancelled: form {IN_GAME_LOAD} (load_save on) lists no iced widget')
+    ig_match = [i for i, w in ig_listing.items() if w['key'] == 'cancel']
+    if ig_match:
+        seq = g.command(f'iclick {IN_GAME_LOAD} {ig_match[0]}')
+        ig_seen['clicked'].append('cancel')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'in-game load cancelled', 60)
+    else:
+        seq = g.command(f'click {IN_GAME_LOAD} 2')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'in-game load cancelled', 60)
+    # Generic modal confirmation dialog (EEUIFError Question Yes/No) via Pause Menu -> Resign -> No
+    if g.state()['form'] != PAUSE:
+        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for confirm dialog')
+    press(g, a, cov, PAUSE, 'resign', EV['go_resign'], (MESSAGE_BOX,), 'confirm dialog')
+    time.sleep(1)
+    ms('confirm-dialog', MESSAGE_BOX)
+    md_wanted = ICED_SWITCH.get(MESSAGE_BOX) in iced_switches(a)
+    md_listing = iced_listing(g, MESSAGE_BOX, md_wanted, keys=('no',))
+    md_seen = cov.setdefault(str(MESSAGE_BOX), dict(switch=ICED_SWITCH.get(MESSAGE_BOX), iced=bool(md_listing),
+                                                    keys=sorted({w['key'] for w in md_listing.values()}), clicked=[]))
+    if md_wanted and not md_listing:
+        raise RuntimeError(f'confirm dialog dismissed: form {MESSAGE_BOX} (modal_dialog on) lists no iced widget')
+    md_match = [i for i, w in md_listing.items() if w['key'] == 'no']
+    if md_match:
+        seq = g.command(f'iclick {MESSAGE_BOX} {md_match[0]}')
+        md_seen['clicked'].append('no')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
+    else:
+        win_w, win_h = g.state().get('window') or (1024, 768)
+        seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * 575 / 1024)} {int(win_h * 478 / 768)}')
+        g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
     # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
@@ -1489,10 +1528,19 @@ def iced_tour(g, a, summary):
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
     time.sleep(1.0)
     ms('post-game', POST_GAME)
-    for key, n in POST_GAME_TABS:
-        press(g, a, cov, POST_GAME, f'tab_{key}', EV['pgs_tab'] + n, (POST_GAME,), f'post-game {key} tab')
-        time.sleep(1.0)
-        ms(f'post-game-{key}', POST_GAME, differ='post-game')
+    prev_pgs = 'post-game'
+    for name, key, ev_key in (
+        ('post-game-timeline', 'tab_timeline', 'pgs_timeline'),
+        ('post-game-military', 'tab_military', 'pgs_military'),
+        ('post-game-economy', 'tab_economy', 'pgs_economy'),
+        ('post-game-epoch', 'tab_epoch', 'pgs_epoch'),
+        ('post-game-society', 'tab_society', 'pgs_society'),
+        ('post-game-misc', 'tab_misc', 'pgs_misc'),
+    ):
+        press(g, a, cov, POST_GAME, key, EV[ev_key], (POST_GAME,), name)
+        time.sleep(0.5)
+        ms(name, POST_GAME, differ=prev_pgs)
+        prev_pgs = name
     press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]

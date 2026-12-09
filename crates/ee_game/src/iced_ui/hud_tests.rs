@@ -993,3 +993,56 @@ fn pixels_one_unit_several_units_building_and_training_queue() {
         }
     }
 }
+
+#[test]
+fn portrait_training_progress_overlay_renders_only_when_active() {
+    theme::load_test_fonts();
+    let idle_snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+    assert_eq!(idle_snap.portrait_progress, PortraitProgress::default());
+
+    let mut active_snap = idle_snap.clone();
+    active_snap.portrait_progress = PortraitProgress { training: Some(0.5), improvement: None };
+
+    let render_rgba = |snap: Snapshot| -> Vec<u8> {
+        use iced_core::renderer::Headless;
+        let screen = HudScreen::new(Assets::synthetic(), snap);
+        let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        let mut elem = screen.view::<iced_tiny_skia::Renderer>(DESIGN);
+        let mut tree = iced_core::widget::Tree::new(&elem);
+        let node =
+            elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, DESIGN));
+        let viewport = Rectangle::with_size(DESIGN);
+        elem.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced_core::Theme::Dark,
+            &iced_core::renderer::Style { text_color: Color::WHITE },
+            iced_core::Layout::new(&node),
+            iced_core::mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        renderer.screenshot(iced_core::Size::new(DESIGN.width as u32, DESIGN.height as u32), 1.0, Color::BLACK)
+    };
+
+    let idle_rgba = render_rgba(idle_snap);
+    let active_rgba = render_rgba(active_snap);
+    assert_ne!(idle_rgba, active_rgba, "active training progress must paint over the unit portrait");
+
+    // Sample the portrait region (`CTL_PORTRAIT` = 42) in the active render: left side greener, right side redder.
+    let db = Form11Db::builtin();
+    let portrait = db.controls.iter().find(|c| c.index == CTL_PORTRAIT).expect("portrait control");
+    let x0 = (portrait.rect_frac[0] * DESIGN.width).round() as usize;
+    let x1 = (portrait.rect_frac[2] * DESIGN.width).round() as usize;
+    let y0 = (portrait.rect_frac[1] * DESIGN.height).round() as usize;
+    let y1 = (portrait.rect_frac[3] * DESIGN.height).round() as usize;
+    let cy = (y0 + y1) / 2;
+    let lx = x0 + (x1 - x0) / 4;
+    let rx = x0 + 3 * (x1 - x0) / 4;
+    let stride = DESIGN.width as usize * 4;
+    let left_off = cy * stride + lx * 4;
+    let right_off = cy * stride + rx * 4;
+    let (lr, lg) = (active_rgba[left_off], active_rgba[left_off + 1]);
+    let (rr, rg) = (active_rgba[right_off], active_rgba[right_off + 1]);
+    assert!(lg > lr, "left half of training portrait must be green-tinted (r={lr}, g={lg})");
+    assert!(rr > rg, "right half of training portrait must be red-tinted (r={rr}, g={rg})");
+}

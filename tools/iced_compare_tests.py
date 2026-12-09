@@ -539,6 +539,48 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertTrue(rep3['passed'], rep3['failures'])
             self.assertTrue(rep3['milestones']['editor-triggers-conditions']['state_match'])
 
+    def test_iced_probe_players_page_and_ui_hidden_checks(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+
+            # 1. Players sub-page mismatch on iced probe must FAIL even at 0% pixel diff
+            txt_pp_a = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 5 trigger_sub -1 players_page 2 ui_hidden 0\n'
+            txt_pp_b_bad = txt_pp_a + 'iced_editor_tab 5 iced_trigger_sub -1 iced_players_page 0 iced_ui_hidden 0\n'
+            ev_a, ev_b = make_pair(base / 'pp_bad', 'editor-players-ai', diff_pixels=0,
+                                   txt_a=txt_pp_a, txt_b=txt_pp_b_bad)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_pp_bad', expected_size=(10, 10),
+                                            expected_milestones=('editor-players-ai',))
+            self.assertFalse(rep['passed'])
+            self.assertIn('iced probe players sub-page mismatch',
+                          rep['milestones']['editor-players-ai']['state_mismatch_reason'])
+
+            # 2. Matching players sub-page on both A and B -> PASS
+            txt_pp_b_ok = txt_pp_a + 'iced_editor_tab 5 iced_trigger_sub -1 iced_players_page 2 iced_ui_hidden 0\n'
+            ev_a2, ev_b2 = make_pair(base / 'pp_ok', 'editor-players-ai', diff_pixels=0,
+                                     txt_a=txt_pp_a, txt_b=txt_pp_b_ok)
+            rep2 = iced_compare.compare_runs(ev_a2, ev_b2, base / 'out_pp_ok', expected_size=(10, 10),
+                                             expected_milestones=('editor-players-ai',))
+            self.assertTrue(rep2['passed'], rep2['failures'])
+
+            # 3. Hide UI mismatch on iced probe must FAIL
+            txt_hu_a = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub -1 players_page -1 ui_hidden 1\n'
+            txt_hu_b_bad = txt_hu_a + 'iced_editor_tab 4 iced_trigger_sub -1 iced_players_page -1 iced_ui_hidden 0\n'
+            ev_a3, ev_b3 = make_pair(base / 'hu_bad', 'editor-hidden-ui', diff_pixels=0,
+                                     txt_a=txt_hu_a, txt_b=txt_hu_b_bad)
+            rep3 = iced_compare.compare_runs(ev_a3, ev_b3, base / 'out_hu_bad', expected_size=(10, 10),
+                                             expected_milestones=('editor-hidden-ui',))
+            self.assertFalse(rep3['passed'])
+            self.assertIn('iced probe ui_hidden mismatch',
+                          rep3['milestones']['editor-hidden-ui']['state_mismatch_reason'])
+
+            # 4. Matching Hide UI on both A and B -> PASS
+            txt_hu_b_ok = txt_hu_a + 'iced_editor_tab 4 iced_trigger_sub -1 iced_players_page -1 iced_ui_hidden 1\n'
+            ev_a4, ev_b4 = make_pair(base / 'hu_ok', 'editor-hidden-ui', diff_pixels=0,
+                                     txt_a=txt_hu_a, txt_b=txt_hu_b_ok)
+            rep4 = iced_compare.compare_runs(ev_a4, ev_b4, base / 'out_hu_ok', expected_size=(10, 10),
+                                             expected_milestones=('editor-hidden-ui',))
+            self.assertTrue(rep4['passed'], rep4['failures'])
+
     def test_per_region_diff_limits_catch_wrong_region_under_global_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)
