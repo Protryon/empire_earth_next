@@ -121,6 +121,76 @@ impl Default for EeUnitsComplexDopFields {
     }
 }
 
+impl Default for EeUnitsDopFields {
+    fn default() -> Self {
+        Self {
+            mTile: std::ptr::null_mut(),
+            mUnit: std::ptr::null_mut(),
+            mPlayer: std::ptr::null_mut(),
+            mIsComplex: false,
+        }
+    }
+}
+
+/// Rust-owned `EEDoppelganger` / `EEComplexDoppelganger` allocation (`EeUnitsDopFields` at offset 0, followed by
+/// `EeUnitsComplexDopFields` at the C++ second-base alignment).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DoppelgangerObj {
+    pub base: EeUnitsDopFields,
+    pub complex: EeUnitsComplexDopFields,
+}
+
+thread_local! {
+    static DOPPELGANGERS: std::cell::RefCell<std::collections::HashMap<u64, Box<DoppelgangerObj>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Allocates a Rust-owned [`DoppelgangerObj`] and returns its stable handle address.
+pub fn new_doppelganger(is_complex: bool) -> u64 {
+    let mut obj = Box::new(DoppelgangerObj::default());
+    obj.base.mIsComplex = is_complex;
+    let handle = std::ptr::from_ref(&*obj) as usize as u64;
+    DOPPELGANGERS.with(|m| {
+        m.borrow_mut().insert(handle, obj);
+    });
+    handle
+}
+
+/// Shared checked access to a live [`DoppelgangerObj`] by handle.
+pub fn with_doppelganger<R>(handle: u64, f: impl FnOnce(&DoppelgangerObj) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    DOPPELGANGERS.with(|m| m.borrow().get(&handle).map(|obj| f(obj)))
+}
+
+/// Mutable checked access to a live [`DoppelgangerObj`] by handle.
+pub fn with_doppelganger_mut<R>(handle: u64, f: impl FnOnce(&mut DoppelgangerObj) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    DOPPELGANGERS.with(|m| m.borrow_mut().get_mut(&handle).map(|obj| f(obj)))
+}
+
+/// Returns the stable raw pointer of a live [`DoppelgangerObj`] for transitional FFI callbacks.
+pub fn doppelganger_ptr(handle: u64) -> *mut std::ffi::c_void {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    DOPPELGANGERS.with(|m| {
+        m.borrow().get(&handle).map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(&**obj).cast_mut().cast())
+    })
+}
+
+/// Removes and drops a live [`DoppelgangerObj`] by handle.
+pub fn remove_doppelganger(handle: u64) -> Option<Box<DoppelgangerObj>> {
+    if handle == 0 {
+        return None;
+    }
+    DOPPELGANGERS.with(|m| m.borrow_mut().remove(&handle))
+}
+
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
 pub struct EeCxxPlayer {
     _opaque: [u8; 0],
