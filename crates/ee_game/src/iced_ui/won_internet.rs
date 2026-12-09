@@ -1961,7 +1961,7 @@ impl<'a> WonLoginView<'a> {
                 .size(body_px)
                 .font(font_norm)
                 .padding([3.0 * sy, 6.0 * sx])
-                .style(input_style);
+                .style(transparent_input_style);
             let user_probed: Element<'a, Message, R> =
                 maybe_probe("won_login_username", s.login_form.username.clone(), user_input.into());
 
@@ -1972,7 +1972,7 @@ impl<'a> WonLoginView<'a> {
                 .size(body_px)
                 .font(font_norm)
                 .padding([3.0 * sy, 6.0 * sx])
-                .style(input_style);
+                .style(transparent_input_style);
             let pass_probed: Element<'a, Message, R> =
                 maybe_probe("won_login_password", "*".repeat(s.login_form.password.len()), pass_input.into());
 
@@ -2023,7 +2023,21 @@ impl<'a> WonLoginView<'a> {
                     .height(Length::Fill)
                     .align_y(alignment::Vertical::Center),
             ));
-            layers.push(place_design([250.0, 226.0, 482.0, 249.0], size, user_probed));
+            layers.push(place_design(
+                [250.0, 226.0, 463.0, 249.0],
+                size,
+                SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
+            ));
+            layers.push(place_design([252.0, 228.0, 461.0, 247.0], size, user_probed));
+            layers.push(place_design(
+                [463.0, 227.0, 481.0, 248.0],
+                size,
+                image(won.combo_button.baked_18x21[0].clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .filter_method(iced_core::image::FilterMethod::Nearest)
+                    .content_fit(iced_core::ContentFit::Fill),
+            ));
             layers.push(place_design(
                 [167.0, 259.0, 248.0, 281.0],
                 size,
@@ -2031,17 +2045,22 @@ impl<'a> WonLoginView<'a> {
                     .height(Length::Fill)
                     .align_y(alignment::Vertical::Center),
             ));
-            layers.push(place_design([250.0, 259.0, 482.0, 281.0], size, pass_probed));
-            layers.push(place_design([250.0, 286.0, 482.0, 306.0], size, remember_toggle));
+            layers.push(place_design(
+                [250.0, 259.0, 482.0, 282.0],
+                size,
+                SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
+            ));
+            layers.push(place_design([252.0, 261.0, 480.0, 280.0], size, pass_probed));
+            layers.push(place_design([250.0, 290.0, 482.0, 310.0], size, remember_toggle));
             if let Some(err) = s.login_form.error {
                 layers.push(place_design(
-                    [167.0, 308.0, 492.0, 324.0],
+                    [167.0, 312.0, 492.0, 328.0],
                     size,
                     text(t.error(err)).size((11.0 * sy).max(8.0)).font(font_bold).color(ERROR_RED),
                 ));
             }
-            layers.push(place_design([180.0, 326.0, 324.0, 355.0], size, create_btn));
-            layers.push(place_design([334.0, 326.0, 478.0, 355.0], size, login_btn));
+            layers.push(place_design([180.0, 332.0, 324.0, 361.0], size, create_btn));
+            layers.push(place_design([334.0, 332.0, 478.0, 361.0], size, login_btn));
         }
 
         // 2. Bottom-left panel: `GettingStartedCtrl` ("Options")
@@ -2193,12 +2212,22 @@ impl<'a> WonLoginView<'a> {
                     .size(body_px)
                     .font(font_norm)
                     .padding([2.0 * sy, 5.0 * sx])
-                    .style(input_style);
+                    .style(transparent_input_style);
                 if secure {
                     ti = ti.secure(true);
                 }
                 let probe_val = if secure { "*".repeat(val.len()) } else { val.to_owned() };
-                ProbeWrap::new(key, probe_val, ti).into()
+                Stack::with_children(vec![
+                    Element::from(SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }),
+                    container(ProbeWrap::new(key, probe_val, ti))
+                        .padding([2.0 * sy, 2.0 * sx])
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into(),
+                ])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
             };
 
         let newsletter_check: Element<'a, Message, R> = ProbeWrap::new(
@@ -2239,7 +2268,7 @@ impl<'a> WonLoginView<'a> {
         // Row 1: Username
         layers.push(place_design([537.0, 226.0, 665.0, 248.0], size, lbl(t.username.as_str())));
         layers.push(place_design(
-            [672.0, 226.0, 847.0, 248.0],
+            [671.0, 226.0, 847.0, 248.0],
             size,
             mk_input(&f.username, false, "won_create_user", Message::CreateUsernameChanged),
         ));
@@ -2250,7 +2279,7 @@ impl<'a> WonLoginView<'a> {
         // Row 2: Password
         layers.push(place_design([537.0, 278.0, 665.0, 300.0], size, lbl(t.password.as_str())));
         layers.push(place_design(
-            [672.0, 278.0, 847.0, 300.0],
+            [671.0, 278.0, 847.0, 300.0],
             size,
             mk_input(&f.password, true, "won_create_pass", Message::CreatePasswordChanged),
         ));
@@ -2261,7 +2290,7 @@ impl<'a> WonLoginView<'a> {
         // Row 3: Confirm Password
         layers.push(place_design([537.0, 330.0, 665.0, 352.0], size, lbl(t.reenter_password.as_str())));
         layers.push(place_design(
-            [672.0, 330.0, 847.0, 352.0],
+            [671.0, 330.0, 847.0, 352.0],
             size,
             mk_input(&f.confirm_password, true, "won_create_confirm", Message::CreateConfirmPasswordChanged),
         ));
@@ -2272,7 +2301,7 @@ impl<'a> WonLoginView<'a> {
         // Row 4: Email
         layers.push(place_design([537.0, 382.0, 665.0, 404.0], size, lbl(t.email.as_str())));
         layers.push(place_design(
-            [672.0, 382.0, 847.0, 404.0],
+            [671.0, 382.0, 847.0, 404.0],
             size,
             mk_input(&f.email, false, "won_create_email", Message::CreateEmailChanged),
         ));
@@ -2283,7 +2312,7 @@ impl<'a> WonLoginView<'a> {
         // Row 5: Birthdate (MM / DD / YYYY)
         layers.push(place_design([537.0, 434.0, 665.0, 456.0], size, lbl(t.birthdate.as_str())));
         layers.push(place_design(
-            [672.0, 434.0, 704.0, 456.0],
+            [671.0, 434.0, 704.0, 456.0],
             size,
             mk_input(&f.birth_month, false, "won_create_month", Message::CreateBirthMonthChanged),
         ));
@@ -2328,7 +2357,7 @@ impl<'a> WonLoginView<'a> {
         ));
 
         // Newsletter checkbox & centered Create button
-        layers.push(place_design([537.0, 488.0, 855.0, 524.0], size, newsletter_check));
+        layers.push(place_design([537.0, 481.0, 855.0, 515.0], size, newsletter_check));
         if let Some(err) = f.error {
             layers.push(place_design(
                 [537.0, 520.0, 855.0, 534.0],
@@ -2419,21 +2448,21 @@ impl<'a> WonLoginView<'a> {
         .into();
 
         layers.push(place_design(
-            [332.0, 165.0, 670.0, 184.0],
+            [332.0, 159.0, 670.0, 178.0],
             size,
             text(t.tou_title.as_str()).size(title_px).font(font_bold).color(Color::WHITE),
         ));
-        layers.push(place_design([672.0, 165.0, 690.0, 183.0], size, close_btn));
-        layers.push(place_design([332.0, 186.0, 692.0, 188.0], size, EtchedSeparator));
+        layers.push(place_design([672.0, 159.0, 690.0, 177.0], size, close_btn));
+        layers.push(place_design([332.0, 180.0, 692.0, 182.0], size, EtchedSeparator));
         layers.push(place_design(
             [337.0, 194.0, 687.0, 212.0],
             size,
             text(t.tou_agree.as_str()).size(body_px).font(font_norm).color(Color::WHITE),
         ));
         layers.push(place_design([337.0, 217.0, 687.0, 517.0], size, tou_box));
-        layers.push(place_design([337.0, 527.0, 687.0, 547.0], size, agree_check));
-        layers.push(place_design([432.0, 557.0, 507.0, 584.0], size, accept_btn));
-        layers.push(place_design([517.0, 557.0, 592.0, 584.0], size, decline_btn));
+        layers.push(place_design([337.0, 530.0, 687.0, 550.0], size, agree_check));
+        layers.push(place_design([432.0, 565.0, 507.0, 594.0], size, accept_btn));
+        layers.push(place_design([517.0, 565.0, 592.0, 594.0], size, decline_btn));
     }
 
     fn push_credits_layers<R: UiRenderer + 'static>(
@@ -2496,14 +2525,14 @@ impl<'a> WonLoginView<'a> {
         .into();
 
         layers.push(place_design(
-            [367.0, 237.0, 634.0, 255.0],
+            [367.0, 231.0, 634.0, 249.0],
             size,
             text(t.credits_title.as_str()).size(title_px).font(font_bold).color(Color::WHITE),
         ));
-        layers.push(place_design([636.0, 237.0, 654.0, 255.0], size, close_x));
-        layers.push(place_design([367.0, 256.0, 657.0, 258.0], size, EtchedSeparator));
-        layers.push(place_design([372.0, 252.0, 653.0, 485.0], size, credits_box));
-        layers.push(place_design([580.0, 495.0, 653.0, 522.0], size, close_btn));
+        layers.push(place_design([636.0, 231.0, 654.0, 249.0], size, close_x));
+        layers.push(place_design([367.0, 251.0, 657.0, 253.0], size, EtchedSeparator));
+        layers.push(place_design([372.0, 263.0, 653.0, 485.0], size, credits_box));
+        layers.push(place_design([583.0, 494.0, 656.0, 523.0], size, close_btn));
     }
 }
 
@@ -3806,6 +3835,17 @@ fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_in
     text_input::Style {
         background: INPUT_BG.into(),
         border: Border { color: border_color, width: 1.0, radius: 0.0.into() },
+        icon: Color::WHITE,
+        placeholder: MUTED_TEXT,
+        value: Color::WHITE,
+        selection: ROW_SELECTED_BG,
+    }
+}
+
+fn transparent_input_style(_theme: &iced_core::Theme, _status: text_input::Status) -> text_input::Style {
+    text_input::Style {
+        background: Color::TRANSPARENT.into(),
+        border: Border::default(),
         icon: Color::WHITE,
         placeholder: MUTED_TEXT,
         value: Color::WHITE,
