@@ -626,3 +626,155 @@ fn scrollbar_appears_only_when_upgrade_or_file_list_overflows() {
     assert!((bar_b.width - SCROLL_BAR_WIDTH).abs() < 0.5);
     assert!(((bar_b.x + bar_b.width) - (list_b.x + list_b.width)).abs() <= 2.0);
 }
+
+#[test]
+fn scroll_geometry_computes_thumb_position_and_clamping() {
+    // 400px tall bar -> 360px track, 20px thumb -> 340px thumb travel.
+    let g0 = ScrollGeometry::compute(400.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 0 });
+    assert_eq!(g0.max_scroll, 30);
+    assert_eq!(g0.page_size, 19);
+    assert_eq!(g0.track_top, 20.0);
+    assert_eq!(g0.track_height, 360.0);
+    assert_eq!(g0.thumb_height, 20.0);
+    assert_eq!(g0.thumb_y, 0.0);
+    assert_eq!(g0.step_up(), 0);
+    assert_eq!(g0.step_down(), 1);
+    assert_eq!(g0.page_up(), 0);
+    assert_eq!(g0.page_down(), 19);
+
+    // Midpoint scroll offset -> thumb halfway down travel.
+    let g_mid = ScrollGeometry::compute(400.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 15 });
+    assert_eq!(g_mid.thumb_y, 170.0);
+    assert_eq!(g_mid.offset_for_thumb_y(170.0), 15);
+    assert_eq!(g_mid.step_up(), 14);
+    assert_eq!(g_mid.step_down(), 16);
+    assert_eq!(g_mid.page_up(), 0);
+    assert_eq!(g_mid.page_down(), 30);
+
+    // End of list (and beyond) clamps to max_scroll and bottom of travel.
+    let g_end = ScrollGeometry::compute(400.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 999 });
+    assert_eq!(g_end.scroll_offset, 30);
+    assert_eq!(g_end.thumb_y, 340.0);
+    assert_eq!(g_end.step_down(), 30);
+    assert_eq!(g_end.page_down(), 30);
+    assert_eq!(g_end.offset_for_thumb_y(500.0), 30);
+    assert_eq!(g_end.offset_for_thumb_y(-10.0), 0);
+
+    // Delta stepping clamps cleanly at both ends.
+    assert_eq!(g_mid.step_by(-100), 0);
+    assert_eq!(g_mid.step_by(100), 30);
+    assert_eq!(g_mid.step_by(3), 18);
+    assert_eq!(g_mid.step_by(-3), 12);
+
+    // Short bar clamps thumb_height to track_height.
+    let g_tiny = ScrollGeometry::compute(50.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 10 });
+    assert_eq!(g_tiny.track_height, 10.0);
+    assert_eq!(g_tiny.thumb_height, 10.0);
+    assert_eq!(g_tiny.thumb_y, 0.0);
+}
+
+fn overflowing_civ_screen() -> CivBuilderScreen {
+    let mut snap = sample_snapshot(DialogSnapshot::None);
+    snap.main.available = (0..60)
+        .map(|i| UpgradeRow::Upgrade {
+            line: i,
+            upgrade_id: i,
+            label: format!("Bonus {i:02}"),
+            points: "15".into(),
+            selected: false,
+        })
+        .collect();
+    theme::load_test_fonts();
+    CivBuilderScreen::new(Assets::synthetic(), snap)
+}
+
+#[test]
+fn scrollbar_arrows_track_drag_and_wheel_work_in_simulator() {
+    use iced_core::{mouse, Event};
+
+    let mut s = overflowing_civ_screen();
+    let probes = probed_keys(&s);
+    let list_b = probes.iter().find(|(k, _)| *k == "available_list").expect("available_list").1;
+    let bar_b = probes.iter().find(|(k, _)| *k == "available_scrollbar").expect("available_scrollbar").1;
+
+    let click_at = |s: &mut CivBuilderScreen, pt: Point| -> Vec<Message> {
+        let mut sim = simulator(s);
+        sim.point_at(pt);
+        let _ = sim.simulate(ee_iced::events::click_at(pt));
+        let msgs: Vec<Message> = sim.into_messages().collect();
+        for m in &msgs {
+            s.update(m.clone());
+        }
+        msgs
+    };
+
+    let bar_cx = bar_b.x + bar_b.width * 0.5;
+    let up_pt = Point::new(bar_cx, bar_b.y + 10.0);
+    let down_pt = Point::new(bar_cx, bar_b.y + bar_b.height - 10.0);
+
+    // Up arrow at offset 0 stays clamped at 0.
+    assert!(click_at(&mut s, up_pt).is_empty());
+    assert_eq!(s.scroll_offset(ScrollList::Available), 0);
+
+    // Down arrow steps by 1 row.
+    let msgs = click_at(&mut s, down_pt);
+    assert_eq!(msgs, vec![Message::ScrollSet { list: ScrollList::Available, offset: 1 }]);
+    assert_eq!(s.scroll_offset(ScrollList::Available), 1);
+
+    // Up arrow steps back to 0.
+    let msgs = click_at(&mut s, up_pt);
+    assert_eq!(msgs, vec![Message::ScrollSet { list: ScrollList::Available, offset: 0 }]);
+    assert_eq!(s.scroll_offset(ScrollList::Available), 0);
+
+    // Track click below thumb pages down.
+    let track_below = Point::new(bar_cx, bar_b.y + bar_b.height * 0.5);
+    let msgs = click_at(&mut s, track_below);
+    assert_eq!(msgs.len(), 1);
+    let paged = s.scroll_offset(ScrollList::Available);
+    assert!(paged > 1, "expected page-down > 1, got {paged}");
+
+    // Track click above thumb pages back up to 0.
+    let track_above = Point::new(bar_cx, bar_b.y + SCROLL_BUTTON_SIZE + 5.0);
+    let _ = click_at(&mut s, track_above);
+    assert_eq!(s.scroll_offset(ScrollList::Available), 0);
+
+    // Thumb drag from top toward bottom updates offset smoothly.
+    let thumb_start = Point::new(bar_cx, bar_b.y + SCROLL_BUTTON_SIZE + 10.0);
+    let thumb_end = Point::new(bar_cx, bar_b.y + bar_b.height - SCROLL_BUTTON_SIZE - 10.0);
+    {
+        let mut sim = simulator(&s);
+        sim.point_at(thumb_start);
+        let _ = sim.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+        sim.point_at(thumb_end);
+        let _ = sim.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: thumb_end }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        for m in sim.into_messages() {
+            s.update(m);
+        }
+    }
+    let after_drag = s.scroll_offset(ScrollList::Available);
+    assert!(after_drag > paged, "drag to bottom should reach max_scroll (> {paged}), got {after_drag}");
+
+    // Mouse wheel over list viewport scrolls back up.
+    let list_center = Point::new(list_b.x + 40.0, list_b.y + list_b.height * 0.5);
+    {
+        let mut sim = simulator(&s);
+        sim.point_at(list_center);
+        let _ = sim.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y: 2.0 },
+        })]);
+        for m in sim.into_messages() {
+            s.update(m);
+        }
+    }
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(6));
+
+    // refresh_snapshot on same form preserves scroll offset; set_snapshot resets it.
+    let snap2 = s.snap.clone();
+    s.refresh_snapshot(snap2.clone());
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(6));
+    s.set_snapshot(snap2);
+    assert_eq!(s.scroll_offset(ScrollList::Available), 0);
+}

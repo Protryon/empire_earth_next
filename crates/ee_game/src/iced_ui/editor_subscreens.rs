@@ -21,7 +21,7 @@ use ee_iced::{
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView, UiRenderer,
 };
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
+use iced_widget::{button, column, container, image, row, text, Space, Stack};
 
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction};
 use super::theme;
@@ -100,12 +100,16 @@ pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
 
-// String table IDs (`editor_map.rs`, `editor_instructions.rs`, `editor_tscreen.rs`).
+// String table IDs (`editor_map.rs`, `editor_players.rs`, `editor_area.rs`, `editor_instructions.rs`, `editor_tscreen.rs`).
 const IDS_MAP_HEIGHT: u32 = 20001;
 const IDS_MAP_STYLE: u32 = 20002;
+const IDS_BLANK: u32 = 20005;
+const IDS_RANDOM: u32 = 20006;
 const IDS_SEED: u32 = 20007;
 const IDS_DEFAULT_TERRAIN: u32 = 20008;
+const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
+const IDS_PLAYERS_TABS: [u32; 5] = [20519, 20520, 20565, 20521, 20546];
 const IDS_WATER_DEPTH: u32 = 30484;
 const IDS_LAND_HEIGHT: u32 = 30485;
 const IDS_INSTR_MAP: u32 = 20543;
@@ -114,8 +118,16 @@ const IDS_INSTR_SOUND: u32 = 20545;
 const IDS_INSTR_TEXT: u32 = 20549;
 const IDS_INSTR_AFTERMATH: u32 = 20550;
 const IDS_INSTR_HINTS: u32 = 20551;
+const IDS_INSTR_IMPORT: u32 = 30471;
+const IDS_INSTR_EXPORT: u32 = 30472;
 const IDS_INSTR_LOCALIZATION: u32 = 30473;
+const IDS_AREA_NEW: u32 = 30304;
+const IDS_AREA_DUPLICATE: u32 = 30305;
+const IDS_AREA_DELETE: u32 = 30306;
 const IDS_AREA_NAME: u32 = 30307;
+const IDS_CENTER_CAMERA_ON_AREA: u32 = 30325;
+const IDS_SELECT_RECT_AREA: u32 = 30700;
+const IDS_SELECT_TOWN_TILE: u32 = 30702;
 
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
@@ -146,17 +158,6 @@ impl SubscreenKind {
         SubscreenKind::Groups,
         SubscreenKind::Tech,
     ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            SubscreenKind::Map => "Map",
-            SubscreenKind::Players => "Players",
-            SubscreenKind::Areas => "Areas",
-            SubscreenKind::Instructions => "Instructions",
-            SubscreenKind::Groups => "Groups",
-            SubscreenKind::Tech => "Tech",
-        }
-    }
 
     pub const fn probe_key(self) -> &'static str {
         match self {
@@ -204,11 +205,11 @@ pub enum MapMode {
 impl MapMode {
     pub const ALL: [MapMode; 3] = [MapMode::Blank, MapMode::Random, MapMode::ElevationFile];
 
-    pub const fn label(self) -> &'static str {
+    pub const fn string_id(self) -> u32 {
         match self {
-            MapMode::Blank => "Blank Map",
-            MapMode::Random => "Random Map",
-            MapMode::ElevationFile => "Elevation File",
+            MapMode::Blank => IDS_BLANK,
+            MapMode::Random => IDS_RANDOM,
+            MapMode::ElevationFile => IDS_SEED,
         }
     }
 
@@ -242,15 +243,6 @@ impl PlayersPage {
     pub const ALL: [PlayersPage; 4] =
         [PlayersPage::General, PlayersPage::Diplomacy, PlayersPage::Ai, PlayersPage::GameOptions];
 
-    pub const fn label(self) -> &'static str {
-        match self {
-            PlayersPage::General => "General",
-            PlayersPage::Diplomacy => "Diplomacy",
-            PlayersPage::Ai => "AI",
-            PlayersPage::GameOptions => "Game Options",
-        }
-    }
-
     pub const fn probe_key(self) -> &'static str {
         match self {
             PlayersPage::General => "esub_players_page_general",
@@ -270,14 +262,6 @@ pub enum DiplomaticStance {
 }
 
 impl DiplomaticStance {
-    pub const fn label(self) -> &'static str {
-        match self {
-            DiplomaticStance::Ally => "Ally",
-            DiplomaticStance::Neutral => "Neutral",
-            DiplomaticStance::Enemy => "Enemy",
-        }
-    }
-
     pub const fn next(self) -> Self {
         match self {
             DiplomaticStance::Ally => DiplomaticStance::Neutral,
@@ -295,10 +279,10 @@ pub enum AreaMode {
 }
 
 impl AreaMode {
-    pub const fn label(self) -> &'static str {
+    pub const fn string_id(self) -> u32 {
         match self {
-            AreaMode::Rectangle => "Rectangular Area",
-            AreaMode::TownTile => "Town Tile",
+            AreaMode::Rectangle => IDS_SELECT_RECT_AREA,
+            AreaMode::TownTile => IDS_SELECT_TOWN_TILE,
         }
     }
 }
@@ -345,6 +329,8 @@ pub struct Snapshot {
     pub active_subscreen: SubscreenKind,
     // Map
     pub map_mode: MapMode,
+    pub map_mode_labels: [String; 3],
+    pub create_map_label: String,
     pub map_props: Vec<PropertyRow>,
     // Players
     pub players_page: PlayersPage,
@@ -369,10 +355,15 @@ pub struct Snapshot {
     pub diplomacy: [[DiplomaticStance; 4]; 4],
     // Areas
     pub area_mode: AreaMode,
+    pub area_mode_labels: [String; 2],
+    pub area_list_labels: [String; 3],
+    pub area_center_label: String,
     pub areas_tree: Vec<TreeNode>,
     pub selected_area: Option<u32>,
     pub area_props: Vec<PropertyRow>,
     // Instructions
+    pub instr_import_label: String,
+    pub instr_export_label: String,
     pub instruction_media_props: Vec<PropertyRow>,
     pub instruction_text_props: Vec<PropertyRow>,
     // Groups
@@ -395,28 +386,30 @@ fn selected_list_text(host: &mut impl EditorSubscreensHost, control: u32) -> Str
     lines.get(sel).cloned().unwrap_or_default()
 }
 
-fn tr(host: &mut impl EditorSubscreensHost, id: u32, fallback: &str) -> String {
+fn tr(host: &mut impl EditorSubscreensHost, id: u32) -> String {
     let s = host.string(id);
     if s.is_empty() {
-        fallback.to_string()
+        #[cfg(test)]
+        panic!("missing string table entry for IDS {id}");
+        #[cfg(not(test))]
+        format!("<missing:{id}>")
     } else {
         s
     }
 }
 
-fn ctl_or_str(host: &mut impl EditorSubscreensHost, control: u32, id: u32, fallback: &str) -> String {
+fn ctl_or_str(host: &mut impl EditorSubscreensHost, control: u32, id: u32) -> String {
     let s = host.label_text(control);
     if !s.is_empty() {
         s
     } else {
-        tr(host, id, fallback)
+        tr(host, id)
     }
 }
 
-fn read_combo_row(host: &mut impl EditorSubscreensHost, ids: (u32, u32, u32, u32), fallback: &str) -> PropertyRow {
+fn read_combo_row(host: &mut impl EditorSubscreensHost, ids: (u32, u32, u32, u32)) -> PropertyRow {
     let (id, label_ctl, label_id, control) = ids;
-    let label =
-        if label_ctl != 0 { ctl_or_str(host, label_ctl, label_id, fallback) } else { tr(host, label_id, fallback) };
+    let label = if label_ctl != 0 { ctl_or_str(host, label_ctl, label_id) } else { tr(host, label_id) };
     let options = host.list_lines(control);
     let selected = host.list_selection(control).filter(|&i| i < options.len()).unwrap_or(0);
     PropertyRow { id, label, value: PropertyValue::Cycle { options, selected } }
@@ -440,14 +433,19 @@ impl Snapshot {
         } else {
             MapMode::Blank
         };
+        let map_mode_labels = core::array::from_fn(|i| {
+            let mode = MapMode::ALL[i];
+            ctl_or_str(host, mode.radio_control(), mode.string_id())
+        });
+        let create_map_label = ctl_or_str(host, CTL_MAP_CREATE, IDS_CREATE_MAP);
         let map_props = vec![
-            read_combo_row(host, (1, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH, CTL_MAP_WIDTH), "Width"),
-            read_combo_row(host, (2, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT, CTL_MAP_HEIGHT), "Height"),
-            read_combo_row(host, (3, 0, IDS_DEFAULT_TERRAIN, CTL_MAP_DEFAULT_TERRAIN), "Default Terrain"),
-            read_combo_row(host, (4, CTL_MAP_STYLE_LABEL, IDS_MAP_STYLE, CTL_MAP_STYLE), "Map Style"),
+            read_combo_row(host, (1, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH, CTL_MAP_WIDTH)),
+            read_combo_row(host, (2, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT, CTL_MAP_HEIGHT)),
+            read_combo_row(host, (3, 0, IDS_DEFAULT_TERRAIN, CTL_MAP_DEFAULT_TERRAIN)),
+            read_combo_row(host, (4, CTL_MAP_STYLE_LABEL, IDS_MAP_STYLE, CTL_MAP_STYLE)),
             PropertyRow {
                 id: 5,
-                label: ctl_or_str(host, CTL_MAP_SEED_LABEL, IDS_SEED, "Random Seed"),
+                label: ctl_or_str(host, CTL_MAP_SEED_LABEL, IDS_SEED),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_SEED_EDIT),
                     min: 0,
@@ -457,7 +455,7 @@ impl Snapshot {
             },
             PropertyRow {
                 id: 6,
-                label: ctl_or_str(host, CTL_MAP_WATER_DEPTH_LABEL, IDS_WATER_DEPTH, "Water Depth"),
+                label: ctl_or_str(host, CTL_MAP_WATER_DEPTH_LABEL, IDS_WATER_DEPTH),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_WATER_DEPTH),
                     min: 0,
@@ -467,7 +465,7 @@ impl Snapshot {
             },
             PropertyRow {
                 id: 7,
-                label: ctl_or_str(host, CTL_MAP_LAND_HEIGHT_LABEL, IDS_LAND_HEIGHT, "Land Height"),
+                label: ctl_or_str(host, CTL_MAP_LAND_HEIGHT_LABEL, IDS_LAND_HEIGHT),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_LAND_HEIGHT),
                     min: 0,
@@ -477,38 +475,24 @@ impl Snapshot {
             },
         ];
 
-        const TAB_FALLBACKS: [&str; 5] = ["Player Page 1", "Player Page 2", "AI Settings", "Tech Tree", "Options"];
-        let players_tab_labels = core::array::from_fn(|i| {
-            let s = host.label_text(CTL_PLAYERS_TABS[i]);
-            if s.is_empty() {
-                TAB_FALLBACKS[i].to_string()
-            } else {
-                s
-            }
-        });
-        let max_players_label = ctl_or_str(host, CTL_PLAYERS_MAX_LABEL, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, "Max Players");
-        let all_players_label = ctl_or_str(host, CTL_PLAYERS_ALL_LABEL, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, "All Players");
-        let resources_label = ctl_or_str(host, CTL_PLAYERS_RES_TITLE, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, "Resources");
-        const RES_FALLBACKS: [&str; 5] = ["Food", "Wood", "Stone", "Gold", "Iron"];
+        let players_tab_labels =
+            core::array::from_fn(|i| ctl_or_str(host, CTL_PLAYERS_TABS[i], IDS_PLAYERS_TABS[i]));
+        let max_players_label = ctl_or_str(host, CTL_PLAYERS_MAX_LABEL, EE_SCREENS_SEPL_IDS_MAX_PLAYERS);
+        let all_players_label = ctl_or_str(host, CTL_PLAYERS_ALL_LABEL, EE_SCREENS_SEPL_IDS_ALL_PLAYERS);
+        let resources_label = ctl_or_str(host, CTL_PLAYERS_RES_TITLE, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES);
         let resource_col_labels = core::array::from_fn(|i| {
-            ctl_or_str(
-                host,
-                CTL_PLAYERS_RES_COL_BASE + i as u32,
-                EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32,
-                RES_FALLBACKS[i],
-            )
+            ctl_or_str(host, CTL_PLAYERS_RES_COL_BASE + i as u32, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32)
         });
-        let start_epoch_label =
-            ctl_or_str(host, CTL_PLAYERS_START_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_START_EPOCH, "Start Epoch");
-        let end_epoch_label = ctl_or_str(host, CTL_PLAYERS_END_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_END_EPOCH, "End Epoch");
+        let start_epoch_label = ctl_or_str(host, CTL_PLAYERS_START_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_START_EPOCH);
+        let end_epoch_label = ctl_or_str(host, CTL_PLAYERS_END_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_END_EPOCH);
 
         let max_players_text = selected_list_text(host, CTL_PLAYERS_MAX_COMBO);
         let all_players_resources = core::array::from_fn(|i| host.label_text(CTL_PLAYERS_ALL_RES_BASE + i as u32));
         let all_players_start_epoch = selected_list_text(host, CTL_PLAYERS_ALL_START_EPOCH);
         let all_players_end_epoch = selected_list_text(host, CTL_PLAYERS_ALL_END_EPOCH);
 
-        let human_str = tr(host, EE_SCREENS_SEPL_IDS_SE_HUMAN, "Human");
-        let player_str = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER, "Player");
+        let human_str = tr(host, EE_SCREENS_SEPL_IDS_SE_HUMAN);
+        let player_str = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER);
         let mut player_rows = Vec::new();
         for p in 0..16u32 {
             let base = CTL_PLAYERS_ROW_BASE + p * CTL_PLAYERS_ROW_STRIDE;
@@ -544,6 +528,21 @@ impl Snapshot {
 
         let area_mode =
             if host.list_selection(CTL_AREA_MODE_COMBO) == Some(1) { AreaMode::TownTile } else { AreaMode::Rectangle };
+        let area_mode_lines = host.list_lines(CTL_AREA_MODE_COMBO);
+        let area_mode_labels = [
+            area_mode_lines
+                .first()
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .unwrap_or_else(|| tr(host, AreaMode::Rectangle.string_id())),
+            area_mode_lines
+                .get(1)
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .unwrap_or_else(|| tr(host, AreaMode::TownTile.string_id())),
+        ];
+        let area_list_labels = [tr(host, IDS_AREA_NEW), tr(host, IDS_AREA_DUPLICATE), tr(host, IDS_AREA_DELETE)];
+        let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BTN, IDS_CENTER_CAMERA_ON_AREA);
         let areas_tree: Vec<TreeNode> = host
             .list_lines(CTL_AREA_ENTRY_LIST)
             .into_iter()
@@ -555,7 +554,7 @@ impl Snapshot {
         let (area_rect, area_point, area_flags) = host.area_state();
         let mut area_props = vec![PropertyRow {
             id: 1,
-            label: ctl_or_str(host, CTL_AREA_NAME_LABEL, IDS_AREA_NAME, "Area Name"),
+            label: ctl_or_str(host, CTL_AREA_NAME_LABEL, IDS_AREA_NAME),
             value: PropertyValue::Text(host.label_text(CTL_AREA_NAME_EDIT)),
         }];
         if (area_flags & 2) != 0 {
@@ -596,38 +595,32 @@ impl Snapshot {
             ]);
         }
 
+        let instr_import_label = ctl_or_str(host, CTL_INSTR_IMPORT, IDS_INSTR_IMPORT);
+        let instr_export_label = ctl_or_str(host, CTL_INSTR_EXPORT, IDS_INSTR_EXPORT);
         let instruction_media_props = vec![
-            read_combo_row(host, (1, CTL_INSTR_MAP_LABEL, IDS_INSTR_MAP, CTL_INSTR_MAP_FILES), "Map Image (.jpg)"),
-            read_combo_row(
-                host,
-                (2, CTL_INSTR_MOVIE_LABEL, IDS_INSTR_MOVIE, CTL_INSTR_MOVIE_FILES),
-                "Intro Movie (.mpg)",
-            ),
-            read_combo_row(
-                host,
-                (3, CTL_INSTR_SOUND_LABEL, IDS_INSTR_SOUND, CTL_INSTR_SOUND_FILES),
-                "Voiceover (.mp3)",
-            ),
+            read_combo_row(host, (1, CTL_INSTR_MAP_LABEL, IDS_INSTR_MAP, CTL_INSTR_MAP_FILES)),
+            read_combo_row(host, (2, CTL_INSTR_MOVIE_LABEL, IDS_INSTR_MOVIE, CTL_INSTR_MOVIE_FILES)),
+            read_combo_row(host, (3, CTL_INSTR_SOUND_LABEL, IDS_INSTR_SOUND, CTL_INSTR_SOUND_FILES)),
             PropertyRow {
                 id: 4,
-                label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION, "Localization File"),
+                label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_LOCALIZATION)),
             },
         ];
         let instruction_text_props = vec![
             PropertyRow {
                 id: 1,
-                label: ctl_or_str(host, CTL_INSTR_TEXT_LABEL, IDS_INSTR_TEXT, "Instructions"),
+                label: ctl_or_str(host, CTL_INSTR_TEXT_LABEL, IDS_INSTR_TEXT),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_TEXT)),
             },
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_INSTR_HINTS_LABEL, IDS_INSTR_HINTS, "Hints"),
+                label: ctl_or_str(host, CTL_INSTR_HINTS_LABEL, IDS_INSTR_HINTS),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_HINTS)),
             },
             PropertyRow {
                 id: 3,
-                label: ctl_or_str(host, CTL_INSTR_AFTERMATH_LABEL, IDS_INSTR_AFTERMATH, "Aftermath"),
+                label: ctl_or_str(host, CTL_INSTR_AFTERMATH_LABEL, IDS_INSTR_AFTERMATH),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_AFTERMATH)),
             },
         ];
@@ -689,6 +682,8 @@ impl Snapshot {
         Self {
             active_subscreen,
             map_mode,
+            map_mode_labels,
+            create_map_label,
             map_props,
             players_page: PlayersPage::General,
             players_tab_labels,
@@ -710,9 +705,14 @@ impl Snapshot {
             game_option_props: Vec::new(),
             diplomacy,
             area_mode,
+            area_mode_labels,
+            area_list_labels,
+            area_center_label,
             areas_tree,
             selected_area,
             area_props,
+            instr_import_label,
+            instr_export_label,
             instruction_media_props,
             instruction_text_props,
             groups_tree: Vec::new(),
@@ -880,10 +880,7 @@ impl EditorSubscreensScreen {
                 apply_property_change(&mut self.snapshot.map_props, change);
                 Vec::new()
             }
-            Message::CreateMap => {
-                self.snapshot.status_text = format!("Creating {}...", self.snapshot.map_mode.label());
-                vec![Action::TriggerControl(CTL_MAP_CREATE)]
-            }
+            Message::CreateMap => vec![Action::TriggerControl(CTL_MAP_CREATE)],
             Message::RandomizeSeed => {
                 if let Some(row) = self.snapshot.map_props.iter_mut().find(|r| r.id == 5) {
                     if let PropertyValue::Number { value, min, max, .. } = &mut row.value {
@@ -1364,12 +1361,12 @@ impl EditorSubscreensScreen {
 
     fn view_map<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
         let mut mode_row = row![].spacing(6.0);
-        for mode in MapMode::ALL {
+        for (i, mode) in MapMode::ALL.into_iter().enumerate() {
             let active = self.snapshot.map_mode == mode;
             mode_row = mode_row.push(flat_btn::<R>(
                 self.flat_skin(active),
                 mode.probe_key(),
-                mode.label(),
+                self.snapshot.map_mode_labels[i].as_str(),
                 Message::SelectMapMode(mode),
                 Length::Fixed(130.0),
                 Length::Fixed(28.0),
@@ -1387,19 +1384,11 @@ impl EditorSubscreensScreen {
         .view::<R>();
 
         let actions = row![
-            flat_btn::<R>(
-                self.flat_skin(false),
-                "esub_map_seed_btn",
-                "Randomize Seed",
-                Message::RandomizeSeed,
-                Length::Fixed(130.0),
-                Length::Fixed(30.0),
-            ),
             Space::new().width(Length::Fill),
             flat_btn::<R>(
                 self.flat_skin(true),
                 "esub_map_create_btn",
-                "Create Map",
+                self.snapshot.create_map_label.as_str(),
                 Message::CreateMap,
                 Length::Fixed(150.0),
                 Length::Fixed(30.0),
@@ -1408,130 +1397,6 @@ impl EditorSubscreensScreen {
         .spacing(8.0);
 
         column![mode_row, props, actions].spacing(8.0).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    #[allow(dead_code)]
-    fn view_players<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
-        let left = PaletteList::new(
-            self.editor_skin(),
-            "esub_players_list",
-            &self.snapshot.players,
-            self.player_category.as_deref(),
-            &self.player_filter,
-            Some(self.snapshot.selected_player),
-            Message::SelectPlayer,
-            Message::PlayerCategory,
-            Message::PlayerFilter,
-        )
-        .width(Length::FillPortion(2))
-        .height(Length::Fill)
-        .view::<R>();
-
-        let mut page_tabs = row![].spacing(4.0);
-        for page in PlayersPage::ALL {
-            let active = self.snapshot.players_page == page;
-            page_tabs = page_tabs.push(flat_btn::<R>(
-                self.flat_skin(active),
-                page.probe_key(),
-                page.label(),
-                Message::SelectPlayersPage(page),
-                Length::Fixed(104.0),
-                Length::Fixed(26.0),
-            ));
-        }
-
-        let page_content: Element<'_, Message, R> = match self.snapshot.players_page {
-            PlayersPage::General => PropertyGrid::new(
-                self.editor_skin(),
-                "esub_player_general_props",
-                &self.snapshot.player_general_props,
-                Message::PlayerPropertyChanged,
-            )
-            .view::<R>(),
-            PlayersPage::Ai => PropertyGrid::new(
-                self.editor_skin(),
-                "esub_player_ai_props",
-                &self.snapshot.player_ai_props,
-                Message::PlayerPropertyChanged,
-            )
-            .view::<R>(),
-            PlayersPage::GameOptions => PropertyGrid::new(
-                self.editor_skin(),
-                "esub_player_options_props",
-                &self.snapshot.game_option_props,
-                Message::PlayerPropertyChanged,
-            )
-            .view::<R>(),
-            PlayersPage::Diplomacy => self.view_diplomacy_matrix(),
-        };
-
-        let right = column![page_tabs, page_content].spacing(8.0).width(Length::FillPortion(3)).height(Length::Fill);
-
-        row![left, right].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    #[allow(dead_code)]
-    fn view_diplomacy_matrix<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
-        let font = theme::sans(iced_core::font::Weight::Normal);
-        let mut grid = column![].spacing(6.0);
-        let mut header = row![Space::new().width(Length::Fixed(72.0))].spacing(6.0);
-        for col in 0..4 {
-            header = header.push(
-                container(text(format!("P{}", col + 1)).font(font).size(13.0).color(theme::BUTTON_FOCUS_COLOR))
-                    .width(Length::Fixed(86.0))
-                    .align_x(alignment::Horizontal::Center),
-            );
-        }
-        grid = grid.push(header);
-
-        for r in 0..4 {
-            let mut line = row![container(text(format!("Player {}", r + 1)).font(font).size(13.0).color(Color::WHITE))
-                .width(Length::Fixed(72.0))]
-            .spacing(6.0)
-            .align_y(alignment::Vertical::Center);
-            for c in 0..4 {
-                if r == c {
-                    line = line.push(
-                        container(text("Self").font(font).size(12.0).color(Color::from_rgb8(160, 170, 180)))
-                            .width(Length::Fixed(86.0))
-                            .height(Length::Fixed(26.0))
-                            .align_x(alignment::Horizontal::Center)
-                            .align_y(alignment::Vertical::Center),
-                    );
-                } else {
-                    let stance = self.snapshot.diplomacy[r][c];
-                    let color = match stance {
-                        DiplomaticStance::Ally => Color::from_rgb8(90, 210, 120),
-                        DiplomaticStance::Neutral => Color::from_rgb8(230, 200, 90),
-                        DiplomaticStance::Enemy => Color::from_rgb8(235, 95, 95),
-                    };
-                    let btn = button(
-                        text(stance.label())
-                            .font(font)
-                            .size(12.0)
-                            .color(color)
-                            .align_x(alignment::Horizontal::Center)
-                            .align_y(alignment::Vertical::Center),
-                    )
-                    .width(Length::Fixed(86.0))
-                    .height(Length::Fixed(26.0))
-                    .on_press(Message::CycleDiplomacy(r, c));
-                    line = line.push(btn);
-                }
-            }
-            grid = grid.push(line);
-        }
-
-        container(scrollable(grid).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(10.0)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.05, 0.06, 0.08, 0.88))),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                ..container::Style::default()
-            })
-            .into()
     }
 
     fn view_areas<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
@@ -1551,7 +1416,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_new",
-                "New",
+                self.snapshot.area_list_labels[0].as_str(),
                 Message::AreaListEvent(EE_SCREENS_SE_NEW_ENTRY),
                 Length::Fill,
                 Length::Fixed(26.0),
@@ -1559,7 +1424,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_dup",
-                "Dup",
+                self.snapshot.area_list_labels[1].as_str(),
                 Message::AreaListEvent(EE_SCREENS_SE_DUPLICATE_ENTRY),
                 Length::Fill,
                 Length::Fixed(26.0),
@@ -1567,7 +1432,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_del",
-                "Del",
+                self.snapshot.area_list_labels[2].as_str(),
                 Message::AreaListEvent(EE_SCREENS_SE_DELETE_ENTRY),
                 Length::Fill,
                 Length::Fixed(26.0),
@@ -1575,25 +1440,25 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_up",
-                "Up",
+                "^",
                 Message::AreaListEvent(EE_SCREENS_SE_INC_PRIORITY),
-                Length::Fill,
+                Length::Fixed(28.0),
                 Length::Fixed(26.0),
             ),
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_down",
-                "Down",
+                "v",
                 Message::AreaListEvent(EE_SCREENS_SE_DEC_PRIORITY),
-                Length::Fill,
+                Length::Fixed(28.0),
                 Length::Fixed(26.0),
             ),
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_sort",
-                "Sort",
+                "A-Z",
                 Message::AreaListEvent(EE_SCREENS_SE_ALPHA_SORT),
-                Length::Fill,
+                Length::Fixed(36.0),
                 Length::Fixed(26.0),
             ),
         ]
@@ -1605,7 +1470,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(self.snapshot.area_mode == AreaMode::Rectangle),
                 "esub_area_mode_rect",
-                AreaMode::Rectangle.label(),
+                self.snapshot.area_mode_labels[0].as_str(),
                 Message::SelectAreaMode(AreaMode::Rectangle),
                 Length::Fill,
                 Length::Fixed(28.0),
@@ -1613,7 +1478,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(self.snapshot.area_mode == AreaMode::TownTile),
                 "esub_area_mode_town",
-                AreaMode::TownTile.label(),
+                self.snapshot.area_mode_labels[1].as_str(),
                 Message::SelectAreaMode(AreaMode::TownTile),
                 Length::Fill,
                 Length::Fixed(28.0),
@@ -1632,7 +1497,7 @@ impl EditorSubscreensScreen {
         let center_btn = flat_btn::<R>(
             self.flat_skin(true),
             "esub_area_center",
-            "Center Camera on Area",
+            self.snapshot.area_center_label.as_str(),
             Message::CenterOnArea,
             Length::Fill,
             Length::Fixed(30.0),
@@ -1667,7 +1532,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_instr_import",
-                "Import Text",
+                self.snapshot.instr_import_label.as_str(),
                 Message::ImportText,
                 Length::Fixed(120.0),
                 Length::Fixed(28.0),
@@ -1675,7 +1540,7 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_instr_export",
-                "Export Text",
+                self.snapshot.instr_export_label.as_str(),
                 Message::ExportText,
                 Length::Fixed(120.0),
                 Length::Fixed(28.0),
@@ -1683,9 +1548,9 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_instr_find",
-                "Expand ///",
+                "///",
                 Message::FindText,
-                Length::Fixed(120.0),
+                Length::Fixed(64.0),
                 Length::Fixed(28.0),
             ),
             Space::new().width(Length::Fill),
@@ -1811,7 +1676,7 @@ impl EditorSubscreensScreen {
 fn flat_btn<'a, R: UiRenderer + 'a>(
     skin: FlatButtonSkin,
     key: &'static str,
-    label: &'static str,
+    label: &'a str,
     msg: Message,
     width: Length,
     height: Length,

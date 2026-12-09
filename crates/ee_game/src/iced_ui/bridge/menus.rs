@@ -329,7 +329,7 @@ fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
 #[cfg(not(test))]
 fn read_form_backdrop(form: Cpp) -> Option<super::super::theme::MapBackdrop> {
     const BACKDROP_ID: u32 = 0xffff_fffe;
-    let bg = direct::form_call(form, ee_ui::formobj::EeUiFormCall::BackgroundById, BACKDROP_ID as isize, 0) as Cpp;
+    let bg = direct::form_background_by_id(form, BACKDROP_ID);
     if bg.is_null() {
         return None;
     }

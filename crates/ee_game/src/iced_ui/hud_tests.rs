@@ -489,10 +489,7 @@ fn simulator_hover_emits_help_tooltip() {
 
 #[test]
 fn pixels_idle_selected_and_topbar_states() {
-    ee_iced::forget_system_fonts();
-    for face in ee_base::plat_ui::font::builtin_sans() {
-        ee_iced::load_font(face);
-    }
+    theme::load_test_fonts();
     let assets = Assets::synthetic();
     let size = DESIGN;
 

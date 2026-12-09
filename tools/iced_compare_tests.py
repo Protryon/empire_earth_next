@@ -60,9 +60,8 @@ class IcedCompareGateTests(unittest.TestCase):
             ev_a, ev_b = make_pair(base, 'main-menu', diff_pixels=2, txt_a='form 12 controls 5\nstack 12\n',
                                    txt_b='form 12 controls 5\nstack 12\n')
             out = base / 'out_pass'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out), '--size', '10x10'])
-            self.assertEqual(rc, 0)
-            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out, expected_size=(10, 10),
+                                            expected_milestones=('main-menu',))
             self.assertTrue(rep['passed'])
             self.assertEqual(rep['milestones']['main-menu']['status'], 'PASS')
             self.assertAlmostEqual(rep['milestones']['main-menu']['diff_pct'], 2.0)
@@ -74,9 +73,8 @@ class IcedCompareGateTests(unittest.TestCase):
             make_pair(base, 'main-menu', diff_pixels=3, txt_a='form 12 controls 5\nstack 12\n',
                       txt_b='form 12 controls 5\nstack 12\n')
             out_fail = base / 'out_fail'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_fail), '--size', '10x10'])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out_fail / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_fail, expected_size=(10, 10),
+                                            expected_milestones=('main-menu',))
             self.assertFalse(rep['passed'])
             self.assertEqual(rep['milestones']['main-menu']['status'], 'FAIL')
             self.assertIn('main-menu', rep['failures'][0])
@@ -92,12 +90,9 @@ class IcedCompareGateTests(unittest.TestCase):
                 'settings-video': {'max_diff': 5.0, 'reason': 'font antialiasing on dense checkboxes'}
             }), encoding='utf-8', newline='\n')
             out = base / 'out_ov'
-            rc = iced_compare.main([
-                '--a', str(ev_a), '--b', str(ev_b), '--out', str(out),
-                '--size', '10x10', '--max-diff', '2.0', '--overrides', str(ov_path),
-            ])
-            self.assertEqual(rc, 0)
-            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            overrides = iced_compare.load_overrides(ov_path, [])
+            rep = iced_compare.compare_runs(ev_a, ev_b, out, max_diff=2.0, overrides=overrides,
+                                            expected_size=(10, 10), expected_milestones=('settings-video',))
             self.assertTrue(rep['passed'])
             self.assertEqual(rep['milestones']['settings-video']['limit_pct'], 5.0)
             self.assertEqual(rep['milestones']['settings-video']['override_reason'],
@@ -108,12 +103,10 @@ class IcedCompareGateTests(unittest.TestCase):
 
             # CLI --override supersedes JSON override
             out_cli = base / 'out_cli'
-            rc = iced_compare.main([
-                '--a', str(ev_a), '--b', str(ev_b), '--out', str(out_cli),
-                '--size', '10x10', '--overrides', str(ov_path),
-                '--override', 'settings-video=3.0:tighter check',
-            ])
-            self.assertEqual(rc, 1)
+            overrides_cli = iced_compare.load_overrides(ov_path, ['settings-video=3.0:tighter check'])
+            rep_cli = iced_compare.compare_runs(ev_a, ev_b, out_cli, max_diff=2.0, overrides=overrides_cli,
+                                                expected_size=(10, 10), expected_milestones=('settings-video',))
+            self.assertFalse(rep_cli['passed'])
 
     def test_override_validation_requires_reason(self):
         with self.assertRaises(ValueError):
@@ -140,9 +133,9 @@ class IcedCompareGateTests(unittest.TestCase):
             )
             ev_a, ev_b = make_pair(base, 'hud-selected', diff_pixels=0, txt_a=txt_a, txt_b=txt_b_match)
             out_ok = base / 'out_ok'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_ok), '--size', '10x10'])
-            self.assertEqual(rc, 0)
-            rep = json.loads((out_ok / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_ok, expected_size=(10, 10),
+                                            expected_milestones=('hud-selected',))
+            self.assertTrue(rep['passed'])
             ms = rep['milestones']['hud-selected']
             self.assertTrue(ms['gameplay'])
             self.assertTrue(ms['state_match'])
@@ -156,9 +149,9 @@ class IcedCompareGateTests(unittest.TestCase):
             )
             make_pair(base, 'hud-selected', diff_pixels=0, txt_a=txt_a, txt_b=txt_b_pt)
             out_pt = base / 'out_pt'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_pt), '--size', '10x10'])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out_pt / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_pt, expected_size=(10, 10),
+                                            expected_milestones=('hud-selected',))
+            self.assertFalse(rep['passed'])
             self.assertFalse(rep['milestones']['hud-selected']['state_match'])
             self.assertIn('PT mismatch', rep['milestones']['hud-selected']['state_mismatch_reason'])
 
@@ -171,9 +164,9 @@ class IcedCompareGateTests(unittest.TestCase):
             )
             make_pair(base, 'hud-selected', diff_pixels=0, txt_a=txt_a, txt_b=txt_b_sel)
             out_sel = base / 'out_sel'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_sel), '--size', '10x10'])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out_sel / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_sel, expected_size=(10, 10),
+                                            expected_milestones=('hud-selected',))
+            self.assertFalse(rep['passed'])
             self.assertFalse(rep['milestones']['hud-selected']['state_match'])
             self.assertIn('selection mismatch', rep['milestones']['hud-selected']['state_mismatch_reason'])
 
@@ -189,9 +182,9 @@ class IcedCompareGateTests(unittest.TestCase):
                 'milestones': [{'milestone': 'pause-menu', 'form': 28, 'stack': [12, 6, 11, 28], 'pt': 45, 'selection': []}]
             }), encoding='utf-8', newline='\n')
             out = base / 'out_dlg'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out), '--size', '10x10'])
-            self.assertEqual(rc, 0)
-            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out, expected_size=(10, 10),
+                                            expected_milestones=('pause-menu',))
+            self.assertTrue(rep['passed'])
             self.assertTrue(rep['milestones']['pause-menu']['gameplay'])
             self.assertTrue(rep['milestones']['pause-menu']['state_match'])
 
@@ -200,9 +193,9 @@ class IcedCompareGateTests(unittest.TestCase):
                 'milestones': [{'milestone': 'pause-menu', 'form': 28, 'stack': [12, 6, 11, 28]}]
             }), encoding='utf-8', newline='\n')
             out_miss = base / 'out_miss'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_miss), '--size', '10x10'])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out_miss / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_miss, expected_size=(10, 10),
+                                            expected_milestones=('pause-menu',))
+            self.assertFalse(rep['passed'])
             self.assertIn('missing PT', rep['milestones']['pause-menu']['state_mismatch_reason'])
 
     def test_size_mismatch_fails(self):
@@ -211,9 +204,7 @@ class IcedCompareGateTests(unittest.TestCase):
             # Identical 12x10 captures must FAIL default --size 1024x768
             ev_a, ev_b = make_pair(base, 'main-menu', diff_pixels=0, total_w=12, total_h=10)
             out_def = base / 'out_def'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_def)])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out_def / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_def, expected_milestones=('main-menu',))
             self.assertFalse(rep['passed'])
             self.assertEqual(rep['summary']['size_mismatches'], 1)
             self.assertEqual(rep['milestones']['main-menu']['status'], 'FAIL')
@@ -225,9 +216,8 @@ class IcedCompareGateTests(unittest.TestCase):
             write_bmp24(ev_a / 'main-menu.bmp', 10, 10, lambda x, y: (20, 40, 60))
             write_bmp24(ev_b / 'main-menu.bmp', 12, 10, lambda x, y: (20, 40, 60))
             out_b = base / 'out_b'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_b), '--size', '10x10'])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out_b / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out_b, expected_size=(10, 10),
+                                            expected_milestones=('main-menu',))
             self.assertFalse(rep['passed'])
             self.assertIn('size mismatch: A=10x10 B=12x10 expected=10x10',
                           rep['milestones']['main-menu']['size_mismatch_reason'])
@@ -241,9 +231,8 @@ class IcedCompareGateTests(unittest.TestCase):
             # Only in B -> missing in run A
             write_bmp24(ev_b / 'only-in-b.bmp', 10, 10, lambda x, y: (20, 40, 60))
             out = base / 'out_missing'
-            rc = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out), '--size', '10x10'])
-            self.assertEqual(rc, 1)
-            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out, expected_size=(10, 10),
+                                            expected_milestones=('shared',))
             self.assertFalse(rep['passed'])
             self.assertEqual(rep['summary']['missing_milestones'], 2)
             self.assertEqual(rep['milestones']['shared']['status'], 'PASS')
@@ -287,10 +276,10 @@ class IcedCompareGateTests(unittest.TestCase):
             write_bmp24(dirs['ab'] / 'm.bmp', 20, 20, lambda x, y: bg)
             write_bmp24(dirs['bb'] / 'm.bmp', 20, 20, lambda x, y: (200, 200, 0) if y == 15 else bg)
             out = base / 'out'
-            rc = iced_compare.main(['--a', str(dirs['a']), '--b', str(dirs['b']), '--a-blank', str(dirs['ab']),
-                                    '--b-blank', str(dirs['bb']), '--out', str(out), '--size', '20x20'])
-            self.assertEqual(rc, 1)  # 22 of 400 pixels differ: the verdict is the plain one
-            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(dirs['a'], dirs['b'], out, expected_size=(20, 20),
+                                            ev_a_blank=dirs['ab'], ev_b_blank=dirs['bb'],
+                                            expected_milestones=('m',))
+            self.assertFalse(rep['passed'])  # 22 of 400 pixels differ: the verdict is the plain one
             tm = rep['milestones']['m']['text_mask']
             # the glyph moved: x=2 (only in A) and x=6 (only in B) differ, both inside the united ink
             self.assertEqual(tm['text_pixels'], 2)
@@ -314,9 +303,9 @@ class IcedCompareGateTests(unittest.TestCase):
             base = pathlib.Path(td)
             ev_a, ev_b = make_pair(base, 'm', diff_pixels=1)
             out = base / 'out'
-            self.assertEqual(iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out),
-                                                '--size', '10x10']), 0)
-            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            rep = iced_compare.compare_runs(ev_a, ev_b, out, expected_size=(10, 10),
+                                            expected_milestones=('m',))
+            self.assertTrue(rep['passed'])
             self.assertNotIn('text_mask', rep['milestones']['m'])
             self.assertNotIn('## Text mask', (out / 'report.md').read_text(encoding='utf-8'))
 
@@ -328,10 +317,14 @@ class IcedCompareGateTests(unittest.TestCase):
             omitted = 'settings-audio'
             self.assertIn(omitted, expected)
             ev_a = ev_b = None
-            for name in expected:
+            for idx, name in enumerate(expected):
                 if name == omitted:
                     continue
-                ev_a, ev_b = make_pair(base, name, diff_pixels=0, total_w=10, total_h=10)
+                txt = f'form {20 + idx} controls 5\nstack 12 {20 + idx}\n'
+                ev_a, ev_b = make_pair(base, name, diff_pixels=0, total_w=10, total_h=10, txt_a=txt, txt_b=txt)
+                # Give each milestone a distinct pixel so settings tabs are not flagged as hollow
+                write_bmp24(ev_a / f'{name}.bmp', 10, 10, lambda x, y, c=idx * 25: (c % 250, 40, 60))
+                write_bmp24(ev_b / f'{name}.bmp', 10, 10, lambda x, y, c=idx * 25: (c % 250, 40, 60))
             out = base / 'out_missing_both'
             rc = iced_compare.main([
                 '--a', str(ev_a), '--b', str(ev_b), '--out', str(out),
@@ -351,7 +344,10 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertIn('**Gate: FAIL**', md)
 
             # Adding the omitted milestone to both runs makes the tour gate PASS
-            make_pair(base, omitted, diff_pixels=0, total_w=10, total_h=10)
+            txt_om = 'form 5 controls 10\nstack 12 5\n'
+            make_pair(base, omitted, diff_pixels=0, total_w=10, total_h=10, txt_a=txt_om, txt_b=txt_om)
+            write_bmp24(ev_a / f'{omitted}.bmp', 10, 10, lambda x, y: (240, 240, 60))
+            write_bmp24(ev_b / f'{omitted}.bmp', 10, 10, lambda x, y: (240, 240, 60))
             out_ok = base / 'out_complete'
             rc = iced_compare.main([
                 '--a', str(ev_a), '--b', str(ev_b), '--out', str(out_ok),
@@ -369,6 +365,139 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertGreater(len(iced_compare.EXPECTED_MILESTONES[ex]), 0)
             self.assertEqual(len(iced_compare.EXPECTED_MILESTONES[ex]),
                              len(set(iced_compare.EXPECTED_MILESTONES[ex])))
+
+    def test_ab_without_exercise_cannot_bypass_expected_milestones(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            # Ambiguous single milestone ('main-menu' belongs to both 'tour' and 'iced') must error without --exercise
+            ev_a, ev_b = make_pair(base / 'ambig', 'main-menu', diff_pixels=0, total_w=10, total_h=10)
+            with self.assertRaises(SystemExit) as ctx:
+                iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(base / 'out_ambig'), '--size', '10x10'])
+            self.assertNotEqual(ctx.exception.code, 0)
+
+            # Unrecognized milestone name must error without --exercise
+            ev_ua, ev_ub = make_pair(base / 'unk', 'not-a-real-milestone', diff_pixels=0, total_w=10, total_h=10)
+            with self.assertRaises(SystemExit) as ctx:
+                iced_compare.main(['--a', str(ev_ua), '--b', str(ev_ub), '--out', str(base / 'out_unk'), '--size', '10x10'])
+            self.assertNotEqual(ctx.exception.code, 0)
+
+            # Unknown --exercise value must error
+            with self.assertRaises(SystemExit) as ctx:
+                iced_compare.main([
+                    '--a', str(ev_a), '--b', str(ev_b), '--out', str(base / 'out_bad_ex'),
+                    '--size', '10x10', '--exercise', 'bogus',
+                ])
+            self.assertNotEqual(ctx.exception.code, 0)
+
+            # Unambiguous milestone ('settings-closed' is unique to 'tour') infers 'tour' and FAILS on missing milestones
+            ev_ta, ev_tb = make_pair(base / 'infer_ms', 'settings-closed', diff_pixels=0, total_w=10, total_h=10)
+            out_inf = base / 'out_infer_ms'
+            rc = iced_compare.main(['--a', str(ev_ta), '--b', str(ev_tb), '--out', str(out_inf), '--size', '10x10'])
+            self.assertEqual(rc, 1)
+            rep = json.loads((out_inf / 'report.json').read_text(encoding='utf-8'))
+            self.assertEqual(rep['exercise'], 'tour')
+            self.assertEqual(rep['summary']['missing_milestones'], len(iced_compare.EXPECTED_MILESTONES['tour']) - 1)
+
+            # summary.json exercise metadata infers 'tour' even for ambiguous BMPs and FAILS on missing milestones
+            ev_sa, ev_sb = make_pair(base / 'infer_sum', 'main-menu', diff_pixels=0, total_w=10, total_h=10)
+            (ev_sa / 'summary.json').write_text(json.dumps({'exercise': 'tour', 'milestones': []}), encoding='utf-8')
+            out_sum = base / 'out_infer_sum'
+            rc = iced_compare.main(['--a', str(ev_sa), '--b', str(ev_sb), '--out', str(out_sum), '--size', '10x10'])
+            self.assertEqual(rc, 1)
+            rep = json.loads((out_sum / 'report.json').read_text(encoding='utf-8'))
+            self.assertEqual(rep['exercise'], 'tour')
+            self.assertFalse(rep['passed'])
+            self.assertEqual(rep['summary']['missing_milestones'], len(iced_compare.EXPECTED_MILESTONES['tour']) - 1)
+
+            # Conflicting summary.json exercises between A and B must error
+            (ev_sb / 'summary.json').write_text(json.dumps({'exercise': 'iced', 'milestones': []}), encoding='utf-8')
+            with self.assertRaises(SystemExit) as ctx:
+                iced_compare.main(['--a', str(ev_sa), '--b', str(ev_sb), '--out', str(base / 'out_conflict'), '--size', '10x10'])
+            self.assertNotEqual(ctx.exception.code, 0)
+
+    def test_universal_state_check_runs_on_non_gameplay_and_editor_milestones(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            # Non-gameplay form mismatch must FAIL even at 0% pixel diff
+            ev_a, ev_b = make_pair(
+                base / 'form_mismatch', 'main-menu', diff_pixels=0,
+                txt_a='form 12 controls 5\nstack 12\n',
+                txt_b='form 9 controls 5\nstack 12 9\n',
+            )
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_fm', expected_size=(10, 10),
+                                            expected_milestones=('main-menu',))
+            self.assertFalse(rep['passed'])
+            self.assertFalse(rep['milestones']['main-menu']['state_match'])
+            self.assertIn('form mismatch', rep['milestones']['main-menu']['state_mismatch_reason'])
+
+            # Editor milestone with wrong trigger sub-tab must FAIL even at 0% pixel diff
+            ed_a, ed_b = make_pair(
+                base / 'ed_sub', 'editor-triggers-conditions', diff_pixels=0,
+                txt_a='form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 1\n',
+                txt_b='form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 0\n',
+            )
+            rep_ed = iced_compare.compare_runs(ed_a, ed_b, base / 'out_ed_sub', expected_size=(10, 10),
+                                               expected_milestones=('editor-triggers-conditions',))
+            self.assertFalse(rep_ed['passed'])
+            self.assertFalse(rep_ed['milestones']['editor-triggers-conditions']['state_match'])
+            self.assertIn('trigger sub-tab mismatch',
+                          rep_ed['milestones']['editor-triggers-conditions']['state_mismatch_reason'])
+
+    def test_hollow_editor_and_trigger_milestones_fail_content_check(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            ev_a, ev_b = base / 'a', base / 'b'
+            ev_a.mkdir()
+            ev_b.mkdir()
+            # 32x24 captures so workbench crop (328/1024..1016/1024, 454/768..602/768) is non-empty (x=10..31, y=14..18)
+            w, h = 32, 24
+            ed_txt = lambda tab, sub: f'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab {tab} trigger_sub {sub}\n'
+
+            # 1. Identical editor & editor-map-tab, and identical trigger sub-tabs -> FAIL
+            for name, tab, sub in (
+                ('editor', 0, -1),
+                ('editor-map-tab', 0, -1),
+                ('editor-triggers-tab', 4, 0),
+                ('editor-triggers-conditions', 4, 1),
+                ('editor-triggers-effects', 4, 2),
+                ('editor-triggers-areas', 4, 4),
+            ):
+                color = (20, 40, 60) if tab == 0 else (80, 60, 40)
+                write_bmp24(ev_a / f'{name}.bmp', w, h, lambda x, y, c=color: c)
+                write_bmp24(ev_b / f'{name}.bmp', w, h, lambda x, y, c=color: c)
+                (ev_a / f'{name}.txt').write_text(ed_txt(tab, sub), encoding='latin-1')
+                (ev_b / f'{name}.txt').write_text(ed_txt(tab, sub), encoding='latin-1')
+
+            names = ('editor', 'editor-map-tab', 'editor-triggers-tab',
+                     'editor-triggers-conditions', 'editor-triggers-effects', 'editor-triggers-areas')
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_hollow', expected_size=(w, h),
+                                            expected_milestones=names)
+            self.assertFalse(rep['passed'])
+            self.assertGreater(rep['summary']['content_mismatches'], 0)
+            self.assertFalse(rep['milestones']['editor-map-tab']['content_match'])
+            self.assertIn('hollow milestone', rep['milestones']['editor-map-tab']['content_mismatch_reason'])
+            self.assertFalse(rep['milestones']['editor-triggers-conditions']['content_match'])
+            self.assertFalse(rep['milestones']['editor-triggers-effects']['content_match'])
+            self.assertFalse(rep['milestones']['editor-triggers-areas']['content_match'])
+
+            # 2. Distinct map view and distinct trigger workbenches -> PASS
+            colors = {
+                'editor': (20, 40, 60),
+                'editor-map-tab': (40, 140, 40),
+                'editor-triggers-tab': (80, 60, 40),
+                'editor-triggers-conditions': (120, 60, 40),
+                'editor-triggers-effects': (80, 120, 40),
+                'editor-triggers-areas': (80, 60, 140),
+            }
+            for name, c in colors.items():
+                write_bmp24(ev_a / f'{name}.bmp', w, h, lambda x, y, col=c: col)
+                write_bmp24(ev_b / f'{name}.bmp', w, h, lambda x, y, col=c: col)
+
+            rep_ok = iced_compare.compare_runs(ev_a, ev_b, base / 'out_ok', expected_size=(w, h),
+                                               expected_milestones=names)
+            self.assertTrue(rep_ok['passed'], rep_ok['failures'])
+            self.assertEqual(rep_ok['summary']['content_mismatches'], 0)
+            self.assertEqual(rep_ok['summary']['state_mismatches'], 0)
 
 
 if __name__ == '__main__':

@@ -8,9 +8,8 @@ const W: u32 = 96;
 const H: u32 = 48;
 
 fn sans() -> (&'static [u8], Font) {
+    crate::load_test_fonts();
     let bytes = ee_base::plat_ui::font::builtin_sans()[0];
-    crate::load_font(bytes);
-    crate::forget_system_fonts();
     (bytes, Font::with_name("Liberation Sans"))
 }
 

@@ -214,12 +214,42 @@ fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
 
 #[test]
 fn the_tests_text_uses_only_the_built_in_faces() {
+    use iced_core::{font::Weight, Font};
+
     theme::load_test_fonts();
     let faces = ee_iced::font_faces();
     assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "no face from the machine: {faces:?}");
     for family in ["Liberation Sans", "Liberation Serif"] {
         assert!(faces.iter().any(|(f, _)| f == family), "{family} is built in (theme::sans / theme::serif)");
     }
+
+    // Font::DEFAULT and every theme font helper must resolve cleanly to a loaded built-in face.
+    assert_eq!(ee_iced::check_builtin_font(Font::DEFAULT).as_deref(), Ok("Liberation Sans"));
+    assert_eq!(ee_iced::check_builtin_font(theme::sans(Weight::Normal)).as_deref(), Ok("Liberation Sans"));
+    assert_eq!(ee_iced::check_builtin_font(theme::sans(Weight::Bold)).as_deref(), Ok("Liberation Sans"));
+    assert_eq!(ee_iced::check_builtin_font(theme::serif(Weight::Normal)).as_deref(), Ok("Liberation Serif"));
+    assert_eq!(ee_iced::check_builtin_font(theme::serif(Weight::Bold)).as_deref(), Ok("Liberation Serif"));
+
+    // Unknown / host-only font families must fail the check rather than silently falling back.
+    for unknown in ["NoSuchFontFamily", "Arial", "Segoe UI", "Tahoma", "Times New Roman"] {
+        assert!(
+            ee_iced::check_builtin_font(Font::with_name(unknown)).is_err(),
+            "unknown family {unknown:?} must fail check_builtin_font"
+        );
+    }
+}
+
+#[test]
+fn runtime_font_init_forgets_system_fonts_unconditionally() {
+    use iced_core::{font::Weight, Font};
+
+    theme::load_runtime_fonts();
+    let faces = ee_iced::font_faces();
+    assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "runtime init must not keep host fonts: {faces:?}");
+    assert_eq!(ee_iced::check_builtin_font(Font::DEFAULT).as_deref(), Ok("Liberation Sans"));
+    assert_eq!(ee_iced::check_builtin_font(theme::sans(Weight::Normal)).as_deref(), Ok("Liberation Sans"));
+    assert_eq!(ee_iced::check_builtin_font(theme::serif(Weight::Normal)).as_deref(), Ok("Liberation Serif"));
+    assert!(ee_iced::check_builtin_font(Font::with_name("UnknownHostFont")).is_err());
 }
 
 #[test]

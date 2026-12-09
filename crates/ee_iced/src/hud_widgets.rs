@@ -2055,9 +2055,7 @@ mod tests {
 
     #[test]
     fn clipped_label_hides_text_inside_excluded_rect() {
-        let bytes = ee_base::plat_ui::font::builtin_sans()[0];
-        crate::load_font(bytes);
-        crate::forget_system_fonts();
+        crate::load_test_fonts();
         let font = iced_core::Font::with_name("Liberation Sans");
 
         let (w, h) = (120u32, 32u32);

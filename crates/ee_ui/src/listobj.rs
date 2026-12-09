@@ -279,6 +279,8 @@ pub struct EeUiList {
     /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
     #[cfg_attr(test, allow(dead_code))]
     texts: SyncCell<Vec<usize>>,
+    /// Per-instance subclass data (e.g. `EESEUITerrainTypeLB`'s own members), owned by this list instance.
+    user_data: std::sync::Mutex<Option<Box<dyn core::any::Any + Send>>>,
 }
 
 /// Typed shared reference to a [`EeUiList`].
@@ -419,6 +421,35 @@ impl EeUiList {
             lines: SyncCell::new(Vec::new()),
             copy: SyncCell::new(Vec::new()),
             texts: SyncCell::new(Vec::new()),
+            user_data: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Stores per-instance typed subclass data on this list box.
+    pub fn set_user_data<T: core::any::Any + Send>(&self, data: T) {
+        *self.user_data.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(data));
+    }
+
+    /// Reads per-instance typed subclass data if present and of type `T`.
+    pub fn with_user_data<T: core::any::Any + Send, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
+        let g = self.user_data.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_ref().and_then(|b| b.downcast_ref::<T>()).map(f)
+    }
+
+    /// Mutates per-instance typed subclass data if present and of type `T`.
+    pub fn with_user_data_mut<T: core::any::Any + Send, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        let mut g = self.user_data.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_mut().and_then(|b| b.downcast_mut::<T>()).map(f)
+    }
+
+    /// Removes and returns per-instance typed subclass data if present and of type `T`.
+    pub fn take_user_data<T: core::any::Any + Send>(&self) -> Option<T> {
+        let mut g = self.user_data.lock().unwrap_or_else(|e| e.into_inner());
+        let matches = g.as_ref().is_some_and(|b| b.is::<T>());
+        if matches {
+            g.take().and_then(|b| b.downcast::<T>().ok()).map(|b| *b)
+        } else {
+            None
         }
     }
 
@@ -1326,6 +1357,7 @@ pub unsafe fn ee_ui_list_virtual(
 /// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; unregisters the object.
 pub fn ee_ui_list_free(list: &EeUiList) {
     list.kind.set(EeUiListKind::Plain);
+    *list.user_data.lock().unwrap_or_else(|e| e.into_inner()) = None;
     list.release();
     crate::direct::forget_cpp(crate::direct::Kind::List, list.host.obj_ptr());
 }

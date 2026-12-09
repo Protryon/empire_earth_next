@@ -310,7 +310,7 @@ pub(super) struct Runtime {
 impl Runtime {
     pub(super) fn new() -> Self {
         Runtime {
-            overlay: ee_iced::Overlay::new(iced_core::Font::DEFAULT, 16.0),
+            overlay: ee_iced::Overlay::new(theme::sans(iced_core::font::Weight::Normal), 16.0),
             fonts_loaded: false,
             main_menu_assets: None,
             single_player_assets: None,
@@ -347,11 +347,9 @@ impl Runtime {
     fn ensure_fonts(&mut self) {
         if !self.fonts_loaded {
             theme::load_runtime_fonts();
-            if ee_base::plat_ui::blank_glyphs::enabled() {
-                // Remove host system fonts so cosmic-text cannot resolve Font::DEFAULT or system-installed
-                // Liberation faces to non-blank glyphs during EE_TEST_BLANK_GLYPHS=1 captures.
-                ee_iced::forget_system_fonts();
-            }
+            // Always drop host/system fonts (in both normal runs and blank-glyph runs) so text shapes identically
+            // on every machine and normal/blank captures share the exact same built-in font set.
+            ee_iced::forget_system_fonts();
             self.fonts_loaded = true;
         }
     }
