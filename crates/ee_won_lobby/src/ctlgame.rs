@@ -627,6 +627,10 @@ pub(crate) fn dlg_op(_dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> O
             (w::member(a, w::ITEM_IMAGE_AT) != crate::resource::image(R::GameUserListCtrl_Ready_Image as usize))
                 as isize
         }
+        DOp::ConnectItemFailed => {
+            (w::member(a, w::ITEM_IMAGE_AT) == crate::resource::image(R::ServerListCtrl_PingFailed_Image as usize))
+                as isize
+        }
         // ChooseNetworkAdapterDialog's adapters (WONLobbyPrv.cpp's LobbyDialogHost until R6 WON round 54): the list
         // with details (a Rust list for the dialog's fill), its size, an adapter's handle and its name's length, its
         // row, its name, address and the default and unknown names in the newest row, the list freed

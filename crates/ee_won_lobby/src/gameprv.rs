@@ -1755,6 +1755,11 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
             // SAFETY: static C string names in `eeresource.rs`
             let title = crate::eeresource::named(c"gEELobbyFileDialog_DeleteTitle");
             let details = crate::eeresource::named(c"gEELobbyFileDialog_DeleteDetails");
+            let _shown = crate::lanview::push_dialog_strings(
+                crate::lanview::LobbyDialogKind::Question,
+                title as isize,
+                details as isize,
+            );
             ee_won_lobby_message_box_yes_no(title, details, true) as isize
         }
         _ => return None,

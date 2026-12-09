@@ -1409,7 +1409,20 @@ pub(crate) fn lobby_op(
             dlg_reset_do(logic, LAN_PASSWORD, 0)
         }
         L::LanDirectReset => dlg_lcall(logic, LAN_DIRECT_CONNECT, LD::Reset, 0, 0).map(|_| 0),
-        L::LanDirectDo => dlg_do(logic, LAN_DIRECT_CONNECT),
+        L::LanDirectDo => {
+            // its name (member 0) and address (member 1) inputs take an external view's submit
+            let _guard = crate::lanview::push_dialog_with_input(
+                crate::lanview::LobbyDialogKind::DirectConnect,
+                0,
+                0,
+                crate::lanview::DialogInputTarget {
+                    logic: logic as isize,
+                    slot: LAN_DIRECT_CONNECT as usize,
+                    member: 0,
+                },
+            );
+            dlg_do(logic, LAN_DIRECT_CONNECT)
+        }
         // the staging logic's create game dialog
         L::StCreateSetType => dlg_lcall(logic, STAGING_CREATE_GAME, LD::SetGameType, c as i32 as isize, 0).map(|_| 0),
         L::StCreateReset => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 0, 0).map(|_| 0),

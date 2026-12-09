@@ -464,6 +464,8 @@ pub mod game {
 
     /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (nothing without the lobby).
     pub fn message_box(title: isize, text: isize) {
+        // readable by an external view (iced WonDialogs draws the lobby's boxes)
+        let _shown = crate::lanview::push_dialog_strings(crate::lanview::LobbyDialogKind::MessageBox, title, text);
         crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::ShowError, title, text, 0);
     }
 

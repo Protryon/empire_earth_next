@@ -210,6 +210,9 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<i
             }
             out(Op::AddRef, dialog, 0, 0);
             out(Op::FileDialogListSaves, dialog, 0, 0);
+            // the dialog's run, readable by an external view (`lanview`: its entries, its Load and Delete)
+            let id = crate::lobbytext::dialog_rust(dialog).map_or(0, |d| d.id());
+            let _shown = crate::lanview::push_dialog_of(crate::lanview::LobbyDialogKind::SavedGames, id);
             let result = out(Op::DoDialog, dialog, 0, 0);
             out(Op::Release, dialog, 0, 0);
             Some(result as i32 as isize)
