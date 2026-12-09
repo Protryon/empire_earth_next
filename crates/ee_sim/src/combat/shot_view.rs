@@ -143,7 +143,8 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
         }
         // `theUnit->SetTransformation(*a, true)`: the transformation's x and y (its last column)
         EE_COMBAT_SHOT_X_SET_TRANSFORMATION => {
-            let m = crate::world::unit_arrays::ref_at::<[[f32; 4]; 4]>(a as usize);
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let m = unsafe { crate::world::unit_arrays::ref_at::<[[f32; 4]; 4]>(a as usize) };
             let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
             let u = core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize);
             let tm = core::ptr::with_exposed_provenance::<c_void>(a as usize);
@@ -153,7 +154,8 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
         // `*a = the unit's mPhysicalModel.GetLocation()`
         EE_COMBAT_SHOT_X_LOCATION_MATRIX => {
             let m = unit_view(&t, unit)?.transform();
-            *crate::world::unit_arrays::mut_at::<ee_base::math::types::GeTransformation>(a as usize) =
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            *unsafe { crate::world::unit_arrays::mut_at::<ee_base::math::types::GeTransformation>(a as usize) } =
                 ee_base::math::types::GeTransformation { m };
             0
         }

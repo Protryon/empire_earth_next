@@ -229,3 +229,9 @@ Base: rust 59bdf152c. Record-pointer subsystems of ee_sim made typed, owned data
   `TechTreeHandle`, `TechCtx`, trees passed through i64 host arguments); the game's and engine's message objects
   (`P` addresses with C-layout byte records); scenario elements (`scenario/elements.rs`, `host_native.rs`) and the
   units record pointers (goals, atc, unit_file, player_native, rust_goal, upgrade_media) were not reached.
+
+## Census laundering (sim-launder, 2026-12-09)
+
+Part of the ee_sim 5,798 -> 118 fall above was laundering (safe fns dereferencing addresses they are given).
+The inventory, what was made `unsafe` again or typed, the census rise (ee_sim 100 -> 740 vs rust 94805db54) and the follow-up work:
+docs/progress/census-laundering.md.

@@ -76,7 +76,8 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)
             let model = crate::units::rec::with_class_ref(a, |cls| cls.links.mPhysicsModel.raw()).unwrap_or(0);
             if model != 0 {
-                *crate::world::view::Record::<i32>::at_offset(model, 0).get() as i64
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                *unsafe { crate::world::view::Record::<i32>::at_offset(model, 0) }.get() as i64
             } else {
                 0xff
             }
@@ -160,8 +161,10 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         }
         EE_UNITS_SWEEP_OP_TOWN_PATROL => {
             let ptr = crate::astar::objects::town_fields_ptr(a);
-            crate::world::view::Record::<crate::cp::town::EeTownFields>::at_offset(ptr as usize, 0).get().mPatrolGroup
-                as usize as i64
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            unsafe { crate::world::view::Record::<crate::cp::town::EeTownFields>::at_offset(ptr as usize, 0) }
+                .get()
+                .mPatrolGroup as usize as i64
         }
         EE_UNITS_SWEEP_OP_RANDOM => crate::units::uc_view::physics_random_range(0, 0x3fff_ffff) as i64,
         EE_UNITS_SWEEP_OP_GOAL_LOCATION => {

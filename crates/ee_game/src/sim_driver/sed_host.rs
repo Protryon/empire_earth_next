@@ -726,7 +726,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::lists::*;
-    use ee_sim::world::unit_arrays::RawArray;
+    use ee_sim::world::unit_arrays::VecMember;
     let e = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
     let index = a[0] as usize;
@@ -771,7 +771,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
                 en::data_of(e).mImportErrors.clear();
                 0
             }
-            O::SmImportErrorCount => en::data_of(e).mImportErrors.mCount as i64,
+            O::SmImportErrorCount => en::data_of(e).mImportErrors.items.len() as i64,
             O::SmNewEntry => {
                 en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_NEW, a[0] as u32, 0, 0, null);
                 0
@@ -785,10 +785,10 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
                 en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_DUPLICATE, a[0] as u32, i, 0, null);
                 0
             }
-            O::TriggerConditionCount | O::TriggerGetConditionCount => tr().mConditions.mCount as i64,
-            O::TriggerConditionAt | O::TriggerGetConditionAt => *tr().mConditions.mData.add(index) as i64,
-            O::TriggerEffectCount | O::TriggerGetEffectCount => tr().mEffects.mCount as i64,
-            O::TriggerEffectAt | O::TriggerGetEffectAt => *tr().mEffects.mData.add(index) as i64,
+            O::TriggerConditionCount | O::TriggerGetConditionCount => tr().mConditions.items.len() as i64,
+            O::TriggerConditionAt | O::TriggerGetConditionAt => tr().mConditions.items[index] as i64,
+            O::TriggerEffectCount | O::TriggerGetEffectCount => tr().mEffects.items.len() as i64,
+            O::TriggerEffectAt | O::TriggerGetEffectAt => tr().mEffects.items[index] as i64,
             O::TriggerSetIsOn => {
                 tr().mFields.mIsOn = a[0] != 0;
                 0
@@ -825,8 +825,8 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
                 set_text(&mut ef().mNewName);
                 0
             }
-            O::EffectObjectCount => ef().mObjects.mCount as i64,
-            O::EffectObjectAt => *ef().mObjects.mData.add(index) as i64,
+            O::EffectObjectCount => ef().mObjects.items.len() as i64,
+            O::EffectObjectAt => ef().mObjects.items[index] as i64,
             O::EffectClearObjects => {
                 ef().mObjects.assign(&[]);
                 0
@@ -835,8 +835,8 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
                 ef().mObjects.push(a[0] as u32);
                 0
             }
-            O::ObjectUnitCount => ob().mUnits.mCount as i64,
-            O::ObjectUnitAt => *ob().mUnits.mData.add(index) as i64,
+            O::ObjectUnitCount => ob().mUnits.items.len() as i64,
+            O::ObjectUnitAt => ob().mUnits.items[index] as i64,
             O::AreaSelectMode => ar().mFields.mSelectMode as i64,
             O::AreaHasRectangle => ar().mFields.mHasRectangle as i64,
             O::AreaRect => std::ptr::addr_of!(ar().mFields.mRect) as i64,
@@ -861,10 +861,11 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
     use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry::data_of;
     let e = p as *mut c_void;
-    // SAFETY: the live manager or element; a indexes the import errors
+    // SAFETY: the live manager or element (the sim driver's host contract, unverified: census-laundering.md); a
+    // indexes the import errors
     let t = unsafe {
         match op {
-            O::SmImportError => &*data_of(e).mImportErrors.mData.add(a as usize),
+            O::SmImportError => &data_of(e).mImportErrors.items[a as usize],
             O::SmExportFileName => &data_of(e).mExportFileName,
             O::TriggerName => &of::<EESMTrigger>(p).mName,
             O::TriggerText => &of::<EESMTrigger>(p).mText,

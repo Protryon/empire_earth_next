@@ -144,14 +144,16 @@ fn float(v: i64) -> f32 {
 /// `mStartY`), the step `(mZoom + 0.5) * gSideScrollSpeed`.
 pub fn move_camera_to_start<H: Round>(h: &mut H) {
     let point = h.op(EE_SCENARIO_ROUND_LINE_START, 0, 0, 0.0) as usize;
-    let p = crate::scenario::elements::of_handle::<[f32; 3]>(point);
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    let p = unsafe { crate::scenario::elements::of_handle::<[f32; 3]>(point) };
     let mut at = [p[0], p[1]];
     let zoom = float(h.op(EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD, 0, 0, 0.0));
     let speed = float(h.op(EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED, 0, 0, 0.0));
     if !h.fields(|f| camera_step(f, &mut at, (zoom + 0.5) * speed)) {
         return;
     }
-    let p = crate::scenario::elements::of_handle::<[f32; 3]>(point);
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    let p = unsafe { crate::scenario::elements::of_handle::<[f32; 3]>(point) };
     p[0] = at[0];
     p[1] = at[1];
     h.op(EE_SCENARIO_ROUND_CAMERA_SET_START, 0, 0, 0.0);

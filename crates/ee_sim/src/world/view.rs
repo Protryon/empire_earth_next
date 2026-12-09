@@ -117,11 +117,17 @@ impl<'t, T> Record<'t, T> {
         Record { p: std::ptr::with_exposed_provenance(object + offset as usize), _t: PhantomData }
     }
     /// The record at `object + offset` (the sibling views': tech_view.rs).
-    pub(crate) fn at_offset(object: usize, offset: u64) -> Self {
+    ///
+    /// # Safety
+    /// `object + offset` is the exposed address of a live `T` that no one writes while the record is read.
+    pub(crate) unsafe fn at_offset(object: usize, offset: u64) -> Self {
         Self::at(object, offset)
     }
     /// The record at a live non-null pointer.
-    pub(crate) fn from_ptr(p: *const T) -> Self {
+    ///
+    /// # Safety
+    /// `p` points to a live `T` that no one writes while the record is read.
+    pub(crate) unsafe fn from_ptr(p: *const T) -> Self {
         Record { p, _t: PhantomData }
     }
     /// A record directly from a live reference.

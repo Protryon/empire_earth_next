@@ -164,7 +164,8 @@ const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value
 /// Short-lived access to `l`'s `Host` (never held across a Lua call).
 fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
     let h = l.alloc_userdata().cast::<Host>();
-    f(crate::world::unit_arrays::mut_at(h as usize))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    f(unsafe { crate::world::unit_arrays::mut_at(h as usize) })
 }
 
 // ---- the tree -> Lua (inside a protected call: may raise a memory error)
@@ -565,8 +566,10 @@ fn sort_order(a: &SortEntry, b: &SortEntry) -> std::cmp::Ordering {
     if a.is_string == 0 {
         return a.int.cmp(&b.int);
     }
-    let x = crate::world::unit_arrays::slice_at::<u8>(a.string as usize, a.length);
-    let y = crate::world::unit_arrays::slice_at::<u8>(b.string as usize, b.length);
+    // SAFETY: a live record (host contract, unverified: census-laundering.md)
+    let x = unsafe { crate::world::unit_arrays::slice_at::<u8>(a.string as usize, a.length) };
+    // SAFETY: a live record (host contract, unverified: census-laundering.md)
+    let y = unsafe { crate::world::unit_arrays::slice_at::<u8>(b.string as usize, b.length) };
     x.cmp(y)
 }
 
@@ -948,7 +951,8 @@ fn setup(l: LuaCtx<'_>) {
 
 fn run_job(ctx: LuaCtx<'_>) -> i32 {
     let j = ctx.to_userdata(1).cast::<Job<'_>>();
-    let job = *crate::world::view::Record::<Job<'_>>::at_offset(j as usize, 0).get();
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    let job = *unsafe { crate::world::view::Record::<Job<'_>>::at_offset(j as usize, 0) }.get();
     ctx.set_top(0);
     match job.kind {
         JobKind::Setup => {
@@ -989,7 +993,8 @@ fn run_job(ctx: LuaCtx<'_>) -> i32 {
                 }
                 return ctx.error_cstr(c"the personality has no %s function", job.text);
             }
-            crate::world::unit_arrays::mut_at::<Job>(j as usize).found = true;
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            unsafe { crate::world::unit_arrays::mut_at::<Job>(j as usize) }.found = true;
             match job.value {
                 None => ctx.push_nil(),
                 Some(v) => push_value(ctx, v, 0),
@@ -1090,13 +1095,15 @@ impl LuaHost {
     /// Shared access to the inner `Host` while no Lua call is active.
     #[inline(always)]
     fn host(&self) -> &Host {
-        crate::world::view::Record::<Host>::at_offset(self.raw as usize, 0).get()
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::view::Record::<Host>::at_offset(self.raw as usize, 0) }.get()
     }
 
     /// Exclusive access to the inner `Host` while no Lua call is active (never held across a Lua API call).
     #[inline(always)]
     fn host_mut(&mut self) -> &mut Host {
-        crate::world::unit_arrays::mut_at(self.raw as usize)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at(self.raw as usize) }
     }
 
     fn fail(&mut self, status: Status, error: Vec<u8>) -> bool {

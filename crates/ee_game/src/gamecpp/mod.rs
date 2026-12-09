@@ -1520,8 +1520,11 @@ pub(crate) fn write_unaligned<T>(ptr: *mut T, val: T) {
 }
 
 /// Returns a zero-initialized C POD record `T`.
-pub(crate) fn mem_zeroed<T>() -> T {
-    // SAFETY: caller uses this only on C POD structs valid when all-zero
+///
+/// # Safety
+/// `T` is valid all-zero (a plain record: no reference, `Vec`, `Box`, enum without a zero variant, ...).
+pub(crate) unsafe fn mem_zeroed<T>() -> T {
+    // SAFETY: the caller's contract
     unsafe { core::mem::zeroed() }
 }
 

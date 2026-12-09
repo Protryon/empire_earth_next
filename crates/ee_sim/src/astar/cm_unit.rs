@@ -254,9 +254,12 @@ mod game {
         crate::units::uu_ffi::unit_tiles(0, unit, &mut tiles);
         let points: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
-        crate::world::unit_arrays::mut_at::<crate::records::EeAStarCmRecord>(
-            crate::astar::world_view::cm_ptr() as usize
-        )
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe {
+            crate::world::unit_arrays::mut_at::<crate::records::EeAStarCmRecord>(
+                crate::astar::world_view::cm_ptr() as usize
+            )
+        }
         .add_sector_tiles(&points);
         // gPathManager.SetRegionUpdates(true, now)
         crate::astar::pm::call(crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });

@@ -115,7 +115,11 @@ pub fn world(
         let player_at = |i: i64| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
         // `gWorld.mScenarioManager->GetScenarioObject((unsigned long)i)` (NULL past the end)
         let object_at = |i: i64| {
-            manager_lists(manager()).list(EE_SCENARIO_LIST_OBJECTS).get(i as u32 as usize).map_or(0, |&o| o as u64)
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            unsafe { manager_lists(manager()) }
+                .list(EE_SCENARIO_LIST_OBJECTS)
+                .get(i as u32 as usize)
+                .map_or(0, |&o| o as u64)
         };
         // SAFETY: the caller's contract: `ctx`, handles in `a`, and the operation's live objects
         unsafe {
@@ -397,7 +401,7 @@ pub fn world(
                     // `!mIsShowingDialog && mMessages.size() == 0` (the manager's records)
                     let m = manager();
                     let idle = !(*m.cast::<EeScenarioManagerFields>()).mIsShowingDialog
-                        && crate::scenario::entry::messages_of(m).mCount == 0;
+                        && crate::scenario::entry::messages_of(m).items.is_empty();
                     idle as i64
                 }
                 // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
@@ -728,7 +732,7 @@ pub fn world(
                 }
                 EE_SCENARIO_WORLD_RUN_CREATED => run_state().lists().created.len() as i64,
                 EE_SCENARIO_WORLD_RUN_SET_UNITS => {
-                    use crate::world::unit_arrays::RawArray;
+                    use crate::world::unit_arrays::VecMember;
                     let created = std::mem::take(&mut run_state().lists().created);
                     (*context().object.cast::<crate::scenario::elements::EESMObject>()).mUnits.assign(&created);
                     run_state().lists().created = created;
@@ -1201,7 +1205,7 @@ pub fn world(
                 }
                 // Create Units' object's unit's class
                 EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {
-                    use crate::world::unit_arrays::RawArray;
+                    use crate::world::unit_arrays::VecMember;
                     let o = &*context().object.cast::<crate::scenario::elements::EESMObject>();
                     let id = o.mUnits.as_slice()[a[0] as u32 as usize];
                     class_of(unit(id as i64)) as i64
@@ -1250,7 +1254,9 @@ pub fn read(
         // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
         let by_id = |id: i32| unit(id as u32 as i64);
         // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-        let entry = |list: u32| manager_lists(manager()).list(list).get(a as u32 as usize).map_or(0, |&e| e as u64);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let entry =
+            |list: u32| unsafe { manager_lists(manager()) }.list(list).get(a as u32 as usize).map_or(0, |&e| e as u64);
         // `Player(inA)`: NULL outside the array
         let human = || {
             let player = if a >= 0 { WorldView::global(t).and_then(|w| w.player(a as usize)) } else { None };
@@ -1262,7 +1268,12 @@ pub fn read(
             EE_SCENARIO_READ_PLAYER_HUMAN => human() as i64,
             EE_SCENARIO_READ_TIME => {
                 let ptr = crate::scenario::entry::manager_fields();
-                bits(crate::world::view::Record::<EeScenarioManagerFields>::at_offset(ptr as usize, 0).get().mTime)
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                bits(
+                    unsafe { crate::world::view::Record::<EeScenarioManagerFields>::at_offset(ptr as usize, 0) }
+                        .get()
+                        .mTime,
+                )
             }
             EE_SCENARIO_READ_OBJECT_PICK => {
                 ee_scenario_en_object_pick_unit_type(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64
@@ -1394,7 +1405,8 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
         let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
         let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
         Some(match op {
-            EE_SCENARIO_CAP_MESSAGES => messages_of(p(object)).mCount as i64,
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            EE_SCENARIO_CAP_MESSAGES => unsafe { messages_of(p(object)) }.items.len() as i64,
             EE_SCENARIO_CAP_TIMED => en_value(EE_SCENARIO_EN_MANAGER_TIMED, p(object)),
             EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
             EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {

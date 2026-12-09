@@ -135,7 +135,8 @@ fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
 
 fn with_town<R>(town: u64, area: u64, f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
     let mut game = Game { town, area };
-    let mut t = Town::new(&mut game, crate::world::unit_arrays::mut_at(f as usize));
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    let mut t = Town::new(&mut game, unsafe { crate::world::unit_arrays::mut_at(f as usize) });
     body(&mut t)
 }
 
@@ -195,10 +196,13 @@ pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize
     use crate::astar::objects::{area_kind_of, AreaKind};
     let h = area as u64;
     if area_kind_of(h) == Some(AreaKind::Herd) {
-        let slice = crate::world::unit_arrays::slice_at::<EeHerdPoint>(tiles as usize, n);
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        let slice = unsafe { crate::world::unit_arrays::slice_at::<EeHerdPoint>(tiles as usize, n) };
         super::herd_game::herd_create(h, slice);
     } else {
-        let slice = crate::world::unit_arrays::slice_at::<crate::astar::hull::EeHullPoint>(tiles as usize, n);
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        let slice =
+            unsafe { crate::world::unit_arrays::slice_at::<crate::astar::hull::EeHullPoint>(tiles as usize, n) };
         crate::astar::cm_host::ee_astar_area_create_of(h, slice);
     }
 }

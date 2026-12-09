@@ -1906,7 +1906,8 @@ pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathH
     if p.is_null() {
         return None;
     }
-    let installed = crate::world::unit_arrays::mut_at::<EePathManager>(p as usize);
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    let installed = unsafe { crate::world::unit_arrays::mut_at::<EePathManager>(p as usize) };
     let (m, f, bounded) = (&mut installed.m, installed.f, &installed.bounded);
     let mut host = FnHost { f, bounded };
     Some(body(m, &mut host))
@@ -1919,7 +1920,11 @@ fn bounded() -> u64 {
     if p.is_null() {
         return 0;
     }
-    crate::world::view::Record::<EePathManager>::at_offset(p as usize, 0).get().bounded.load(Ordering::Relaxed)
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::view::Record::<EePathManager>::at_offset(p as usize, 0) }
+        .get()
+        .bounded
+        .load(Ordering::Relaxed)
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,

@@ -230,7 +230,8 @@ mod game {
         if let Some(p) = point.as_deref() {
             f[..3].copy_from_slice(p);
         }
-        let r = if let Some(v) = crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut f) {
+        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+        let r = if let Some(v) = unsafe { crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut f) } {
             v
         } else {
             (crate::host::game().ee_units_cu_host)(op, unit, arg, 0, 0, Some(&mut f))
@@ -587,9 +588,10 @@ mod game {
     ///
     /// # Safety
     /// `unit` is a live complex unit; the list is not used across a call that could delete the unit.
-    pub fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
+    pub unsafe fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
         let ptr = with_unit_mut(unit, |u| u.waypoints_mut_ptr()).expect("live complex unit waypoints");
-        crate::world::unit_arrays::mut_at(ptr as usize)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at(ptr as usize) }
     }
 
     fn reset_collision_count(u: &UnitView<'_>) {
