@@ -404,9 +404,9 @@ const RECT_COMPACT_MODAL: [f32; 4] = [252.0, 214.0, 772.0, 554.0];
 /// OkCancelDialog.cfg's body label and option buttons): the frame, then each button's rectangle. The Yes / No (OK /
 /// Cancel) question (`ShowOkCancel`, a 2-line body) and the OK message (`ShowError`).
 const LOBBY_QUESTION_FRAME: [f32; 4] = [357.0, 298.0, 668.0, 470.0];
-const LOBBY_QUESTION_BUTTONS: [[f32; 4]; 2] = [[402.0, 431.0, 502.0, 460.0], [522.0, 431.0, 622.0, 460.0]];
+const LOBBY_QUESTION_BUTTONS: [[f32; 4]; 2] = [[402.0, 421.0, 502.0, 450.0], [522.0, 421.0, 622.0, 450.0]];
 const LOBBY_MESSAGE_FRAME: [f32; 4] = [317.0, 298.0, 708.0, 470.0];
-const LOBBY_MESSAGE_BUTTON: [f32; 4] = [462.0, 431.0, 562.0, 460.0];
+const LOBBY_MESSAGE_BUTTON: [f32; 4] = [462.0, 421.0, 562.0, 450.0];
 
 /// One button of a lobby message box: its probe key, label, message and rectangle (1024 x 768).
 struct BoxButton {
@@ -2715,17 +2715,17 @@ impl WonDialogsScreen {
         layers.push(place_design(
             [left + 30.0, top + 9.0, right - 40.0, top + 29.0],
             size,
-            text(title.to_owned()).size((14.0 * sy).max(10.0)).font(font_bold).color(Color::WHITE),
+            text(title.to_owned()).size((15.0 * sy).max(10.0)).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
             [right - 51.0, top + 9.0, right - 31.0, top + 29.0],
             size,
             WonSpriteButton::new(won.close_button.clone(), Some(close)),
         ));
-        layers.push(place_design([left + 25.0, top + 33.0, right - 56.0, top + 36.0], size, EtchedSeparator));
+        layers.push(place_design([left + 25.0, top + 25.0, right - 55.0, top + 28.0], size, EtchedSeparator));
         let button_top = buttons.first().map_or(frame[3] - 40.0, |b| b.rect[1]);
         layers.push(place_design(
-            [left + 30.0, top + 40.0, right - 30.0, button_top - 4.0],
+            [left + 43.0, top + 32.0, right - 45.0, button_top - 4.0],
             size,
             container(text(body.to_owned()).size((12.0 * sy).max(9.0)).font(font_norm).color(Color::WHITE).center())
                 .width(Length::Fill)

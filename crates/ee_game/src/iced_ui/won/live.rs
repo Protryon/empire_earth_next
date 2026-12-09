@@ -222,7 +222,8 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(d.title, d.details, false))
             }
             ee_won_lobby::lanview::LobbyDialogKind::YesNo => {
-                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::yes_no(d.title, d.details))
+                // the lobby's question (lobbyops YesNo) is its OkCancelDialog: OK and Cancel
+                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::ok_cancel(d.title, d.details))
             }
             ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
                 won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
