@@ -31,18 +31,18 @@ impl LfHost for Mock {
         m[11] = 2.0;
         m
     }
-    fn find_turret(&mut self, model: u64, list: u64, index: u32) -> (i32, u32) {
-        self.log.push((EE_UNITS_LF_FIND_TURRET, model, list, index as i64));
+    fn find_turret(&mut self, q: LfTurretQuery) -> (i32, u32) {
+        self.log.push((EE_UNITS_LF_FIND_TURRET, q.model, q.list, q.index as i64));
         let status = self
             .by_object
-            .get(&(EE_UNITS_LF_FIND_TURRET, model))
+            .get(&(EE_UNITS_LF_FIND_TURRET, q.model))
             .or_else(|| self.by_op.get(&EE_UNITS_LF_FIND_TURRET))
             .copied()
             .unwrap_or(0) as i32;
         (status, 0)
     }
-    fn box_top(&mut self, model: u64, complex: u64, frame: u32) -> [f32; 3] {
-        self.log.push((EE_UNITS_LF_BOX_TOP, model, complex, frame as i64));
+    fn box_top(&mut self, q: LfBoxTopQuery) -> [f32; 3] {
+        self.log.push((EE_UNITS_LF_BOX_TOP, q.model, q.complex, q.frame as i64));
         [0.5, 0.25, 1.5]
     }
     fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {

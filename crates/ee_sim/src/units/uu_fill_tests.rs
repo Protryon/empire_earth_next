@@ -24,12 +24,12 @@ impl LfHost for Mock {
         self.log.push((EE_UNITS_LF_LOCATION, complex, 0, 0));
         [0.0; 16]
     }
-    fn find_turret(&mut self, model: u64, list: u64, index: u32) -> (i32, u32) {
-        self.log.push((EE_UNITS_LF_FIND_TURRET, model, list, index as i64));
+    fn find_turret(&mut self, q: crate::units::uu_line::LfTurretQuery) -> (i32, u32) {
+        self.log.push((EE_UNITS_LF_FIND_TURRET, q.model, q.list, q.index as i64));
         (0, 0)
     }
-    fn box_top(&mut self, model: u64, complex: u64, frame: u32) -> [f32; 3] {
-        self.log.push((EE_UNITS_LF_BOX_TOP, model, complex, frame as i64));
+    fn box_top(&mut self, q: crate::units::uu_line::LfBoxTopQuery) -> [f32; 3] {
+        self.log.push((EE_UNITS_LF_BOX_TOP, q.model, q.complex, q.frame as i64));
         [0.0; 3]
     }
     fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {
