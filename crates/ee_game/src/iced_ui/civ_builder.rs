@@ -534,6 +534,8 @@ struct ScrollListViewport<'a, R: UiRenderer> {
     scroll_offset: usize,
     row_height: f32,
     interactive: bool,
+    /// Optional covering modal dialog rectangle clipped out of this list (matching toolkit `DrawClippedText`).
+    covering_rect: Option<Rectangle>,
     child: Element<'a, Message, R>,
 }
 
@@ -647,9 +649,33 @@ impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ScrollListViewp
         };
         if let Some(child_layout) = layout.children().next() {
             let child_cursor = if cursor.is_over(bounds) { cursor } else { mouse::Cursor::Unavailable };
-            renderer.with_layer(clip, |renderer| {
-                self.child.as_widget().draw(&tree.children[0], renderer, theme, style, child_layout, child_cursor, &clip);
-            });
+            if let Some(cover) = self.covering_rect {
+                for strip in ee_iced::hud_widgets::subtract_rects(clip, &[cover]) {
+                    renderer.with_layer(strip, |renderer| {
+                        self.child.as_widget().draw(
+                            &tree.children[0],
+                            renderer,
+                            theme,
+                            style,
+                            child_layout,
+                            child_cursor,
+                            &strip,
+                        );
+                    });
+                }
+            } else {
+                renderer.with_layer(clip, |renderer| {
+                    self.child.as_widget().draw(
+                        &tree.children[0],
+                        renderer,
+                        theme,
+                        style,
+                        child_layout,
+                        child_cursor,
+                        &clip,
+                    );
+                });
+            }
         }
     }
 }
@@ -1301,6 +1327,7 @@ impl CivBuilderScreen {
         available: bool,
         interactive: bool,
         list_rect: Rectangle,
+        covering_rect: Option<Rectangle>,
         sx: f32,
         sy: f32,
     ) -> Element<'a, Message, R> {
@@ -1310,7 +1337,8 @@ impl CivBuilderScreen {
         let norm_font = self.fonts.get(Face::Sans, row_px, false);
         let bold_font = self.fonts.get(Face::Sans, row_px, true);
         let row_h = norm_font.as_deref().map(|f| f.line_height() as f32).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
-        let visible_rows = visible_row_count(list_height, row_h).max(1);
+        // `ee_ui::list::List::set_rectangle` computes `floor(rect.h - 2 * border) / line_height` (border >= 1).
+        let visible_rows = visible_row_count((list_height - 2.0).max(0.0), row_h).max(1);
         let needs_sb = list_needs_scrollbar(rows.len(), list_height, row_h);
         let max_scroll = rows.len().saturating_sub(visible_rows);
         let scroll_offset = self.scroll.get(list_id).min(max_scroll);
@@ -1384,6 +1412,7 @@ impl CivBuilderScreen {
             scroll_offset,
             row_height: row_h,
             interactive,
+            covering_rect,
             child: col.into(),
         }
         .into();
@@ -1556,18 +1585,38 @@ impl CivBuilderScreen {
             Length::Fixed(r.height),
         ));
 
+        // When a modal sub-dialog (Form 15/16/17) is open above Form 7, toolkit `DrawClippedText`
+        // clips underlying `EECBUIListBox` text out of the modal's rectangle.
+        let covering_rect = (!interactive).then(|| control_rect(RECT_DIALOG_BG, size));
+
         // Control 7 (203): Available Bonuses List Box (right column)
         let r = control_rect(RECT_AVAILABLE_LIST, size);
-        let avail_list =
-            self.view_upgrade_list::<R>(&main.available, main.available_show_points, true, interactive, r, sx, sy);
+        let avail_list = self.view_upgrade_list::<R>(
+            &main.available,
+            main.available_show_points,
+            true,
+            interactive,
+            r,
+            covering_rect,
+            sx,
+            sy,
+        );
         let avail_elem: Element<'_, Message, R> =
             if interactive { ProbeWrap::new("available_list", "", avail_list).into() } else { avail_list };
         layers.push(theme::place(avail_elem, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
 
         // Control 8 (204): Purchased Bonuses List Box (left column)
         let r = control_rect(RECT_PURCHASED_LIST, size);
-        let bought_list =
-            self.view_upgrade_list::<R>(&main.purchased, main.purchased_show_points, false, interactive, r, sx, sy);
+        let bought_list = self.view_upgrade_list::<R>(
+            &main.purchased,
+            main.purchased_show_points,
+            false,
+            interactive,
+            r,
+            covering_rect,
+            sx,
+            sy,
+        );
         let bought_elem: Element<'_, Message, R> =
             if interactive { ProbeWrap::new("purchased_list", "", bought_list).into() } else { bought_list };
         layers.push(theme::place(bought_elem, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
@@ -1766,6 +1815,7 @@ impl CivBuilderScreen {
             scroll_offset,
             row_height: row_h,
             interactive: true,
+            covering_rect: None,
             child: col.into(),
         }
         .into();
