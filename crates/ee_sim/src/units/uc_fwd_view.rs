@@ -500,9 +500,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
                 crate::units::atc::host_find_nearest_airport(o.cast(), u) as usize as i64
             }
-            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => {
-                crate::units::atc::with_atc(a, |atc| atc.slot_count() as i64)?
-            }
+            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => crate::units::atc::with_atc(a, |atc| atc.slot_count() as i64)?,
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
                 crate::units::atc::with_atc(a, |atc| atc.slot_airport(b as u32) as usize as i64)?
             }

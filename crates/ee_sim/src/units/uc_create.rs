@@ -1081,9 +1081,7 @@ pub mod game {
             if count <= 0 {
                 return Vec::new();
             }
-            chain_with(|floats| {
-                floats.chunks_exact(16).take(count as usize).map(|c| c.try_into().unwrap()).collect()
-            })
+            chain_with(|floats| floats.chunks_exact(16).take(count as usize).map(|c| c.try_into().unwrap()).collect())
         }
     }
 

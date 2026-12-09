@@ -141,7 +141,6 @@ pub(crate) unsafe fn upgrade_media(
     }
 }
 
-
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]

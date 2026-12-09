@@ -217,15 +217,7 @@ pub trait UcHost {
 
     /// `turn_gate_part(m, direction, index)`.
     fn turn_gate_part(&mut self, class: u64, unit: u64, _m: &mut [[f32; 4]; 4], direction: i64, index: i64) -> i64 {
-        self.uc(
-            crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART,
-            class,
-            unit,
-            0,
-            direction,
-            index,
-            &mut [0.0; 4],
-        )
+        self.uc(crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART, class, unit, 0, direction, index, &mut [0.0; 4])
     }
 }
 

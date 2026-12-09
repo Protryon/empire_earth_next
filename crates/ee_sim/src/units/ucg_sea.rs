@@ -232,8 +232,7 @@ fn create_at<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    s.h.base_create_at(s.class, s.unit, t.m, player.wrapping_mul(2) | i64::from(foundation), creator)
-        as u64
+    s.h.base_create_at(s.class, s.unit, t.m, player.wrapping_mul(2) | i64::from(foundation), creator) as u64
 }
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the

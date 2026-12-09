@@ -299,8 +299,12 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             });
             0
         }
-        EE_UNITS_UC_RECORD_ATTRIBUTES => i64::from(db_row_i32(unit, core::mem::offset_of!(DbUnitClass, mNumAttributes))?),
-        EE_UNITS_UC_LOS_TOO_FAR => i64::from(db_row_f32(unit, core::mem::offset_of!(DbUnitClass, mLineOfSight))? > 32.0),
+        EE_UNITS_UC_RECORD_ATTRIBUTES => {
+            i64::from(db_row_i32(unit, core::mem::offset_of!(DbUnitClass, mNumAttributes))?)
+        }
+        EE_UNITS_UC_LOS_TOO_FAR => {
+            i64::from(db_row_f32(unit, core::mem::offset_of!(DbUnitClass, mLineOfSight))? > 32.0)
+        }
         EE_UNITS_UC_SET_EFFECT => {
             with_links_mut(&cls()?, |l| {
                 *l.effect_slot(b as usize) = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(a as usize)

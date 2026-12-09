@@ -190,11 +190,7 @@ fn current_player() -> Option<u64> {
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)` (world effects.rs: the game's
 /// registered effects): returns the [`EffectCreated`] result and handle.
-pub(crate) fn create_unit_effect(
-    unit: u64,
-    effect: u64,
-    keeps_unit: bool,
-) -> crate::world::effects::EffectCreated {
+pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> crate::world::effects::EffectCreated {
     use crate::world::effects::{effects, EffectPlace};
     let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
     effects().create(&crate::world::effects::EffectRequest { graphic_effect: effect, place })
@@ -1916,9 +1912,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64)
                 .unwrap_or(0)
         }
-        EE_COMBAT_SHOT_X_SET_CONTAINS => {
-            i64::from(crate::app::unit_sets::contains_handle(a, b as u32))
-        }
+        EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::contains_handle(a, b as u32)),
         // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
         EE_COMBAT_SHOT_X_COMPLEX_CAST => {
             let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;

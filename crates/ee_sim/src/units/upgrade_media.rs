@@ -337,19 +337,13 @@ pub mod game {
             self.upgrade.fields.mButtonLoadCount = buttons;
         }
         fn busy(&mut self, which: u32) -> bool {
-            let flag = if which == BUSY_MEDIA {
-                &self.upgrade.is_loading_media
-            } else {
-                &self.upgrade.is_loading_buttons
-            };
+            let flag =
+                if which == BUSY_MEDIA { &self.upgrade.is_loading_media } else { &self.upgrade.is_loading_buttons };
             flag.load(Ordering::Acquire)
         }
         fn set_busy(&mut self, which: u32, value: bool) {
-            let flag = if which == BUSY_MEDIA {
-                &self.upgrade.is_loading_media
-            } else {
-                &self.upgrade.is_loading_buttons
-            };
+            let flag =
+                if which == BUSY_MEDIA { &self.upgrade.is_loading_media } else { &self.upgrade.is_loading_buttons };
             flag.store(value, Ordering::Release);
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
