@@ -274,6 +274,16 @@ impl World {
         self.maps.last_mut().map(|m| &mut **m)
     }
 
+    /// Shared access to the installed [`Map`] whose handle is `handle`, if present.
+    pub fn map_by_handle(&self, handle: u64) -> Option<&Map> {
+        self.maps.iter().find(|m| m.as_handle() == handle).map(|m| &**m)
+    }
+
+    /// Mutable access to the installed [`Map`] whose handle is `handle`, if present.
+    pub fn map_by_handle_mut(&mut self, handle: u64) -> Option<&mut Map> {
+        self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)
+    }
+
     /// Installs an owned [`Map`] in this world, returning its stable transitional handle. The maps installed before
     /// it stay alive (their owners still hold their handles) until each is removed.
     pub fn install_map(&mut self, map: Box<Map>) -> u64 {
