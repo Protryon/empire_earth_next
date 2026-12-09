@@ -58,6 +58,7 @@ DISTINCT_MILESTONE_GROUPS = (
     ('post-game', 'post-game-timeline', 'post-game-military', 'post-game-economy',
      'post-game-epoch', 'post-game-society', 'post-game-misc'),
     ('scenario-intro', 'scenario-intro-hints', 'scenario-intro-history', 'scenario-intro-map'),
+    ('civ-builder', 'civ-name', 'civ-save', 'civ-load'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -165,6 +166,8 @@ EXPECTED_MILESTONES = {
         'chat-log',
         'civ-builder',
         'civ-choice',
+        'civ-load',
+        'civ-name',
         'civ-save',
         'custom-campaign',
         'diplomacy',

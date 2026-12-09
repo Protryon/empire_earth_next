@@ -3,9 +3,9 @@
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 85
-- **Covered by live parity milestone**: 58
-- **Explicitly excluded (with reason)**: 27
-- **Backed by snapshot golden**: 78/85
+- **Covered by live parity milestone**: 60
+- **Explicitly excluded (with reason)**: 25
+- **Backed by snapshot golden**: 79/85
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -48,9 +48,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `diplomacy_dialog` | `diplomacy` | 27 | In-Game Diplomacy & Tribute Dialog | `iced:diplomacy` | `diplomacy_active` | `diplomacy_tests::pixels_active_and_cleared_tributes` |  |
 | `civ_choice_dialog` | `civ_choice` | 35 | Predefined Civilization Choice Screen | `iced:civ-choice` | `civ_choice_default` | `civ_choice_tests::pixels_default_and_with_cancel_loading` |  |
 | `civ_builder_main` | `civ_builder` | 7 | CivBuilder Main Form | `iced:civ-builder` | `civ_builder_main` | `civ_builder_tests::snapshot_main_plain` |  |
-| `civ_builder_name_dialog` | `civ_builder` | 15 | CivBuilder New / Rename Civilization Dialog | — | — | `civ_builder_tests::name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads` | Deferred: tracked for next coverage wave |
+| `civ_builder_name_dialog` | `civ_builder` | 15 | CivBuilder New / Rename Civilization Dialog | `iced:civ-name` | `civ_builder_name` | `civ_builder_tests::snapshot_name_dialog` |  |
 | `civ_builder_save_dialog` | `civ_builder` | 16 | CivBuilder Save Civilization Dialog | `iced:civ-save` | `civ_builder_save` | `civ_builder_tests::snapshot_save_dialog` |  |
-| `civ_builder_load_dialog` | `civ_builder` | 17 | CivBuilder Load Civilization Dialog | — | `civ_builder_load` | `civ_builder_tests::snapshot_load_dialog` | Deferred: tracked for next coverage wave |
+| `civ_builder_load_dialog` | `civ_builder` | 17 | CivBuilder Load Civilization Dialog | `iced:civ-load` | `civ_builder_load` | `civ_builder_tests::snapshot_load_dialog` |  |
 | `hud_no_selection` | `hud` | 11 | In-Game HUD — No Selection (Idle) | `iced:hud` (+ `tour:gameplay`) | `hud_idle` | `hud_tests::pixels_idle_selected_and_topbar_states` |  |
 | `hud_one_unit` | `hud` | 11 | In-Game HUD — One Unit Selected | `iced:hud-one-unit` | `hud_selected` | `hud_tests::pixels_idle_selected_and_topbar_states` |  |
 | `hud_several_units` | `hud` | 11 | In-Game HUD — Several Units Selected | `iced:hud-selected` | `hud_selected` | `hud_tests::simulator_unit_icon_bar_clicks_reach_toolkit_action` |  |

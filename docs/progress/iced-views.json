@@ -458,13 +458,12 @@
       "screen": "civ_builder",
       "form_id": 15,
       "view": "CivBuilder New / Rename Civilization Dialog",
-      "fixture_reach": "Click Name / New button in CivBuilder Main Form",
-      "milestone": null,
-      "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Covered by render_rgba unit test (name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads); dedicated sha256 golden deferred",
-      "simulator_test": "civ_builder_tests::name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads",
-      "exclusion_reason": "Deferred: tracked for next coverage wave"
+      "fixture_reach": "fixture_game.py --exercise iced: CivBuilder -> New/Rename button",
+      "milestone": "civ-name",
+      "exercise": "iced",
+      "golden": "civ_builder_name",
+      "simulator_test": "civ_builder_tests::snapshot_name_dialog",
+      "exclusion_reason": null
     },
     {
       "id": "civ_builder_save_dialog",
@@ -483,12 +482,12 @@
       "screen": "civ_builder",
       "form_id": 17,
       "view": "CivBuilder Load Civilization Dialog",
-      "fixture_reach": "Click Load button in CivBuilder Main Form",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: CivBuilder -> Load button",
+      "milestone": "civ-load",
+      "exercise": "iced",
       "golden": "civ_builder_load",
       "simulator_test": "civ_builder_tests::snapshot_load_dialog",
-      "exclusion_reason": "Deferred: tracked for next coverage wave"
+      "exclusion_reason": null
     },
     {
       "id": "hud_no_selection",
