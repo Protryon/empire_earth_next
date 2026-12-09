@@ -1742,8 +1742,8 @@ impl WonStagingScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
         let is_host = self.snapshot.is_host;
-        let lbl_px = (13.0 * sy).max(8.0);
-        let val_px = (13.5 * sy).max(8.0);
+        let lbl_px = (12.0 * sy).max(8.0);
+        let val_px = (12.0 * sy).max(8.0);
         let tk_px = lbl_px.round() as u32;
 
         let mut push_combo = |x0: f32,
@@ -1940,8 +1940,8 @@ impl WonStagingScreen {
         let st = &won.layout.staging;
         let is_host = self.snapshot.is_host;
         let is_random_map = self.snapshot.settings.game_mode == GameMode::RandomMap;
-        let hdr_px = (13.0 * sy).max(8.0);
-        let row_px = (13.5 * sy).max(8.0);
+        let hdr_px = (12.0 * sy).max(8.0);
+        let row_px = (12.0 * sy).max(8.0);
         let tk_px = hdr_px.round() as u32;
         let hy = st.player_header_y;
         let name_x0 = 605.0;
@@ -2031,7 +2031,7 @@ impl WonStagingScreen {
                     swatch = swatch.on_press(Message::CycleSlotColor(idx));
                 }
                 layers.push(place_design(
-                    [812.0, y0, 835.0, y1],
+                    [812.0, y0, 834.0, y0 + 22.0],
                     size,
                     ProbeWrap::new(SLOT_COLOR_KEYS[idx], String::new(), swatch),
                 ));
