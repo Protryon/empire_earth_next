@@ -136,13 +136,6 @@ pub mod game {
             && tile_y != -10000
     }
 
-    /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
-    pub(crate) fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
-        let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
-        let p = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, animal) as usize;
-        std::ptr::with_exposed_provenance(p)
-    }
-
     /// `gPhysics->GetRandom(min, max)` (ee_game rts physics.rs `random_range`): one draw scaled to `min..=max`,
     /// rounded (`UMFloatToLong`), a result past `max` clamped.
     pub(crate) fn random_long(min: i32, max: i32) -> i32 {

@@ -129,10 +129,8 @@ fn s<H: UpdSplitHost + ?Sized>(h: &mut H, code: i32) -> i64 {
 }
 
 fn sound<H: UpdSplitHost + ?Sized>(h: &mut H, sound: i64, play: i32) {
-    let mut p = [0.0f32; 3];
-    let at = p.as_mut_ptr() as i64;
-    h.act(EE_UNITS_UPD_X_SOUND_PARAMETERS, sound, at);
-    h.act(play, sound, at);
+    h.act(EE_UNITS_UPD_X_SOUND_PARAMETERS, sound, 0);
+    h.act(play, sound, 0);
 }
 
 /// The initial contact location (the unit's x, y and z 0) and heading (its forward vector's yaw), from its location
@@ -249,10 +247,11 @@ pub fn split<H: UpdSplitHost + ?Sized>(h: &mut H, code: i32, a: i64) -> Option<i
             }
         }
         EE_UNITS_ACT_HEIGHT_HERE | EE_UNITS_ACT_HEIGHT_AT_NEXT_WAYPOINT => {
-            let mut p = h.location();
-            let at = p.as_mut_ptr() as i64;
-            if code == EE_UNITS_ACT_HEIGHT_HERE || h.act(EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT, at, 0) == 0 {
-                h.act(EE_UNITS_UPD_X_SET_HEIGHT_AT, at, 0);
+            let p = h.location();
+            if code == EE_UNITS_ACT_HEIGHT_HERE || h.act(EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT, 0, 0) == 0 {
+                let xy = (u64::from(p[0].to_bits()) | (u64::from(p[1].to_bits()) << 32)) as i64;
+                let z = i64::from(p[2].to_bits());
+                h.act(EE_UNITS_UPD_X_SET_HEIGHT_AT, xy, z);
             }
         }
         EE_UNITS_ACT_DEATH_ROLL => {

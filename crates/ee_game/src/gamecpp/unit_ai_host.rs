@@ -17,8 +17,8 @@ use ee_sim::units::group_host::{
     EeUnitsGroupIo, EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS, EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO,
 };
 use ee_sim::units::rust_goal::{
-    ee_units_rust_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE,
-    EE_UNITS_GOAL_DUMP, EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
+    EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 use ee_sim::units::script::{
     EE_UNITS_SCRIPT_H_CLOSE, EE_UNITS_SCRIPT_H_DELETE, EE_UNITS_SCRIPT_H_FIND, EE_UNITS_SCRIPT_H_GET_LENGTH,
@@ -135,33 +135,27 @@ fn wonder_started_chat(unit: usize, target: usize) {
 }
 
 /// `GoalOp`: world host for unit goals (was `EEUnitAI.cpp`).
-pub fn goal_host_op(
-    ctx: ee_sim::units::rust_goal::GoalHostCtx,
-    op: i32,
-    targets: [u64; 2],
-    io: &mut EeUnitsGoalIo,
-) -> i64 {
+pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &mut EeUnitsGoalIo) -> i64 {
     let [a, b] = targets;
-    // SAFETY: live goal context and io arguments from `ee_units_rust_goal`
+    // SAFETY: live goal context and io arguments from `run_goal`
     unsafe {
-        let ctx = ctx.as_ptr::<EeUnitsGoalContext>();
         match op {
-            EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.is_null() && !(*ctx).text.is_null()),
+            EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.text.is_null()),
             EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
                 let bytes = core::slice::from_raw_parts(io.text, io.len);
-                wstr::append((*ctx).text as usize, bytes);
+                wstr::append(ctx.text as usize, bytes);
                 0
             }
             EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
                 let bytes = core::slice::from_raw_parts(io.text, io.len);
-                if !bytes.is_empty() && !(*ctx).dump.is_null() {
-                    libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), (*ctx).dump.cast());
+                if !bytes.is_empty() && !ctx.dump.is_null() {
+                    libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), ctx.dump.cast());
                 }
                 0
             }
             EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
                 let class = rec::unit_class(a as usize);
-                wstr::append((*ctx).text as usize, (*rec::class_ptr(class)).name_str().as_bytes());
+                wstr::append(ctx.text as usize, (*rec::class_ptr(class)).name_str().as_bytes());
                 0
             }
             EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => {
@@ -220,24 +214,23 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: &mut EeUnitsGoalContext) {
-    let host = EeUnitsGoalHost { context: core::ptr::from_mut(ctx).cast(), op: goal_host_op };
+fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: EeUnitsGoalContext) {
+    let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
-    // SAFETY: live goal and stack context/io
-    unsafe { ee_units_rust_goal(cmd, k, goal as usize as u64, 0, 0, &mut io, &host) };
+    run_goal((cmd, k), goal as usize as u64, (0, 0), &mut io, &host);
 }
 
 /// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
 pub fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
-    let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
-    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal, &mut ctx);
+    let ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
+    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal, ctx);
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
 pub fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
-    let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
-    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, &mut ctx);
+    let ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
+    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
