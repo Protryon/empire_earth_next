@@ -48,7 +48,8 @@ pub(crate) fn construct(c: &mut impl Cpp, cu: usize, listener: usize) {
         c.texture_mip_bias(texture, -1.0);
         c.texture_clamp(texture);
     }
-    c.cu_material_texture(cu);
+    // (the original then set the arrow's material 0 texture: the draw takes the arrow's texture itself,
+    // `cu_direct::cu_model_draw`, so no material holds it)
 }
 
 /// The destructor's body.
@@ -90,10 +91,10 @@ mod tests {
             calls.contains("cu_vertex1(16, 1, 0)\ncu_vertex2(16, 1, 2)\ncu_vertex3(16, 1, 3)\ncu_polygon_start(16)")
         );
         assert!(calls.contains("cu_set_texture(16, 9)\ntexture_reference(9)\ntexture_alpha_texture(9)"));
-        assert!(calls.ends_with("texture_mip_bias(9, -1.0)\ntexture_clamp(9)\ncu_material_texture(16)"));
+        assert!(calls.ends_with("texture_mip_bias(9, -1.0)\ntexture_clamp(9)"));
         let mut f = Fake::default();
         construct(&mut f, 0x10, 0x20);
-        assert!(f.calls().ends_with("cu_set_texture(16, 0)\ncu_material_texture(16)"));
+        assert!(f.calls().ends_with("cu_set_texture(16, 0)"));
         destroy(&mut f, 0x10);
         assert!(f
             .calls()

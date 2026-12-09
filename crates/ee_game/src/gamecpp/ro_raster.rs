@@ -114,11 +114,8 @@ fn batch_draw(
     vertices: &[ee_render::renderer::effects::EffectVertex],
     texture: EeGfxModel,
 ) -> i32 {
-    super::ro_models::record_batch(batch, vertices, texture as usize);
+    super::ro_models::record_batch(batch, vertices, texture);
     0
-}
-fn material_texture(texture: EeGfxModel) -> Option<ee_render::renderer::textures::MaterialTexture> {
-    super::ro_models::material_texture(texture as usize)
 }
 fn screen() -> u32 {
     super::rast::screen_index() as u32
@@ -156,7 +153,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_pitch,
     batch_draw,
     screen,
-    material_texture,
+    material_texture: super::ro_models::material_texture,
     rasterizer,
 };
 

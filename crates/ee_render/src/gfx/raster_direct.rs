@@ -181,25 +181,19 @@ pub(crate) fn material_texture(m: EeGfxModel, texture: Option<MaterialTexture>) 
     edit_draw(m, |d, path| d.set_material_texture(path, 0, texture));
 }
 
-/// The sub-model paths of `m` and of all its sub-models, below `m`'s own path, each with its material count.
-fn material_paths(m: EeGfxModel) -> Vec<(Vec<u32>, usize)> {
-    fn walk(m: EeGfxModel, path: &mut Vec<u32>, out: &mut Vec<(Vec<u32>, usize)>) {
-        out.push((path.clone(), val(m, EeGeModVal::MaterialCount)));
-        for j in 0..val(m, EeGeModVal::SubModelCount) as u32 {
-            path.push(j);
-            walk(sub_model(m, j), path, out);
-            path.pop();
-        }
-    }
-    let mut path = edit_draw(m, |_, path| path.to_vec());
-    let mut out = Vec::new();
-    walk(m, &mut path, &mut out);
-    out
-}
-
 /// `SetTexture(texture, screen)`: every material's, the sub-models' too (in the draw state).
 pub(crate) fn own_texture(m: EeGfxModel, texture: Option<MaterialTexture>) {
-    let paths = material_paths(m);
+    // the paths of `m` and of all its sub-models below it, each with its material count
+    let mut paths = Vec::new();
+    let mut queue = vec![(m, edit_draw(m, |_, path| path.to_vec()))];
+    while let Some((m, path)) = queue.pop() {
+        for j in 0..val(m, EeGeModVal::SubModelCount) as u32 {
+            let mut sub = path.clone();
+            sub.push(j);
+            queue.push((sub_model(m, j), sub));
+        }
+        paths.push((path, val(m, EeGeModVal::MaterialCount)));
+    }
     edit_draw(m, |d, _| {
         for (path, count) in &paths {
             for i in 0..*count {
@@ -400,7 +394,7 @@ fn texture_index(mat: *mut EeGeMat) -> u32 {
 /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
 /// the draw state as `texture_of` gives each frame's texture. (The original set the sub-models' frames again for
 /// each material after the first: the same frames each time.)
-pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, texture_of: fn(EeGfxModel) -> Option<MaterialTexture>) {
+pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, texture_of: impl Fn(EeGfxModel) -> Option<MaterialTexture>) {
     let count = val(m, EeGeModVal::MaterialCount);
     if t.is_null() || count <= 1 {
         return;

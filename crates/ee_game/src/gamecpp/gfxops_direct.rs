@@ -521,7 +521,9 @@ mod imp {
                 }
                 GfxCmd::ModelSetTexture(m, gobj) => {
                     // `GetMaterial(0)->SetTexture(...)` in the draw state (R4.5b step 2)
-                    let texture = super::super::ro_models::material_texture(Gobj(gobj).texture(0));
+                    let texture = super::super::ro_models::material_texture(core::ptr::with_exposed_provenance_mut(
+                        Gobj(gobj).texture(0),
+                    ));
                     EeGeModel::with_root_draw(model(m), |d, path| d.set_material_texture(path, 0, texture));
                     0
                 }
