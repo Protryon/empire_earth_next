@@ -104,6 +104,10 @@ impl ScenarioEditorHost for FakeEditorHost {
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
+        // the Hide UI box is checked while the panels show
+        if control == CTL_HIDE_UI_CHECKBOX {
+            return !self.ui_hidden;
+        }
         self.checked.contains(&control)
     }
 
@@ -113,10 +117,6 @@ impl ScenarioEditorHost for FakeEditorHost {
 
     fn active_tab_index(&mut self) -> usize {
         self.active_tab
-    }
-
-    fn ui_hidden(&mut self) -> bool {
-        self.ui_hidden
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
@@ -605,4 +605,14 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
     host.ui_hidden = false;
     screen.refresh_snapshot(Snapshot::read(&mut host));
     assert!(!screen.snapshot().ui_hidden);
+}
+
+#[test]
+fn both_editor_screens_read_hide_ui_from_the_box_alike() {
+    // (visible, checked) -> hidden: a hidden box hides nothing, an unchecked shown box hides the panels
+    for (visible, checked, hidden) in
+        [(true, true, false), (true, false, true), (false, false, false), (false, true, false)]
+    {
+        assert_eq!(ui_hidden(visible, checked), hidden, "visible {visible} checked {checked}");
+    }
 }

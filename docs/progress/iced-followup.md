@@ -231,6 +231,40 @@ family.
     its labels are larger or wider than the lobby GUI's: next, the same layout on the lobby's own fonts.
   - The Internet lobby screens now pass (host/joiner-lobby-open 1.75%: 1.71 text, 0.04 non-text).
 
+### 5b. The gate, coverage and function round (`iced5-gate`, 2026-12-09)
+
+- **Region limits** (`tools/iced_compare.py` REGION_LIMITS): the conditions / effects "detail pane" is the right-hand
+  detail workbench again (x 328..1016, y 454..602 at 1024 x 768: the area those milestones are about; fe00da8b7 had
+  moved it to a lower strip and raised the limits to 10% / 8%). `tools/iced_region_calibrate.py` records the platform
+  and commit it measured; `docs/progress/iced-region-calibration.json` is its unedited output from a Windows gate
+  run, each limit just above the measured right view (table in REGION_LIMITS' comment). WRONG_VIEW_PEERS lives in
+  iced_compare and is checked in every run (check_content_assertions 5: each peer's iced capture must fail the
+  milestone's limits); `test_wrong_view_fails_every_region_limit` runs over the gate's real captures
+  (`gates.sh --iced` runs it with EE_ICED_REQUIRE_CAPTURES=1; skipped without captures elsewhere).
+- **Coverage from the code** (`tools/iced_view_coverage.py`): the views are the variants of the iced screens' view
+  enums (ScreenId, EditorTab, SubscreenKind, PlayersPage, TriggerSubScreen, the post-game / settings / intro pages,
+  the civ builder's dialogs, the lobby's views, tabs and dialogs, the staging room's bottom tabs), the settings'
+  in-game variant and the HUD's selection states; each must be named by an inventory view ("code") with a milestone
+  or a reason it cannot be reached ("deferred", "next coverage wave", a Simulator test are refused). New iced
+  milestone here: settings-in-game (the others came with iced-coverage-complete).
+- **The HUD states**: the fixture reports what is selected ("selinfo <id> type <t> building <0|1> queue <n>",
+  boxsel.rs) and clicks a unit by class where the game's picker finds it (`pickselect <form> <type> 0`, orders.rs);
+  hud-building asserts the capitol (type 0x29, a building) and hud-training-queue that its queue grew (C x 5). Each
+  state has its own golden (hud_one_unit, hud_several_units, hud_building, hud_training_queue).
+- **Function**: team lines through the lobby's ChatCtrl.NormalChat / TeamChat templates ("(Team)" from the
+  resource file, in the LAN game room; the staging room's team panel is upstream's iced-coverage-complete, which
+  follows the lobby's live tab); a wire test from `send_chat_line(team)` to the teammate's object; the effect
+  palette's "All" chip, filter placeholder and "<NONE>" are back (string table); one Hide UI rule for both editor
+  screens; the lobby screens preload their pictures (joiner-lan-screen 72.25% -> 1.15%).
+- Merged with iced-coverage-complete (2114a9bca): its milestones, its players pages and its staging team panel
+  replaced this round's own versions of them; kept from here: the HUD states' lag-aware steps and assertions, the
+  tour's iced settle, settings-in-game, the Hide UI round trip check, the code-derived coverage, the region work.
+- **Found, not done** (the WON lobby's iced LAN screen): its LAN / Direct Connect / Options / Help root tabs are
+  drawn but do nothing, and the screen does not follow the lobby's own tab (lan_game.py clicks the lobby's hidden
+  controls): host-direct-connect, host-lobby-options and host-lobby-help compare the toolkit's tab page with the
+  iced LAN list (4.28% / 31.08% / 47.17%). The iced Direct Connect, Options (General / Chat / Friends) and Help pages
+  are to be built (the WonDialogs screen has Direct Connect and Lobby Options dialogs; Help has no iced view).
+
 #### 5b. Fonts from data, the frame's scale, the CJK fonts (`iced5-fonts`, 2026-12-09)
 
 - **The UI tables at run time.** `iced_ui/ui_db.rs` (`UiDb`) compiles the game's `Data/db` `dbuiforms`, `dbuifonts`
@@ -289,3 +323,7 @@ work, the LAN gate with the iced switches on.
 - A rebuild during a compare run mixes builds: copy the exe aside.
 - iced_wgpu uploads large images on a worker thread and draws nothing until done: preload backgrounds.
 - The toolkit redraws menus only when something changed: ask for a redraw when iced screens open or close.
+- An input given while the simulation is halted (`halt`) is a message for the local server's latest communications
+  tick ("comm ... last"), which runs on in real time: it executes hundreds of PTs past the halted tick (about 32 PTs
+  a second halted). A milestone after an input halts at a fixed tick well past that (fixture_game.py hold_at checks
+  it from the telemetry); a halt set just ahead of an input (the first HUD-state milestones) never let it land.
