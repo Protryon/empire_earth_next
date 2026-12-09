@@ -257,6 +257,16 @@ family.
   ...`). The toolkit layout gives a CJK character a full em. The font audit draws every screen with the ko, zh-CN
   and zh-TW string tables and lobby texts and checks the CJK font draws every CJK character (20 screens show
   translated text). Chinese lines without spaces are not broken by the toolkit's word wrap (as in the toolkit).
+- Measured (Windows, 1024 x 768, tolerance 8; the toolkit run A against the iced run B of the same build):
+  campaign editor 1.66% (PASS; Linux report 3.54%), custom campaign 1.82% (PASS; 4.11%), campaign scenario 2.39%
+  (5.39%), civ builder 3.51% and civ save 3.42% (unchanged before/after on Windows: their fonts scale to the control,
+  so the record changed no size), WON staging host 2.57%, ready 2.85%, joiner 2.61% (were 2.70 / 2.97 / 2.75);
+  `gates.sh --iced` tour 8/8 PASS. The iced exercise's run A or B often stops before the in-game milestones on
+  Windows (`box iced-select` did not settle, `form 12 lists no iced widget` within the 3 s settle, `timeout waiting
+  for the scenario editor`), and scenario intro's run A showed an empty briefing ("Unknown"): those milestones
+  could not be compared. The WON gate's new `host-lan-screen` (72%) draws no LAN background in iced (no preload) —
+  not a font matter.
+
 
 ### 6. Then: default on, and Phase 3
 
