@@ -84,7 +84,7 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
                 }
                 // SAFETY: a0 indexes the errors (the caller's loop); p2 holds a3 bytes
                 unsafe {
-                    let text = errors.items[a[0] as usize].bytes();
+                    let text = errors.items[a[0] as usize].bytes_vec();
                     let n = text.len().min(a[3].max(0) as usize);
                     core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
                     text.len() as i64
@@ -104,10 +104,10 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             let r = ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
                 let name = &mut mgr.data.mExportFileName;
                 if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                    (w.bytes() != name.bytes()) as i64
+                    (w.bytes() != name.bytes_vec().as_slice()) as i64
                 } else {
                     // SAFETY: both strings live
-                    unsafe { ee_uwstring_assign(name.rec, w.rec) };
+                    unsafe { ee_uwstring_assign(name.as_ptr(), w.rec) };
                     0
                 }
             })

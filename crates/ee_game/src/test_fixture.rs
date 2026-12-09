@@ -2673,7 +2673,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
                 .and_then(|mid| {
                     ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.media_strings.section(a as usize).bytes().to_vec()
+                        mgr.media_strings.section(a as usize).bytes_vec()
                     })
                 })
                 .unwrap_or_default(),

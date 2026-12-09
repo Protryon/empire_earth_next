@@ -8,8 +8,6 @@
 
 use std::ffi::c_void;
 
-use ee_base::ustring::EeUWideStringObj;
-
 use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId};
 use crate::scenario::area_fields::{EeScenarioAreaFields, EeScenarioAreaPoint};
 use crate::scenario::fields::{
@@ -21,28 +19,31 @@ use crate::scenario::lists::{
     EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
 };
 use crate::scenario::manager::EeScenarioUnitClassMedia;
+use crate::units::player_objects::UWideStringHandle;
 use crate::world::unit_arrays::VecMember;
 
 /// `UWideString()`.
-fn wide() -> EeUWideStringObj {
-    EeUWideStringObj::new()
+fn wide() -> UWideStringHandle {
+    UWideStringHandle::new()
 }
 
-/// Safe wrapper for assigning one live `EeUWideStringObj` handle to another.
-pub(crate) fn assign_wide(dst: &mut EeUWideStringObj, src: &EeUWideStringObj) {
+/// Safe wrapper for assigning one live `UWideStringHandle` to another.
+pub(crate) fn assign_wide(dst: &mut UWideStringHandle, src: &UWideStringHandle) {
     dst.assign(src);
 }
 
-/// Safe wrapper for clearing a live `EeUWideStringObj` handle.
+/// Safe wrapper for clearing a live `UWideStringHandle`.
 #[cfg(not(test))]
-pub(crate) fn clear_wide(dst: &mut EeUWideStringObj) {
+pub(crate) fn clear_wide(dst: &mut UWideStringHandle) {
     dst.clear();
 }
 
-/// Safe wrapper for freeing a Rust-owned `EeUWideStringObj` handle (idempotent: sets `rec` to null).
-pub(crate) fn free_wide(dst: &mut EeUWideStringObj) {
-    // SAFETY: `dst` is a live Rust-owned `EeUWideStringObj` handle; `free` sets `rec` to null.
-    unsafe { dst.free() };
+/// Safe wrapper for freeing a Rust-owned `UWideStringHandle` (idempotent: sets handle to null).
+pub(crate) fn free_wide(dst: &mut UWideStringHandle) {
+    let mut obj = dst.as_obj();
+    // SAFETY: `dst` is a live Rust-owned `UWideStringHandle`; `free` nulls the underlying pointer.
+    unsafe { obj.free() };
+    *dst = UWideStringHandle::null();
 }
 
 /// One trigger condition of the scenario (`EESMCondition`; the original's sizeof 0x88): its numbers, its name, text
@@ -52,11 +53,11 @@ pub(crate) fn free_wide(dst: &mut EeUWideStringObj) {
 pub struct EESMCondition {
     pub mFields: EeScenarioConditionFields,
     /// the condition screen's name edit box
-    pub mName: EeUWideStringObj,
+    pub mName: UWideStringHandle,
     /// the condition screen's text edit box
-    pub mText: EeUWideStringObj,
+    pub mText: UWideStringHandle,
     /// EESETSCTChatMessage's chat text
-    pub mChatText: EeUWideStringObj,
+    pub mChatText: UWideStringHandle,
 }
 
 impl EESMCondition {
@@ -99,9 +100,9 @@ fn empty_tiles() -> EeScenarioAreaTiles {
 pub struct EESMArea {
     pub mFields: EeScenarioAreaFields,
     /// the area screen's name
-    pub mName: EeUWideStringObj,
+    pub mName: UWideStringHandle,
     /// the area screen's text
-    pub mText: EeUWideStringObj,
+    pub mText: UWideStringHandle,
     /// the tile cache (`GetTiles`, rebuilt when empty or unread for 3000 ticks)
     pub mTiles: EeScenarioAreaTiles,
 }
@@ -141,21 +142,21 @@ pub struct EESMEffect {
     pub mFields: EeScenarioEffectFields,
     /// the object ids (Load/Save: unsigned long elements)
     pub mObjects: EeScenarioObjectUnits,
-    pub mName: EeUWideStringObj,
-    pub mText: EeUWideStringObj,
-    pub mS3C: EeUWideStringObj,
-    pub mMessage: EeUWideStringObj,
-    pub mS64: EeUWideStringObj,
-    pub mS78: EeUWideStringObj,
-    pub mNewName: EeUWideStringObj,
-    pub mFileName: EeUWideStringObj,
-    pub mDescription: EeUWideStringObj,
+    pub mName: UWideStringHandle,
+    pub mText: UWideStringHandle,
+    pub mS3C: UWideStringHandle,
+    pub mMessage: UWideStringHandle,
+    pub mS64: UWideStringHandle,
+    pub mS78: UWideStringHandle,
+    pub mNewName: UWideStringHandle,
+    pub mFileName: UWideStringHandle,
+    pub mDescription: UWideStringHandle,
 }
 
 impl EESMEffect {
     /// The constructor's (`Reset`): the eight texts set to "", the default numbers, no objects.
     pub fn new() -> Self {
-        let empty = || EeUWideStringObj::from_bytes(b"");
+        let empty = || UWideStringHandle::from_bytes(b"");
         EESMEffect {
             mFields: effect_defaults(),
             mObjects: EeScenarioObjectUnits { items: Vec::new() },
@@ -172,7 +173,7 @@ impl EESMEffect {
     }
     /// The eight texts Reset, Copy, Load and Save touch, in the save's order (name, text, message, s64, s78, new
     /// name, file name, description).
-    pub fn texts(&mut self) -> [&mut EeUWideStringObj; 8] {
+    pub fn texts(&mut self) -> [&mut UWideStringHandle; 8] {
         [
             &mut self.mName,
             &mut self.mText,
@@ -242,8 +243,8 @@ crate::vec_member!(EeScenarioEffectEntries, ScenarioEffEntryId);
 #[derive(Debug)]
 pub struct EESMTrigger {
     pub mFields: EeScenarioTriggerFields,
-    pub mName: EeUWideStringObj,
-    pub mText: EeUWideStringObj,
+    pub mName: UWideStringHandle,
+    pub mText: UWideStringHandle,
     pub mConditions: EeScenarioConditionEntries,
     pub mEffects: EeScenarioEffectEntries,
 }
@@ -279,7 +280,7 @@ const IDS_NONE: u16 = 13001;
 pub struct EESMObject {
     pub mFields: EeScenarioObjectFields,
     /// the object's name (the constructor's: the language's "<NONE>")
-    pub mName: EeUWideStringObj,
+    pub mName: UWideStringHandle,
     /// the unit ids (Load reads them as unsigned long)
     pub mUnits: EeScenarioObjectUnits,
 }
@@ -291,7 +292,7 @@ impl EESMObject {
         let name = ee_base::util::strings::resource_string_for_get(IDS_NONE).unwrap_or_default();
         EESMObject {
             mFields: object_defaults(),
-            mName: EeUWideStringObj::from_bytes(&name),
+            mName: UWideStringHandle::from_bytes(&name),
             mUnits: EeScenarioObjectUnits { items: Vec::new() },
         }
     }
@@ -314,8 +315,8 @@ impl Default for EESMObject {
 #[derive(Debug)]
 pub struct EESMDialogMessage {
     pub mFields: EeScenarioMessageFields,
-    pub mText: EeUWideStringObj,
-    pub mSound: EeUWideStringObj,
+    pub mText: UWideStringHandle,
+    pub mSound: UWideStringHandle,
 }
 
 impl EESMDialogMessage {
@@ -325,8 +326,7 @@ impl EESMDialogMessage {
     }
     /// The copy constructor's (member-wise: the strings copied).
     pub fn clone_of(&self) -> EESMDialogMessage {
-        // SAFETY: the message's live strings
-        let copy = |s: &EeUWideStringObj| s.clone_handle();
+        let copy = |s: &UWideStringHandle| s.clone_handle();
         EESMDialogMessage { mFields: self.mFields, mText: copy(&self.mText), mSound: copy(&self.mSound) }
     }
     /// The strings in the save's order (text, sound).
@@ -418,19 +418,19 @@ crate::vec_member!(EeScenarioMediaList, EeScenarioUnitClassMedia);
 /// string handles.
 #[derive(Debug)]
 pub struct EeScenarioStrings {
-    pub items: Vec<EeUWideStringObj>,
+    pub items: Vec<UWideStringHandle>,
 }
 
-crate::vec_member!(EeScenarioStrings, EeUWideStringObj);
+crate::vec_member!(EeScenarioStrings, UWideStringHandle);
 
 impl EeScenarioStrings {
     /// The strings.
-    pub fn as_slice(&self) -> &[EeUWideStringObj] {
+    pub fn as_slice(&self) -> &[UWideStringHandle] {
         VecMember::as_slice(self)
     }
     /// `push_back(UWideString(text))`.
     pub fn push(&mut self, text: &[u8]) {
-        let s = EeUWideStringObj::from_bytes(text);
+        let s = UWideStringHandle::from_bytes(text);
         VecMember::with(self, |v| v.push(s));
     }
     /// `clear()` (every string freed; the storage kept).
@@ -455,9 +455,9 @@ impl EeScenarioStrings {
 #[derive(Debug)]
 pub struct EeScenarioManagerData {
     /// the editor's trigger text file name (the manager's save, string 0)
-    pub mExportFileName: EeUWideStringObj,
+    pub mExportFileName: UWideStringHandle,
     /// the last chat line (the Chat Contains condition's; the manager's save, string 1)
-    pub mLastChatText: EeUWideStringObj,
+    pub mLastChatText: UWideStringHandle,
     pub mUnitClassMedia: EeScenarioMediaList,
     pub mImportErrors: EeScenarioStrings,
 }
@@ -477,13 +477,13 @@ impl EeScenarioManagerData {
 #[repr(C)]
 #[derive(Debug)]
 pub struct EESMMediaStrings {
-    pub mAftermath: EeUWideStringObj,
-    pub mHints: EeUWideStringObj,
-    pub mHistory: EeUWideStringObj,
-    pub mMovieFile: EeUWideStringObj,
-    pub mSoundFile: EeUWideStringObj,
-    pub mInstructions: EeUWideStringObj,
-    pub mMapFile: EeUWideStringObj,
+    pub mAftermath: UWideStringHandle,
+    pub mHints: UWideStringHandle,
+    pub mHistory: UWideStringHandle,
+    pub mMovieFile: UWideStringHandle,
+    pub mSoundFile: UWideStringHandle,
+    pub mInstructions: UWideStringHandle,
+    pub mMapFile: UWideStringHandle,
 }
 
 impl EESMMediaStrings {
@@ -510,7 +510,7 @@ impl EESMMediaStrings {
         free_wide(&mut self.mMapFile);
     }
     /// All seven strings as an immutable slice in save order.
-    pub fn as_array(&self) -> [&EeUWideStringObj; 7] {
+    pub fn as_array(&self) -> [&UWideStringHandle; 7] {
         [
             &self.mAftermath,
             &self.mHints,
@@ -523,7 +523,7 @@ impl EESMMediaStrings {
     }
     /// String `k` in the save's order (aftermath, hints, history, movie, sound, instructions, map: the original's
     /// `sStrings`; past the end: the map).
-    pub fn string(&mut self, k: usize) -> &mut EeUWideStringObj {
+    pub fn string(&mut self, k: usize) -> &mut UWideStringHandle {
         match k {
             0 => &mut self.mAftermath,
             1 => &mut self.mHints,
@@ -536,7 +536,7 @@ impl EESMMediaStrings {
     }
     /// The trigger text file's section `k` (the original's `GetSection`: 0 the hints, 1 the aftermath, 2 the
     /// history, else the instructions).
-    pub fn section(&mut self, k: usize) -> &mut EeUWideStringObj {
+    pub fn section(&mut self, k: usize) -> &mut UWideStringHandle {
         match k {
             0 => &mut self.mHints,
             1 => &mut self.mAftermath,
@@ -587,7 +587,7 @@ mod tests {
             assert_eq!(c.mFields.mID, 7);
             c.mFields.mID = 0;
             assert_eq!(c.mFields, condition_defaults());
-            assert!(c.mName.bytes().is_empty() && c.mChatText.bytes().is_empty());
+            assert!(c.mName.bytes_vec().is_empty() && c.mChatText.bytes_vec().is_empty());
         });
     }
 
@@ -608,7 +608,7 @@ mod tests {
             assert_eq!(o.mFields.mL64, 9);
             o.mFields.mL64 = 0;
             assert_eq!(o.mFields, object_defaults());
-            assert_eq!(o.mName.bytes(), b"<NONE>");
+            assert_eq!(o.mName.bytes_vec(), b"<NONE>");
             o.mUnits.push(5);
             assert_eq!(o.mUnits.as_slice(), &[5_u32][..]);
         });
@@ -619,8 +619,8 @@ mod tests {
         let e_id = store::new_element(EE_SCENARIO_LIST_EFFECTS).unwrap();
         store::with_effect_mut(e_id, |e| {
             assert_eq!(e.mFields, effect_defaults());
-            assert!(e.mName.bytes().is_empty() && e.mObjects.is_empty());
-            let mut boom = EeUWideStringObj::from_bytes(b"boom.wav");
+            assert!(e.mName.bytes_vec().is_empty() && e.mObjects.is_empty());
+            let mut boom = UWideStringHandle::from_bytes(b"boom.wav");
             assign_wide(&mut e.mFileName, &boom);
             free_wide(&mut boom);
             e.mFields.mObject = 3;
@@ -633,7 +633,7 @@ mod tests {
             dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
         });
         store::with_effect_mut(c_id, |c| {
-            assert_eq!((c.mFileName.bytes(), c.mFields.mObject), (&b"boom.wav"[..], 3));
+            assert_eq!((c.mFileName.bytes_vec().as_slice(), c.mFields.mObject), (&b"boom.wav"[..], 3));
             assert_eq!(c.mObjects.as_slice(), [4_u32]);
             c.mFields.mID = 6;
             assert_eq!(c.mFields.mID, 6);
@@ -658,7 +658,7 @@ mod tests {
         member(g, p.to_raw() as i64, EE_SCENARIO_TRM_SET_OPERATOR, 1, 0, 1, 0);
         store::with_trigger_mut(p, |t| {
             assert_eq!(t.mEffects.len(), 2);
-            let mut start = EeUWideStringObj::from_bytes(b"Start");
+            let mut start = UWideStringHandle::from_bytes(b"Start");
             assign_wide(&mut t.mName, &start);
             free_wide(&mut start);
         })
@@ -666,7 +666,7 @@ mod tests {
         store::set_element_id(p, 5);
         member(g, q.to_raw() as i64, EE_SCENARIO_TRM_COPY, 0, p.to_raw() as i64, 0, 0);
         store::with_trigger(q, |c| {
-            assert_eq!((c.mName.bytes(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
+            assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
             assert_eq!(store::eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, 1);
         })
         .unwrap();
@@ -689,7 +689,7 @@ mod tests {
         };
         d.mImportErrors.push(b"bad line");
         d.mUnitClassMedia.push(EeScenarioUnitClassMedia { mPlayer: 2, mUnitClass: 7 });
-        assert_eq!(d.mImportErrors.as_slice()[0].bytes(), b"bad line");
+        assert_eq!(d.mImportErrors.as_slice()[0].bytes_vec(), b"bad line");
         d.mImportErrors.clear();
         assert_eq!((d.mImportErrors.len(), d.mUnitClassMedia.len()), (0, 1));
         d.free();

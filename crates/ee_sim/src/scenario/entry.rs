@@ -294,7 +294,6 @@ pub mod game {
     use crate::scenario::stream::EeScenarioStream;
     use crate::scenario::{cinematic, objeval, placement, save, text, trigger_members};
     use crate::world::unit_arrays::VecMember;
-    use ee_base::ustring::EeUWideStringObj;
 
     mod sys {
 
@@ -906,7 +905,7 @@ pub mod game {
         if slot == text::EE_SCENARIO_TEXT_CHAT && (get || op == text::EE_SCENARIO_TEXT_OP_SET) {
             crate::scenario::store::with_condition_mut(elem_id(element), |c| {
                 if get {
-                    out.extend_from_slice(c.mChatText.bytes());
+                    out.extend_from_slice(&c.mChatText.bytes_vec());
                 } else {
                     c.mChatText.assign_bytes(text.to_bytes());
                 }
@@ -921,7 +920,7 @@ pub mod game {
                     _ => &mut e.mDescription,
                 };
                 if get {
-                    out.extend_from_slice(s.bytes());
+                    out.extend_from_slice(&s.bytes_vec());
                 } else {
                     s.assign_bytes(text.to_bytes());
                 }
@@ -936,7 +935,7 @@ pub mod game {
             crate::scenario::store::with_manager_mut(mgr_id(ctx.manager), |mgr| {
                 let sec = mgr.media_strings.section(slot as usize);
                 if op == text::EE_SCENARIO_TEXT_OP_MEDIA {
-                    out.extend_from_slice(sec.bytes());
+                    out.extend_from_slice(&sec.bytes_vec());
                 } else {
                     sec.assign_bytes(text.to_bytes());
                 }
@@ -1143,8 +1142,8 @@ pub mod game {
                 }
                 EE_SCENARIO_LIST_OP_SET_NAME if list == EE_SCENARIO_LIST_OBJECTS => {
                     let bytes = text.map_or(&[][..], std::ffi::CStr::to_bytes);
-                    let mut name = EeUWideStringObj::from_bytes(bytes);
-                    ee_scenario_en_object_set_name(element, &name);
+                    let mut name = crate::units::player_objects::UWideStringHandle::from_bytes(bytes);
+                    ee_scenario_en_object_set_name(element, &name.as_obj());
                     elements::free_wide(&mut name);
                 }
                 EE_SCENARIO_LIST_OP_SET_NAME => {
@@ -1213,16 +1212,17 @@ pub mod game {
         use crate::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
         use crate::scenario::manager_compose::*;
         use crate::scenario::stream::*;
+        use crate::units::player_objects::UWideStringHandle;
         use ee_base::fs::CppFile;
-        use ee_base::ustring::{uwstring_load, uwstring_save, EeUWideStringObj};
+        use ee_base::ustring::{uwstring_load, uwstring_save};
         match (op, value) {
             (EE_SCENARIO_IO_LOAD_STRING | EE_SCENARIO_IO_SAVE_STRING, _) => {
                 let mut file = CppFile(c.file);
-                let io_str = |s: &mut EeUWideStringObj, file: &mut CppFile| {
+                let io_str = |s: &mut UWideStringHandle, file: &mut CppFile| {
                     if op == EE_SCENARIO_IO_LOAD_STRING {
-                        s.as_record_mut().map_or(0, |r| uwstring_load(r, file))
+                        s.with_record_mut(|r| uwstring_load(r, file)).unwrap_or(0)
                     } else {
-                        s.as_record().map_or(0, |r| uwstring_save(r, file))
+                        s.with_record(|r| uwstring_save(r, file)).unwrap_or(0)
                     }
                 };
                 return Some(match &mut c.target {
@@ -1387,7 +1387,7 @@ pub mod game {
                 0
             }
             EE_SCENARIO_ROUND_MESSAGE_VOICED => {
-                !mgr.messages.as_mut_slice()[a as usize].mSound.bytes().is_empty() as i64
+                !mgr.messages.as_mut_slice()[a as usize].mSound.bytes_vec().is_empty() as i64
             }
             _ => unreachable!(),
         })
@@ -1693,7 +1693,7 @@ pub mod game {
 
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
     pub fn ee_scenario_en_object_set_name(o: *mut c_void, name: &ee_base::ustring::EeUWideStringObj) {
-        with_object(o, |obj| obj.mName.assign(name));
+        with_object(o, |obj| obj.mName.assign_obj(name));
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if !manager.is_null() {
             ee_scenario_en_list(manager, EE_SCENARIO_LS_OBJECT_CHANGED, 0, 0, 0, o);
@@ -2013,7 +2013,7 @@ pub mod game {
         let mut result = true;
         for kind in 1..3usize {
             // the sound file (string 4), the map file (string 6)
-            let name = String::from_utf8_lossy(m.string(if kind == 1 { 4 } else { 6 }).bytes()).into_owned();
+            let name = String::from_utf8_lossy(&m.string(if kind == 1 { 4 } else { 6 }).bytes_vec()).into_owned();
             let campaign = if prefix {
                 Some(String::from_utf8_lossy(&en_cstr(EE_SCENARIO_EN_CAMPAIGN_PREFIX, null())).into_owned())
             } else {

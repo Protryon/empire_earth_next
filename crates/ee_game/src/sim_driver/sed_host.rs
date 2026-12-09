@@ -719,11 +719,12 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 /// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
-    use ee_base::ustring::{EeUWideString, EeUWideStringObj};
+    use ee_base::ustring::EeUWideString;
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::lists::*;
     use ee_sim::scenario::store;
+    use ee_sim::units::player_objects::UWideStringHandle;
     use ee_sim::world::unit_arrays::VecMember;
     let e = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
@@ -731,13 +732,11 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
     let bytes = || s.map_or(&[][..], CStr::to_bytes);
     // `*string = s` (`operator=(const char*)`)
-    let set_text = |w: &mut EeUWideStringObj| w.assign_bytes(bytes());
+    let set_text = |w: &mut UWideStringHandle| w.assign_bytes(bytes());
     // `*string = UWideString(s)`
-    let set_wide = |w: &mut EeUWideStringObj| {
+    let set_wide = |w: &mut UWideStringHandle| {
         let mut t = EeUWideString::from_bytes(bytes());
-        if let Some(r) = w.as_record_mut() {
-            r.assign_from(&t);
-        }
+        w.with_record_mut(|r| r.assign_from(&t));
         t.free_buffer();
     };
     let mgr_id = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
@@ -871,32 +870,31 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
     use ee_sim::scenario::store;
     match op {
         O::SmImportError => {
-            return ScenarioManagerId::from_raw(p as u64).and_then(|mid| {
-                store::with_manager(mid, |mgr| mgr.data.mImportErrors.items[a as usize].bytes().to_vec())
-            });
+            return ScenarioManagerId::from_raw(p as u64)
+                .and_then(|mid| store::with_manager(mid, |mgr| mgr.data.mImportErrors.items[a as usize].bytes_vec()));
         }
         O::SmExportFileName => {
             return ScenarioManagerId::from_raw(p as u64)
-                .and_then(|mid| store::with_manager(mid, |mgr| mgr.data.mExportFileName.bytes().to_vec()));
+                .and_then(|mid| store::with_manager(mid, |mgr| mgr.data.mExportFileName.bytes_vec()));
         }
         _ => {}
     }
     let id = ScenarioElementId::from_raw(p as u64)?;
     match op {
-        O::TriggerName => store::with_trigger(id, |t| t.mName.bytes().to_vec()),
-        O::TriggerText => store::with_trigger(id, |t| t.mText.bytes().to_vec()),
-        O::ConditionName => store::with_condition(id, |c| c.mName.bytes().to_vec()),
-        O::ConditionText => store::with_condition(id, |c| c.mText.bytes().to_vec()),
-        O::ConditionChatText => store::with_condition(id, |c| c.mChatText.bytes().to_vec()),
-        O::EffectName => store::with_effect(id, |ef| ef.mName.bytes().to_vec()),
-        O::EffectText => store::with_effect(id, |ef| ef.mText.bytes().to_vec()),
-        O::EffectMessage => store::with_effect(id, |ef| ef.mMessage.bytes().to_vec()),
-        O::EffectNewName => store::with_effect(id, |ef| ef.mNewName.bytes().to_vec()),
-        O::EffectFileName => store::with_effect(id, |ef| ef.mFileName.bytes().to_vec()),
-        O::EffectDescription => store::with_effect(id, |ef| ef.mDescription.bytes().to_vec()),
-        O::ObjectName => store::with_object(id, |o| o.mName.bytes().to_vec()),
-        O::AreaName => store::with_area(id, |ar| ar.mName.bytes().to_vec()),
-        O::AreaText => store::with_area(id, |ar| ar.mText.bytes().to_vec()),
+        O::TriggerName => store::with_trigger(id, |t| t.mName.bytes_vec()),
+        O::TriggerText => store::with_trigger(id, |t| t.mText.bytes_vec()),
+        O::ConditionName => store::with_condition(id, |c| c.mName.bytes_vec()),
+        O::ConditionText => store::with_condition(id, |c| c.mText.bytes_vec()),
+        O::ConditionChatText => store::with_condition(id, |c| c.mChatText.bytes_vec()),
+        O::EffectName => store::with_effect(id, |ef| ef.mName.bytes_vec()),
+        O::EffectText => store::with_effect(id, |ef| ef.mText.bytes_vec()),
+        O::EffectMessage => store::with_effect(id, |ef| ef.mMessage.bytes_vec()),
+        O::EffectNewName => store::with_effect(id, |ef| ef.mNewName.bytes_vec()),
+        O::EffectFileName => store::with_effect(id, |ef| ef.mFileName.bytes_vec()),
+        O::EffectDescription => store::with_effect(id, |ef| ef.mDescription.bytes_vec()),
+        O::ObjectName => store::with_object(id, |o| o.mName.bytes_vec()),
+        O::AreaName => store::with_area(id, |ar| ar.mName.bytes_vec()),
+        O::AreaText => store::with_area(id, |ar| ar.mText.bytes_vec()),
         _ => None,
     }
 }

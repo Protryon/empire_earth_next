@@ -8,9 +8,9 @@
 //! Callers access the store in short [`with`] / [`with_mut`] windows (no host call back into `ee_game` while the
 //! store is borrowed).
 
-use std::cell::RefCell;
+use std::sync::{LazyLock, Mutex};
 
-use ee_base::ustring::EeUWideStringObj;
+use crate::units::player_objects::UWideStringHandle;
 
 use crate::arena::Arena;
 use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId, ScenarioMessageId};
@@ -97,7 +97,7 @@ impl ScenarioElement {
         }
     }
 
-    pub fn name(&self) -> &EeUWideStringObj {
+    pub fn name(&self) -> &UWideStringHandle {
         match self {
             Self::Trigger(t) => &t.mName,
             Self::Condition(c) => &c.mName,
@@ -107,7 +107,7 @@ impl ScenarioElement {
         }
     }
 
-    pub fn name_mut(&mut self) -> &mut EeUWideStringObj {
+    pub fn name_mut(&mut self) -> &mut UWideStringHandle {
         match self {
             Self::Trigger(t) => &mut t.mName,
             Self::Condition(c) => &mut c.mName,
@@ -139,7 +139,7 @@ impl ScenarioElement {
 
     /// String `slot` in the save's order (condition: name/text/chat; area/trigger: name/text; object: name; effect:
     /// the eight saved texts).
-    pub fn string_mut(&mut self, slot: u32) -> Option<&mut EeUWideStringObj> {
+    pub fn string_mut(&mut self, slot: u32) -> Option<&mut UWideStringHandle> {
         match self {
             Self::Condition(c) => match slot {
                 0 => Some(&mut c.mName),
@@ -230,8 +230,8 @@ impl ScenarioManager {
             lists: EeScenarioLists::default(),
             timed: EeScenarioTimedQueue::default(),
             data: EeScenarioManagerData {
-                mExportFileName: EeUWideStringObj::new(),
-                mLastChatText: EeUWideStringObj::new(),
+                mExportFileName: UWideStringHandle::new(),
+                mLastChatText: UWideStringHandle::new(),
                 mUnitClassMedia: EeScenarioMediaList { items: Vec::new() },
                 mImportErrors: EeScenarioStrings { items: Vec::new() },
             },
@@ -405,20 +405,20 @@ impl ScenarioStore {
     }
 }
 
-thread_local! {
-    static STORE: RefCell<ScenarioStore> = RefCell::new(ScenarioStore::new());
-}
+static STORE: LazyLock<Mutex<ScenarioStore>> = LazyLock::new(|| Mutex::new(ScenarioStore::new()));
 
-/// Runs `f` with shared access to the thread's [`ScenarioStore`].
+/// Runs `f` with shared access to the global [`ScenarioStore`].
 #[track_caller]
 pub fn with<R>(f: impl FnOnce(&ScenarioStore) -> R) -> R {
-    STORE.with(|s| f(&s.borrow()))
+    let guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(&guard)
 }
 
-/// Runs `f` with mutable access to the thread's [`ScenarioStore`].
+/// Runs `f` with mutable access to the global [`ScenarioStore`].
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut ScenarioStore) -> R) -> R {
-    STORE.with(|s| f(&mut s.borrow_mut()))
+    let mut guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(&mut guard)
 }
 
 pub fn new_manager() -> ScenarioManagerId {
@@ -523,13 +523,13 @@ pub fn set_element_id(id: ScenarioElementId, value: u32) {
 
 /// Copies an element's name bytes (`mName`).
 pub fn element_name_bytes(id: ScenarioElementId) -> Vec<u8> {
-    with_element(id, |e| e.name().bytes().to_vec()).unwrap_or_default()
+    with_element(id, |e| e.name().bytes_vec()).unwrap_or_default()
 }
 
 /// Sets an element's name from bytes (`mName`).
 pub fn set_element_name_bytes(id: ScenarioElementId, bytes: &[u8]) {
     with_element_mut(id, |e| {
-        let mut s = EeUWideStringObj::from_bytes(bytes);
+        let mut s = UWideStringHandle::from_bytes(bytes);
         e.name_mut().assign(&s);
         crate::scenario::elements::free_wide(&mut s);
     });

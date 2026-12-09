@@ -826,7 +826,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             let bytes = ee_sim::ids::ScenarioElementId::from_raw(raw)
                 .map(|id| {
                     if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
-                        ee_sim::scenario::store::with_trigger(id, |t| t.mText.bytes().to_vec()).unwrap_or_default()
+                        ee_sim::scenario::store::with_trigger(id, |t| t.mText.bytes_vec()).unwrap_or_default()
                     } else {
                         ee_sim::scenario::store::element_name_bytes(id)
                     }

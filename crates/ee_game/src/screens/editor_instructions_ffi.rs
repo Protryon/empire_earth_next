@@ -83,7 +83,7 @@ thread_local! {
 }
 
 /// Run `f` on the scenario's media string `m` (`EE_SCREENS_SEINX_M_*`).
-fn with_media<R>(m: i32, f: impl FnOnce(&mut EeUWideStringObj) -> R) -> R {
+fn with_media<R>(m: i32, f: impl FnOnce(&mut ee_sim::units::player_objects::UWideStringHandle) -> R) -> R {
     use crate::screens::editor_trigx::*;
     let mid =
         ee_sim::ids::ScenarioManagerId::from_raw(crate::screens::editor_trigx_ffi::scenario_manager() as usize as u64)
@@ -138,7 +138,7 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
                     0
                 }
                 EE_SCREENS_SEINX_TEXT_MEDIA => {
-                    with_media(i[0], |m| ee_uwstring_assign(text.rec, m.rec));
+                    with_media(i[0], |m| ee_uwstring_assign(text.rec, m.as_ptr()));
                     0
                 }
                 EE_SCREENS_SEINX_TEXT_EXPORT => {
@@ -147,7 +147,7 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
                     )
                     .expect("live manager");
                     ee_sim::scenario::store::with_manager(mid, |mgr| {
-                        ee_uwstring_assign(text.rec, mgr.data.mExportFileName.rec);
+                        ee_uwstring_assign(text.rec, mgr.data.mExportFileName.as_ptr());
                     });
                     0
                 }
@@ -162,7 +162,7 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
                     0
                 }
                 EE_SCREENS_SEINX_EDIT_MEDIA => {
-                    let bytes = with_media(i[0], |m| m.bytes().to_vec());
+                    let bytes = with_media(i[0], |m| m.bytes_vec());
                     edit_set_text(c, &bytes);
                     0
                 }
@@ -172,12 +172,12 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
                     0
                 }
                 EE_SCREENS_SEINX_SET_MEDIA => {
-                    with_media(i[0], |m| ee_uwstring_assign(m.rec, text.rec));
+                    with_media(i[0], |m| ee_uwstring_assign(m.as_ptr(), text.rec));
                     0
                 }
                 EE_SCREENS_SEINX_SET_MEDIA_LABEL => {
                     let bytes = combo_text(c);
-                    with_media(i[0], |m| wide_set(m, &bytes));
+                    with_media(i[0], |m| wide_set(&mut m.as_obj(), &bytes));
                     0
                 }
                 EE_SCREENS_SEINX_FILE_NAME => {

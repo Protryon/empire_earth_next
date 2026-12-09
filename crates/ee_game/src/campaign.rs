@@ -790,7 +790,7 @@ fn list_effect_sound(effect: ee_sim::ids::ScenarioElementId, files: P, error: &m
         EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
     };
     let Some((ty, action, sound)) = ee_sim::scenario::store::with_effect(effect, |e| {
-        (e.mFields.mType as i32, e.mFields.mMediaAction as i32, e.mFileName.bytes().to_vec())
+        (e.mFields.mType as i32, e.mFields.mMediaAction as i32, e.mFileName.bytes_vec())
     }) else {
         return true;
     };

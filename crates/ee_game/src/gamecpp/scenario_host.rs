@@ -1257,7 +1257,7 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                 if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
                     let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(unit(args[0])).mStats);
                     ee_sim::scenario::store::with_effect(eid, |eff| {
-                        (*stats_name_obj(stats)).assign(&eff.mNewName);
+                        (*stats_name_obj(stats)).assign(&eff.mNewName.as_obj());
                     });
                 }
                 0
@@ -1268,7 +1268,7 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                     let ut = (*crate::gamecpp::records::uc_fields(cls)).mUnitType as usize;
                     let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut) as usize;
                     ee_sim::scenario::store::with_effect(eid, |eff| {
-                        (*stats_name_obj(upg)).assign(&eff.mNewName);
+                        (*stats_name_obj(upg)).assign(&eff.mNewName.as_obj());
                     });
                 }
                 0
@@ -1277,8 +1277,8 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                 #[cfg(not(test))]
                 {
                     if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
-                        if let Some(mut msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone_handle())
-                        {
+                        if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone_handle()) {
+                            let mut msg = msg.as_obj();
                             sys::ee_scenario_en_effect_expand_tokens(
                                 head.ctx.effect,
                                 core::ptr::from_mut(&mut msg).cast(),
@@ -1438,9 +1438,8 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
             }
             EE_SCENARIO_WY_SOUND_LOAD => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
-                let file_name = eff_id(head)
-                    .and_then(|id| store::with_effect(id, |e| e.mFileName.bytes().to_vec()))
-                    .unwrap_or_default();
+                let file_name =
+                    eff_id(head).and_then(|id| store::with_effect(id, |e| e.mFileName.bytes_vec())).unwrap_or_default();
                 let mut path = b"Sounds\\".to_vec();
                 path.extend_from_slice(&sme_sound_path());
                 path.extend_from_slice(&file_name);
@@ -1460,13 +1459,13 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
                 let a = args(1);
                 let desc = eff_id(head)
-                    .and_then(|id| store::with_effect(id, |e| e.mDescription.bytes().to_vec()))
+                    .and_then(|id| store::with_effect(id, |e| e.mDescription.bytes_vec()))
                     .unwrap_or_default();
                 if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
                 {
                     store::with_manager_mut(mid, |mgr| {
                         let sec = mgr.media_strings.section(a[0] as usize);
-                        let mut text = sec.bytes().to_vec();
+                        let mut text = sec.bytes_vec();
                         text.push(b'\n');
                         text.extend_from_slice(&desc);
                         sec.assign_bytes(&text);
@@ -1479,7 +1478,7 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 if let Some(mid) = ScenarioMessageId::from_raw(a[0] as u64) {
                     let head_text = wstr::bytes(&head.text as *const _ as P);
                     store::with_message_mut(mid, |msg| {
-                        let mut text = msg.mText.bytes().to_vec();
+                        let mut text = msg.mText.bytes_vec();
                         text.extend_from_slice(&head_text);
                         msg.mText.assign_bytes(&text);
                     });
@@ -1490,7 +1489,7 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
                 if let Some(mid) = ScenarioMessageId::from_raw(a[0] as u64) {
                     let file_name = eff_id(head)
-                        .and_then(|id| store::with_effect(id, |e| e.mFileName.bytes().to_vec()))
+                        .and_then(|id| store::with_effect(id, |e| e.mFileName.bytes_vec()))
                         .unwrap_or_default();
                     let mut text = sme_sound_path();
                     text.extend_from_slice(&file_name);
@@ -1580,7 +1579,7 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
             EE_SCENARIO_WZ_CHAT_LAST => {
                 let bytes = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
                     .and_then(|mid| {
-                        ee_sim::scenario::store::with_manager(mid, |mgr| mgr.data.mLastChatText.bytes().to_vec())
+                        ee_sim::scenario::store::with_manager(mid, |mgr| mgr.data.mLastChatText.bytes_vec())
                     })
                     .unwrap_or_default();
                 WZ_TEXT.with(|t| t.borrow_mut()[1] = bytes);

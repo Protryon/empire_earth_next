@@ -144,7 +144,7 @@ fn fill_header(name: P, header: P, list: &[P]) {
         let to = super::slice_from_raw_mut(super::persist_parts::hdr_media(header) as *mut us::EeUWideStringObj, 7);
         ee_sim::scenario::store::with_manager(mid, |mgr| {
             for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                dst.assign(src);
+                dst.assign(&src.as_obj());
             }
         });
     }

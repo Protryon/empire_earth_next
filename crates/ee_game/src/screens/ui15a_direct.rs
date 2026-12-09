@@ -2298,7 +2298,7 @@ pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, len
     let mut joined = Vec::from(&b"Sounds\\"[..]);
     // SAFETY: live `EESMDialogMessage::mSound`
     unsafe {
-        let s = ee_uwstring_text((*msg).mSound.rec);
+        let s = ee_uwstring_text((*msg).mSound.as_ptr());
         if !s.is_null() {
             joined.extend_from_slice(core::ffi::CStr::from_ptr(s).to_bytes());
         }
@@ -2539,7 +2539,7 @@ pub(crate) fn mf_lag_color(call: usize, control: i64, player: i64) {
 pub(crate) fn mf_has_instructions() -> bool {
     ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
         .and_then(|mid| {
-            ee_sim::scenario::store::with_manager(mid, |mgr| !mgr.media_strings.mInstructions.bytes().is_empty())
+            ee_sim::scenario::store::with_manager(mid, |mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
         })
         .unwrap_or(false)
 }
@@ -3898,7 +3898,7 @@ pub(crate) fn uh_intro_media_copy() {
         // SAFETY: live scenario intro form manager (7 UWideStrings)
         unsafe {
             for (dst, src) in (*sci).mMediaStrings.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                ee_base::ustring::ee_uwstring_assign(dst.rec, src.rec);
+                ee_base::ustring::ee_uwstring_assign(dst.rec, src.as_ptr());
             }
         }
     });
