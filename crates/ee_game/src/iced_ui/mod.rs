@@ -791,8 +791,6 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
         || has("esub_players_options")
         || has("esub_players_set_all")
         || has("esub_players_page_general")
-        || has("esub_tech_epochs")
-        || has("esub_tech_palette")
     {
         return Some((5, -1));
     }
