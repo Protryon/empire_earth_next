@@ -5,7 +5,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
@@ -41,7 +40,7 @@ struct ColorLine {
 }
 
 /// The type list's own parts (once `EESEUITerrainTypeLB::mText`, `mCopyText`, `mBitmap`, `mIsSelectionFramed`)
-/// plus the live `(name, category)` metadata populated for this list instance.
+/// plus the live `(name, category)` metadata stored directly on the `EeUiList` instance.
 struct TypeParts {
     text: usize,
     copy_text: usize,
@@ -50,29 +49,27 @@ struct TypeParts {
     entries: Vec<(String, String)>,
 }
 
-static TYPE_PARTS: Mutex<Option<HashMap<usize, TypeParts>>> = Mutex::new(None);
-
-fn read_parts<R>(list: usize, get: impl FnOnce(&TypeParts) -> R) -> R {
-    let g = TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner());
-    get(g.as_ref().and_then(|m| m.get(&list)).expect("a terrain type list"))
+fn read_parts<R>(ctl: usize, get: impl FnOnce(&TypeParts) -> R) -> R {
+    list(ctl).and_then(|l| l.with_user_data::<TypeParts, _>(get)).expect("a terrain type list")
 }
 
-fn with_parts(list: usize, set: impl FnOnce(&mut TypeParts)) {
-    let mut g = TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(p) = g.as_mut().and_then(|m| m.get_mut(&list)) {
-        set(p);
+fn with_parts(ctl: usize, set: impl FnOnce(&mut TypeParts)) {
+    if let Some(l) = list(ctl) {
+        l.with_user_data_mut::<TypeParts, _>(set);
     }
 }
 
-/// The type list `list` made (`EESEUITerrainTypeLB`'s constructor's own members): two texts in the font 0x531934, a
-/// bitmap, no frame, and its live `(name, category)` entries.
-pub(crate) fn type_list_made(list: usize, entries: Vec<(String, String)>) {
+/// The type list `ctl` made (`EESEUITerrainTypeLB`'s constructor's own members): two texts in the font 0x531934, a
+/// bitmap, no frame, and its live `(name, category)` entries attached per-instance to the `EeUiList`.
+pub(crate) fn type_list_made(ctl: Cpp, entries: Vec<(String, String)>) {
     let font = get!(gU531934);
     // SAFETY: the game's font (or NULL)
     let (text, copy_text) =
         unsafe { (cppobj::made::ee_ge_text_make(font) as usize, cppobj::made::ee_ge_text_make(font) as usize) };
     let p = TypeParts { text, copy_text, bitmap: cppobj::made::ee_ge_bitmap_make() as usize, framed: false, entries };
-    TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(list, p);
+    if let Some(l) = direct::list(ctl) {
+        l.set_user_data(p);
+    }
 }
 
 fn list(control: usize) -> Option<ee_ui::listobj::ListRef> {
@@ -288,12 +285,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             unsafe { cppobj::made::ee_ge_text_free(read_parts(o, |p| p.text) as *mut c_void) }
         }
         EE_SCREENS_SETNX_T_COPY_TEXT_DELETE => {
-            // the last of the list's parts (editor_setnx.rs type_free): the list forgotten
-            let copy = read_parts(o, |p| p.copy_text);
-            // SAFETY: the list's copied text, not used again
-            unsafe { cppobj::made::ee_ge_text_free(copy as *mut c_void) };
-            if let Some(m) = TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                m.remove(&o);
+            // the last of the list's parts (editor_setnx.rs type_free): detach per-instance data
+            if let Some(parts) = list(o).and_then(|l| l.take_user_data::<TypeParts>()) {
+                // SAFETY: the list's copied text, not used again
+                unsafe { cppobj::made::ee_ge_text_free(parts.copy_text as *mut c_void) };
             }
         }
         EE_SCREENS_SETNX_T_COPY_TEXT => {
@@ -478,7 +473,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let entries = core::mem::take(&mut g.entries);
             drop(g);
             slot(ctl as usize);
-            type_list_made(ctl as usize, entries);
+            type_list_made(ctl, entries);
         }
         EE_SCREENS_SETNX_LINES_CLEAR => {
             let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
@@ -568,24 +563,17 @@ static STAGED_LINES: Mutex<StagedTerrainLines> =
 /// Live terrain type names read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
 #[cfg(not(test))]
 pub(crate) fn terrain_type_names(ctl: Cpp) -> Vec<String> {
-    if ctl.is_null() {
-        return Vec::new();
-    }
-    let g = TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner());
-    g.as_ref()
-        .and_then(|m| m.get(&(ctl as usize)))
-        .map(|p| p.entries.iter().map(|(n, _)| n.clone()).collect())
+    direct::list(ctl)
+        .and_then(|l| l.with_user_data::<TypeParts, _>(|p| p.entries.iter().map(|(n, _)| n.clone()).collect()))
         .unwrap_or_default()
 }
 
 /// Live `(name, category)` pairs read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
 #[cfg(not(test))]
 pub(crate) fn terrain_type_entries(ctl: Cpp) -> Vec<(String, String)> {
-    if ctl.is_null() {
-        return Vec::new();
-    }
-    let g = TYPE_PARTS.lock().unwrap_or_else(|e| e.into_inner());
-    g.as_ref().and_then(|m| m.get(&(ctl as usize))).map(|p| p.entries.clone()).unwrap_or_default()
+    direct::list(ctl)
+        .and_then(|l| l.with_user_data::<TypeParts, _>(|p| p.entries.clone()))
+        .unwrap_or_default()
 }
 
 /// Live terrain color ramps read directly from the `EESEUITerrainColorLB` (`0xcf`) instance `ctl`.
