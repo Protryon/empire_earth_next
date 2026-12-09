@@ -85,7 +85,8 @@ pub struct EeScenarioAreaTiles {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioAreaTiles {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioAreaTiles {
     type T = EeScenarioAreaPoint;
     fn parts(&mut self) -> (&mut *mut EeScenarioAreaPoint, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -137,7 +138,8 @@ pub struct EeScenarioObjectUnits {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioObjectUnits {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioObjectUnits {
     type T = u32;
     fn parts(&mut self) -> (&mut *mut u32, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -231,7 +233,8 @@ pub struct EeScenarioConditionEntries {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioConditionEntries {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioConditionEntries {
     type T = *mut EeScenarioTConditionWrapper;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -249,7 +252,8 @@ pub struct EeScenarioEffectEntries {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioEffectEntries {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioEffectEntries {
     type T = *mut EeScenarioTEffectWrapper;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -385,7 +389,8 @@ pub struct EeScenarioMessages {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioMessages {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioMessages {
     type T = EESMDialogMessage;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -439,7 +444,8 @@ pub struct EeScenarioMediaList {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioMediaList {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioMediaList {
     type T = EeScenarioUnitClassMedia;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -458,7 +464,8 @@ pub struct EeScenarioStrings {
     pub mCapacity: usize,
 }
 
-impl RawArray for EeScenarioStrings {
+// SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+unsafe impl RawArray for EeScenarioStrings {
     type T = EeUWideStringObj;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
         (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
@@ -559,7 +566,8 @@ impl EESMMediaStrings {
 
 /// The element at handle `h` as its record (`T`), borrowed until the next call that may free it.
 pub fn of_handle<'a, T>(h: usize) -> &'a mut T {
-    crate::world::unit_arrays::mut_at(h)
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::unit_arrays::mut_at(h) }
 }
 
 /// Whether `kind` names a list of elements (`EE_SCENARIO_LIST_*`: every element is a Rust record).

@@ -326,7 +326,8 @@ pub trait PmHost {
 // ---- the records, read and written in place
 
 pub(crate) fn cx_mut<'a>(u: EeUnitsPmUnit) -> &'a mut crate::world::unit_fields::EeUnitsComplexUnitFields {
-    crate::world::unit_arrays::mut_at(u.cx as usize)
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::unit_arrays::mut_at(u.cx as usize) }
 }
 
 macro_rules! rd {

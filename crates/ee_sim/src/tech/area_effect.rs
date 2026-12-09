@@ -248,7 +248,8 @@ impl Default for EeAreaEffectTemplateList {
 /// A Rust-owned array of pointers in a record (a `Vec`'s parts).
 macro_rules! pointer_array {
     ($t:ty, $item:ty) => {
-        impl crate::world::unit_arrays::RawArray for $t {
+        // SAFETY: the fields are a Vec's parts made only by `RawArray::with` (or null and 0)
+        unsafe impl crate::world::unit_arrays::RawArray for $t {
             type T = *mut $item;
             fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
                 (&mut self.mItems, &mut self.mCount, &mut self.mCapacity)
@@ -313,14 +314,18 @@ pub struct EeAreaEffectManagerFields {
 /// Runs `f` on a live `EEAreaEffect` handle's fields and its template's `mMaxLevel`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn with_effect_mut<R>(effect: u64, f: impl FnOnce(&mut EeAreaEffectFields, i32) -> R) -> R {
-    let fields = crate::world::unit_arrays::mut_at::<EeAreaEffectFields>(
-        effect as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields),
-    );
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    let fields = unsafe {
+        crate::world::unit_arrays::mut_at::<EeAreaEffectFields>(
+            effect as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields),
+        )
+    };
     let max_level = if fields.mTemplate.is_null() {
         0
     } else {
         let tf = fields.mTemplate as usize + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
-        crate::world::unit_arrays::ref_at::<EeAreaEffectTemplateFields>(tf).mMaxLevel
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::ref_at::<EeAreaEffectTemplateFields>(tf) }.mMaxLevel
     };
     f(fields, max_level)
 }

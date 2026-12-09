@@ -157,7 +157,8 @@ struct Received(*const u8);
 
 impl Source for Received {
     fn bytes(&self, offset: usize, len: usize, _member: &'static str) -> Result<&[u8], Error> {
-        Ok(crate::world::unit_arrays::slice_at(self.0.wrapping_add(offset) as usize, len))
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        Ok(unsafe { crate::world::unit_arrays::slice_at(self.0.wrapping_add(offset) as usize, len) })
     }
 }
 

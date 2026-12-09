@@ -208,7 +208,8 @@ fn between_units(from: u64, to: u64, effect: u64, out: u64) -> i64 {
 /// An entry point's answer: the handle into `out` when it made an effect, its result
 fn created(c: crate::world::effects::EffectCreated, out: u64) -> i64 {
     if out != 0 && !c.handle.is_none() {
-        *crate::world::unit_arrays::mut_at::<u32>(out as usize) = c.handle.0;
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        *unsafe { crate::world::unit_arrays::mut_at::<u32>(out as usize) } = c.handle.0;
     }
     i64::from(c.result)
 }

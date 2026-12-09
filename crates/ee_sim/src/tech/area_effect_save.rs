@@ -214,10 +214,14 @@ mod tests {
                 _ => 4,
             };
             match op {
-                EE_CALAMITY_IO_WRITE_ULONG => self.bytes.extend(ref_at::<u32>(v).to_le_bytes()),
-                EE_CALAMITY_IO_WRITE_LONG => self.bytes.extend(ref_at::<i32>(v).to_le_bytes()),
-                EE_CALAMITY_IO_WRITE_FLOAT => self.bytes.extend(ref_at::<f32>(v).to_le_bytes()),
-                EE_CALAMITY_IO_WRITE_BOOL => self.bytes.push(*ref_at::<bool>(v) as u8),
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                EE_CALAMITY_IO_WRITE_ULONG => self.bytes.extend(unsafe { ref_at::<u32>(v) }.to_le_bytes()),
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                EE_CALAMITY_IO_WRITE_LONG => self.bytes.extend(unsafe { ref_at::<i32>(v) }.to_le_bytes()),
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                EE_CALAMITY_IO_WRITE_FLOAT => self.bytes.extend(unsafe { ref_at::<f32>(v) }.to_le_bytes()),
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                EE_CALAMITY_IO_WRITE_BOOL => self.bytes.push(*unsafe { ref_at::<bool>(v) } as u8),
                 _ => {
                     if self.at + size > self.limit.unwrap_or(self.bytes.len()) {
                         return 5;
@@ -225,10 +229,14 @@ mod tests {
                     let b = &self.bytes[self.at..self.at + size];
                     let word = if size == 4 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { b[0] as u32 };
                     match op {
-                        EE_CALAMITY_IO_READ_ULONG => *mut_at::<u32>(v) = word,
-                        EE_CALAMITY_IO_READ_LONG => *mut_at::<i32>(v) = word as i32,
-                        EE_CALAMITY_IO_READ_FLOAT => *mut_at::<f32>(v) = f32::from_bits(word),
-                        EE_CALAMITY_IO_READ_BOOL => *mut_at::<bool>(v) = word != 0,
+                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                        EE_CALAMITY_IO_READ_ULONG => *unsafe { mut_at::<u32>(v) } = word,
+                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                        EE_CALAMITY_IO_READ_LONG => *unsafe { mut_at::<i32>(v) } = word as i32,
+                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                        EE_CALAMITY_IO_READ_FLOAT => *unsafe { mut_at::<f32>(v) } = f32::from_bits(word),
+                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                        EE_CALAMITY_IO_READ_BOOL => *unsafe { mut_at::<bool>(v) } = word != 0,
                         _ => return 9,
                     }
                     self.at += size;

@@ -89,7 +89,8 @@ impl EeTechNodeDataFields {
         if self.mClassTable == 0 {
             self.mClassTable = Box::into_raw(Box::<EeTechClassTable>::default()) as usize;
         }
-        crate::world::unit_arrays::mut_at::<EeTechClassTable>(self.mClassTable)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at::<EeTechClassTable>(self.mClassTable) }
     }
     /// The unit classes (`mUnitClasses`).
     pub fn unit_classes(&self) -> &[u32] {

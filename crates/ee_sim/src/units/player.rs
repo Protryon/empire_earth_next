@@ -225,7 +225,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.fields_mut(|fl| f(fl))
     }
     fn queued(&mut self) -> &mut EeUnitsQueued {
-        &mut crate::world::unit_arrays::mut_at::<EeUnitsPlayerFields>(self.fields as usize).mQueued
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        &mut unsafe { crate::world::unit_arrays::mut_at::<EeUnitsPlayerFields>(self.fields as usize) }.mQueued
     }
 
     pub(crate) fn node(&mut self, tech: i32) -> i64 {
@@ -830,7 +831,8 @@ pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::
     if player == 0 {
         return None;
     }
-    Some(f(crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize)))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    Some(f(unsafe { crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize) }))
 }
 
 /// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a

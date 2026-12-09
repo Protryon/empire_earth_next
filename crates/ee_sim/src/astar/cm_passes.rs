@@ -149,7 +149,8 @@ impl Cm {
     }
 
     fn rec_mut(&mut self) -> &mut EeAStarCmRecord {
-        crate::world::unit_arrays::mut_at(self.0.as_ptr() as usize)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at(self.0.as_ptr() as usize) }
     }
 
     fn resize(&mut self, t: EeAStarCmTable, n: usize) {

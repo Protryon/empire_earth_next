@@ -378,7 +378,8 @@ fn with_stats_mut(
     let t = crate::world::view::WorldRead::begin();
     let Some(s) = crate::world::view::StatsView::of(&t, upgrade) else { return };
     let Some(class) = s.class() else { return };
-    f(&t, crate::world::unit_arrays::mut_at(s.fields().ptr() as usize), class);
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    f(&t, unsafe { crate::world::unit_arrays::mut_at(s.fields().ptr() as usize) }, class);
 }
 
 /// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,

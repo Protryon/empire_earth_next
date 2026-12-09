@@ -757,7 +757,8 @@ impl HostLists<'_> {
         (self.0.op)(self.0.ctx, op, list, 0, element as usize, cstr);
     }
     fn c_text(p: *mut c_void) -> Vec<u8> {
-        crate::world::unit_arrays::cstr_bytes_at(p as usize)
+        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::cstr_bytes_at(p as usize) }
     }
     fn elem<T>(&mut self, p: Element) -> &mut T {
         crate::scenario::elements::of_handle(p as usize)

@@ -255,8 +255,10 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         EE_UNITS_UC_ALIGN_YAW => {
             let o = x.o()?;
             let (placement, adjusted) = (
-                crate::world::unit_arrays::ref_at::<GeTransformation>(b as usize),
-                crate::world::unit_arrays::mut_at::<GeTransformation>(c as usize),
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                unsafe { crate::world::unit_arrays::ref_at::<GeTransformation>(b as usize) },
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                unsafe { crate::world::unit_arrays::mut_at::<GeTransformation>(c as usize) },
             );
             *adjusted = GeTransformation { m: o.transform() };
             let yaw = placement.orientation().yaw;
@@ -316,7 +318,8 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             } else {
                 (x.o()?.transform(), b as u64)
             };
-            *crate::world::unit_arrays::mut_at::<GeTransformation>(dst as usize) = GeTransformation { m };
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            *unsafe { crate::world::unit_arrays::mut_at::<GeTransformation>(dst as usize) } = GeTransformation { m };
             0
         }
         // `EEGetRules().mCombat.IsElevationLauncher(b)` (Attacker, Target)

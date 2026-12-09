@@ -953,7 +953,8 @@ pub mod game {
             if text == 0 {
                 return Vec::new();
             }
-            crate::world::unit_arrays::cstr_bytes_at(text as usize)
+            // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+            unsafe { crate::world::unit_arrays::cstr_bytes_at(text as usize) }
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::group_host::selection_call(p, 10, (0, 0), &[], (false, false));

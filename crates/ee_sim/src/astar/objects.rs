@@ -119,7 +119,8 @@ fn raw_ref<'a, T>(ptr: usize) -> &'a T {
 }
 
 fn raw_mut<'a, T>(ptr: usize) -> &'a mut T {
-    crate::world::unit_arrays::mut_at(ptr)
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::unit_arrays::mut_at(ptr) }
 }
 
 fn take_box<T>(ptr: usize) -> Box<T> {

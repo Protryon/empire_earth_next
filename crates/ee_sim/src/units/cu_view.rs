@@ -2198,39 +2198,55 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Opti
     use crate::units::uu_cloak::*;
     use crate::world::unit_arrays::{mut_at, ref_at};
     let o = U(a);
-    let bool_at = |b: &bool| *ref_at::<u8>(std::ptr::from_ref(b) as usize) != 0;
+    // SAFETY: a live record (host contract, unverified: census-laundering.md)
+    let bool_at = |b: &bool| *unsafe { ref_at::<u8>(std::ptr::from_ref(b) as usize) } != 0;
     let v = match op {
         EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
         EE_UNITS_CK_ROT_FRACTION => {
-            let rot = ref_at::<EeUnitsComplexUnitFields>(o.complex().cx() as usize).mRottingAwayTime as f32;
-            let time = ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mRottingTime as f32;
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let rot = unsafe { ref_at::<EeUnitsComplexUnitFields>(o.complex().cx() as usize) }.mRottingAwayTime as f32;
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let time = unsafe { ref_at::<EeUnitsUnitClassFields>(o.class() as usize) }.mRottingTime as f32;
             bits(rot / time)
         }
         EE_UNITS_CK_HAS_ROTTING_TIME => {
-            i64::from(ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mRottingTime != 0)
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            i64::from(unsafe { ref_at::<EeUnitsUnitClassFields>(o.class() as usize) }.mRottingTime != 0)
         }
         EE_UNITS_CK_IS_CLOAKABLE => {
-            i64::from(bool_at(&ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mIsCloakable))
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            i64::from(bool_at(&unsafe { ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mIsCloakable))
         }
-        EE_UNITS_CK_IS_CLOAKED => i64::from(bool_at(&ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mIsCloaked)),
-        EE_UNITS_CK_OPACITY => bits(ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mOpacity),
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_IS_CLOAKED => {
+            i64::from(bool_at(&unsafe { ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mIsCloaked))
+        }
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_OPACITY => bits(unsafe { ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mOpacity),
         EE_UNITS_CK_CURRENT_PLAYER => current_player()? as i64,
         EE_UNITS_CK_PLAYER => o.player() as i64,
         EE_UNITS_CK_ENEMY_OF_VIEWER => ulong(P(o.player()).enemy_of(P(current_player()?))),
         EE_UNITS_CK_OBSERVER => {
-            i64::from(bool_at(&ref_at::<EeUnitsRtsPlayerFields>(P(current_player()?).rts() as usize).mObserverMode))
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            i64::from(bool_at(
+                &unsafe { ref_at::<EeUnitsRtsPlayerFields>(P(current_player()?).rts() as usize) }.mObserverMode,
+            ))
         }
         EE_UNITS_CK_SET_FLOAT => {
-            *mut_at::<f32>(a as usize) = f[0];
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            *unsafe { mut_at::<f32>(a as usize) } = f[0];
             0
         }
-        EE_UNITS_CK_CLOAKED => long(ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mCloaked as i32),
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_CLOAKED => long(unsafe { ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mCloaked as i32),
         EE_UNITS_CK_CLEAR_CLOAKED => {
-            mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mCloaked = 0;
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            unsafe { mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mCloaked = 0;
             0
         }
         EE_UNITS_CK_KEEP_CLOAK => {
-            mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mCloaked = c as u32;
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            unsafe { mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mCloaked = c as u32;
             0
         }
         EE_UNITS_CK_TERRAIN => match map_tile(c, d) {
@@ -2251,14 +2267,20 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Opti
         }
         EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
         EE_UNITS_CK_FIRST_UNIT => crate::world::game_hooks::world_units_first() as i64,
-        EE_UNITS_CK_NEXT_UNIT => *ref_at::<usize>(o.tile_node() as usize) as i64,
-        EE_UNITS_CK_TILE_X => long(ref_at::<EeUnitsRtsUnitFields>(o.rts() as usize).mTileX),
-        EE_UNITS_CK_TILE_Y => long(ref_at::<EeUnitsRtsUnitFields>(o.rts() as usize).mTileY),
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_NEXT_UNIT => *unsafe { ref_at::<usize>(o.tile_node() as usize) } as i64,
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_TILE_X => long(unsafe { ref_at::<EeUnitsRtsUnitFields>(o.rts() as usize) }.mTileX),
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_TILE_Y => long(unsafe { ref_at::<EeUnitsRtsUnitFields>(o.rts() as usize) }.mTileY),
         EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
-        EE_UNITS_CK_DOMAINS => i64::from(ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mDomains),
-        EE_UNITS_CK_UNIT_TYPE => ulong(ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mUnitType),
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_DOMAINS => i64::from(unsafe { ref_at::<EeUnitsUnitClassFields>(o.class() as usize) }.mDomains),
+        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+        EE_UNITS_CK_UNIT_TYPE => ulong(unsafe { ref_at::<EeUnitsUnitClassFields>(o.class() as usize) }.mUnitType),
         EE_UNITS_CK_SET_PLANET => {
-            mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mPlanetID = c as u16;
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            unsafe { mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize) }.mPlanetID = c as u16;
             0
         }
         _ => return None,
@@ -2503,18 +2525,21 @@ pub(crate) fn upd_act_view(
                 0
             }
             EE_UNITS_UPD_X_LOCATION_MATRIX => {
-                *mut_at::<ee_base::math::types::GeTransformation>(a as usize) = u.transform();
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                *unsafe { mut_at::<ee_base::math::types::GeTransformation>(a as usize) } = u.transform();
                 0
             }
             EE_UNITS_UPD_X_LOCATION => {
-                let out = slice_at_mut::<f32>(a as usize, 3);
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                let out = unsafe { slice_at_mut::<f32>(a as usize, 3) };
                 for (i, slot) in out.iter_mut().enumerate() {
                     *slot = u.location(i);
                 }
                 0
             }
             EE_UNITS_UPD_X_SET_CONTACT_LOCATION => {
-                let from = *ref_at::<[f32; 3]>(a as usize);
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                let from = *unsafe { ref_at::<[f32; 3]>(a as usize) };
                 with_unit_mut(unit, |x| {
                     let cur = &mut x.complex.mInitialContactLocation;
                     if !(cur.x == from[0] && cur.y == from[1] && cur.z == from[2]) {
@@ -2525,11 +2550,13 @@ pub(crate) fn upd_act_view(
             }
             EE_UNITS_UPD_X_CONTACT_LOCATION => {
                 let cur = with_unit(unit, |x| x.complex.mInitialContactLocation).unwrap_or_default();
-                *mut_at::<[f32; 3]>(a as usize) = [cur.x, cur.y, cur.z];
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                *unsafe { mut_at::<[f32; 3]>(a as usize) } = [cur.x, cur.y, cur.z];
                 0
             }
             EE_UNITS_UPD_X_STORE_CONTACT_LOCATION => {
-                let from = *ref_at::<[f32; 3]>(a as usize);
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                let from = *unsafe { ref_at::<[f32; 3]>(a as usize) };
                 with_unit_mut(unit, |x| {
                     x.complex.mInitialContactLocation =
                         ee_base::math::types::Ge3DPoint { x: from[0], y: from[1], z: from[2] };
@@ -2551,7 +2578,8 @@ pub(crate) fn upd_act_view(
             }
             EE_UNITS_UPD_X_DEATH_SOUND => {
                 let st = with_unit(unit, |x| crate::ids::StatsHandle::opt_u64(x.unit.mStats)).unwrap_or(0);
-                ref_at::<crate::world::UnitClassUpgrade>(st as usize).links.mDeathSound.raw() as i64
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                unsafe { ref_at::<crate::world::UnitClassUpgrade>(st as usize) }.links.mDeathSound.raw() as i64
             }
             _ => return None,
         })

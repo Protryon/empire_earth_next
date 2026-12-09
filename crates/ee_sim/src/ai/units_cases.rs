@@ -77,11 +77,17 @@ pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], out: usiz
             };
             pack(w, h)
         }
-        EE_AI_UNITS_HOST_CLASS_BY_NAME => names_db::class_by_name(&cstr_bytes_at(a as usize)),
-        EE_AI_UNITS_HOST_TECH_BY_NAME => names_db::tech_by_name(&cstr_bytes_at(a as usize)),
-        EE_AI_UNITS_HOST_CLASS_NAME => name_into(mut_at::<[u8; 1024]>(out), &names_db::class_name(i64::from(a as i32))),
+        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+        EE_AI_UNITS_HOST_CLASS_BY_NAME => names_db::class_by_name(&unsafe { cstr_bytes_at(a as usize) }),
+        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+        EE_AI_UNITS_HOST_TECH_BY_NAME => names_db::tech_by_name(&unsafe { cstr_bytes_at(a as usize) }),
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        EE_AI_UNITS_HOST_CLASS_NAME => {
+            name_into(unsafe { mut_at::<[u8; 1024]>(out) }, &names_db::class_name(i64::from(a as i32)))
+        }
         more::EE_AI_UNITS_HOST_TECH_NAME => {
-            name_into(mut_at::<[u8; 1024]>(out), &names_db::tech_name(i64::from(a as i32)))
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            name_into(unsafe { mut_at::<[u8; 1024]>(out) }, &names_db::tech_name(i64::from(a as i32)))
         }
         // the gather safety (ee_ai next_game.rs)
         #[cfg(not(test))]
@@ -99,7 +105,8 @@ pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], out: usiz
             i64::from(crate::ai::next_game::next_site_threat(me, a as i32, b as i32, false).0)
         }
         more::EE_AI_UNITS_HOST_IMPROVE_COST => {
-            i64::from(improve_cost(me, a as i32, b as i32, mut_at::<more::EeAiUnitsImproveCost>(out)))
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            i64::from(improve_cost(me, a as i32, b as i32, unsafe { mut_at::<more::EeAiUnitsImproveCost>(out) }))
         }
         EE_AI_UNITS_HOST_ATTACH => {
             // `mIsDetachedFromAI` cleared when set
@@ -151,12 +158,14 @@ pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], out: usiz
             }
         }
         EE_AI_UNITS_HOST_EXEC => {
-            exec(me, ref_at::<EeAiUnitsMessage>(out), std::ptr::with_exposed_provenance_mut(out));
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            exec(me, unsafe { ref_at::<EeAiUnitsMessage>(out) }, std::ptr::with_exposed_provenance_mut(out));
             0
         }
         EE_AI_UNITS_HOST_BLOCK_TAKES => {
             // a building of type `a` and size `*out` with its margin at (b, c)
-            let size = *ref_at::<i32>(out);
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let size = *unsafe { ref_at::<i32>(out) };
             let me64 = me as usize as u64;
             let x = (b as i32 as i32).wrapping_sub(1);
             let y = (c as i32 as i32).wrapping_sub(1);

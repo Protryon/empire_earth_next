@@ -454,7 +454,8 @@ pub mod game {
                     EE_SCENARIO_WY_MSG_NEW => return Box::into_raw(Box::new(EESMDialogMessage::new())) as usize as i64,
                     EE_SCENARIO_WY_MSG_ADD => {
                         messages_of(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0))
-                            .push_copy(ref_at::<EESMDialogMessage>(message as usize));
+                            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                            .push_copy(unsafe { ref_at::<EESMDialogMessage>(message as usize) });
                         return 0;
                     }
                     EE_SCENARIO_WY_MSG_FREE => {
@@ -484,7 +485,8 @@ pub mod game {
                     EE_SCENARIO_RX_EFFECT_COPY => {
                         with_two_elements::<EESMEffect>(
                             effect.cast(),
-                            ref_at::<EeScenarioHostContext>(ctx as usize).effect,
+                            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                            unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect,
                             |to, from| to.copy_from(from),
                         );
                         return 0;
@@ -557,7 +559,8 @@ pub mod game {
             }
             match route(op) {
                 R::ChangeUnit => {
-                    let unit = ref_at::<EeScenarioHostContext>(ctx as usize).unit as usize as u64;
+                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                    let unit = unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.unit as usize as u64;
                     (crate::host::game().ee_scenariocpp_world_cu)(unit, op, args)
                 }
                 R::Class => (crate::host::game().ee_scenariocpp_world_class)(op, args),
@@ -565,17 +568,22 @@ pub mod game {
                 R::Text => {
                     use crate::scenario::effect_text::*;
                     let yctx = if op == EE_SCENARIO_WY_CU_QUEUE_GARRISON {
-                        EeScenarioYCtx::Unit(ref_at::<EeScenarioHostContext>(ctx as usize).unit as usize as u64)
+                        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                        EeScenarioYCtx::Unit(
+                            unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.unit as usize as u64,
+                        )
                     } else if matches!(
                         op,
                         EE_SCENARIO_WY_FLARE | EE_SCENARIO_WY_CHAT_BOX | EE_SCENARIO_WY_CU_UNITS_CLEAR
                     ) {
                         EeScenarioYCtx::None
                     } else {
-                        EeScenarioYCtx::Run(mut_at(ctx as usize))
+                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                        EeScenarioYCtx::Run(unsafe { mut_at(ctx as usize) })
                     };
                     let msg = if matches!(op, EE_SCENARIO_WY_MSG_TEXT | EE_SCENARIO_WY_MSG_SOUND) {
-                        Some(mut_at::<EESMDialogMessage>(args[0] as usize))
+                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                        Some(unsafe { mut_at::<EESMDialogMessage>(args[0] as usize) })
                     } else {
                         None
                     };
@@ -583,16 +591,23 @@ pub mod game {
                 }
                 R::Object => {
                     let cond = if op == crate::scenario::object_reads::EE_SCENARIO_WZ_CHAT_TEXT {
-                        let p = ref_at::<EeScenarioHostContext>(ctx as usize).condition;
-                        (!p.is_null()).then(|| ref_at::<EESMCondition>(p as usize))
+                        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                        let p = unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.condition;
+                        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                        (!p.is_null()).then(|| unsafe { ref_at::<EESMCondition>(p as usize) })
                     } else {
                         None
                     };
                     (crate::host::game().ee_scenariocpp_world_object)(cond, op, args)
                 }
-                R::Create => (crate::host::game().ee_scenariocpp_world_create)(mut_at(ctx as usize), op, args),
-                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(mut_at(ctx as usize), op, args),
-                R::Run => (crate::host::game().ee_scenariocpp_host_world)(mut_at(ctx as usize), op, args),
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                R::Create => {
+                    (crate::host::game().ee_scenariocpp_world_create)(unsafe { mut_at(ctx as usize) }, op, args)
+                }
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(unsafe { mut_at(ctx as usize) }, op, args),
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                R::Run => (crate::host::game().ee_scenariocpp_host_world)(unsafe { mut_at(ctx as usize) }, op, args),
             }
         }
     }

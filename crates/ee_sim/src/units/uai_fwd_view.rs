@@ -425,21 +425,28 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
             let airport = a as u64;
             let player = crate::units::rec::unit_player_handle(airport);
-            let idx = ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(crate::units::rec::class(
-                airport,
-            ) as usize)
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let idx = unsafe {
+                ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                    crate::units::rec::class(airport) as usize
+                )
+            }
             .mAirTrafficType as usize
                 - 1;
-            let atc = ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(
-                crate::units::player_objects::objects_of(player) as usize,
-            )
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let atc = unsafe {
+                ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(crate::units::player_objects::objects_of(
+                    player,
+                ) as usize)
+            }
             .mAirTraffic[idx]
                 .as_ptr();
             crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
             0
         }
         EE_UNITS_UPD_X_PLAY_SAMPLE => {
-            let fp = slice_at::<f32>(b as usize, 3);
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let fp = unsafe { slice_at::<f32>(b as usize, 3) };
             (crate::host::game().ee_units_snd_play_sample)(a as u64, fp[0], fp[1], fp[2], false, true);
             0
         }
@@ -447,7 +454,8 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             (crate::host::game().ee_units_snd_get)(crate::game_ids::EESoundID::kSoundGate as u32) as usize as i64
         }
         EE_UNITS_UPD_X_PLAY_SOUND => {
-            let fp = slice_at::<f32>(b as usize, 3);
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let fp = unsafe { slice_at::<f32>(b as usize, 3) };
             (crate::host::game().ee_units_snd_play)(a as u64, fp[0], fp[1], fp[2]);
             0
         }
@@ -508,10 +516,12 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             let exiting = with_unit(unit, |u| u.complex.mExitingUnitID as u32).unwrap_or(0);
             find_passenger(unit, exiting)
         }
-        EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT => next_waypoint_point(unit, mut_at::<[f32; 3]>(a as usize)),
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT => next_waypoint_point(unit, unsafe { mut_at::<[f32; 3]>(a as usize) }),
         // `unit->SetHeight(class->GetHeightAt(unit, *a))`
         EE_UNITS_UPD_X_SET_HEIGHT_AT => {
-            let q = *ref_at::<[f32; 3]>(a as usize);
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let q = *unsafe { ref_at::<[f32; 3]>(a as usize) };
             let h = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, q[0], q[1], q[2]);
             with_unit_mut(unit, |u| {
                 if u.complex.mHeight != h {
@@ -633,7 +643,8 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         // `ee_units_uck_sound(class, unit, sound a, &b[0], &b[1], &b[2])`
         EE_UNITS_UPD_X_SOUND_PARAMETERS => {
-            let [f0, f1, f2] = mut_at::<[f32; 3]>(b as usize);
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            let [f0, f1, f2] = unsafe { mut_at::<[f32; 3]>(b as usize) };
             crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a as u64), f0, f1, f2);
             0
         }

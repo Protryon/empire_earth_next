@@ -111,7 +111,8 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
             }
             EE_UNITS_PLAYER_UNIT_INFO => {
                 let r = unit_info(&unit(a0)?);
-                *crate::world::unit_arrays::mut_at::<EeUnitsPlayerUnit>(a1 as usize) = r;
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                *unsafe { crate::world::unit_arrays::mut_at::<EeUnitsPlayerUnit>(a1 as usize) } = r;
                 0
             }
             EE_UNITS_PLAYER_IS_LOCAL => i64::from(player == current),

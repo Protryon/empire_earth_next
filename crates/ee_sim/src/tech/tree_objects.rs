@@ -49,7 +49,8 @@ pub fn node(n: usize) -> *mut EeTechNodeFields {
 
 /// Runs `f` mutably on a live node handle.
 pub fn with_node_mut<R>(n: usize, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    f(crate::world::unit_arrays::mut_at(node(n) as usize))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    f(unsafe { crate::world::unit_arrays::mut_at(node(n) as usize) })
 }
 
 /// Reads fields of a live node handle.
@@ -59,7 +60,8 @@ pub fn with_node<R>(n: usize, f: impl FnOnce(&EeTechNodeFields) -> R) -> R {
 
 /// Runs `f` mutably on a live tech tree handle.
 pub fn with_tree_mut<R>(t: usize, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
-    f(crate::world::unit_arrays::mut_at(t))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    f(unsafe { crate::world::unit_arrays::mut_at(t) })
 }
 
 /// Reads fields of a live node's data record, if non-null.

@@ -248,7 +248,8 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         if t.is_null() {
             return fnv(FNV_BASIS, &[]);
         }
-        fnv(FNV_BASIS, &crate::world::unit_arrays::cstr_bytes_at(t as usize))
+        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+        fnv(FNV_BASIS, &unsafe { crate::world::unit_arrays::cstr_bytes_at(t as usize) })
     }
     fn seed(&mut self) -> u32 {
         self.rd(EE_SCENARIO_CAP_SEED, 0, 0) as u32
@@ -649,7 +650,8 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     let cargo = r.rd(EE_SCENARIO_CAP_CARGO, c, 0);
     r.u32(cargo as u32);
     let m = r.ptr(EE_SCENARIO_CAP_LOCATION, c, 0) as usize;
-    for &v in crate::world::unit_arrays::slice_at::<f32>(m, 16) {
+    // SAFETY: a live record (host contract, unverified: census-laundering.md)
+    for &v in unsafe { crate::world::unit_arrays::slice_at::<f32>(m, 16) } {
         r.f32(v);
     }
 }

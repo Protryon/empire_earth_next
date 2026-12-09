@@ -543,7 +543,12 @@ pub(crate) fn delete_goal(goal: u64) {
 
 fn dispatch_goal_raw(op: i32, goal: u64, targets: (u64, u64), io: *mut EeUnitsGoalIo) -> i64 {
     let mut local = EeUnitsGoalIo::default();
-    let io = if io.is_null() { &mut local } else { crate::world::unit_arrays::mut_at::<EeUnitsGoalIo>(io as usize) };
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    let io = if io.is_null() {
+        &mut local
+    } else {
+        unsafe { crate::world::unit_arrays::mut_at::<EeUnitsGoalIo>(io as usize) }
+    };
     dispatch_goal(op, goal, targets, io, std::ptr::null_mut())
 }
 

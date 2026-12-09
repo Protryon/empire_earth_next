@@ -7,7 +7,10 @@ use std::ptr::null_mut;
 use super::unit_fields::EeUnitsComplexUnitFields;
 
 /// Borrows `count` initialized elements starting at `addr` (empty if `addr == 0` or `count == 0`).
-pub(crate) fn slice_at<'a, T>(addr: usize, count: usize) -> &'a [T] {
+///
+/// # Safety
+/// `addr` is 0 or the exposed address of `count` initialized `T`s that stay live and unwritten for `'a`.
+pub(crate) unsafe fn slice_at<'a, T>(addr: usize, count: usize) -> &'a [T] {
     if addr == 0 || count == 0 {
         return &[];
     }
@@ -16,7 +19,11 @@ pub(crate) fn slice_at<'a, T>(addr: usize, count: usize) -> &'a [T] {
 }
 
 /// Mutably borrows `count` initialized elements starting at `addr` (empty if `addr == 0` or `count == 0`).
-pub(crate) fn slice_at_mut<'a, T>(addr: usize, count: usize) -> &'a mut [T] {
+///
+/// # Safety
+/// `addr` is 0 or the exposed address of `count` initialized `T`s that stay live for `'a` and are reached through
+/// no other reference meanwhile.
+pub(crate) unsafe fn slice_at_mut<'a, T>(addr: usize, count: usize) -> &'a mut [T] {
     if addr == 0 || count == 0 {
         return &mut [];
     }
@@ -25,19 +32,30 @@ pub(crate) fn slice_at_mut<'a, T>(addr: usize, count: usize) -> &'a mut [T] {
 }
 
 /// Borrows a single initialized `T` at non-zero `addr`.
+///
+/// # Safety
+/// As [`slice_at`] for one `T`; `addr` is not 0.
 #[inline]
-pub(crate) fn ref_at<'a, T>(addr: usize) -> &'a T {
-    &slice_at::<T>(addr, 1)[0]
+pub(crate) unsafe fn ref_at<'a, T>(addr: usize) -> &'a T {
+    // SAFETY: the caller's contract
+    &(unsafe { slice_at::<T>(addr, 1) })[0]
 }
 
 /// Mutably borrows a single initialized `T` at non-zero `addr`.
+///
+/// # Safety
+/// As [`slice_at_mut`] for one `T`; `addr` is not 0.
 #[inline]
-pub(crate) fn mut_at<'a, T>(addr: usize) -> &'a mut T {
-    &mut slice_at_mut::<T>(addr, 1)[0]
+pub(crate) unsafe fn mut_at<'a, T>(addr: usize) -> &'a mut T {
+    // SAFETY: the caller's contract
+    &mut (unsafe { slice_at_mut::<T>(addr, 1) })[0]
 }
 
 /// Copies the bytes of a NUL-terminated C string at `addr` (empty if `addr == 0`).
-pub(crate) fn cstr_bytes_at(addr: usize) -> Vec<u8> {
+///
+/// # Safety
+/// `addr` is 0 or the exposed address of a live NUL-terminated C string.
+pub(crate) unsafe fn cstr_bytes_at(addr: usize) -> Vec<u8> {
     if addr == 0 {
         return Vec::new();
     }
@@ -46,7 +64,11 @@ pub(crate) fn cstr_bytes_at(addr: usize) -> Vec<u8> {
 }
 
 /// An array member's parts.
-pub trait RawArray {
+///
+/// # Safety
+/// `data()` returns the parts of a `Vec<Self::T>` this trait's [`RawArray::with`] made (or null and 0), owned by
+/// `self`, and `parts()` the same fields.
+pub unsafe trait RawArray {
     type T;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize);
     fn data(&self) -> (*mut Self::T, usize);
@@ -54,12 +76,14 @@ pub trait RawArray {
     /// The elements.
     fn as_slice(&self) -> &[Self::T] {
         let (data, count) = self.data();
-        slice_at(data as usize, count)
+        // SAFETY: the trait's contract: `count` elements of a Vec `self` owns
+        unsafe { slice_at(data as usize, count) }
     }
     /// The elements, writable.
     fn as_mut_slice(&mut self) -> &mut [Self::T] {
         let (data, count) = self.data();
-        slice_at_mut(data as usize, count)
+        // SAFETY: the trait's contract: `count` elements of a Vec `self` owns, borrowed through `&mut self`
+        unsafe { slice_at_mut(data as usize, count) }
     }
     fn len(&self) -> usize {
         self.data().1

@@ -403,7 +403,8 @@ pub(crate) fn loading_saved_game() -> bool {
 pub(crate) fn with_world_fields_mut<R>(f: impl FnOnce(&mut crate::records::EeWorldFields) -> R) -> Option<R> {
     let t = read_token();
     let ptr = WorldView::global(&t)?.fields().ptr().cast_mut();
-    Some(f(crate::world::unit_arrays::mut_at(ptr as usize)))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    Some(f(unsafe { crate::world::unit_arrays::mut_at(ptr as usize) }))
 }
 
 /// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.

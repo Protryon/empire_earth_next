@@ -77,7 +77,8 @@ macro_rules! get {
 }
 macro_rules! set {
     ($r:expr, $f:ident, $v:expr) => {{
-        crate::world::unit_arrays::mut_at::<EeUnitsPhysicsSaved>($r.0 as usize).$f = $v;
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at::<EeUnitsPhysicsSaved>($r.0 as usize) }.$f = $v;
     }};
 }
 /// A primitive read into a field (the field's value in, the read value out).
