@@ -6,9 +6,12 @@ use crate::lobbydlg::{slot_name, EeWonLobbyDlgCall as DC, EeWonLobbyDlgKind as D
 use std::cell::RefCell;
 use std::ffi::{c_void, CStr};
 
+/// One op the scripted dialog host saw: (op, a, b, c) and the NUL-terminated text it took, if any.
+type Seen = (DO, isize, isize, isize, String);
+
 thread_local! {
-    /// the ops the scripted dialog host saw: (op, a, b, c) and the NUL-terminated text an op took, if any
-    static SEEN: RefCell<Vec<(DO, isize, isize, isize, String)>> = const { RefCell::new(Vec::new()) };
+    /// the ops the scripted dialog host saw
+    static SEEN: RefCell<Vec<Seen>> = const { RefCell::new(Vec::new()) };
     /// the list's selected row (ListSetSel's)
     static SELECTED: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
 }
@@ -58,7 +61,7 @@ fn view_host(_d: *mut c_void, op: DO, a: isize, b: isize, c: isize) -> isize {
     }
 }
 
-fn seen() -> Vec<(DO, isize, isize, isize, String)> {
+fn seen() -> Vec<Seen> {
     SEEN.with(|s| s.borrow_mut().drain(..).collect())
 }
 

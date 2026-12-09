@@ -2311,11 +2311,18 @@ impl WonDialogsScreen {
             })
             .collect();
         Self::push_lobby_list(layers, lay.list, rows, size, sx, sy);
-        // the buttons are always enabled (the lobby's Load and Delete do nothing without a selection)
-        let selected = d.selected_file().is_some();
-        let on = |m: Message| Some(m).filter(|_| selected);
-        self.push_lobby_button(layers, "won_file_delete", &t.delete, on(Message::FileDelete), lay.delete, size, sx, sy);
-        self.push_lobby_button(layers, "won_file_load", &t.load, on(Message::FileLoad), lay.load, size, sx, sy);
+        // the buttons are always enabled, as the lobby's (its Load and Delete do nothing without a selection)
+        self.push_lobby_button(
+            layers,
+            "won_file_delete",
+            &t.delete,
+            Some(Message::FileDelete),
+            lay.delete,
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_button(layers, "won_file_load", &t.load, Some(Message::FileLoad), lay.load, size, sx, sy);
         self.push_lobby_button(
             layers,
             "won_file_cancel",
