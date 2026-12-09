@@ -377,10 +377,9 @@ pub struct Snapshot {
     pub instr_export_label: String,
     pub instruction_media_props: Vec<PropertyRow>,
     pub instruction_text_props: Vec<PropertyRow>,
-    // Groups
+    // Groups (unit list `CTL_UNIT_LIST`)
     pub groups_tree: Vec<TreeNode>,
     pub selected_group: Option<u32>,
-    pub group_props: Vec<PropertyRow>,
     // Tech (`screens/editor_players.rs:691-733`: Player label 0x145, 4 type buttons, 2 lists, 4 arrows, 1 checkbox)
     pub tech_player_label: String,
     pub tech_unit_types_label: String,
@@ -719,7 +718,6 @@ impl Snapshot {
             instruction_text_props,
             groups_tree,
             selected_group,
-            group_props: Vec::new(),
             tech_player_label,
             tech_unit_types_label,
             tech_enable_label,
@@ -797,8 +795,6 @@ pub enum Message {
     FindText,
     // Groups (unit list)
     GroupTreeSelect(u32),
-    GroupTreeToggle(u32),
-    GroupPropertyChanged(PropertyChange),
     // Tech (`screens/editor_players.rs:691-733`)
     SelectTechType(usize),
     SelectEnabledTech(usize),
@@ -969,14 +965,6 @@ impl EditorSubscreensScreen {
                 } else {
                     Vec::new()
                 }
-            }
-            Message::GroupTreeToggle(id) => {
-                toggle_tree_node(&mut self.snapshot.groups_tree, id);
-                Vec::new()
-            }
-            Message::GroupPropertyChanged(change) => {
-                apply_property_change(&mut self.snapshot.group_props, change);
-                Vec::new()
             }
             Message::SelectTechType(idx) => {
                 if idx < 4 {
@@ -1529,32 +1517,53 @@ impl EditorSubscreensScreen {
         column![media, texts, actions].spacing(8.0).width(Length::Fill).height(Length::Fill).into()
     }
 
+    /// Renders the Groups / Units list (`CTL_UNIT_LIST`, `0x3f1`) without invented PropertyGrid or tree toggles.
     fn view_groups<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
-        let tree = TreeView::new(
-            self.editor_skin(),
-            "esub_groups_tree",
-            &self.snapshot.groups_tree,
-            self.snapshot.selected_group,
-            Message::GroupTreeSelect,
-            Message::GroupTreeToggle,
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .view::<R>();
+        let font = theme::sans(iced_core::font::Weight::Normal);
+        let gold = Color::from_rgb8(255, 248, 32);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+        let sel_bg = Color::from_rgba(0.18, 0.34, 0.54, 0.85);
 
-        let left = container(tree).width(Length::FillPortion(2)).height(Length::Fill);
+        let mut rows = column![].spacing(1.0).width(Length::Fill);
+        for node in &self.snapshot.groups_tree {
+            let is_sel = self.snapshot.selected_group == Some(node.id);
+            let row_btn = button(text(node.label.as_str()).font(font).size(13.0).color(gold))
+                .width(Length::Fill)
+                .padding([3.0, 6.0])
+                .on_press(Message::GroupTreeSelect(node.id))
+                .style(move |_, status| {
+                    let bg = if is_sel {
+                        sel_bg
+                    } else if matches!(status, button::Status::Hovered) {
+                        Color::from_rgba(0.12, 0.22, 0.36, 0.55)
+                    } else {
+                        Color::TRANSPARENT
+                    };
+                    button::Style {
+                        background: Some(Background::Color(bg)),
+                        text_color: gold,
+                        border: Border::default(),
+                        ..button::Style::default()
+                    }
+                });
+            rows = rows.push(row_btn);
+        }
 
-        let props = PropertyGrid::new(
-            self.editor_skin(),
-            "esub_group_props",
-            &self.snapshot.group_props,
-            Message::GroupPropertyChanged,
-        )
-        .width(Length::FillPortion(3))
-        .height(Length::Fill)
-        .view::<R>();
+        let list_box = container(scrollable(rows).height(Length::Fill)).width(Length::Fill).height(Length::Fill).style(
+            move |_| container::Style {
+                background: Some(Background::Color(dark_bg)),
+                border: Border { color: Color::from_rgba(0.7, 0.65, 0.45, 0.6), width: 1.0, radius: 0.0.into() },
+                ..container::Style::default()
+            },
+        );
 
-        row![left, right_wrap(props)].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
+        let label = self
+            .snapshot
+            .selected_group
+            .and_then(|id| self.snapshot.groups_tree.iter().find(|n| n.id == id))
+            .map(|n| n.label.clone())
+            .unwrap_or_default();
+        ProbeWrap::new("esub_groups_tree", label, list_box).into()
     }
 
     /// Renders the Tech view at the toolkit's exact absolute positions (`screens/editor_players.rs:691-733`):
@@ -1770,10 +1779,6 @@ fn flat_btn<'a, R: UiRenderer + 'a>(
     height: Length,
 ) -> Element<'a, Message, R> {
     container(FlatButton::new(skin, key, label).on_press(msg)).width(width).height(height).into()
-}
-
-fn right_wrap<'a, M: 'a, R: UiRenderer + 'a>(el: Element<'a, M, R>) -> Element<'a, M, R> {
-    container(el).width(Length::FillPortion(3)).height(Length::Fill).into()
 }
 
 fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(

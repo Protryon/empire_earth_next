@@ -424,6 +424,13 @@ fn simulator_probes_and_clicks_subscreens() {
     }
     let display_epochs = find_rect("esub_tech_display_epochs");
     assert_eq!((display_epochs.x, display_epochs.y), (5.0, 370.0));
+
+    // Switch to Groups and verify the unit list is probed without the removed invented PropertyGrid
+    screen.update(Message::SelectSubscreen(SubscreenKind::Groups));
+    let probed_groups = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let group_keys: Vec<&str> = probed_groups.iter().map(|p| p.key).collect();
+    assert!(group_keys.contains(&"esub_groups_tree"), "missing esub_groups_tree in {group_keys:?}");
+    assert!(!group_keys.contains(&"esub_group_props"), "invented esub_group_props should be removed");
 }
 
 #[test]
