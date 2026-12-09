@@ -527,7 +527,7 @@ impl DiplomacyDialog {
 
         // Opponent rows (controls 19..=183)
         let mut cb_skin = self.assets.checkbox.clone();
-        cb_skin.icon_size = 20.0;
+        cb_skin.icon_size = 19.0;
         let mut tribute_skin = theme::flat_button_skin(0.0, 15.0 * sy);
         tribute_skin.font = row_font;
 
