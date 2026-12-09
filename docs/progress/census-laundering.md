@@ -12,6 +12,114 @@ Where it came from: the h1b/p3 sim burndown commits 9f276427b (75 `unsafe fn` si
 and 3a8735e68 (sim-sub120: `ref_at`/`mut_at` over every single-record borrow), and earlier waves that made the view
 constructors (`UnitView::of`, `PlayerView::of`, ...) and `WorldRead::begin` safe.
 
+## Rules for the burndown from here (every crate, ee_sim first)
+
+The goal is to remove the *reason* for each `unsafe`, not the word. ee_sim's reason is almost always one thing:
+ee_game hands it a raw address as an integer host argument, and ee_sim reads it as a record. That accounts for the
+526+ "host contract, unverified" sites and the follow-up list below. The fix is ownership and typed ids, never a
+wrapper that hides the dereference.
+
+### What counts as a real reduction
+
+1. **Ownership:** the data is owned by Rust: a field of `World`, an `Arena<Id, T>`, a `Vec`, or a `Box` held by
+   its owner. It is not memory reached through an address.
+2. **Typed ids:** callers name it with a typed id, either a generational arena id like `TechNodeId` or a newtype
+   such as `UnitId`, `ClassId`, `PlayerId`, `TilePos` or `ScenarioElementId`.
+3. **Checked access:** access goes through `&World` / `&mut World` (or a short `with` / `with_mut` window) plus
+   the id, with bounds and generation checks, returning `Option` or `Result`.
+4. **Ids at the host boundary:** the host boundary passes ids, not addresses. An id that has to cross an integer
+   argument is encoded with `Id::to_raw` / `from_raw`, and decoding is checked: a stale or bad id gives `None`,
+   never a read.
+5. **Result:** the `unsafe` disappears because nothing raw is left to dereference.
+
+Templates: sim-records, which turned the tech tree into `TechStore` + `TechNodeId` and gave the netmsg codec typed
+members, and R4 step 2, which turned the terrain mesh into an owned `TerrainRender` in a typed slot on `Map`.
+
+### Forbidden (each is laundering and fails review)
+
+- **Safe readers of parameters:** a safe fn whose body dereferences a pointer or address it got as a parameter
+  (`usize`, `isize`, `i64`, `P`, `*mut`, `*const`), even inside an `unsafe` block. If the caller must guarantee
+  validity, it stays `unsafe fn` with a `# Safety` section.
+- **Addresses as integers:** storing addresses in integers or "handles": `usize`, `isize`, `i64`, `u64`,
+  `AtomicUsize`, `NonZeroUsize`, a newtype around any of these, an "id" that is really an address, or
+  `with_exposed_provenance` / `addr` round trips.
+- **Generic helpers:** moving the dereference into a generic helper so call sites look safe (`ref_at`,
+  `mut_at`, `slice_at`, `of_handle`, `from_ptr`, `at_offset`, `data_of`, `with_element`-style readers with a safe
+  signature). These were un-laundered here; don't re-launder them.
+- **Unsafe traits:** `unsafe trait` or `unsafe impl` used to make a raw read look safe (e.g. the old `RawArray`,
+  whose safe `as_slice` read raw parts held in pub fields).
+- **Safe wrappers:** `mem::zeroed::<T>()`, `transmute`, `from_raw_parts` or `Box::from_raw` of an integer behind a
+  safe signature.
+- **Silenced lints:** `#[allow(clippy::not_unsafe_ptr_arg_deref)]`, `missing_safety_doc` and the like. The 71
+  existing allows are follow-up, not precedent.
+- **Deleted docs:** deleting a `# Safety` doc or `SAFETY` comment to make a safe signature look right.
+- **Moving crates:** moving the `unsafe` into another crate (ee_game, ee_render) so ee_sim's count falls. The
+  ratchet is per crate, but review looks at the total. An `unsafe` that moves rather than disappears is not a
+  reduction.
+- **Gaming the regexes:** splitting or renaming files, or rewording `unsafe` / `SAFETY` text, to dodge the
+  census's regexes.
+- **Test fallbacks:** test-only fallbacks that keep a production raw path alive. For example, `UnitView` reading
+  any address as a unit because ee_render's tests build units outside the arena: fix the test fixture instead.
+
+### Allowed, when honest
+
+- **Honest rises:** a rise in the count when a hidden dereference is made visible. Explain it per crate in the
+  commit message.
+- **True boundaries:** `unsafe` that remains at a true boundary (C FFI, GPU, OS), as `unsafe fn` / `unsafe {}` with a
+  precise `SAFETY` comment, in the layer that owns the memory.
+- **Intermediate steps:** a typed id may replace an address on one side first, as long as no new laundering
+  appears.
+
+### How to work
+
+Take one record family at a time, bottom-up:
+
+1. Scenario elements: `elements.rs`, `entry.rs`, `world_views.rs`, `host_native.rs` (boxed records addressed by
+   `usize`).
+2. Tech trees: `TechTreeId`, replacing the `gTechTree` static, `TechTreeHandle`, and `with_tree_mut` via
+   `unit_arrays::mut_at`.
+3. Unit records and their views: the cu/eu/uc/goal/uai views, `host_fwd`, `uc_host_fwd`.
+4. The view constructors: the `UnitView::of` fallback, and `ClassView`, `StatsView`, `PlayerView`, `TileView`,
+   `MapView`, `WorldView`, `TechTreeView` and `NodeView::of`.
+5. `WorldRead::begin`.
+
+For each family:
+
+1. List every reader and caller.
+2. Introduce ownership and a typed id.
+3. Convert the callers across ee_sim, ee_game and ee_render in the same branch.
+4. Delete the raw readers. The `unsafe` goes with them.
+
+No sim-visible change is allowed: the oracle must stay identical.
+
+### Checks for every merge (state the numbers in the report)
+
+- **Census:** `python -I tools/port/unsafe_census.py --ratchet origin/rust`, per crate, before → after. Every rise
+  is explained.
+- **No laundering:** for every changed fn, show that there are:
+  - no new safe fns that take an integer or pointer and dereference it;
+  - no new `usize` / `isize` / `i64` fields or params holding addresses;
+  - no new `unsafe trait` / `unsafe impl`;
+  - no new lint allows.
+
+  Grep the diff for `with_exposed_provenance`, `as usize` / `as isize` on pointers, `as *const` / `as *mut` from
+  integers, `from_raw_parts`, `Box::from_raw`, `transmute`, `mem::zeroed`, `# Safety` on non-`unsafe` fns, and
+  orphaned `SAFETY` comments.
+- **Builds:** `tools/build_game.py` normal and `--test-profile`, plus `python -I tools/rust_build.py gate`
+  (clippy `-D warnings`, rustfmt).
+- **Oracle:** identical. Run `python -I tools/sim_capture.py run NAME --profile oracle --seeds 2 --jobs 2`, then
+  `check`, plus the profiles the family touches (units → `units`, `transport`; scenario → `scenario`; effects →
+  `effects`, `calamity`; groups → `groups`).
+- **Gates:** `bash tools/gates.sh` → GATES PASS.
+- **This doc:** update the follow-up counts below.
+
+Report, for each family:
+- what owns the data now, and the id type;
+- the raw readers deleted and the call sites converted;
+- the census delta per crate;
+- the oracle and profile results;
+- any `unsafe` that remains, with its reason.
+
 ## How it was resolved
 
 (a) = made `unsafe fn` with a `# Safety` section; call sites got `unsafe` blocks. A call site whose address comes
