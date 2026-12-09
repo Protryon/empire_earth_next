@@ -174,21 +174,28 @@ impl UnitClass {
         std::ptr::with_exposed_provenance_mut(self.ai_script_name_rec)
     }
 
-    fn assign_ustring(slot: *mut EeUString, raw: &[u8]) -> String {
+    fn assign_owned_ustring(&mut self, is_name: bool, raw: &[u8]) {
         let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        unsafe { crate::world::unit_arrays::mut_at::<EeUString>(slot as usize) }.assign_bytes(&raw[..len]);
-        String::from_utf8_lossy(&raw[..len]).into_owned()
+        let ptr = if is_name { self.name_ustring() } else { self.ai_script_name_ustring() };
+        // SAFETY: `self.name_rec` and `self.ai_script_name_rec` are allocated by `ee_ustring_new()` in
+        // `UnitClass::new()` and exclusively owned by `self` until `Drop`.
+        unsafe { &mut *ptr }.assign_bytes(&raw[..len]);
+        let text = String::from_utf8_lossy(&raw[..len]).into_owned();
+        if is_name {
+            self.name_text = text;
+        } else {
+            self.ai_script_name_text = text;
+        }
     }
 
     /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_name_bytes(&mut self, raw: &[u8]) {
-        self.name_text = Self::assign_ustring(self.name_ustring(), raw);
+        self.assign_owned_ustring(true, raw);
     }
 
     /// Sets `mAIScriptName` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_ai_script_name_bytes(&mut self, raw: &[u8]) {
-        self.ai_script_name_text = Self::assign_ustring(self.ai_script_name_ustring(), raw);
+        self.assign_owned_ustring(false, raw);
     }
 
     /// Length of `mAIScriptName`.
