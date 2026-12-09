@@ -627,7 +627,7 @@ impl EeWonLan {
     /// Removes a saved direct-connect game (`Remove` button).
     pub(crate) fn remove_direct_connect(&self, game: isize) {
         if game != 0 {
-            self.on(Op::LanDirectRemove, game as *mut c_void);
+            self.on(Op::LanDirectRemove, std::ptr::with_exposed_provenance_mut(game as usize));
         }
     }
 

@@ -1052,14 +1052,14 @@ pub(crate) fn lan_active_tab() -> i32 {
     if lan == 0 {
         return 0;
     }
-    crate::rootscreen::cur_tab_id(lan as *mut c_void).unwrap_or(0)
+    crate::rootscreen::cur_tab_id(lan).unwrap_or(0)
 }
 
 /// Switches `LanScreen`'s `TabCtrl` to `tab_id`.
 pub(crate) fn lan_set_active_tab(tab_id: i32) {
     let lan = screens_call(EeWonLobbyScreensCall::Screen, 2);
     if lan != 0 {
-        crate::rootscreen::set_cur_tab(lan as *mut c_void, tab_id);
+        crate::rootscreen::set_cur_tab(lan, tab_id);
     }
 }
 
@@ -1069,7 +1069,7 @@ pub(crate) fn lan_help_tab() -> isize {
     if lan == 0 {
         return 0;
     }
-    crate::rootscreen::help_tab_component(lan as *mut c_void).unwrap_or(0)
+    crate::rootscreen::help_tab_component(lan).unwrap_or(0)
 }
 
 pub fn ee_won_lobby_on_login_screen() -> bool {

@@ -832,7 +832,7 @@ pub fn help_state() -> HelpBrowserState {
     if help_comp == 0 {
         return HelpBrowserState::default();
     }
-    let Some(ctl) = crate::lobbyctl::ee_won_lobbyctl_of(help_comp as *const std::ffi::c_void, u32::MAX) else {
+    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(help_comp) else {
         return HelpBrowserState::default();
     };
     let browser_comp = ctl.browser_component();
@@ -849,7 +849,7 @@ pub fn help_action(action: HelpAction) {
     if help_comp == 0 {
         return;
     }
-    let Some(ctl) = crate::lobbyctl::ee_won_lobbyctl_of(help_comp as *const std::ffi::c_void, u32::MAX) else {
+    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(help_comp) else {
         return;
     };
     match action {
