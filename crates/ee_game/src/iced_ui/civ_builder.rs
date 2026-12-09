@@ -108,8 +108,8 @@ const RECT_SAVE_BTN: [f32; 4] = frac_rect(0.415_519_4, 0.881_469_13, 0.488_110_1
 const RECT_ACCEPT_BTN: [f32; 4] = frac_rect(0.525_657_06, 0.881_469_13, 0.598_247_8, 0.978_297_2);
 const RECT_EXIT_BTN: [f32; 4] = frac_rect(0.635_794_76, 0.881_469_13, 0.708_385_47, 0.978_297_2);
 
-// Form 15 rectangles (`civbuilder_new_civilization_form`)
-const RECT_NAME_BG: [f32; 4] = frac_rect(0.250_312_9, 0.333_889_8, 0.750_938_65, 0.666_110_16);
+// Form 15 rectangles (`civbuilder_new_civilization_form`, `dbuiforms.csv` row 15)
+const RECT_NAME_BG: [f32; 4] = frac_rect(0.250_312_9, 0.333_889_8, 0.749_687_14, 0.666_110_16);
 const RECT_NAME_LABEL: [f32; 4] = frac_rect(0.275_344_2, 0.400_667_8, 0.724_655_8, 0.442_404);
 const RECT_NAME_EDIT: [f32; 4] = frac_rect(0.350_438_06, 0.459_098_5, 0.649_561_94, 0.492_487_5);
 const RECT_NAME_OK: [f32; 4] = frac_rect(0.350_438_06, 0.565_943_24, 0.493_116_4, 0.599_332_2);
@@ -314,33 +314,28 @@ impl ScrollGeometry {
     }
 }
 
-/// Toolkit wheel step per notch (`ee_ui::manager::wheel_scroll_amount` -> `listobj.rs:1193` `BarIncrementBy`):
-/// 1 row per wheel notch.
-pub(crate) const WHEEL_STEP_ROWS: f32 = 1.0;
+/// Toolkit wheel step per event (`ee_ui::manager::wheel_scroll_amount` -> `listobj.rs:1193` `BarIncrementBy`):
+/// exact +/-1 row per wheel event regardless of delta magnitude.
+pub(crate) const WHEEL_STEP_ROWS: i32 = 1;
 
 pub(crate) fn wheel_delta_rows(delta: mouse::ScrollDelta, row_height: f32) -> i32 {
     match delta {
         mouse::ScrollDelta::Lines { y, .. } => {
-            if y == 0.0 {
-                0
+            if y > 0.0 {
+                -WHEEL_STEP_ROWS
+            } else if y < 0.0 {
+                WHEEL_STEP_ROWS
             } else {
-                let d = (-y * WHEEL_STEP_ROWS).round() as i32;
-                if d == 0 {
-                    if y > 0.0 {
-                        -1
-                    } else {
-                        1
-                    }
-                } else {
-                    d
-                }
+                0
             }
         }
         mouse::ScrollDelta::Pixels { y, .. } => {
             if y == 0.0 || row_height <= 0.0 {
                 0
+            } else if y > 0.0 {
+                -WHEEL_STEP_ROWS
             } else {
-                (-y / row_height).round() as i32
+                WHEEL_STEP_ROWS
             }
         }
     }
