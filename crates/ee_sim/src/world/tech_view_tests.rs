@@ -21,7 +21,8 @@ fn fake_player(tree: usize, cp: EeCpFields) -> Box<crate::world::player::Player>
 
 /// The fake tree's host: two epochs (the fake tree's `epochs`), `Get` finds a node by its data's id
 fn fake_host(tree: crate::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
-    let t: &FakeTree = crate::world::unit_arrays::mut_at(tree.0);
+    // SAFETY: the tests' trees are a live `FakeTree` each test owns (the host's context)
+    let t: &FakeTree = unsafe { crate::world::unit_arrays::mut_at(tree.0) };
     let id = |n: TechNodeId| store::data_fields(n).unwrap().mID;
     match op {
         EE_TECH_HOST_EPOCHS => io.v[0] = 2,

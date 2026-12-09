@@ -227,6 +227,9 @@ pub struct Texts {
     pub game_options: String,
     pub lobby_chat: String,
     pub team_chat: String,
+    /// `ChatCtrl.NormalChat` ("<l1>: <c1><s1>"): a line in a chat room (the team's room too: its lines need no
+    /// "(Team)", which `.TeamChat` puts on a team line shown in another room)
+    pub normal_chat_line: String,
     /// `GameStagingCtrl.Ready`, `.NotReady`, `.StartGame`, `.LeaveGame`, `.DissolveGame`
     pub ready: String,
     pub not_ready: String,
@@ -303,6 +306,7 @@ impl Texts {
             game_options: get("GameStagingCtrl", "GameOptions"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             team_chat: get("GameStagingCtrl", "TeamChat"),
+            normal_chat_line: get("ChatCtrl", "NormalChat"),
             ready: get("GameStagingCtrl", "Ready"),
             not_ready: get("GameStagingCtrl", "NotReady"),
             start_game: get("GameStagingCtrl", "StartGame"),
@@ -365,6 +369,11 @@ impl Texts {
 /// A chat line of the lobby's (`ChatCtrl`'s markup) as plain text: `<l1>` is `name`, the colour and font marks
 /// (`<cN>`, `<fN>`) go.
 pub fn chat_text(markup: &str, name: &str) -> String {
+    chat_text_with(markup, name, None)
+}
+
+/// [`chat_text`] with the said text for `<s1>` (`ChatCtrl.NormalChat`, `.TeamChat`).
+pub fn chat_text_with(markup: &str, name: &str, said: Option<&str>) -> String {
     let mut out = String::with_capacity(markup.len() + name.len());
     let mut rest = markup;
     while let Some(start) = rest.find('<') {
@@ -378,6 +387,10 @@ pub fn chat_text(markup: &str, name: &str) -> String {
             Some(b'c' | b'f') if closed => rest = &tail[3 + digits..],
             Some(b'l') if closed && digits == 1 && tail.as_bytes()[2] == b'1' => {
                 out.push_str(name);
+                rest = &tail[3 + digits..];
+            }
+            Some(b's') if closed && digits == 1 && tail.as_bytes()[2] == b'1' && said.is_some() => {
+                out.push_str(said.unwrap_or_default());
                 rest = &tail[3 + digits..];
             }
             _ => {
@@ -1029,6 +1042,11 @@ pub struct WonStagingScreen {
 }
 
 impl WonStagingScreen {
+    /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.won.preload_images()
+    }
+
     /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
     /// depends on it.
     pub fn set_render_scale(&mut self, scale: f32) {
@@ -1710,7 +1728,7 @@ impl WonStagingScreen {
             let (line_str, color) = if entry.is_system {
                 (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
             } else {
-                (format!("{}: {}", entry.sender, entry.text), Color::WHITE)
+                (chat_text_with(&t.normal_chat_line, &entry.sender, Some(&entry.text)), Color::WHITE)
             };
             lines = lines.push(self.won_label::<R>(&line_str, LobbyFontId::Default, sy, color));
         }

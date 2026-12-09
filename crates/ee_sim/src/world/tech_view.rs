@@ -62,7 +62,8 @@ impl<'t> TechTreeView<'t> {
     }
     /// The tree's record (`EeTechTreeFields`)
     pub fn fields(&self) -> Record<'t, EeTechTreeFields> {
-        Record::at_offset(self.object, std::mem::offset_of!(TechTreeHead, fields) as u64)
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { Record::at_offset(self.object, std::mem::offset_of!(TechTreeHead, fields) as u64) }
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {

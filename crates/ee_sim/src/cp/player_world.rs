@@ -17,7 +17,6 @@ use super::place_world::{
     EE_CP_CENTER_EFFECT_AT, EE_CP_CENTER_EFFECT_COUNT, EE_CP_CENTER_EFFECT_DIRTY, EE_CP_CENTER_UPGRADE,
 };
 use super::player_game::*;
-use crate::world::unit_arrays::RawArray;
 use crate::world::{ClassView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 
 fn p(h: u64) -> *mut c_void {
@@ -204,7 +203,8 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 match op {
                     EE_CP_CENTER_EFFECT_COUNT => UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.mCount as i64)),
                     EE_CP_CENTER_EFFECT_AT => UnitRead::Done(
-                        u.map_or(0, |u| u.complex.mAreaEffects.as_slice()[v[0] as usize] as usize as i64),
+                        // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+                        u.map_or(0, |u| unsafe { u.complex.mAreaEffects.items() }[v[0] as usize] as usize as i64),
                     ),
                     EE_CP_PLAYER_UNIT_IS_BUILDING | EE_CP_PLAYER_IS_TRANSPORT | EE_CP_PLAYER_ACTION_CHANGED => {
                         UnitRead::Class(

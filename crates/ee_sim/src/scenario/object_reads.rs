@@ -392,8 +392,10 @@ mod tests {
             EE_SCENARIO_WZ_POINT_X | EE_SCENARIO_WZ_PREVIOUS_X => Some(-3),
             EE_SCENARIO_WZ_POINT_Y | EE_SCENARIO_WZ_PREVIOUS_Y => Some(4),
             EE_SCENARIO_WZ_NEAREST_TILE => {
-                *crate::scenario::elements::of_handle::<i32>(v[2] as usize) = 6;
-                *crate::scenario::elements::of_handle::<i32>(v[3] as usize) = 7;
+                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                *unsafe { crate::scenario::elements::of_handle::<i32>(v[2] as usize) } = 6;
+                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                *unsafe { crate::scenario::elements::of_handle::<i32>(v[3] as usize) } = 7;
                 Some(0)
             }
             _ => None,

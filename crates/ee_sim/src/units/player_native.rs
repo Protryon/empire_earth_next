@@ -124,7 +124,7 @@ fn town_counter_set(f: &mut crate::cp::town::EeTownFields, i: i64, value: i32) {
 ///
 /// # Safety
 /// `p` is a live `EEPlayer` and `a`, `b`, `c` the operation's live objects and values, as the C++ host takes them.
-pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     if !crate::world::game_hooks::is_installed() {
         return None;
     }

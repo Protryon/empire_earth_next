@@ -800,7 +800,8 @@ pub mod game {
         }
         fn calamity_cost(&mut self, class: HostRef) -> i64 {
             // `GetCost()`: the class's record (at its address: the class has no vtable)
-            crate::units::rec::with_calamity_class(class.0 as usize as u64, |c| c.mCost as i64).unwrap_or(0)
+            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
+            unsafe { crate::units::rec::with_calamity_class(class.0 as usize as u64, |c| c.mCost as i64) }.unwrap_or(0)
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer

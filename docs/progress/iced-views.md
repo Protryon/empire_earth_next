@@ -1,10 +1,11 @@
-Wrote /home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/docs/progress/iced-views.md
-n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
+# Iced UI View Inventory
 
-- **Total reachable iced views**: 96
-- **Covered by live parity milestone**: 78
-- **Explicitly excluded (with reason)**: 18
-- **Backed by snapshot golden**: 91/96
+Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
+
+- **Total reachable iced views**: 98
+- **Covered by live parity milestone**: 79
+- **Explicitly excluded (with reason)**: 19
+- **Backed by snapshot golden**: 93/98
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -12,14 +13,15 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | id | screen | form | view | milestone | golden | simulator_test | exclusion / notes |
 |---|---|---|---|---|---|---|---|
 | `splash_single_player` | `splash` | 23 | Splash / Loading Screen (Single Player) | `iced:splash` | `splash_single_player` | `splash_tests::pixels_single_player_and_multiplayer` |  |
-| `splash_multiplayer` | `splash` | 23 | Splash / Loading Screen (Multiplayer) | — | `splash_multiplayer` | `splash_tests::pixels_single_player_and_multiplayer` | Deferred: multiplayer loading splash requires full LAN game launch beyond --lobby-only |
+| `splash_multiplayer` | `splash` | 23 | Splash / Loading Screen (Multiplayer) | — | `splash_multiplayer` | `splash_tests::pixels_single_player_and_multiplayer` | needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game |
 | `main_menu_default` | `main_menu` | 12 | Main Menu | `iced:main-menu` (+ `tour:main-menu`, `tour:settings-closed`) | `main_menu_plain` | `main_menu_tests::pixels_plain_and_hovered` |  |
 | `single_player_default` | `single_player` | 6 | Single Player Menu | `iced:single-player` (+ `tour:single-player`) | `single_player_plain` | `single_player_tests::pixels_plain_and_hovered` |  |
 | `settings_video` | `settings` | 5 | Game Settings — Video Tab | `iced:settings-video` (+ `tour:settings-video`) | `settings_video` | `settings_tests::pixels_all_three_tabs` |  |
 | `settings_audio` | `settings` | 5 | Game Settings — Audio Tab | `iced:settings-audio` (+ `tour:settings-audio`) | `settings_audio` | `settings_tests::pixels_all_three_tabs` |  |
 | `settings_interface` | `settings` | 5 | Game Settings — Interface Tab | `iced:settings-interface` (+ `tour:settings-interface`) | `settings_interface` | `settings_tests::pixels_all_three_tabs` |  |
+| `settings_in_game` | `settings` | 5 | Game Settings — Opened In Game (Pause Menu) | `iced:settings-in-game` | `settings_video` | `settings_tests::pixels_all_three_tabs` |  |
 | `random_map_default` | `random_map` | 26 | Random Map Setup | `iced:random-map-setup` (+ `tour:random-map-setup`) | `random_map_plain` | `random_map_tests::pixels_plain_and_combo_open` |  |
-| `random_map_combo_open` | `random_map` | 26 | Random Map Setup — Dropdown Open | — | `random_map_combo_open` | `random_map_tests::pixels_plain_and_combo_open` | Transient dropdown popup state verified via Simulator golden |
+| `random_map_combo_open` | `random_map` | 26 | Random Map Setup — Dropdown Open | — | `random_map_combo_open` | `random_map_tests::pixels_plain_and_combo_open` | not a view of its own: a combo's open list is the toolkit's drop-down drawn over random-map-setup; reachable by a click, not yet driven by the iced exercise (open item) |
 | `campaign_picker` | `campaign` | 8 | Play Campaign Picker | `iced:campaign-picker` | `campaign_plain` | `campaign_tests::pixels_plain_and_hovered` |  |
 | `campaign_scenario_default` | `campaign_scenario` | 33 | Campaign Scenario Select | `iced:campaign-scenario` | `campaign_scenario_default` | `campaign_scenario_tests::pixels_default_and_hard_difficulty` |  |
 | `custom_campaign_default` | `custom_campaign` | 34 | Choose Custom Campaign Dialog | `iced:custom-campaign` | `custom_campaign_first` | `custom_campaign_tests::pixels_first_and_second_selected` |  |
@@ -40,9 +42,9 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | `post_game_society` | `post_game` | 25 | Post-Game Summary — Society Tab | `iced:post-game-society` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `post_game_misc` | `post_game` | 25 | Post-Game Summary — Misc Tab | `iced:post-game-misc` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `pause_menu_sp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Single Player) | `iced:pause-menu` | `pause_menu_plain` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
-| `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | — | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` | Deferred: requires live multiplayer gameplay beyond --lobby-only |
+| `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | — | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` | needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game |
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
-| `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | — | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` | Deferred: observer mode requires multiplayer observer slot |
+| `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | — | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` | no observer can be made: the LAN staging room has no observer slots (won/staging.rs observers() is empty, as the lobby's) |
 | `chat_log_dialog` | `chat_log` | 29 | In-Game Chat Log Dialog | `iced:chat-log` | `chat_log_populated` | `chat_log_tests::pixels_populated_and_empty` |  |
 | `diplomacy_dialog` | `diplomacy` | 27 | In-Game Diplomacy & Tribute Dialog | `iced:diplomacy` | `diplomacy_active` | `diplomacy_tests::pixels_active_and_cleared_tributes` |  |
 | `civ_choice_dialog` | `civ_choice` | 35 | Predefined Civilization Choice Screen | `iced:civ-choice` | `civ_choice_default` | `civ_choice_tests::pixels_default_and_with_cancel_loading` |  |
@@ -51,12 +53,13 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | `civ_builder_save_dialog` | `civ_builder` | 16 | CivBuilder Save Civilization Dialog | `iced:civ-save` | `civ_builder_save` | `civ_builder_tests::snapshot_save_dialog` |  |
 | `civ_builder_load_dialog` | `civ_builder` | 17 | CivBuilder Load Civilization Dialog | `iced:civ-load` | `civ_builder_load` | `civ_builder_tests::snapshot_load_dialog` |  |
 | `hud_no_selection` | `hud` | 11 | In-Game HUD — No Selection (Idle) | `iced:hud` (+ `tour:gameplay`) | `hud_idle` | `hud_tests::pixels_idle_selected_and_topbar_states` |  |
-| `hud_one_unit` | `hud` | 11 | In-Game HUD — One Unit Selected | `iced:hud-one-unit` | `hud_selected` | `hud_tests::pixels_idle_selected_and_topbar_states` |  |
-| `hud_several_units` | `hud` | 11 | In-Game HUD — Several Units Selected | `iced:hud-selected` | `hud_selected` | `hud_tests::simulator_unit_icon_bar_clicks_reach_toolkit_action` |  |
-| `hud_building` | `hud` | 11 | In-Game HUD — Building Selected (Capitol / Town Center) | `iced:hud-building` | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` |  |
-| `hud_training_queue` | `hud` | 11 | In-Game HUD — Building With Active Training Queue | `iced:hud-training-queue` | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` |  |
+| `hud_one_unit` | `hud` | 11 | In-Game HUD — One Unit Selected | `iced:hud-one-unit` | `hud_one_unit` | `hud_tests::pixels_one_unit_several_units_building_and_training_queue` |  |
+| `hud_several_units` | `hud` | 11 | In-Game HUD — Several Units Selected | `iced:hud-selected` | `hud_several_units` | `hud_tests::pixels_one_unit_several_units_building_and_training_queue` |  |
+| `hud_building` | `hud` | 11 | In-Game HUD — Building Selected (Capitol / Town Center) | `iced:hud-building` | `hud_building` | `hud_tests::pixels_one_unit_several_units_building_and_training_queue` |  |
+| `hud_training_queue` | `hud` | 11 | In-Game HUD — Building With Active Training Queue | `iced:hud-training-queue` | `hud_training_queue` | `hud_tests::pixels_one_unit_several_units_building_and_training_queue` |  |
 | `editor_default` | `scenario_editor` | — | Scenario Editor — Default Entry Shell | `iced:editor` | `editor_subscreens_map` | `scenario_editor_tests::simulator_clicks_tabs_toolbar_brushes_and_probes_widgets` |  |
 | `editor_map_tab` | `editor_subscreens` | — | Scenario Editor — Map Tab | `iced:editor-map-tab` | `editor_subscreens_map` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_subscreens_map` | `editor_subscreens` | — | Scenario Editor — Map Sub-dialog | — | `editor_subscreens_map` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | not drawn in the game: the sub-dialogs screen stands in for the toolkit only on the Players and Instructions tabs (editor_subscreens::is_subscreen_tab); on the Map tab the main shell draws (milestone editor-map-tab) |
 | `editor_units_tab` | `scenario_editor` | — | Scenario Editor — Units Tab | `iced:editor-units-tab` | `scenario_editor_units` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `editor_terrain_tab` | `scenario_editor` | — | Scenario Editor — Terrain Tab | `iced:editor-terrain-tab` | `scenario_editor_terrain` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `editor_elevation_tab` | `scenario_editor` | — | Scenario Editor — Elevation Tab | `iced:editor-elevation-tab` | `scenario_editor_elevation` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
@@ -84,14 +87,14 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
-| `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | — | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` | Deferred: password-protected LAN room join not yet scripted in lan_game.py |
+| `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | — | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` | reachable (a game hosted with a password, then joined): lan_game.py hosts without one; open item for the won exercise |
 | `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect | `won:host-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
 | `won_dialog_lobby_options` | `won_dialogs` | — | WON Lobby Options — LAN Common & Network Options / General Tab | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
-| `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Chat tab verified via Simulator golden |
-| `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Friends tab verified via Simulator golden |
+| `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server) |
+| `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server) |
 | `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
 | `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | — | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` | Transient network handshake modal during LAN join |
-| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | Deferred: saved-game/scenario lobby file browser not scripted in --lobby-only |
+| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | reachable (staging: Saved Game or Scenario mode -> Browse): lan_game.py plays a random map; open item for the won exercise |
 | `won_dialog_lan_name_port` | `won_dialogs` | — | WON Dialog — LAN Name / LAN Port Prompts | — | — | `won_dialogs_tests::simulator_lan_name_and_lan_port_and_probes` | Transient input modals set inline during LAN setup |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | — | — | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` | Host-dependent multi-NIC adapter picker |
 | `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | — | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` | Small input modals verified via Simulator probe tests |
@@ -103,10 +106,10 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | `won_staging_joiner_team_chat` | `won_staging` | — | WON Staging — Joiner Team Chat Tab | `won:joiner-staging-team-chat` | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` |  |
 | `file_picker_in_game_load` | `file_picker` | 4 | In-Game Load Game Screen | `iced:in-game-load` | `in_game_load_plain` | `file_picker_tests::pixels_load_game_and_scenario_picker` |  |
 | `modal_dialog_question` | `modal_dialog` | — | Generic Modal Dialog (Question Yes/No) | `iced:confirm-dialog` | `modal_dialog_question` | `modal_dialog_tests::pixels_modal_dialog_modes` |  |
-| `modal_dialog_message` | `modal_dialog` | — | Generic Modal Dialog (Message OK) | — | `modal_dialog_message` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
-| `modal_dialog_yes_no_cancel` | `modal_dialog` | — | Generic Modal Dialog (Yes/No/Cancel) | — | `modal_dialog_yes_no_cancel` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
-| `modal_dialog_password` | `modal_dialog` | — | Generic Modal Dialog (Password / Text Prompt) | — | `modal_dialog_password` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
-| `modal_dialog_cancel` | `modal_dialog` | — | Generic Modal Dialog (Cancel Only) | — | `modal_dialog_cancel` | `modal_dialog_tests::pixels_modal_dialog_modes` | Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone |
+| `modal_dialog_message` | `modal_dialog` | — | Generic Modal Dialog (Message OK) | — | `modal_dialog_message` | `modal_dialog_tests::pixels_modal_dialog_modes` | reachable (e.g. Custom Campaign with no campaign: the harness stages one to pass the screen); not yet driven by the iced exercise (open item) |
+| `modal_dialog_yes_no_cancel` | `modal_dialog` | — | Generic Modal Dialog (Yes/No/Cancel) | — | `modal_dialog_yes_no_cancel` | `modal_dialog_tests::pixels_modal_dialog_modes` | reachable where the game asks Yes / No / Cancel (the campaign editor's unsaved changes); not yet driven by the iced exercise (open item) |
+| `modal_dialog_password` | `modal_dialog` | — | Generic Modal Dialog (Password / Text Prompt) | — | `modal_dialog_password` | `modal_dialog_tests::pixels_modal_dialog_modes` | asked for a password-protected saved multiplayer game: needs a LAN game (see splash_multiplayer) |
+| `modal_dialog_cancel` | `modal_dialog` | — | Generic Modal Dialog (Cancel Only) | — | `modal_dialog_cancel` | `modal_dialog_tests::pixels_modal_dialog_modes` | shown while a cancelable operation runs (a network wait in the lobby): transient on loopback |
 
 ## Non-Iced `dbuiforms.csv` Forms
 

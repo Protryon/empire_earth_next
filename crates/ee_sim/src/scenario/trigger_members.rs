@@ -72,7 +72,8 @@ pub fn list(k: i64) -> u32 {
 }
 
 fn with_fields<R>(x: &mut TrX, t: i64, f: impl FnOnce(&mut EeScenarioTriggerFields) -> R) -> R {
-    f(crate::scenario::elements::of_handle(x(EE_SCENARIO_TR_FIELDS, t, 0, 0) as usize))
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    f(unsafe { crate::scenario::elements::of_handle(x(EE_SCENARIO_TR_FIELDS, t, 0, 0) as usize) })
 }
 
 /// `EESMTrigger::EESMTrigger`: empty texts, on, no condition duration, one entry of each kind (all 0), id 0.
@@ -252,7 +253,8 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
     }
     let w = at(base + EE_SCENARIO_TR_AT) as usize;
     Some(if base == EE_SCENARIO_TR_CONDITIONS {
-        let c = crate::scenario::elements::of_handle::<C>(w);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let c = unsafe { crate::scenario::elements::of_handle::<C>(w) };
         match member {
             EE_SCENARIO_TR_SET_FIRST => {
                 c.mIsNot = v != 0;
@@ -271,7 +273,8 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
             _ => c.mOperator as i64,
         }
     } else {
-        let e = crate::scenario::elements::of_handle::<E>(w);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let e = unsafe { crate::scenario::elements::of_handle::<E>(w) };
         match member {
             EE_SCENARIO_TR_SET_FIRST => {
                 e.mDelay = v as u32;
@@ -297,8 +300,9 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
 fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
     use crate::scenario::elements::EESMTrigger;
     use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
-    use crate::world::unit_arrays::RawArray;
-    let tr = crate::scenario::elements::of_handle::<EESMTrigger>(t as usize);
+    use crate::world::unit_arrays::VecMember;
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    let tr = unsafe { crate::scenario::elements::of_handle::<EESMTrigger>(t as usize) };
     if let Some(r) = entry_field(op, v, &mut |at| {
         if at == EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_AT {
             tr.mConditions.as_slice()[i as usize] as usize as i64
@@ -309,7 +313,7 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
         return Some(r);
     }
     /// One list's statement (its boxed entries).
-    fn on<L: RawArray<T = *mut W>, W: Default>(l: &mut L, n: u32, i: usize) -> i64 {
+    fn on<L: VecMember<T = *mut W>, W: Default>(l: &mut L, n: u32, i: usize) -> i64 {
         match n {
             EE_SCENARIO_TR_COUNT => return l.len() as i64,
             EE_SCENARIO_TR_PUSH_NEW => l.push(Box::into_raw(Box::<W>::default())),
@@ -325,7 +329,8 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
         }
         0
     }
-    let other = || crate::scenario::elements::of_handle::<EESMTrigger>(i as usize);
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    let other = || unsafe { crate::scenario::elements::of_handle::<EESMTrigger>(i as usize) };
     Some(match op {
         EE_SCENARIO_TR_FIELDS => core::ptr::from_mut(&mut tr.mFields) as usize as i64,
         EE_SCENARIO_TR_NAME_EMPTY => {
@@ -365,10 +370,15 @@ pub fn game(op: u32, t: i64, i: i64, v: i64) -> i64 {
             // `gWorld.mScenarioManager->AddTimedEffect(i, v, mIsInCinematic)`
             EE_SCENARIO_TR_ADD_TIMED => {
                 let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
-                let queue = crate::scenario::elements::of_handle::<crate::scenario::manager::EeScenarioTimedQueue>(
-                    element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize,
-                );
-                let cinematic = crate::scenario::elements::of_handle::<EESMTrigger>(t as usize).mFields.mIsInCinematic;
+                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                let queue = unsafe {
+                    crate::scenario::elements::of_handle::<crate::scenario::manager::EeScenarioTimedQueue>(
+                        element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize,
+                    )
+                };
+                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                let cinematic =
+                    unsafe { crate::scenario::elements::of_handle::<EESMTrigger>(t as usize) }.mFields.mIsInCinematic;
                 queue.add(i as i32, v as u32, cinematic);
                 0
             }

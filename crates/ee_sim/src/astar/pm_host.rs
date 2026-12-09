@@ -426,9 +426,11 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
     use crate::units::waypoints;
     let h = io.h[0];
     match op {
-        EE_PATH_UNIT_WAYPOINTS => Some(waypoints::list(h).len() as i64),
+        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+        EE_PATH_UNIT_WAYPOINTS => Some(unsafe { waypoints::list(h) }.len() as i64),
         EE_PATH_UNIT_WAYPOINT_POINTS => {
-            let l = waypoints::list(h);
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            let l = unsafe { waypoints::list(h) };
             io.payload = crate::astar::pm::PathPayload::Points(
                 l.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }).collect(),
             );

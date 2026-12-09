@@ -96,7 +96,7 @@ const SLOT_KICK_KEYS: [&str; MAX_STAGING_SLOTS] = [
     "lan_slot_kick_7",
 ];
 
-const TEAM_CHAT_COLOR: Color = Color::from_rgb8(0xB0, 0xB0, 0xFF);
+pub(crate) const TEAM_CHAT_COLOR: Color = Color::from_rgb8(0xB0, 0xB0, 0xFF);
 const WHISPER_COLOR: Color = Color::from_rgb8(0x90, 0xFF, 0x90);
 const STATUS_OPEN_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_PROGRESS_COLOR: Color = Color::from_rgb8(235, 175, 70);
@@ -172,6 +172,9 @@ pub struct Texts {
     pub game_options: String,
     pub lobby_chat: String,
     pub team_chat: String,
+    /// `ChatCtrl.NormalChat` ("<l1>: <c1><s1>"), `.TeamChat` ("<c8>(Team) <c1><l1>: <s1>"): a chat line, a team line
+    pub normal_chat_line: String,
+    pub team_chat_line: String,
     /// `PlayerOptionsCtrl.PlayersHeading`, `.TeamHeading`
     pub players_heading: String,
     pub team_heading: String,
@@ -267,6 +270,8 @@ impl Texts {
             game_options: get("GameStagingCtrl", "GameOptions"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             team_chat: get("GameStagingCtrl", "TeamChat"),
+            normal_chat_line: get("ChatCtrl", "NormalChat"),
+            team_chat_line: get("ChatCtrl", "TeamChat"),
             players_heading: get("PlayerOptionsCtrl", "PlayersHeading"),
             team_heading: get("PlayerOptionsCtrl", "TeamHeading"),
             teams,
@@ -650,6 +655,11 @@ pub struct LanLobbyScreen {
 }
 
 impl LanLobbyScreen {
+    /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.won.preload_images()
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         let create_form = CreateGameForm { game_name: snapshot.player_name.clone(), password: String::new() };
         LanLobbyScreen {
@@ -1931,8 +1941,10 @@ impl LanLobbyScreen {
             } else {
                 Color::WHITE
             };
-            lines =
-                lines.push(text(format!("{}: {}", entry.sender, entry.text)).size(lbl_px).font(normal()).color(color));
+            // the lobby's own line templates: a team line's "(Team)" comes from ChatCtrl.TeamChat
+            let template = if entry.team { &t.team_chat_line } else { &t.normal_chat_line };
+            let line = super::won_staging::chat_text_with(template, &entry.sender, Some(&entry.text));
+            lines = lines.push(text(line).size(lbl_px).font(normal()).color(color));
         }
         layers.push(place_design(
             st.chat_log,

@@ -153,7 +153,8 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
     let f = fields_ptr(h);
     let mut game = Game { herd: h };
-    let mut herd = Herd::new(&mut game, crate::world::unit_arrays::mut_at(f as usize));
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    let mut herd = Herd::new(&mut game, unsafe { crate::world::unit_arrays::mut_at(f as usize) });
     body(&mut herd)
 }
 

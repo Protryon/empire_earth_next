@@ -103,8 +103,10 @@ impl Screen {
             Screen::ScenarioIntro(s) => s.preload_images(),
             Screen::CampaignScenario(s) => s.preload_images(),
             Screen::Splash(s) => s.preload_images(),
-            // no full-screen picture (dialogs, the HUD, the editors), or another lane's screens (LAN / WON: their
-            // backgrounds upload late, over the cleared backdrop)
+            Screen::LanLobby(s) => s.preload_images(),
+            Screen::WonInternet(s) => s.preload_images(),
+            Screen::WonStaging(s) => s.preload_images(),
+            // no full-screen picture (dialogs, the HUD, the editors)
             Screen::PauseMenu(_)
             | Screen::ChatLog(_)
             | Screen::Hud(_)
@@ -116,10 +118,7 @@ impl Screen {
             | Screen::EditorSubscreens(_)
             | Screen::CampaignEditor(_)
             | Screen::EditorTriggers(_)
-            | Screen::LanLobby(_)
-            | Screen::WonInternet(_)
             | Screen::WonDialogs(_)
-            | Screen::WonStaging(_)
             | Screen::ModalDialog(_) => Vec::new(),
         }
     }

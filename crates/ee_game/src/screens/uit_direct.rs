@@ -39,12 +39,12 @@ fn bg_form(bg: usize) -> Cpp {
 }
 
 /// `form->GetMouseLocation()` for the other direct modules.
-pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
-    form_mouse(ui(form))
+pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
+    form_mouse(form)
 }
 /// `control->GetForm()` for the other direct modules.
-pub(crate) fn sh_control_form(c: usize) -> usize {
-    ctl_form(c) as usize
+pub(crate) fn sh_control_form(c: usize) -> Cpp {
+    ctl_form(c)
 }
 /// The control's form (`GetForm()`), NULL for an unknown control.
 fn ctl_form(c: usize) -> Cpp {

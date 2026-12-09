@@ -168,10 +168,13 @@ fn state<H: CivFileHost>(h: &mut H) -> (Vec<c_char>, Vec<EeTechCivUpgrade>) {
     let name = if r.text.is_null() {
         Vec::new()
     } else {
-        let bytes = crate::world::unit_arrays::cstr_bytes_at(r.text as usize);
+        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+        let bytes = unsafe { crate::world::unit_arrays::cstr_bytes_at(r.text as usize) };
         civ::character_bytes(&bytes, r.characters)
     };
-    let upgrades = crate::world::unit_arrays::slice_at::<EeTechCivUpgrade>(r.upgrades as usize, r.count).to_vec();
+    // SAFETY: a live record (host contract, unverified: census-laundering.md)
+    let upgrades =
+        unsafe { crate::world::unit_arrays::slice_at::<EeTechCivUpgrade>(r.upgrades as usize, r.count) }.to_vec();
     (name, upgrades)
 }
 
@@ -213,7 +216,7 @@ pub fn request_upgrades<H: CivFileHost>(h: &mut H) -> bool {
     let valid = if h.call(EE_TECH_CIVF_OP_ANY_CIV, 0).value == 0 {
         let r = h.call(EE_TECH_CIVF_OP_STATE, 0);
         // SAFETY: the host's name, live until its next step
-        let file = crate::world::unit_arrays::cstr_bytes_at(r.text as usize);
+        let file = unsafe { crate::world::unit_arrays::cstr_bytes_at(r.text as usize) };
         let (name, upgrades) = state(h);
         let (matches, id) = civ::tables().matches_premade(&file, &name, &upgrades);
         name_id = id;

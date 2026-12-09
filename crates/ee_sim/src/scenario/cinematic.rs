@@ -117,9 +117,13 @@ pub fn end_cinematic<H: Round>(h: &mut H) {
     h.queue(|q| q.end_cinematic(shift));
     let triggers = h.op(EE_SCENARIO_ROUND_TRIGGER_COUNT, 0, 0, 0.0) as u32;
     for t in 0..triggers {
-        let f = crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTriggerFields>(
-            trigger_fields(h, t as i64) as usize,
-        );
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let f = unsafe {
+            crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTriggerFields>(trigger_fields(
+                h, t as i64,
+            )
+                as usize)
+        };
         if !f.mIsInCinematic && f.mConditionDuration > 0 {
             f.mConditionStartTime =
                 f.mConditionStartTime.wrapping_add(ftol(elapsed) as u32).wrapping_add(CINEMATIC_DELAY as u32);

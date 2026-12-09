@@ -833,14 +833,24 @@ mod imp {
     }
 
     pub(crate) fn scenario_manager_new() -> *mut ScenarioManagerObj {
-        let mut obj: ScenarioManagerObj = super::super::mem_zeroed();
-        obj.k008.mT00 = ee_base::math::types::GeTransformation::IDENTITY;
-        obj.k008.mT40 = ee_base::math::types::GeTransformation::IDENTITY;
-        obj.data.mExportFileName = EeUWideStringObj::new();
-        obj.data.mLastChatText = EeUWideStringObj::new();
-        for s in &mut obj.media_strings {
-            *s = EeUWideStringObj::new();
-        }
+        // SAFETY: the manager's numbers and the camera key are plain records, valid all-zero (the C++
+        // constructor's)
+        let (fields, mut k008): (_, crate::app::camera::EeAppCameraKey) =
+            unsafe { (super::super::mem_zeroed(), super::super::mem_zeroed()) };
+        k008.mT00 = ee_base::math::types::GeTransformation::IDENTITY;
+        k008.mT40 = ee_base::math::types::GeTransformation::IDENTITY;
+        let mut obj = ScenarioManagerObj {
+            fields,
+            k008,
+            data: ee_sim::scenario::elements::EeScenarioManagerData {
+                mExportFileName: EeUWideStringObj::new(),
+                mLastChatText: EeUWideStringObj::new(),
+                mUnitClassMedia: ee_sim::scenario::elements::EeScenarioMediaList { items: Vec::new() },
+                mImportErrors: ee_sim::scenario::elements::EeScenarioStrings { items: Vec::new() },
+            },
+            messages: ee_sim::scenario::elements::EeScenarioMessages { items: Vec::new() },
+            media_strings: std::array::from_fn(|_| EeUWideStringObj::new()),
+        };
         obj.fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
         obj.fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
         let ptr = Box::into_raw(Box::new(obj));
