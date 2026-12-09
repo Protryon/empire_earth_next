@@ -256,6 +256,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
         won_internet::Action::SelectRootTab(won_internet::RootTab::Lan) => ee_won_lobby::lanview::show_lan_screen(),
+        won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
+        won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
+        won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);

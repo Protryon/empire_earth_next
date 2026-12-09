@@ -359,6 +359,39 @@ pub fn show_lan_screen() {
     }
 }
 
+/// Switches `LoginScreen`'s right panel to Create Account (`LobbyShowCreateAccount` / page 1).
+pub fn open_create_account() {
+    if is_open() {
+        crate::gameprv::ee_won_lobby_show_login_page(1);
+    }
+}
+
+/// Opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
+pub fn open_tou() {
+    if is_open() {
+        crate::lobbyprv::logic_call(
+            crate::lobbyprv::Logic::Account,
+            crate::logics::EeWonLogicCall::AcctShowTOU,
+            0,
+            0,
+            0,
+        );
+    }
+}
+
+/// Opens the modal Credits dialog (`AccountLogic::ShowCredits`).
+pub fn open_credits() {
+    if is_open() {
+        crate::lobbyprv::logic_call(
+            crate::lobbyprv::Logic::Account,
+            crate::logics::EeWonLogicCall::AcctCredits,
+            0,
+            0,
+            0,
+        );
+    }
+}
+
 /// Opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
 pub fn internet_show_tou() {
     if is_open() {
