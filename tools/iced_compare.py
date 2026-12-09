@@ -256,7 +256,13 @@ EXPECTED_MILESTONES = {
     ),
     'won': (
         'host-create-dialog',
+        'host-dialog-add-friend',
         'host-direct-connect',
+        'host-internet-create-account',
+        'host-internet-credits',
+        'host-internet-lobby',
+        'host-internet-login',
+        'host-internet-tou',
         'host-lan-screen',
         'host-lobby-help',
         'host-lobby-open',

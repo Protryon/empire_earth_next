@@ -2,9 +2,9 @@ Wrote /home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/docs/progress/ice
 n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 96
-- **Covered by live parity milestone**: 71
-- **Explicitly excluded (with reason)**: 25
-- **Backed by snapshot golden**: 90/96
+- **Covered by live parity milestone**: 78
+- **Explicitly excluded (with reason)**: 18
+- **Backed by snapshot golden**: 91/96
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -75,12 +75,12 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | `editor_tech_tab` | `editor_subscreens` | — | Scenario Editor — Players > Tech Tree Sub-Page | `iced:editor-tech-tab` | `editor_subscreens_tech` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
 | `editor_hidden_ui` | `editor_triggers` | — | Scenario Editor — Hide UI State | `iced:editor-hidden-ui` | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
-| `won_internet_init_failed` | `won_internet` | 31 | WON Internet — Init Failed State | — | — | `won_internet_tests::init_failed_state_and_retry_init_dispatch` | Requires simulated WON initialization failure |
-| `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | — | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Requires live Sierra/WON internet server |
-| `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | — | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Requires live Sierra/WON internet server |
-| `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | — | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Requires live Sierra/WON internet server |
-| `won_internet_credits` | `won_internet` | 31 | WON Internet — Credits Screen | — | `won_internet_credits_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Requires live Sierra/WON internet server |
-| `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | — | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Requires live Sierra/WON internet server |
+| `won_internet_init_failed` | `won_internet` | 31 | WON Internet — Init Failed State | `won:host-lobby-open` | `won_internet_init_failed_1024x768` | `won_internet_tests::init_failed_state_and_retry_init_dispatch` |  |
+| `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | `won:host-internet-login` | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
+| `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | `won:host-internet-create-account` | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
+| `won_internet_tou` | `won_internet` | 31 | WON Internet — Terms of Use Screen | `won:host-internet-tou` | `won_internet_tou_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
+| `won_internet_credits` | `won_internet` | 31 | WON Internet — Credits Screen | `won:host-internet-credits` | `won_internet_credits_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
+| `won_internet_lobby` | `won_internet` | 32 | WON Internet — Lobby & Rooms Screen | `won:host-internet-lobby` | `won_internet_lobby_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `lan_lobby_browser_host` | `lan_lobby` | 30 | LAN Lobby Browser (Empty / Host View) | `won:host-lan-screen` (+ `won:joiner-lan-screen`) | `lan_lobby_browser` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
@@ -94,7 +94,7 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | Deferred: saved-game/scenario lobby file browser not scripted in --lobby-only |
 | `won_dialog_lan_name_port` | `won_dialogs` | — | WON Dialog — LAN Name / LAN Port Prompts | — | — | `won_dialogs_tests::simulator_lan_name_and_lan_port_and_probes` | Transient input modals set inline during LAN setup |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | — | — | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` | Host-dependent multi-NIC adapter picker |
-| `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | — | — | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` | Requires live Sierra/WON friends list or passworded room |
+| `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | — | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` | Small input modals verified via Simulator probe tests |
 | `won_dialog_message_box` | `won_dialogs` | — | WON Dialog — Status / Confirm / Error Message Boxes | — | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Transient error/confirm popups not triggered on happy-path LAN flow |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
 | `won_staging_host_ready` | `won_staging` | — | WON Staging — Host Ready (Launch Enabled) | `won:host-staging-ready` | `won_staging_host_1024x768` | `won_staging_tests::host_launch_and_kick_interactive_simulator` |  |
@@ -115,8 +115,8 @@ n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 | 2 | `test_form` | Legacy developer test form; unreachable in normal game flow |
 | 10 | `choose_campaign_screen` | Superseded by play_campaign_form (Form 8) in retail flow |
 | 14 | `campaign_screen` | Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33) |
-| 21 | `won_net_stat_screen` | Requires live Sierra/WON internet stats server |
+| 21 | `won_net_stat_screen` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21 |
 | 22 | `ds_debug_sound_screen` | Developer DirectSound debug dialog; unreachable in retail UI |
-| 37 | `update_sierra_account_form` | Requires live Sierra/WON internet auth server |
-| 38 | `select_server_form` | Requires live Sierra/WON internet server list |
+| 37 | `update_sierra_account_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut()) |
+| 38 | `select_server_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC) |
 | 39 | `demo_outro_form` | Retail demo-only outro screen; unreachable in full game |

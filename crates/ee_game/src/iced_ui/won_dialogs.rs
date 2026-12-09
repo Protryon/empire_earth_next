@@ -22,7 +22,7 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::won::skin::{NineSlicePanel, WonSkinAssets};
+use super::won::skin::{EtchedSeparator, NineSlicePanel, WonButton, WonSkinAssets, WonSpriteButton};
 
 /// Synthetic form ID for the WON dialogs overlay (`ui_iced.won_dialogs`).
 pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
@@ -1466,7 +1466,12 @@ impl WonDialogsScreen {
             .style(|_| container::Style { background: Some(MODAL_BACKDROP.into()), ..Default::default() })
             .into();
 
-        let mut layers: Vec<Element<'_, Message, R>> = vec![bg, backdrop];
+        let mut layers: Vec<Element<'_, Message, R>> =
+            if matches!(self.dialog, WonDialog::AddFriend(_) | WonDialog::Password(_)) {
+                Vec::new()
+            } else {
+                vec![bg, backdrop]
+            };
         match &self.dialog {
             WonDialog::DirectConnect(d) => self.push_direct_connect(&mut layers, d, size, sx, sy),
             WonDialog::LanName(d) => self.push_lan_name(&mut layers, d, size, sx, sy),
@@ -1840,48 +1845,78 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
+        let won = &self.assets.won;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
+        let title_px = (13.0 * sy).max(9.0);
+        let body_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        // Authentic `AddFriendDialog.cfg` + `GenericDialog.cfg` bounds at 1024x768 (`[385, 324, 638, 443]`).
+        let modal_rect = theme::scale_rect([385.0, 324.0, 638.0, 443.0], size);
+        layers.push(place_rect(NineSlicePanel::new(won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
+        let close_btn: Element<'a, Message, R> =
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::AddFriendCancel)).into();
         let input = ProbeWrap::new(
             "won_add_friend_input",
             d.username_input.clone(),
             text_input("", &d.username_input)
                 .on_input(Message::AddFriendChanged)
                 .on_submit(Message::AddFriendOk)
-                .size((14.0 * sy).max(10.0))
+                .size(body_px)
                 .font(font_norm)
-                .padding([6.0 * sy, 8.0 * sx])
-                .style(input_style),
+                .padding([3.0 * sy, 6.0 * sx])
+                .style(|_, _| text_input::Style {
+                    background: iced_core::Background::Color(Color::BLACK),
+                    border: iced_core::Border {
+                        color: Color::from_rgb8(140, 140, 140),
+                        width: 1.0,
+                        radius: 0.0.into(),
+                    },
+                    icon: Color::WHITE,
+                    placeholder: MUTED_TEXT,
+                    value: Color::WHITE,
+                    selection: Color::from_rgb8(49, 106, 197),
+                }),
         );
 
-        let flat_skin = theme::flat_button_skin(0.70, (14.0 * sy).max(10.0));
-        let mut ok_btn = FlatButton::new(flat_skin.clone(), "won_add_friend_ok", t.add.clone());
+        let mut ok_w = WonButton::new(won.option_button.clone(), t.ok.clone(), btn_px, sx, sy)
+            .translucent(true)
+            .disabled(!d.is_valid());
         if d.is_valid() {
-            ok_btn = ok_btn.on_press(Message::AddFriendOk);
+            ok_w = ok_w.on_press(Message::AddFriendOk);
         }
-        let cancel_btn =
-            FlatButton::new(flat_skin, "won_add_friend_cancel", t.cancel.clone()).on_press(Message::AddFriendCancel);
+        let ok_btn: Element<'a, Message, R> = ProbeWrap::new("won_add_friend_ok", t.ok.clone(), ok_w).into();
+        let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_add_friend_cancel",
+            t.cancel.clone(),
+            WonButton::new(won.option_button.clone(), t.cancel.clone(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::AddFriendCancel),
+        )
+        .into();
 
         let body = column![
-            centered_title(&t.add_friend_title, sy, font_bold),
-            Space::new().height(18.0 * sy),
-            text(t.username_prompt.clone()).size((13.0 * sy).max(10.0)).font(font_norm).color(SUBHEADER_COLOR),
-            Space::new().height(12.0 * sy),
-            container(input).width(Length::Fill).height(Length::Fixed(34.0 * sy)),
-            Space::new().height(Length::Fill),
+            row![
+                text(t.add_friend_title.clone()).size(title_px).font(font_bold).color(Color::WHITE).width(Length::Fill),
+                container(close_btn).width(Length::Fixed(18.0 * sx)).height(Length::Fixed(18.0 * sy)),
+            ]
+            .align_y(alignment::Vertical::Center),
+            Space::new().height(3.0 * sy),
+            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
+            Space::new().height(8.0 * sy),
+            container(input).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
+            Space::new().height(10.0 * sy),
             row![
                 Space::new().width(Length::Fill),
-                container(ok_btn).width(Length::Fixed(132.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(20.0 * sx),
-                container(cancel_btn).width(Length::Fixed(132.0 * sx)).height(Length::Fixed(36.0 * sy)),
+                container(ok_btn).width(Length::Fixed(100.0 * sx)).height(Length::Fixed(27.0 * sy)),
+                Space::new().width(10.0 * sx),
+                container(cancel_btn).width(Length::Fixed(100.0 * sx)).height(Length::Fixed(27.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]
-        .padding([24.0 * sy, 28.0 * sx])
+        .padding([10.0 * sy, 20.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
