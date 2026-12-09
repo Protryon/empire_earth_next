@@ -580,6 +580,27 @@ class IcedCompareGateTests(unittest.TestCase):
                                              expected_milestones=('editor-hidden-ui',))
             self.assertTrue(rep4['passed'], rep4['failures'])
 
+            # 5. Both A and B missing players_page must FAIL (strict check, no silent pass)
+            txt_pp_missing = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 5 trigger_sub -1\n'
+            txt_pp_missing_b = txt_pp_missing + 'iced_editor_tab 5 iced_trigger_sub -1 iced_players_page 2 iced_ui_hidden 0\n'
+            ev_a5, ev_b5 = make_pair(base / 'pp_both_missing', 'editor-players-ai', diff_pixels=0,
+                                     txt_a=txt_pp_missing, txt_b=txt_pp_missing_b)
+            rep5 = iced_compare.compare_runs(ev_a5, ev_b5, base / 'out_pp_both_missing', expected_size=(10, 10),
+                                             expected_milestones=('editor-players-ai',))
+            self.assertFalse(rep5['passed'])
+            self.assertIn('players sub-page mismatch',
+                          rep5['milestones']['editor-players-ai']['state_mismatch_reason'])
+
+            # 6. Missing iced_players_page probe on B must FAIL
+            txt_pp_b_no_probe = txt_pp_a + 'iced_editor_tab 5 iced_trigger_sub -1\n'
+            ev_a6, ev_b6 = make_pair(base / 'pp_no_iced_probe', 'editor-players-ai', diff_pixels=0,
+                                     txt_a=txt_pp_a, txt_b=txt_pp_b_no_probe)
+            rep6 = iced_compare.compare_runs(ev_a6, ev_b6, base / 'out_pp_no_iced_probe', expected_size=(10, 10),
+                                             expected_milestones=('editor-players-ai',))
+            self.assertFalse(rep6['passed'])
+            self.assertIn('iced probe players sub-page mismatch',
+                          rep6['milestones']['editor-players-ai']['state_mismatch_reason'])
+
     def test_per_region_diff_limits_catch_wrong_region_under_global_threshold(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)

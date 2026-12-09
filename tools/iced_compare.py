@@ -672,10 +672,10 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
         if 'editor_players_page' in exp_ed:
             exp_pp = exp_ed['editor_players_page']
             pp_a, pp_b = state_a.get('editor_players_page'), state_b.get('editor_players_page')
-            if (pp_a is not None or pp_b is not None) and (pp_a != exp_pp or pp_b != exp_pp):
+            if pp_a != exp_pp or pp_b != exp_pp:
                 issues.append(f'players sub-page mismatch: expected {exp_pp} (A={pp_a}, B={pp_b})')
             iced_pp_b = state_b.get('iced_players_page')
-            if iced_pp_b is not None and iced_pp_b != exp_pp:
+            if iced_pp_b != exp_pp:
                 issues.append(f'iced probe players sub-page mismatch: expected {exp_pp} (B_iced={iced_pp_b})')
         if 'editor_ui_hidden' in exp_ed:
             exp_h = exp_ed['editor_ui_hidden']
