@@ -297,7 +297,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEOBX_SET_NAME => {
                 let mut name = EeUWideStringObj::from_bytes(&text_in());
-                ee_scenario_en_object_set_name(e, core::ptr::from_ref(&name).cast());
+                ee_scenario_en_object_set_name(e, &name);
                 name.free();
                 0
             }

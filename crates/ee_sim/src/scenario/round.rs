@@ -185,9 +185,8 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 
 /// The C ABI's round host: the manager's typed id and the operation callback.
 pub struct EeScenarioRoundHost {
-    pub ctx: crate::scenario::host::ScenarioHostCtx,
     pub manager: crate::ids::ScenarioManagerId,
-    pub op: fn(ctx: crate::scenario::host::ScenarioHostCtx, op: u32, a: i64, b: i64, time: f32) -> i64,
+    pub op: fn(manager: crate::ids::ScenarioManagerId, op: u32, a: i64, b: i64, time: f32) -> i64,
 }
 
 impl Round for EeScenarioRoundHost {
@@ -199,7 +198,7 @@ impl Round for EeScenarioRoundHost {
         if let Some(value) = crate::scenario::manager_compose::compose(self, op, a) {
             return value;
         }
-        (self.op)(self.ctx, op, a, b, time)
+        (self.op)(self.manager, op, a, b, time)
     }
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
         crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields)).expect("live scenario manager")

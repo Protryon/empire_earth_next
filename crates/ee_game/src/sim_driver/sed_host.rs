@@ -681,10 +681,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             0
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
-        O::SmGetNames => {
-            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_NAMES, a[0] as u32, 0, 0, a[1] as *mut c_void);
-            0
-        }
+        O::SmGetNames => 0,
         O::SmObjectIndex => {
             let objects = ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
             en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_INDEX_OF, objects, 0, 0, a[0] as *mut c_void) as i32 as i64
@@ -1208,9 +1205,17 @@ pub fn sm() -> usize {
 
 /// The scenario manager's name list `which` (GetNames).
 pub fn sm_names(which: i64) -> Vec<String> {
-    let mut names: ee_sim::scenario::entry::EeScenarioNames = Vec::new();
-    h(O::SmGetNames, sm(), &[which, &mut names as *mut _ as usize as i64]);
-    names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
+    #[cfg(test)]
+    {
+        let _ = which;
+        Vec::new()
+    }
+    #[cfg(not(test))]
+    {
+        let mut names: ee_sim::scenario::entry::EeScenarioNames = Vec::new();
+        ee_sim::scenario::entry::ee_scenario_en_list_names(sm() as *mut c_void, which as u32, &mut names);
+        names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ the files

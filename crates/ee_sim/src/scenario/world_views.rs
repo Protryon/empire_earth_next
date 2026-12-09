@@ -20,7 +20,7 @@ use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
 use crate::scenario::entry::{
-    EeScenarioHostContext, EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
+    EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
 };
 use crate::scenario::event::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
@@ -291,11 +291,19 @@ fn change_unit_value(u: Option<UnitView>, field: i64) -> i64 {
 
 /// The answer to world operation `op` with the arguments `a` on the context `ctx` (an `EESMHostContext*`, an
 /// `EESMEffectRun*` for the effect run's), or None for the C++ host's.
-pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 6], look: &dyn Lookups) -> Option<i64> {
-    let ctx: *mut c_void = ctx_h.as_ptr();
+pub fn answer(
+    ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
+    op: u32,
+    a: &[i64; 6],
+    look: &dyn Lookups,
+) -> Option<i64> {
+    let (ctx_host, ctx_run) = match ctx {
+        crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
+        crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
+    };
     with_read(|t| {
         {
-            use crate::world::unit_arrays::{mut_at, ref_at};
+            use crate::world::unit_arrays::ref_at;
             let by = |handle: u64| UnitView::of(t, handle);
             let unit = |id: i64| by(look.unit(id));
             let complex = |id: i64| unit(id).and_then(|u| u.complex_unit());
@@ -304,21 +312,16 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let player_of = |handle: i64| PlayerView::of(t, handle as u64);
             let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
-            let effect = || {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                look.effect(unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect)
-            };
-            // the context's unit (an `EESMHostContext`'s `mUnit`) and its complex unit
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            let context = || unsafe { mut_at::<EeScenarioHostContext>(ctx as usize) };
+            let effect = || look.effect(ctx_host.effect);
+            let ctx_unit = ctx_host.unit as u64;
             let b = |v: bool| Some(v as i64);
             if op == EE_SCENARIO_WORLD_CU_VALUE {
                 // EEChangeUnit's reads of the context's unit (always answered here: the C++ host has only the writes)
-                return Some(change_unit_value(by(context().unit as u64), a[0]));
+                return Some(change_unit_value(by(ctx_unit), a[0]));
             }
             if op == EE_SCENARIO_WORLD_CU_SET {
                 // EEChangeUnit's plain writes of the context's complex unit (the others are the C++ host's)
-                let c = by(context().unit as u64).and_then(|u| u.complex_unit());
+                let c = by(ctx_unit).and_then(|u| u.complex_unit());
                 let r = || c.map(|c| c.complex());
                 match a[0] {
                     EE_SCENARIO_CU_AMMUNITION => {
@@ -343,14 +346,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 return Some(0);
             }
             if crate::scenario::run_state::is_op(op) {
-                // the effect run's own values (run_state.rs), its record right after the host context (EESMEffect.cpp
-                // asserts it)
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                let state = unsafe {
-                    mut_at::<crate::scenario::run_state::EeScenarioRunState>(
-                        ctx as usize + std::mem::size_of::<EeScenarioHostContext>(),
-                    )
-                };
+                let state = ctx_run?;
                 let mut location = |o: u32, id: i64| {
                     let u = if o == EE_SCENARIO_WC_T_FROM { by(id as u64) } else { unit(id) };
                     Some(ee_base::math::types::GeTransformation { m: u?.complex_unit()?.transform() })
@@ -387,7 +383,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_condition(id, |r| r.mFields));
             let object =
                 |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_object(id, |r| r.mFields));
-            let context_complex = || by(context().unit as u64).and_then(|u| u.complex_unit());
+            let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
             let effect_object_id = || look.object(effect()?.mObject as i64);
@@ -436,14 +432,14 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                         .and_then(|p| p.tech_tree()?.node(class_of(a[1])?.technology())?.data())
                         .map_or(0, |d| d.mKind as i64),
                 ),
-                EE_SCENARIO_WC_ATTRIBUTE_CHECK => Some(object(context().object as i64)?.mHasAttributeCheck as i64),
+                EE_SCENARIO_WC_ATTRIBUTE_CHECK => Some(object(ctx_host.object as i64)?.mHasAttributeCheck as i64),
                 EE_SCENARIO_WORLD_CHANGE_UNIT => {
                     let u = if a[0] < 0 { 0 } else { look.unit(a[0]) };
                     look.change_unit(a[1] as u32, a[2] != 0, u, a[3] as i32, 0, false, a[4] as i32);
                     Some(0)
                 }
                 EE_SCENARIO_WC_CHANGE_UNIT => {
-                    let o = object(context().object as i64)?;
+                    let o = object(ctx_host.object as i64)?;
                     let random = o.mHasAttributeCheck == 2;
                     let exactly = crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32;
                     look.change_unit(
@@ -458,7 +454,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                     Some(0)
                 }
                 EE_SCENARIO_WK_EFFECT_FIELDS => Some(a[0]),
-                EE_SCENARIO_WY_EFFECT_FIELDS => Some(context().effect as usize as i64),
+                EE_SCENARIO_WY_EFFECT_FIELDS => Some(ctx_host.effect as usize as i64),
                 EE_SCENARIO_WY_MSG_DURATION => store::with_message_mut(msg_id(a[0])?, |m| {
                     m.mFields.mDuration = a[1] as u32;
                     m.mFields.mDuration as i64
@@ -721,9 +717,9 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WZ_VIEWED_UNIT => b(player_of(a[0]).is_some_and(|p| p.viewed_unit_handle() == a[1] as u64)),
                 EE_SCENARIO_WZ_FIRST_UNIT => Some(h(player_of(a[0]).and_then(|p| p.first_unit()).map(|u| u.handle()))),
                 EE_SCENARIO_WZ_NEXT_UNIT => Some(h(by(a[0] as u64).and_then(|u| u.next()).map(|u| u.handle()))),
-                EE_SCENARIO_WZ_CURSOR => Some(context().cursor as i64),
+                EE_SCENARIO_WZ_CURSOR => Some(ctx_host.cursor as i64),
                 EE_SCENARIO_WZ_SET_CURSOR => {
-                    context().cursor = core::ptr::with_exposed_provenance_mut(a[0] as usize);
+                    ctx_host.cursor = core::ptr::with_exposed_provenance_mut(a[0] as usize);
                     Some(0)
                 }
                 EE_SCENARIO_WZ_CHAIN_UNIT => Some(

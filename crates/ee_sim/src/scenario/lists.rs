@@ -748,33 +748,34 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
     }
 }
 
-/// The C++ host of the lists (`EESMListOp` in EEScenarioManager.cpp): the manager's numbers and timed effects, and
-/// one operation callback (`EE_SCENARIO_LIST_OP_*`; `text` a NUL-terminated name for `SET_NAME` and `OUT_NAME`).
-pub struct EeScenarioListHost {
-    pub ctx: crate::scenario::host::ScenarioHostCtx,
+/// Optional output buffer for `EE_SCENARIO_LIST_OP_OUT_NAME`.
+pub type ListNamesOut<'a> = std::cell::RefCell<Option<&'a mut crate::scenario::entry::EeScenarioNames>>;
+
+/// Callback type for [`EeScenarioListHost`].
+pub type ListHostOp =
+    fn(crate::ids::ScenarioManagerId, &ListNamesOut<'_>, u32, u32, usize, usize, Option<&CStr>) -> *mut c_void;
+
+/// The C++ host of the lists (`EESMListOp` in EEScenarioManager.cpp): the manager's typed id, optional output
+/// names list, and one operation callback (`EE_SCENARIO_LIST_OP_*`; `text` a NUL-terminated name for `SET_NAME`
+/// and `OUT_NAME`).
+pub struct EeScenarioListHost<'a> {
     pub manager: crate::ids::ScenarioManagerId,
-    pub op: fn(
-        ctx: crate::scenario::host::ScenarioHostCtx,
-        op: u32,
-        list: u32,
-        index: usize,
-        element: usize,
-        text: Option<&CStr>,
-    ) -> *mut c_void,
+    pub names: ListNamesOut<'a>,
+    pub op: ListHostOp,
 }
 
 /// [`Lists`] over the C++ host. Every borrow it hands out ends before the next operation.
-pub(crate) struct HostLists<'a>(pub(crate) &'a EeScenarioListHost);
+pub(crate) struct HostLists<'a, 'b>(pub(crate) &'a EeScenarioListHost<'b>);
 
-impl HostLists<'_> {
+impl HostLists<'_, '_> {
     fn call(&mut self, op: u32, list: u32, index: usize, element: Element) -> *mut c_void {
-        (self.0.op)(self.0.ctx, op, list, index, element as usize, None)
+        (self.0.op)(self.0.manager, &self.0.names, op, list, index, element as usize, None)
     }
     fn call_text(&mut self, op: u32, list: u32, element: Element, text: &[u8]) {
         let mut z = text.to_vec();
         z.push(0);
         let cstr = CStr::from_bytes_until_nul(&z).ok();
-        (self.0.op)(self.0.ctx, op, list, 0, element as usize, cstr);
+        (self.0.op)(self.0.manager, &self.0.names, op, list, 0, element as usize, cstr);
     }
     fn c_text(p: *mut c_void) -> Vec<u8> {
         // SAFETY: a live C string (host contract, unverified: census-laundering.md)
@@ -785,7 +786,7 @@ impl HostLists<'_> {
     }
 }
 
-impl Lists for HostLists<'_> {
+impl Lists for HostLists<'_, '_> {
     fn count(&mut self, list: u32) -> usize {
         self.call(EE_SCENARIO_LIST_OP_COUNT, list, 0, std::ptr::null_mut()) as usize
     }
@@ -971,62 +972,62 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
 }
 
 /// `EEScenarioManager::Prepare`'s media ([`prepare_media`]).
-pub fn host_prepare_media(lists: &EeScenarioListHost, host: &mut EeScenarioHost) {
+pub fn host_prepare_media(lists: &EeScenarioListHost<'_>, host: &mut EeScenarioHost<'_>) {
     prepare_media(&mut HostLists(lists), host);
 }
 
 /// `EEScenarioManager::Reset`'s lists ([`reset`]).
-pub fn host_reset(host: &EeScenarioListHost) {
+pub fn host_reset(host: &EeScenarioListHost<'_>) {
     reset(&mut HostLists(host));
 }
 
 /// `Sort*` of `list` ([`sort`]).
-pub fn host_sort(host: &EeScenarioListHost, list: u32) {
+pub fn host_sort(host: &EeScenarioListHost<'_>, list: u32) {
     sort(&mut HostLists(host), list);
 }
 
 /// `New*` of `list` ([`new`]): the new element.
-pub fn host_new(host: &EeScenarioListHost, list: u32) -> *mut c_void {
+pub fn host_new(host: &EeScenarioListHost<'_>, list: u32) -> *mut c_void {
     new(&mut HostLists(host), list)
 }
 
 /// `Move*Up` (`up`) or `Move*Down` ([`move_entry`]).
-pub fn host_move(host: &EeScenarioListHost, list: u32, index: u32, up: bool) {
+pub fn host_move(host: &EeScenarioListHost<'_>, list: u32, index: u32, up: bool) {
     move_entry(&mut HostLists(host), list, index, up);
 }
 
 /// `Delete*` ([`delete`]): whether it deleted.
-pub fn host_delete(host: &EeScenarioListHost, list: u32, index: u32) -> bool {
+pub fn host_delete(host: &EeScenarioListHost<'_>, list: u32, index: u32) -> bool {
     delete(&mut HostLists(host), list, index)
 }
 
 /// `Duplicate*` ([`duplicate`]): the copy.
-pub fn host_duplicate(host: &EeScenarioListHost, list: u32, index: u32) -> *mut c_void {
+pub fn host_duplicate(host: &EeScenarioListHost<'_>, list: u32, index: u32) -> *mut c_void {
     duplicate(&mut HostLists(host), list, index)
 }
 
 /// `Find*ByID` ([`find`]).
-pub fn host_find(host: &EeScenarioListHost, list: u32, id: i32) -> *mut c_void {
+pub fn host_find(host: &EeScenarioListHost<'_>, list: u32, id: i32) -> *mut c_void {
     find(&mut HostLists(host), list, id)
 }
 
 /// `GetObjectIndex` ([`index_of`]).
-pub fn host_index_of(host: &EeScenarioListHost, list: u32, element: *mut c_void) -> i32 {
+pub fn host_index_of(host: &EeScenarioListHost<'_>, list: u32, element: *mut c_void) -> i32 {
     index_of(&mut HostLists(host), list, element)
 }
 
 /// The `Get*Names` list `which` ([`names`]), each name through `EE_SCENARIO_LIST_OP_OUT_NAME`.
-pub fn host_names(host: &EeScenarioListHost, which: u32) {
+pub fn host_names(host: &EeScenarioListHost<'_>, which: u32) {
     names(&mut HostLists(host), which);
 }
 
 /// `EESMObject::SetName`'s conditions ([`rename_object_conditions`]).
-pub fn host_rename_object_conditions(host: &EeScenarioListHost, object: *mut c_void) {
+pub fn host_rename_object_conditions(host: &EeScenarioListHost<'_>, object: *mut c_void) {
     rename_object_conditions(&mut HostLists(host), object);
 }
 
 /// `EESMObject::SetParent` ([`set_parent`]).
-pub fn host_set_parent(host: &EeScenarioListHost, object: *mut c_void, parent: i32) {
+pub fn host_set_parent(host: &EeScenarioListHost<'_>, object: *mut c_void, parent: i32) {
     set_parent(&mut HostLists(host), object, parent);
 }
 

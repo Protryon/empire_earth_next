@@ -272,8 +272,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         self.x(EE_SCENARIO_EV_PLAYER_ID, player) as u32
     }
     fn with_rec<T, R>(&mut self, entry: u32, h: i64, f: impl FnOnce(&mut T) -> R) -> R {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::scenario::elements::of_handle::<T>(self.x(entry, h) as usize) })
+        // SAFETY: live record from event host entry
+        f(unsafe { crate::world::unit_arrays::mut_at::<T>(self.x(entry, h) as usize) })
     }
     fn class(&mut self, index: i64) -> i64 {
         self.x(EE_SCENARIO_EV_CLASS, index)
@@ -799,8 +799,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         result: i32,
     ) -> i32 {
         let with_u = |f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields)| {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            f(unsafe { crate::scenario::elements::of_handle::<EeUnitsUnitClassUpgradeFields>(uf as usize) });
+            // SAFETY: live unit class upgrade fields
+            f(unsafe { crate::world::unit_arrays::mut_at::<EeUnitsUnitClassUpgradeFields>(uf as usize) });
         };
         match op {
             EeTechAttributeOp::Attack => with_u(&mut |u| {
@@ -930,8 +930,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     ) -> i32 {
         let p = self.player_or(player, index);
         if class != 0 {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe { crate::scenario::elements::of_handle::<EeUnitsUnitClassUpgradeFields>(uf as usize) }
+            // SAFETY: live unit class upgrade fields
+            unsafe { crate::world::unit_arrays::mut_at::<EeUnitsUnitClassUpgradeFields>(uf as usize) }
                 .mAreaEffectTemplates[0] = e.mAreaEffect as i32;
             if !self.loading() {
                 let class_type = self.class_fields(class).mUnitType;
@@ -1138,8 +1138,8 @@ impl EvTable {
             | EE_SCENARIO_EV_READ_COUNT
             | EE_SCENARIO_EV_EVENT_ALLOC
             | EE_SCENARIO_EV_EVENT_NO_EFFECTS => {
-                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                let ev_ref = |h: i64| unsafe { crate::scenario::elements::of_handle::<EeScenarioEvent>(h as usize) };
+                // SAFETY: live event record from event host
+                let ev_ref = |h: i64| unsafe { crate::world::unit_arrays::mut_at::<EeScenarioEvent>(h as usize) };
                 match op {
                     EE_SCENARIO_EV_EVENT_EFFECTS => ev_ref(a[0]).mEffects as usize as i64,
                     EE_SCENARIO_EV_EVENT_NUM => ev_ref(a[0]).mNumEffects as i64,

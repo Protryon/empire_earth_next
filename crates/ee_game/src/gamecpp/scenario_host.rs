@@ -222,14 +222,18 @@ pub(crate) fn round_op(
                 as i64
         }
         EE_SCENARIO_ROUND_LINE_START => {
-            let p = round_start_ptr();
-            *crate::gamecpp::records::at_head_mut::<Ge3DPoint>(p as P, 0) = g_rts().mLine.start;
-            p as usize as i64
+            let s = g_rts().mLine.start;
+            ((s.x.to_bits() as u64) | ((s.y.to_bits() as u64) << 32)) as i64
         }
         EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED => ee_scenario_f32_bits(gobj::with_pref(|p| p.mSideScrollSpeed)),
         EE_SCENARIO_ROUND_CAMERA_SET_START => {
+            let p = round_start_ptr();
+            let mut s = g_rts().mLine.start;
+            s.x = f32::from_bits(a as u32);
+            s.y = f32::from_bits(b as u32);
+            *crate::gamecpp::records::at_head_mut::<Ge3DPoint>(p as P, 0) = s;
             #[cfg(not(test))]
-            camera_io::set_location(round_start_ptr(), false, true);
+            camera_io::set_location(p, false, true);
             0
         }
         EE_SCENARIO_ROUND_LETTERBOX => ee_scenario_f32_bits(g::get!(gF4BE374)),

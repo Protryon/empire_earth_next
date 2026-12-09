@@ -150,13 +150,13 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
     let with_upgrade = |w: &mut dyn FnMut(u32, &[i64]) -> i64,
                         f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields)| {
         let h = w(EE_SCENARIO_WK_UPGRADE_FIELDS, &[upgrade]) as usize;
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::scenario::elements::of_handle::<EeUnitsUnitClassUpgradeFields>(h) });
+        // SAFETY: live unit class upgrade fields from `ee_sim::units`
+        f(unsafe { crate::world::unit_arrays::mut_at::<EeUnitsUnitClassUpgradeFields>(h) });
     };
     let with_class = |w: &mut dyn FnMut(u32, &[i64]) -> i64, class: i64, f: &mut dyn FnMut(&EeUnitsUnitClassFields)| {
         let h = w(EE_SCENARIO_WK_CLASS_FIELDS, &[class]) as usize;
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::scenario::elements::of_handle::<EeUnitsUnitClassFields>(h) });
+        // SAFETY: live unit class fields from `ee_sim::units`
+        f(unsafe { crate::world::unit_arrays::mut_at::<EeUnitsUnitClassFields>(h) });
     };
     if op == EE_SCENARIO_WORLD_CA_CAPTURE {
         // TEST ONLY: SMCU (ee/EEScenarioCapture.h)

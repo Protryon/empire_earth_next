@@ -585,7 +585,7 @@ fn load_header(header: P, file: Pf) -> i64 {
 fn media_io(header: P, file: Pf, save: bool) -> i64 {
     #[cfg(not(test))]
     return ee_sim::scenario::entry::ee_scenario_en_media_io(
-        hdr_media(header) as *mut c_void,
+        super::records::at_head_mut::<ee_sim::scenario::elements::EESMMediaStrings>(hdr_media(header), 0),
         file.0 as *mut c_void,
         save,
     ) as i64;

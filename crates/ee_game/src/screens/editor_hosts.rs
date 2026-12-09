@@ -10,7 +10,7 @@ use core::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeRectangle};
 use ee_base::ustring::EeUWideStringObj;
-use ee_sim::scenario::entry::{ee_scenario_en_list, EeScenarioNames, EE_SCENARIO_LS_NAMES};
+use ee_sim::scenario::entry::{ee_scenario_en_list_names, EeScenarioNames};
 use ee_sim::scenario::lists::*;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
@@ -88,12 +88,9 @@ thread_local! {
 const SETS_NAMES: usize = 2;
 
 /// The scenario manager's name list `which` (`GetNames`) appended to the list at `out`.
-///
-/// # Safety
-/// `out` is a live [`EeScenarioNames`].
 fn names_into(which: u32, out: usize) {
     let m = crate::screens::editor_trigx_ffi::scenario_manager();
-    ee_scenario_en_list(m, EE_SCENARIO_LS_NAMES, which, 0, 0, out as *mut c_void);
+    ee_scenario_en_list_names(m, which, crate::gamecpp::records::at_head_mut::<EeScenarioNames>(out, 0));
 }
 
 /// The kept list `k`, borrowed for `f`.
@@ -104,7 +101,8 @@ fn with_names<R>(k: usize, f: impl FnOnce(&mut EeScenarioNames) -> R) -> R {
 /// The kept list `k` filled from the scenario manager's names `which`.
 fn names_get(k: usize, which: u32) {
     let mut v = with_names(k, core::mem::take);
-    names_into(which, &mut v as *mut EeScenarioNames as usize);
+    let m = crate::screens::editor_trigx_ffi::scenario_manager();
+    ee_scenario_en_list_names(m, which, &mut v);
     with_names(k, |n| *n = v);
 }
 

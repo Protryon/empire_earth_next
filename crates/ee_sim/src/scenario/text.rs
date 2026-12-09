@@ -592,13 +592,13 @@ impl Text for HostText<'_, '_> {
 }
 
 /// `ExportText` ([`export`]).
-pub fn ee_scenario_text_export(lists: &EeScenarioListHost, host: &mut EeScenarioTextHost<'_>) -> i32 {
+pub fn ee_scenario_text_export(lists: &EeScenarioListHost<'_>, host: &mut EeScenarioTextHost<'_>) -> i32 {
     export(&mut HostLists(lists), &mut HostText(host))
 }
 
 /// `ImportTriggerText` ([`import`]): `kind` the file's version, `validate` the editor's first pass.
 pub fn ee_scenario_text_import(
-    lists: &EeScenarioListHost,
+    lists: &EeScenarioListHost<'_>,
     host: &mut EeScenarioTextHost<'_>,
     kind: u32,
     validate: bool,

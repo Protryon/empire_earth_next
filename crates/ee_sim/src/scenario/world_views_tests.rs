@@ -48,13 +48,9 @@ fn ask(f: &Fixture, unit: usize, op: u32, a: [i64; 6]) -> Option<i64> {
     let _guard = with_fixture_world(f);
     let look =
         Look { f, effect: EeScenarioEffectFields { mTechnology: -3, mTaskArea: 0xffff_fff0, ..Default::default() } };
-    let mut ctx = EeScenarioHostContext { unit: unit as *mut c_void, ..Default::default() };
-    answer(
-        crate::scenario::host::ScenarioHostCtx::from_ptr((&mut ctx as *mut EeScenarioHostContext).cast::<c_void>()),
-        op,
-        &a,
-        &look,
-    )
+    let mut ctx = crate::scenario::entry::EeScenarioHostContext { unit: unit as *mut c_void, ..Default::default() };
+    let mut target = crate::scenario::host::ScenarioHostTarget::Host(&mut ctx);
+    answer(&mut target, op, &a, &look)
 }
 
 const SOLDIER: i64 = 0x0100_0002;

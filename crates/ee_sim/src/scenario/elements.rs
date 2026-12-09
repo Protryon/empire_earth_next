@@ -546,13 +546,10 @@ impl EESMMediaStrings {
     }
 }
 
-/// The element at handle `h` as its record (`T`), borrowed until the next call that may free it.
-///
-/// # Safety
-/// `h` is a live element (or manager record) of type `T` that nothing else borrows while the result lives.
-pub unsafe fn of_handle<'a, T>(h: usize) -> &'a mut T {
-    // SAFETY: the caller's contract
-    unsafe { crate::world::unit_arrays::mut_at(h) }
+impl Default for EESMMediaStrings {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Whether `kind` names a list of elements (`EE_SCENARIO_LIST_*`: every element is a Rust record).
