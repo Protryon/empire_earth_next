@@ -769,12 +769,12 @@ fn scrollbar_arrows_track_drag_and_wheel_work_in_simulator() {
             s.update(m);
         }
     }
-    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(2));
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(1));
 
     // refresh_snapshot on same form preserves scroll offset; set_snapshot resets it.
     let snap2 = s.snap.clone();
     s.refresh_snapshot(snap2.clone());
-    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(2));
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(1));
     s.set_snapshot(snap2);
     assert_eq!(s.scroll_offset(ScrollList::Available), 0);
 }
@@ -984,10 +984,13 @@ fn scroll_offset_syncs_from_toolkit_host_and_emits_scroll_sync_on_scroll_set() {
 #[test]
 fn wheel_delta_rows_matches_toolkit_one_row_per_notch() {
     use iced_core::mouse::ScrollDelta;
-    assert_eq!(WHEEL_STEP_ROWS, 1.0);
+    assert_eq!(WHEEL_STEP_ROWS, 1);
     assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 0.0 }, 15.0), 0);
     assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 1.0 }, 15.0), -1);
     assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -1.0 }, 15.0), 1);
-    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 2.0 }, 15.0), -2);
-    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -3.0 }, 15.0), 3);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 3.0 }, 15.0), -1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -3.0 }, 15.0), 1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Pixels { x: 0.0, y: 45.0 }, 15.0), -1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Pixels { x: 0.0, y: -45.0 }, 15.0), 1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Pixels { x: 0.0, y: 0.0 }, 15.0), 0);
 }

@@ -314,33 +314,28 @@ impl ScrollGeometry {
     }
 }
 
-/// Toolkit wheel step per notch (`ee_ui::manager::wheel_scroll_amount` -> `listobj.rs:1193` `BarIncrementBy`):
-/// 1 row per wheel notch.
-pub(crate) const WHEEL_STEP_ROWS: f32 = 1.0;
+/// Toolkit wheel step per event (`ee_ui::manager::wheel_scroll_amount` -> `listobj.rs:1193` `BarIncrementBy`):
+/// exact +/-1 row per wheel event regardless of delta magnitude.
+pub(crate) const WHEEL_STEP_ROWS: i32 = 1;
 
 pub(crate) fn wheel_delta_rows(delta: mouse::ScrollDelta, row_height: f32) -> i32 {
     match delta {
         mouse::ScrollDelta::Lines { y, .. } => {
-            if y == 0.0 {
-                0
+            if y > 0.0 {
+                -WHEEL_STEP_ROWS
+            } else if y < 0.0 {
+                WHEEL_STEP_ROWS
             } else {
-                let d = (-y * WHEEL_STEP_ROWS).round() as i32;
-                if d == 0 {
-                    if y > 0.0 {
-                        -1
-                    } else {
-                        1
-                    }
-                } else {
-                    d
-                }
+                0
             }
         }
         mouse::ScrollDelta::Pixels { y, .. } => {
             if y == 0.0 || row_height <= 0.0 {
                 0
+            } else if y > 0.0 {
+                -WHEEL_STEP_ROWS
             } else {
-                (-y / row_height).round() as i32
+                WHEEL_STEP_ROWS
             }
         }
     }
