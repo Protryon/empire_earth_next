@@ -417,13 +417,16 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             #[cfg(not(test))]
             if a != 0 {
                 let mut obj = super::take_boxed::<ComplexDoppelgangerObj>(a as usize);
-                ee_sim::units::dop_calls::ee_units_dop_call(
-                    EE_UNITS_DC_CLEAR,
-                    core::ptr::from_mut(&mut *obj).cast(),
-                    core::ptr::null_mut(),
-                    0,
-                    0,
-                );
+                // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        EE_UNITS_DC_CLEAR,
+                        core::ptr::from_mut(&mut *obj).cast(),
+                        core::ptr::null_mut(),
+                        0,
+                        0,
+                    )
+                };
                 obj.base.mIsComplex = false;
             }
             0
@@ -432,13 +435,16 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             #[cfg(not(test))]
             if a != 0 {
                 let mut obj = super::take_boxed::<ee_sim::units::obj_fields::EeUnitsDopFields>(a as usize);
-                ee_sim::units::dop_calls::ee_units_dop_call(
-                    EE_UNITS_DC_CLEAR,
-                    core::ptr::from_mut(&mut *obj).cast(),
-                    core::ptr::null_mut(),
-                    0,
-                    0,
-                );
+                // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        EE_UNITS_DC_CLEAR,
+                        core::ptr::from_mut(&mut *obj).cast(),
+                        core::ptr::null_mut(),
+                        0,
+                        0,
+                    )
+                };
             }
             0
         }

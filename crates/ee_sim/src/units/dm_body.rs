@@ -618,37 +618,46 @@ pub mod game {
                 }
                 EE_UNITS_DM_CLEAR | EE_UNITS_DM_COMPLEX_CLEAR => {
                     let d = a as usize as *mut c_void;
-                    crate::units::dop_calls::ee_units_dop_call(
-                        crate::units::dop_calls::EE_UNITS_DC_CLEAR,
-                        d,
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                    );
+                    // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_CLEAR,
+                            d,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                        )
+                    };
                     return 0;
                 }
                 EE_UNITS_DM_INITIALIZE => {
                     // Initialize(unit b, player c, b's tile)
                     let tile = crate::units::rec::unit_tile_handle(b as u64) as i64;
                     let d = a as usize as *mut c_void;
-                    crate::units::dop_calls::ee_units_dop_call(
-                        crate::units::dop_calls::EE_UNITS_DC_INITIALIZE,
-                        d,
-                        b as usize as *mut c_void,
-                        c,
-                        tile,
-                    );
+                    // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_INITIALIZE,
+                            d,
+                            b as usize as *mut c_void,
+                            c,
+                            tile,
+                        )
+                    };
                     return 0;
                 }
                 EE_UNITS_DM_LOAD => {
                     // the doppelganger's Load by its kind (dop_calls.rs)
-                    crate::units::dop_calls::ee_units_dop_call(
-                        crate::units::dop_calls::EE_UNITS_DC_LOAD,
-                        a as usize as *mut c_void,
-                        file.0,
-                        b,
-                        c,
-                    );
+                    // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_LOAD,
+                            a as usize as *mut c_void,
+                            file.0,
+                            b,
+                            c,
+                        )
+                    };
                     return 0;
                 }
                 EE_UNITS_DM_IS_FOUNDATION => {

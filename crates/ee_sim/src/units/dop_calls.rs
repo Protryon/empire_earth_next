@@ -52,7 +52,7 @@ pub unsafe fn is_complex(d: u64) -> bool {
 ///
 /// # Safety
 /// `dop` is a live doppelganger; the arguments are what the call's C++ member takes.
-pub fn ee_units_dop_call(what: i32, dop: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
+pub unsafe fn ee_units_dop_call(what: i32, dop: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
     let p = |v: i64| v as usize as *mut c_void;
     // SAFETY: the caller's contract; each body's own
     {
