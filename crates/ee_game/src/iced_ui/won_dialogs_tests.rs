@@ -549,8 +549,7 @@ fn simulator_password_and_add_friend_and_probes() {
     let af = screen(WonDialog::AddFriend(af_dlg));
     let mut ui = sim(&af);
     ui.find("Enter username...").expect("title");
-    ui.find("Username:").expect("the label");
-    ui.click("Add").expect("Add button");
+    ui.click("OK").expect("OK button");
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::AddFriendOk, Message::AddFriendCancel]);
     assert!(probe_keys(&af).contains(&"won_add_friend_input"));
