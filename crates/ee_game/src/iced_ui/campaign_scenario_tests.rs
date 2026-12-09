@@ -58,6 +58,7 @@ fn sample_snapshot(selected: Option<usize>, difficulty: usize) -> Snapshot {
         start_label: "Start Game".into(),
         back_label: "Back".into(),
         no_description: "No description available.".into(),
+        progress_label: String::new(),
         scenarios: vec!["1. Early Hellas (Completed)".into(), "2. The Trojan War".into(), "3. Rise of Athens".into()],
         selected_scenario: selected,
         description: "Sail across the Aegean and besiege Troy.".into(),
@@ -204,4 +205,20 @@ fn intro_inner_rect_matches_ee_ui_label_wrap_width() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("campaign_scenario", |size| s.view::<Cpu>(size));
+}
+
+#[test]
+fn progress_label_draws_when_present_and_omits_when_empty() {
+    theme::load_test_fonts();
+    let empty_screen = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
+    let mut ui_empty: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, empty_screen.view::<Cpu>(SIZE));
+    assert!(ui_empty.find("(Campaign in progress; 1 of 3 completed.)").is_err());
+
+    let mut snap = sample_snapshot(Some(0), 1);
+    snap.progress_label = "(Campaign in progress; 1 of 3 completed.)".into();
+    let prog_screen = CampaignScenarioScreen::new(Assets::synthetic(), snap);
+    let mut ui_prog: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, prog_screen.view::<Cpu>(SIZE));
+    assert!(ui_prog.find("(Campaign in progress; 1 of 3 completed.)").is_ok());
 }

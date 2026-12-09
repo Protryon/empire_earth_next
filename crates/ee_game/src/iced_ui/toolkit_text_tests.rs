@@ -213,3 +213,50 @@ fn shadowed_control_font_applies_toolkit_shadow_to_placed_text() {
     let toggle = tk.toggle("Private", rect, shadow_font, 0.0, false, Color::WHITE).expect("shadowed toggle");
     assert_eq!(toggle.shadow_spec(), Some((Color::BLACK, SHADOW_OFFSET)));
 }
+
+#[test]
+fn dbuifont_spec_reads_size_bold_and_shadow_from_csv() {
+    // `tahoma_30_bold_shadow` has `mBold = 0, mStyle10 = 1` in `data/db/dbuifonts.csv`.
+    let t30 = ControlFont::from_dbuifont("tahoma_30_bold_shadow", FontScale::Table);
+    assert_eq!(t30, ControlFont { face: Face::Sans, px: 30, bold: false, scale: FontScale::Table, shadow: true });
+
+    // `tahoma_12_shadow` has `mBold = 1, mStyle10 = 1`.
+    let t12s = ControlFont::from_dbuifont("tahoma_12_shadow", FontScale::Table);
+    assert_eq!(t12s, ControlFont { face: Face::Sans, px: 12, bold: true, scale: FontScale::Table, shadow: true });
+
+    // `tahoma_16_bold_shadow` has `mBold = 1, mStyle10 = 1`.
+    let t16 = ControlFont::from_dbuifont("tahoma_16_bold_shadow", FontScale::Table);
+    assert_eq!(t16, ControlFont { face: Face::Sans, px: 16, bold: true, scale: FontScale::Table, shadow: true });
+
+    // `times_new_roman36_bold` has `mStringID = 2` (Serif), `mBold = 1`, `mStyle10 = 0`.
+    let tnr = ControlFont::from_dbuifont("times_new_roman36_bold", FontScale::Table);
+    assert_eq!(tnr, ControlFont { face: Face::Serif, px: 36, bold: true, scale: FontScale::Table, shadow: false });
+
+    assert!(dbuifont_spec("no_font").is_none());
+    assert!(dbuifont_spec("nonexistent_font").is_none());
+}
+
+#[test]
+fn shadow_offset_matches_draw2d_round_scale_at_fractional_dpi() {
+    assert_eq!(shadow_offset(1.0), iced_core::Vector::new(1.0, 1.0));
+    assert_eq!(shadow_offset(0.5), iced_core::Vector::new(1.0, 1.0));
+    // At 1.25x DPI, round(1.25) = 1 physical px -> 0.8 logical px.
+    assert!((shadow_offset(1.25).x - 0.8).abs() < 1e-6);
+    // At 1.5x DPI, round(1.5) = 2 physical px -> 4/3 logical px.
+    assert!((shadow_offset(1.5).x - (2.0 / 1.5)).abs() < 1e-6);
+    // At 2.0x DPI, round(2.0) = 2 physical px -> 1.0 logical px.
+    assert_eq!(shadow_offset(2.0), iced_core::Vector::new(1.0, 1.0));
+
+    // `TextLayout` picks up the live `ee_iced::render_scale()`.
+    theme::load_test_fonts();
+    let cache = FontCache::default();
+    let tk = TextLayout { fonts: &cache, window_height: 768.0, designed_height: 768.0 };
+    let rect = Rectangle { x: 0.0, y: 0.0, width: 200.0, height: 32.0 };
+    let font = ControlFont::from_dbuifont("tahoma_16_bold_shadow", FontScale::Table);
+    let placed = ee_iced::with_render_scale(1.5, || {
+        tk.label("Scenarios", rect, font, 0.0, Align::Center, false, Color::WHITE).expect("shadowed")
+    });
+    let (_, off) = placed.shadow_spec().expect("shadow present");
+    assert!((off.x - (2.0 / 1.5)).abs() < 1e-6);
+    assert!((off.y - (2.0 / 1.5)).abs() < 1e-6);
+}

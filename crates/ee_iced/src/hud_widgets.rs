@@ -529,7 +529,8 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             };
             let pos = Point::new(bounds.x + 3.0, bounds.y + 1.0);
             if self.text_shadow {
-                renderer.fill_text(text.clone(), Point::new(pos.x + 1.0, pos.y + 1.0), Color::BLACK, clip);
+                let sh = crate::shadow_offset_logical();
+                renderer.fill_text(text.clone(), Point::new(pos.x + sh, pos.y + sh), Color::BLACK, clip);
             }
             renderer.fill_text(text, pos, Color::WHITE, clip);
         }
@@ -558,8 +559,9 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             };
             let pos = Point::new(tx, bounds.center_y());
             if self.text_shadow {
+                let sh = crate::shadow_offset_logical();
                 let shade = if color.r + color.g + color.b > 0.1 { Color::BLACK } else { Color::WHITE };
-                renderer.fill_text(text.clone(), Point::new(pos.x + 1.0, pos.y + 1.0), shade, clip);
+                renderer.fill_text(text.clone(), Point::new(pos.x + sh, pos.y + sh), shade, clip);
             }
             renderer.fill_text(text, pos, color, clip);
         }
@@ -2087,5 +2089,52 @@ mod tests {
         let right_xs: Vec<u32> = (40..w).filter(|&x| (0..h).any(|y| pixmap.pixel(x, y).unwrap().alpha() > 0)).collect();
         assert!(left_ink, "expected visible glyphs to the left of the excluded rect");
         assert!(right_xs.is_empty(), "expected zero ink inside the excluded dialog rect, got x={right_xs:?}");
+    }
+
+    #[test]
+    fn sprite_button_text_shadow_draws_dark_offset_pixels() {
+        crate::load_test_fonts();
+        let font = iced_core::Font::with_name("Liberation Sans");
+        let (w, h) = (96u32, 32u32);
+        let size = Size::new(w as f32, h as f32);
+
+        let render = |shadow: bool| {
+            let widget: SpriteButton<'_, ()> = SpriteButton::new("btn")
+                .backdrop(Some(Color::from_rgb8(180, 180, 180)))
+                .label("123", font, 16.0, Color::WHITE)
+                .text_shadow(shadow);
+            let mut renderer = iced_tiny_skia::Renderer::new(font, Pixels(16.0));
+            let element: Element<'_, (), iced_core::Theme, iced_tiny_skia::Renderer> = widget.into();
+            let cache = iced_runtime::user_interface::Cache::default();
+            let mut ui = iced_runtime::UserInterface::build(element, size, cache, &mut renderer);
+            let style = renderer::Style { text_color: Color::WHITE };
+            ui.draw(&mut renderer, &iced_core::Theme::Dark, &style, mouse::Cursor::Unavailable);
+            let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("pixmap");
+            let mut mask = tiny_skia::Mask::new(w, h).expect("mask");
+            let viewport = iced_graphics::Viewport::with_physical_size(Size::new(w, h), 1.0);
+            renderer.draw(
+                &mut pixmap.as_mut(),
+                &mut mask,
+                &viewport,
+                &[Rectangle::with_size(size)],
+                Color::TRANSPARENT,
+            );
+            pixmap
+        };
+
+        let dark_pixels = |pm: &tiny_skia::Pixmap| -> usize {
+            (0..w)
+                .flat_map(|x| (0..h).map(move |y| (x, y)))
+                .filter(|&(x, y)| {
+                    let p = pm.pixel(x, y).unwrap();
+                    p.red() < 80 && p.green() < 80 && p.blue() < 80
+                })
+                .count()
+        };
+
+        let plain = render(false);
+        let shadowed = render(true);
+        assert_eq!(dark_pixels(&plain), 0, "plain white label on light backdrop must have no dark shadow pixels");
+        assert!(dark_pixels(&shadowed) > 0, "text_shadow(true) must draw dark drop-shadow pixels");
     }
 }
