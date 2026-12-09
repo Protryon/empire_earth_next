@@ -770,6 +770,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
             in_progress: false,
             has_password: false,
             joinable: true,
+            ..Default::default()
         }],
         selected_game: Some(Default::default()),
         chat: vec![lan_lobby::ChatEntry {
@@ -778,10 +779,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
             team: false,
             whisper: false,
         }],
-        staging_players: Vec::new(),
-        game_settings: lan_lobby::GameSettingsSummary::default(),
-        is_host: false,
-        is_ready: false,
+        ..Default::default()
     };
     let s = lan_lobby::LanLobbyScreen::new(lan_lobby::Assets::synthetic(), lan_snap);
     total_calls += audit_screen("lan_lobby", s.view::<AuditR>(SIZE), 8);
@@ -823,6 +821,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
             sender: "Augustus".into(),
             text: "Pick your civ!".into(),
             is_system: false,
+            is_team: false,
         }],
         ..Default::default()
     };

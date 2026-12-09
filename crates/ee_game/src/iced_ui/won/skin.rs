@@ -1574,7 +1574,7 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
             root.top_tab_inactive_y[1],
         ];
         if let Some(key) = tab_probe_keys[idx] {
-            let probe_rect = [rect[0] + 2.0, rect[1], rect[2] - 2.0, rect[3]];
+            let probe_rect = [rect[0] + 4.0, rect[1], rect[2] - 4.0, rect[3]];
             stack = stack.push(place_native(
                 probe_rect,
                 ProbeWrap::new(key, label, iced_widget::Space::new().width(Length::Fill).height(Length::Fill)),
@@ -1612,7 +1612,7 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
             root.top_tab_active_y[1],
         ];
         if let Some(key) = tab_probe_keys[active_tab] {
-            let probe_rect = [rect[0] + 2.0, rect[1], rect[2] - 2.0, rect[3]];
+            let probe_rect = [rect[0] + 4.0, rect[1], rect[2] - 4.0, rect[3]];
             stack = stack.push(place_native(
                 probe_rect,
                 ProbeWrap::new(
