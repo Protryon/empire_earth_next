@@ -1020,6 +1020,12 @@ pub enum LobbyDialogKind {
     LanName,
     /// `LANPortDialog` (`LanLogic` control 2: Options -> Change).
     LanPort,
+    /// `ChooseNetworkAdapterDialog` (`InitLogic` control 3: Options -> Choose Network Adapter).
+    ChooseAdapter,
+    /// `EELobbyConnectDialog` (the launch's wait for every player's connection).
+    ConnectWait,
+    /// `EELobbyFileDialog` (the game room's saved games: Game Type -> Saved Game).
+    LobbyFile,
 }
 
 /// Description of the lobby's active modal dialog, readable by an external UI (`iced_ui::won_dialogs`).
@@ -1041,6 +1047,16 @@ pub(crate) struct DialogInputTarget {
 struct DialogEntry {
     dialog: LobbyDialog,
     input: Option<DialogInputTarget>,
+    /// the lobby's dialog (its `LobbyRustDialog*`) whose rows and buttons an external UI reads and presses (0: none)
+    handle: isize,
+    /// the adapter dialog's adapters' names by host (its list holds them as cell texts)
+    adapter_names: Vec<(u32, String)>,
+}
+
+impl DialogEntry {
+    fn new(dialog: LobbyDialog, input: Option<DialogInputTarget>) -> DialogEntry {
+        DialogEntry { dialog, input, handle: 0, adapter_names: Vec::new() }
+    }
 }
 
 thread_local! {
@@ -1064,7 +1080,31 @@ impl Drop for DialogGuard {
 /// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call.
 pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry { dialog, input: None }));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, None)));
+    DialogGuard { _private: () }
+}
+
+/// Pushes the active modal dialog with its title and details as texts.
+pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: String) -> DialogGuard {
+    let dialog = LobbyDialog { kind, title, details };
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, None)));
+    DialogGuard { _private: () }
+}
+
+/// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `handle` (a
+/// `LobbyRustDialog*`): an external UI reads its rows from that dialog and presses its buttons
+/// ([`adapter_dialog`], [`connect_dialog`], [`file_dialog`]).
+pub(crate) fn push_dialog_on(kind: LobbyDialogKind, handle: isize) -> DialogGuard {
+    let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
+    let mut entry = DialogEntry::new(dialog, None);
+    entry.handle = handle;
+    if kind == LobbyDialogKind::ChooseAdapter {
+        entry.adapter_names = crate::ctlgame::adapter_list()
+            .into_iter()
+            .map(|(name, host)| (host, name.iter().map(|&b| b as char).collect()))
+            .collect();
+    }
+    DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
     DialogGuard { _private: () }
 }
 
@@ -1077,7 +1117,7 @@ pub(crate) fn push_dialog_with_input(
     target: DialogInputTarget,
 ) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry { dialog, input: Some(target) }));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, Some(target))));
     DialogGuard { _private: () }
 }
 
@@ -1087,7 +1127,7 @@ pub(crate) fn push_dialog_with_input(
 pub(crate) fn push_dialog_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> DialogGuard {
     let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
     let dialog = LobbyDialog { kind, title: read(title_row), details: read(details_row) };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry { dialog, input: None }));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, None)));
     DialogGuard { _private: () }
 }
 
@@ -1109,6 +1149,116 @@ pub fn end_dialog(accepted: bool) {
     if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(manager) {
         let result = if accepted { DIALOG_OK } else { DIALOG_CANCEL };
         wm.call(ee_won_gui::wmobj::EeWonWmCall::EndDialog, result, 0, 0, 0);
+    }
+}
+
+/// The top dialog when it is `kind` and runs on a lobby dialog: that dialog and the entry.
+fn top_dialog(kind: LobbyDialogKind) -> Option<(crate::lobbydlg::LobbyDlgRef, DialogEntry)> {
+    let entry = DIALOG_STACK.with(|s| s.borrow().last().cloned())?;
+    if entry.dialog.kind != kind || entry.handle == 0 {
+        return None;
+    }
+    let dlg = crate::lobbydlg::ee_won_lobbydlg_of(entry.handle as *const std::ffi::c_void)?;
+    Some((dlg, entry))
+}
+
+/// One row of the lobby's adapter dialog: its adapter (0 the default row), the adapter's name (empty: the lobby's
+/// unknown text; the default row has none) and its address (none on the default row), as the dialog lists them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterRow {
+    pub host: u32,
+    pub name: String,
+    pub address: String,
+}
+
+/// The lobby's running adapter dialog: its rows in the list's order and the selected row (None: no adapter dialog).
+pub fn adapter_dialog() -> Option<(Vec<AdapterRow>, Option<usize>)> {
+    let (dlg, entry) = top_dialog(LobbyDialogKind::ChooseAdapter)?;
+    let (hosts, selected) = dlg.adapter_rows();
+    let rows = hosts
+        .into_iter()
+        .map(|host| {
+            if host == 0 {
+                return AdapterRow { host, name: String::new(), address: String::new() };
+            }
+            let name = entry.adapter_names.iter().find(|(h, _)| *h == host).map(|(_, n)| n.clone()).unwrap_or_default();
+            let mut ip = ee_won_net::ipobj::EeWonIpAddr::default();
+            ip.set_host_order(host, 0);
+            let address = ip.host_string(true).iter().map(|&b| b as char).collect();
+            AdapterRow { host, name, address }
+        })
+        .collect();
+    Some((rows, selected))
+}
+
+/// The adapter dialog's Activate with adapter `host`'s row selected (the lobby then uses the selected adapter, as
+/// after its own Activate). Returns `false` without the dialog or that row.
+pub fn activate_adapter(host: u32) -> bool {
+    let Some((dlg, _)) = top_dialog(LobbyDialogKind::ChooseAdapter) else { return false };
+    if !dlg.adapter_select(host) {
+        return false;
+    }
+    end_dialog(true);
+    true
+}
+
+/// A line of the lobby's connect dialog.
+pub use crate::lobbydlg::ConnectLine;
+
+/// One line of the lobby's connect dialog: the slot's player and its image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectRow {
+    pub slot: u8,
+    pub name: String,
+    pub line: ConnectLine,
+}
+
+/// The lobby's running connect dialog: whether this player hosts the game (its button Abort Launch, else Leave
+/// Game) and its lines (None: no connect dialog).
+pub fn connect_dialog() -> Option<(bool, Vec<ConnectRow>)> {
+    let (dlg, _) = top_dialog(LobbyDialogKind::ConnectWait)?;
+    let names = slots();
+    let rows = dlg
+        .connect_lines()
+        .into_iter()
+        .map(|(slot, line)| {
+            let name = names.get(slot as usize).map(|s| s.name.clone()).unwrap_or_default();
+            ConnectRow { slot, name, line }
+        })
+        .collect();
+    Some((is_captain(), rows))
+}
+
+/// The lobby's running file dialog: its entries (the saved games' names) in the list's order and the selected one
+/// (None: no file dialog).
+pub fn file_dialog() -> Option<(Vec<String>, Option<usize>)> {
+    let (dlg, _) = top_dialog(LobbyDialogKind::LobbyFile)?;
+    Some(dlg.file_entries())
+}
+
+/// The file dialog's Load with entry `index` selected (none: as selected; the lobby's own load: a file it cannot use
+/// is refused with its message, the dialog stays). Returns `false` without the dialog or that entry.
+pub fn load_saved_game(index: Option<usize>) -> bool {
+    match top_dialog(LobbyDialogKind::LobbyFile) {
+        Some((dlg, _)) => dlg.file_load(index),
+        None => false,
+    }
+}
+
+/// The file dialog's Delete with entry `index` selected (none: as selected; the lobby's question, then the file
+/// removed on a yes). Returns `false` without the dialog or that entry.
+pub fn delete_saved_game(index: Option<usize>) -> bool {
+    match top_dialog(LobbyDialogKind::LobbyFile) {
+        Some((dlg, _)) => dlg.file_delete(index),
+        None => false,
+    }
+}
+
+/// The game room's Game Type chosen as the lobby's combo box chooses it (`EELobbyGameOptionsCtrl::ChangeGameType`):
+/// a saved game (1) through the lobby's file dialog, the room reverting when it is cancelled. The host's only.
+pub fn choose_game_type(selection: u32) {
+    if is_open() && is_captain() {
+        crate::lobbyctl::choose_game_type(selection as isize);
     }
 }
 
@@ -1257,6 +1407,29 @@ mod tests {
                 active_dialog(),
                 Some(LobbyDialog { kind: LobbyDialogKind::MessageBox, title: String::new(), details: String::new() })
             );
+        }
+        assert_eq!(active_dialog(), None);
+    }
+
+    #[test]
+    fn the_lobby_dialogs_an_external_ui_reads_need_their_own_running_dialog() {
+        assert_eq!(adapter_dialog(), None);
+        assert_eq!(connect_dialog(), None);
+        assert_eq!(file_dialog(), None);
+        assert!(!activate_adapter(0));
+        assert!(!load_saved_game(Some(0)));
+        assert!(!delete_saved_game(None));
+        {
+            // a kind pushed without a lobby dialog under it has no rows
+            let _g = push_dialog_on(LobbyDialogKind::LobbyFile, 0);
+            assert_eq!(active_dialog().map(|d| d.kind), Some(LobbyDialogKind::LobbyFile));
+            assert_eq!(file_dialog(), None);
+            assert_eq!(connect_dialog(), None);
+        }
+        {
+            let _g = push_dialog_texts(LobbyDialogKind::YesNo, "Delete File?".into(), "Sure?".into());
+            let d = active_dialog().expect("the question");
+            assert_eq!((d.kind, d.title.as_str(), d.details.as_str()), (LobbyDialogKind::YesNo, "Delete File?", "Sure?"));
         }
         assert_eq!(active_dialog(), None);
     }

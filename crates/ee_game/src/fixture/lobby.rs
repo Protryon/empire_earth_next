@@ -264,6 +264,9 @@ fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) ->
         Some(K::Password) => "password",
         Some(K::LanName) => "lan_name",
         Some(K::LanPort) => "lan_port",
+        Some(K::ChooseAdapter) => "choose_adapter",
+        Some(K::ConnectWait) => "connect_wait",
+        Some(K::LobbyFile) => "lobby_file",
     }
 }
 
@@ -418,5 +421,8 @@ mod tests {
         assert_eq!(won_dialog_kind_name(Some(K::Credits)), "credits");
         assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
         assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");
+        assert_eq!(won_dialog_kind_name(Some(K::ChooseAdapter)), "choose_adapter");
+        assert_eq!(won_dialog_kind_name(Some(K::ConnectWait)), "connect_wait");
+        assert_eq!(won_dialog_kind_name(Some(K::LobbyFile)), "lobby_file");
     }
 }
