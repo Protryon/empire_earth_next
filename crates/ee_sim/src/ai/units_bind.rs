@@ -1572,11 +1572,7 @@ fn lua_events(l: LuaCtx<'_>) -> i32 {
         std::mem::replace(&mut st.dropped, 0)
     });
     if dropped > 0 {
-        trace(
-            me_ptr,
-            c"next.events",
-            &format!("dropped={dropped} (at most {MAX_EVENTS} between deliveries)"),
-        );
+        trace(me_ptr, c"next.events", &format!("dropped={dropped} (at most {MAX_EVENTS} between deliveries)"));
     }
     1
 }

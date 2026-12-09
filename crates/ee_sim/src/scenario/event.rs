@@ -901,7 +901,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventAreaEffect` (the player the caller's own, else the index's).
-    fn area_effect(&mut self, k: i32, e: &EeScenarioEvEffect, index: i32, player: i64, class: i64, upgrade: i64) -> i32 {
+    fn area_effect(
+        &mut self,
+        k: i32,
+        e: &EeScenarioEvEffect,
+        index: i32,
+        player: i64,
+        class: i64,
+        upgrade: i64,
+    ) -> i32 {
         let p = self.player_or(player, index);
         if class != 0 {
             self.with_upgrade_fields(upgrade, |u| u.mAreaEffectTemplates[0] = e.mAreaEffect as i32);
@@ -1108,9 +1116,13 @@ impl EvTable {
                 self.events.push(EeScenarioEvent::default());
                 self.events.len() as i64
             }
-            EE_SCENARIO_EV_EVENT_EFFECTS => {
-                self.event_handle(a[0]).map_or(0, |e| if e.effects.is_empty() { 0 } else { e.effects.as_ptr() as usize as i64 })
-            }
+            EE_SCENARIO_EV_EVENT_EFFECTS => self.event_handle(a[0]).map_or(0, |e| {
+                if e.effects.is_empty() {
+                    0
+                } else {
+                    e.effects.as_ptr() as usize as i64
+                }
+            }),
             EE_SCENARIO_EV_EVENT_NUM => self.event_handle(a[0]).map_or(0, |e| e.mNumEffects as i64),
             EE_SCENARIO_EV_READ_ID => {
                 let mut id = 0u32;

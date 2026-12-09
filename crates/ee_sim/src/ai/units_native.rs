@@ -268,9 +268,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             let tiles: Vec<[i32; 2]> = r.xy.iter().map(|&(x, y)| [x, y]).collect();
             i64::from(crate::units::ucn_noted::tiles_level(&tiles))
         }
-        EE_AI_UNITS_HOST_EVENT_EFFECTS => {
-            crate::scenario::event::event_effect_count(a as i32).map_or(-1, |n| n as i64)
-        }
+        EE_AI_UNITS_HOST_EVENT_EFFECTS => crate::scenario::event::event_effect_count(a as i32).map_or(-1, |n| n as i64),
         EE_AI_UNITS_HOST_EVENT_EFFECT => {
             crate::scenario::event::event_effect_index(a as i32, b as u32 as usize).map_or(100000, i64::from)
         }
