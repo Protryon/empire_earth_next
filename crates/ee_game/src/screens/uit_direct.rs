@@ -332,6 +332,30 @@ pub(crate) fn hud_portrait_icon_id(ctl: Cpp) -> Option<i32> {
     (!btn.is_null()).then(|| with_rec_ptr!(btn, ButtonObject, ButtonF, |r| r.mID))
 }
 
+/// Reads the live training/research (`mShowFirstBar`) and improvement (`mShowSecondBar`) progress fractions
+/// (`0.0..=1.0`) from an `EEUICPortrait` control and its `hud_draw` bar shapes.
+pub(crate) fn hud_portrait_progress(ctl: Cpp, rect: [f32; 4]) -> (Option<f32>, Option<f32>) {
+    let (show_first, show_second) = with_rec_ptr!(ctl, Portrait, PtF, |r| (r.mShowFirstBar, r.mShowSecondBar));
+    if !show_first && !show_second {
+        return (None, None);
+    }
+    let width = (rect[2] - rect[0]).max(1.0);
+    crate::screens::hud_draw::with(ctl, |draws| {
+        let frac = |idx: usize| -> f32 {
+            draws
+                .shapes
+                .get(idx)
+                .map(|s| {
+                    let r = s.rectangle();
+                    ((r.right - r.left) / width).clamp(0.0, 1.0)
+                })
+                .unwrap_or(0.0)
+        };
+        (show_first.then(|| frac(0)), show_second.then(|| frac(1)))
+    })
+    .unwrap_or((show_first.then_some(0.0), show_second.then_some(0.0)))
+}
+
 /// Reads an `EEUIFMGStatusButton` control's icon ID, availability, and queue count.
 pub(crate) fn hud_status_button_state(ctl: Cpp) -> HudStatusButtonState {
     let (draw_icon, available, show_count, count) =
