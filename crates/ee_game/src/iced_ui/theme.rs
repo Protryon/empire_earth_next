@@ -707,15 +707,71 @@ pub fn map_backdrop_size(width: u32, height: u32, size: Size) -> Size {
     Size::new(span(width, size.width), span(height, size.height))
 }
 
-/// The full-window layer of a [`MapBackdrop`], drawn the toolkit's way ([`map_backdrop_size`]) and clipped to the
+/// The unclipped destination rectangle [`map_backdrop`] draws a `width` x `height` picture at over `bounds`:
+/// anchored at `(bounds.x, bounds.y)` with size [`map_backdrop_size`], matching `UIBFull::DrawBackground`.
+pub fn map_backdrop_rect(width: u32, height: u32, bounds: Rectangle) -> Rectangle {
+    let drawn = map_backdrop_size(width, height, bounds.size());
+    Rectangle { x: bounds.x, y: bounds.y, width: drawn.width, height: drawn.height }
+}
+
+/// Draws a [`MapBackdrop`] directly at [`map_backdrop_rect`] clipped to the window bounds, with `FilterMethod::Linear`
+/// and `snap(false)`. Unlike `container(iced_widget::image(...).width(drawn))`, which clamped the child's layout to the
+/// container's `size` and snapped vertex coordinates to integer pixels, this preserves the exact floating-point
+/// `UIBFull::DrawBackground` UV mapping (`(px + 0.5) * (w - 1) / W`) across DX12 and Vulkan/llvmpipe.
+struct MapBackdropWidget {
+    handle: iced_core::image::Handle,
+    width: u32,
+    height: u32,
+    window: Size,
+}
+
+impl<M, R: UiRenderer> iced_core::Widget<M, iced_core::Theme, R> for MapBackdropWidget {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.window.width), Length::Fixed(self.window.height))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut iced_core::widget::Tree,
+        _renderer: &R,
+        limits: &iced_core::layout::Limits,
+    ) -> iced_core::layout::Node {
+        iced_core::layout::Node::new(limits.resolve(
+            Length::Fixed(self.window.width),
+            Length::Fixed(self.window.height),
+            self.window,
+        ))
+    }
+
+    fn draw(
+        &self,
+        _tree: &iced_core::widget::Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &iced_core::renderer::Style,
+        layout: iced_core::Layout<'_>,
+        _cursor: iced_core::mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else { return };
+        let rect = map_backdrop_rect(self.width, self.height, bounds);
+        let picture = iced_core::image::Image::new(self.handle.clone())
+            .filter_method(iced_core::image::FilterMethod::Linear)
+            .snap(false);
+        renderer.draw_image(picture, rect, clip);
+    }
+}
+
+/// The full-window layer of a [`MapBackdrop`], drawn the toolkit's way ([`map_backdrop_rect`]) and clipped to the
 /// window.
 pub fn map_backdrop<'a, M: 'a, R: UiRenderer + 'a>(backdrop: &MapBackdrop, size: Size) -> Element<'a, M, R> {
-    let drawn = map_backdrop_size(backdrop.width, backdrop.height, size);
-    let picture = iced_widget::image(backdrop.handle.clone())
-        .width(Length::Fixed(drawn.width))
-        .height(Length::Fixed(drawn.height))
-        .content_fit(iced_core::ContentFit::Fill);
-    container(picture).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).clip(true).into()
+    Element::new(MapBackdropWidget {
+        handle: backdrop.handle.clone(),
+        width: backdrop.width,
+        height: backdrop.height,
+        window: size,
+    })
 }
 
 /// The pixels a toolkit bitmap control's picture covers for its fractional rectangle: the control's inclusive
@@ -1127,5 +1183,59 @@ mod tests {
         assert_eq!(found.first(), Some(&font_file));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn map_backdrop_draws_unclamped_ubfull_overhang() {
+        // 4x4 image: columns 0..3 and rows 0..3 are black, while the final column (x=3) and final row (y=3)
+        // are bright red. UIBFull maps texels 0..=3 (width 3) onto a 12x12 window (drawn size 16x16, clipped
+        // to 12x12), so the rightmost/bottommost texel center (3.5) lies past the window edge (x=14 > 12).
+        // Previously, wrapping `iced_widget::image` in `container(...).width(12)` clamped the image to 12x12,
+        // pulling the bright red texel onto x=10..11 (R >= 180). With direct `MapBackdropWidget` drawing,
+        // pixel (11, 5) samples at tex_x = 11.5 * 3 / 12 = 2.875 (mostly black texel 2, R < 128).
+        let mut pixels = Vec::with_capacity(4 * 4 * 4);
+        for y in 0..4u32 {
+            for x in 0..4u32 {
+                if x == 3 || y == 3 {
+                    pixels.extend_from_slice(&[255, 0, 0, 255]);
+                } else {
+                    pixels.extend_from_slice(&[0, 0, 0, 255]);
+                }
+            }
+        }
+        let backdrop = MapBackdrop { handle: Rgba { width: 4, height: 4, pixels }.handle(), width: 4, height: 4 };
+        let win = Size::new(12.0, 12.0);
+        let rect = map_backdrop_rect(4, 4, Rectangle::new(iced_core::Point::ORIGIN, win));
+        assert_eq!(rect.x, 0.0);
+        assert_eq!(rect.y, 0.0);
+        assert!((rect.width - 16.0).abs() < 1e-4);
+        assert!((rect.height - 16.0).abs() < 1e-4);
+
+        use iced_core::renderer::Headless;
+        let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        let mut elem: Element<'_, (), iced_tiny_skia::Renderer> = map_backdrop(&backdrop, win);
+        let mut tree = iced_core::widget::Tree::new(&elem);
+        let node = elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, win));
+        let viewport = Rectangle::with_size(win);
+        elem.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &iced_core::Theme::Dark,
+            &iced_core::renderer::Style { text_color: Color::WHITE },
+            iced_core::Layout::new(&node),
+            iced_core::mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        let rgba = renderer.screenshot(iced_core::Size::new(12, 12), 1.0, Color::BLACK);
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 12 + x) * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+        };
+        // Center of the 12x12 window is purely black (texels 0..2).
+        assert_eq!(px(4, 4)[0], 0);
+        // Rightmost pixel x=11, y=5 samples at tex_x = 2.875 (between black texel 2 at 2.5 and red texel 3 at 3.5 -> ~37.5% red).
+        // If container had clamped the image to 12x12, tex_x would be 11.5 * 4 / 12 = 3.833 -> 100% red (255).
+        assert!(px(11, 5)[0] < 160, "right edge pixel should not be clamped to full red: {:?}", px(11, 5));
+        assert!(px(5, 11)[0] < 160, "bottom edge pixel should not be clamped to full red: {:?}", px(5, 11));
     }
 }
