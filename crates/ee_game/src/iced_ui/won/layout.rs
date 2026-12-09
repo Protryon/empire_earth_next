@@ -203,6 +203,8 @@ pub struct InternetLayout {
     pub chat_panel: [f32; 4],
     pub users_panel: [f32; 4],
     // `GenericDialog.cfg` modal overlays (`Dialog2.png`)
+    /// 6-tab `InternetScreen` top tab bar (`Quick Play`, `Lobby`, `Game`, `Community`, `Options`, `Help`).
+    pub internet_tab_x: [[f32; 2]; 6],
     pub tou_dialog: [f32; 4],
     pub credits_dialog: [f32; 4],
     pub lobby_modal: [f32; 4],
@@ -391,8 +393,16 @@ impl WonLayout {
             splitter_bar: [14.0, 396.0, 1010.0, 424.0],
             chat_panel: [14.0, 430.0, 728.0, 682.0],
             users_panel: [736.0, 430.0, 1010.0, 682.0],
-            tou_dialog: [222.0, 114.0, 802.0, 654.0],
-            credits_dialog: [282.0, 164.0, 742.0, 604.0],
+            internet_tab_x: [
+                [5.0, 145.0],
+                [141.0, 281.0],
+                [277.0, 417.0],
+                [413.0, 553.0],
+                [549.0, 689.0],
+                [685.0, 825.0],
+            ],
+            tou_dialog: [307.0, 153.0, 717.0, 614.0],
+            credits_dialog: [342.0, 225.0, 682.0, 543.0],
             lobby_modal: [252.0, 174.0, 772.0, 594.0],
         };
         WonLayout { skin, root, login, internet, lan, options, help, staging, dialog }

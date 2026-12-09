@@ -397,6 +397,13 @@ pub fn button_call(control: Cpp, call: EeUiButtonCall, a: isize, b: isize) -> Op
     button_call_f(control, call, a, b, &mut buf())
 }
 
+/// Invokes the virtual `ButtonUp()` on a button control (reaches shell overrides such as `EEUIFError` buttons).
+pub fn button_virtual_up(control: Cpp) {
+    if let Some(b) = get_ref::<EeUiButton>(Kind::Button, control) {
+        b.dispatch_button_up();
+    }
+}
+
 /// The button's attached `UITextLabel*` (`GetTextLabel()`), or null if none / not a button.
 pub fn button_text_label(control: Cpp) -> Cpp {
     get_ref::<EeUiButton>(Kind::Button, control).map_or(core::ptr::null_mut(), |b| b.label())

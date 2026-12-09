@@ -1434,11 +1434,11 @@ impl EditorTriggersScreen {
         }
     }
 
-    /// Logical rectangles occupied by visible Trigger Editor panels (`y = 447..768`) so `iced_ui::offer` lets 3D map
-    /// clicks pass through to the upper viewport (`y = 0..447`).
+    /// Logical rectangles occupied by visible Trigger Editor panels (`y = 447..768`, or `y = 606..768` + minimap
+    /// when the upper trigger workbench is hidden via Hide UI) so `iced_ui::offer` lets 3D map clicks pass through.
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
-            vec![scale_rect(RECT_HIDE_UI_CHECKBOX, size)]
+            vec![scale_rect(RECT_BOTTOM_PANEL, size), scale_rect(scenario_editor::RECT_MINIMAP, size)]
         } else {
             vec![scale_rect(RECT_WORKBENCH, size)]
         }
@@ -1685,6 +1685,30 @@ impl EditorTriggersScreen {
         let parchment_skin = parchment_editor_skin(sx, sy);
 
         if self.snapshot.ui_hidden {
+            // `editor_events.rs:575`: unchecking Hide UI expands the 3D viewport to `0..606`, hiding the upper trigger
+            // workbench (`y = 447..606`) and trigger detail controls while keeping the bottom panel (`y = 606..768`),
+            // icon strip, minimap, and unchecked Hide UI checkbox visible.
+            let mut hidden_layers: Vec<Element<'a, Message, R>> = Vec::with_capacity(20);
+            hidden_layers.push(place_rect(
+                scale_rect(RECT_BOTTOM_PANEL, size),
+                image::Image::new(self.assets.chrome.panel_bg.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Fill),
+            ));
+            hidden_layers.extend(scenario_editor::view_editor_icon_strip::<Message, R>(
+                &self.assets.chrome,
+                sx,
+                sy,
+                Some(4),
+                Message::SwitchFormTab,
+                Message::BackToEditor,
+                |act| match act {
+                    ToolbarAction::MenuExit => Message::BackToEditor,
+                    _ => Message::BackToEditor,
+                },
+            ));
+            hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
             let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
             let chk = button(
                 image::Image::new(self.assets.chrome.controls.checkbox.unchecked.clone())
@@ -1697,14 +1721,11 @@ impl EditorTriggersScreen {
             .height(Length::Fill)
             .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
             .on_press(Message::ToggleHideUi);
-            return Stack::new()
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .push(place_rect(
-                    hide_rect,
-                    ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), chk),
-                ))
-                .into();
+            hidden_layers.push(place_rect(
+                hide_rect,
+                ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), chk),
+            ));
+            return Stack::with_children(hidden_layers).width(Length::Fill).height(Length::Fill).into();
         }
 
         let font = theme::sans(iced_core::font::Weight::Normal);
@@ -2283,7 +2304,7 @@ impl EditorTriggersScreen {
                                 }),
                         );
                     }
-                    button(r)
+                    let btn = button(r)
                         .padding(0)
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2292,8 +2313,14 @@ impl EditorTriggersScreen {
                             border: Border::default(),
                             ..button::Style::default()
                         })
-                        .on_press(Message::ClickDetailControl(dc.id))
-                        .into()
+                        .on_press(Message::ClickDetailControl(dc.id));
+                    if dc.id == CTL_OBJECT_UNITS_RADIO {
+                        ProbeWrap::new("et_obj_mode_map", dc.text.as_str(), btn).into()
+                    } else if dc.id == CTL_OBJECT_SPEC_RADIO {
+                        ProbeWrap::new("et_obj_mode_spec", dc.text.as_str(), btn).into()
+                    } else {
+                        btn.into()
+                    }
                 }
                 DetailControlKind::Button => {
                     let inner = container(text(dc.text.as_str()).font(font).size(text_sz).color(gold))

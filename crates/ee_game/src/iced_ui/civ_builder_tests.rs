@@ -534,6 +534,18 @@ fn snapshot_main_hover_help() {
 }
 
 #[test]
+fn snapshot_name_dialog() {
+    let s = screen_with(DialogSnapshot::Name {
+        title: "Civilization Name".into(),
+        name: "Custom Civilization".into(),
+        ok_label: "OK".into(),
+        cancel_label: "Cancel".into(),
+    });
+    let mut sim = simulator(&s);
+    check_snapshot(&mut sim, "civ_builder_name");
+}
+
+#[test]
 fn snapshot_save_dialog() {
     let s = screen_with(DialogSnapshot::Save {
         title: "Save Civilization".into(),
