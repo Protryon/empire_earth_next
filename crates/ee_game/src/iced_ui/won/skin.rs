@@ -282,6 +282,13 @@ pub struct WonSkinAssets {
     pub combo_button: WonSimpleFrames,
     pub close_button: WonSimpleFrames,
     pub password_icon: image::Handle,
+    /// `GameUserListCtrl.Ready` (Icons/BlueCheck.png), `LobbyGlobal.Searching` (Icons/Flashlight.png) and
+    /// `ServerListCtrl.PingFailed` (Icons/Tombstone.png): the connect dialog's lines
+    /// `HeaderButton` (Skin/Header.png, `HeaderButtonBorders` 2,2,2,2): a list control's column headers
+    pub list_header: WonButtonFrames,
+    pub ready_icon: image::Handle,
+    pub searching_icon: image::Handle,
+    pub failed_icon: image::Handle,
 }
 
 impl WonSkinAssets {
@@ -487,6 +494,10 @@ impl WonSkinAssets {
             combo_button: WonSimpleFrames::cut_strip(&strip4([75, 75, 82, 255])),
             close_button: WonSimpleFrames::cut_strip(&strip4([120, 52, 46, 255])),
             password_icon: solid_rgba(16, 16, [235, 200, 70, 255]).handle(),
+            list_header: WonButtonFrames::cut_strip(&solid_rgba(10, 4, [124, 136, 154, 255]), [2, 2, 2, 2]),
+            ready_icon: solid_rgba(16, 16, [60, 110, 230, 255]).handle(),
+            searching_icon: solid_rgba(16, 16, [230, 220, 120, 255]).handle(),
+            failed_icon: solid_rgba(16, 16, [150, 150, 150, 255]).handle(),
         }
     }
 
@@ -514,6 +525,10 @@ impl WonSkinAssets {
 
         let password_icon =
             load_won_handle("Icons/Password.png").unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
+        let list_header = WonButtonFrames::cut_strip(&load_won_png("Skin/Header.png")?, [2, 2, 2, 2]);
+        let ready_icon = load_won_handle("Icons/BlueCheck.png")?;
+        let searching_icon = load_won_handle("Icons/Flashlight.png")?;
+        let failed_icon = load_won_handle("Icons/Tombstone.png")?;
 
         let tab_border = WonNineSlice::cut_tiled(
             &tab_border_img,
@@ -555,6 +570,10 @@ impl WonSkinAssets {
             combo_button,
             close_button: WonSimpleFrames::cut_strip(&close_img),
             password_icon,
+            list_header,
+            ready_icon,
+            searching_icon,
+            failed_icon,
         })
     }
 }
@@ -662,6 +681,7 @@ pub struct WonButton<M> {
     sx: f32,
     sy: f32,
     active: bool,
+    default: bool,
     disabled: bool,
     translucent: bool,
     on_press: Option<M>,
@@ -683,10 +703,17 @@ impl<M> WonButton<M> {
             sx,
             sy,
             active: false,
+            default: false,
             disabled: false,
             translucent: false,
             on_press: None,
         }
+    }
+
+    /// The dialog's default button (`ButtonState: Default`, the skin's fifth frame: a gold border, white text).
+    pub fn default_button(mut self, default: bool) -> Self {
+        self.default = default;
+        self
     }
 
     pub fn active(mut self, active: bool) -> Self {
@@ -799,6 +826,8 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
             (1, TEXT_ACTIVE)
         } else if hovered {
             (3, TEXT_ACTIVE)
+        } else if self.default {
+            (4, TEXT_NORMAL)
         } else {
             (0, TEXT_NORMAL)
         };

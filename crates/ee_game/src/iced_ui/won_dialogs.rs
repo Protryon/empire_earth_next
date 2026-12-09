@@ -22,6 +22,7 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
+use super::won::fonts::{LobbyFontId, LobbyFonts};
 use super::won::skin::{
     place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonSkinAssets, WonSpriteButton,
 };
@@ -393,11 +394,8 @@ const STATUS_FAILED_COLOR: Color = Color::from_rgb8(230, 88, 88);
 const ROW_SELECTED_BG: Color = Color::from_rgba(0.14, 0.30, 0.56, 0.85);
 const ROW_HOVER_BG: Color = Color::from_rgba(0.18, 0.24, 0.36, 0.65);
 const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.55);
-const HEADER_BG: Color = Color::from_rgba(0.08, 0.10, 0.14, 0.85);
 const INPUT_BG: Color = Color::from_rgba(0.04, 0.05, 0.08, 0.88);
 const MODAL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.68);
-const PROGRESS_TRACK_BG: Color = Color::from_rgba(0.06, 0.08, 0.12, 0.90);
-const PROGRESS_FILL_BG: Color = Color::from_rgb8(76, 175, 102);
 
 // Modal design rectangles at 1024 x 768 (scaled to any logical viewport, e.g. 800 x 600).
 const RECT_COMPACT_MODAL: [f32; 4] = [252.0, 214.0, 772.0, 554.0];
@@ -413,6 +411,35 @@ const LOBBY_MESSAGE_BUTTON: [f32; 4] = [462.0, 421.0, 562.0, 450.0];
 /// buttons) and the LAN port prompt (LANPortDialog.cfg), measured at 1024 x 768.
 const LOBBY_PROMPT_FRAME: [f32; 4] = [377.0, 324.0, 647.0, 443.0];
 const LOBBY_PORT_FRAME: [f32; 4] = [363.0, 299.0, 661.0, 469.0];
+/// The lobby's dialogs laid out by GenericDialog.cfg around a list (measured from the lobby's frames at 1024 x 768):
+/// the frame, its list and its buttons. The adapter dialog (ChooseNetworkAdapterDialog.cfg: a 500 x 150 Name / IP
+/// list over Activate and Cancel, 100 wide, 20 apart), the connect dialog (EELobbyConnectDialog.cfg: a 300 x 300
+/// list over its one button, as wide as its longer text) and the file dialog (EELobbyFileDialog.cfg: a 500 x 300
+/// list over Delete, Load and Cancel spaced evenly).
+const LOBBY_ADAPTER_FRAME: [f32; 4] = [232.0, 260.0, 792.0, 508.0];
+const LOBBY_ADAPTER_LIST: [f32; 4] = [262.0, 299.0, 762.0, 449.0];
+const LOBBY_ADAPTER_BUTTONS: [[f32; 4]; 2] = [[402.0, 459.0, 502.0, 488.0], [522.0, 459.0, 622.0, 488.0]];
+/// The adapter list's columns: Name from the list's left (its width the rest), IP 150 wide, then the empty third
+/// column's header to the list's right; the header 23 high.
+const LOBBY_ADAPTER_IP_LEFT: f32 = 606.0;
+const LOBBY_ADAPTER_IP_RIGHT: f32 = 756.0;
+const LOBBY_ADAPTER_HEADER_HEIGHT: f32 = 23.0;
+const LOBBY_CONNECT_FRAME: [f32; 4] = [332.0, 185.0, 692.0, 583.0];
+const LOBBY_CONNECT_LIST: [f32; 4] = [362.0, 224.0, 662.0, 524.0];
+const LOBBY_CONNECT_BUTTON: [f32; 4] = [457.0, 534.0, 567.0, 563.0];
+const LOBBY_FILE_FRAME: [f32; 4] = [232.0, 185.0, 792.0, 583.0];
+const LOBBY_FILE_LIST: [f32; 4] = [262.0, 224.0, 762.0, 524.0];
+const LOBBY_FILE_BUTTONS: [[f32; 4]; 3] =
+    [[312.0, 534.0, 412.0, 563.0], [462.0, 534.0, 562.0, 563.0], [612.0, 534.0, 712.0, 563.0]];
+/// A lobby list's items: from 2 inside its 2-pixel sunken frame, a text row 15 high (an icon row 16), the text 7
+/// from the list's left (its glyphs: the text's box a pixel left of them); the connect dialog's icon 6 from it, its
+/// name 25 (its box at 24).
+const LOBBY_LIST_TEXT_ROW: f32 = 15.0;
+const LOBBY_LIST_ICON_ROW: f32 = 16.0;
+const LOBBY_LIST_FIRST: f32 = 4.0;
+const LOBBY_LIST_TEXT_LEFT: f32 = 7.0;
+const LOBBY_LIST_ICON_LEFT: f32 = 6.0;
+const LOBBY_LIST_ICON_TEXT_LEFT: f32 = 24.0;
 
 /// One button of a lobby message box: its probe key, label, message and rectangle (1024 x 768).
 struct BoxButton {
@@ -423,7 +450,6 @@ struct BoxButton {
 }
 const RECT_MEDIUM_MODAL: [f32; 4] = [182.0, 128.0, 842.0, 640.0];
 const RECT_LARGE_MODAL: [f32; 4] = [112.0, 72.0, 912.0, 696.0];
-const RECT_NESTED_CONFIRM: [f32; 4] = [282.0, 254.0, 742.0, 514.0];
 
 // =====================================================================================================================
 // 1. Direct Connect Dialog
@@ -675,6 +701,12 @@ impl ChooseNetworkAdapterDialog {
         ChooseNetworkAdapterDialog { adapters: detected, selected, local_host }
     }
 
+    /// The lobby's dialog as it lists its rows (`ee_won_lobby::lanview::adapter_dialog`): its order and selection.
+    pub fn from_lobby(adapters: Vec<NetworkAdapterEntry>, selected: Option<usize>) -> Self {
+        let selected = selected.filter(|&i| i < adapters.len());
+        ChooseNetworkAdapterDialog { adapters, selected, local_host: 0 }
+    }
+
     /// Matches `ee_won_lobby::dialogs::selected_address`: selected adapter's host, or `local_host` if none selected.
     pub fn selected_address(&self) -> u32 {
         self.selected.and_then(|i| self.adapters.get(i)).map(|a| a.host).unwrap_or(self.local_host)
@@ -855,33 +887,27 @@ impl ConnectWaitDialog {
 // 7. Lobby Saved-Game File Dialog (EELobbyFileDialog)
 // =====================================================================================================================
 
-/// One multiplayer saved-game entry in [`LobbyFileDialog`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SavedGameEntry {
-    pub name: String,
-    pub map: String,
-    pub date: String,
-    pub players: String,
-    pub path: String,
-}
-
-/// Lobby Saved-Game File modal (`EELobbyFileDialog`) with nested Yes/No delete confirmation.
+/// Lobby Saved-Game File modal (`EELobbyFileDialog`): the saved games' names (the lobby lists each `.ees` file of
+/// its directory without the extension), Delete (the lobby asks first), Load and Cancel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LobbyFileDialog {
-    pub files: Vec<SavedGameEntry>,
+    pub files: Vec<String>,
     pub selected: Option<usize>,
-    /// Index of the file currently awaiting Yes/No delete confirmation.
-    pub confirm_delete: Option<usize>,
 }
 
 impl LobbyFileDialog {
-    pub fn new(files: Vec<SavedGameEntry>) -> Self {
-        let selected = (!files.is_empty()).then_some(0);
-        LobbyFileDialog { files, selected, confirm_delete: None }
+    pub fn new(files: Vec<String>) -> Self {
+        LobbyFileDialog { files, selected: None }
     }
 
-    pub fn selected_file(&self) -> Option<&SavedGameEntry> {
-        self.selected.and_then(|i| self.files.get(i))
+    /// The lobby's dialog as it lists its entries (`ee_won_lobby::lanview::file_dialog`).
+    pub fn from_lobby(files: Vec<String>, selected: Option<usize>) -> Self {
+        let selected = selected.filter(|&i| i < files.len());
+        LobbyFileDialog { files, selected }
+    }
+
+    pub fn selected_file(&self) -> Option<&str> {
+        self.selected.and_then(|i| self.files.get(i)).map(String::as_str)
     }
 }
 
@@ -1075,8 +1101,6 @@ pub enum Message {
     FileSelect(usize),
     FileLoad,
     FileRequestDelete,
-    FileConfirmDeleteYes,
-    FileConfirmDeleteNo,
     FileCancel,
     // Status / Confirm / Error
     StatusCancel,
@@ -1089,7 +1113,10 @@ pub enum Message {
 /// Actions dispatched from the graphics thread back to the UI thread / WON lobby controller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    DirectConnect { host: String, port: u16 },
+    DirectConnect {
+        host: String,
+        port: u16,
+    },
     DirectConnectSaveHistory(Vec<DirectConnectEntry>),
     SetLanName(String),
     SetLanPort(u16),
@@ -1097,10 +1124,18 @@ pub enum Action {
     AddFriend(String),
     SelectNetworkAdapter(u32),
     SaveLobbyOptions(LobbyPreferences),
+    /// The connect dialog's one button (Abort Launch for the host, Leave Game for a player): the dialog ends
+    /// cancelled; the lobby then cancels the launch or leaves the game.
     AbortLaunch,
     LeaveGame,
-    LoadSavedGame { name: String, path: String },
-    DeleteSavedGame { name: String, path: String },
+    /// The file dialog's Load with entry `index` selected (none: the lobby's Load with nothing selected does nothing).
+    LoadSavedGame {
+        index: Option<usize>,
+    },
+    /// The file dialog's Delete with entry `index` selected: the lobby asks, then removes it.
+    DeleteSavedGame {
+        index: Option<usize>,
+    },
     CancelStatus,
     ConfirmAccepted,
     RetryLobby,
@@ -1120,6 +1155,9 @@ pub struct Assets {
     pub(super) won: WonSkinAssets,
     button: ButtonSkin,
     controls: ControlSkins,
+    /// The lobby's fonts (`_LobbyResource.cfg`: the option buttons' MediumFont, the lists' DefaultFont, the
+    /// dialogs' TitleFont)
+    fonts: LobbyFonts,
 }
 
 impl Assets {
@@ -1129,6 +1167,7 @@ impl Assets {
             won: WonSkinAssets::synthetic(),
             button: theme::synthetic_gold_button_skin(),
             controls: theme::synthetic_control_skins(),
+            fonts: LobbyFonts::for_language("en"),
         }
     }
 
@@ -1136,7 +1175,7 @@ impl Assets {
         let won = WonSkinAssets::load()?;
         let button = theme::load_gold_button_skin()?;
         let controls = theme::load_control_skins()?;
-        Ok(Assets { won, button, controls })
+        Ok(Assets { won, button, controls, fonts: LobbyFonts::installed() })
     }
 }
 
@@ -1405,51 +1444,29 @@ impl WonDialogsScreen {
                     Vec::new()
                 }
             }
-            (WonDialog::ConnectWait(_), Message::ConnectLeaveGame) => vec![Action::LeaveGame],
+            (WonDialog::ConnectWait(d), Message::ConnectLeaveGame) => {
+                if d.is_host {
+                    Vec::new()
+                } else {
+                    vec![Action::AbortLaunch]
+                }
+            }
 
             // ---- Lobby File
             (WonDialog::LobbyFile(d), Message::FileSelect(idx)) => {
-                if d.confirm_delete.is_none() && idx < d.files.len() {
+                if idx < d.files.len() {
                     d.selected = Some(idx);
                 }
                 Vec::new()
             }
+            // the lobby's Load and Delete are never disabled: they act on the selection, if any
             (WonDialog::LobbyFile(d), Message::FileLoad) => {
-                if d.confirm_delete.is_some() {
-                    return Vec::new();
-                }
-                let Some(entry) = d.selected_file() else { return Vec::new() };
-                vec![Action::LoadSavedGame { name: entry.name.clone(), path: entry.path.clone() }]
+                vec![Action::LoadSavedGame { index: d.selected.filter(|&i| i < d.files.len()) }]
             }
             (WonDialog::LobbyFile(d), Message::FileRequestDelete) => {
-                if let Some(idx) = d.selected {
-                    if idx < d.files.len() {
-                        d.confirm_delete = Some(idx);
-                    }
-                }
-                Vec::new()
+                vec![Action::DeleteSavedGame { index: d.selected.filter(|&i| i < d.files.len()) }]
             }
-            (WonDialog::LobbyFile(d), Message::FileConfirmDeleteYes) => {
-                let Some(idx) = d.confirm_delete.take() else { return Vec::new() };
-                if idx >= d.files.len() {
-                    return Vec::new();
-                }
-                let removed = d.files.remove(idx);
-                d.selected = if d.files.is_empty() { None } else { Some(idx.min(d.files.len() - 1)) };
-                vec![Action::DeleteSavedGame { name: removed.name, path: removed.path }]
-            }
-            (WonDialog::LobbyFile(d), Message::FileConfirmDeleteNo) => {
-                d.confirm_delete = None;
-                Vec::new()
-            }
-            (WonDialog::LobbyFile(d), Message::FileCancel) => {
-                if d.confirm_delete.is_some() {
-                    d.confirm_delete = None;
-                    Vec::new()
-                } else {
-                    vec![Action::DismissDialog]
-                }
-            }
+            (WonDialog::LobbyFile(_), Message::FileCancel) => vec![Action::DismissDialog],
 
             // ---- Status / Confirm / Error
             (WonDialog::Status(d), Message::StatusCancel) => {
@@ -1500,6 +1517,9 @@ impl WonDialogsScreen {
                     | WonDialog::Status(_)
                     | WonDialog::LanName(_)
                     | WonDialog::LanPort(_)
+                    | WonDialog::ChooseNetworkAdapter(_)
+                    | WonDialog::ConnectWait(_)
+                    | WonDialog::LobbyFile(_)
             ) {
                 Vec::new()
             } else {
@@ -1719,6 +1739,39 @@ impl WonDialogsScreen {
         layers.push(place_design([left + 25.0, top + 33.0, right - 56.0, top + 36.0], size, EtchedSeparator));
     }
 
+    /// GenericDialog.cfg's frame as the lobby draws it around a list dialog (measured at 1024 x 768): the dialog
+    /// back, the title (TitleFont) 30 in and 8 down (its glyphs 12 down), the close button (none on the connect dialog) 30 in from the
+    /// right and 10 down, the etched rule 27 down from 25 in to 55 from the right.
+    #[allow(clippy::too_many_arguments)]
+    fn push_list_dialog_frame<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        frame: [f32; 4],
+        title: &str,
+        close: Option<Message>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let won = &self.assets.won;
+        let [left, top, right, _] = frame;
+        layers.push(place_design(frame, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+        let title_px = (16.0 * sy).max(10.0);
+        layers.push(place_design(
+            [left + 30.0, top + 8.0, right - 57.0, top + 28.0],
+            size,
+            text(title.to_owned()).size(title_px).font(theme::sans(iced_core::font::Weight::Bold)).color(Color::WHITE),
+        ));
+        if let Some(close) = close {
+            layers.push(place_design(
+                [right - 50.0, top + 10.0, right - 30.0, top + 30.0],
+                size,
+                WonSpriteButton::new(won.close_button.clone(), Some(close)),
+            ));
+        }
+        layers.push(place_design([left + 25.0, top + 27.0, right - 55.0, top + 30.0], size, EtchedSeparator));
+    }
+
     /// A lobby input (InputBox in a sunken black frame) at `rect` (1024 x 768).
     #[allow(clippy::too_many_arguments)]
     fn push_lobby_input<'a, R: UiRenderer + 'static>(
@@ -1763,8 +1816,26 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
+        self.push_option_button(layers, key, label, on_press, rect, size, sx, sy);
+    }
+
+    /// The lobby's option button (`OptionButton`: translucent, MediumFont).
+    #[allow(clippy::too_many_arguments)]
+    fn push_option_button<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        key: &'static str,
+        label: &str,
+        on_press: Option<Message>,
+        rect: [f32; 4],
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
         let btn: Element<'a, Message, R> =
-            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), (12.0 * sy).max(9.0), sx, sy)
+            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), px, sx, sy)
+                .translucent(true)
                 .on_press_maybe(on_press)
                 .into();
         layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
@@ -2007,6 +2078,8 @@ impl WonDialogsScreen {
         layers.push(place_rect(cancel_btn, theme::scale_rect([517.0, 394.0, 617.0, 423.0], size)));
     }
 
+    /// The lobby's ChooseNetworkAdapterDialog: the Name / IP list (its header buttons, Name sorted ascending; the
+    /// rows in the lobby's order) over Activate and Cancel; measured at 1024 x 768.
     fn push_choose_adapter<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -2015,84 +2088,90 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let header = table_header(
-            row![
-                text(t.adapter_name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(4)),
-                text(t.adapter_ip.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(2)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]),
+        let won = &self.assets.won;
+        let text_px = self.list_text_px(sy);
+        self.push_list_dialog_frame(
+            layers,
+            LOBBY_ADAPTER_FRAME,
+            &t.adapter_title,
+            Some(Message::AdapterCancel),
+            size,
+            sx,
+            sy,
         );
-
-        let mut rows_col = column![].spacing(3.0 * sy).width(Length::Fill);
+        let [left, top, right, bottom] = LOBBY_ADAPTER_LIST;
+        layers.push(place_design(LOBBY_ADAPTER_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        let header_top = top + 2.0;
+        let header_bottom = header_top + LOBBY_ADAPTER_HEADER_HEIGHT;
+        let header = |rect: [f32; 4], label: &str, sorted: bool| -> Element<'a, Message, R> {
+            let mut cells: Vec<Element<'a, Message, R>> =
+                vec![NineSlicePanel::new(won.list_header.frames[0].clone(), sx, sy).into()];
+            if !label.is_empty() {
+                let mut line = row![lobby_text(label, text_px, Color::WHITE)].align_y(alignment::Vertical::Center);
+                if sorted {
+                    line = line.push(Space::new().width(Length::Fixed(7.0 * sx))).push(SortArrowUp { sx, sy });
+                }
+                cells.push(
+                    container(line)
+                        .padding([0.0, 4.0 * sx])
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .into(),
+                );
+            }
+            place_design(rect, size, Stack::with_children(cells))
+        };
+        layers.push(header([left + 2.0, header_top, LOBBY_ADAPTER_IP_LEFT, header_bottom], &t.adapter_name, true));
+        layers.push(header(
+            [LOBBY_ADAPTER_IP_LEFT, header_top, LOBBY_ADAPTER_IP_RIGHT, header_bottom],
+            &t.adapter_ip,
+            false,
+        ));
+        layers.push(header([LOBBY_ADAPTER_IP_RIGHT, header_top, right - 2.0, header_bottom], "", false));
         for (idx, adapter) in d.adapters.iter().enumerate() {
-            let selected = d.selected == Some(idx);
+            let row_top = header_bottom + 2.0 + idx as f32 * LOBBY_LIST_TEXT_ROW;
+            if row_top + LOBBY_LIST_TEXT_ROW > bottom - 2.0 {
+                break;
+            }
             let name = adapter.display_name(t).to_owned();
-            let ip = adapter.ip_text.clone();
-            let row_view = row![
-                text(name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::FillPortion(4)),
-                text(ip)
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_norm)
-                    .color(SUBHEADER_COLOR)
-                    .width(Length::FillPortion(2)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]);
-            let btn = selectable_row_button(row_view, selected, idx % 2 == 1, Message::AdapterSelect(idx));
-            let item: Element<'_, Message, R> =
-                if let Some(&key) = ADAPTER_ROW_KEYS.get(idx) { ProbeWrap::new(key, name, btn).into() } else { btn };
-            rows_col = rows_col.push(item);
+            let cells = row![
+                container(lobby_text(&name, text_px, Color::WHITE))
+                    .width(Length::Fixed((LOBBY_ADAPTER_IP_LEFT - left - LOBBY_LIST_TEXT_LEFT + 2.0) * sx)),
+                lobby_text(&adapter.ip_text, text_px, Color::WHITE),
+            ];
+            let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
+            let key = ADAPTER_ROW_KEYS.get(idx).copied();
+            let row =
+                lobby_list_row(rect, size, sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
+            layers.push(row);
         }
+        let [activate, cancel] = LOBBY_ADAPTER_BUTTONS;
+        self.push_lobby_button(
+            layers,
+            "won_adapter_ok",
+            &t.adapter_activate,
+            Some(Message::AdapterConfirm),
+            activate,
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_button(
+            layers,
+            "won_adapter_cancel",
+            &t.cancel,
+            Some(Message::AdapterCancel),
+            cancel,
+            size,
+            sx,
+            sy,
+        );
+    }
 
-        let list_box = container(scrollable(rows_col).width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([4.0 * sy, 4.0 * sx])
-            .style(list_box_style);
-
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let activate_btn = SkinnedButton::new(btn_skin.clone(), "won_adapter_ok", t.adapter_activate.clone())
-            .on_press(Message::AdapterConfirm);
-        let cancel_btn =
-            SkinnedButton::new(btn_skin, "won_adapter_cancel", t.cancel.clone()).on_press(Message::AdapterCancel);
-
-        let body = column![
-            centered_title(&t.adapter_title, sy, font_bold),
-            Space::new().height(10.0 * sy),
-            header,
-            Space::new().height(4.0 * sy),
-            list_box,
-            Space::new().height(14.0 * sy),
-            row![
-                Space::new().width(Length::Fill),
-                container(activate_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(24.0 * sx),
-                container(cancel_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([22.0 * sy, 26.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+    /// The lobby's lists' text size (DefaultFont).
+    fn list_text_px(&self, sy: f32) -> f32 {
+        self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32
     }
 
     fn push_lobby_options<'a, R: UiRenderer + 'static>(
@@ -2383,6 +2462,9 @@ impl WonDialogsScreen {
         .into()
     }
 
+    /// The lobby's EELobbyConnectDialog: the seated players' lines (the ready, searching or failed image and the
+    /// name) over its one button (the dialog's default), Abort Launch for the host, Leave Game for a player; no
+    /// close button (the lobby hides it: the player must press the button). Measured at 1024 x 768.
     fn push_connect_wait<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -2391,161 +2473,59 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
-        let (done, total) = d.connected_counts();
-        let pct = (d.progress_fraction() * 100.0).round() as u32;
-
-        // Visual progress bar using FillPortion
-        let filled_portion = ((d.progress_fraction() * 100.0).round() as u16).clamp(0, 100);
-        let empty_portion = 100u16.saturating_sub(filled_portion);
-        let mut bar_row = row![].width(Length::Fill).height(Length::Fixed(16.0 * sy));
-        if filled_portion > 0 {
-            bar_row = bar_row.push(
-                container(Space::new().width(Length::Fill).height(Length::Fill))
-                    .width(Length::FillPortion(filled_portion))
-                    .height(Length::Fill)
-                    .style(|_| container::Style { background: Some(PROGRESS_FILL_BG.into()), ..Default::default() }),
-            );
-        }
-        if empty_portion > 0 {
-            bar_row = bar_row.push(
-                container(Space::new().width(Length::Fill).height(Length::Fill))
-                    .width(Length::FillPortion(empty_portion))
-                    .height(Length::Fill),
-            );
-        }
-        let progress_bar = container(bar_row).width(Length::Fill).style(|_| container::Style {
-            background: Some(PROGRESS_TRACK_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        });
-
         let t = &self.texts;
-        let header = table_header(
-            row![
-                text(t.players_heading.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(4)),
-                text(t.ping.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(2)),
-                text(t.status.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(3)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]),
-        );
-
-        let mut rows_col = column![].spacing(4.0 * sy).width(Length::Fill);
+        let won = &self.assets.won;
+        let text_px = self.list_text_px(sy);
+        self.push_list_dialog_frame(layers, LOBBY_CONNECT_FRAME, &t.connect_title, None, size, sx, sy);
+        let [left, top, right, bottom] = LOBBY_CONNECT_LIST;
+        layers.push(place_design(LOBBY_CONNECT_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
         for (idx, p) in d.players.iter().enumerate() {
-            let ping_str = p.ping_ms.map_or_else(|| "--".to_owned(), |ms| ms.to_string());
-            let row_box = container(
-                row![
-                    text(p.name.clone())
-                        .size((13.0 * sy).max(10.0))
-                        .font(font_norm)
-                        .color(Color::WHITE)
-                        .width(Length::FillPortion(4)),
-                    text(ping_str)
-                        .size((13.0 * sy).max(10.0))
-                        .font(font_norm)
-                        .color(MUTED_TEXT)
-                        .width(Length::FillPortion(2)),
-                    text(p.state.label(t).to_owned())
-                        .size((13.0 * sy).max(10.0))
-                        .font(font_bold)
-                        .color(p.state.color())
-                        .width(Length::FillPortion(3)),
-                ]
-                .padding([6.0 * sy, 10.0 * sx]),
-            )
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some((if idx % 2 == 1 { ROW_ALT_BG } else { Color::TRANSPARENT }).into()),
-                ..Default::default()
-            });
-
-            let item: Element<'_, Message, R> = if let Some(&key) = CONNECT_ROW_KEYS.get(idx) {
-                ProbeWrap::new(key, format!("{}: {}", p.name, p.state.label(t)), row_box).into()
-            } else {
-                row_box.into()
+            let row_top = top + LOBBY_LIST_FIRST + idx as f32 * LOBBY_LIST_ICON_ROW;
+            if row_top + LOBBY_LIST_ICON_ROW > bottom - 2.0 {
+                break;
+            }
+            let icon = match p.state {
+                ConnectPlayerState::Connected => won.ready_icon.clone(),
+                ConnectPlayerState::Connecting => won.searching_icon.clone(),
+                ConnectPlayerState::TimedOut | ConnectPlayerState::Failed => won.failed_icon.clone(),
             };
-            rows_col = rows_col.push(item);
-        }
-
-        let list_box = container(scrollable(rows_col).width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([4.0 * sy, 4.0 * sx])
-            .style(list_box_style);
-
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let leave_btn: Element<'_, Message, R> =
-            SkinnedButton::new(btn_skin.clone(), "won_connect_leave", t.leave_game.clone())
-                .on_press(Message::ConnectLeaveGame)
+            layers.push(place_design(
+                [left + LOBBY_LIST_ICON_LEFT, row_top, left + LOBBY_LIST_ICON_LEFT + 16.0, row_top + 16.0],
+                size,
+                image(icon).width(Length::Fill).height(Length::Fill),
+            ));
+            let name: Element<'a, Message, R> = container(lobby_text(&p.name, text_px, Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
                 .into();
-
-        let actions_row: Element<'_, Message, R> = if d.is_host {
-            let abort_btn: Element<'_, Message, R> =
-                SkinnedButton::new(btn_skin, "won_connect_abort", t.abort_launch.clone())
-                    .on_press(Message::ConnectAbortLaunch)
-                    .into();
-            row![
-                Space::new().width(Length::Fill),
-                container(abort_btn).width(Length::Fixed(186.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(24.0 * sx),
-                container(leave_btn).width(Length::Fixed(186.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(Length::Fill),
-            ]
-            .into()
+            let key = CONNECT_ROW_KEYS.get(idx).copied();
+            layers.push(place_design(
+                [left + LOBBY_LIST_ICON_TEXT_LEFT, row_top, right - 2.0, row_top + LOBBY_LIST_ICON_ROW],
+                size,
+                match key {
+                    Some(key) => ProbeWrap::new(key, p.name.clone(), name).into(),
+                    None => name,
+                },
+            ));
+        }
+        let (key, label, message) = if d.is_host {
+            ("won_connect_abort", &t.abort_launch, Message::ConnectAbortLaunch)
         } else {
-            row![
-                Space::new().width(Length::Fill),
-                container(leave_btn).width(Length::Fixed(196.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(Length::Fill),
-            ]
-            .into()
+            ("won_connect_leave", &t.leave_game, Message::ConnectLeaveGame)
         };
-
-        let body = column![
-            centered_title(&t.connect_title, sy, font_bold),
-            Space::new().height(8.0 * sy),
-            row![
-                text(d.game_name.clone()).size((14.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
-                Space::new().width(Length::Fill),
-                text(format!("{done} / {total} ({pct}%)"))
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(if d.has_failure() { STATUS_FAILED_COLOR } else { TITLE_GOLD }),
-            ],
-            Space::new().height(6.0 * sy),
-            progress_bar,
-            Space::new().height(6.0 * sy),
-            text(d.status_text.clone()).size((12.0 * sy).max(10.0)).font(font_norm).color(MUTED_TEXT),
-            Space::new().height(10.0 * sy),
-            header,
-            Space::new().height(4.0 * sy),
-            list_box,
-            Space::new().height(14.0 * sy),
-            actions_row,
-        ]
-        .padding([20.0 * sy, 26.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+        // its button has no type: the lobby's PushButton (MenuButtons.png, opaque), drawn in its Default state (the
+        // dialog's default button), its text on one line
+        let px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
+        let btn: Element<'a, Message, R> = WonButton::new(won.menu_button.clone(), label.to_owned(), px, sx, sy)
+            .single_line(true)
+            .default_button(true)
+            .on_press(message)
+            .into();
+        layers.push(place_design(LOBBY_CONNECT_BUTTON, size, ProbeWrap::new(key, label.to_owned(), btn)));
     }
 
+    /// The lobby's EELobbyFileDialog: the saved games' names over Delete, Load and Cancel (each always enabled, as
+    /// the lobby's: Load and Delete act on the selected entry); measured at 1024 x 768.
     fn push_lobby_file<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -2554,161 +2534,43 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_LARGE_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let header = table_header(
-            row![
-                text(t.name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(4)),
-                text(t.map_type.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(3)),
-                text(t.players.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(2)),
-                // the date's column (the lobby has no heading for it)
-                Space::new().width(Length::FillPortion(3)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]),
-        );
-
-        let mut rows_col = column![].spacing(3.0 * sy).width(Length::Fill);
-        for (idx, file) in d.files.iter().enumerate() {
-            let selected = d.selected == Some(idx);
-            let row_view = row![
-                text(file.name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::FillPortion(4)),
-                text(file.map.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_norm)
-                    .color(SUBHEADER_COLOR)
-                    .width(Length::FillPortion(3)),
-                text(file.players.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_norm)
-                    .color(Color::WHITE)
-                    .width(Length::FillPortion(2)),
-                text(file.date.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_norm)
-                    .color(MUTED_TEXT)
-                    .width(Length::FillPortion(3)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]);
-            let btn = selectable_row_button(row_view, selected, idx % 2 == 1, Message::FileSelect(idx));
-            let item: Element<'_, Message, R> = if let Some(&key) = FILE_ROW_KEYS.get(idx) {
-                ProbeWrap::new(key, file.name.clone(), btn).into()
-            } else {
-                btn
-            };
-            rows_col = rows_col.push(item);
-        }
-
-        let list_box = container(scrollable(rows_col).width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([4.0 * sy, 4.0 * sx])
-            .style(list_box_style);
-
-        let has_sel = d.selected_file().is_some();
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let mut load_btn = SkinnedButton::new(btn_skin.clone(), "won_file_load", t.load.clone());
-        if has_sel {
-            load_btn = load_btn.on_press(Message::FileLoad);
-        }
-        let mut delete_btn = SkinnedButton::new(btn_skin.clone(), "won_file_delete", t.delete.clone());
-        if has_sel {
-            delete_btn = delete_btn.on_press(Message::FileRequestDelete);
-        }
-        let cancel_btn =
-            SkinnedButton::new(btn_skin, "won_file_cancel", t.cancel.clone()).on_press(Message::FileCancel);
-
-        let body = column![
-            centered_title(&t.file_title, sy, font_bold),
-            Space::new().height(10.0 * sy),
-            header,
-            Space::new().height(4.0 * sy),
-            list_box,
-            Space::new().height(14.0 * sy),
-            row![
-                Space::new().width(Length::Fill),
-                container(load_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(18.0 * sx),
-                container(delete_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(18.0 * sx),
-                container(cancel_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([20.0 * sy, 26.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
-
-        // Nested Yes/No delete confirmation modal
-        if let Some(del_idx) = d.confirm_delete {
-            if let Some(target) = d.files.get(del_idx) {
-                layers.push(
-                    container(Space::new().width(Length::Fill).height(Length::Fill))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .style(|_| container::Style {
-                            background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.55).into()),
-                            ..Default::default()
-                        })
-                        .into(),
-                );
-                let confirm_rect = theme::scale_rect(RECT_NESTED_CONFIRM, size);
-                layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), confirm_rect));
-                let flat_skin = theme::flat_button_skin(0.75, (14.0 * sy).max(10.0));
-                let yes_btn = FlatButton::new(flat_skin.clone(), "won_file_confirm_yes", t.yes.clone())
-                    .on_press(Message::FileConfirmDeleteYes);
-                let no_btn = FlatButton::new(flat_skin, "won_file_confirm_no", t.no.clone())
-                    .on_press(Message::FileConfirmDeleteNo);
-                let confirm_body = column![
-                    centered_title(&t.delete_title, sy, font_bold),
-                    Space::new().height(16.0 * sy),
-                    container(
-                        text(t.delete_details.clone()).size((14.0 * sy).max(10.0)).font(font_norm).color(Color::WHITE),
-                    )
-                    .width(Length::Fill)
-                    .align_x(alignment::Horizontal::Center),
-                    Space::new().height(8.0 * sy),
-                    container(
-                        text(target.name.clone()).size((14.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
-                    )
-                    .width(Length::Fill)
-                    .align_x(alignment::Horizontal::Center),
-                    Space::new().height(Length::Fill),
-                    row![
-                        Space::new().width(Length::Fill),
-                        container(yes_btn).width(Length::Fixed(120.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                        Space::new().width(20.0 * sx),
-                        container(no_btn).width(Length::Fixed(120.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                        Space::new().width(Length::Fill),
-                    ],
-                ]
-                .padding([24.0 * sy, 24.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill);
-                layers.push(place_rect(confirm_body, confirm_rect));
+        let text_px = self.list_text_px(sy);
+        self.push_list_dialog_frame(layers, LOBBY_FILE_FRAME, &t.file_title, Some(Message::FileCancel), size, sx, sy);
+        let [left, top, right, bottom] = LOBBY_FILE_LIST;
+        layers.push(place_design(LOBBY_FILE_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        for (idx, name) in d.files.iter().enumerate() {
+            let row_top = top + LOBBY_LIST_FIRST + idx as f32 * LOBBY_LIST_TEXT_ROW;
+            if row_top + LOBBY_LIST_TEXT_ROW > bottom - 2.0 {
+                break;
             }
+            let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
+            let key = FILE_ROW_KEYS.get(idx).copied();
+            let cells = row![lobby_text(name, text_px, Color::WHITE)];
+            layers.push(lobby_list_row(
+                rect,
+                size,
+                sx,
+                d.selected == Some(idx),
+                Message::FileSelect(idx),
+                key,
+                name.clone(),
+                cells,
+            ));
         }
+        let [delete, load, cancel] = LOBBY_FILE_BUTTONS;
+        self.push_lobby_button(
+            layers,
+            "won_file_delete",
+            &t.delete,
+            Some(Message::FileRequestDelete),
+            delete,
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_button(layers, "won_file_load", &t.load, Some(Message::FileLoad), load, size, sx, sy);
+        self.push_lobby_button(layers, "won_file_cancel", &t.cancel, Some(Message::FileCancel), cancel, size, sx, sy);
     }
 
     fn push_status<'a, R: UiRenderer + 'static>(
@@ -2792,11 +2654,8 @@ impl WonDialogsScreen {
                 .align_x(alignment::Horizontal::Center)
                 .align_y(alignment::Vertical::Center),
         ));
-        let lbl_px = (12.0 * sy).max(9.0);
         for b in buttons {
-            let btn: Element<'a, Message, R> =
-                WonButton::new(won.option_button.clone(), b.label.clone(), lbl_px, sx, sy).on_press(b.on_press).into();
-            layers.push(place_design(b.rect, size, ProbeWrap::new(b.key, b.label, btn)));
+            self.push_option_button(layers, b.key, &b.label, Some(b.on_press), b.rect, size, sx, sy);
         }
     }
 
@@ -2918,6 +2777,108 @@ impl WonDialogsScreen {
 // Shared View Helpers
 // =====================================================================================================================
 
+/// A lobby list's text (DefaultFont, `px` high).
+fn lobby_text<'a, R: UiRenderer + 'static>(
+    value: &str,
+    px: f32,
+    color: Color,
+) -> iced_widget::Text<'a, iced_core::Theme, R> {
+    text(value.to_owned()).size(px.max(8.0)).font(theme::sans(iced_core::font::Weight::Normal)).color(color)
+}
+
+/// One selectable row of a lobby list at `rect` (1024 x 768), its text `LOBBY_LIST_TEXT_LEFT` in. The lobby's
+/// lists select in their SelectionColor, black on their black: a selected row looks as the others.
+#[allow(clippy::too_many_arguments)]
+fn lobby_list_row<'a, R: UiRenderer + 'static>(
+    rect: [f32; 4],
+    size: Size,
+    sx: f32,
+    selected: bool,
+    on_press: Message,
+    key: Option<&'static str>,
+    label: String,
+    cells: impl Into<Element<'a, Message, R>>,
+) -> Element<'a, Message, R> {
+    let row_button = button(
+        container(cells)
+            .padding(iced_core::Padding { left: (LOBBY_LIST_TEXT_LEFT - 3.0) * sx, ..Default::default() })
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center),
+    )
+    .on_press(on_press)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .padding(0)
+    .style(move |_, _| button::Style {
+        background: selected.then_some(LOBBY_LIST_SELECTION.into()),
+        text_color: Color::WHITE,
+        ..Default::default()
+    });
+    let item: Element<'a, Message, R> = match key {
+        Some(key) => ProbeWrap::new(key, label, row_button).into(),
+        None => row_button.into(),
+    };
+    place_design(rect, size, item)
+}
+
+/// The lobby's lists' SelectionColor background (black).
+const LOBBY_LIST_SELECTION: Color = Color::BLACK;
+
+/// The list header's ascending sort mark (a 7 x 4 white triangle, its point up).
+struct SortArrowUp {
+    sx: f32,
+    sy: f32,
+}
+
+impl<M, R: UiRenderer> iced_core::Widget<M, iced_core::Theme, R> for SortArrowUp {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(7.0 * self.sx), Length::Fixed(4.0 * self.sy))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut iced_core::widget::Tree,
+        _renderer: &R,
+        _limits: &iced_core::layout::Limits,
+    ) -> iced_core::layout::Node {
+        iced_core::layout::Node::new(Size::new(7.0 * self.sx, 4.0 * self.sy))
+    }
+
+    fn draw(
+        &self,
+        _tree: &iced_core::widget::Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &iced_core::renderer::Style,
+        layout: iced_core::Layout<'_>,
+        _cursor: iced_core::mouse::Cursor,
+        _viewport: &iced_core::Rectangle,
+    ) {
+        let b = layout.bounds();
+        for k in 0..4 {
+            let half = k as f32 * self.sx;
+            renderer.fill_quad(
+                iced_core::renderer::Quad {
+                    bounds: iced_core::Rectangle {
+                        x: b.x + 3.0 * self.sx - half,
+                        y: b.y + k as f32 * self.sy,
+                        width: (2.0 * k as f32 + 1.0) * self.sx,
+                        height: self.sy,
+                    },
+                    ..Default::default()
+                },
+                iced_core::Background::Color(Color::WHITE),
+            );
+        }
+    }
+}
+
+impl<'a, M: 'a, R: UiRenderer + 'a> From<SortArrowUp> for Element<'a, M, R> {
+    fn from(w: SortArrowUp) -> Self {
+        Element::new(w)
+    }
+}
+
 fn centered_title<'a, R: UiRenderer + 'static>(title: &str, sy: f32, font: Font) -> Element<'a, Message, R> {
     container(text(title.to_owned()).size((20.0 * sy).max(12.0)).font(font).color(TITLE_GOLD))
         .width(Length::Fill)
@@ -2935,17 +2896,6 @@ fn toggle_row<'a, R: UiRenderer + 'static>(
 ) -> Element<'a, Message, R> {
     container(SkinnedToggle::new(skin.clone(), key, label, checked).on_press(on_press))
         .height(Length::Fixed(24.0 * sy))
-        .into()
-}
-
-fn table_header<'a, R: UiRenderer + 'static>(content: impl Into<Element<'a, Message, R>>) -> Element<'a, Message, R> {
-    container(content)
-        .width(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(HEADER_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
         .into()
 }
 

@@ -327,12 +327,36 @@ family.
   covers the WON lobby that read the lobby's dialog stack (a UI-thread local) as empty, dropped the covering stack
   and cleared the click (an iced lobby dialog's Cancel never ran). The fixture now leaves the lobby's screens to the
   lobby's own wait filter.
-- **Still excluded, not wired into the game:** the iced ConnectWait, LobbyFile and ChooseNetworkAdapter dialogs: the
-  lobby runs its own dialogs for them (no lanview dialog kind is pushed, live.rs maps none), so iced never draws them
-  in the game. Wiring each needs its kind pushed at the lobby's call and its action carried into the lobby's dialog,
-  as for the LAN name and port.
+- **Still excluded, not wired into the game** (wired in 5d): the iced ConnectWait, LobbyFile and
+  ChooseNetworkAdapter dialogs.
 - `tools/iced_view_coverage.py --check` now refuses transient / host-dependent / happy-path / open-item reasons, a
   milestone shared by two views and a stale `iced-views.md`.
+
+#### 5d. The last coverable views (`iced7-views`, 2026-12-09)
+
+- **Shared holds, the same in both runs (TEST ONLY, the test profile).** `loadhold` (iced7-mp: the load waits after
+  reporting 100%, before kMessageStartLoadingResponse), `wonhold 1|0` (eeglue::hold_connect_status: the players'
+  connection statuses the launch's connect dialog is told wait), `wongametype <n>` (the lobby's own
+  ChangeGameType), `chatobserver` (the chat's observer question answered yes), `EE_TEST_FAKE_ADAPTER` (one adapter
+  added to the lobby's list, both ends). `lan_game.py --launch-holds` (with `--lobby-only`) seeds both ends, holds
+  the connect dialog, then the load, halts both at PT 60 and opens the host's pause menu.
+- **New live milestones** (identity rows, EXPECTED_VIEWS): host-splash-mp / joiner-splash-mp, host-pause-menu-mp,
+  host-connect-wait / joiner-connect-wait, host-dialog-adapter, host-dialog-file (won); chat-input-observer (iced).
+  Excluded views: 11 -> 5 (the three editor sub-dialogs that are not toolkit tabs; Lobby Options Chat / Friends: the
+  toolkit has no such tab in any context, CommonOptions.cfg / LanOptions.cfg / InternetOptions.cfg).
+- **Wired:** the lobby's ChooseNetworkAdapterDialog, EELobbyConnectDialog and EELobbyFileDialog push their kind
+  with the lobby's dialog (lanview::push_dialog_on, a LobbyDlgRef); iced WonDialogs reads their rows from the
+  lobby's lists and presses the lobby's own buttons (Activate selects the row; Load / Delete select the entry; the
+  file delete question is pushed as the lobby's YesNo). The iced game room's Game Type goes through the lobby's
+  ChangeGameType (it set the option directly, skipping the file dialog).
+- **Fixed on the way:** the lobby's option buttons in every WonDialogs prompt and box are its OptionButton
+  (translucent, MediumFont 15 px; they were 12 px over the bare back); the LAN game list selects nothing until a
+  click and draws its selection black (the lobby's SelectionColor), not hilight blue; the loading screen's bars and
+  rows drawn as the toolkit's (iced7-mp); three load flakes in the harness (the training queue's clicks, the iced
+  join, the MP pause menu's first frame).
+- **Found, not done:** the iced LAN list's columns show the game's status where the lobby's show its starting epoch
+  and map type (and the skill mark): joiner-lan-password / joiner-dialog-error stay near 3%. The LAN screen's
+  Options page (host-lobby-options 2.55%) sets the floor of the dialogs drawn over it (lan name / port, adapter).
 
 ### 6. Then: default on, and Phase 3
 

@@ -1743,6 +1743,24 @@ pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
     weak.upgrade().map(LobbyCtlRef)
 }
 
+/// The game room's Game Type set to `selection` as its combo box sets it (`ChangeGameType`: a saved game through
+/// the file dialog), on the options panel of the game this player is in.
+pub(crate) fn choose_game_type(selection: isize) {
+    let panels: Vec<Arc<EeWonLobbyCtl>> = {
+        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(map) = guard.as_ref() else { return };
+        map.values().filter_map(Weak::upgrade).filter(|c| c.kind == Kind::GameOptions && c.in_game.get()).collect()
+    };
+    for panel in panels {
+        let combo = panel.option_combo(0);
+        if combo != 0 {
+            panel.op(Op::ComboSetSel, combo, selection, 0);
+            panel.change_game_type();
+            return;
+        }
+    }
+}
+
 /// The active staging control's `BottomTabCtrl` (`Game Options` / `Team Chat`), if in a game.
 pub(crate) fn active_staging_bottom_tab() -> Option<Arc<ee_won_gui::tabobj::EeWonTabCtrl>> {
     let staging_ctls: Vec<Arc<EeWonLobbyCtl>> = {
