@@ -193,7 +193,24 @@ fn pixels_briefing_and_hints_pages() {
         let mut ui = simulator(&dlg);
         check(&mut ui, "scenario_intro_hints")
     };
-    assert_ne!(briefing, hints);
+    let history = {
+        let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
+        dlg.update(Message::Press(2));
+        let mut ui = simulator(&dlg);
+        check(&mut ui, "scenario_intro_history")
+    };
+    let map = {
+        let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
+        dlg.update(Message::Press(0));
+        let mut ui = simulator(&dlg);
+        check(&mut ui, "scenario_intro_map")
+    };
+    let all = [("briefing", &briefing), ("hints", &hints), ("history", &history), ("map", &map)];
+    for i in 0..all.len() {
+        for j in (i + 1)..all.len() {
+            assert_ne!(all[i].1, all[j].1, "{} and {} should differ", all[i].0, all[j].0);
+        }
+    }
 }
 
 #[test]

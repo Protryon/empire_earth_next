@@ -461,7 +461,20 @@ fn golden_snapshots_for_editor_subscreens() {
         hashes.push((name, h));
     }
 
-    // All 6 subscreen renders produce distinct pixel hashes
+    screen.update(Message::SelectSubscreen(SubscreenKind::Players));
+    for (page, name) in [
+        (PlayersPage::Diplomacy, "editor_subscreens_players_page2"),
+        (PlayersPage::Ai, "editor_subscreens_players_ai"),
+        (PlayersPage::GameOptions, "editor_subscreens_players_options"),
+    ] {
+        screen.update(Message::SelectPlayersPage(page));
+        let mut ui: Simulator<'_, Message, Theme, Cpu> =
+            Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+        let h = check_snapshot(&mut ui, name);
+        hashes.push((name, h));
+    }
+
+    // All 9 subscreen/players-page renders produce distinct pixel hashes
     for i in 0..hashes.len() {
         for j in (i + 1)..hashes.len() {
             assert_ne!(hashes[i].1, hashes[j].1, "{} and {} should differ", hashes[i].0, hashes[j].0);

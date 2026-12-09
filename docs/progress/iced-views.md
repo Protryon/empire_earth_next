@@ -1,11 +1,10 @@
-# Iced UI View Inventory
-
-Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
+Wrote /home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/docs/progress/iced-views.md
+n). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 96
 - **Covered by live parity milestone**: 78
 - **Explicitly excluded (with reason)**: 18
-- **Backed by snapshot golden**: 91/96
+- **Backed by snapshot golden**: 92/96
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -26,8 +25,8 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `custom_campaign_default` | `custom_campaign` | 34 | Choose Custom Campaign Dialog | `iced:custom-campaign` | `custom_campaign_first` | `custom_campaign_tests::pixels_first_and_second_selected` |  |
 | `scenario_intro_briefing` | `scenario_intro` | 19 | Scenario Intro — Briefing Page | `iced:scenario-intro` | `scenario_intro_briefing` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
 | `scenario_intro_hints` | `scenario_intro` | 19 | Scenario Intro — Hints Page | `iced:scenario-intro-hints` | `scenario_intro_hints` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
-| `scenario_intro_history` | `scenario_intro` | 19 | Scenario Intro — History Page | `iced:scenario-intro-history` | `scenario_intro_hints` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
-| `scenario_intro_map` | `scenario_intro` | 19 | Scenario Intro — Map Page | `iced:scenario-intro-map` | `scenario_intro_briefing` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
+| `scenario_intro_history` | `scenario_intro` | 19 | Scenario Intro — History Page | `iced:scenario-intro-history` | `scenario_intro_history` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
+| `scenario_intro_map` | `scenario_intro` | 19 | Scenario Intro — Map Page | `iced:scenario-intro-map` | `scenario_intro_map` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
 | `file_picker_load_game` | `file_picker` | 13 | Load Saved Game Screen | `iced:load-game` | `load_game_plain` | `file_picker_tests::pixels_load_game_and_scenario_picker` |  |
 | `file_picker_scenario_picker` | `file_picker` | 20 | Play Scenario Picker Screen | `iced:scenario-picker` | `scenario_picker_plain` | `file_picker_tests::pixels_load_game_and_scenario_picker` |  |
 | `save_game_dialog` | `save_game` | 3 | In-Game Save Game Dialog | `iced:save-game` | `save_game_populated` | `save_game_tests::pixels_populated_and_empty` |  |
@@ -37,9 +36,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `post_game_timeline` | `post_game` | 25 | Post-Game Summary — Timeline Tab | `iced:post-game-timeline` | `post_game_timeline` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `post_game_military` | `post_game` | 25 | Post-Game Summary — Military Tab | `iced:post-game-military` | `post_game_military` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `post_game_economy` | `post_game` | 25 | Post-Game Summary — Economy Tab | `iced:post-game-economy` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
-| `post_game_epoch` | `post_game` | 25 | Post-Game Summary — Epoch Tab | `iced:post-game-epoch` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
-| `post_game_society` | `post_game` | 25 | Post-Game Summary — Society Tab | `iced:post-game-society` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
-| `post_game_misc` | `post_game` | 25 | Post-Game Summary — Misc Tab | `iced:post-game-misc` | `post_game_defeat_economy` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_epoch` | `post_game` | 25 | Post-Game Summary — Epoch Tab | `iced:post-game-epoch` | `post_game_epoch` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_society` | `post_game` | 25 | Post-Game Summary — Society Tab | `iced:post-game-society` | `post_game_society` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
+| `post_game_misc` | `post_game` | 25 | Post-Game Summary — Misc Tab | `iced:post-game-misc` | `post_game_misc` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `pause_menu_sp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Single Player) | `iced:pause-menu` | `pause_menu_plain` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
 | `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | — | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` | Deferred: requires live multiplayer gameplay beyond --lobby-only |
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
@@ -67,9 +66,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `editor_triggers_objects` | `editor_triggers` | — | Scenario Editor — Triggers > Objects Sub-Tab | `iced:editor-triggers-objects` | `editor_triggers_objects` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_triggers_areas` | `editor_triggers` | — | Scenario Editor — Triggers > Areas Sub-Tab | `iced:editor-triggers-areas` | `editor_triggers_areas` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_players_tab` | `editor_subscreens` | — | Scenario Editor — Players Tab (Page 1: Resources & Epochs) | `iced:editor-players-tab` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
-| `editor_players_page2` | `editor_subscreens` | — | Scenario Editor — Players > Page 2 (Names, Civilizations, CPU/LOS, AI Engine) | `iced:editor-players-page2` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
-| `editor_players_ai` | `editor_subscreens` | — | Scenario Editor — Players > AI Settings Sub-Page | `iced:editor-players-ai` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
-| `editor_players_options` | `editor_subscreens` | — | Scenario Editor — Players > Game Options & Mutual Diplomacy Sub-Page | `iced:editor-players-options` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_page2` | `editor_subscreens` | — | Scenario Editor — Players > Page 2 (Names, Civilizations, CPU/LOS, AI Engine) | `iced:editor-players-page2` | `editor_subscreens_players_page2` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_ai` | `editor_subscreens` | — | Scenario Editor — Players > AI Settings Sub-Page | `iced:editor-players-ai` | `editor_subscreens_players_ai` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_options` | `editor_subscreens` | — | Scenario Editor — Players > Game Options & Mutual Diplomacy Sub-Page | `iced:editor-players-options` | `editor_subscreens_players_options` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
 | `editor_areas_tab` | `editor_subscreens` | — | Scenario Editor — Areas Sub-Dialog (Standalone) | — | `editor_subscreens_areas` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | No separate top-level toolkit tab; live Areas UI is covered by editor-triggers-areas |
 | `editor_instructions_tab` | `editor_subscreens` | — | Scenario Editor — Instructions Tab | `iced:editor-instructions-tab` | `editor_subscreens_instructions` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
 | `editor_groups_tab` | `editor_subscreens` | — | Scenario Editor — Groups Sub-Dialog (Standalone) | — | `editor_subscreens_groups` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | No separate top-level toolkit tab; live Units UI is covered by editor-units-tab |
@@ -95,7 +94,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | Deferred: saved-game/scenario lobby file browser not scripted in --lobby-only |
 | `won_dialog_lan_name_port` | `won_dialogs` | — | WON Dialog — LAN Name / LAN Port Prompts | — | — | `won_dialogs_tests::simulator_lan_name_and_lan_port_and_probes` | Transient input modals set inline during LAN setup |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | — | — | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` | Host-dependent multi-NIC adapter picker |
-| `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | — | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` | Small input modals verified via Simulator probe tests |
+| `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | `won_dialog_add_friend` | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` |  |
 | `won_dialog_message_box` | `won_dialogs` | — | WON Dialog — Status / Confirm / Error Message Boxes | — | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Transient error/confirm popups not triggered on happy-path LAN flow |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
 | `won_staging_host_ready` | `won_staging` | — | WON Staging — Host Ready (Launch Enabled) | `won:host-staging-ready` | `won_staging_host_1024x768` | `won_staging_tests::host_launch_and_kick_interactive_simulator` |  |
