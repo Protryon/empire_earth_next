@@ -34,6 +34,7 @@ mod golden;
 pub mod hud;
 pub mod lan_lobby;
 pub mod main_menu;
+pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
 pub mod random_map;
@@ -136,6 +137,8 @@ pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
 /// The WON Internet lobby & account screens (`ee_won_lobby` Internet/Login mode).
 pub const FORM_WON_INTERNET: u32 = won_internet::FORM_WON_INTERNET;
+/// The generic modal dialog (`EEUIFError`, `screens/dialog.rs`).
+pub const FORM_MODAL_DIALOG: u32 = modal_dialog::FORM_MODAL_DIALOG;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,9 +176,10 @@ pub enum ScreenId {
     WonInternet,
     WonDialogs,
     WonStaging,
+    ModalDialog,
 }
 
-const ALL_SCREENS: [ScreenId; 33] = [
+const ALL_SCREENS: [ScreenId; 34] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -209,6 +213,7 @@ const ALL_SCREENS: [ScreenId; 33] = [
     ScreenId::WonInternet,
     ScreenId::WonDialogs,
     ScreenId::WonStaging,
+    ScreenId::ModalDialog,
 ];
 
 impl ScreenId {
@@ -247,6 +252,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
             ScreenId::WonInternet => FORM_WON_INTERNET,
+            ScreenId::ModalDialog => FORM_MODAL_DIALOG,
             ScreenId::EditorTriggers | ScreenId::WonDialogs | ScreenId::WonStaging => return None,
         })
     }
@@ -284,6 +290,7 @@ impl ScreenId {
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
             FORM_WON_INTERNET => Some(ScreenId::WonInternet),
+            FORM_MODAL_DIALOG => Some(ScreenId::ModalDialog),
             _ => None,
         }
     }
@@ -341,6 +348,7 @@ impl ScreenId {
             ScreenId::WonInternet => s.mIcedWonInternet,
             ScreenId::WonDialogs => s.mIcedWonDialogs,
             ScreenId::WonStaging => s.mIcedWonStaging,
+            ScreenId::ModalDialog => s.mIcedModalDialog,
         };
         flag && !mailbox(|m| m.failed.contains(self))
     }
@@ -420,6 +428,7 @@ impl ScreenId {
             ScreenId::WonInternet => "WON Internet lobby",
             ScreenId::WonDialogs => "WON multiplayer dialogs",
             ScreenId::WonStaging => "multiplayer staging room",
+            ScreenId::ModalDialog => "modal dialog",
         }
     }
 }
