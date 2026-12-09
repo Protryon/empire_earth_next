@@ -233,7 +233,7 @@ fn clear_airport_queue_drops_idle_planes_of_the_kind() {
         queue_request(p, &mut w, u(1), u(n), 0);
     }
     assert!(clear_airport_queue(p, &mut w, u(1), 2));
-    assert_eq!(p.with(|a| a.slots[0].takeoff.iter().map(|i| i.unit as usize).collect::<Vec<_>>()), vec![11, 12]);
+    assert_eq!(p.with(|a| a.slots[0].takeoff.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![11, 12]);
     assert_eq!(w.units[&1].exiting, None);
     assert_eq!(w.units[&10].refs, 0);
     assert!(!clear_airport_queue(p, &mut w, u(1), 3));
@@ -270,7 +270,7 @@ fn takeoffs_clear_until_the_first_still_leaving() {
     w.unit(u(11)).hp = 0; // dead: dropped
     w.unit(u(12)).loc = [0.0, 0.0, 0.5]; // still climbing
     assert!(!update_takeoffs(p, &mut w, 1));
-    assert_eq!(p.with(|a| a.slots[1].takeoff.iter().map(|i| i.unit as usize).collect::<Vec<_>>()), vec![12]);
+    assert_eq!(p.with(|a| a.slots[1].takeoff.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![12]);
     assert!(w.units[&12].clearance);
     assert!(!w.units[&10].clearance);
     // type 2: by distance (sqrt 6) from the airport
@@ -285,17 +285,17 @@ fn takeoffs_clear_until_the_first_still_leaving() {
 fn landings_stop_at_the_first_landed_and_reroute_an_overfull_airport() {
     let (mut w, p) = world();
     p.with(|a| {
-        a.slots[0].landing.push_back(Item { unit: u(10), kind: 1 });
-        a.slots[0].landing.push_back(Item { unit: u(11), kind: 1 });
-        a.slots[0].landing.push_back(Item { unit: u(12), kind: 1 });
+        a.slots[0].landing.push_back(Item::new(u(10), 1));
+        a.slots[0].landing.push_back(Item::new(u(11), 1));
+        a.slots[0].landing.push_back(Item::new(u(12), 1));
     });
     w.unit(u(1)).cargo_room = -4; // overfull: -4 - 6 < -2
     w.unit(u(11)).container = true;
     assert!(update_landings(p, &mut w, 0));
     // plane 10 went to the nearest airport with room (3), plane 11 landed and left the queue, 12 is untouched
     assert_eq!(w.units[&10].rerouted, Some(u(3)));
-    assert_eq!(p.with(|a| a.slots[2].landing.iter().map(|i| i.unit as usize).collect::<Vec<_>>()), vec![10]);
-    assert_eq!(p.with(|a| a.slots[0].landing.iter().map(|i| i.unit as usize).collect::<Vec<_>>()), vec![10, 12]);
+    assert_eq!(p.with(|a| a.slots[2].landing.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![10]);
+    assert_eq!(p.with(|a| a.slots[0].landing.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![10, 12]);
     // the requeue at airport 3 revoked plane 10's clearance; plane 11 had it when it landed
     assert!(!w.units[&10].clearance);
     assert!(w.units[&11].clearance);
@@ -311,7 +311,7 @@ fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
     add_cargo_weight(p, &mut w, u(12));
     queue_request(p, &mut w, u(1), u(10), 0);
     queue_request(p, &mut w, u(1), u(11), 1);
-    p.with(|a| a.slots[0].landing.push_back(Item { unit: u(12), kind: 1 }));
+    p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), 1)));
     w.unit(u(12)).refs += 1;
     w.unit(u(1)).hp = 0;
     w.atc = Some(p.0);
@@ -337,7 +337,7 @@ fn replaced_planes_hand_over_their_entries_and_weight() {
     w.unit(u(11)).weight = 3;
     replace_units(p, &mut w, &[(u(10), u(11))]);
     assert_eq!(p.with(|a| a.used_cargo), 3);
-    assert_eq!(p.with(|a| a.slots[1].takeoff[0].unit), u(11));
+    assert_eq!(p.with(|a| a.slots[1].takeoff[0].unit_ptr()), u(11));
     assert_eq!((w.units[&10].refs, w.units[&11].refs), (0, 2));
     // no aircraft any more: out of every queue
     w.unit(u(12)).aircraft = false;
@@ -353,15 +353,15 @@ fn repair_turns_ids_into_units_and_drops_the_missing() {
     w.add(10, plane(2));
     let mut a = EeUnitsAtc::default();
     let mut s = Slot::new(u(0x1001));
-    s.landing.push_back(Item { unit: u(0x1000 + 10), kind: 1 });
-    s.landing.push_back(Item { unit: u(0x1099), kind: 1 });
+    s.landing.push_back(Item::new(u(0x1000 + 10), 1));
+    s.landing.push_back(Item::new(u(0x1099), 1));
     a.slots.push(s);
     a.slots.push(Slot::new(u(0x1077)));
     let p = AtcRef(alloc_atc(a));
     assert_eq!(repair_pointers(p, &mut w), 0);
     assert_eq!(p.with(|a| a.slots.len()), 1);
-    assert_eq!(p.with(|a| a.slots[0].airport), u(1));
-    assert_eq!(p.with(|a| a.slots[0].landing.iter().map(|i| i.unit as usize).collect::<Vec<_>>()), vec![10]);
+    assert_eq!(p.with(|a| a.slots[0].airport_ptr()), u(1));
+    assert_eq!(p.with(|a| a.slots[0].landing.iter().map(|i| i.unit.raw()).collect::<Vec<_>>()), vec![10]);
     assert_eq!((w.units[&1].refs, w.units[&10].refs), (1, 1));
 }
 
