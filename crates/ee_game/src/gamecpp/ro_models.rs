@@ -290,26 +290,22 @@ mod live {
         }
     }
 
-    /// Resolves a live `GETexture` handle to its renderer `TextureId`, using the positive cache on `EeGeTexture`
+    /// Resolves a live `EeGeTexture` to its renderer `TextureId`, using the positive cache on `EeGeTexture`
     /// and never negatively caching `None` so unnamed/unloaded textures retry cleanly on subsequent frames.
-    ///
-    /// # Safety
-    /// `tex_addr` is either `0` or a live `GETexture` handle.
-    unsafe fn resolve_ge_texture(tex_addr: usize) -> Option<ee_render::renderer::textures::TextureId> {
-        if tex_addr == 0 {
-            return None;
-        }
-        let tex_obj = cppobj::counted::<EeGeTexture>(tex_addr);
-        if let Some(id) = (*tex_obj).cached_render_texture() {
+    fn resolve_ge_texture(
+        tex_obj: &mut EeGeTexture,
+        lookup_name: impl FnOnce() -> Option<(String, ee_render::renderer::textures::TextureLoad)>,
+    ) -> Option<ee_render::renderer::textures::TextureId> {
+        if let Some(id) = tex_obj.cached_render_texture() {
             return Some(id);
         }
         // Resolve texture name outside the renderer lock (preserving lock order).
-        let named = ro_views::te_texture_named(tex_addr);
+        let named = lookup_name();
         let tex_id = named.as_ref().and_then(|(name, load)| {
             with_renderer(|r| r.textures_mut().named(name, *load, || model_texture_png(name)))
         });
         if let Some(id) = tex_id {
-            (*tex_obj).set_cached_render_texture(id);
+            tex_obj.set_cached_render_texture(id);
         }
         tex_id
     }
@@ -327,7 +323,13 @@ mod live {
         // SAFETY: the live rasterizer, its screen, and optional live GETexture handle
         let (state, (lod_bias, address_mode, color_mode, alpha_mode), tex_id) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
-            let tex_id = resolve_ge_texture(texture);
+            let tex_id = (texture != 0)
+                .then(|| {
+                    resolve_ge_texture(&mut *cppobj::counted::<EeGeTexture>(texture), || {
+                        ro_views::te_texture_named(texture)
+                    })
+                })
+                .flatten();
             (state, stage, tex_id)
         };
         let verts: Vec<ee_render::renderer::effects::EffectVertex> = vertices
@@ -583,7 +585,11 @@ mod live {
                 let mut resolve_mat = |m: RawMaterialDraw| -> MaterialDrawOverride {
                     let texture = match m.texture {
                         MaterialTex::Resolved(id) => id,
-                        MaterialTex::Unresolved(tex_addr) => resolve_ge_texture(tex_addr),
+                        MaterialTex::Unresolved(tex_addr) => {
+                            resolve_ge_texture(&mut *cppobj::counted::<EeGeTexture>(tex_addr), || {
+                                ro_views::te_texture_named(tex_addr)
+                            })
+                        }
                     };
                     MaterialDrawOverride {
                         texture: Some(texture),
@@ -646,7 +652,13 @@ mod live {
         // SAFETY: live rasterizer, screen, optional texture, and model handle (only used for procedural mesh sync).
         let (state, stage, model_id, resolved_tex) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
-            let resolved_tex = if !draw.materials.is_empty() { None } else { resolve_ge_texture(texture) };
+            let resolved_tex = if !draw.materials.is_empty() || texture == 0 {
+                None
+            } else {
+                resolve_ge_texture(&mut *cppobj::counted::<EeGeTexture>(texture), || {
+                    ro_views::te_texture_named(texture)
+                })
+            };
             let (existing_id, existing_dyn) = {
                 let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
                 (root.render_model_id(), root.dynamic_render_model_id())
@@ -828,110 +840,5 @@ mod live {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ee_render::ge::modobj::{EeGeModOp, EeGeModel};
-    use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
-    use ee_render::renderer::model_store::ModelStore;
-    use ee_render::renderer::models::{MeshData, MeshKey, MeshTable};
-    use ee_render::renderer::RecordTarget;
-    use std::ffi::c_void;
-
-    unsafe fn noop_host(
-        _owner: *mut c_void,
-        _op: EeGeModOp,
-        _obj: *mut c_void,
-        _a: isize,
-        _b: isize,
-        _c: isize,
-    ) -> isize {
-        0
-    }
-
-    fn dummy_loaded(meshes: &mut MeshTable, name: &[u8]) -> LoadedModel {
-        let key = MeshKey { name: name.to_vec(), ..MeshKey::default() };
-        let mesh = meshes.id(key.clone(), MeshData::default);
-        LoadedModel {
-            root: LoadedNode {
-                mesh,
-                name: name.to_vec(),
-                key,
-                center: [0.0; 3],
-                frame_radii: Vec::new(),
-                frame_boxes: Vec::new(),
-                internal_transforms: Vec::new(),
-                lods: Vec::new(),
-                materials: Vec::new(),
-                frame_count: 1,
-                vertex_count: 0,
-                sub_models: Vec::new(),
-            },
-        }
-    }
-
-    #[test]
-    fn effects_target_routes_static_model_through_dynamic_slot_without_touching_static_id() {
-        let mut meshes = MeshTable::default();
-        let mut store = ModelStore::default();
-        let static_id = store.insert(dummy_loaded(&mut meshes, b"volcano_crater"));
-        let dyn_id = store.insert_dynamic(dummy_loaded(&mut meshes, b"volcano_crater_uv1"));
-
-        // SAFETY: self-contained EeGeModel with no-op host, destroyed before test returns.
-        unsafe {
-            let model_ptr = EeGeModel::create(noop_host, 0x1000, 0);
-            let model = &mut *model_ptr;
-            model.set_render_model_id(Some(static_id));
-
-            // Models pass reuses the static ModelStore entry directly.
-            let models_plan = plan_model_slot(
-                RecordTarget::Models,
-                model.render_model_id(),
-                store.is_static(static_id),
-                true,
-                model.dynamic_render_model_id(),
-            );
-            assert_eq!(models_plan, ModelSlotPlan::UseStatic(static_id));
-
-            // Effects pass MUST NOT reuse static_id (reproduces the ro_models half of 91019c9eb):
-            // it plans SyncDynamic and writes only dynamic_render_model_id, leaving render_model_id intact.
-            let effects_plan = plan_model_slot(
-                RecordTarget::Effects,
-                model.render_model_id(),
-                store.is_static(static_id),
-                true,
-                model.dynamic_render_model_id(),
-            );
-            assert_eq!(effects_plan, ModelSlotPlan::SyncDynamic(None));
-            apply_model_slot(model, effects_plan, Some(dyn_id));
-            assert_eq!(model.render_model_id(), Some(static_id), "Effects must never overwrite static render_model_id");
-            assert_eq!(model.dynamic_render_model_id(), Some(dyn_id), "Effects must populate dynamic_render_model_id");
-
-            // Subsequent Effects pass reuses existing_dyn rather than static_id.
-            let effects_plan2 = plan_model_slot(
-                RecordTarget::Effects,
-                model.render_model_id(),
-                store.is_static(static_id),
-                true,
-                model.dynamic_render_model_id(),
-            );
-            assert_eq!(effects_plan2, ModelSlotPlan::SyncDynamic(Some(dyn_id)));
-
-            // Unregistered static-loaded model: Models lazily registers static_id, Effects syncs dynamic_id.
-            model.set_render_model_id(None);
-            model.set_dynamic_render_model_id(None);
-            let lazy_effects = plan_model_slot(RecordTarget::Effects, None, false, true, None);
-            assert_eq!(lazy_effects, ModelSlotPlan::SyncDynamic(None));
-            apply_model_slot(model, lazy_effects, Some(dyn_id));
-            assert_eq!(model.render_model_id(), None, "Effects must never lazily register into static render_model_id");
-            assert_eq!(model.dynamic_render_model_id(), Some(dyn_id));
-
-            let lazy_models = plan_model_slot(RecordTarget::Models, None, false, true, model.dynamic_render_model_id());
-            assert_eq!(lazy_models, ModelSlotPlan::RegisterStatic);
-            apply_model_slot(model, lazy_models, Some(static_id));
-            assert_eq!(model.render_model_id(), Some(static_id));
-            assert_eq!(model.dynamic_render_model_id(), Some(dyn_id));
-
-            EeGeModel::destroy(model_ptr);
-        }
-    }
-}
+#[path = "ro_models_tests.rs"]
+mod tests;

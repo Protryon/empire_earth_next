@@ -1919,69 +1919,10 @@ impl EeGeModel {
         key
     }
 
-    /// This GE model's mesh: every frame's vertex array (standard ones white, as the classic's copy), every level of
-    /// detail's polygon array.
-    ///
-    /// # Safety
-    /// The model's vertex arrays and polygon arrays are live.
-    pub unsafe fn mesh_data(&self) -> crate::renderer::models::MeshData {
-        use crate::geval::vertarr::{EeGePolygonArray, EeGeVertexArray};
-        use crate::renderer::models::{MeshData, ModelVertex};
-        let vertex_count = self.vertex_count();
-        let frame_count = self.frame_count();
-        let lod_count = self.lod_count();
-        let mut data = MeshData { vertex_count, frame_count, ..MeshData::default() };
-        for frame in 0..frame_count {
-            let array = self.vertex_array_handle(frame);
-            let rust = if array == 0 {
-                None
-            } else {
-                let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(array);
-                arr.rust.cast::<EeGeVertexArray>().as_ref()
-            };
-            let mut vertices: Vec<ModelVertex> = match rust {
-                Some(EeGeVertexArray::Standard(a)) => a
-                    .vertices()
-                    .iter()
-                    .map(|v| ModelVertex {
-                        position: [v.x, v.y, v.z],
-                        normal: [v.nx, v.ny, v.nz],
-                        color: 0xffff_ffff,
-                        uv: [v.tu, v.tv],
-                    })
-                    .collect(),
-                Some(EeGeVertexArray::Color(a)) => a
-                    .vertices()
-                    .iter()
-                    .map(|v| ModelVertex {
-                        position: [v.x, v.y, v.z],
-                        normal: [v.nx, v.ny, v.nz],
-                        color: v.color,
-                        uv: [v.tu, v.tv],
-                    })
-                    .collect(),
-                None => Vec::new(),
-            };
-            vertices.resize(vertex_count as usize, ModelVertex::default());
-            data.vertices.extend(vertices);
-        }
-        for lod in 0..lod_count {
-            let array = self.polygon_array_handle(lod);
-            let start = data.indices.len() as u32;
-            if array != 0 {
-                let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(array);
-                if let Some(a) = arr.rust.cast::<EeGePolygonArray>().as_ref() {
-                    data.indices.extend_from_slice(a.0.indices());
-                }
-            }
-            data.lods.push(start..data.indices.len() as u32);
-        }
-        data
-    }
-
     /// Builds a [`crate::renderer::gltf_mesh::LoadedNode`] for this model node (without sub-models), uploading or
-    /// reusing its mesh in `meshes` under `key` and populating materials (`name`, `texture_filename`, `texture_index`,
-    /// `lod_ranges`, `vertex_start`, `vertex_count`, `diffuse`, `opacity`), bounding volumes, and internal transforms.
+    /// reusing its mesh in `meshes` under `key` (extracting every frame's vertex array and every LOD's polygon array on
+    /// a `MeshTable` miss) and populating materials (`name`, `texture_filename`, `texture_index`, `lod_ranges`,
+    /// `vertex_start`, `vertex_count`, `diffuse`, `opacity`), bounding volumes, and internal transforms.
     ///
     /// # Safety
     /// The model's vertex/polygon arrays, materials, and texture filename strings are live.
@@ -1991,9 +1932,62 @@ impl EeGeModel {
         meshes: &mut crate::renderer::models::MeshTable,
     ) -> crate::renderer::gltf_mesh::LoadedNode {
         use crate::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity};
+        use crate::geval::vertarr::{EeGePolygonArray, EeGeVertexArray};
         use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
+        use crate::renderer::models::{MeshData, ModelVertex};
 
-        let mesh = meshes.id(key.clone(), || self.mesh_data());
+        let mesh = meshes.id(key.clone(), || {
+            let vertex_count = self.vertex_count();
+            let frame_count = self.frame_count();
+            let lod_count = self.lod_count();
+            let mut data = MeshData { vertex_count, frame_count, ..MeshData::default() };
+            for frame in 0..frame_count {
+                let array = self.vertex_array_handle(frame);
+                let rust = if array == 0 {
+                    None
+                } else {
+                    let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(array);
+                    arr.rust.cast::<EeGeVertexArray>().as_ref()
+                };
+                let mut vertices: Vec<ModelVertex> = match rust {
+                    Some(EeGeVertexArray::Standard(a)) => a
+                        .vertices()
+                        .iter()
+                        .map(|v| ModelVertex {
+                            position: [v.x, v.y, v.z],
+                            normal: [v.nx, v.ny, v.nz],
+                            color: 0xffff_ffff,
+                            uv: [v.tu, v.tv],
+                        })
+                        .collect(),
+                    Some(EeGeVertexArray::Color(a)) => a
+                        .vertices()
+                        .iter()
+                        .map(|v| ModelVertex {
+                            position: [v.x, v.y, v.z],
+                            normal: [v.nx, v.ny, v.nz],
+                            color: v.color,
+                            uv: [v.tu, v.tv],
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
+                vertices.resize(vertex_count as usize, ModelVertex::default());
+                data.vertices.extend(vertices);
+            }
+            for lod in 0..lod_count {
+                let array = self.polygon_array_handle(lod);
+                let start = data.indices.len() as u32;
+                if array != 0 {
+                    let arr = &*core::ptr::with_exposed_provenance::<cppobj::CppArray>(array);
+                    if let Some(a) = arr.rust.cast::<EeGePolygonArray>().as_ref() {
+                        data.indices.extend_from_slice(a.0.indices());
+                    }
+                }
+                data.lods.push(start..data.indices.len() as u32);
+            }
+            data
+        });
         let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
         let lod_count = self.lod_count();
         let mat_handles = self.material_handles();
