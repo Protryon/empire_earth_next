@@ -223,7 +223,6 @@ fn the_tests_text_uses_only_the_built_in_faces() {
 
     let _guard = font_test_lock();
     theme::load_test_fonts();
-    assert!(ee_iced::host_fallback_fonts().is_empty());
     let faces = ee_iced::font_faces();
     assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "no face from the machine: {faces:?}");
     for family in ["Liberation Sans", "Liberation Serif"] {
@@ -251,9 +250,9 @@ fn runtime_font_init_forgets_system_fonts_unconditionally() {
     use iced_core::{font::Weight, Font};
 
     let _guard = font_test_lock();
-    theme::load_runtime_fonts_for_locale(None);
-    assert!(ee_iced::host_fallback_fonts().is_empty(), "non-CJK runtime init must load zero host fallback faces");
-    let faces = ee_iced::font_faces();
+    let host_fonts = theme::load_runtime_fonts_for_locale(None);
+    assert!(host_fonts.is_empty(), "non-CJK runtime init must load zero host fallback faces");
+    let faces = ee_iced::font_faces_excluding(&host_fonts);
     assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "runtime init must not keep host fonts: {faces:?}");
     assert_eq!(ee_iced::check_builtin_font(Font::DEFAULT).as_deref(), Ok("Liberation Sans"));
     assert_eq!(ee_iced::check_builtin_font(theme::sans(Weight::Normal)).as_deref(), Ok("Liberation Sans"));
@@ -264,8 +263,7 @@ fn runtime_font_init_forgets_system_fonts_unconditionally() {
 #[test]
 fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_builtins() {
     let _guard = font_test_lock();
-    theme::load_runtime_fonts_for_locale(None);
-    assert!(ee_iced::host_fallback_fonts().is_empty());
+    assert!(theme::load_runtime_fonts_for_locale(None).is_empty());
 
     let tmp_dir = std::env::temp_dir().join(format!("ee_cjk_host_font_test_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp_dir);
@@ -273,21 +271,19 @@ fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_buil
     std::fs::write(&font_path, ee_base::plat_ui::font::builtin_sans()[0]).expect("write temp font");
 
     let cfg = theme::ThemeConfig { cjk_fallback_fonts: vec!["host_cjk_sample.ttf".to_string()], ..Default::default() };
-    let loaded = theme::load_cjk_fallback_fonts(&tmp_dir, &cfg, Some(theme::CjkLocale::SimplifiedChinese), 1);
-    assert_eq!(loaded, 1);
-
-    let tracked = ee_iced::host_fallback_fonts();
+    let tracked = theme::load_cjk_fallback_fonts(&tmp_dir, &cfg, Some(theme::CjkLocale::SimplifiedChinese), 1);
     assert_eq!(tracked.len(), 1);
     assert!(tracked[0].path.ends_with("host_cjk_sample.ttf"), "unexpected path: {:?}", tracked[0].path);
     assert!(!tracked[0].families.is_empty());
+    assert!(tracked[0].face_count() >= 1);
     assert!(
-        ee_iced::font_faces().iter().any(|(_, is_builtin)| !is_builtin),
+        ee_iced::font_faces_excluding(&tracked).iter().any(|(_, is_builtin)| !is_builtin),
         "host fallback face must be distinguished from built-in faces"
     );
 
     // Restore clean non-CJK built-in state for any subsequent tests and remove temp file.
-    theme::load_runtime_fonts_for_locale(None);
-    assert!(ee_iced::host_fallback_fonts().is_empty());
+    ee_iced::forget_host_fallback_fonts(&tracked);
+    assert!(ee_iced::font_faces_excluding(&tracked).iter().all(|(_, is_builtin)| *is_builtin));
     let _ = std::fs::remove_file(&font_path);
     let _ = std::fs::remove_dir(&tmp_dir);
 }
