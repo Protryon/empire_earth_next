@@ -440,7 +440,8 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 pub(crate) fn game_variant_fields() -> ee_data::tables::EeDataGameVariantFields {
     let variant = crate::world::view::world_options(false).mVariant as usize;
     let ptr = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, variant);
-    *crate::world::view::Record::<ee_data::tables::EeDataGameVariantFields>::at_offset(ptr as usize, 0).get()
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    *unsafe { crate::world::view::Record::<ee_data::tables::EeDataGameVariantFields>::at_offset(ptr as usize, 0) }.get()
 }
 
 /// `player->GetPlayerID()`.
@@ -2013,13 +2014,15 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dop_repair::EE_UNITS_DOP_PAST_LAST_FRAME => {
             let model = unit_stats_model(unit) as u64;
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let last = crate::units::rec::with_graphic(model, |g| g.mLastFrames[anim]).unwrap_or(0);
+            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
+            let last = unsafe { crate::units::rec::with_graphic(model, |g| g.mLastFrames[anim]) }.unwrap_or(0);
             i64::from(last <= unit_frame(unit))
         }
         crate::units::dop_repair::EE_UNITS_DOP_RESTART_ANIMATION => {
             let model = unit_stats_model(unit) as u64;
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            let start = crate::units::rec::with_graphic(model, |g| g.mStartFrames[anim]).unwrap_or(0);
+            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
+            let start = unsafe { crate::units::rec::with_graphic(model, |g| g.mStartFrames[anim]) }.unwrap_or(0);
             crate::units::cu_small::game::ee_units_cu_small(
                 crate::units::cu_small::EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME,
                 p(unit),
@@ -2030,7 +2033,9 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         }
         crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
             let dop = dop_ref(unit);
-            let media_id = crate::units::rec::with_graphic(dop.mModel as u64, |g| g.mMediaIndex as i32).unwrap_or(0);
+            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
+            let media_id =
+                unsafe { crate::units::rec::with_graphic(dop.mModel as u64, |g| g.mMediaIndex as i32) }.unwrap_or(0);
             let mut io =
                 crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
             i64::from(crate::units::save_prim::game::ee_units_save_primitive(
@@ -2145,7 +2150,8 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
             let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
             let dop =
-                crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(ptr as usize, 0)
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                unsafe { crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(ptr as usize, 0) }
                     .get();
             let model = unit_stats_model(dop.mUnit as u64) as usize as u64;
             (crate::host::game().ee_units_media_load)(model, op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA);
@@ -2954,11 +2960,13 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
         EE_UNITS_SR_CAN_ATTACK_CLASS => i64::from(can_attack_class(unit, a)),
         EE_UNITS_SR_LIST_NEXT => {
             let node = with_unit(a, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            crate::units::rec::tile_node_links(node).0 as i64
+            // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
+            unsafe { crate::units::rec::tile_node_links(node) }.0 as i64
         }
         EE_UNITS_SR_LIST_PREV => {
             let node = with_unit(a, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            crate::units::rec::tile_node_links(node).1 as i64
+            // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
+            unsafe { crate::units::rec::tile_node_links(node) }.1 as i64
         }
         EE_UNITS_SR_DUMMY_HEAD => i64::from(is_dummy_head(a)),
         EE_UNITS_SR_ATTACK_FACTOR => {
@@ -3389,7 +3397,8 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> O
         )),
         EE_UNITS_LF_SOUND_FRAME0 => {
             let model = unit_model(a);
-            crate::units::rec::with_graphic(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)
+            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
+            unsafe { crate::units::rec::with_graphic(model, |g| g.mSound1Frames[0] as i64) }.unwrap_or(0)
         }
         _ => return None,
     })

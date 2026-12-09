@@ -355,9 +355,11 @@ impl GroupHost for GameGroups {
         // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
         let sub = cm().sub_sector_at(x as i32, y as i32);
         let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
-        let l = crate::world::view::Record::<crate::astar::sector_rec::EeAStarSubSectorRecord>::at_offset(at, 0)
-            .get()
-            .location;
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        let l =
+            unsafe { crate::world::view::Record::<crate::astar::sector_rec::EeAStarSubSectorRecord>::at_offset(at, 0) }
+                .get()
+                .location;
         (l.x as i64, l.y as i64)
     }
     fn path_area_at(&mut self, x: i64, y: i64) -> u16 {

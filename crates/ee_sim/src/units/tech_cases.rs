@@ -25,7 +25,8 @@ fn build_time(n: usize) -> i64 {
 
 /// A node's record.
 fn node<'a>(n: usize) -> &'a mut crate::tech::nodes::EeTechNodeFields {
-    crate::scenario::elements::of_handle::<crate::tech::nodes::EeTechNodeFields>(n)
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    unsafe { crate::scenario::elements::of_handle::<crate::tech::nodes::EeTechNodeFields>(n) }
 }
 
 /// `node->Contains(unit_type)`.

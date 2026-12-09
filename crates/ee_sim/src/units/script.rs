@@ -510,7 +510,8 @@ mod tests {
         if action == 0 {
             0
         } else {
-            crate::world::view::Record::<Action>::at_offset(action as usize, 0).get().kind
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            unsafe { crate::world::view::Record::<Action>::at_offset(action as usize, 0) }.get().kind
         }
     }
 

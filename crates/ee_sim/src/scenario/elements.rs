@@ -488,8 +488,11 @@ impl EESMMediaStrings {
 }
 
 /// The element at handle `h` as its record (`T`), borrowed until the next call that may free it.
-pub fn of_handle<'a, T>(h: usize) -> &'a mut T {
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+///
+/// # Safety
+/// `h` is a live element (or manager record) of type `T` that nothing else borrows while the result lives.
+pub unsafe fn of_handle<'a, T>(h: usize) -> &'a mut T {
+    // SAFETY: the caller's contract
     unsafe { crate::world::unit_arrays::mut_at(h) }
 }
 
@@ -519,7 +522,10 @@ pub fn new(kind: u32) -> *mut c_void {
 }
 
 /// Frees the element handle `h` of list `kind` (0: nothing).
-pub fn free(kind: u32, h: usize) {
+///
+/// # Safety
+/// `h` is 0 or was made by [`new`] for `kind` and is not used again.
+pub unsafe fn free(kind: u32, h: usize) {
     if h == 0 {
         return;
     }
@@ -571,22 +577,32 @@ pub fn free(kind: u32, h: usize) {
 /// The element handle `h`'s name (`mName`).
 pub fn name<'a>(kind: u32, h: usize) -> &'a mut EeUWideStringObj {
     match kind {
-        EE_SCENARIO_LIST_AREAS => &mut of_handle::<EESMArea>(h).mName,
-        EE_SCENARIO_LIST_OBJECTS => &mut of_handle::<EESMObject>(h).mName,
-        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut of_handle::<EESMEffect>(h).mName,
-        EE_SCENARIO_LIST_TRIGGERS => &mut of_handle::<EESMTrigger>(h).mName,
-        _ => &mut of_handle::<EESMCondition>(h).mName,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_AREAS => &mut unsafe { of_handle::<EESMArea>(h) }.mName,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_OBJECTS => &mut unsafe { of_handle::<EESMObject>(h) }.mName,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut unsafe { of_handle::<EESMEffect>(h) }.mName,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_TRIGGERS => &mut unsafe { of_handle::<EESMTrigger>(h) }.mName,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        _ => &mut unsafe { of_handle::<EESMCondition>(h) }.mName,
     }
 }
 
 /// The element handle `h`'s id (`mID`).
 pub fn id<'a>(kind: u32, h: usize) -> &'a mut u32 {
     match kind {
-        EE_SCENARIO_LIST_AREAS => &mut of_handle::<EESMArea>(h).mFields.mID,
-        EE_SCENARIO_LIST_OBJECTS => &mut of_handle::<EESMObject>(h).mFields.mL64,
-        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut of_handle::<EESMEffect>(h).mFields.mID,
-        EE_SCENARIO_LIST_TRIGGERS => &mut of_handle::<EESMTrigger>(h).mFields.mID,
-        _ => &mut of_handle::<EESMCondition>(h).mFields.mID,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_AREAS => &mut unsafe { of_handle::<EESMArea>(h) }.mFields.mID,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_OBJECTS => &mut unsafe { of_handle::<EESMObject>(h) }.mFields.mL64,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut unsafe { of_handle::<EESMEffect>(h) }.mFields.mID,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        EE_SCENARIO_LIST_TRIGGERS => &mut unsafe { of_handle::<EESMTrigger>(h) }.mFields.mID,
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        _ => &mut unsafe { of_handle::<EESMCondition>(h) }.mFields.mID,
     }
 }
 
@@ -599,8 +615,10 @@ mod tests {
         if let Some(v) = set_id {
             *id(list, p) = v;
         }
-        f(of_handle::<T>(p));
-        free(list, p);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        f(unsafe { of_handle::<T>(p) });
+        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
+        unsafe { free(list, p) };
     }
 
     #[test]
@@ -659,7 +677,8 @@ mod tests {
         use crate::scenario::trigger_members::{member, EE_SCENARIO_TRM_COPY, EE_SCENARIO_TRM_SET_OPERATOR};
         let p = new(EE_SCENARIO_LIST_TRIGGERS) as usize;
         let q = new(EE_SCENARIO_LIST_TRIGGERS) as usize;
-        let t = of_handle::<EESMTrigger>(p);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let t = unsafe { of_handle::<EESMTrigger>(p) };
         assert!(t.mFields.mIsOn && !t.mFields.mIsLooping && t.mFields.mID == 0);
         assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
         // an operator on the last effect entry appends one
@@ -671,24 +690,33 @@ mod tests {
         free_wide(&mut start);
         *id(EE_SCENARIO_LIST_TRIGGERS, p) = 5;
         member(g, q as i64, EE_SCENARIO_TRM_COPY, 0, p as i64, 0, 0);
-        let c = of_handle::<EESMTrigger>(q);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let c = unsafe { of_handle::<EESMTrigger>(q) };
         assert_eq!((c.mName.bytes(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
         assert_eq!(
-            *crate::world::view::Record::<EeScenarioTConditionWrapper>::at_offset(
-                t.mConditions.as_slice()[0] as usize,
-                0
-            )
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            *unsafe {
+                crate::world::view::Record::<EeScenarioTConditionWrapper>::at_offset(
+                    t.mConditions.as_slice()[0] as usize,
+                    0,
+                )
+            }
             .get(),
             EeScenarioTConditionWrapper::default()
         );
         assert_eq!(
-            crate::world::view::Record::<EeScenarioTEffectWrapper>::at_offset(c.mEffects.as_slice()[0] as usize, 0)
-                .get()
-                .mOperator,
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            unsafe {
+                crate::world::view::Record::<EeScenarioTEffectWrapper>::at_offset(c.mEffects.as_slice()[0] as usize, 0)
+            }
+            .get()
+            .mOperator,
             1
         );
-        free(EE_SCENARIO_LIST_TRIGGERS, p);
-        free(EE_SCENARIO_LIST_TRIGGERS, q);
+        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
+        unsafe { free(EE_SCENARIO_LIST_TRIGGERS, p) };
+        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
+        unsafe { free(EE_SCENARIO_LIST_TRIGGERS, q) };
     }
 
     #[test]

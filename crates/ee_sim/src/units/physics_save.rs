@@ -72,7 +72,8 @@ struct Rec(*mut EeUnitsPhysicsSaved);
 
 macro_rules! get {
     ($r:expr, $f:ident) => {
-        crate::world::view::Record::<EeUnitsPhysicsSaved>::at_offset($r.0 as usize, 0).get().$f
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::view::Record::<EeUnitsPhysicsSaved>::at_offset($r.0 as usize, 0) }.get().$f
     };
 }
 macro_rules! set {

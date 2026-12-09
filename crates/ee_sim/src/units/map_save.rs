@@ -60,7 +60,8 @@ pub struct Recs {
 
 macro_rules! get {
     ($p:expr, $f:ident) => {
-        crate::world::view::Record::from_ptr($p).get().$f
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::view::Record::from_ptr($p) }.get().$f
     };
 }
 fn mut_rec<'a, T>(r: crate::world::view::Record<'_, T>) -> &'a mut T {
@@ -69,7 +70,8 @@ fn mut_rec<'a, T>(r: crate::world::view::Record<'_, T>) -> &'a mut T {
 }
 macro_rules! set {
     ($p:expr, $f:ident, $v:expr) => {{
-        mut_rec(crate::world::view::Record::from_ptr($p)).$f = $v;
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        mut_rec(unsafe { crate::world::view::Record::from_ptr($p) }).$f = $v;
     }};
 }
 macro_rules! read {

@@ -1026,7 +1026,8 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     const EXISTS_FIRST: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_CONDITIONS as u32;
     const EXISTS_END: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const NAME_END: u32 = EE_SCREENS_SEFMX_SM_NAME + EE_SCREENS_SEFM_LIST_AREAS as u32;
-    let lists = || manager_lists(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void);
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    let lists = || unsafe { manager_lists(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void) };
     // `GetEntry(list, (unsigned long)i[1])` (0 past the end) and the C++'s `(unsigned long)i[2]` index
     let at = |l: u32| lists().list(l).get(i[1] as u32 as usize).copied().unwrap_or(0);
     let k = i[2] as u32 as usize;

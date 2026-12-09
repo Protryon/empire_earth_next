@@ -861,8 +861,9 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
     use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry::data_of;
     let e = p as *mut c_void;
-    // the live manager or element; a indexes the import errors
-    let t = {
+    // SAFETY: the live manager or element (the sim driver's host contract, unverified: census-laundering.md); a
+    // indexes the import errors
+    let t = unsafe {
         match op {
             O::SmImportError => &data_of(e).mImportErrors.items[a as usize],
             O::SmExportFileName => &data_of(e).mExportFileName,

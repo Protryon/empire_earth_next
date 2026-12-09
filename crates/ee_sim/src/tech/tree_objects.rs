@@ -70,7 +70,8 @@ pub fn with_node_data<R>(n: usize, f: impl FnOnce(&EeTechNodeDataFields) -> R) -
     if d.is_null() {
         return None;
     }
-    Some(f(crate::world::view::Record::<EeTechNodeDataFields>::at_offset(d as usize, 0).get()))
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    Some(f(unsafe { crate::world::view::Record::<EeTechNodeDataFields>::at_offset(d as usize, 0) }.get()))
 }
 
 /// Whether the object is an epoch (`EETechTreeEpoch`).
@@ -131,7 +132,8 @@ impl EeTechTreeFields {
             e
         } else {
             let m_lists = with_node(e, |nf| nf.mLists);
-            crate::world::view::Record::<EeTechEpochLists>::at_offset(m_lists, 0)
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            unsafe { crate::world::view::Record::<EeTechEpochLists>::at_offset(m_lists, 0) }
                 .get()
                 .nodes
                 .get(&id)

@@ -115,7 +115,8 @@ fn boxed<T>(v: T) -> usize {
 }
 
 fn raw_ref<'a, T>(ptr: usize) -> &'a T {
-    crate::world::view::Record::<T>::at_offset(ptr, 0).get()
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::view::Record::<T>::at_offset(ptr, 0) }.get()
 }
 
 fn raw_mut<'a, T>(ptr: usize) -> &'a mut T {

@@ -761,7 +761,8 @@ impl HostLists<'_> {
         unsafe { crate::world::unit_arrays::cstr_bytes_at(p as usize) }
     }
     fn elem<T>(&mut self, p: Element) -> &mut T {
-        crate::scenario::elements::of_handle(p as usize)
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        unsafe { crate::scenario::elements::of_handle(p as usize) }
     }
 }
 
@@ -835,14 +836,20 @@ impl Lists for HostLists<'_> {
         use crate::world::unit_arrays::VecMember;
         let t = self.elem::<crate::scenario::elements::EESMTrigger>(trigger);
         if effects {
-            &mut crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTEffectWrapper>(
-                t.mEffects.as_slice()[index] as usize,
-            )
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            &mut unsafe {
+                crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTEffectWrapper>(
+                    t.mEffects.as_slice()[index] as usize,
+                )
+            }
             .mEffectIndex
         } else {
-            &mut crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTConditionWrapper>(
-                t.mConditions.as_slice()[index] as usize,
-            )
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            &mut unsafe {
+                crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTConditionWrapper>(
+                    t.mConditions.as_slice()[index] as usize,
+                )
+            }
             .mValue
         }
     }
@@ -862,10 +869,12 @@ impl Lists for HostLists<'_> {
         self.call_text(EE_SCENARIO_LIST_OP_OUT_NAME, 0, std::ptr::null_mut(), name);
     }
     fn manager(&mut self) -> &mut EeScenarioManagerFields {
-        crate::scenario::elements::of_handle(self.0.manager as usize)
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        unsafe { crate::scenario::elements::of_handle(self.0.manager as usize) }
     }
     fn timed(&mut self) -> &mut EeScenarioTimedQueue {
-        crate::scenario::elements::of_handle(self.0.timed as usize)
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        unsafe { crate::scenario::elements::of_handle(self.0.timed as usize) }
     }
 }
 

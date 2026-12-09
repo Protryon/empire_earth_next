@@ -216,7 +216,8 @@ pub mod game {
             EE_CP_HERD_UNIT_MODEL => {
                 // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
                 let stats = with_unit(a, |u| crate::ids::StatsHandle::opt_raw(u.unit.mStats)).unwrap_or(0);
-                return crate::world::view::Record::<crate::world::UnitClassUpgrade>::at_offset(stats, 0)
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                return unsafe { crate::world::view::Record::<crate::world::UnitClassUpgrade>::at_offset(stats, 0) }
                     .get()
                     .model_handle() as i64;
             }
@@ -273,9 +274,12 @@ pub mod game {
             }
             EE_CP_HERD_GOAL_AT => {
                 let q = crate::units::goals::unit_queues(a)[0];
-                return crate::world::view::Record::<crate::units::goals::EeUnitsGoalQueue>::at_offset(q as usize, 0)
-                    .get()
-                    .goals[v[0] as usize] as i64;
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                return unsafe {
+                    crate::world::view::Record::<crate::units::goals::EeUnitsGoalQueue>::at_offset(q as usize, 0)
+                }
+                .get()
+                .goals[v[0] as usize] as i64;
             }
             EE_CP_HERD_GOAL_IS_LOCATION => {
                 return i64::from(
@@ -341,7 +345,8 @@ pub mod game {
             EE_CP_HERD_ANIMAL_CLASS => return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_CLASS, a) as i64,
             EE_CP_HERD_NEWBORN_GROWTH => {
                 let f = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, a) as usize;
-                io.f[0] = crate::world::view::Record::<ee_data::tables::EeDataAnimalFields>::at_offset(f, 0)
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                io.f[0] = unsafe { crate::world::view::Record::<ee_data::tables::EeDataAnimalFields>::at_offset(f, 0) }
                     .get()
                     .mNewbornGrowth;
             }

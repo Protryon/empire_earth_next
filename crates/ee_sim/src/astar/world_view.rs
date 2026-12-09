@@ -86,7 +86,8 @@ pub fn cm_ptr() -> *mut EeAStarCmRecord {
 
 pub fn cm() -> Option<&'static EeAStarCmRecord> {
     let p = CM_RECORD.load(Ordering::Acquire);
-    (!p.is_null()).then(|| crate::world::view::Record::<EeAStarCmRecord>::at_offset(p as usize, 0).get())
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    (!p.is_null()).then(|| unsafe { crate::world::view::Record::<EeAStarCmRecord>::at_offset(p as usize, 0) }.get())
 }
 
 /// The registered record, once the game has made it (its queries' callers run after).
@@ -524,7 +525,8 @@ fn path_area(v: &EeAStarWorldView, id: u16) -> EeAStarPathAreaInfo {
 }
 
 fn stored_path_area_id(v: &EeAStarWorldView, storage: *const c_void, x: i32, y: i32) -> u16 {
-    let a = crate::world::view::Record::<crate::astar::flood::EeAStarFlood>::at_offset(storage as usize, 0)
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    let a = unsafe { crate::world::view::Record::<crate::astar::flood::EeAStarFlood>::at_offset(storage as usize, 0) }
         .get()
         .id_at(x, y);
     note(v, Q_STORED_PATH_AREA_ID, x, y, a as i32, 0, 0) as u16

@@ -23,7 +23,8 @@ impl CaptureWorld for Game {
         // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
         use crate::scenario::sm_capture::{EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_TRIGGERS};
         if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
-            let list = entry::manager_lists(core::ptr::with_exposed_provenance_mut(p as usize))
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            let list = unsafe { entry::manager_lists(core::ptr::with_exposed_provenance_mut(p as usize)) }
                 .list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
             return if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
                 list.len() as i64

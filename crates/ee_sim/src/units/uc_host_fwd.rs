@@ -1838,7 +1838,8 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         EE_COMBAT_SHOT_R_FLAMING_CHANCE => {
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
             let ptr = crate::tech::civ::ee_tech_civ_power_record(power);
-            (crate::world::view::Record::from_ptr(ptr).get().mChance as f32).to_bits() as i32
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            (unsafe { crate::world::view::Record::from_ptr(ptr) }.get().mChance as f32).to_bits() as i32
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
@@ -1904,7 +1905,8 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_STEP_PHYSICS => {
             let pm = class_links(class)?.mPhysicsModel.raw();
-            let kind = *crate::world::view::Record::<i32>::at_offset(pm, 0).get();
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            let kind = *unsafe { crate::world::view::Record::<i32>::at_offset(pm, 0) }.get();
             crate::units::pm::ee_units_pm_step(kind, p(unit));
             0
         }
@@ -1932,7 +1934,10 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
                 .unwrap_or(0)
         }
         EE_COMBAT_SHOT_X_SET_CONTAINS => {
-            let set = crate::world::view::Record::<crate::app::unit_sets::EeUnitSet>::at_offset(a as usize, 0).get();
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            let set =
+                unsafe { crate::world::view::Record::<crate::app::unit_sets::EeUnitSet>::at_offset(a as usize, 0) }
+                    .get();
             i64::from(crate::app::unit_sets::ee_unit_set_contains(set, b as u32 as u32))
         }
         // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
@@ -1991,7 +1996,8 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_UNIT_SET => {
-            let set = crate::units::rec::with_calamity_class(a, |c| c.mUnitSet as usize).unwrap_or(0);
+            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
+            let set = unsafe { crate::units::rec::with_calamity_class(a, |c| c.mUnitSet as usize) }.unwrap_or(0);
             crate::app::unit_sets::ee_unit_sets_get(set) as usize as i64
         }
         EE_COMBAT_SHOT_X_PLAY => {

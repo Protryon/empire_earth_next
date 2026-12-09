@@ -59,7 +59,8 @@ impl<'t> TechTreeView<'t> {
     }
     /// The tree's record (`EeTechTreeFields`)
     pub fn fields(&self) -> Record<'t, EeTechTreeFields> {
-        Record::at_offset(self.object, std::mem::offset_of!(TechTreeHead, fields) as u64)
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { Record::at_offset(self.object, std::mem::offset_of!(TechTreeHead, fields) as u64) }
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
@@ -151,12 +152,14 @@ impl<'t> NodeView<'t> {
     }
     /// The node's record (`EeTechNodeFields`)
     pub fn fields(&self) -> Record<'t, EeTechNodeFields> {
-        Record::at_offset(self.object, std::mem::offset_of!(TechNodeHead, fields) as u64)
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { Record::at_offset(self.object, std::mem::offset_of!(TechNodeHead, fields) as u64) }
     }
     /// `mData`'s record (`EeTechNodeDataFields`; None while the node has no data)
     pub fn data(&self) -> Option<Record<'t, EeTechNodeDataFields>> {
         let at = self.data_address();
-        (at != 0).then(|| Record::at_offset(at, 0))
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        (at != 0).then(|| unsafe { Record::at_offset(at, 0) })
     }
     /// `mData->mID` (-1 without data)
     pub fn id(&self) -> i64 {
@@ -191,7 +194,8 @@ impl<'t> NodeView<'t> {
         if table == 0 {
             return &[];
         }
-        &Record::<'t, crate::tech::nodes::EeTechClassTable>::at_offset(table, 0).get().classes
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        &unsafe { Record::<'t, crate::tech::nodes::EeTechClassTable>::at_offset(table, 0) }.get().classes
     }
     /// `GetUnitClass(i)`: `mData->mUnitClasses[i]`, `mData->mDefaultUnitClass` past the end
     pub fn unit_class(&self, i: usize) -> i64 {

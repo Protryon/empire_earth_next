@@ -350,11 +350,16 @@ macro_rules! rb {
 pub(crate) use {rb, rd, wr};
 
 fn rts(u: EeUnitsPmUnit) -> &'static crate::world::unit_fields::EeUnitsRtsUnitFields {
-    crate::world::view::Record::<crate::world::unit_fields::EeUnitsRtsUnitFields>::at_offset(u.rts as usize, 0).get()
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    unsafe {
+        crate::world::view::Record::<crate::world::unit_fields::EeUnitsRtsUnitFields>::at_offset(u.rts as usize, 0)
+    }
+    .get()
 }
 
 pub(crate) fn hit_points(u: EeUnitsPmUnit) -> i64 {
-    crate::world::view::Record::<crate::world::unit_fields::EeUnitsUnitFields>::at_offset(u.unit as usize, 0)
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::view::Record::<crate::world::unit_fields::EeUnitsUnitFields>::at_offset(u.unit as usize, 0) }
         .get()
         .mHitPoints as i64
 }
@@ -1629,6 +1634,7 @@ pub fn ee_units_pm_model(kind: i32) -> *mut std::ffi::c_void {
 #[cfg(not(test))]
 pub fn step_of_class(class: u64, unit: u64) {
     let model = crate::units::rec::with_class_ref(class, |c| c.links.mPhysicsModel.raw()).unwrap_or(0);
-    let kind = *crate::world::view::Record::<i32>::at_offset(model, 0).get();
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    let kind = *unsafe { crate::world::view::Record::<i32>::at_offset(model, 0) }.get();
     ee_units_pm_step(kind, unit as usize as *mut std::ffi::c_void)
 }

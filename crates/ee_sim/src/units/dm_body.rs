@@ -665,20 +665,26 @@ pub mod game {
                 }
                 EE_UNITS_DM_DG_SAVED_PLAYER => {
                     let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
-                    let p = crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(
-                        ptr as usize,
-                        0,
-                    )
+                    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                    let p = unsafe {
+                        crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(
+                            ptr as usize,
+                            0,
+                        )
+                    }
                     .get()
                     .mPlayer;
                     return i64::from(p as usize as u32 as i32);
                 }
                 EE_UNITS_DM_DG_SAVED_UNIT => {
                     let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
-                    let id = crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(
-                        ptr as usize,
-                        0,
-                    )
+                    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                    let id = unsafe {
+                        crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(
+                            ptr as usize,
+                            0,
+                        )
+                    }
                     .get()
                     .mUnit as usize as u32;
                     return crate::world::game_hooks::world_unit(id) as i64;

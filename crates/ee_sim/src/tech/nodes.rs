@@ -82,7 +82,8 @@ impl EeTechNodeDataFields {
     /// The class table (none before the load).
     pub fn class_table(&self) -> Option<&EeTechClassTable> {
         (self.mClassTable != 0)
-            .then(|| crate::world::view::Record::<EeTechClassTable>::at_offset(self.mClassTable, 0).get())
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            .then(|| unsafe { crate::world::view::Record::<EeTechClassTable>::at_offset(self.mClassTable, 0) }.get())
     }
     /// The class table, made when there is none.
     pub fn class_table_mut(&mut self) -> &mut EeTechClassTable {
@@ -477,7 +478,8 @@ fn wr<R>(n: EeTechNodeRef, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
 }
 
 pub(crate) fn data(n: EeTechNodeRef) -> EeTechNodeDataFields {
-    *crate::scenario::elements::of_handle::<EeTechNodeDataFields>(n.data as usize)
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    *unsafe { crate::scenario::elements::of_handle::<EeTechNodeDataFields>(n.data as usize) }
 }
 
 fn id_of(n: EeTechNodeRef) -> i32 {

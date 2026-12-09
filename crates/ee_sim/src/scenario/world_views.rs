@@ -1075,7 +1075,8 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
         let pl = || PlayerView::of(t, p);
         let area = || {
             let addr = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
-            (addr != 0).then(|| crate::world::view::Record::<EeScenarioAreaFields>::at_offset(addr, 0).get())
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            (addr != 0).then(|| unsafe { crate::world::view::Record::<EeScenarioAreaFields>::at_offset(addr, 0) }.get())
         };
         let cp_fields = || pl().and_then(|c| c.player().computer.as_deref());
         let at = |v: &[u32]| v.get(a as usize).map_or(0, |&x| x as i64);
@@ -1115,9 +1116,12 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
                 let m = rec(w.fields(), |f| f.mEnvironmentManager) as u64;
                 (m != 0
                     && environment(m).is_some_and(|r| {
-                        crate::world::view::Record::<crate::records::EeEnvironmentFields>::at_offset(r as usize, 0)
-                            .get()
-                            .mIsEnabled
+                        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                        unsafe {
+                            crate::world::view::Record::<crate::records::EeEnvironmentFields>::at_offset(r as usize, 0)
+                        }
+                        .get()
+                        .mIsEnabled
                     })) as i64
             }
             EE_SCENARIO_CAP_CAMERA_KEYS => camera(EE_SCENARIO_CAMERA_KEYS, 0)?,
@@ -1142,7 +1146,8 @@ pub fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f3
     with_read(|t| {
         let area = || {
             let h = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
-            (h != 0).then(|| &*crate::scenario::elements::of_handle::<EeScenarioAreaFields>(h))
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            (h != 0).then(|| &*unsafe { crate::scenario::elements::of_handle::<EeScenarioAreaFields>(h) })
         };
         Some(match op {
             EE_SCENARIO_CAP_AREA_LEFT => area()?.mRect.mLeft,

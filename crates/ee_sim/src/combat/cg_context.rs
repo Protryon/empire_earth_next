@@ -331,8 +331,11 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         scale: f32,
     ) -> i32 {
         let me = ctx.map_or(0, |c| c.borrow().unit);
-        let a = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(me as usize, 0).get();
-        let b = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(candidate as usize, 0).get();
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        let a = unsafe { crate::world::view::Record::<crate::world::unit::Unit>::at_offset(me as usize, 0) }.get();
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        let b =
+            unsafe { crate::world::view::Record::<crate::world::unit::Unit>::at_offset(candidate as usize, 0) }.get();
         i32::from(crate::world::game_hooks::with_world(|w| {
             crate::geom::collision::units_scaled_walk(w.collision(), a, b, line, lod, scale)
         }))

@@ -951,7 +951,8 @@ fn setup(l: LuaCtx<'_>) {
 
 fn run_job(ctx: LuaCtx<'_>) -> i32 {
     let j = ctx.to_userdata(1).cast::<Job<'_>>();
-    let job = *crate::world::view::Record::<Job<'_>>::at_offset(j as usize, 0).get();
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    let job = *unsafe { crate::world::view::Record::<Job<'_>>::at_offset(j as usize, 0) }.get();
     ctx.set_top(0);
     match job.kind {
         JobKind::Setup => {
@@ -1094,7 +1095,8 @@ impl LuaHost {
     /// Shared access to the inner `Host` while no Lua call is active.
     #[inline(always)]
     fn host(&self) -> &Host {
-        crate::world::view::Record::<Host>::at_offset(self.raw as usize, 0).get()
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::view::Record::<Host>::at_offset(self.raw as usize, 0) }.get()
     }
 
     /// Exclusive access to the inner `Host` while no Lua call is active (never held across a Lua API call).

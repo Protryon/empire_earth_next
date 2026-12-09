@@ -220,7 +220,8 @@ const fn tag(name: &[u8; 4]) -> u32 {
 }
 
 fn read_copy<T: Copy>(addr: u64) -> T {
-    *crate::world::view::Record::<T>::at_offset(addr as usize, 0).get()
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    *unsafe { crate::world::view::Record::<T>::at_offset(addr as usize, 0) }.get()
 }
 
 fn b(v: bool) -> u32 {
@@ -281,7 +282,9 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     /// `TimedEffects`: the count, then each entry's index, time and flags.
     fn timed(&mut self, m: u64) {
         let q = self.ptr(EE_SCENARIO_CAP_TIMED, m, 0) as usize;
-        let entries = crate::world::view::Record::<EeScenarioTimedQueue>::at_offset(q, 0).get().entries.clone();
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        let entries =
+            unsafe { crate::world::view::Record::<EeScenarioTimedQueue>::at_offset(q, 0) }.get().entries.clone();
         self.u32(entries.len() as u32);
         for e in entries {
             self.u32(e.mEffectIndex as u32);

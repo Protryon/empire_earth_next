@@ -203,10 +203,12 @@ impl Round for EeScenarioRoundHost {
         (self.op)(self.ctx, op, a, b, time)
     }
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
-        f(crate::scenario::elements::of_handle(self.fields as usize))
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        f(unsafe { crate::scenario::elements::of_handle(self.fields as usize) })
     }
     fn queue<R>(&mut self, f: impl FnOnce(&mut EeScenarioTimedQueue) -> R) -> R {
-        f(crate::scenario::elements::of_handle(self.queue as usize))
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        f(unsafe { crate::scenario::elements::of_handle(self.queue as usize) })
     }
 }
 

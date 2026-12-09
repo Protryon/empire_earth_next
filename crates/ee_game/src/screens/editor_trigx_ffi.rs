@@ -123,7 +123,8 @@ pub(crate) fn scenario_manager() -> *mut c_void {
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
 pub(crate) fn scenario_entry(list: u32, index: u32) -> usize {
     let m = scenario_manager();
-    ee_sim::scenario::entry::manager_lists(m).list(list).get(index as usize).copied().unwrap_or(0)
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    unsafe { ee_sim::scenario::entry::manager_lists(m) }.list(list).get(index as usize).copied().unwrap_or(0)
 }
 
 /// The ids `p` holds (`n` `uint32_t`s) as the C++ widened them (`std::vector<unsigned long>(p, p + n)`).

@@ -2171,7 +2171,12 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
         }
         EE_UNITS_AI_H_HAS_GOAL => i64::from(with_unit(unit, |x| x.complex.mGoalState.is_some()).unwrap_or(false)),
         EE_UNITS_AI_H_ACTION_TYPE => {
-            i64::from(crate::world::view::Record::<crate::units::script::Action>::at_offset(a as usize, 0).get().kind)
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            i64::from(
+                unsafe { crate::world::view::Record::<crate::units::script::Action>::at_offset(a as usize, 0) }
+                    .get()
+                    .kind,
+            )
         }
         EE_UNITS_AI_H_SET_COMMAND => {
             with_unit_mut(unit, |x| x.complex.mCommand = crate::ids::ActionHandle::from_u64(a));
@@ -2310,7 +2315,8 @@ pub(crate) fn us_view(
         }
         EE_UNITS_US_CHAIN_FIRST => crate::world::game_hooks::world_units_first() as i64,
         // `mTileNode->mNext` (an `RTSUnitLink`: `mNext`, then `mPrev`)
-        EE_UNITS_US_CHAIN_NEXT => rec::tile_node_links(o.tile_node()).0 as i64,
+        // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
+        EE_UNITS_US_CHAIN_NEXT => unsafe { rec::tile_node_links(o.tile_node()) }.0 as i64,
         EE_UNITS_US_CHECKSUM => {
             // the virtual `GetChecksum`: `EEUnit`'s returns 0, `EEComplexUnit`'s is the cu body's
             if o.object_kind() >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -2334,7 +2340,8 @@ pub(crate) fn us_view(
         EE_UNITS_US_EXIT => std::process::exit(3),
         EE_UNITS_US_F_ON_MAP => {
             let node = o.tile_node();
-            i64::from(node != 0 && rec::tile_node_links(node).1 != 0)
+            // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
+            i64::from(node != 0 && unsafe { rec::tile_node_links(node) }.1 != 0)
         }
         EE_UNITS_US_B_IN_STORE => i64::from(o.in_store()),
         EE_UNITS_US_B_SET_IN_STORE => {

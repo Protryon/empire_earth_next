@@ -755,7 +755,8 @@ fn long_pairs(tiles: &[Tile]) -> Vec<[i32; 2]> {
 /// (EEWorldLayout.cpp checks that), a tile two longs.
 #[allow(clippy::unnecessary_cast)]
 pub(crate) fn tiles_of_handle(h: u64) -> Vec<Tile> {
-    let words = crate::world::view::Record::<[usize; 2]>::at_offset(h as usize, 0).get();
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    let words = unsafe { crate::world::view::Record::<[usize; 2]>::at_offset(h as usize, 0) }.get();
     let (begin, end) = (words[0], words[1]);
     if begin == 0 || end <= begin {
         return Vec::new();

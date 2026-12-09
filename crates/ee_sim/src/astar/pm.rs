@@ -1920,7 +1920,11 @@ fn bounded() -> u64 {
     if p.is_null() {
         return 0;
     }
-    crate::world::view::Record::<EePathManager>::at_offset(p as usize, 0).get().bounded.load(Ordering::Relaxed)
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::view::Record::<EePathManager>::at_offset(p as usize, 0) }
+        .get()
+        .bounded
+        .load(Ordering::Relaxed)
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,

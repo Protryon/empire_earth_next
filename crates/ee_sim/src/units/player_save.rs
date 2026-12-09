@@ -245,7 +245,8 @@ impl Rec {
         Rec(p)
     }
     fn get(self) -> EeUnitsPlayerSaved {
-        *crate::world::view::Record::<EeUnitsPlayerSaved>::at_offset(self.0 as usize, 0).get()
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        *unsafe { crate::world::view::Record::<EeUnitsPlayerSaved>::at_offset(self.0 as usize, 0) }.get()
     }
     fn put(self, v: &EeUnitsPlayerSaved) {
         // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)

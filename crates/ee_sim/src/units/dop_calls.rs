@@ -43,7 +43,8 @@ pub const EE_UNITS_DC_CLEAR: i32 = 6;
 /// `d` is a live doppelganger.
 pub fn is_complex(d: u64) -> bool {
     let ptr = EeUnitsDopFields::of(d);
-    crate::world::view::Record::<EeUnitsDopFields>::at_offset(ptr as usize, 0).get().mIsComplex
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    unsafe { crate::world::view::Record::<EeUnitsDopFields>::at_offset(ptr as usize, 0) }.get().mIsComplex
 }
 
 /// The call `what` (`EE_UNITS_DC_*`) on the doppelganger `dop` with the arguments `a`..`c`, by its kind; its answer
