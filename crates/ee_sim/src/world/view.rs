@@ -549,6 +549,10 @@ impl<'t> UnitView<'t> {
     pub fn goal(&self) -> Option<(u8, u32)> {
         goal_kind_id(self.goal_handle() as usize)
     }
+    /// `mGoalState`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
+    pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+        goal_kind_id_in(world, self.goal_handle() as usize)
+    }
     /// `mGoalQueues`' Rust queues in index order, resolved against `world`.
     pub fn goal_queues_in(&self, world: &crate::World) -> Vec<u64> {
         if !self.is_complex() {
@@ -576,6 +580,10 @@ impl<'t> UnitView<'t> {
     /// `mActiveGoal`'s `mKind` and `mID` (None: none)
     pub fn active_goal(&self) -> Option<(u8, u32)> {
         goal_kind_id(self.active_goal_handle() as usize)
+    }
+    /// `mActiveGoal`'s `mKind` and `mID` resolved against `world` (no re-entrant lock).
+    pub fn active_goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
+        goal_kind_id_in(world, self.active_goal_handle() as usize)
     }
     /// `mActiveGroup`'s [`crate::ids::GroupId`]
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
@@ -842,6 +850,15 @@ fn goal_kind_id(goal: usize) -> Option<(u8, u32)> {
     use crate::units::goal_obj::{goal_id_at, goal_kind_at};
     // SAFETY: a live unit's goal is live while it points to it
     Some((goal_kind_at(goal), goal_id_at(goal) as u32))
+}
+
+/// A goal's `mKind` and `mID` resolved against `world` (None for 0).
+fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
+    if goal == 0 {
+        return None;
+    }
+    use crate::units::goal_obj::{goal_id_at_in, goal_kind_at_in};
+    Some((goal_kind_at_in(world, goal), goal_id_at_in(world, goal)))
 }
 
 // ============================================================================
