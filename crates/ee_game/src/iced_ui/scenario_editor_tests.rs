@@ -306,11 +306,12 @@ fn center_3d_viewport_is_transparent_in_hit_rects() {
         assert!(!is_point_over_editor_ui(Point::new(size.width * 0.90, size.height * 0.25), &rects));
     }
 
-    // When UI is hidden, only the top-right Show UI button captures input
+    // When UI is hidden, only the toolkit's Hide UI checkbox (849..869, 718..738) captures input
     screen.update(Message::ToggleHideUi);
     let hidden_rects = screen.hit_rects(SIZE);
     assert_eq!(hidden_rects.len(), 1);
-    assert!(is_point_over_editor_ui(Point::new(SIZE.width * 0.95, SIZE.height * 0.02), &hidden_rects));
+    assert!(is_point_over_editor_ui(Point::new(859.0, 728.0), &hidden_rects));
+    assert!(!is_point_over_editor_ui(Point::new(SIZE.width * 0.95, SIZE.height * 0.02), &hidden_rects));
     assert!(!is_point_over_editor_ui(Point::new(SIZE.width * 0.10, SIZE.height * 0.50), &hidden_rects));
     assert!(!is_point_over_editor_ui(Point::new(SIZE.width * 0.50, SIZE.height * 0.50), &hidden_rects));
 }
