@@ -61,6 +61,26 @@ impl<R> UiRenderer for R where
 {
 }
 
+/// A host fallback font file loaded into iced's text system (e.g. a CJK fallback font on disk).
+/// Tracked explicitly so built-in font audits can distinguish host files from compiled-in faces even though
+/// `cosmic-text` stores both as `fontdb::Source::Binary`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostFallbackFont {
+    pub path: String,
+    pub families: Vec<String>,
+}
+
+#[derive(Default)]
+struct HostFallbackRegistry {
+    entries: Vec<HostFallbackFont>,
+    face_ids: Vec<iced_graphics::text::cosmic_text::fontdb::ID>,
+}
+
+fn host_fallback_registry() -> &'static std::sync::Mutex<HostFallbackRegistry> {
+    static REGISTRY: std::sync::OnceLock<std::sync::Mutex<HostFallbackRegistry>> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| std::sync::Mutex::new(HostFallbackRegistry::default()))
+}
+
 /// Loads a font face (TrueType bytes that live as long as the program) into iced's text system.
 pub fn load_font(bytes: &'static [u8]) {
     if bytes.is_empty() {
@@ -70,25 +90,71 @@ pub fn load_font(bytes: &'static [u8]) {
     fonts.load_font(std::borrow::Cow::Borrowed(bytes));
 }
 
-/// Loads owned font face bytes (e.g. a CJK fallback font read from disk) into iced's text system.
-/// Returns `true` when non-empty bytes were registered.
-pub fn load_font_owned(bytes: Vec<u8>) -> bool {
+/// Loads a host fallback font file from disk (e.g. a CJK fallback font) into iced's text system and records it in
+/// [`host_fallback_fonts`] so audits can distinguish host files from compiled-in faces.
+/// Returns `true` when at least one face was registered.
+pub fn load_host_fallback_font(path: impl Into<String>, bytes: Vec<u8>) -> bool {
     if bytes.is_empty() {
         return false;
     }
-    let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
-    fonts.load_font(std::borrow::Cow::Owned(bytes));
+    let path = path.into();
+    let (new_ids, families) = {
+        let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
+        let before: std::collections::HashSet<_> = fonts.raw().db().faces().map(|f| f.id).collect();
+        fonts.load_font(std::borrow::Cow::Owned(bytes));
+        let mut new_ids = Vec::new();
+        let mut families = Vec::new();
+        for f in fonts.raw().db().faces() {
+            if !before.contains(&f.id) {
+                new_ids.push(f.id);
+                if let Some((name, _)) = f.families.first() {
+                    if !families.contains(name) {
+                        families.push(name.clone());
+                    }
+                }
+            }
+        }
+        (new_ids, families)
+    };
+    if new_ids.is_empty() {
+        return false;
+    }
+    let mut reg = host_fallback_registry().lock().unwrap_or_else(|e| e.into_inner());
+    reg.face_ids.extend(new_ids);
+    if !reg.entries.iter().any(|e| e.path == path) {
+        reg.entries.push(HostFallbackFont { path, families });
+    }
     true
 }
 
-/// Removes every face iced's text system took from the machine (it loads the system's fonts when it starts), keeping
-/// the faces loaded from bytes ([`load_font`], [`load_font_owned`] and iced's own), and names the built-in Liberation
+/// Loads owned font face bytes (e.g. a CJK fallback font read from disk) into iced's text system, tracking them as
+/// host fallback faces. Returns `true` when at least one face was registered.
+pub fn load_font_owned(bytes: Vec<u8>) -> bool {
+    load_host_fallback_font("<owned>", bytes)
+}
+
+/// Every host fallback font file currently registered in iced's text system via [`load_host_fallback_font`].
+pub fn host_fallback_fonts() -> Vec<HostFallbackFont> {
+    host_fallback_registry().lock().unwrap_or_else(|e| e.into_inner()).entries.clone()
+}
+
+/// Removes every face iced's text system took from the machine (both system-discovered faces and tracked host
+/// fallback faces), keeping only compiled-in faces ([`load_font`] and iced's own), and names the built-in Liberation
 /// faces as the generic families. Text then shapes the same on every machine in both game runs and tests.
 pub fn forget_system_fonts() {
     use iced_graphics::text::cosmic_text::fontdb::Source;
+    let tracked_ids = {
+        let mut reg = host_fallback_registry().lock().unwrap_or_else(|e| e.into_inner());
+        reg.entries.clear();
+        std::mem::take(&mut reg.face_ids)
+    };
     let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
     let db = fonts.raw().db_mut();
-    let system: Vec<_> = db.faces().filter(|f| !matches!(f.source, Source::Binary(_))).map(|f| f.id).collect();
+    let system: Vec<_> = db
+        .faces()
+        .filter(|f| !matches!(f.source, Source::Binary(_)) || tracked_ids.contains(&f.id))
+        .map(|f| f.id)
+        .collect();
     for id in system {
         db.remove_face(id);
     }
@@ -99,10 +165,11 @@ pub fn forget_system_fonts() {
     db.set_fantasy_family("Liberation Serif");
 }
 
-/// The faces in iced's text system: each one's first family name, and whether it was loaded from bytes (not taken
-/// from the machine).
+/// The faces in iced's text system: each one's first family name, and whether it is a compiled-in face (neither
+/// discovered from the host nor loaded as a host fallback font via [`load_host_fallback_font`]).
 pub fn font_faces() -> Vec<(String, bool)> {
     use iced_graphics::text::cosmic_text::fontdb::Source;
+    let tracked_ids = host_fallback_registry().lock().unwrap_or_else(|e| e.into_inner()).face_ids.clone();
     let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
     fonts
         .raw()
@@ -110,7 +177,8 @@ pub fn font_faces() -> Vec<(String, bool)> {
         .faces()
         .map(|f| {
             let family = f.families.first().map(|(name, _)| name.clone()).unwrap_or_default();
-            (family, matches!(f.source, Source::Binary(_)))
+            let is_builtin = matches!(f.source, Source::Binary(_)) && !tracked_ids.contains(&f.id);
+            (family, is_builtin)
         })
         .collect()
 }
@@ -193,9 +261,16 @@ mod font_tests {
     use super::*;
     use iced_core::Font;
 
+    fn font_test_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn only_builtin_faces_are_loaded_and_unknown_families_fail() {
+        let _guard = font_test_lock();
         load_test_fonts();
+        assert!(host_fallback_fonts().is_empty(), "non-CJK test init must load zero host fallback fonts");
         let faces = font_faces();
         assert!(!faces.is_empty(), "built-in faces must be loaded");
         assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "no host/system fonts allowed: {faces:?}");
@@ -205,7 +280,7 @@ mod font_tests {
         assert_eq!(check_builtin_font(Font::with_name("Liberation Sans")).as_deref(), Ok("Liberation Sans"));
         assert_eq!(check_builtin_font(Font::with_name("Liberation Serif")).as_deref(), Ok("Liberation Serif"));
 
-        for unknown in ["NoSuchFontFamily", "Arial", "Segoe UI", "Times New Roman", "Tahoma"] {
+        for unknown in ["NoSuchFontFamily", "Arial", "Segoe UI", "Tahoma", "Times New Roman"] {
             assert!(
                 resolve_font_family(Font::with_name(unknown)).is_none(),
                 "unknown family {unknown:?} must not resolve"
@@ -215,5 +290,30 @@ mod font_tests {
                 "unknown family {unknown:?} must fail check_builtin_font"
             );
         }
+    }
+
+    #[test]
+    fn host_fallback_font_is_explicitly_tracked_and_distinguishable_from_builtins() {
+        let _guard = font_test_lock();
+        load_test_fonts();
+        assert!(host_fallback_fonts().is_empty());
+
+        let sample_bytes = ee_base::plat_ui::font::builtin_sans()[0].to_vec();
+        assert!(load_host_fallback_font("/host/fonts/cjk_fallback.ttf", sample_bytes));
+
+        let tracked = host_fallback_fonts();
+        assert_eq!(tracked.len(), 1);
+        assert_eq!(tracked[0].path, "/host/fonts/cjk_fallback.ttf");
+        assert!(!tracked[0].families.is_empty());
+
+        // Tracked host fallback faces are reported as non-builtin (false) by font_faces() and caught by check_builtin_font().
+        assert!(font_faces().iter().any(|(_, is_builtin)| !is_builtin));
+        assert!(check_builtin_font(Font::DEFAULT).is_err());
+
+        // forget_system_fonts() clears tracked host fallback faces and restores built-in-only state.
+        forget_system_fonts();
+        assert!(host_fallback_fonts().is_empty());
+        assert!(font_faces().iter().all(|(_, is_builtin)| *is_builtin));
+        assert_eq!(check_builtin_font(Font::DEFAULT).as_deref(), Ok("Liberation Sans"));
     }
 }
