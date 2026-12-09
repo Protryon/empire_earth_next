@@ -30,17 +30,12 @@ use crate::units::u12a_small::*;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
-use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
 /// `kActionUnderAttack`
 const ACTION_UNDER_ATTACK: i32 = 2018;
 
-fn p(h: u64) -> *mut c_void {
+pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
-}
-
-fn at<T>(object: u64, offset: usize) -> *mut T {
-    (object as usize + offset) as *mut T
 }
 
 /// Resolves `unit` to its [`crate::ids::UnitId`] once and runs `f` with mutable unit-table access.
@@ -65,9 +60,6 @@ pub(crate) fn add_unit_ref(unit: u64) {
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
-///
-/// # Safety
-/// A live unit.
 pub fn unit_reference(unit: u64) {
     add_unit_ref(unit);
 }
@@ -93,9 +85,6 @@ pub(crate) fn release_unit_ref(unit: u64) {
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
-///
-/// # Safety
-/// A live unit.
 pub fn unit_dereference(unit: u64) {
     release_unit_ref(unit);
 }
@@ -110,18 +99,8 @@ fn is_complex(unit: u64) -> bool {
 }
 
 /// `mUnitClass`
-fn class(unit: u64) -> u64 {
+pub(crate) fn class(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
-}
-
-/// `mUnitClass`'s `fields` record.
-fn class_fields(unit: u64) -> *mut EeUnitsUnitClassFields {
-    at(class(unit), std::mem::offset_of!(crate::world::UnitClass, fields))
-}
-
-/// `mUnitClass`'s `links` record.
-fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
-    at(class(unit), std::mem::offset_of!(crate::world::UnitClass, links))
 }
 
 /// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
@@ -206,9 +185,6 @@ pub(crate) fn human(player: u64) -> i64 {
 }
 
 /// A class member without arguments (`IsLandBuilding`, `FliesOver`: `ee_units_uck_dispatch(row, class, ...)`)
-///
-/// # Safety
-/// A live unit class.
 pub(crate) fn class_test(row: usize, class: u64) -> i64 {
     i64::from(crate::units::uck_dispatch::game::run_dispatch(row, (class, 0), (0, 0, 0), None) != 0)
 }
@@ -242,9 +218,12 @@ pub(crate) fn is_aircraft(class: u64) -> i64 {
     .unwrap_or(0)
 }
 
-/// The player's objects record (`mLists`, the groups, the viewed units)
-fn objects(player: u64) -> *mut crate::units::player_objects::EeUnitsPlayerObjects {
-    crate::world::player_fields::objects_of(player)
+/// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
+fn with_player_objects<R>(
+    player: u64,
+    f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
+) -> Option<R> {
+    crate::units::rec::with_player_ref(player, |p| f(&p.objects))
 }
 
 /// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
@@ -315,7 +294,7 @@ fn f6(v: f32) -> Option<String> {
 /// object.
 pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     {
-        use crate::world::unit_arrays::{mut_at, ref_at};
+        use crate::world::unit_arrays::mut_at;
         Some(match op {
             // units round 20 (fork C): the owner's members (player_kind.rs) and records
             EE_UNITS_EU_UNIT_TAKEN => {
@@ -327,26 +306,21 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EU_SELECTED => {
-                let complex = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-                });
-                i64::from(crate::units::group_host::ee_units_group_contains(
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    unsafe {
-                        ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(owner(unit)) as usize)
-                    }
-                    .mSelectedGroup
-                    .cast(),
-                    p(complex),
-                ))
+                let (complex, selected_group) = crate::world::game_hooks::with_world(|w| {
+                    let u = crate::units::rec::unit_in(w, unit)?;
+                    let complex = w.units().handle_of_opt(u.unit.mComplexUnit);
+                    let group = u
+                        .rts
+                        .mPlayer
+                        .and_then(|pid| w.player(pid))
+                        .map_or(null_mut(), |p| p.objects.mSelectedGroup.cast());
+                    Some((complex, group))
+                })
+                .unwrap_or((0, null_mut()));
+                i64::from(crate::units::group_host::ee_units_group_contains(selected_group, p(complex)))
             }
             EE_UNITS_EU_REMOVE_OFF_MAP => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let lists = unsafe {
-                    ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(owner(unit)) as usize)
-                }
-                .mLists
-                .as_ptr();
+                let lists = with_player_objects(owner(unit), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
                 // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
                 unsafe { mut_at::<crate::units::player_lists::EeUnitsPlayerLists>(lists as usize) }
                     .off_map(crate::units::player_lists::OffMapOp::Remove { unit });
@@ -355,36 +329,21 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             EE_UNITS_EUM_CLEARING => world_clearing(),
             // the effects on the unit (world effects.rs; the class's from its links record)
             EE_UNITS_EU_SPARKS => {
-                unit_effect(
-                    unit,
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    unsafe { ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(links(unit) as usize) }
-                        .mImpactSparksEffect
-                        .raw() as u64,
-                    false,
-                );
+                let effect = crate::units::rec::with_unit_class(unit, |_, c| c.links.mImpactSparksEffect.raw() as u64)
+                    .unwrap_or(0);
+                unit_effect(unit, effect, false);
                 0
             }
             EE_UNITS_EU_BLOOD => {
-                unit_effect(
-                    unit,
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    unsafe { ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(links(unit) as usize) }
-                        .mImpactBloodEffect
-                        .raw() as u64,
-                    false,
-                );
+                let effect = crate::units::rec::with_unit_class(unit, |_, c| c.links.mImpactBloodEffect.raw() as u64)
+                    .unwrap_or(0);
+                unit_effect(unit, effect, false);
                 0
             }
             EE_UNITS_EU_DEATH_EFFECT => {
-                unit_effect(
-                    unit,
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    unsafe { ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(links(unit) as usize) }
-                        .mDeathEffect
-                        .raw() as u64,
-                    false,
-                );
+                let effect =
+                    crate::units::rec::with_unit_class(unit, |_, c| c.links.mDeathEffect.raw() as u64).unwrap_or(0);
+                unit_effect(unit, effect, false);
                 0
             }
             EE_UNITS_EU_EFFECT_ON_SELF => {
@@ -495,11 +454,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EUM_CARBON_ROCK => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let t = unsafe {
-                    ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(class_fields(unit) as usize)
-                }
-                .mUnitType as u64;
+                let t = unit_type(unit) as u32 as u64;
                 i64::from(matches!(t, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c))
             }
             EE_UNITS_EUM_CX_RESET_COMPLEX => {
@@ -511,18 +466,6 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             // units round 20: the statements that called a former virtual or a one-call member
-            EE_UNITS_EU_PART_TAKE_HIT => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let args = unsafe { ref_at::<[i64; 4]>(b as usize) };
-                crate::units::eu_hit::game::ee_units_eu_take_hit(
-                    p(a),
-                    p(args[0] as u64),
-                    args[1] as i32 as i64,
-                    args[2] as u32 as u32,
-                    args[3] as i32 as i64,
-                );
-                0
-            }
             EE_UNITS_EUM_FREE_NODE => {
                 crate::units::unit_calls::game::ee_units_unit_call(
                     crate::units::unit_calls::EE_UNITS_VC_FREE_NODE,
@@ -543,27 +486,6 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EUM_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
-            // `ee_units_uck_sound(mUnitClass, this, mStats->mDeathSound, the three floors at a)`
-            EE_UNITS_EU_DEATH_SOUND_PARAMETERS => {
-                let stats_ptr = with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let links = unsafe {
-                    ref_at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
-                        stats_ptr as usize + std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
-                    )
-                };
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                let [f0, f1, f2] = unsafe { mut_at::<[f32; 3]>(a as usize) };
-                crate::units::uck_dispatch::game::ee_units_uck_sound(
-                    p(class(unit)),
-                    p(unit),
-                    links.mDeathSound.as_ptr().cast(),
-                    f0,
-                    f1,
-                    f2,
-                );
-                0
-            }
             EE_UNITS_EUM_DEREFERENCE_LAST_ATTACKER => {
                 let last = crate::units::rec::with_units(|units| {
                     units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker))
@@ -587,7 +509,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
         use crate::units::player_kind as pk;
-        use crate::world::unit_arrays::{cstr_bytes_at, mut_at, ref_at};
+        use crate::world::unit_arrays::{mut_at, ref_at};
         // the host's `theClass`: the class `a`, else the unit's
         let the_class = || if a != 0 { a } else { class(unit) };
         Some(match op {
@@ -683,11 +605,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
             // the player's objects record
             EE_UNITS_CU_OFF_MAP_INFO => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let lists =
-                    unsafe { ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(owner(a)) as usize) }
-                        .mLists
-                        .as_ptr();
+                let lists = with_player_objects(owner(a), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
                 // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
                 crate::units::player_lists::ee_units_off_map_info(unsafe { mut_at(lists as usize) }, a) as usize as i64
             }
@@ -696,27 +614,16 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 unsafe { mut_at::<crate::units::player_lists::EeUnitsOffMapInfo>(a as usize) }.mReason = b as i32;
                 0
             }
-            EE_UNITS_CU_ACTIVE_GROUP_HAS => i64::from(crate::units::group_host::ee_units_group_contains(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(owner(unit)) as usize) }
-                    .mActiveGroup
-                    .cast(),
-                p(a),
-            )),
-            EE_UNITS_CU_PLAYER_VIEWS => i64::from(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(b as u64) as usize) }
-                    .mViewedUnit
-                    .raw() as u64
-                    == a,
-            ),
-            EE_UNITS_CU_PLAYER_SELECTED_VIEWS => i64::from(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(b as u64) as usize) }
-                    .mSelectedViewedUnit
-                    .raw() as u64
-                    == a,
-            ),
+            EE_UNITS_CU_ACTIVE_GROUP_HAS => {
+                let group = with_player_objects(owner(unit), |o| o.mActiveGroup.cast()).unwrap_or(null_mut());
+                i64::from(crate::units::group_host::ee_units_group_contains(group, p(a)))
+            }
+            EE_UNITS_CU_PLAYER_VIEWS => {
+                i64::from(with_player_objects(b as u64, |o| o.mViewedUnit.raw() as u64 == a).unwrap_or(false))
+            }
+            EE_UNITS_CU_PLAYER_SELECTED_VIEWS => {
+                i64::from(with_player_objects(b as u64, |o| o.mSelectedViewedUnit.raw() as u64 == a).unwrap_or(false))
+            }
             EE_UNITS_CU_DESELECT => {
                 crate::units::group_host::selection_call(owner(unit), 7, (a, 0), &[], (false, false));
                 0
@@ -737,12 +644,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             EE_UNITS_CU_NUM_TOWNS => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let lists = unsafe {
-                    ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(owner(unit)) as usize)
-                }
-                .mLists
-                .as_ptr();
+                let lists = with_player_objects(owner(unit), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
                 crate::units::player_lists::ee_units_lists_len(
                     // SAFETY: a live record (host contract, unverified: census-laundering.md)
                     unsafe { ref_at(lists as usize) },
@@ -750,12 +652,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 ) as u32 as i64
             }
             EE_UNITS_CU_TOWN_AT => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let lists = unsafe {
-                    ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(objects(owner(unit)) as usize)
-                }
-                .mLists
-                .as_ptr();
+                let lists = with_player_objects(owner(unit), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
                 crate::units::player_lists::ee_units_lists_at(
                     // SAFETY: a live record (host contract, unverified: census-laundering.md)
                     unsafe { ref_at(lists as usize) },
@@ -780,45 +677,25 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
             EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as u32 as usize) as usize as i64,
-            EE_UNITS_CU_SET_HAS_TYPE => i64::from(crate::app::unit_sets::ee_unit_set_contains(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::app::unit_sets::EeUnitSet>(a as usize) },
-                unit_type(unit) as u32,
-            )),
+            EE_UNITS_CU_SET_HAS_TYPE => i64::from(crate::app::unit_sets::contains_handle(a, unit_type(unit) as u32)),
             EE_UNITS_CU_SET99_HAS_TYPE => {
-                let set = crate::app::unit_sets::ee_unit_sets_get(99);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                i64::from(crate::app::unit_sets::ee_unit_set_contains(
-                    unsafe { ref_at(set as usize) },
-                    unit_type(unit) as u32,
-                ))
+                i64::from(crate::app::unit_sets::ee_unit_sets_contains(99, unit_type(unit) as u32))
             }
-            EE_UNITS_CU_SET_CONTAINS_UNIT => i64::from(crate::app::unit_sets::ee_unit_set_contains(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::app::unit_sets::EeUnitSet>(a as usize) },
-                unit_type(b as u64) as u32,
-            )),
+            EE_UNITS_CU_SET_CONTAINS_UNIT => {
+                i64::from(crate::app::unit_sets::contains_handle(a, unit_type(b as u64) as u32))
+            }
             EE_UNITS_CU_INSURANCE_COVERS => {
                 let set = b as i32 as u32 as usize;
                 i64::from(crate::app::unit_sets::ee_unit_sets_contains(set, unit_type(unit) as u32))
             }
             // the unit's transport class (`EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>`)
             EE_UNITS_CU_TRANSPORT_CLASS => transport_class(unit) as i64,
-            EE_UNITS_CU_TRANSPORT_DOMAINS => i64::from(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe {
-                    ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(class_fields(unit) as usize)
-                }
-                .mDomains,
-            ),
-            EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE => i64::from(
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe {
-                    ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(class_fields(unit) as usize)
-                }
-                .mUnloadRange
-                .to_bits(),
-            ),
+            EE_UNITS_CU_TRANSPORT_DOMAINS => {
+                crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mDomains)).unwrap_or(0)
+            }
+            EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE => {
+                crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnloadRange.to_bits())).unwrap_or(0)
+            }
             EE_UNITS_CU_TRANSPORT_HAS_ROOM => {
                 let complex_a = crate::units::rec::with_units(|units| {
                     units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
@@ -1120,12 +997,11 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_DUMP_ACTION => {
                 let t = crate::world::WorldRead::begin();
                 let kind = crate::units::rec::unit_view(&t, unit).map_or(0, |u| u.command_type());
-                // SAFETY: a live C string (host contract, unverified: census-laundering.md)
-                let name_bytes =
-                    unsafe { cstr_bytes_at(crate::units::script::ee_units_script_action_name(kind) as usize) };
+                let raw_name = crate::units::script::action_name(kind);
+                let name_bytes = raw_name.strip_suffix(b"\0").unwrap_or(raw_name);
                 let line = format!(
                     "OUT OF SYNCH DUMP:  Action:             {}({})\n",
-                    String::from_utf8_lossy(&name_bytes),
+                    String::from_utf8_lossy(name_bytes),
                     kind as u32 as i32
                 );
                 put(a, &line)
