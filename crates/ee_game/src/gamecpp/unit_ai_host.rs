@@ -17,8 +17,8 @@ use ee_sim::units::group_host::{
     EeUnitsGroupIo, EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS, EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO,
 };
 use ee_sim::units::rust_goal::{
-    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE,
-    EE_UNITS_GOAL_DUMP, EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
+    EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 use ee_sim::units::script::{
     EE_UNITS_SCRIPT_H_CLOSE, EE_UNITS_SCRIPT_H_DELETE, EE_UNITS_SCRIPT_H_FIND, EE_UNITS_SCRIPT_H_GET_LENGTH,
