@@ -145,8 +145,10 @@ pub fn world(
                 if class == 0 {
                     return 0;
                 }
-                let category =
-                    (*core::ptr::with_exposed_provenance::<crate::world::UnitClass>(class as usize)).fields.mCategory;
+                let Some(category) = read_world(|w| w.unit_classes().by_handle(class).map(|c| c.fields.mCategory))
+                else {
+                    return 0;
+                };
                 let kinds =
                     if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
                 if kinds & kind != 0 {
@@ -660,10 +662,28 @@ pub fn world(
                 // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`
                 EE_SCENARIO_WX_AIRPORT_REMOVE | EE_SCENARIO_WX_AIRPORT_ADD => {
                     let u = unit(a[0]);
-                    let (c, pid) = read_complex(u, |c, cu| (c, cu.rts.mPlayer));
-                    let pl = crate::units::rec::player_handle(pid);
-                    let kind = (*crate::units::rec::class(u)).mAirTrafficType as usize;
-                    let atc = (*crate::world::player_fields::objects_of(pl)).mAirTraffic[kind - 1].as_ptr();
+                    let (c, atc) = read_world(|w| {
+                        let Some(uid) = unit_id_in(w, u) else {
+                            return (0, std::ptr::null_mut());
+                        };
+                        let Some(unit_rec) = w.units().get(uid) else {
+                            return (0, std::ptr::null_mut());
+                        };
+                        let kind = unit_rec
+                            .unit
+                            .mUnitClass
+                            .and_then(|cid| w.class(cid))
+                            .map_or(0, |k| k.fields.mAirTrafficType as usize);
+                        let Some((c, cid)) = complex_of_id_in(w, uid) else {
+                            return (0, std::ptr::null_mut());
+                        };
+                        let pid = w.units().get(cid).and_then(|cu| cu.rts.mPlayer);
+                        let atc = pid
+                            .and_then(|id| w.player(id))
+                            .and_then(|pl| pl.objects.mAirTraffic.get(kind.wrapping_sub(1)))
+                            .map_or(std::ptr::null_mut(), |h| h.as_ptr());
+                        (c, atc)
+                    });
                     if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
                         crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
                     } else {
@@ -784,7 +804,7 @@ pub fn world(
                     0
                 }
                 EE_SCENARIO_WC_PUSH_CREATED => {
-                    let id = (*crate::units::rec::rts(a[0] as u64)).mUnitID;
+                    let id = read_unit(a[0] as u64, |u| u.rts.mUnitID);
                     ctx_run.as_deref_mut().expect("effect run").lists().created.push(id);
                     0
                 }
@@ -1154,7 +1174,14 @@ pub fn world(
                     ctx_run.as_deref_mut().expect("effect run").mPatrolTarget as i64
                 }
                 EE_SCENARIO_WX_TASK_FIND_PLACEMENT => {
-                    let kind = (*crate::units::rec::class(unit(a[0]))).mUnitType;
+                    let u = unit(a[0]);
+                    let kind = read_world(|w| {
+                        unit_id_in(w, u)
+                            .and_then(|id| w.units().get(id))
+                            .and_then(|u| u.unit.mUnitClass)
+                            .and_then(|cid| w.class(cid))
+                            .map_or(0, |k| k.fields.mUnitType)
+                    });
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     ee_scenario_en_find_placement(
                         p(object_at(effect().mObject as i64)),
