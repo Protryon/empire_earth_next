@@ -1049,7 +1049,7 @@ impl EditorSubscreensScreen {
                 SubscreenKind::Players | SubscreenKind::Tech => unreachable!(),
                 SubscreenKind::Areas => self.view_areas(),
                 SubscreenKind::Instructions => self.view_instructions(),
-                SubscreenKind::Groups => self.view_groups(),
+                SubscreenKind::Groups => self.view_groups(sx, sy),
             };
             let content_rect = Rectangle { x: 16.0 * sx, y: 16.0 * sy, width: 992.0 * sx, height: 700.0 * sy };
             layers.push(place_rect(content_rect, container(body).width(Length::Fill).height(Length::Fill)));
@@ -1517,25 +1517,48 @@ impl EditorSubscreensScreen {
         column![media, texts, actions].spacing(8.0).width(Length::Fill).height(Length::Fill).into()
     }
 
-    /// Renders the Groups / Units list (`CTL_UNIT_LIST`, `0x3f1`) without invented PropertyGrid or tree toggles.
-    fn view_groups<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
+    /// Renders the Groups / Units list (`CTL_UNIT_LIST`, `0x3f1`) using the toolkit's `EE_SCREENS_SEPL_FONT_530`
+    /// (`ControlFont::tahoma(12, false, FontScale::Table)`), yellow foreground on `YELLOW_BG` (`0.40`), blue
+    /// selection highlight, and sunken 2px bevel frame (`screens/editor_unit.rs:351-359`).
+    fn view_groups<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'_, Message, R> {
         let font = theme::sans(iced_core::font::Weight::Normal);
+        let text_sz = (12.0 * sy).clamp(9.0, 16.0);
         let gold = Color::from_rgb8(255, 248, 32);
-        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
-        let sel_bg = Color::from_rgba(0.18, 0.34, 0.54, 0.85);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
+        let sel_blue = Color::from_rgb8(0, 0, 255);
+        let text_layout = TextLayout {
+            fonts: &self.fonts,
+            window_height: sy * theme::DESIGN.height,
+            designed_height: theme::DESIGN.height,
+        };
+        let unit_font = ControlFont::tahoma(12, false, FontScale::Table);
+        let row_h = (18.0 * sy).max(14.0);
+        let row_rect = Rectangle { x: 0.0, y: 0.0, width: (980.0 * sx).max(1.0), height: row_h };
 
-        let mut rows = column![].spacing(1.0).width(Length::Fill);
+        let mut rows = column![].spacing(0.0).width(Length::Fill);
         for node in &self.snapshot.groups_tree {
             let is_sel = self.snapshot.selected_group == Some(node.id);
-            let row_btn = button(text(node.label.as_str()).font(font).size(13.0).color(gold))
+            let row_label: Element<'_, Message, R> = if let Some(placed) =
+                text_layout.label(node.label.as_str(), row_rect, unit_font, 0.0, Align::Left, false, gold)
+            {
+                placed.width(Length::Fill).height(Length::Fixed(row_h)).into()
+            } else {
+                container(text(node.label.as_str()).font(font).size(text_sz).color(gold))
+                    .width(Length::Fill)
+                    .height(Length::Fixed(row_h))
+                    .align_y(alignment::Vertical::Center)
+                    .padding([0.0, 4.0 * sx])
+                    .into()
+            };
+            let row_btn = button(row_label)
                 .width(Length::Fill)
-                .padding([3.0, 6.0])
+                .padding([0.0, 4.0 * sx])
                 .on_press(Message::GroupTreeSelect(node.id))
                 .style(move |_, status| {
                     let bg = if is_sel {
-                        sel_bg
+                        sel_blue
                     } else if matches!(status, button::Status::Hovered) {
-                        Color::from_rgba(0.12, 0.22, 0.36, 0.55)
+                        Color::from_rgba(0.0, 0.0, 0.75, 0.45)
                     } else {
                         Color::TRANSPARENT
                     };
@@ -1549,13 +1572,14 @@ impl EditorSubscreensScreen {
             rows = rows.push(row_btn);
         }
 
-        let list_box = container(scrollable(rows).height(Length::Fill)).width(Length::Fill).height(Length::Fill).style(
+        let inner = container(scrollable(rows).height(Length::Fill)).width(Length::Fill).height(Length::Fill).style(
             move |_| container::Style {
                 background: Some(Background::Color(dark_bg)),
-                border: Border { color: Color::from_rgba(0.7, 0.65, 0.45, 0.6), width: 1.0, radius: 0.0.into() },
+                border: Border::default(),
                 ..container::Style::default()
             },
         );
+        let list_box = theme::bevel_frame(inner.into(), 2.0, true);
 
         let label = self
             .snapshot
@@ -1566,14 +1590,13 @@ impl EditorSubscreensScreen {
         ProbeWrap::new("esub_groups_tree", label, list_box).into()
     }
 
-    /// Renders the Tech view at the toolkit's exact absolute positions (`screens/editor_players.rs:691-733`):
-    /// - Player label (`0x145`) at `(5, 50, 140x18)`
-    /// - Unit Types label (`0x146`) at `(5, 200, 140x18)`
-    /// - 4 type buttons (`0x14a..=0x14d`) at `x=5, y=220..`, `140x24` (+2px gap)
-    /// - `Display Epochs` checkbox (`0x15e`) at `(5, 370, 150x20)`
-    /// - Enable / Disable labels (`0x147`, `0x148`) at `(245, 50, 250x20)` and `(545, 50, 250x20)`
-    /// - 2 tech lists (`0x154`, `0x155`) at `(245, 74, 250x450)` and `(545, 74, 250x450)`
-    /// - 4 arrow buttons (`0x156..=0x159`) at `x=500, y=[240, 271, 302, 333]`, `40x26`
+    /// Renders the Tech view at the toolkit's exact absolute positions and styling (`screens/editor_players.rs:691-733`):
+    /// - `page_label` headers (`0x145` Player, `0x146` Unit Types, `0x147` Enable, `0x148` Disable) using the
+    ///   screen's `gSeplScreenFont` (`gU531938` = Tahoma 14) in yellow on `YELLOW_BG` (`0.40`)
+    /// - 4 unit-type radio buttons (`0x14a..=0x14d`) at `x=5, y=220..`, `140x24` (+2px gap)
+    /// - `Display Epochs` checkbox (`0x15e`) at `(5, 370, 150x20)` in `EE_SCREENS_SEPL_FONT_538`
+    /// - 2 tech lists (`0x154`, `0x155`) at `(245, 74, 250x450)` and `(545, 74, 250x450)` with sunken 2px bevel
+    /// - 4 beveled select/arrow buttons (`0x156..=0x159`) at `x=500, y=[240, 271, 302, 333]`, `40x25`
     fn push_tech_full_view<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1584,22 +1607,35 @@ impl EditorSubscreensScreen {
             place_rect(Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }, el)
         };
         let font = theme::sans(iced_core::font::Weight::Normal);
-        let text_sz = (12.0 * sy).clamp(9.0, 18.0);
+        let text_sz = (11.5 * sy).clamp(9.0, 16.0);
         let gold = Color::from_rgb8(255, 248, 32);
-        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
-        let sel_bg = Color::from_rgba(0.18, 0.34, 0.54, 0.85);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
+        let sel_blue = Color::from_rgb8(0, 0, 255);
+        let text_layout = TextLayout {
+            fonts: &self.fonts,
+            window_height: sy * theme::DESIGN.height,
+            designed_height: theme::DESIGN.height,
+        };
+        // `editor_players.rs:691-733` + `editor_sefmx.rs`: Tech page uses `gSeplScreenFont = gU531938` (Tahoma 14).
+        let large_font = ControlFont::tahoma(14, false, FontScale::Table);
 
-        let make_hdr = |label: &'a str, centered: bool| -> Element<'a, Message, R> {
-            let mut c = container(text(label).font(font).size(text_sz).color(gold))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center)
-                .padding([0.0, 4.0 * sx])
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dark_bg)),
-                    border: Border::default(),
-                    ..container::Style::default()
-                });
+        let make_hdr = |label: &'a str, w: f32, h: f32, centered: bool| -> Element<'a, Message, R> {
+            let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };
+            let align = if centered { Align::Center } else { Align::Left };
+            let inner: Element<'a, Message, R> =
+                if let Some(placed) = text_layout.label(label, rect, large_font, 0.0, align, false, gold) {
+                    placed.width(Length::Fill).height(Length::Fill).into()
+                } else {
+                    container(text(label).font(font).size(text_sz).color(gold))
+                        .padding([0.0, 2.0 * sx])
+                        .align_y(alignment::Vertical::Center)
+                        .into()
+                };
+            let mut c = container(inner).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
+                background: Some(Background::Color(dark_bg)),
+                border: Border::default(),
+                ..container::Style::default()
+            });
             if centered {
                 c = c.align_x(alignment::Horizontal::Center);
             }
@@ -1615,44 +1651,92 @@ impl EditorSubscreensScreen {
             ProbeWrap::new(
                 "esub_tech_player_label",
                 self.snapshot.tech_player_label.as_str(),
-                make_hdr(self.snapshot.tech_player_label.as_str(), false),
+                make_hdr(self.snapshot.tech_player_label.as_str(), 140.0, 18.0, false),
             )
             .into(),
         ));
-        layers.push(place(5.0, 200.0, 140.0, 18.0, make_hdr(self.snapshot.tech_unit_types_label.as_str(), false)));
+        layers.push(place(
+            5.0,
+            200.0,
+            140.0,
+            18.0,
+            make_hdr(self.snapshot.tech_unit_types_label.as_str(), 140.0, 18.0, false),
+        ));
 
-        // 4 unit type buttons (`0x14a..=0x14d`, x=5, y=220 + i*26, 140x24)
+        // 4 unit-type radio buttons (`0x14a..=0x14d`, x=5, y=220 + i*26, 140x24; `EE_SCREENS_SEPL_UNIT_TYPE`)
         let type_keys = ["esub_tech_type_0", "esub_tech_type_1", "esub_tech_type_2", "esub_tech_type_3"];
+        let radio_label_rect = Rectangle { x: 0.0, y: 0.0, width: (120.0 * sx).max(1.0), height: 24.0 * sy };
         for (i, key) in type_keys.into_iter().enumerate() {
             let y = 220.0 + i as f32 * 26.0;
-            layers.push(place(
-                5.0,
-                y,
-                140.0,
-                24.0,
-                flat_btn::<R>(
-                    self.flat_skin(self.snapshot.tech_active_type == i),
-                    key,
-                    self.snapshot.tech_type_labels[i].as_str(),
-                    Message::SelectTechType(i),
-                    Length::Fill,
-                    Length::Fill,
+            let active = self.snapshot.tech_active_type == i;
+            let radio_icon = if active {
+                &self.assets.chrome.controls.radio.checked
+            } else {
+                &self.assets.chrome.controls.radio.unchecked
+            };
+            let caption = self.snapshot.tech_type_labels[i].as_str();
+            let lbl_el: Element<'a, Message, R> = if let Some(placed) =
+                text_layout.label(caption, radio_label_rect, large_font, 0.0, Align::Left, false, gold)
+            {
+                placed.width(Length::Fill).height(Length::Fill).into()
+            } else {
+                text(caption).font(font).size(text_sz).color(gold).into()
+            };
+            let radio_row = row![
+                image::Image::new(radio_icon.clone())
+                    .width(Length::Fixed(16.0 * sx))
+                    .height(Length::Fixed(16.0 * sy))
+                    .content_fit(ContentFit::Fill),
+                container(lbl_el).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center).style(
+                    move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    },
                 ),
-            ));
+            ]
+            .spacing(3.0 * sx)
+            .align_y(alignment::Vertical::Center);
+            let radio_btn = button(radio_row)
+                .padding(0)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_, _| button::Style {
+                    background: None,
+                    text_color: Color::from_rgb8(255, 248, 32),
+                    border: Border::default(),
+                    ..button::Style::default()
+                })
+                .on_press(Message::SelectTechType(i));
+            layers.push(place(5.0, y, 140.0, 24.0, ProbeWrap::new(key, caption, radio_btn).into()));
         }
 
-        // Display Epochs checkbox (`0x15e`, x=5, y=370, w=150)
+        // Display Epochs checkbox (`0x15e`, x=5, y=370, w=150; `EE_SCREENS_SEPL_FONT_538` + `YELLOW_BG`)
         let chk_icon = if self.snapshot.tech_display_epochs {
             &self.assets.chrome.controls.checkbox.checked
         } else {
             &self.assets.chrome.controls.checkbox.unchecked
+        };
+        let chk_rect = Rectangle { x: 0.0, y: 0.0, width: (130.0 * sx).max(1.0), height: 20.0 * sy };
+        let chk_lbl: Element<'a, Message, R> = if let Some(placed) = text_layout.label(
+            self.snapshot.tech_display_epochs_label.as_str(),
+            chk_rect,
+            large_font,
+            0.0,
+            Align::Left,
+            false,
+            gold,
+        ) {
+            placed.width(Length::Fill).height(Length::Fill).into()
+        } else {
+            text(self.snapshot.tech_display_epochs_label.as_str()).font(font).size(text_sz).color(gold).into()
         };
         let chk_row = row![
             image::Image::new(chk_icon.clone())
                 .width(Length::Fixed(16.0 * sx))
                 .height(Length::Fixed(16.0 * sy))
                 .content_fit(ContentFit::Fill),
-            text(self.snapshot.tech_display_epochs_label.as_str()).font(font).size(text_sz).color(gold),
+            chk_lbl,
         ]
         .spacing(4.0 * sx)
         .align_y(alignment::Vertical::Center);
@@ -1677,47 +1761,73 @@ impl EditorSubscreensScreen {
         ));
 
         // Enable / Disable Technologies headers (`0x147` at x=245, `0x148` at x=545; y=50, 250x20)
-        layers.push(place(245.0, 50.0, 250.0, 20.0, make_hdr(self.snapshot.tech_enable_label.as_str(), true)));
-        layers.push(place(545.0, 50.0, 250.0, 20.0, make_hdr(self.snapshot.tech_disable_label.as_str(), true)));
+        layers.push(place(
+            245.0,
+            50.0,
+            250.0,
+            20.0,
+            make_hdr(self.snapshot.tech_enable_label.as_str(), 250.0, 20.0, true),
+        ));
+        layers.push(place(
+            545.0,
+            50.0,
+            250.0,
+            20.0,
+            make_hdr(self.snapshot.tech_disable_label.as_str(), 250.0, 20.0, true),
+        ));
 
+        let row_h = (19.0 * sy).max(14.0);
+        let list_row_rect = Rectangle { x: 0.0, y: 0.0, width: (242.0 * sx).max(1.0), height: row_h };
         let tech_list_box = |title: &'a str,
                              items: &'a [String],
                              selected: Option<usize>,
                              probe_key: &'static str,
                              on_select: fn(usize) -> Message|
          -> Element<'a, Message, R> {
-            let mut rows = column![].spacing(1.0).width(Length::Fill);
+            let mut rows = column![].spacing(0.0).width(Length::Fill);
             for (idx, item) in items.iter().enumerate() {
                 let is_sel = selected == Some(idx);
-                let row_btn = button(text(item.as_str()).font(font).size(text_sz).color(gold))
-                    .width(Length::Fill)
-                    .padding([3.0 * sy, 6.0 * sx])
-                    .on_press(on_select(idx))
-                    .style(move |_, status| {
-                        let bg = if is_sel {
-                            sel_bg
-                        } else if matches!(status, button::Status::Hovered) {
-                            Color::from_rgba(0.12, 0.22, 0.36, 0.55)
-                        } else {
-                            Color::TRANSPARENT
-                        };
-                        button::Style {
-                            background: Some(Background::Color(bg)),
-                            text_color: gold,
-                            border: Border::default(),
-                            ..button::Style::default()
-                        }
-                    });
+                let item_lbl: Element<'a, Message, R> = if let Some(placed) =
+                    text_layout.label(item.as_str(), list_row_rect, large_font, 0.0, Align::Left, false, gold)
+                {
+                    placed.width(Length::Fill).height(Length::Fixed(row_h)).into()
+                } else {
+                    container(text(item.as_str()).font(font).size(text_sz).color(gold))
+                        .width(Length::Fill)
+                        .height(Length::Fixed(row_h))
+                        .align_y(alignment::Vertical::Center)
+                        .padding([0.0, 4.0 * sx])
+                        .into()
+                };
+                let row_btn =
+                    button(item_lbl).width(Length::Fill).padding([0.0, 4.0 * sx]).on_press(on_select(idx)).style(
+                        move |_, status| {
+                            let bg = if is_sel {
+                                sel_blue
+                            } else if matches!(status, button::Status::Hovered) {
+                                Color::from_rgba(0.0, 0.0, 0.75, 0.45)
+                            } else {
+                                Color::TRANSPARENT
+                            };
+                            button::Style {
+                                background: Some(Background::Color(bg)),
+                                text_color: gold,
+                                border: Border::default(),
+                                ..button::Style::default()
+                            }
+                        },
+                    );
                 rows = rows.push(row_btn);
             }
-            let list_box = container(scrollable(rows).height(Length::Fill))
+            let inner = container(scrollable(rows).height(Length::Fill))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |_| container::Style {
                     background: Some(Background::Color(dark_bg)),
-                    border: Border { color: Color::from_rgba(0.7, 0.65, 0.45, 0.6), width: 1.0, radius: 0.0.into() },
+                    border: Border::default(),
                     ..container::Style::default()
                 });
+            let list_box = theme::bevel_frame(inner.into(), 2.0, true);
             ProbeWrap::new(probe_key, title.to_string(), list_box).into()
         };
 
@@ -1749,22 +1859,46 @@ impl EditorSubscreensScreen {
             ),
         ));
 
-        // 4 arrow buttons (`0x156..=0x159`, x=500, y=[240, 271, 302, 333], 40x26)
+        // 4 beveled arrow buttons (`0x156..=0x159`, x=500, y=[240, 271, 302, 333], 40x25; `EE_SCREENS_SEPL_SELECT`)
         let arrow_keys = ["esub_tech_arrow_0", "esub_tech_arrow_1", "esub_tech_arrow_2", "esub_tech_arrow_3"];
+        let arrow_inner_rect =
+            Rectangle { x: 0.0, y: 0.0, width: (40.0 * sx - 6.0).max(1.0), height: (25.0 * sy - 6.0).max(1.0) };
         for (k, (key, y)) in arrow_keys.into_iter().zip([240.0, 271.0, 302.0, 333.0]).enumerate() {
+            let caption = self.snapshot.tech_arrow_labels[k].as_str();
+            let label_el: Element<'a, Message, R> =
+                if let Some(placed) = text_layout.button(caption, arrow_inner_rect, large_font, 0.0, Color::WHITE) {
+                    placed.width(Length::Fill).height(Length::Fill).into()
+                } else {
+                    container(text(caption).font(font).size(text_sz).color(Color::WHITE))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_x(alignment::Horizontal::Center)
+                        .align_y(alignment::Vertical::Center)
+                        .into()
+                };
+            let btn = button(label_el)
+                .padding(0)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_, status| {
+                    let bg = match status {
+                        button::Status::Pressed => Color::from_rgba(0.12, 0.12, 0.12, 0.95),
+                        _ => Color::BLACK,
+                    };
+                    button::Style {
+                        background: Some(Background::Color(bg)),
+                        text_color: Color::WHITE,
+                        border: Border::default(),
+                        ..button::Style::default()
+                    }
+                })
+                .on_press(Message::TechMoveArrow(k));
             layers.push(place(
                 500.0,
                 y,
                 40.0,
-                26.0,
-                flat_btn::<R>(
-                    self.flat_skin(false),
-                    key,
-                    self.snapshot.tech_arrow_labels[k].as_str(),
-                    Message::TechMoveArrow(k),
-                    Length::Fill,
-                    Length::Fill,
-                ),
+                25.0,
+                ProbeWrap::new(key, caption.to_string(), theme::bevel_frame(btn.into(), 3.0, false)).into(),
             ));
         }
     }
