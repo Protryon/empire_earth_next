@@ -231,6 +231,10 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
     row = dict(milestone=name, form=st['form'], command=st['command'])
     if post_st.get('stack'):
         row['stack'] = post_st['stack']
+    if post_st.get('editor_tab') is not None:
+        row['editor_tab'] = post_st['editor_tab']
+    if post_st.get('editor_trigger_sub') is not None:
+        row['editor_trigger_sub'] = post_st['editor_trigger_sub']
     if post_tel.get('ticks') is not None:
         row['pt'] = post_tel['ticks']
     if post_box.get('selection') is not None:
@@ -986,13 +990,14 @@ def editor_tab(g, a, coverage, form, tab, keys, what):
     match = [(i, w['key']) for i, w in listing.items() if w['key'] in keys]
     if match:
         seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq, what, 30)
+        g.wait(lambda s: s['command'] >= seq and s.get('editor_tab') == tab, what, 30)
         if g.verdict(seq) not in (None, 'iced-clicked'):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
     else:
         editor_step(g, form, f'tab {tab}')
+        g.wait(lambda s: s.get('editor_tab') == tab, what, 30)
     time.sleep(2)
 
 
@@ -1007,14 +1012,35 @@ def editor_trigger_sub(g, a, coverage, form, sub_idx, key, what):
     match = [(i, w['key']) for i, w in listing.items() if w['key'] == key]
     if match:
         seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq, what, 30)
+        g.wait(lambda s: s['command'] >= seq and s.get('editor_trigger_sub') == sub_idx, what, 30)
         if g.verdict(seq) not in (None, 'iced-clicked'):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
     else:
         editor_step(g, form, f'trigger {sub_idx}')
+        g.wait(lambda s: s.get('editor_trigger_sub') == sub_idx, what, 30)
     time.sleep(1.5)
+
+
+def editor_trigger_new_entry(g, a, coverage, form, what):
+    """Create a live entry on the active trigger sub-tab so the detail workbench (conditions/effects/areas) renders."""
+    wanted = bool(iced_switches(a) & {'editor_triggers'})
+    listing = iced_listing(g, form, wanted, keys=('et_btn_new',))
+    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                              clicked=[]))
+    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
+    match = [(i, w['key']) for i, w in listing.items() if w['key'] == 'et_btn_new']
+    if match:
+        seq = g.command(f'iclick {form} {match[0][0]}')
+        g.wait(lambda s: s['command'] >= seq, what, 30)
+        if g.verdict(seq) not in (None, 'iced-clicked'):
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
+        seen['clicked'].append(match[0][1])
+        g.note(f'UI {what}: iclick {match[0][1]}')
+    else:
+        editor_step(g, form, 'newentry')
+    time.sleep(1.0)
 
 
 def iced_tour(g, a, summary):
@@ -1056,18 +1082,24 @@ def iced_tour(g, a, summary):
     form = st['form']
     time.sleep(5)   # the editor's own posted work (its tabs' loads)
     ms('editor', form)
-    for name, tab, keys in (('editor-map-tab', 0, ('se_tab_map', 'esub_tab_map')),
-                            ('editor-players-tab', 5, ('se_tab_players', 'esub_tab_players')),
-                            ('editor-triggers-tab', 4, ('se_tab_triggers', 'et_tab_triggers'))):
-        editor_tab(g, a, cov, form, tab, keys, name)
-        ms(name, form)
+    editor_tab(g, a, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
+    ms('editor-players-tab', form, differ='editor')
+    editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
+    ms('editor-triggers-tab', form, differ='editor-players-tab')
+    prev_trig = 'editor-triggers-tab'
     for name, sub_idx, key in (('editor-triggers-conditions', 1, 'et_tab_conditions'),
                                ('editor-triggers-effects', 2, 'et_tab_effects'),
                                ('editor-triggers-areas', 4, 'et_tab_areas')):
         editor_trigger_sub(g, a, cov, form, sub_idx, key, name)
-        ms(name, form)
+        editor_trigger_new_entry(g, a, cov, form, f'{name} new entry')
+        ms(name, form, differ=prev_trig)
+        prev_trig = name
     editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
-    ms('editor-terrain-tab', form)
+    ms('editor-terrain-tab', form, differ=prev_trig)
+    editor_tab(g, a, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
+    editor_step(g, form, 'blank 50 50 0')
+    time.sleep(1.5)
+    ms('editor-map-tab', form, differ='editor')
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     if st['form'] == MAIN:
