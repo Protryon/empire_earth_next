@@ -317,15 +317,9 @@ fn lobby_file_dialog_load_delete_and_cancel_act_on_the_selected_entry() {
     assert!(s.update(Message::FileSelect(7)).is_empty());
 
     s.update(Message::FileSelect(1));
-    assert_eq!(
-        s.update(Message::FileLoad),
-        vec![Action::LoadSavedGame { index: Some(1) }]
-    );
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: Some(1) }]);
     // Delete goes to the lobby, which asks first (its question is the lobby's YesNo)
-    assert_eq!(
-        s.update(Message::FileRequestDelete),
-        vec![Action::DeleteSavedGame { index: Some(1) }]
-    );
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: Some(1) }]);
     assert_eq!(s.update(Message::FileCancel), vec![Action::DismissDialog]);
 
     // the lobby's own selection and order are kept

@@ -1094,10 +1094,7 @@ pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: S
 /// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
 /// external UI reads its rows from that dialog and presses its buttons ([`adapter_dialog`], [`connect_dialog`],
 /// [`file_dialog`]).
-pub(crate) fn push_dialog_on(
-    kind: LobbyDialogKind,
-    lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>,
-) -> DialogGuard {
+pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
     let mut entry = DialogEntry::new(dialog, None);
     entry.lobby_dialog = lobby_dialog;
@@ -1432,7 +1429,10 @@ mod tests {
         {
             let _g = push_dialog_texts(LobbyDialogKind::YesNo, "Delete File?".into(), "Sure?".into());
             let d = active_dialog().expect("the question");
-            assert_eq!((d.kind, d.title.as_str(), d.details.as_str()), (LobbyDialogKind::YesNo, "Delete File?", "Sure?"));
+            assert_eq!(
+                (d.kind, d.title.as_str(), d.details.as_str()),
+                (LobbyDialogKind::YesNo, "Delete File?", "Sure?")
+            );
         }
         assert_eq!(active_dialog(), None);
     }

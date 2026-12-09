@@ -789,7 +789,10 @@ pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize, c: isize) -> O
 mod fake_adapter_tests {
     #[test]
     fn a_fake_adapter_is_a_name_and_a_dotted_address() {
-        assert_eq!(super::fake_adapter("Fixture Adapter,10.11.12.13"), Some((b"Fixture Adapter".to_vec(), 0x0a0b_0c0d)));
+        assert_eq!(
+            super::fake_adapter("Fixture Adapter,10.11.12.13"),
+            Some((b"Fixture Adapter".to_vec(), 0x0a0b_0c0d))
+        );
         assert_eq!(super::fake_adapter("no address"), None);
         assert_eq!(super::fake_adapter("x,300.1.1.1"), None);
     }

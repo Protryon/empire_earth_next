@@ -1113,7 +1113,10 @@ pub enum Message {
 /// Actions dispatched from the graphics thread back to the UI thread / WON lobby controller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    DirectConnect { host: String, port: u16 },
+    DirectConnect {
+        host: String,
+        port: u16,
+    },
     DirectConnectSaveHistory(Vec<DirectConnectEntry>),
     SetLanName(String),
     SetLanPort(u16),
@@ -1126,9 +1129,13 @@ pub enum Action {
     AbortLaunch,
     LeaveGame,
     /// The file dialog's Load with entry `index` selected (none: the lobby's Load with nothing selected does nothing).
-    LoadSavedGame { index: Option<usize> },
+    LoadSavedGame {
+        index: Option<usize>,
+    },
     /// The file dialog's Delete with entry `index` selected: the lobby asks, then removes it.
-    DeleteSavedGame { index: Option<usize> },
+    DeleteSavedGame {
+        index: Option<usize>,
+    },
     CancelStatus,
     ConfirmAccepted,
     RetryLobby,
@@ -1826,10 +1833,11 @@ impl WonDialogsScreen {
         sy: f32,
     ) {
         let px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
-        let btn: Element<'a, Message, R> = WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), px, sx, sy)
-            .translucent(true)
-            .on_press_maybe(on_press)
-            .into();
+        let btn: Element<'a, Message, R> =
+            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), px, sx, sy)
+                .translucent(true)
+                .on_press_maybe(on_press)
+                .into();
         layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
     }
 
@@ -2083,7 +2091,15 @@ impl WonDialogsScreen {
         let t = &self.texts;
         let won = &self.assets.won;
         let text_px = self.list_text_px(sy);
-        self.push_list_dialog_frame(layers, LOBBY_ADAPTER_FRAME, &t.adapter_title, Some(Message::AdapterCancel), size, sx, sy);
+        self.push_list_dialog_frame(
+            layers,
+            LOBBY_ADAPTER_FRAME,
+            &t.adapter_title,
+            Some(Message::AdapterCancel),
+            size,
+            sx,
+            sy,
+        );
         let [left, top, right, bottom] = LOBBY_ADAPTER_LIST;
         layers.push(place_design(LOBBY_ADAPTER_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
         let header_top = top + 2.0;
@@ -2097,13 +2113,21 @@ impl WonDialogsScreen {
                     line = line.push(Space::new().width(Length::Fixed(7.0 * sx))).push(SortArrowUp { sx, sy });
                 }
                 cells.push(
-                    container(line).padding([0.0, 4.0 * sx]).height(Length::Fill).align_y(alignment::Vertical::Center).into(),
+                    container(line)
+                        .padding([0.0, 4.0 * sx])
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .into(),
                 );
             }
             place_design(rect, size, Stack::with_children(cells))
         };
         layers.push(header([left + 2.0, header_top, LOBBY_ADAPTER_IP_LEFT, header_bottom], &t.adapter_name, true));
-        layers.push(header([LOBBY_ADAPTER_IP_LEFT, header_top, LOBBY_ADAPTER_IP_RIGHT, header_bottom], &t.adapter_ip, false));
+        layers.push(header(
+            [LOBBY_ADAPTER_IP_LEFT, header_top, LOBBY_ADAPTER_IP_RIGHT, header_bottom],
+            &t.adapter_ip,
+            false,
+        ));
         layers.push(header([LOBBY_ADAPTER_IP_RIGHT, header_top, right - 2.0, header_bottom], "", false));
         for (idx, adapter) in d.adapters.iter().enumerate() {
             let row_top = header_bottom + 2.0 + idx as f32 * LOBBY_LIST_TEXT_ROW;
@@ -2118,7 +2142,8 @@ impl WonDialogsScreen {
             ];
             let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
             let key = ADAPTER_ROW_KEYS.get(idx).copied();
-            let row = lobby_list_row(rect, size, sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
+            let row =
+                lobby_list_row(rect, size, sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
             layers.push(row);
         }
         let [activate, cancel] = LOBBY_ADAPTER_BUTTONS;
@@ -2132,7 +2157,16 @@ impl WonDialogsScreen {
             sx,
             sy,
         );
-        self.push_lobby_button(layers, "won_adapter_cancel", &t.cancel, Some(Message::AdapterCancel), cancel, size, sx, sy);
+        self.push_lobby_button(
+            layers,
+            "won_adapter_cancel",
+            &t.cancel,
+            Some(Message::AdapterCancel),
+            cancel,
+            size,
+            sx,
+            sy,
+        );
     }
 
     /// The lobby's lists' text size (DefaultFont).
@@ -2513,10 +2547,28 @@ impl WonDialogsScreen {
             let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
             let key = FILE_ROW_KEYS.get(idx).copied();
             let cells = row![lobby_text(name, text_px, Color::WHITE)];
-            layers.push(lobby_list_row(rect, size, sx, d.selected == Some(idx), Message::FileSelect(idx), key, name.clone(), cells));
+            layers.push(lobby_list_row(
+                rect,
+                size,
+                sx,
+                d.selected == Some(idx),
+                Message::FileSelect(idx),
+                key,
+                name.clone(),
+                cells,
+            ));
         }
         let [delete, load, cancel] = LOBBY_FILE_BUTTONS;
-        self.push_lobby_button(layers, "won_file_delete", &t.delete, Some(Message::FileRequestDelete), delete, size, sx, sy);
+        self.push_lobby_button(
+            layers,
+            "won_file_delete",
+            &t.delete,
+            Some(Message::FileRequestDelete),
+            delete,
+            size,
+            sx,
+            sy,
+        );
         self.push_lobby_button(layers, "won_file_load", &t.load, Some(Message::FileLoad), load, size, sx, sy);
         self.push_lobby_button(layers, "won_file_cancel", &t.cancel, Some(Message::FileCancel), cancel, size, sx, sy);
     }
@@ -2726,7 +2778,11 @@ impl WonDialogsScreen {
 // =====================================================================================================================
 
 /// A lobby list's text (DefaultFont, `px` high).
-fn lobby_text<'a, R: UiRenderer + 'static>(value: &str, px: f32, color: Color) -> iced_widget::Text<'a, iced_core::Theme, R> {
+fn lobby_text<'a, R: UiRenderer + 'static>(
+    value: &str,
+    px: f32,
+    color: Color,
+) -> iced_widget::Text<'a, iced_core::Theme, R> {
     text(value.to_owned()).size(px.max(8.0)).font(theme::sans(iced_core::font::Weight::Normal)).color(color)
 }
 

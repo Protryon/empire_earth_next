@@ -269,7 +269,11 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                         },
                     })
                     .collect();
-                won_dialogs::WonDialog::ConnectWait(won_dialogs::ConnectWaitDialog::new(String::new(), is_host, players))
+                won_dialogs::WonDialog::ConnectWait(won_dialogs::ConnectWaitDialog::new(
+                    String::new(),
+                    is_host,
+                    players,
+                ))
             }
             ee_won_lobby::lanview::LobbyDialogKind::LobbyFile => {
                 let (names, selected) = ee_won_lobby::lanview::file_dialog()?;

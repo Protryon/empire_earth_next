@@ -927,8 +927,11 @@ pub fn fixture_chat_input_line(form: ee_ui::direct::Cpp) -> String {
         .into_iter()
         .filter(|&c| bridge::menus::control_shown(form, c))
         .count();
-    format!("chat_input observer {} radios {radios}
-", u8::from(observer))
+    format!(
+        "chat_input observer {} radios {radios}
+",
+        u8::from(observer)
+    )
 }
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.

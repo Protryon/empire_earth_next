@@ -1662,10 +1662,7 @@ impl EeWonLobbyDlg {
             return (Vec::new(), None);
         }
         let items = self.list_items(FD_LIST);
-        let names = items
-            .iter()
-            .map(|&item| self.item_text(item).iter().map(|&b| b as char).collect())
-            .collect();
+        let names = items.iter().map(|&item| self.item_text(item).iter().map(|&b| b as char).collect()).collect();
         let selected = self.list_selected(FD_LIST, &items);
         (names, selected)
     }
@@ -1742,7 +1739,8 @@ impl EeWonLobbyDlg {
         self.on(CN_LIST, Op::RequestFocus, 0, 0);
         self.ended.set(false);
         self.running.set(true);
-        let _guard = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
+        let _guard =
+            crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
         let result = self.me(Op::DoDialog, 0, 0);
         self.running.set(false);
         result == DIALOG_OK
