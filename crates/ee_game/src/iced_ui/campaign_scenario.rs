@@ -199,8 +199,9 @@ pub struct CampaignScenarioScreen {
 }
 
 /// Fonts (`dbuicontrols.csv` form 33, `mScaleToControl = 0`, designed at 1024 x 768).
+/// Section labels (`cs_select_scenario_label`, `cs_scenario_intro_label`, `cs_difficulty_label`) use `tahoma_16_bold_shadow`.
 const TITLE_FONT: ControlFont = ControlFont::times(36, true, FontScale::Table);
-const SECTION_FONT: ControlFont = ControlFont::tahoma(16, true, FontScale::Table);
+const SECTION_FONT: ControlFont = ControlFont::tahoma(16, true, FontScale::Table).with_shadow();
 const BODY_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Table);
 const BOX_PX: u32 = 14;
 const BOX_BORDER: f32 = 2.0;

@@ -303,6 +303,7 @@ pub struct ControlDef {
     pub border_width: f32,
     pub font_size: f32,
     pub font_bold: bool,
+    pub font_shadow: bool,
     pub text_color: [u8; 4],
     pub align: TextAlign,
     pub blocks_world_clicks: bool,
@@ -315,9 +316,11 @@ pub struct Form11Db {
     pub controls: Vec<ControlDef>,
 }
 
-fn font_spec(font_name: &str) -> (f32, bool) {
+fn font_spec(font_name: &str) -> (f32, bool, bool) {
     let lower = font_name.trim().to_ascii_lowercase();
-    let bold = lower.contains("bold");
+    let shadow = lower.contains("shadow");
+    // `tahoma_12_shadow` has `mBold = 1, mStyle10 = 1` in `dbuifonts.csv`.
+    let bold = lower.contains("bold") || lower == "tahoma_12_shadow";
     let size = if lower.contains("24") {
         17.0
     } else if lower.contains("22") {
@@ -335,7 +338,7 @@ fn font_spec(font_name: &str) -> (f32, bool) {
     } else {
         12.0
     };
-    (size, bold)
+    (size, bold, shadow)
 }
 
 fn control_role_for_type(index: u32, control_type: u32) -> Option<ControlRole> {
@@ -504,7 +507,7 @@ impl Form11Db {
                 None
             };
             let border_width = csv_col(&ch, row, "mBorderThickness").parse::<f32>().unwrap_or(0.0);
-            let (font_size, font_bold) = font_spec(csv_col(&ch, row, "mFontTableIndex"));
+            let (font_size, font_bold, font_shadow) = font_spec(csv_col(&ch, row, "mFontTableIndex"));
             let text_color = [
                 csv_col(&ch, row, "mTextForegroundRed").parse().unwrap_or(255),
                 csv_col(&ch, row, "mTextForegroundGreen").parse().unwrap_or(255),
@@ -522,6 +525,7 @@ impl Form11Db {
                 border_width,
                 font_size,
                 font_bold,
+                font_shadow,
                 text_color,
                 align,
                 blocks_world_clicks: blocks_world_clicks(index, role),
@@ -729,6 +733,7 @@ impl Form11Db {
             border_width: 0.0,
             font_size: 11.0,
             font_bold: false,
+            font_shadow: false,
             text_color: [255, 255, 255, 255],
             align: TextAlign::Center,
             blocks_world_clicks: true,
@@ -743,6 +748,7 @@ impl Form11Db {
             border_width: 0.0,
             font_size,
             font_bold,
+            font_shadow: false,
             text_color: [255, 255, 255, 255],
             align,
             blocks_world_clicks: blocks,
@@ -780,6 +786,7 @@ impl Form11Db {
                 border_width: 0.0,
                 font_size: 11.0,
                 font_bold: false,
+                font_shadow: false,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Left,
                 blocks_world_clicks: true,
@@ -794,6 +801,7 @@ impl Form11Db {
                 border_width: 1.0,
                 font_size: 11.0,
                 font_bold: false,
+                font_shadow: false,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
                 blocks_world_clicks: true,
@@ -808,6 +816,7 @@ impl Form11Db {
                 border_width: 1.0,
                 font_size: 11.0,
                 font_bold: false,
+                font_shadow: false,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
                 blocks_world_clicks: true,
@@ -823,6 +832,7 @@ impl Form11Db {
                 border_width: 1.0,
                 font_size: 11.0,
                 font_bold: false,
+                font_shadow: false,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
                 blocks_world_clicks: true,
@@ -900,6 +910,7 @@ impl Form11Db {
                 border_width: 0.0,
                 font_size: 11.0,
                 font_bold: false,
+                font_shadow: false,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
                 blocks_world_clicks: true,
@@ -1804,6 +1815,9 @@ impl HudScreen {
                     if !live_ctl.text.is_empty() {
                         btn =
                             btn.label(live_ctl.text.clone(), font, text_size, text_color).align_x(def.align.to_iced());
+                    }
+                    if def.font_shadow {
+                        btn = btn.text_shadow(true);
                     }
                     items.push((rect, btn.into()));
                 }

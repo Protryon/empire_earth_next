@@ -248,24 +248,44 @@ pub enum FontScale {
     Window,
 }
 
-/// A control's font: its `dbuifonts.csv` record (face, size, bold) and how `SetupFont` sizes it.
+/// A control's font: its `dbuifonts.csv` record (face, size, bold, `mStyle10` drop shadow) and how `SetupFont` sizes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlFont {
     pub face: Face,
     pub px: u32,
     pub bold: bool,
     pub scale: FontScale,
+    pub shadow: bool,
 }
 
 impl ControlFont {
     /// A Tahoma record (`tahoma_<px>[_bold]`).
     pub const fn tahoma(px: u32, bold: bool, scale: FontScale) -> ControlFont {
-        ControlFont { face: Face::Sans, px, bold, scale }
+        ControlFont { face: Face::Sans, px, bold, scale, shadow: false }
     }
 
     /// A Times New Roman record (`times_new_roman<px>[_bold]`).
     pub const fn times(px: u32, bold: bool, scale: FontScale) -> ControlFont {
-        ControlFont { face: Face::Serif, px, bold, scale }
+        ControlFont { face: Face::Serif, px, bold, scale, shadow: false }
+    }
+
+    /// Marks the font as shadowed (`dbuifonts.csv` `mStyle10 = 1`, `GEFontStyle::kFontStyleShadow = 0x10`).
+    pub const fn with_shadow(mut self) -> ControlFont {
+        self.shadow = true;
+        self
+    }
+}
+
+/// The toolkit's drop-shadow offset in logical pixels (`ee_render::dx7::draw2d::text_draw`: 1 px down-right).
+pub const SHADOW_OFFSET: iced_core::Vector = iced_core::Vector::new(1.0, 1.0);
+
+/// The toolkit's drop-shadow colour for foreground `color` (`ee_render::dx7::draw2d::text_draw`: solid black
+/// when `r + g + b > 0.1`, solid white otherwise).
+pub fn shadow_color(color: Color) -> Color {
+    if color.r + color.g + color.b > 0.1 {
+        Color::BLACK
+    } else {
+        Color::WHITE
     }
 }
 
@@ -340,6 +360,15 @@ impl TextLayout<'_> {
         self.fonts.control(font, rect, border, self.window_height, self.designed_height)
     }
 
+    fn finish(&self, f: &ToolkitFont, font: ControlFont, glyphs: Vec<PlacedGlyph>, color: Color) -> PlacedText {
+        let placed = f.text(glyphs, color);
+        if font.shadow {
+            placed.shadow(shadow_color(color), SHADOW_OFFSET)
+        } else {
+            placed
+        }
+    }
+
     /// A one-line text label ([`label_line`]).
     #[allow(clippy::too_many_arguments)]
     pub fn label(
@@ -353,7 +382,7 @@ impl TextLayout<'_> {
         color: Color,
     ) -> Option<PlacedText> {
         let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
-        Some(f.text(label_line(&f, text, rect, border, align, fit), color))
+        Some(self.finish(&f, font, label_line(&f, text, rect, border, align, fit), color))
     }
 
     /// A button's text ([`button_line`]).
@@ -366,7 +395,7 @@ impl TextLayout<'_> {
         color: Color,
     ) -> Option<PlacedText> {
         let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
-        Some(f.text(button_line(&f, text, rect, border), color))
+        Some(self.finish(&f, font, button_line(&f, text, rect, border), color))
     }
 
     /// A check box's or radio button's label ([`toggle_line`]).
@@ -380,7 +409,7 @@ impl TextLayout<'_> {
         color: Color,
     ) -> Option<PlacedText> {
         let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
-        Some(f.text(toggle_line(&f, text, rect, border, scale_bitmap), color))
+        Some(self.finish(&f, font, toggle_line(&f, text, rect, border, scale_bitmap), color))
     }
 
     /// A combo box's selected line: its text box is a left-aligned one-line label with the combo box's border, as
