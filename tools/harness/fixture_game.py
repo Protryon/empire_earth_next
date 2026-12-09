@@ -219,6 +219,7 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
     """A milestone: the form on top, its frame captured (and checked: session_exercise.check_rendering). differ: the
     name of an earlier capture this one must differ from (a window that shows no new frame keeps its last picture)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form} for {name}', 60)
+    iced_stack_settle(g, form, 'iced: layers' in g.game_output(), f'{name}: the pointer and the iced stack')
     time.sleep(0.5)
     pixels = fixture_driver.capture_frame(g, name)
     if differ is not None:
@@ -517,16 +518,23 @@ def iced_layers_settle(g, form, screen, what, timeout=30):
 
 
 def iced_stack_settle(g, form, iced, what, timeout=30):
-    """The pointer at (960, 400) (the world view right of the dialogs, left of the mini map, off the scrolling edge)
-    in both runs; with iced screens up, pointer events there (window events: iced pumps on them) until iced's stack
-    (the game log's "iced: layers [...]") has not changed for 2 s."""
+    """Before a capture, in both runs: the pointer at one place (in the game and the editor (960, 400): the world view
+    right of the dialogs, left of the mini map, off the scrolling edge; on the menus the top left corner); with iced
+    screens up, pointer events there (window events: iced pumps on them, so a screen just closed or a tab just
+    changed is not still drawn) until iced's stack and drawn screens (the game log's "iced: layers [...]") have not
+    changed for 2 s."""
+    px, py = (960, 400) if form in SETTLE_IN_VIEW else (2, 2)
     end = time.monotonic() + timeout
     stable_since, seen, n = time.monotonic(), None, 0
     while True:
         n += 1
         last = not iced or (seen is not None and time.monotonic() - stable_since >= 2.0)
-        x = 960 if last else 960 + n % 2
-        fixture_driver._command(g, f'pointer {form} {x} 400', ('pointer-moved',), what)
+        x = px if last else px + n % 2
+        try:
+            fixture_driver._command(g, f'pointer {form} {x} {py}', ('pointer-moved',), what)
+        except RuntimeError as error:   # no pointer on this form (the fixture refuses): capture as it stands
+            g.note(f'UI {what}: {error}')
+            return
         if last:
             time.sleep(0.5)
             return
@@ -1008,6 +1016,8 @@ ICED_TRAINED = 4   # citizens queued at the capitol (about 600 PTs each: the que
 ICED_CITIZEN_BUTTON = (246 / 1024, 674 / 768)   # the capitol's Citizen: the command grid's second button (control 79)
 ICED_CAPITOL_TYPE = 0x29   # kUnitTypeCapitol (ee/EEUnitClassIDs.h)
 ICED_FROZEN_MS = 10000
+# forms whose capture puts the pointer over the world view (iced_stack_settle)
+SETTLE_IN_VIEW = {11, 28, 29, 18, 27, 3, 4, 35, 0xfffffffe, 4294967295}
 DIK_C = 46
 
 
@@ -1185,15 +1195,7 @@ def iced_tour(g, a, summary):
     scenario editor (main shell and map/players/triggers/terrain tabs), and the campaign editor."""
     results = summary['milestones']
     cov = summary['iced_coverage'] = {}
-    in_game = {GAME, PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, IN_GAME_LOAD, MESSAGE_BOX, CIV_CHOICE}
-
-    def ms(name, form, **k):
-        """A milestone; in the game (the HUD and the dialogs over it) the pointer is put at one place of the world
-        view in both runs first, and with iced screens up iced's own stack is let settle (it takes the toolkit's
-        stack on a window event: a dialog just closed and another opened can still be drawn otherwise)."""
-        if form in in_game:
-            iced_stack_settle(g, form, bool(iced_switches(a)), f'{name}: the iced stack')
-        return milestone(g, results, name, form, **k)
+    ms = lambda name, form, **k: milestone(g, results, name, form, **k)   # noqa: E731
 
     def cmd(text, verdicts):
         return fixture_driver._command(g, text, verdicts, text)
