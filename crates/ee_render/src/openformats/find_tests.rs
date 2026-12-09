@@ -612,16 +612,19 @@ fn insert_cem_collision_tree(
     store.insert(cm)
 }
 
-fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize) {
+fn verify_differential_against<R: ee_sim::geom::physical_walk::Models>(
+    store: &ee_sim::geom::collision::CollisionStore,
+    cid: ee_sim::geom::collision::CollisionModelId,
+    reference: &R,
+    rid: R::M,
+    node_frames: impl Fn(&R, R::M) -> u32,
+    label: &str,
+) -> (usize, usize)
+where
+    R::M: Copy,
+{
     use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
-    use ee_sim::geom::collision::CollisionStore;
     use ee_sim::geom::physical_walk::{line_walk, scaled_walk, Models, Placed, TriangleKey};
-
-    let mut store = CollisionStore::new();
-    let cid = insert_cem_collision_tree(&mut store, model, &[], false);
-
-    let mut reference = CemReferenceModels { nodes: Vec::new() };
-    let rid = reference.insert_tree(model, false) + 1;
 
     // 1. Structural parity across every node, frame, LOD, material, and triangle.
     let mut stack = vec![(cid, rid)];
@@ -632,8 +635,8 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
         assert_eq!(store.material_count(c), reference.material_count(r), "{label}: material_count");
         assert_eq!(store.sub_model_count(c), reference.sub_model_count(r), "{label}: sub_model_count");
 
-        let frames = reference.node(r).and_then(|(m, _, _)| m.counts.as_ref()).map_or(1, |cnt| cnt.frame).max(1);
-        for f in 0..frames.min(4) {
+        let n_frames = node_frames(reference, r).max(1);
+        for f in 0..n_frames.min(4) {
             assert_eq!(store.radius(c, f).to_bits(), reference.radius(r, f).to_bits(), "{label}: radius f={f}");
             assert_eq!(store.bbox(c, f), reference.bbox(r, f), "{label}: bbox f={f}");
             assert_eq!(store.internal_transform(c, f), reference.internal_transform(r, f), "{label}: xf f={f}");
@@ -662,10 +665,10 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
     let cy = 0.5 * (bb.bottom_left_front.y + bb.top_right_back.y);
     let cz = 0.5 * (bb.bottom_left_front.z + bb.top_right_back.z);
     let span = bb.width.max(bb.height).max(bb.depth).max(1.0);
-    let frame_count = model.counts.as_ref().map_or(1, |c| c.frame).clamp(1, 3);
+    let frames = node_frames(reference, rid).clamp(1, 3);
     let mut line_hits = 0usize;
 
-    for frame in 0..frame_count {
+    for frame in 0..frames {
         for &scale in &[0.75f32, 1.0, 1.5] {
             for ix in -2..=3 {
                 for iy in -1..=2 {
@@ -678,7 +681,7 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
                     for &want_dist in &[true, false] {
                         let (mut dc, mut dr) = (0.0f32, 0.0f32);
                         let hc = line_walk(
-                            &store,
+                            store,
                             scale,
                             &GeTransformation::IDENTITY,
                             cid,
@@ -689,7 +692,7 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
                             want_dist,
                         );
                         let hr = line_walk(
-                            &reference,
+                            reference,
                             scale,
                             &GeTransformation::IDENTITY,
                             rid,
@@ -727,8 +730,8 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
             xf_b.m[1][3] = dy;
             let pa_c = Placed { scale: 1.0, location: GeTransformation::IDENTITY, model: cid, frame: 0 };
             let pa_r = Placed { scale: 1.0, location: GeTransformation::IDENTITY, model: rid, frame: 0 };
-            let hc = scaled_walk(&store, &pa_c, &xf_b, cid, 0, &zero_line, false, 2, 1.0, 1.0, 1.0);
-            let hr = scaled_walk(&reference, &pa_r, &xf_b, rid, 0, &zero_line, false, 2, 1.0, 1.0, 1.0);
+            let hc = scaled_walk(store, &pa_c, &xf_b, cid, 0, &zero_line, false, 2, 1.0, 1.0, 1.0);
+            let hr = scaled_walk(reference, &pa_r, &xf_b, rid, 0, &zero_line, false, 2, 1.0, 1.0, 1.0);
             assert_eq!(hc, hr, "{label}: scaled_walk mismatch dx={dx} dy={dy}");
             if hc {
                 scaled_hits += 1;
@@ -736,6 +739,263 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
         }
     }
     (line_hits, scaled_hits)
+}
+
+fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize) {
+    use ee_sim::geom::collision::CollisionStore;
+
+    let mut store = CollisionStore::new();
+    let cid = insert_cem_collision_tree(&mut store, model, &[], false);
+
+    let mut reference = CemReferenceModels { nodes: Vec::new() };
+    let rid = reference.insert_tree(model, false) + 1;
+
+    verify_differential_against(
+        &store,
+        cid,
+        &reference,
+        rid,
+        |r, h| r.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(1, |c| c.frame),
+        label,
+    )
+}
+
+/// Reference `Models` implementation reading directly from `EeGeModel`'s GE arrays populated by
+/// `EeGeModel::store_loaded` (vertex arrays, polygon arrays, materials, bounding boxes, radii, internal transforms, and
+/// sub-models) to differentially verify `store_loaded` -> `World::collision` against the stored GE arrays.
+struct GeModelReferenceModels;
+
+impl ee_sim::geom::physical_walk::Models for GeModelReferenceModels {
+    type M = usize;
+
+    fn is_null(&self, h: usize) -> bool {
+        h == 0
+    }
+
+    fn has_parent(&self, h: usize) -> bool {
+        if h == 0 {
+            return false;
+        }
+        // SAFETY: live CppCounted EeGeModel owned by the test fixture for the duration of verification.
+        unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).has_parent() }
+    }
+
+    fn center(&self, h: usize) -> ee_base::math::types::Ge3DPoint {
+        if h == 0 {
+            return ee_base::math::types::Ge3DPoint::default();
+        }
+        // SAFETY: live EeGeModel.
+        let c = unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).center() };
+        ee_base::math::types::Ge3DPoint::new(c[0], c[1], c[2])
+    }
+
+    fn radius(&self, h: usize, frame: u32) -> f32 {
+        if h == 0 {
+            return 0.0;
+        }
+        // SAFETY: live EeGeModel.
+        unsafe {
+            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
+                .frame_radii()
+                .get(frame as usize)
+                .copied()
+                .unwrap_or(0.0)
+        }
+    }
+
+    fn bbox(&self, h: usize, frame: u32) -> ee_base::math::types::GeBoundingBox {
+        let unit = || ee_base::math::types::GeBoundingBox {
+            bottom_left_front: ee_base::math::types::Ge3DPoint::default(),
+            top_right_back: ee_base::math::types::Ge3DPoint::new(1.0, 1.0, 1.0),
+            width: 1.0,
+            height: 1.0,
+            depth: 1.0,
+        };
+        if h == 0 {
+            return unit();
+        }
+        // SAFETY: live EeGeModel.
+        unsafe {
+            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
+                .frame_boxes()
+                .get(frame as usize)
+                .copied()
+                .unwrap_or_else(unit)
+        }
+    }
+
+    fn internal_transform(&self, h: usize, frame: u32) -> ee_base::math::types::GeTransformation {
+        if h == 0 {
+            return ee_base::math::types::GeTransformation::IDENTITY;
+        }
+        // SAFETY: live EeGeModel.
+        unsafe {
+            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
+                .internal_transforms()
+                .get(frame as usize)
+                .copied()
+                .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY)
+        }
+    }
+
+    fn lod_count(&self, h: usize) -> u32 {
+        if h == 0 {
+            return 0;
+        }
+        // SAFETY: live EeGeModel.
+        unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).lod_count() }
+    }
+
+    fn polygon_count(&self, h: usize, lod: u32) -> u32 {
+        if h == 0 {
+            return 0;
+        }
+        // SAFETY: live EeGeModel with real CppArray polygon arrays.
+        unsafe {
+            let m = &*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h);
+            let pa = m.polygon_array_handle(lod);
+            if pa == 0 {
+                return 0;
+            }
+            let arr = &*core::ptr::with_exposed_provenance::<crate::ge::cppobj::CppArray>(pa);
+            arr.rust
+                .cast::<crate::geval::vertarr::EeGePolygonArray>()
+                .as_ref()
+                .map_or(0, |a| (a.0.indices().len() / 3) as u32)
+        }
+    }
+
+    fn material_count(&self, h: usize) -> u32 {
+        if h == 0 {
+            return 0;
+        }
+        // SAFETY: live EeGeModel.
+        unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).material_count() }
+    }
+
+    fn material(&self, h: usize, index: u32, lod: u32) -> ee_sim::geom::physical_walk::GePhysicalMaterial {
+        use crate::ge::smallobj::{ee_ge_mat_get, EeGeMat, EeGeMatField};
+        let empty =
+            ee_sim::geom::physical_walk::GePhysicalMaterial { polygon_start: 0, polygon_length: 0, vertex_start: 0 };
+        if h == 0 {
+            return empty;
+        }
+        // SAFETY: live EeGeModel and EeGeMat.
+        unsafe {
+            let m = &*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h);
+            let Some(&mh) = m.material_handles().get(index as usize) else { return empty };
+            if mh == 0 {
+                return empty;
+            }
+            let mat: *mut EeGeMat = crate::ge::cppobj::counted(mh);
+            ee_sim::geom::physical_walk::GePhysicalMaterial {
+                polygon_start: ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
+                polygon_length: ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
+                vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
+            }
+        }
+    }
+
+    fn triangle(
+        &self,
+        h: usize,
+        key: ee_sim::geom::physical_walk::TriangleKey,
+    ) -> [ee_base::math::types::Ge3DPoint; 3] {
+        use crate::geval::vertarr::{EeGePolygonArray, EeGeVertexArray};
+        let zero = [ee_base::math::types::Ge3DPoint::default(); 3];
+        if h == 0 {
+            return zero;
+        }
+        // SAFETY: live EeGeModel with real CppArray vertex and polygon arrays.
+        unsafe {
+            let m = &*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h);
+            let pa = m.polygon_array_handle(key.lod);
+            let va = m.vertex_array_handle(key.frame);
+            if pa == 0 || va == 0 {
+                return zero;
+            }
+            let p_arr = &*core::ptr::with_exposed_provenance::<crate::ge::cppobj::CppArray>(pa);
+            let Some(polys) = p_arr.rust.cast::<EeGePolygonArray>().as_ref() else { return zero };
+            let indices = polys.0.indices();
+            let base = (key.polygon as usize) * 3;
+            if base + 2 >= indices.len() {
+                return zero;
+            }
+            let v_arr = &*core::ptr::with_exposed_provenance::<crate::ge::cppobj::CppArray>(va);
+            let Some(verts) = v_arr.rust.cast::<EeGeVertexArray>().as_ref() else { return zero };
+            let mut out = zero;
+            for (k, pt) in out.iter_mut().enumerate() {
+                let vi = (key.vertex_start as usize) + (indices[base + k] as usize);
+                *pt = match verts {
+                    EeGeVertexArray::Standard(a) => {
+                        a.vertices().get(vi).map_or_default(|v| ee_base::math::types::Ge3DPoint::new(v.x, v.y, v.z))
+                    }
+                    EeGeVertexArray::Color(a) => {
+                        a.vertices().get(vi).map_or_default(|v| ee_base::math::types::Ge3DPoint::new(v.x, v.y, v.z))
+                    }
+                };
+            }
+            out
+        }
+    }
+
+    fn sub_model_count(&self, h: usize) -> u32 {
+        if h == 0 {
+            return 0;
+        }
+        // SAFETY: live EeGeModel.
+        unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).sub_model_handles().len() as u32 }
+    }
+
+    fn sub_model(&self, h: usize, index: u32) -> usize {
+        if h == 0 {
+            return 0;
+        }
+        // SAFETY: live EeGeModel.
+        unsafe {
+            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
+                .sub_model_handles()
+                .get(index as usize)
+                .copied()
+                .unwrap_or(0)
+        }
+    }
+
+    fn retry_line(
+        &self,
+        location: &ee_base::math::types::GeTransformation,
+        model: usize,
+        frame: u32,
+        scale: f32,
+        line: &ee_base::math::types::Ge3DLine,
+        lod: u32,
+    ) -> bool {
+        let mut dist = 0.0f32;
+        ee_sim::geom::physical_walk::line_walk(self, scale, location, model, frame, line, lod, &mut dist, false)
+    }
+}
+
+/// Exercises `EeGeModel::store_loaded` end-to-end, comparing the `World::collision` (`CollisionStore`) entry it
+/// inserts directly against the `EeGeModel` GE arrays stored by `store_loaded`.
+fn verify_store_loaded_differential_collision(model: &CemModel, label: &str) -> (usize, usize) {
+    // SAFETY: `load_real_ge_model` backs all GE vertex/polygon arrays, materials, and sub-models until `destroy`.
+    unsafe {
+        let (root_handle, root_ptr) = crate::ge::modobj::tests::load_real_ge_model(model, &[]);
+        let cid = (*root_ptr).collision_id();
+        assert!(!cid.is_null(), "{label}: store_loaded must populate World::collision");
+        let hits = ee_sim::world::game_hooks::with_world(|w| {
+            verify_differential_against(
+                w.collision(),
+                cid,
+                &GeModelReferenceModels,
+                root_handle,
+                |_, h| (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).frame_count(),
+                label,
+            )
+        });
+        crate::ge::modobj::EeGeModel::destroy(root_ptr);
+        hits
+    }
 }
 
 #[test]
@@ -752,11 +1012,16 @@ fn gltf_differential_collision_multi_node_multi_lod_multi_material() {
     let (line_hits, scaled_hits) = verify_differential_collision(&cem, "embedded_multi_node_lod");
     assert!(line_hits > 0, "expected real line_walk hits on embedded glTF");
     assert!(scaled_hits > 0, "expected real scaled_walk hits on embedded glTF");
+
+    let (ge_line_hits, ge_scaled_hits) =
+        verify_store_loaded_differential_collision(&cem, "embedded_multi_node_lod_store_loaded");
+    assert_eq!((ge_line_hits, ge_scaled_hits), (line_hits, scaled_hits));
 }
 
-/// Differential collision verification on real decoded retail glTF models (`gltf_to_model` -> `cem_to_collision_model`
-/// -> `CollisionStore` vs `CemReferenceModels` across `line_walk` and `scaled_walk`, exercising the exact decoding and
-/// collision-store conversion used by `EeGeModel::store_loaded` without requiring the C++ `GEModel` host).
+/// Differential collision verification on real decoded retail glTF models:
+/// 1. `gltf_to_model` -> `cem_to_collision_model` -> `CollisionStore` vs `CemReferenceModels`
+/// 2. `EeGeModel::store_loaded` -> `World::collision` (`CollisionStore`) vs `EeGeModel` GE arrays
+/// Emits `RETAIL_GLTF_DIFF: PASS (3 models)` or `RETAIL_GLTF_DIFF: SKIP (no data root)`.
 #[test]
 fn gltf_differential_collision_retail_models_when_data_root_present() {
     use std::path::PathBuf;
@@ -769,10 +1034,7 @@ fn gltf_differential_collision_retail_models_when_data_root_present() {
     ];
     let Some(models_dir) = candidates.into_iter().flatten().map(|root| root.join("Data/Models")).find(|d| d.is_dir())
     else {
-        eprintln!(
-            "SKIP gltf_differential_collision_retail_models_when_data_root_present: \
-             no retail Data/Models found (set EE_DATA_ROOT or populate build/data-root or build/open_data/tree)"
-        );
+        eprintln!("RETAIL_GLTF_DIFF: SKIP (no data root)");
         return;
     };
 
@@ -790,7 +1052,11 @@ fn gltf_differential_collision_retail_models_when_data_root_present() {
         let (line_hits, scaled_hits) = verify_differential_collision(&cem, name);
         assert!(line_hits > 0, "expected line_walk hits on retail model {name}");
         assert!(scaled_hits > 0, "expected scaled_walk hits on retail model {name}");
+        let (ge_line_hits, ge_scaled_hits) =
+            verify_store_loaded_differential_collision(&cem, &format!("{name}[store_loaded]"));
+        assert_eq!((ge_line_hits, ge_scaled_hits), (line_hits, scaled_hits));
         tested += 1;
     }
     assert_eq!(tested, sample_names.len(), "all retail sample models must be verified");
+    eprintln!("RETAIL_GLTF_DIFF: PASS ({tested} models)");
 }

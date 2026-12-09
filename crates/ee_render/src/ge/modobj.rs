@@ -1751,6 +1751,12 @@ impl EeGeModel {
     pub fn is_static_loaded(&self) -> bool {
         self.static_loaded
     }
+    pub fn has_parent(&self) -> bool {
+        self.parent != 0
+    }
+    pub fn collision_id(&self) -> ee_sim::geom::collision::CollisionModelId {
+        self.collision_id
+    }
 }
 
 /// A GE model's mesh key: its name, its sub-model indices from the root, its vertex, frame and polygon counts, and a

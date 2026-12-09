@@ -177,7 +177,7 @@ original's look. Each is a small change on the new renderer.
 - Both cargo builds; `tools/rust_build.py gate` with Windows clippy; the census ratchet.
 - `gates.sh` (tour, AI game, LAN game).
 - The scene references (R1): `render_compare.py` on `core`, `extended`, and `two-games` (verifying Game 2 retains `>= 0.9x` Game 1's static draw share with `0` steady-frame dynamic rebuilds), with the report attached to the merge notes and every difference explained.
-- Retail glTF differential collision tests: `EE_DATA_ROOT=<data-root> cargo test -p ee_render openformats::find::tests::gltf_differential_collision_retail` (verifying `air_a10_10.gltf`, `air_apache_10.gltf`, and `bld_capitol_15.gltf`; prints a visible `SKIP` notice when no data root is available).
+- Retail glTF differential collision tests (including `EeGeModel::store_loaded` -> `World::collision` vs GE arrays): `EE_DATA_ROOT=<data-root> cargo test -p ee_render openformats::find::tests::gltf_differential_collision_retail -- --nocapture 2>&1 | grep "RETAIL_GLTF_DIFF: PASS"` (verifying `air_a10_10.gltf`, `air_apache_10.gltf`, and `bld_capitol_15.gltf`; emits `RETAIL_GLTF_DIFF: PASS (3 models)` vs `RETAIL_GLTF_DIFF: SKIP (no data root)`).
 - The oracle, seed 2 at least: nothing here may change the sim (R0 most of all).
 - macOS once per R3 merge (Metal): `xbuild.py`, an ASan `ai-game`, a capture.
 - The full check only at main merges.
