@@ -83,7 +83,7 @@ TRIGGER_WORKBENCH_MILESTONES = (
 #   editor-triggers-effects     | detail pane    |    2.17%  | 12.23% (areas), 38.61% (tab) [conds caught by wb]  |  3.5%
 #   editor-triggers-areas       | workbench      |    2.78%  | 11.29% (conds), 11.90% (effects), 16.42% (tab)     |  4.0%
 #   editor-triggers-areas       | detail pane    |    3.92%  | 11.68% (effects), 12.01% (conds), 40.53% (tab)     |  5.0%
-#   civ-builder                 | bonuses list   |   26.53%  | 86.74% (civ-save), 93.07% (blank), 99.05% (choice) | 28.0%
+#   civ-builder                 | bonuses list   |   15.55%  | 86.74% (civ-save), 93.07% (blank), 99.05% (choice) | 17.0%
 #
 # Each limit is set +1.08% to +1.56% above the measured right-view A/B diff and well below wrong-view diffs.
 REGION_LIMITS = {
@@ -116,7 +116,7 @@ REGION_LIMITS = {
         ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 5.0),
     ),
     'civ-builder': (
-        ('bonuses list', (520.0 / 1024.0, 208.0 / 768.0, 770.0 / 1024.0, 625.0 / 768.0), 28.0),
+        ('bonuses list', (520.0 / 1024.0, 208.0 / 768.0, 770.0 / 1024.0, 625.0 / 768.0), 17.0),
     ),
 }
 

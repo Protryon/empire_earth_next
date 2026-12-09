@@ -1483,10 +1483,26 @@ impl CivBuilderScreen {
     ) -> Element<'a, Message, R> {
         let list_id = if available { ScrollList::Available } else { ScrollList::Purchased };
         let list_height = list_rect.height;
-        let row_px = 14;
-        let norm_font = self.fonts.get(Face::Sans, row_px, false);
-        let bold_font = self.fonts.get(Face::Sans, row_px, true);
-        let row_h = norm_font.as_deref().map(|f| f.line_height() as f32).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
+        // `dbuicontrols.csv`: `cb_available_bonuses_list_box` / `cb_purchased_bonuses_list_box` use `tahoma_12`
+        // with `mScaleToControl = 1` (`FontScale::Window`) on form 7 designed at `800 x 600` (`dbuiforms.csv`).
+        let window_height = sy * DESIGN.height;
+        let norm_font = self.fonts.control(
+            ControlFont::from_dbuifont("tahoma_12", FontScale::Window),
+            list_rect,
+            0.0,
+            window_height,
+            600.0,
+        );
+        let bold_font = self.fonts.control(
+            ControlFont::from_dbuifont("tahoma_12_bold", FontScale::Window),
+            list_rect,
+            0.0,
+            window_height,
+            600.0,
+        );
+        // `EECBUIListBox` uses 1px inter-row leading over `tahoma_12` scaled to 13px (`line_height + 1 = 16px`
+        // at 1024x768) and draws 1px inside the control's top edge (`border = 0` -> `inset = 1.0`).
+        let row_h = norm_font.as_deref().map(|f| (f.line_height() + 1) as f32).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
         // `ee_ui::list::List::set_rectangle` computes `floor(rect.h - 2 * border) / line_height` (border >= 1).
         let visible_rows = visible_row_count((list_height - 2.0).max(0.0), row_h).max(1);
         let needs_sb = list_needs_scrollbar(rows.len(), list_height, row_h);
@@ -1501,7 +1517,7 @@ impl CivBuilderScreen {
                     let elem: Element<'_, Message, R> = match f {
                         Some(font) => {
                             let mut glyphs = Vec::new();
-                            font.place(category, 2.0, font.ascent() as f32, &mut glyphs);
+                            font.place(category, 2.0, 1.0 + font.ascent() as f32, &mut glyphs);
                             clip_text(
                                 covering_rect,
                                 font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into(),
@@ -1515,8 +1531,10 @@ impl CivBuilderScreen {
                     let row_content: Element<'_, Message, R> = match &norm_font {
                         Some(font) => {
                             let mut glyphs = Vec::new();
-                            let base_y = font.ascent() as f32;
-                            font.place(label, 14.0 * sx, base_y, &mut glyphs);
+                            let base_y = 1.0 + font.ascent() as f32;
+                            // Match `screens::civ_list::INDENT` (7 spaces prepended before upgrade text).
+                            let indent_x = 2.0 + font.measure("       ") as f32;
+                            font.place(label, indent_x, base_y, &mut glyphs);
                             let name_el: Element<'_, Message, R> =
                                 clip_text(covering_rect, font.text(glyphs, Color::BLACK).into());
                             if show_points {

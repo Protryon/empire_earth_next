@@ -896,3 +896,18 @@ fn covering_dialog_clips_hud_text() {
         Simulator::with_size(iced_core::Settings::default(), DESIGN, screen.view::<iced_tiny_skia::Renderer>(DESIGN));
     assert!(ui.snapshot(&iced_core::Theme::Dark).is_ok());
 }
+
+#[test]
+fn font_spec_reads_bold_and_shadow_from_dbuifonts() {
+    // `tahoma_30_bold_shadow` has `mBold = 0, mStyle10 = 1` in `dbuifonts.csv`.
+    let (size30, bold30, shadow30) = font_spec("tahoma_30_bold_shadow");
+    assert_eq!((size30, bold30, shadow30), (17.0, false, true));
+
+    // `tahoma_12_shadow` has `mBold = 1, mStyle10 = 1`.
+    let (size12s, bold12s, shadow12s) = font_spec("tahoma_12_shadow");
+    assert_eq!((size12s, bold12s, shadow12s), (14.0, true, true));
+
+    // `tahoma_14` has `mBold = 0, mStyle10 = 0`.
+    let (size14, bold14, shadow14) = font_spec("tahoma_14");
+    assert_eq!((size14, bold14, shadow14), (13.0, false, false));
+}

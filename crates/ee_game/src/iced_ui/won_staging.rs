@@ -15,7 +15,7 @@
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
-use iced_widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
@@ -1401,23 +1401,18 @@ impl WonStagingScreen {
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
-        let lbl_px = (11.0 * sy).max(8.0);
-        let btn_px = (11.5 * sy).max(8.0);
+        let lbl_px = (13.0 * sy).max(8.0);
+        let btn_px = (13.5 * sy).max(9.0);
+        let tab_px = (14.0 * sy).max(9.0);
         let tk_px = lbl_px.round() as u32;
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
         let st = &won.layout.staging;
 
-        // 1. GameLabel (`Game: <name>`)
-        layers.push(place_design(
-            st.game_label,
-            size,
-            row![
-                text(format!("{}: ", t.game_prefix)).size(lbl_px).font(font_norm).color(Color::WHITE),
-                text(self.snapshot.settings.game_name.clone()).size(lbl_px).font(font_norm).color(Color::WHITE),
-            ],
-        ));
+        // 1. GameLabel (`Game: <name>`, bold via toolkit_text metrics)
+        let game_title = format!("{}: {}", t.game_prefix, self.snapshot.settings.game_name);
+        layers.push(place_design(st.game_label, size, self.won_label::<R>(&game_title, tk_px, true, Color::WHITE)));
 
         // 2. Top-left GameChat (`GameStagingCtrl.cfg`)
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
@@ -1467,8 +1462,9 @@ impl WonStagingScreen {
         ));
 
         let send_btn: Element<'_, Message, R> =
-            WonButton::new(won.option_button.clone(), t.send.clone(), lbl_px, sx, sy)
+            WonButton::new(won.option_button.clone(), t.send.clone(), btn_px, sx, sy)
                 .translucent(true)
+                .single_line(true)
                 .on_press(Message::SendChat)
                 .into();
         layers.push(place_design(st.chat_send, size, ProbeWrap::new("ws_chat_send", t.send.clone(), send_btn)));
@@ -1485,6 +1481,7 @@ impl WonStagingScreen {
         let primary_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), primary_label.clone(), btn_px, sx, sy)
                 .translucent(true)
+                .single_line(true)
                 .disabled(primary_disabled)
                 .on_press_maybe(primary_msg)
                 .into();
@@ -1494,6 +1491,7 @@ impl WonStagingScreen {
         let leave_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), leave_label.clone(), btn_px, sx, sy)
                 .translucent(true)
+                .single_line(true)
                 .on_press(Message::LeaveGame)
                 .into();
         layers.push(place_design(st.leave_btn, size, ProbeWrap::new("ws_leave", leave_label, leave_btn)));
@@ -1526,8 +1524,9 @@ impl WonStagingScreen {
         layers.push(place_design(
             st.kick_btn,
             size,
-            WonButton::new(won.option_button.clone(), t.kick.clone(), lbl_px, sx, sy)
+            WonButton::new(won.option_button.clone(), t.kick.clone(), btn_px, sx, sy)
                 .translucent(true)
+                .single_line(true)
                 .disabled(!can_kick)
                 .on_press_maybe(if can_kick { kick_target.map(Message::KickPlayer) } else { None }),
         ));
@@ -1536,7 +1535,9 @@ impl WonStagingScreen {
         layers.push(place_design(
             st.bottom_tab_1,
             size,
-            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy).translucent(true),
+            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), tab_px, sx, sy)
+                .translucent(true)
+                .single_line(true),
         ));
         layers.push(place_design(st.bottom_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
         layers.push(place_design(
@@ -1550,8 +1551,9 @@ impl WonStagingScreen {
         layers.push(place_design(
             st.bottom_tab_0,
             size,
-            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy)
-                .translucent(true),
+            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), tab_px, sx, sy)
+                .translucent(true)
+                .single_line(true),
         ));
 
         // 6. Bottom-left GameOptionsCtrl (exact 3-column layout matching `GameOptionsCtrl.cfg`)
@@ -1585,8 +1587,8 @@ impl WonStagingScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
         let is_host = self.snapshot.is_host;
-        let lbl_px = (11.0 * sy).max(8.0);
-        let val_px = (11.0 * sy).max(8.0);
+        let lbl_px = (13.0 * sy).max(8.0);
+        let val_px = (13.5 * sy).max(8.0);
         let tk_px = lbl_px.round() as u32;
 
         let mut push_combo = |x0: f32,
@@ -1783,8 +1785,8 @@ impl WonStagingScreen {
         let st = &won.layout.staging;
         let is_host = self.snapshot.is_host;
         let is_random_map = self.snapshot.settings.game_mode == GameMode::RandomMap;
-        let hdr_px = (11.0 * sy).max(8.0);
-        let row_px = (11.0 * sy).max(8.0);
+        let hdr_px = (13.0 * sy).max(8.0);
+        let row_px = (13.5 * sy).max(8.0);
         let tk_px = hdr_px.round() as u32;
         let hy = st.player_header_y;
         let name_x0 = 605.0;
