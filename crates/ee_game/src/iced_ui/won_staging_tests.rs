@@ -202,10 +202,21 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         settings,
         file_transfer: with_transfer.then(|| sample_transfer(64, TransferStatus::Transferring)),
         chat: vec![
-            ChatEntry { sender: "Caesar".into(), text: "Pick your teams and ready up!".into(), is_system: false },
-            ChatEntry { sender: "Hannibal".into(), text: "Downloading scenario now.".into(), is_system: false },
+            ChatEntry {
+                sender: "Caesar".into(),
+                text: "Pick your teams and ready up!".into(),
+                is_system: false,
+                is_team: false,
+            },
+            ChatEntry {
+                sender: "Hannibal".into(),
+                text: "Downloading scenario now.".into(),
+                is_system: false,
+                is_team: false,
+            },
         ],
         status_banner: String::new(),
+        active_tab: StagingTab::GameOptions,
     }
 }
 
@@ -229,8 +240,14 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
             ..GameSettings::default()
         },
         file_transfer: transfer,
-        chat: vec![ChatEntry { sender: "Caesar".into(), text: "Ready when you are!".into(), is_system: false }],
+        chat: vec![ChatEntry {
+            sender: "Caesar".into(),
+            text: "Ready when you are!".into(),
+            is_system: false,
+            is_team: false,
+        }],
         status_banner: String::new(),
+        active_tab: StagingTab::GameOptions,
     }
 }
 
@@ -821,15 +838,40 @@ fn team_chat_simulator_and_golden() {
     snap.slots[1].team = TeamChoice::Numbered(1);
     snap.slots[2].team = TeamChoice::Numbered(2);
     snap.chat = vec![
-        ChatEntry { sender: "Caesar".into(), text: "[Team] Flank from the east at 3:00.".into(), is_system: false },
-        ChatEntry { sender: "Scipio".into(), text: "[Team] Copy, bringing cavalry.".into(), is_system: false },
+        ChatEntry {
+            sender: "Caesar".into(),
+            text: "[Team] Flank from the east at 3:00.".into(),
+            is_system: false,
+            is_team: true,
+        },
+        ChatEntry {
+            sender: "Scipio".into(),
+            text: "[Team] Copy, bringing cavalry.".into(),
+            is_system: false,
+            is_team: true,
+        },
     ];
-    let s = WonStagingScreen::new(Assets::synthetic(), snap);
+    let mut s = WonStagingScreen::new(Assets::synthetic(), snap);
+    assert_eq!(s.snapshot().active_tab, StagingTab::GameOptions);
+
+    // Switching to Team Chat dispatches Action::SelectTab(TeamChat) and updates active_tab.
+    assert_eq!(s.update(Message::SelectTab(StagingTab::TeamChat)), vec![Action::SelectTab(StagingTab::TeamChat)]);
+    assert_eq!(s.snapshot().active_tab, StagingTab::TeamChat);
+
+    // Sending a message from Team Chat dispatches Action::SendTeamChat (team = true).
+    assert!(s.update(Message::TeamChatInputChanged("Attack at dawn".into())).is_empty());
+    assert_eq!(s.team_chat_input(), "Attack at dawn");
+    assert_eq!(s.update(Message::SendTeamChat), vec![Action::SendTeamChat("Attack at dawn".into())]);
+    assert!(s.team_chat_input().is_empty());
+    assert!(s.snapshot().chat.last().is_some_and(|e| e.is_team && e.text == "Attack at dawn"));
+
     let mut ui = simulator(&s, SIZE_1024);
 
     ui.find("Team Chat").expect("Team Chat tab button");
+    ui.find("Game Options").expect("Game Options tab button");
     ui.find("Caesar: [Team] Flank from the east at 3:00.").expect("host team chat line");
     ui.find("Scipio: [Team] Copy, bringing cavalry.").expect("teammate reply line");
+    ui.find("Caesar: Attack at dawn").expect("sent team chat line");
 
     let team_chat_hash = crate::iced_ui::golden::check(&mut ui, "won_staging_team_chat");
     let host_default_hash = std::fs::read_to_string(format!(

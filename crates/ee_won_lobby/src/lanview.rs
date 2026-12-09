@@ -379,6 +379,22 @@ pub fn chat() -> Vec<LanChatLine> {
     crate::gameprv::lan_logic().map(|l| l.chat_lines()).unwrap_or_default()
 }
 
+/// Active bottom tab index of the live staging room's `BottomTabCtrl` (`0` = Game Options, `1` = Team Chat).
+pub fn staging_bottom_tab() -> u8 {
+    use ee_won_gui::tabobj::{EeWonTabCall as T, EeWonTabField as F};
+    let Some(tab) = crate::lobbyctl::active_staging_bottom_tab() else { return 0 };
+    let id = tab.call(T::GetField, F::CurTabId as isize, 0) as i32;
+    u8::try_from(id).unwrap_or(0)
+}
+
+/// Switches the live staging room's `BottomTabCtrl` to `tab` (`0` = Game Options, `1` = Team Chat).
+pub fn set_staging_bottom_tab(tab: u8) {
+    use ee_won_gui::tabobj::EeWonTabCall as T;
+    if let Some(ctrl) = crate::lobbyctl::active_staging_bottom_tab() {
+        ctrl.call(T::SetCurTab, tab as isize, 1);
+    }
+}
+
 /// The current game's eight slots (empty: no game).
 pub fn slots() -> Vec<Slot> {
     let Some(ee) = my_ee_game() else { return Vec::new() };

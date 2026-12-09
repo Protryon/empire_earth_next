@@ -1743,6 +1743,31 @@ pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
     weak.upgrade().map(LobbyCtlRef)
 }
 
+/// The active staging control's `BottomTabCtrl` (`Game Options` / `Team Chat`), if in a game.
+pub(crate) fn active_staging_bottom_tab() -> Option<Arc<ee_won_gui::tabobj::EeWonTabCtrl>> {
+    let staging_ctls: Vec<Arc<EeWonLobbyCtl>> = {
+        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()?
+            .values()
+            .filter_map(Weak::upgrade)
+            .filter(|c| c.kind == Kind::Staging && c.in_game.get())
+            .collect()
+    };
+    for ctl in staging_ctls {
+        let Some(container) = ee_won_gui::registry::lookup_arc::<ee_won_gui::ctobj::EeWonContainer>(ctl.ctl as isize)
+        else {
+            continue;
+        };
+        for child in container.children() {
+            if let Some(tab) = ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>(child) {
+                return Some(tab);
+            }
+        }
+    }
+    None
+}
+
 impl LobbyCtlRef {
     fn insert(c: EeWonLobbyCtl) -> Self {
         let id = c.id;
