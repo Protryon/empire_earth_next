@@ -236,10 +236,12 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 return (calls::sefm_get(editor(), EE_SCREENS_SEFM_UI_HIDDEN) != 0) as i32;
             }
             EE_SCREENS_SEARX_GET_SELECTION => {
-                let area = ee_sim::scenario::elements::of_handle::<ee_sim::scenario::elements::EESMArea>(p[0]);
-                let mut s: u32 = area.mFields.mSelectMode as u32;
-                direct::combo_current_selection(p[1] as Cpp, &mut s);
-                area.mFields.mSelectMode = s as _;
+                if let Some(id) = ee_sim::ids::ScenarioElementId::from_raw(p[0] as u64) {
+                    let mut s: u32 =
+                        ee_sim::scenario::store::with_area(id, |a| a.mFields.mSelectMode as u32).unwrap_or(0);
+                    direct::combo_current_selection(p[1] as Cpp, &mut s);
+                    ee_sim::scenario::store::with_area_mut(id, |a| a.mFields.mSelectMode = s as _);
+                }
             }
             EE_SCREENS_SEAR_OP_IN_VIEW => {
                 let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };

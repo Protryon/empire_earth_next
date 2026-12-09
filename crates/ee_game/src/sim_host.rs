@@ -36,7 +36,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_world_object: crate::gamecpp::scenario_host::world_object,
     ee_scenariocpp_world_create: crate::gamecpp::scenario_host::world_create,
     ee_scenariocpp_world_atom: crate::gamecpp::scenario_host::world_atom,
-    ee_scenariocpp_host_object: crate::gamecpp::scenario_host::host_object,
     ee_scenariocpp_stream_io: crate::gamecpp::scenario_host::stream_io,
     ee_scenariocpp_list_op: crate::gamecpp::scenario_host::list_op,
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,

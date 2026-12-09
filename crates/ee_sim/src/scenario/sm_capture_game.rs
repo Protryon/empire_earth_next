@@ -29,7 +29,7 @@ impl CaptureWorld for Game {
             return if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
                 list.len() as i64
             } else {
-                list.get(a as usize).map_or(0, |&e| e as i64)
+                list.get(a as usize).map_or(0, |e| e.to_raw() as i64)
             };
         }
         if let Some(v) = entry::record_capture(op, p, a, b) {
@@ -42,8 +42,7 @@ impl CaptureWorld for Game {
             .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p, a, b))
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
-        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-        unsafe { crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record) }
+        crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record)
             .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture_f)(op) as f32)
     }
 }

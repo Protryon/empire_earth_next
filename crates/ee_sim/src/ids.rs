@@ -250,6 +250,14 @@ define_generational_id! {
     TechNodeId;
     /// Generational key for a tech tree node's data in the world's tech store.
     TechDataId;
+    /// Generational key for a scenario element (`EESMTrigger`, `EESMCondition`, `EESMArea`, `EESMObject`, `EESMEffect`).
+    ScenarioElementId;
+    /// Generational key for a trigger's condition wrapper (`EeScenarioTConditionWrapper`).
+    ScenarioCondEntryId;
+    /// Generational key for a trigger's effect wrapper (`EeScenarioTEffectWrapper`).
+    ScenarioEffEntryId;
+    /// Generational key for a scenario dialog message (`EESMDialogMessage`).
+    ScenarioMessageId;
 }
 
 macro_rules! define_opaque_handle {

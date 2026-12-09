@@ -9,7 +9,6 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::scenario::class_attribute::*;
-use crate::scenario::fields::EeScenarioEffectFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -177,22 +176,21 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         with_class(&mut w, class, &mut |c| unit_type = c.mUnitType);
         let id = w(EE_SCENARIO_WK_PLAYER_ID, &[player]) as i32;
         let effect = w(EE_SCENARIO_WK_EFFECT_NEW, &[]);
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let e = unsafe {
-            crate::scenario::elements::of_handle::<EeScenarioEffectFields>(
-                w(EE_SCENARIO_WK_EFFECT_FIELDS, &[effect]) as usize
-            )
-        };
-        e.mAttributeUnit = u32::MAX;
-        e.mType = EFFECT_OBJECT;
-        e.mObjectAction = OBJECT_ACTION_UNIT_ATTRIBUTE;
-        e.mAttributeUnitType = unit_type;
-        e.mAttributePlayer = id;
-        e.mObject = 0;
-        e.mAttribute = a[2] as u32;
-        e.mUsesPercent = a[3] != 0;
-        e.mAttributeAmount = a[4] as u32;
-        e.mAttributeMode = a[5] as u32;
+        let eid = crate::ids::ScenarioElementId::from_raw(w(EE_SCENARIO_WK_EFFECT_FIELDS, &[effect]) as u64)
+            .expect("live effect id");
+        crate::scenario::store::with_effect_mut(eid, |ef| {
+            let e = &mut ef.mFields;
+            e.mAttributeUnit = u32::MAX;
+            e.mType = EFFECT_OBJECT;
+            e.mObjectAction = OBJECT_ACTION_UNIT_ATTRIBUTE;
+            e.mAttributeUnitType = unit_type;
+            e.mAttributePlayer = id;
+            e.mObject = 0;
+            e.mAttribute = a[2] as u32;
+            e.mUsesPercent = a[3] != 0;
+            e.mAttributeAmount = a[4] as u32;
+            e.mAttributeMode = a[5] as u32;
+        });
         w(EE_SCENARIO_WK_EFFECT_ADD, &[effect]);
         w(EE_SCENARIO_WK_EFFECT_FREE, &[effect]);
         return Some(0);

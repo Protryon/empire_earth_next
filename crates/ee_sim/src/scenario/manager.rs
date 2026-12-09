@@ -86,19 +86,18 @@ impl Default for EeScenarioManagerFields {
 }
 
 /// The manager's element lists (once its six `std::vector`s of C++ objects): by `EE_SCENARIO_LIST_*`
-/// (lists.rs), the elements' addresses in order. Opaque to C++, which reaches them through
-/// `ee_scenario_lists_*`.
+/// (lists.rs), the elements' typed generational ids in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioLists {
-    pub lists: [Vec<usize>; 6],
+    pub lists: [Vec<crate::ids::ScenarioElementId>; 6],
 }
 
 impl EeScenarioLists {
     /// List `list` (`EE_SCENARIO_LIST_*`; an unknown one is the pending effects', never reached).
-    pub fn list(&self, list: u32) -> &Vec<usize> {
+    pub fn list(&self, list: u32) -> &Vec<crate::ids::ScenarioElementId> {
         &self.lists[(list as usize).min(5)]
     }
-    pub fn list_mut(&mut self, list: u32) -> &mut Vec<usize> {
+    pub fn list_mut(&mut self, list: u32) -> &mut Vec<crate::ids::ScenarioElementId> {
         &mut self.lists[(list as usize).min(5)]
     }
 }

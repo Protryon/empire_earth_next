@@ -836,7 +836,22 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             }
             let which =
                 if l == 0 && ii[2] != 0 { EE_SCREENS_SEFMX_SM_TRIGGER_TEXT } else { EE_SCREENS_SEFMX_SM_NAME + l };
-            text(mk(x, which, [0; 3], [0, ii[1], 0, 0], none), out, ii[3])
+            let raw = mk(x, which, [0; 3], [0, ii[1], 0, 0], none) as u64;
+            let bytes = ee_sim::ids::ScenarioElementId::from_raw(raw)
+                .map(|id| {
+                    if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
+                        ee_sim::scenario::store::with_trigger(id, |t| t.mText.bytes().to_vec()).unwrap_or_default()
+                    } else {
+                        ee_sim::scenario::store::element_name_bytes(id)
+                    }
+                })
+                .unwrap_or_default();
+            let n = bytes.len() as i32;
+            let k = n.min(ii[3]);
+            if k > 0 {
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), out as *mut u8, k as usize);
+            }
+            n
         },
         EE_SCREENS_SEFM_OP_SM_VEC_LEN => {
             let k = [0, ii[1], 0, 0];
@@ -1019,8 +1034,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// records; None for the C++'s.
 #[cfg(not(test))]
 fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
-    use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry::{element_record, manager_lists, EE_SCENARIO_EN_MANAGER};
+    use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
     const EXISTS_FIRST: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_CONDITIONS as u32;
@@ -1028,8 +1043,8 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     const NAME_END: u32 = EE_SCREENS_SEFMX_SM_NAME + EE_SCREENS_SEFM_LIST_AREAS as u32;
     // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
     let lists = || unsafe { manager_lists(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void) };
-    // `GetEntry(list, (unsigned long)i[1])` (0 past the end) and the C++'s `(unsigned long)i[2]` index
-    let at = |l: u32| lists().list(l).get(i[1] as u32 as usize).copied().unwrap_or(0);
+    // `GetEntry(list, (unsigned long)i[1])` (None past the end) and the C++'s `(unsigned long)i[2]` index
+    let at = |l: u32| lists().list(l).get(i[1] as u32 as usize).copied();
     let k = i[2] as u32 as usize;
     // `EESEOut(i, v)`: the handle into i0 (low) and i1 (high)
     let handle = |i: &mut [i32; 4], v: usize| {
@@ -1037,56 +1052,62 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
         i[1] = ((v as u64) >> 32) as u32 as i32;
         0
     };
-    // SAFETY: (every read) the scenario's live records, as the C++ statements read them (a missing one is the
-    // caller's to rule out, as before)
-    unsafe {
-        Some(match op {
-            EE_SCREENS_SEFMX_SM_COUNT..=COUNT_END => lists().list(op - EE_SCREENS_SEFMX_SM_COUNT).len() as i32,
-            EE_SCREENS_SEFMX_SM_RECORD..=RECORD_END => {
-                // each record's `mFields` is its first member: the element's own address
-                let l = op - EE_SCREENS_SEFMX_SM_RECORD;
-                handle(i, at(l) as usize)
-            }
-            EXISTS_FIRST..=EXISTS_END => (at(op - EE_SCREENS_SEFMX_SM_EXISTS) != 0) as i32,
-            EE_SCREENS_SEFMX_SM_NAME..=NAME_END => {
-                let e = at(op - EE_SCREENS_SEFMX_SM_NAME);
-                let name = match (op - EE_SCREENS_SEFMX_SM_NAME) as i32 {
-                    EE_SCREENS_SEFM_LIST_TRIGGERS => &mut of::<EESMTrigger>(e).mName,
-                    EE_SCREENS_SEFM_LIST_CONDITIONS => &mut of::<EESMCondition>(e).mName,
-                    EE_SCREENS_SEFM_LIST_EFFECTS => &mut of::<EESMEffect>(e).mName,
-                    EE_SCREENS_SEFM_LIST_OBJECTS => &mut of::<EESMObject>(e).mName,
-                    _ => &mut of::<EESMArea>(e).mName,
-                };
-                handle(i, name as *mut _ as usize)
-            }
-            EE_SCREENS_SEFMX_SM_TRIGGER_TEXT => {
-                let t = &mut of::<EESMTrigger>(at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32)).mText;
-                handle(i, t as *mut _ as usize)
-            }
-            EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS => {
-                of::<EESMEffect>(at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)).mObjects.items.len() as i32
-            }
-            EE_SCREENS_SEFMX_SM_EFFECT_OBJECT => {
-                of::<EESMEffect>(at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)).mObjects.items[k] as i32
-            }
-            _ => {
-                let t = || of::<EESMTrigger>(at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32));
-                let c = || &*t().mConditions.items[k];
-                let e = || &*t().mEffects.items[k];
-                match op {
-                    EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS => t().mConditions.items.len() as i32,
-                    EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS => t().mEffects.items.len() as i32,
-                    EE_SCREENS_SEFMX_SM_CONDITION_NOT => c().mIsNot as i32,
-                    EE_SCREENS_SEFMX_SM_CONDITION_VALUE => c().mValue as i32,
-                    EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR => c().mOperator as i32,
-                    EE_SCREENS_SEFMX_SM_EFFECT_DELAY => e().mDelay as i32,
-                    EE_SCREENS_SEFMX_SM_EFFECT_INDEX => e().mEffectIndex as i32,
-                    EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR => e().mOperator as i32,
-                    _ => return None,
+    Some(match op {
+        EE_SCREENS_SEFMX_SM_COUNT..=COUNT_END => lists().list(op - EE_SCREENS_SEFMX_SM_COUNT).len() as i32,
+        EE_SCREENS_SEFMX_SM_RECORD..=RECORD_END => {
+            let l = op - EE_SCREENS_SEFMX_SM_RECORD;
+            handle(i, at(l).map_or(0, |id| id.to_raw() as usize))
+        }
+        EXISTS_FIRST..=EXISTS_END => at(op - EE_SCREENS_SEFMX_SM_EXISTS).is_some() as i32,
+        EE_SCREENS_SEFMX_SM_NAME..=NAME_END => {
+            handle(i, at(op - EE_SCREENS_SEFMX_SM_NAME).map_or(0, |id| id.to_raw() as usize))
+        }
+        EE_SCREENS_SEFMX_SM_TRIGGER_TEXT => {
+            handle(i, at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32).map_or(0, |id| id.to_raw() as usize))
+        }
+        EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS => at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)
+            .and_then(|id| store::with_effect(id, |e| e.mObjects.items.len() as i32))
+            .unwrap_or(0),
+        EE_SCREENS_SEFMX_SM_EFFECT_OBJECT => at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)
+            .and_then(|id| store::with_effect(id, |e| e.mObjects.items[k] as i32))
+            .unwrap_or(0),
+        _ => {
+            let tid = at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32)?;
+            match op {
+                EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS => {
+                    store::with_trigger(tid, |t| t.mConditions.items.len() as i32).unwrap_or(0)
                 }
+                EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS => {
+                    store::with_trigger(tid, |t| t.mEffects.items.len() as i32).unwrap_or(0)
+                }
+                EE_SCREENS_SEFMX_SM_CONDITION_NOT => {
+                    let cid = store::with_trigger(tid, |t| t.mConditions.items[k])?;
+                    store::cond_entry(cid)?.mIsNot as i32
+                }
+                EE_SCREENS_SEFMX_SM_CONDITION_VALUE => {
+                    let cid = store::with_trigger(tid, |t| t.mConditions.items[k])?;
+                    store::cond_entry(cid)?.mValue as i32
+                }
+                EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR => {
+                    let cid = store::with_trigger(tid, |t| t.mConditions.items[k])?;
+                    store::cond_entry(cid)?.mOperator as i32
+                }
+                EE_SCREENS_SEFMX_SM_EFFECT_DELAY => {
+                    let eid = store::with_trigger(tid, |t| t.mEffects.items[k])?;
+                    store::eff_entry(eid)?.mDelay as i32
+                }
+                EE_SCREENS_SEFMX_SM_EFFECT_INDEX => {
+                    let eid = store::with_trigger(tid, |t| t.mEffects.items[k])?;
+                    store::eff_entry(eid)?.mEffectIndex as i32
+                }
+                EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR => {
+                    let eid = store::with_trigger(tid, |t| t.mEffects.items[k])?;
+                    store::eff_entry(eid)?.mOperator as i32
+                }
+                _ => return None,
             }
-        })
-    }
+        }
+    })
 }
 
 /// The C++ statement host (`ee_screenscpp_sefmx`).

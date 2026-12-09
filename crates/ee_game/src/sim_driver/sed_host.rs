@@ -723,14 +723,16 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
     use ee_base::ustring::{EeUWideString, EeUWideStringObj};
-    use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::lists::*;
+    use ee_sim::scenario::store;
     use ee_sim::world::unit_arrays::VecMember;
     let e = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
     let index = a[0] as usize;
-    // SAFETY: (every read and write) the live manager or element, as the C++ cases did; a text is a C string
+    let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
+    // SAFETY: (manager reads) the live manager; a text is a C string
     unsafe {
         let bytes = || s.map_or(&[][..], CStr::to_bytes);
         // `*string = s` (`operator=(const char*)`)
@@ -747,12 +749,9 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
             &mut *(en::element_record(en::EE_SCENARIO_EN_MANAGER_TIMED, p as u64) as usize
                 as *mut ee_sim::scenario::manager::EeScenarioTimedQueue)
         };
-        let at = |list: u32| en::manager_lists(e).list(list).get(a[0] as u32 as usize).copied().unwrap_or(0) as i64;
+        let at =
+            |list: u32| en::manager_lists(e).list(list).get(a[0] as u32 as usize).map_or(0, |id| id.to_raw() as i64);
         let find = |list: u32| en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null);
-        let tr = || of::<EESMTrigger>(p);
-        let ef = || of::<EESMEffect>(p);
-        let ar = || of::<EESMArea>(p);
-        let ob = || of::<EESMObject>(p);
         Some(match op {
             O::SmTimedCount => timed().entries.len() as u32 as i64,
             O::SmTimedEffect => timed().entries[a[0] as u32 as usize].mEffectIndex as i64,
@@ -785,64 +784,72 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
                 en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_DUPLICATE, a[0] as u32, i, 0, null);
                 0
             }
-            O::TriggerConditionCount | O::TriggerGetConditionCount => tr().mConditions.items.len() as i64,
-            O::TriggerConditionAt | O::TriggerGetConditionAt => tr().mConditions.items[index] as i64,
-            O::TriggerEffectCount | O::TriggerGetEffectCount => tr().mEffects.items.len() as i64,
-            O::TriggerEffectAt | O::TriggerGetEffectAt => tr().mEffects.items[index] as i64,
+            O::TriggerConditionCount | O::TriggerGetConditionCount => {
+                store::with_trigger(elem_id(), |tr| tr.mConditions.items.len() as i64).unwrap_or(0)
+            }
+            O::TriggerConditionAt | O::TriggerGetConditionAt => {
+                store::with_trigger(elem_id(), |tr| tr.mConditions.items[index].to_raw() as i64).unwrap_or(0)
+            }
+            O::TriggerEffectCount | O::TriggerGetEffectCount => {
+                store::with_trigger(elem_id(), |tr| tr.mEffects.items.len() as i64).unwrap_or(0)
+            }
+            O::TriggerEffectAt | O::TriggerGetEffectAt => {
+                store::with_trigger(elem_id(), |tr| tr.mEffects.items[index].to_raw() as i64).unwrap_or(0)
+            }
             O::TriggerSetIsOn => {
-                tr().mFields.mIsOn = a[0] != 0;
+                store::with_trigger_mut(elem_id(), |tr| tr.mFields.mIsOn = a[0] != 0);
                 0
             }
             O::TriggerSetIsLooping => {
-                tr().mFields.mIsLooping = a[0] != 0;
+                store::with_trigger_mut(elem_id(), |tr| tr.mFields.mIsLooping = a[0] != 0);
                 0
             }
             O::TriggerSetConditionDuration => {
-                tr().mFields.mConditionDuration = a[0] as u32;
+                store::with_trigger_mut(elem_id(), |tr| tr.mFields.mConditionDuration = a[0] as u32);
                 0
             }
             O::TriggerSetName => {
-                set_wide(&mut tr().mName);
+                store::with_trigger_mut(elem_id(), |tr| set_wide(&mut tr.mName));
                 0
             }
             O::TriggerSetText => {
-                set_wide(&mut tr().mText);
+                store::with_trigger_mut(elem_id(), |tr| set_wide(&mut tr.mText));
                 0
             }
             O::ConditionSetChatText => {
-                set_text(&mut of::<EESMCondition>(p).mChatText);
+                store::with_condition_mut(elem_id(), |c| set_text(&mut c.mChatText));
                 0
             }
             O::EffectSetDescription => {
-                set_text(&mut ef().mDescription);
+                store::with_effect_mut(elem_id(), |ef| set_text(&mut ef.mDescription));
                 0
             }
             O::EffectSetMessage => {
-                set_text(&mut ef().mMessage);
+                store::with_effect_mut(elem_id(), |ef| set_text(&mut ef.mMessage));
                 0
             }
             O::EffectSetNewName => {
-                set_text(&mut ef().mNewName);
+                store::with_effect_mut(elem_id(), |ef| set_text(&mut ef.mNewName));
                 0
             }
-            O::EffectObjectCount => ef().mObjects.items.len() as i64,
-            O::EffectObjectAt => ef().mObjects.items[index] as i64,
+            O::EffectObjectCount => store::with_effect(elem_id(), |ef| ef.mObjects.items.len() as i64).unwrap_or(0),
+            O::EffectObjectAt => store::with_effect(elem_id(), |ef| ef.mObjects.items[index] as i64).unwrap_or(0),
             O::EffectClearObjects => {
-                ef().mObjects.assign(&[]);
+                store::with_effect_mut(elem_id(), |ef| ef.mObjects.assign(&[]));
                 0
             }
             O::EffectPushObject => {
-                ef().mObjects.push(a[0] as u32);
+                store::with_effect_mut(elem_id(), |ef| ef.mObjects.push(a[0] as u32));
                 0
             }
-            O::ObjectUnitCount => ob().mUnits.items.len() as i64,
-            O::ObjectUnitAt => ob().mUnits.items[index] as i64,
-            O::AreaSelectMode => ar().mFields.mSelectMode as i64,
-            O::AreaHasRectangle => ar().mFields.mHasRectangle as i64,
-            O::AreaRect => std::ptr::addr_of!(ar().mFields.mRect) as i64,
-            O::AreaHasAnchor => ar().mFields.mHasAnchor as i64,
-            O::AreaAnchorX => ar().mFields.mAnchor.mX as i64,
-            O::AreaAnchorY => ar().mFields.mAnchor.mY as i64,
+            O::ObjectUnitCount => store::with_object(elem_id(), |ob| ob.mUnits.items.len() as i64).unwrap_or(0),
+            O::ObjectUnitAt => store::with_object(elem_id(), |ob| ob.mUnits.items[index] as i64).unwrap_or(0),
+            O::AreaSelectMode => store::with_area(elem_id(), |ar| ar.mFields.mSelectMode as i64).unwrap_or(0),
+            O::AreaHasRectangle => store::with_area(elem_id(), |ar| ar.mFields.mHasRectangle as i64).unwrap_or(0),
+            O::AreaRect => p as i64,
+            O::AreaHasAnchor => store::with_area(elem_id(), |ar| ar.mFields.mHasAnchor as i64).unwrap_or(0),
+            O::AreaAnchorX => store::with_area(elem_id(), |ar| ar.mFields.mAnchor.mX as i64).unwrap_or(0),
+            O::AreaAnchorY => store::with_area(elem_id(), |ar| ar.mFields.mAnchor.mY as i64).unwrap_or(0),
             O::AreaSetRectangle => {
                 en::ee_scenario_en_area_set_rectangle(e, f[0], f[1], f[2], f[3]);
                 0
@@ -858,33 +865,35 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
 
 /// The scenario manager's and its elements' texts (were EETestFixture.cpp text cases), read on the records.
 fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
-    use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::entry::data_of;
+    use ee_sim::scenario::store;
     let e = p as *mut c_void;
-    // SAFETY: the live manager or element (the sim driver's host contract, unverified: census-laundering.md); a
-    // indexes the import errors
-    let t = unsafe {
-        match op {
-            O::SmImportError => &data_of(e).mImportErrors.items[a as usize],
-            O::SmExportFileName => &data_of(e).mExportFileName,
-            O::TriggerName => &of::<EESMTrigger>(p).mName,
-            O::TriggerText => &of::<EESMTrigger>(p).mText,
-            O::ConditionName => &of::<EESMCondition>(p).mName,
-            O::ConditionText => &of::<EESMCondition>(p).mText,
-            O::ConditionChatText => &of::<EESMCondition>(p).mChatText,
-            O::EffectName => &of::<EESMEffect>(p).mName,
-            O::EffectText => &of::<EESMEffect>(p).mText,
-            O::EffectMessage => &of::<EESMEffect>(p).mMessage,
-            O::EffectNewName => &of::<EESMEffect>(p).mNewName,
-            O::EffectFileName => &of::<EESMEffect>(p).mFileName,
-            O::EffectDescription => &of::<EESMEffect>(p).mDescription,
-            O::ObjectName => &of::<EESMObject>(p).mName,
-            O::AreaName => &of::<EESMArea>(p).mName,
-            O::AreaText => &of::<EESMArea>(p).mText,
-            _ => return None,
-        }
-    };
-    Some(t.bytes().to_vec())
+    match op {
+        // SAFETY: the live manager (the sim driver's host contract, unverified: census-laundering.md)
+        O::SmImportError => return Some(unsafe { &data_of(e).mImportErrors.items[a as usize] }.bytes().to_vec()),
+        // SAFETY: the live manager (the sim driver's host contract, unverified: census-laundering.md)
+        O::SmExportFileName => return Some(unsafe { &data_of(e).mExportFileName }.bytes().to_vec()),
+        _ => {}
+    }
+    let id = ScenarioElementId::from_raw(p as u64)?;
+    match op {
+        O::TriggerName => store::with_trigger(id, |t| t.mName.bytes().to_vec()),
+        O::TriggerText => store::with_trigger(id, |t| t.mText.bytes().to_vec()),
+        O::ConditionName => store::with_condition(id, |c| c.mName.bytes().to_vec()),
+        O::ConditionText => store::with_condition(id, |c| c.mText.bytes().to_vec()),
+        O::ConditionChatText => store::with_condition(id, |c| c.mChatText.bytes().to_vec()),
+        O::EffectName => store::with_effect(id, |ef| ef.mName.bytes().to_vec()),
+        O::EffectText => store::with_effect(id, |ef| ef.mText.bytes().to_vec()),
+        O::EffectMessage => store::with_effect(id, |ef| ef.mMessage.bytes().to_vec()),
+        O::EffectNewName => store::with_effect(id, |ef| ef.mNewName.bytes().to_vec()),
+        O::EffectFileName => store::with_effect(id, |ef| ef.mFileName.bytes().to_vec()),
+        O::EffectDescription => store::with_effect(id, |ef| ef.mDescription.bytes().to_vec()),
+        O::ObjectName => store::with_object(id, |o| o.mName.bytes().to_vec()),
+        O::AreaName => store::with_area(id, |ar| ar.mName.bytes().to_vec()),
+        O::AreaText => store::with_area(id, |ar| ar.mText.bytes().to_vec()),
+        _ => None,
+    }
 }
 
 /// ee_sim ghost_body.rs' `EE_UNITS_GHOST_DO_FILL_SQUARE`.

@@ -189,7 +189,6 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                     crate::scenario::entry::EeScenarioYCtx::None,
                     crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
                     &[a[0], a[1], a[2], a[3], 0, 0],
-                    None,
                 )
             }),
             EE_SCENARIO_EV_PLAY => {
@@ -204,7 +203,6 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                         crate::scenario::entry::EeScenarioYCtx::None,
                         crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
                         &[a[0], a[1], a[2], a[3], 0, 0],
-                        None,
                     );
                 }
                 0

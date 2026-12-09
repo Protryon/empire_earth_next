@@ -119,15 +119,15 @@ pub trait Lists {
     fn set_name(&mut self, list: u32, element: Element, name: &[u8]);
     fn id(&mut self, list: u32, element: Element) -> u32;
     fn set_id(&mut self, list: u32, element: Element, id: u32);
-    fn condition(&mut self, element: Element) -> &mut EeScenarioConditionFields;
-    fn effect(&mut self, element: Element) -> &mut EeScenarioEffectFields;
-    fn object(&mut self, element: Element) -> &mut EeScenarioObjectFields;
+    fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields));
+    fn with_effect(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields));
+    fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields));
     /// An effect's object list.
-    fn effect_objects(&mut self, element: Element) -> &mut [u32];
+    fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32]));
     /// A trigger's condition (`effects` false) or effect entries' count.
     fn entry_count(&mut self, trigger: Element, effects: bool) -> usize;
     /// The index in a trigger's entry.
-    fn entry(&mut self, trigger: Element, effects: bool, index: usize) -> &mut u32;
+    fn with_entry(&mut self, trigger: Element, effects: bool, index: usize, f: &mut dyn FnMut(&mut u32));
     /// The language's string `which` (`EE_SCENARIO_STRING_*`).
     fn resource(&mut self, which: usize) -> Vec<u8>;
     /// An area's `SetAnchor` (x, y).
@@ -191,7 +191,9 @@ fn first_object_condition<L: Lists + ?Sized>(l: &mut L) -> usize {
     (0..n)
         .find(|&i| {
             let e = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
-            l.condition(e).mType == CONDITION_OBJECT
+            let mut is_obj = false;
+            l.with_condition(e, &mut |c| is_obj = c.mType == CONDITION_OBJECT);
+            is_obj
         })
         .unwrap_or(n)
 }
@@ -250,7 +252,7 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
             if list != EE_SCENARIO_LIST_AREAS {
                 for i in 0..l.count(EE_SCENARIO_LIST_CONDITIONS) {
                     let e = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
-                    fields::condition_renumber(l.condition(e), kind, old, new);
+                    l.with_condition(e, &mut |c| fields::condition_renumber(c, kind, old, new));
                 }
             }
             for effects in [EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_LIST_PENDING] {
@@ -260,17 +262,19 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
                     }
                     for i in 0..l.count(EE_SCENARIO_LIST_OBJECTS) {
                         let e = l.at(EE_SCENARIO_LIST_OBJECTS, i);
-                        fields::object_renumber(l.object(e), kind, old, new);
+                        l.with_object(e, &mut |o| fields::object_renumber(o, kind, old, new));
                     }
                     continue;
                 }
                 for i in 0..l.count(effects) {
                     let e = l.at(effects, i);
-                    fields::effect_renumber(l.effect(e), kind, old, new);
+                    l.with_effect(e, &mut |ef| fields::effect_renumber(ef, kind, old, new));
                     if list == EE_SCENARIO_LIST_OBJECTS {
-                        for id in l.effect_objects(e) {
-                            fields::renumber(id, old, new);
-                        }
+                        l.with_effect_objects(e, &mut |objs| {
+                            for id in objs {
+                                fields::renumber(id, old, new);
+                            }
+                        });
                     }
                 }
             }
@@ -280,7 +284,7 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
             for t in 0..l.count(EE_SCENARIO_LIST_TRIGGERS) {
                 let e = l.at(EE_SCENARIO_LIST_TRIGGERS, t);
                 for k in 0..l.entry_count(e, effects) {
-                    fields::renumber(l.entry(e, effects, k), old, new);
+                    l.with_entry(e, effects, k, &mut |id| fields::renumber(id, old, new));
                 }
             }
             if effects {
@@ -298,11 +302,12 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
             if list != EE_SCENARIO_LIST_AREAS {
                 for i in 0..l.count(EE_SCENARIO_LIST_CONDITIONS) {
                     let e = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
-                    let c = l.condition(e);
-                    remap_id(
-                        if list == EE_SCENARIO_LIST_TRIGGERS { &mut c.mTrigger } else { &mut c.mObjectIndex },
-                        map,
-                    );
+                    l.with_condition(e, &mut |c| {
+                        remap_id(
+                            if list == EE_SCENARIO_LIST_TRIGGERS { &mut c.mTrigger } else { &mut c.mObjectIndex },
+                            map,
+                        );
+                    });
                 }
             }
             for effects in [EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_LIST_PENDING] {
@@ -312,20 +317,20 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
                     }
                     for i in 0..l.count(EE_SCENARIO_LIST_OBJECTS) {
                         let e = l.at(EE_SCENARIO_LIST_OBJECTS, i);
-                        let o = l.object(e);
-                        if list == EE_SCENARIO_LIST_AREAS {
-                            remap_id(&mut o.mArea, map);
-                        } else {
-                            remap_id(&mut o.mParent, map);
-                            remap_id(&mut o.mNearObject, map);
-                        }
+                        l.with_object(e, &mut |o| {
+                            if list == EE_SCENARIO_LIST_AREAS {
+                                remap_id(&mut o.mArea, map);
+                            } else {
+                                remap_id(&mut o.mParent, map);
+                                remap_id(&mut o.mNearObject, map);
+                            }
+                        });
                     }
                     continue;
                 }
                 for i in 0..l.count(effects) {
                     let e = l.at(effects, i);
-                    let f = l.effect(e);
-                    match list {
+                    l.with_effect(e, &mut |f| match list {
                         EE_SCENARIO_LIST_AREAS => {
                             for id in [&mut f.mTaskArea, &mut f.mTargetArea, &mut f.mPlaceArea, &mut f.mLocationArea] {
                                 remap_id(id, map);
@@ -341,11 +346,15 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
                             ] {
                                 remap_id(id, map);
                             }
-                            for id in l.effect_objects(e) {
-                                remap_id(id, map);
-                            }
                         }
                         _ => remap_id(&mut f.mTrigger, map),
+                    });
+                    if list == EE_SCENARIO_LIST_OBJECTS {
+                        l.with_effect_objects(e, &mut |objs| {
+                            for id in objs {
+                                remap_id(id, map);
+                            }
+                        });
                     }
                 }
             }
@@ -355,7 +364,7 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
             for t in 0..l.count(EE_SCENARIO_LIST_TRIGGERS) {
                 let e = l.at(EE_SCENARIO_LIST_TRIGGERS, t);
                 for k in 0..l.entry_count(e, effects) {
-                    remap_id(l.entry(e, effects, k), map);
+                    l.with_entry(e, effects, k, &mut |id| remap_id(id, map));
                 }
             }
             if effects {
@@ -463,9 +472,10 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: u32) -> Element {
             );
             l.set_id(EE_SCENARIO_LIST_CONDITIONS, c, id);
             let n = l.count(list);
-            let f = l.condition(c);
-            f.mType = CONDITION_OBJECT;
-            f.mObjectIndex = (n - 1) as u32;
+            l.with_condition(c, &mut |f| {
+                f.mType = CONDITION_OBJECT;
+                f.mObjectIndex = (n - 1) as u32;
+            });
             return o;
         }
         _ => b"Area",
@@ -530,8 +540,9 @@ pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32, up: bool)
         let end = if up { count } else { count.saturating_sub(1) };
         for k in 1..end {
             let c = l.at(EE_SCENARIO_LIST_CONDITIONS, k);
-            let f = l.condition(c);
-            if f.mType != CONDITION_OBJECT || f.mObjectIndex != index {
+            let mut matched = false;
+            l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
+            if !matched {
                 continue;
             }
             let k2 = if up { k - 1 } else { k + 1 };
@@ -567,8 +578,9 @@ pub fn delete<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> bool {
     if list == EE_SCENARIO_LIST_OBJECTS {
         for k in 1..l.count(EE_SCENARIO_LIST_CONDITIONS) {
             let c = l.at(EE_SCENARIO_LIST_CONDITIONS, k);
-            let f = l.condition(c);
-            if f.mType == CONDITION_OBJECT && f.mObjectIndex == index {
+            let mut matched = false;
+            l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
+            if matched {
                 delete(l, EE_SCENARIO_LIST_CONDITIONS, k as u32);
                 break;
             }
@@ -624,9 +636,10 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> Element
             let object_name = l.name(list, e);
             l.set_name(EE_SCENARIO_LIST_CONDITIONS, c, &cat(&[&object_name, b" ", &exists]));
             let n = l.count(list);
-            let f = l.condition(c);
-            f.mType = CONDITION_OBJECT;
-            f.mObjectIndex = (n - 1) as u32;
+            l.with_condition(c, &mut |f| {
+                f.mType = CONDITION_OBJECT;
+                f.mObjectIndex = (n - 1) as u32;
+            });
             let id = bump(l, EE_SCENARIO_LIST_CONDITIONS);
             l.set_id(EE_SCENARIO_LIST_CONDITIONS, c, id);
         }
@@ -654,8 +667,9 @@ pub fn rename_object_conditions<L: Lists + ?Sized>(l: &mut L, object: Element) {
     let name = cat(&[&l.name(EE_SCENARIO_LIST_OBJECTS, object), b" Exists"]);
     for i in 1..l.count(EE_SCENARIO_LIST_CONDITIONS) {
         let c = l.at(EE_SCENARIO_LIST_CONDITIONS, i);
-        let f = l.condition(c);
-        if f.mType == CONDITION_OBJECT && f.mObjectIndex == index {
+        let mut matched = false;
+        l.with_condition(c, &mut |f| matched = f.mType == CONDITION_OBJECT && f.mObjectIndex == index);
+        if matched {
             l.set_name(EE_SCENARIO_LIST_CONDITIONS, c, &name);
         }
     }
@@ -664,7 +678,7 @@ pub fn rename_object_conditions<L: Lists + ?Sized>(l: &mut L, object: Element) {
 /// `EESMObject::SetParent`: the parent set, unless following parents from it (to None, object 0, or past the list)
 /// comes back to an object already met, the object itself included: then the parent is 0.
 pub fn set_parent<L: Lists + ?Sized>(l: &mut L, object: Element, parent: i32) {
-    l.object(object).mParent = parent as u32;
+    l.with_object(object, &mut |o| o.mParent = parent as u32);
     let root = l.at(EE_SCENARIO_LIST_OBJECTS, 0);
     let mut visited = vec![object];
     let mut next = parent as u32;
@@ -674,13 +688,13 @@ pub fn set_parent<L: Lists + ?Sized>(l: &mut L, object: Element, parent: i32) {
             break;
         }
         if visited.contains(&o) {
-            l.object(object).mParent = 0;
+            l.with_object(object, &mut |obj| obj.mParent = 0);
             return;
         }
         visited.push(o);
-        next = l.object(o).mParent;
+        l.with_object(o, &mut |obj| next = obj.mParent);
     }
-    l.object(object).mParent = parent as u32;
+    l.with_object(object, &mut |o| o.mParent = parent as u32);
 }
 
 /// `GetObjectIndex`: the element's place in the list, -1 when it is not there.
@@ -708,8 +722,9 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
     for i in from..l.count(list) {
         let e = l.at(list, i);
         if list == EE_SCENARIO_LIST_CONDITIONS {
-            let f = l.condition(e);
-            let (is_object, object) = (f.mType == CONDITION_OBJECT, f.mObjectIndex);
+            let mut info = (false, 0u32);
+            l.with_condition(e, &mut |f| info = (f.mType == CONDITION_OBJECT, f.mObjectIndex));
+            let (is_object, object) = info;
             if is_object && which == EE_SCENARIO_NAMES_USER_CONDITIONS {
                 continue;
             }
@@ -760,9 +775,8 @@ impl HostLists<'_> {
         // SAFETY: a live C string (host contract, unverified: census-laundering.md)
         unsafe { crate::world::unit_arrays::cstr_bytes_at(p as usize) }
     }
-    fn elem<T>(&mut self, p: Element) -> &mut T {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        unsafe { crate::scenario::elements::of_handle(p as usize) }
+    fn elem_id(p: Element) -> crate::ids::ScenarioElementId {
+        crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
 }
 
@@ -794,63 +808,51 @@ impl Lists for HostLists<'_> {
     fn destroy(&mut self, list: u32, element: Element) {
         self.call(EE_SCENARIO_LIST_OP_DESTROY, list, 0, element);
     }
-    fn name(&mut self, list: u32, element: Element) -> Vec<u8> {
-        let p = self.call(EE_SCENARIO_LIST_OP_NAME, list, 0, element);
-        Self::c_text(p)
+    fn name(&mut self, _list: u32, element: Element) -> Vec<u8> {
+        crate::scenario::store::element_name_bytes(Self::elem_id(element))
     }
     fn set_name(&mut self, list: u32, element: Element, name: &[u8]) {
         self.call_text(EE_SCENARIO_LIST_OP_SET_NAME, list, element, name);
     }
-    fn id(&mut self, list: u32, element: Element) -> u32 {
-        self.call(EE_SCENARIO_LIST_OP_ID, list, 0, element) as usize as u32
+    fn id(&mut self, _list: u32, element: Element) -> u32 {
+        crate::scenario::store::element_id(Self::elem_id(element)).unwrap_or(0)
     }
-    fn set_id(&mut self, list: u32, element: Element, id: u32) {
-        self.call(EE_SCENARIO_LIST_OP_SET_ID, list, id as usize, element);
+    fn set_id(&mut self, _list: u32, element: Element, id: u32) {
+        crate::scenario::store::set_element_id(Self::elem_id(element), id);
     }
-    fn condition(&mut self, element: Element) -> &mut EeScenarioConditionFields {
-        let p = self.call(EE_SCENARIO_LIST_OP_FIELDS, EE_SCENARIO_LIST_CONDITIONS, 0, element);
-        self.elem(p)
+    fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {
+        crate::scenario::store::with_condition_mut(Self::elem_id(element), |c| f(&mut c.mFields));
     }
-    fn effect(&mut self, element: Element) -> &mut EeScenarioEffectFields {
-        let p = self.call(EE_SCENARIO_LIST_OP_FIELDS, EE_SCENARIO_LIST_EFFECTS, 0, element);
-        self.elem(p)
+    fn with_effect(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields)) {
+        crate::scenario::store::with_effect_mut(Self::elem_id(element), |e| f(&mut e.mFields));
     }
-    fn object(&mut self, element: Element) -> &mut EeScenarioObjectFields {
-        let p = self.call(EE_SCENARIO_LIST_OP_FIELDS, EE_SCENARIO_LIST_OBJECTS, 0, element);
-        self.elem(p)
+    fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields)) {
+        crate::scenario::store::with_object_mut(Self::elem_id(element), |o| f(&mut o.mFields));
     }
-    fn effect_objects(&mut self, element: Element) -> &mut [u32] {
+    fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32])) {
         use crate::world::unit_arrays::VecMember;
-        self.elem::<crate::scenario::elements::EESMEffect>(element).mObjects.as_mut_slice()
+        crate::scenario::store::with_effect_mut(Self::elem_id(element), |e| f(e.mObjects.as_mut_slice()));
     }
     fn entry_count(&mut self, trigger: Element, effects: bool) -> usize {
-        use crate::world::unit_arrays::VecMember;
-        let t = self.elem::<crate::scenario::elements::EESMTrigger>(trigger);
-        if effects {
-            t.mEffects.len()
-        } else {
-            t.mConditions.len()
-        }
+        crate::scenario::store::with_trigger(Self::elem_id(trigger), |t| {
+            if effects {
+                t.mEffects.items.len()
+            } else {
+                t.mConditions.items.len()
+            }
+        })
+        .unwrap_or(0)
     }
-    fn entry(&mut self, trigger: Element, effects: bool, index: usize) -> &mut u32 {
-        use crate::world::unit_arrays::VecMember;
-        let t = self.elem::<crate::scenario::elements::EESMTrigger>(trigger);
+    fn with_entry(&mut self, trigger: Element, effects: bool, index: usize, f: &mut dyn FnMut(&mut u32)) {
+        let tid = Self::elem_id(trigger);
         if effects {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            &mut unsafe {
-                crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTEffectWrapper>(
-                    t.mEffects.as_slice()[index] as usize,
-                )
-            }
-            .mEffectIndex
+            let entry_id =
+                crate::scenario::store::with_trigger(tid, |t| t.mEffects.items[index]).expect("live trigger");
+            crate::scenario::store::with_eff_entry_mut(entry_id, |e| f(&mut e.mEffectIndex));
         } else {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            &mut unsafe {
-                crate::scenario::elements::of_handle::<crate::scenario::fields::EeScenarioTConditionWrapper>(
-                    t.mConditions.as_slice()[index] as usize,
-                )
-            }
-            .mValue
+            let entry_id =
+                crate::scenario::store::with_trigger(tid, |t| t.mConditions.items[index]).expect("live trigger");
+            crate::scenario::store::with_cond_entry_mut(entry_id, |c| f(&mut c.mValue));
         }
     }
     fn resource(&mut self, which: usize) -> Vec<u8> {
@@ -909,11 +911,11 @@ pub fn reset<L: Lists + ?Sized>(l: &mut L) {
     delete_all(l, EE_SCENARIO_LIST_TRIGGERS);
     delete_all(l, EE_SCENARIO_LIST_CONDITIONS);
     let c = builtin(l, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_STRING_ALWAYS_TRUE);
-    l.condition(c).mType = CONDITION_ALWAYS_TRUE;
+    l.with_condition(c, &mut |f| f.mType = CONDITION_ALWAYS_TRUE);
     l.push(EE_SCENARIO_LIST_CONDITIONS, c);
     delete_all(l, EE_SCENARIO_LIST_EFFECTS);
     let e = builtin(l, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_STRING_DO_NOTHING);
-    l.effect(e).mType = EFFECT_NONE;
+    l.with_effect(e, &mut |f| f.mType = EFFECT_NONE);
     l.push(EE_SCENARIO_LIST_EFFECTS, e);
     delete_all(l, EE_SCENARIO_LIST_OBJECTS);
     let o = builtin(l, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_STRING_NONE);
@@ -937,12 +939,14 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
     for t in 0..l.count(EE_SCENARIO_LIST_TRIGGERS) {
         let trigger = l.at(EE_SCENARIO_LIST_TRIGGERS, t);
         for k in 0..l.entry_count(trigger, true) {
-            let index = *l.entry(trigger, true, k) as usize;
+            let mut index = 0usize;
+            l.with_entry(trigger, true, k, &mut |v| index = *v as usize);
             let effect = l.at(EE_SCENARIO_LIST_EFFECTS, index);
             if effect.is_null() {
                 continue; // the original indexed past the list
             }
-            let e = *l.effect(effect);
+            let mut e = EeScenarioEffectFields::default();
+            l.with_effect(effect, &mut |ef| e = *ef);
             if e.mType != EFFECT_OBJECT || e.mObjectAction != OBJECT_ACTION_CREATE {
                 continue;
             }
@@ -950,7 +954,8 @@ pub fn prepare_media<L: Lists + ?Sized, H: Host>(l: &mut L, h: &mut H) {
             if object.is_null() {
                 continue;
             }
-            let o = *l.object(object);
+            let mut o = EeScenarioObjectFields::default();
+            l.with_object(object, &mut |obj| o = *obj);
             if o.mIsSelectOnMap {
                 continue;
             }
@@ -1120,23 +1125,23 @@ mod tests {
         fn set_id(&mut self, _list: u32, element: Element, id: u32) {
             self.ids[un(element)] = id;
         }
-        fn condition(&mut self, element: Element) -> &mut EeScenarioConditionFields {
-            &mut self.conditions[un(element)]
+        fn with_condition(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {
+            f(&mut self.conditions[un(element)]);
         }
-        fn effect(&mut self, element: Element) -> &mut EeScenarioEffectFields {
-            &mut self.effects[un(element)]
+        fn with_effect(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields)) {
+            f(&mut self.effects[un(element)]);
         }
-        fn object(&mut self, element: Element) -> &mut EeScenarioObjectFields {
-            &mut self.objects[un(element)]
+        fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields)) {
+            f(&mut self.objects[un(element)]);
         }
-        fn effect_objects(&mut self, element: Element) -> &mut [u32] {
-            &mut self.effect_objects[un(element)]
+        fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32])) {
+            f(&mut self.effect_objects[un(element)]);
         }
         fn entry_count(&mut self, trigger: Element, effects: bool) -> usize {
             self.entries[un(trigger)][effects as usize].len()
         }
-        fn entry(&mut self, trigger: Element, effects: bool, index: usize) -> &mut u32 {
-            &mut self.entries[un(trigger)][effects as usize][index]
+        fn with_entry(&mut self, trigger: Element, effects: bool, index: usize, f: &mut dyn FnMut(&mut u32)) {
+            f(&mut self.entries[un(trigger)][effects as usize][index]);
         }
         fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
             self.anchors.push((un(area), x, y));

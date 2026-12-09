@@ -221,10 +221,10 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
     result
 }
 
-/// The C ABI's object host: the reads and writes, and the object's numbers.
+/// The C ABI's object host: the reads and writes, and the object's typed id.
 pub struct ObjectTable {
     pub host: EeScenarioHost,
-    pub fields: *mut EeScenarioObjectFields,
+    pub object: crate::ids::ScenarioElementId,
 }
 
 impl Host for ObjectTable {
@@ -244,13 +244,10 @@ impl Host for ObjectTable {
 
 impl ObjectHost for ObjectTable {
     fn fields(&mut self) -> EeScenarioObjectFields {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        *unsafe { crate::scenario::elements::of_handle::<EeScenarioObjectFields>(self.fields as usize) }
+        crate::scenario::store::with_object(self.object, |o| o.mFields).unwrap_or_default()
     }
     fn set_select_on_map(&mut self) {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        unsafe { crate::scenario::elements::of_handle::<EeScenarioObjectFields>(self.fields as usize) }
-            .mIsSelectOnMap = true;
+        crate::scenario::store::with_object_mut(self.object, |o| o.mFields.mIsSelectOnMap = true);
     }
 }
 

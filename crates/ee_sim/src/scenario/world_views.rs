@@ -15,20 +15,15 @@
 use std::ffi::c_void;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
-use crate::scenario::area_fields::EeScenarioAreaFields;
 use crate::scenario::ca_compose::*;
 use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
-use crate::scenario::entry::EE_SCENARIO_EN_MESSAGE_FIELDS;
 use crate::scenario::entry::{
     EeScenarioHostContext, EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
 };
 use crate::scenario::event::*;
-use crate::scenario::fields::{
-    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,
-    EeScenarioTriggerFields,
-};
+use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 use crate::scenario::player::*;
 
 use crate::scenario::host::*;
@@ -134,18 +129,16 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 pub trait Lookups {
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (0: none).
     fn unit(&self, id: i64) -> u64;
-    /// The effect `effect`'s record (`static_cast<EeScenarioEffectFields*>`).
-    fn effect(&self, effect: *mut c_void) -> *const EeScenarioEffectFields;
-    /// The record entry.rs's `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element`.
-    fn fields(&self, op: u32, element: *mut c_void) -> *const c_void;
+    /// The effect `effect`'s fields.
+    fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields>;
     /// `gWorld.mScenarioManager->GetArea(index)->GetCenterTile()`, packed (x low, y high).
     fn area_center(&self, index: i64) -> i64;
-    /// `GetArea(index)`'s record (null: none).
-    fn area(&self, index: i64) -> *const EeScenarioAreaFields;
-    /// `GetScenarioObject(index)`'s record (null: none).
-    fn object(&self, index: i64) -> *const EeScenarioObjectFields;
-    /// `GetTrigger(index)`'s record (null: none).
-    fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields;
+    /// `GetArea(index)`'s typed id.
+    fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    /// `GetScenarioObject(index)`'s typed id.
+    fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    /// `GetTrigger(index)`'s typed id.
+    fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
     /// `EEChangeUnit(attribute, percent, unit, minimum, maximum, random, mode)` (entry.rs's).
     #[allow(clippy::too_many_arguments)]
     fn change_unit(
@@ -313,9 +306,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
             let effect = || {
                 // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let p = look.effect(unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioEffectFields>(p as usize) })
+                look.effect(unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect)
             };
             // the context's unit (an `EESMHostContext`'s `mUnit`) and its complex unit
             // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
@@ -388,49 +379,22 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let w = WorldView::global(t)?;
             let node_of = |handle: i64| NodeView::of(t, handle as u64);
             let tile_of = |handle: i64| TileView::of(t, handle as u64);
-            // an element's record by its entry operation (None for none)
-            let record = |op: u32, element: i64| -> *const c_void {
-                look.fields(op, core::ptr::with_exposed_provenance_mut(element as usize))
-            };
-            let trigger = |e: i64| {
-                let p = record(EE_SCENARIO_EN_TRIGGER_FIELDS, e);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioTriggerFields>(p as usize) })
-            };
-            let condition = |e: i64| {
-                let p = record(EE_SCENARIO_EN_CONDITION_FIELDS, e);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioConditionFields>(p as usize) })
-            };
-            let object = |e: i64| {
-                let p = record(EE_SCENARIO_EN_OBJECT_FIELDS, e);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioObjectFields>(p as usize) })
-            };
+            use crate::ids::{ScenarioElementId, ScenarioMessageId};
+            use crate::scenario::store;
+            let trigger =
+                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_trigger(id, |r| r.mFields));
+            let condition =
+                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_condition(id, |r| r.mFields));
+            let object =
+                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_object(id, |r| r.mFields));
             let context_complex = || by(context().unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
-            // the effect's scenario object's record, an area's
-            let effect_object = || {
-                let p = look.object(effect()?.mObject as i64);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { mut_at::<EeScenarioObjectFields>(p as usize) })
-            };
-            let area = |i: i64| {
-                let p = look.area(i);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioAreaFields>(p as usize) })
-            };
-            let message = |m: i64| {
-                let p = record(EE_SCENARIO_EN_MESSAGE_FIELDS, m);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { mut_at::<EeScenarioMessageFields>(p as usize) })
-            };
-            let trigger_at = |i: i64| {
-                let p = look.trigger(i);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { mut_at::<EeScenarioTriggerFields>(p as usize) })
-            };
+            let effect_object_id = || look.object(effect()?.mObject as i64);
+            let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
+            let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
+            let msg_id = |m: i64| ScenarioMessageId::from_raw(m as u64);
+            let trigger_id_at = |i: i64| look.trigger(i);
             // the effect's technology's node in player slot `i`'s tree
             let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
@@ -493,35 +457,28 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                     );
                     Some(0)
                 }
-                EE_SCENARIO_WK_EFFECT_FIELDS => {
-                    Some(look.effect(core::ptr::with_exposed_provenance_mut(a[0] as usize)) as i64)
-                }
-                EE_SCENARIO_WY_EFFECT_FIELDS => Some(look.effect(context().effect) as i64),
-                EE_SCENARIO_WY_MSG_DURATION => {
-                    let m = message(a[0])?;
-                    m.mDuration = a[1] as u32;
-                    Some(m.mDuration as i64)
-                }
-                EE_SCENARIO_WY_MSG_CINEMATIC => {
-                    let m = message(a[0])?;
-                    m.mIsCinematic = a[1] != 0;
-                    b(m.mIsCinematic)
-                }
-                EE_SCENARIO_WY_MSG_UNIT_TYPE => {
-                    let m = message(a[0])?;
-                    m.mUnitType = a[1] as u32;
-                    Some(m.mUnitType as i64)
-                }
-                EE_SCENARIO_WY_MSG_SCROLL => {
-                    let m = message(a[0])?;
-                    m.mScrollSpeed = a[1] as i32;
-                    Some(m.mScrollSpeed as i64)
-                }
-                EE_SCENARIO_WY_MSG_UNIT_ID => {
-                    let m = message(a[0])?;
-                    m.mUnitID = a[1] as u32;
-                    Some(m.mUnitID as i64)
-                }
+                EE_SCENARIO_WK_EFFECT_FIELDS => Some(a[0]),
+                EE_SCENARIO_WY_EFFECT_FIELDS => Some(context().effect as usize as i64),
+                EE_SCENARIO_WY_MSG_DURATION => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mDuration = a[1] as u32;
+                    m.mFields.mDuration as i64
+                }),
+                EE_SCENARIO_WY_MSG_CINEMATIC => b(store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mIsCinematic = a[1] != 0;
+                    m.mFields.mIsCinematic
+                })?),
+                EE_SCENARIO_WY_MSG_UNIT_TYPE => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mUnitType = a[1] as u32;
+                    m.mFields.mUnitType as i64
+                }),
+                EE_SCENARIO_WY_MSG_SCROLL => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mScrollSpeed = a[1] as i32;
+                    m.mFields.mScrollSpeed as i64
+                }),
+                EE_SCENARIO_WY_MSG_UNIT_ID => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mUnitID = a[1] as u32;
+                    m.mFields.mUnitID as i64
+                }),
                 EE_SCENARIO_WORLD_TIME_OF_DAY_RUNS => {
                     put_rec(w.physics()?, |f| f.mTimeOfDayRuns = a[0] != 0);
                     Some(0)
@@ -684,40 +641,34 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                         v
                     }))
                 }
-                EE_SCENARIO_WX_TRIGGER_START => {
-                    let r = trigger_at(a[0])?;
-                    r.mConditionStartTime = a[1] as u32;
-                    Some(r.mConditionStartTime as i64)
-                }
-                EE_SCENARIO_WX_TRIGGER_ON => {
-                    let r = trigger_at(a[0])?;
-                    r.mIsOn = a[1] != 0;
-                    b(r.mIsOn)
-                }
-                EE_SCENARIO_WX_TRIGGER_FIRED => {
-                    let r = trigger_at(a[0])?;
-                    r.mHasFired = a[1] != 0;
-                    b(r.mHasFired)
-                }
-                EE_SCENARIO_WX_OBJECT_EXISTS => b(!look.object(a[0]).is_null()),
+                EE_SCENARIO_WX_TRIGGER_START => store::with_trigger_mut(trigger_id_at(a[0])?, |r| {
+                    r.mFields.mConditionStartTime = a[1] as u32;
+                    r.mFields.mConditionStartTime as i64
+                }),
+                EE_SCENARIO_WX_TRIGGER_ON => b(store::with_trigger_mut(trigger_id_at(a[0])?, |r| {
+                    r.mFields.mIsOn = a[1] != 0;
+                    r.mFields.mIsOn
+                })?),
+                EE_SCENARIO_WX_TRIGGER_FIRED => b(store::with_trigger_mut(trigger_id_at(a[0])?, |r| {
+                    r.mFields.mHasFired = a[1] != 0;
+                    r.mFields.mHasFired
+                })?),
+                EE_SCENARIO_WX_OBJECT_EXISTS => b(look.object(a[0]).is_some()),
                 EE_SCENARIO_WX_OBJ_IN_AREA_CHECK => Some(effect_object()?.mInAreaCheck as i64),
                 EE_SCENARIO_WX_OBJ_AREA => Some(effect_object()?.mArea as i64),
                 EE_SCENARIO_WX_OBJ_NEAR_CHECK => Some(effect_object()?.mNearCheck as i64),
-                EE_SCENARIO_WX_OBJ_SET_IN_AREA_CHECK => {
-                    let o = effect_object()?;
-                    o.mInAreaCheck = a[0] as u32;
-                    Some(o.mInAreaCheck as i64)
-                }
-                EE_SCENARIO_WX_OBJ_SET_AREA => {
-                    let o = effect_object()?;
-                    o.mArea = a[0] as u32;
-                    Some(o.mArea as i64)
-                }
-                EE_SCENARIO_WX_OBJ_SET_NEAR_CHECK => {
-                    let o = effect_object()?;
-                    o.mNearCheck = a[0] as u32;
-                    Some(o.mNearCheck as i64)
-                }
+                EE_SCENARIO_WX_OBJ_SET_IN_AREA_CHECK => store::with_object_mut(effect_object_id()?, |o| {
+                    o.mFields.mInAreaCheck = a[0] as u32;
+                    o.mFields.mInAreaCheck as i64
+                }),
+                EE_SCENARIO_WX_OBJ_SET_AREA => store::with_object_mut(effect_object_id()?, |o| {
+                    o.mFields.mArea = a[0] as u32;
+                    o.mFields.mArea as i64
+                }),
+                EE_SCENARIO_WX_OBJ_SET_NEAR_CHECK => store::with_object_mut(effect_object_id()?, |o| {
+                    o.mFields.mNearCheck = a[0] as u32;
+                    o.mFields.mNearCheck as i64
+                }),
                 EE_SCENARIO_WX_AREA_EXISTS => b(area(a[0]).is_some()),
                 EE_SCENARIO_WX_AREA_UNSET => b(area(a[0])?.is_unset()),
                 EE_SCENARIO_WX_AREA_OFF_MAP => b(area(a[0])?.is_off_map()),
@@ -970,10 +921,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
 /// that reads the world or an element's record (EEScenarioCapture.cpp's cases), or None for the C++ host's.
 /// `record(op, element)` is entry.rs's `EE_SCENARIO_EN_*_FIELDS` operation `op` on `element`.
 pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Option<i64> {
-    use crate::scenario::area_fields::EeScenarioAreaFields;
-    use crate::scenario::entry::{
-        EE_SCENARIO_EN_AREA_FIELDS, EE_SCENARIO_EN_EFFECT_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS,
-    };
+    use crate::scenario::entry::{EE_SCENARIO_EN_EFFECT_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS};
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         if matches!(
@@ -1067,9 +1015,8 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
         let w = WorldView::global(t)?;
         let pl = || PlayerView::of(t, p);
         let area = || {
-            let addr = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            (addr != 0).then(|| unsafe { crate::world::view::Record::<EeScenarioAreaFields>::at_offset(addr, 0) }.get())
+            crate::ids::ScenarioElementId::from_raw(p)
+                .and_then(|id| crate::scenario::store::with_area(id, |a| a.mFields))
         };
         let cp_fields = || pl().and_then(|c| c.player().computer.as_deref());
         let at = |v: &[u32]| v.get(a as usize).map_or(0, |&x| x as i64);
@@ -1129,18 +1076,12 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
 }
 
 /// The scenario capture's float read `op` (`ee_scenariocpp_capture_f`'s) the views and records answer, or None.
-///
-/// # Safety
-/// As [`capture`].
-pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
-    use crate::scenario::area_fields::EeScenarioAreaFields;
-    use crate::scenario::entry::EE_SCENARIO_EN_AREA_FIELDS;
+pub fn capture_f(op: u32, p: u64, _record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         let area = || {
-            let h = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            (h != 0).then(|| &*unsafe { crate::scenario::elements::of_handle::<EeScenarioAreaFields>(h) })
+            crate::ids::ScenarioElementId::from_raw(p)
+                .and_then(|id| crate::scenario::store::with_area(id, |a| a.mFields))
         };
         Some(match op {
             EE_SCENARIO_CAP_AREA_LEFT => area()?.mRect.mLeft,

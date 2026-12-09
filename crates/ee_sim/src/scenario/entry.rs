@@ -70,6 +70,7 @@ impl Default for EeScenarioHostContext {
 pub struct EeScenarioStreamContext<'a> {
     pub file: *mut c_void,
     pub strings: &'a [*mut c_void],
+    pub element: Option<crate::ids::ScenarioElementId>,
     pub list: *mut c_void,
     pub trigger: *mut c_void,
     pub manager: *mut c_void,
@@ -288,10 +289,9 @@ pub mod game {
     use crate::scenario::area_fields::EeScenarioAreaFields;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{
-        self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
-        EeScenarioMessages, EeScenarioObjectUnits,
+        self, EESMArea, EESMDialogMessage, EESMObject, EeScenarioManagerData, EeScenarioMessages,
     };
-    use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields};
+    use crate::scenario::fields::EeScenarioEffectFields;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists::{self, EeScenarioListHost};
     use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
@@ -342,7 +342,7 @@ pub mod game {
                 return unsafe { manager_lists(m) }
                     .list(lists::EE_SCENARIO_LIST_AREAS)
                     .get(a as usize)
-                    .map_or(0, |&e| e as i64);
+                    .map_or(0, |id| id.to_raw() as i64);
             }
             // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
             EE_SCENARIO_EN_AREA_COUNT => {
@@ -350,7 +350,7 @@ pub mod game {
             }
             EE_SCENARIO_EN_AREA_INDEX => {
                 // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                return unsafe { manager_lists(p) }.list(lists::EE_SCENARIO_LIST_AREAS)[a as usize] as i64;
+                return unsafe { manager_lists(p) }.list(lists::EE_SCENARIO_LIST_AREAS)[a as usize].to_raw() as i64;
             }
             EE_SCENARIO_EN_PENDING_CLEAR => {
                 // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
@@ -380,15 +380,15 @@ pub mod game {
         (crate::host::game().ee_scenariocpp_entry)(entry_id, p as usize as u64, a, io)
     }
     /// One statement or member.
-    fn en(op: u32, p: *mut c_void, a: i64, _b: i64) -> i64 {
+    fn en(op: u32, p: *mut c_void, a: i64) -> i64 {
         en_call(op, p, a, EeScenarioEntryIo::None)
     }
     /// One C++ member's value (`EE_SCENARIO_EN_*` on `p`).
     pub fn en_value(op: u32, p: *mut c_void) -> i64 {
-        en(op, p, 0, 0)
+        en(op, p, 0)
     }
     fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
-        core::ptr::with_exposed_provenance_mut(en(op, p, a, 0) as usize)
+        core::ptr::with_exposed_provenance_mut(en(op, p, a) as usize)
     }
     fn en_cstr(entry_id: u32, p: *mut c_void) -> Vec<u8> {
         let mut out = Vec::new();
@@ -396,20 +396,21 @@ pub mod game {
         out
     }
 
-    /// Run `f` on two distinct live Rust element records `to` and `from` (no-op if equal).
-    fn with_two_elements<T>(to: *mut c_void, from: *mut c_void, f: impl FnOnce(&mut T, &T)) {
-        if to == from {
-            return;
-        }
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { elements::of_handle::<T>(to as usize) }, unsafe { elements::of_handle::<T>(from as usize) });
+    fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
+        crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
-    /// Run `f` on the live Rust element record `p` (elements.rs).
+    fn opt_elem_id(p: *mut c_void) -> Option<crate::ids::ScenarioElementId> {
+        crate::ids::ScenarioElementId::from_raw(p as usize as u64)
+    }
+    fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
+        core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
+    }
+    /// Run `f` on the live `EESMDialogMessage` record `p`.
     /// # Safety
     /// As [`elements::of_handle`] for `p`.
-    unsafe fn with_element<T, R>(p: *mut c_void, f: impl FnOnce(&mut T) -> R) -> R {
+    unsafe fn with_message_ptr<R>(p: *mut c_void, f: impl FnOnce(&mut EESMDialogMessage) -> R) -> R {
         // SAFETY: the caller's contract
-        f(unsafe { elements::of_handle::<T>(p as usize) })
+        f(unsafe { elements::of_handle::<EESMDialogMessage>(p as usize) })
     }
     /// `&manager->mMediaStrings` (its seven `UWideString`s in the save's member order).
     pub fn manager_media(m: *mut c_void) -> *mut c_void {
@@ -429,7 +430,7 @@ pub mod game {
         }
     }
     /// A copy of the manager `m`'s list `list` (`EE_SCENARIO_LIST_*`; a NULL manager's: empty).
-    pub fn manager_list(m: *mut c_void, list: u32) -> Vec<usize> {
+    pub fn manager_list(m: *mut c_void, list: u32) -> Vec<crate::ids::ScenarioElementId> {
         if m.is_null() {
             return Vec::new();
         }
@@ -448,10 +449,10 @@ pub mod game {
         crate::app::capture::ee_app_capture_active()
     }
     fn seed() -> u32 {
-        en(EE_SCENARIO_EN_CAPTURE_SEED, std::ptr::null_mut(), 0, 0) as u32
+        en(EE_SCENARIO_EN_CAPTURE_SEED, std::ptr::null_mut(), 0) as u32
     }
     fn save_version() -> EeScenarioCapVersion {
-        en(EE_SCENARIO_EN_SAVE_VERSION, std::ptr::null_mut(), 0, 0)
+        en(EE_SCENARIO_EN_SAVE_VERSION, std::ptr::null_mut(), 0)
     }
     fn version(major: u32, minor: u32) -> EeScenarioCapVersion {
         ((major as u64 as i64) << 32) | (minor as u32 as i64)
@@ -469,51 +470,62 @@ pub mod game {
                 return v;
             }
             {
+                use crate::ids::ScenarioMessageId;
                 use crate::scenario::effect_text::{
                     EE_SCENARIO_WY_MSG_ADD, EE_SCENARIO_WY_MSG_FREE, EE_SCENARIO_WY_MSG_NEW,
                 };
-                let message = core::ptr::with_exposed_provenance_mut::<EESMDialogMessage>(a[0] as usize);
                 match op {
-                    EE_SCENARIO_WY_MSG_NEW => return Box::into_raw(Box::new(EESMDialogMessage::new())) as usize as i64,
+                    EE_SCENARIO_WY_MSG_NEW => return crate::scenario::store::new_message().to_raw() as i64,
                     EE_SCENARIO_WY_MSG_ADD => {
-                        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                        unsafe { messages_of(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0)) }
-                            // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                            .push_copy(unsafe { ref_at::<EESMDialogMessage>(message as usize) });
+                        if let Some(id) = ScenarioMessageId::from_raw(a[0] as u64) {
+                            let mgr = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
+                            crate::scenario::store::with_message(id, |m| {
+                                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                                unsafe { messages_of(mgr) }.push_copy(m);
+                            });
+                        }
                         return 0;
                     }
                     EE_SCENARIO_WY_MSG_FREE => {
-                        elements::ee_scenario_message_free(message as usize);
+                        if let Some(id) = ScenarioMessageId::from_raw(a[0] as u64) {
+                            crate::scenario::store::remove_message(id);
+                        }
                         return 0;
                     }
                     _ => {}
                 }
             }
             {
+                use crate::ids::ScenarioElementId;
                 use crate::scenario::ca_compose::{
                     EE_SCENARIO_WK_EFFECT_ADD, EE_SCENARIO_WK_EFFECT_FREE, EE_SCENARIO_WK_EFFECT_NEW,
                 };
                 use crate::scenario::read_compose::EE_SCENARIO_RX_EFFECT_COPY;
-                let effect = core::ptr::with_exposed_provenance_mut::<EESMEffect>(a[0] as usize);
                 match op {
-                    EE_SCENARIO_WK_EFFECT_NEW => return EESMEffect::boxed() as usize as i64,
+                    EE_SCENARIO_WK_EFFECT_NEW => {
+                        return crate::scenario::store::new_element(lists::EE_SCENARIO_LIST_EFFECTS)
+                            .map_or(0, |id| id.to_raw() as i64)
+                    }
                     EE_SCENARIO_WK_EFFECT_ADD => {
                         let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
-                        ee_scenario_en_round(m, EE_SCENARIO_MN_ADD_PENDING, effect.cast(), 0, 0);
+                        let eff_p = core::ptr::with_exposed_provenance(a[0] as usize);
+                        ee_scenario_en_round(m, EE_SCENARIO_MN_ADD_PENDING, eff_p, 0, 0);
                         return 0;
                     }
                     EE_SCENARIO_WK_EFFECT_FREE => {
-                        // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
-                        unsafe { elements::free(lists::EE_SCENARIO_LIST_EFFECTS, effect as usize) };
+                        if let Some(id) = ScenarioElementId::from_raw(a[0] as u64) {
+                            crate::scenario::store::remove_element(id);
+                        }
                         return 0;
                     }
                     EE_SCENARIO_RX_EFFECT_COPY => {
-                        with_two_elements::<EESMEffect>(
-                            effect.cast(),
-                            // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                            unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect,
-                            |to, from| to.copy_from(from),
-                        );
+                        // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                        let src_p = unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect;
+                        if let (Some(to), Some(from)) = (ScenarioElementId::from_raw(a[0] as u64), opt_elem_id(src_p)) {
+                            crate::scenario::store::with_two_elements(to, from, |dst, src| {
+                                dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+                            });
+                        }
                         return 0;
                     }
                     _ => {}
@@ -536,7 +548,10 @@ pub mod game {
                 let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
                 // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
                 let at = |list: u32| {
-                    unsafe { manager_lists(m()) }.list(list).get(a[0] as u32 as usize).map_or(0, |&e| e as i64)
+                    unsafe { manager_lists(m()) }
+                        .list(list)
+                        .get(a[0] as u32 as usize)
+                        .map_or(0, |id| id.to_raw() as i64)
                 };
                 let find =
                     |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null());
@@ -580,7 +595,7 @@ pub mod game {
             if let Some(value) = crate::scenario::world_views::answer(ctx_h, op, args, &Look) {
                 return value;
             }
-            let unit = |id: i64| en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64;
+            let unit = |id: i64| en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64;
             let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
             if let Some(value) = crate::scenario::host_native::world(ctx_h, op, a, &unit, &manager) {
                 return value;
@@ -609,24 +624,20 @@ pub mod game {
                         // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
                         EeScenarioYCtx::Run(unsafe { mut_at(ctx as usize) })
                     };
-                    let msg = if matches!(op, EE_SCENARIO_WY_MSG_TEXT | EE_SCENARIO_WY_MSG_SOUND) {
-                        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                        Some(unsafe { mut_at::<EESMDialogMessage>(args[0] as usize) })
-                    } else {
-                        None
-                    };
-                    (crate::host::game().ee_scenariocpp_world_y)(yctx, op, args, msg)
+                    (crate::host::game().ee_scenariocpp_world_y)(yctx, op, args)
                 }
                 R::Object => {
-                    let cond = if op == crate::scenario::object_reads::EE_SCENARIO_WZ_CHAT_TEXT {
+                    if op == crate::scenario::object_reads::EE_SCENARIO_WZ_CHAT_TEXT {
                         // SAFETY: a live record (host contract, unverified: census-laundering.md)
                         let p = unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.condition;
-                        // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                        (!p.is_null()).then(|| unsafe { ref_at::<EESMCondition>(p as usize) })
-                    } else {
-                        None
-                    };
-                    (crate::host::game().ee_scenariocpp_world_object)(cond, op, args)
+                        if let Some(id) = opt_elem_id(p) {
+                            return crate::scenario::store::with_condition(id, |c| {
+                                (crate::host::game().ee_scenariocpp_world_object)(Some(c), op, args)
+                            })
+                            .unwrap_or(0);
+                        }
+                    }
+                    (crate::host::game().ee_scenariocpp_world_object)(None, op, args)
                 }
                 // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
                 R::Create => {
@@ -644,27 +655,25 @@ pub mod game {
     struct Look;
     impl crate::scenario::world_views::Lookups for Look {
         fn unit(&self, id: i64) -> u64 {
-            en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64
+            en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64
         }
-        fn effect(&self, effect: *mut c_void) -> *const EeScenarioEffectFields {
-            en_ptr(EE_SCENARIO_EN_EFFECT_FIELDS, effect, 0).cast()
+        fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields> {
+            opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
         }
-        fn fields(&self, op: u32, element: *mut c_void) -> *const c_void {
-            en_ptr(op, element, 0)
-        }
-        fn area(&self, index: i64) -> *const EeScenarioAreaFields {
-            en_ptr(EE_SCENARIO_EN_AREA_FIELDS, en_ptr(EE_SCENARIO_EN_AREA_AT, std::ptr::null_mut(), index), 0).cast()
-        }
-        fn object(&self, index: i64) -> *const EeScenarioObjectFields {
-            (crate::host::game().ee_scenariocpp_host_object)(index as i32)
-        }
-        fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields {
-            // `gWorld.mScenarioManager->GetTrigger((unsigned long)index)` (the lists are Rust's)
+        fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            let t =
-                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as u32 as usize).map_or(0, |&e| e);
-            en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, core::ptr::with_exposed_provenance_mut(t), 0).cast()
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_AREAS).get(index as u32 as usize).copied()
+        }
+        fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
+            let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied()
+        }
+        fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId> {
+            let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+            unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as u32 as usize).copied()
         }
         fn change_unit(
             &self,
@@ -695,12 +704,12 @@ pub mod game {
     /// The record `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element` (sm_capture_game.rs, the
     /// editor's object screen).
     pub fn element_record(op: u32, element: u64) -> u64 {
-        en(op, core::ptr::with_exposed_provenance_mut(element as usize), 0, 0) as u64
+        en(op, core::ptr::with_exposed_provenance_mut(element as usize), 0) as u64
     }
 
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (sm_capture_game.rs).
     pub(crate) fn unit_by_id(id: i64) -> u64 {
-        en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64
+        en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64
     }
 
     /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
@@ -730,13 +739,19 @@ pub mod game {
                     unsafe { data_of(ctx) }.mUnitClassMedia.clear();
                     return 0;
                 }
-                EE_SCENARIO_ROUND_EFFECT_NEW => return EESMEffect::boxed() as usize as i64,
+                EE_SCENARIO_ROUND_EFFECT_NEW => {
+                    return crate::scenario::store::new_element(lists::EE_SCENARIO_LIST_EFFECTS)
+                        .map_or(0, |id| id.to_raw() as i64)
+                }
                 EE_SCENARIO_ROUND_EFFECT_COPY => {
-                    with_two_elements::<EESMEffect>(
-                        core::ptr::with_exposed_provenance_mut(a as usize),
-                        core::ptr::with_exposed_provenance_mut(b as usize),
-                        |to, from| to.copy_from(from),
-                    );
+                    if let (Some(to), Some(from)) = (
+                        crate::ids::ScenarioElementId::from_raw(a as u64),
+                        crate::ids::ScenarioElementId::from_raw(b as u64),
+                    ) {
+                        crate::scenario::store::with_two_elements(to, from, |dst, src| {
+                            dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+                        });
+                    }
                     return 0;
                 }
                 EE_SCENARIO_ROUND_POST_DIALOG
@@ -812,9 +827,8 @@ pub mod game {
         if op == EE_SCENARIO_WRITE_OBJ_COPY_PARENT {
             let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
                 .get(b as usize)
-                .map_or(Vec::new(), |&p| {
-                    with_object(core::ptr::with_exposed_provenance_mut(p), |obj| obj.mUnits.as_slice().to_vec())
-                });
+                .and_then(|&id| crate::scenario::store::with_object(id, |obj| obj.mUnits.as_slice().to_vec()))
+                .unwrap_or_default();
             with_object(o, |obj| obj.mUnits.assign(&parent));
             return;
         }
@@ -841,9 +855,7 @@ pub mod game {
         let indexed = |i: i32| {
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
             // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            core::ptr::with_exposed_provenance_mut(
-                unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_OBJECTS)[i as usize],
-            )
+            elem_ptr(unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_OBJECTS)[i as usize])
         };
         // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
         let context = || unsafe { elements::of_handle::<EeScenarioHostContext>(ctx as usize) }.object;
@@ -903,34 +915,28 @@ pub mod game {
             }) as i64;
         }
         if slot == text::EE_SCENARIO_TEXT_CHAT && (get || op == text::EE_SCENARIO_TEXT_OP_SET) {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe {
-                with_element::<EESMCondition, _>(element, |c| {
-                    if get {
-                        out.extend_from_slice(c.mChatText.bytes());
-                    } else {
-                        c.mChatText.assign_bytes(text.to_bytes());
-                    }
-                })
-            };
+            crate::scenario::store::with_condition_mut(elem_id(element), |c| {
+                if get {
+                    out.extend_from_slice(c.mChatText.bytes());
+                } else {
+                    c.mChatText.assign_bytes(text.to_bytes());
+                }
+            });
             return 1;
         }
         if get || op == text::EE_SCENARIO_TEXT_OP_SET {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe {
-                with_element::<EESMEffect, _>(element, |e| {
-                    let s = match slot {
-                        text::EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
-                        text::EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
-                        _ => &mut e.mDescription,
-                    };
-                    if get {
-                        out.extend_from_slice(s.bytes());
-                    } else {
-                        s.assign_bytes(text.to_bytes());
-                    }
-                })
-            };
+            crate::scenario::store::with_effect_mut(elem_id(element), |e| {
+                let s = match slot {
+                    text::EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
+                    text::EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
+                    _ => &mut e.mDescription,
+                };
+                if get {
+                    out.extend_from_slice(s.bytes());
+                } else {
+                    s.assign_bytes(text.to_bytes());
+                }
+            });
             return 1;
         }
         if op == text::EE_SCENARIO_TEXT_OP_CLEAR_ERRORS {
@@ -960,14 +966,11 @@ pub mod game {
     }
 
     fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        let p = (crate::host::game().ee_scenariocpp_host_object)(index);
-        (!p.is_null()).then(|| {
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            *unsafe {
-                crate::world::view::Record::<crate::scenario::fields::EeScenarioObjectFields>::at_offset(p as usize, 0)
-            }
-            .get()
-        })
+        let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        let id =
+            unsafe { manager_lists(m) }.list(lists::EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied()?;
+        crate::scenario::store::with_object(id, |o| o.mFields)
     }
 
     /// The host table over the context `ctx` (it must outlive the calls).
@@ -1044,7 +1047,32 @@ pub mod game {
         io: fn(&mut EeScenarioStreamContext<'_>, u32, u32, u32, crate::scenario::stream::StreamArg<'_>) -> i32,
         f: impl FnOnce(&mut EeScenarioStream<'_>) -> R,
     ) -> R {
-        let mut ctx = EeScenarioStreamContext { file, strings: &slots, list, trigger, manager, major, minor };
+        let mut ctx =
+            EeScenarioStreamContext { file, strings: &slots, element: None, list, trigger, manager, major, minor };
+        let mut call = |op: u32, slot: u32, index: u32, value: crate::scenario::stream::StreamArg<'_>| {
+            io(&mut ctx, op, slot, index, value)
+        };
+        let mut table = EeScenarioStream { io: &mut call };
+        f(&mut table)
+    }
+
+    fn with_element_stream<R>(
+        file: *mut c_void,
+        element: crate::ids::ScenarioElementId,
+        trigger: *mut c_void,
+        io: fn(&mut EeScenarioStreamContext<'_>, u32, u32, u32, crate::scenario::stream::StreamArg<'_>) -> i32,
+        f: impl FnOnce(&mut EeScenarioStream<'_>) -> R,
+    ) -> R {
+        let mut ctx = EeScenarioStreamContext {
+            file,
+            strings: &[],
+            element: Some(element),
+            list: null(),
+            trigger,
+            manager: null(),
+            major: 0,
+            minor: 0,
+        };
         let mut call = |op: u32, slot: u32, index: u32, value: crate::scenario::stream::StreamArg<'_>| {
             io(&mut ctx, op, slot, index, value)
         };
@@ -1063,14 +1091,18 @@ pub mod game {
     ) -> i32 {
         use crate::scenario::stream::*;
         if (EE_SCENARIO_IO_LIST_CLEAR..=EE_SCENARIO_IO_LIST_AT).contains(&op) {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            let units = unsafe { elements::of_handle::<EeScenarioObjectUnits>(ctx.list as usize) };
-            match (op, value) {
-                (EE_SCENARIO_IO_LIST_CLEAR, _) => units.clear(),
-                (EE_SCENARIO_IO_LIST_PUSH, StreamArg::U32(v)) => units.push(v),
-                (EE_SCENARIO_IO_LIST_COUNT, StreamArg::U32Ref(v)) => *v = units.len() as u32,
-                (_, StreamArg::U32Ref(v)) => *v = units.as_slice()[index as usize],
-                _ => {}
+            if let Some(id) = ctx.element {
+                crate::scenario::store::with_element_mut(id, |elem| {
+                    if let Some(units) = elem.id_list_mut() {
+                        match (op, value) {
+                            (EE_SCENARIO_IO_LIST_CLEAR, _) => units.clear(),
+                            (EE_SCENARIO_IO_LIST_PUSH, StreamArg::U32(v)) => units.push(v),
+                            (EE_SCENARIO_IO_LIST_COUNT, StreamArg::U32Ref(v)) => *v = units.len() as u32,
+                            (_, StreamArg::U32Ref(v)) => *v = units.as_slice()[index as usize],
+                            _ => {}
+                        }
+                    }
+                });
             }
             return 0;
         }
@@ -1110,16 +1142,13 @@ pub mod game {
         if op <= EE_SCENARIO_LIST_OP_PUSH {
             // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
             let l = unsafe { manager_lists(lc.manager) }.list_mut(list);
-            let e = element as usize;
             match op {
                 EE_SCENARIO_LIST_OP_COUNT => return core::ptr::with_exposed_provenance_mut(l.len()),
-                EE_SCENARIO_LIST_OP_AT => {
-                    return l.get(index).map_or(std::ptr::null_mut(), |&e| core::ptr::with_exposed_provenance_mut(e))
-                }
-                EE_SCENARIO_LIST_OP_SET => l[index] = e,
-                EE_SCENARIO_LIST_OP_INSERT => l.insert(index, e),
+                EE_SCENARIO_LIST_OP_AT => return l.get(index).map_or(std::ptr::null_mut(), |&id| elem_ptr(id)),
+                EE_SCENARIO_LIST_OP_SET => l[index] = elem_id(element),
+                EE_SCENARIO_LIST_OP_INSERT => l.insert(index, elem_id(element)),
                 EE_SCENARIO_LIST_OP_ERASE => drop(l.remove(index)),
-                _ => l.push(e),
+                _ => l.push(elem_id(element)),
             }
             return std::ptr::null_mut();
         }
@@ -1142,16 +1171,20 @@ pub mod game {
         }
         if (EE_SCENARIO_LIST_OP_CREATE..=EE_SCENARIO_LIST_OP_SET_ID).contains(&op) && elements::is_record(list) {
             match op {
-                EE_SCENARIO_LIST_OP_CREATE => return elements::new(list),
+                EE_SCENARIO_LIST_OP_CREATE => {
+                    return crate::scenario::store::new_element(list).map_or(std::ptr::null_mut(), elem_ptr)
+                }
                 EE_SCENARIO_LIST_OP_COPY => record_copy(
                     list,
                     element,
                     // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                    core::ptr::with_exposed_provenance_mut(unsafe { manager_lists(lc.manager) }.list(list)[index]),
+                    elem_ptr(unsafe { manager_lists(lc.manager) }.list(list)[index]),
                 ),
-                // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
-                EE_SCENARIO_LIST_OP_DESTROY => unsafe { elements::free(list, element_h) },
-                EE_SCENARIO_LIST_OP_NAME => return elements::name(list, element_h).string().cast(),
+                EE_SCENARIO_LIST_OP_DESTROY => {
+                    if let Some(id) = crate::ids::ScenarioElementId::from_raw(element_h as u64) {
+                        crate::scenario::store::remove_element(id);
+                    }
+                }
                 EE_SCENARIO_LIST_OP_SET_NAME if list == EE_SCENARIO_LIST_OBJECTS => {
                     let bytes = text.map_or(&[][..], std::ffi::CStr::to_bytes);
                     let mut name = EeUWideStringObj::from_bytes(bytes);
@@ -1160,12 +1193,15 @@ pub mod game {
                 }
                 EE_SCENARIO_LIST_OP_SET_NAME => {
                     let bytes = text.map_or(&[][..], std::ffi::CStr::to_bytes);
-                    elements::name(list, element_h).assign_bytes(bytes);
+                    crate::scenario::store::set_element_name_bytes(elem_id(element), bytes);
                 }
                 EE_SCENARIO_LIST_OP_ID => {
-                    return core::ptr::with_exposed_provenance_mut(*elements::id(list, element_h) as usize)
+                    return core::ptr::with_exposed_provenance_mut(
+                        crate::scenario::store::element_id(elem_id(element)).unwrap_or(0) as usize,
+                    )
                 }
-                _ => *elements::id(list, element_h) = index as u32,
+                EE_SCENARIO_LIST_OP_SET_ID => crate::scenario::store::set_element_id(elem_id(element), index as u32),
+                _ => {}
             }
             return std::ptr::null_mut();
         }
@@ -1188,7 +1224,9 @@ pub mod game {
                 );
             }
             lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => {
-                with_two_elements::<EESMEffect>(to, from, |to, from| to.copy_from(from));
+                crate::scenario::store::with_two_elements(elem_id(to), elem_id(from), |dst, src| {
+                    dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+                });
             }
             _ => ee_scenario_en_condition_copy(to, from),
         }
@@ -1223,9 +1261,22 @@ pub mod game {
         use ee_base::ustring::{uwstring_load, uwstring_save, EeUWideStringObj};
         match (op, value) {
             (EE_SCENARIO_IO_LOAD_STRING | EE_SCENARIO_IO_SAVE_STRING, _) => {
+                let mut file = CppFile(c.file);
+                if let Some(id) = c.element {
+                    return Some(
+                        crate::scenario::store::with_element_mut(id, |elem| {
+                            let Some(s) = elem.string_mut(slot) else { return 0 };
+                            if op == EE_SCENARIO_IO_LOAD_STRING {
+                                s.as_record_mut().map_or(0, |r| uwstring_load(r, &mut file))
+                            } else {
+                                s.as_record().map_or(0, |r| uwstring_save(r, &mut file))
+                            }
+                        })
+                        .unwrap_or(0),
+                    );
+                }
                 // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
                 let s = unsafe { elements::of_handle::<EeUWideStringObj>(c.strings[slot as usize] as usize) };
-                let mut file = CppFile(c.file);
                 return Some(if op == EE_SCENARIO_IO_LOAD_STRING {
                     s.as_record_mut().map_or(0, |r| uwstring_load(r, &mut file))
                 } else {
@@ -1253,23 +1304,33 @@ pub mod game {
                 return Some(0);
             }
             (EE_SCENARIO_IO_CONDITION_OBJECT_ZERO, StreamArg::Ptr(v)) => {
-                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                let f = &unsafe { elements::of_handle::<EESMCondition>(v as usize) }.mFields;
-                return Some((f.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32 && f.mObjectIndex == 0) as i32);
+                let is_zero = opt_elem_id(v)
+                    .and_then(|id| {
+                        crate::scenario::store::with_condition(id, |cond| {
+                            cond.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32
+                                && cond.mFields.mObjectIndex == 0
+                        })
+                    })
+                    .unwrap_or(false);
+                return Some(is_zero as i32);
             }
             (op, value) => {
                 if !elements::is_record(slot) {
                     return None;
                 }
                 match (op, value) {
-                    (EE_SCENARIO_IO_ELEMENT_NEW, StreamArg::PtrRef(v)) => *v = elements::new(slot),
+                    (EE_SCENARIO_IO_ELEMENT_NEW, StreamArg::PtrRef(v)) => {
+                        *v = crate::scenario::store::new_element(slot).map_or(null(), elem_ptr);
+                    }
                     (EE_SCENARIO_IO_ELEMENT_READ, StreamArg::Ptr(v)) => return Some(record_io(slot, v, c, false)),
-                    // SAFETY: a handle `new` made for this kind, freed once (unverified: census-laundering.md)
-                    (EE_SCENARIO_IO_ELEMENT_FREE, StreamArg::Ptr(v)) => unsafe { elements::free(slot, v as usize) },
+                    (EE_SCENARIO_IO_ELEMENT_FREE, StreamArg::Ptr(v)) => {
+                        if let Some(id) = opt_elem_id(v) {
+                            crate::scenario::store::remove_element(id);
+                        }
+                    }
                     (EE_SCENARIO_IO_ELEMENT_SAVE, _) => {
-                        let e =
-                            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                            core::ptr::with_exposed_provenance_mut(unsafe { manager_lists(c.manager) }.list(slot)[index as usize]);
+                        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                        let e = elem_ptr(unsafe { manager_lists(c.manager) }.list(slot)[index as usize]);
                         return Some(record_io(slot, e, c, true));
                     }
                     _ => return None,
@@ -1291,9 +1352,8 @@ pub mod game {
             return None;
         }
         // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        for e in std::mem::take(unsafe { manager_lists(m) }.list_mut(kind)) {
-            // SAFETY: the list's own elements, each freed once
-            unsafe { elements::free(kind, e) };
+        for id in std::mem::take(unsafe { manager_lists(m) }.list_mut(kind)) {
+            crate::scenario::store::remove_element(id);
         }
         Some(0)
     }
@@ -1315,14 +1375,12 @@ pub mod game {
             EE_SCENARIO_CAP_SAVE_TRIGGER => {
                 ee_scenario_en_trigger_io(e, core::ptr::with_exposed_provenance_mut(a as usize), true) as i64
             }
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            EE_SCENARIO_CAP_TRIGGER_CONDITIONS => unsafe {
-                with_element::<EESMTrigger, _>(e, |t| t.mConditions.len() as i64)
-            },
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            EE_SCENARIO_CAP_TRIGGER_EFFECTS => unsafe {
-                with_element::<EESMTrigger, _>(e, |t| t.mEffects.len() as i64)
-            },
+            EE_SCENARIO_CAP_TRIGGER_CONDITIONS => {
+                crate::scenario::store::with_trigger(elem_id(e), |t| t.mConditions.items.len() as i64).unwrap_or(0)
+            }
+            EE_SCENARIO_CAP_TRIGGER_EFFECTS => {
+                crate::scenario::store::with_trigger(elem_id(e), |t| t.mEffects.items.len() as i64).unwrap_or(0)
+            }
             EE_SCENARIO_CAP_SAVE_EFFECT => {
                 let (major, minor) = ((b >> 32) as u32, b as u32 as u32);
                 ee_scenario_en_effect_io(e, core::ptr::with_exposed_provenance_mut(a as usize), major, minor, true)
@@ -1335,10 +1393,9 @@ pub mod game {
             }
             EE_SCENARIO_CAP_OBJECT_UNITS => with_object(e, |o| o.mUnits.len() as i64),
             EE_SCENARIO_CAP_OBJECT_UNIT => with_object(e, |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            EE_SCENARIO_CAP_CONDITION_CHAT => unsafe {
-                with_element::<EESMCondition, _>(e, |c| c.mChatText.string() as i64)
-            },
+            EE_SCENARIO_CAP_CONDITION_CHAT => {
+                crate::scenario::store::with_condition(elem_id(e), |c| c.mChatText.string() as i64).unwrap_or(0)
+            }
             _ => return None,
         })
     }
@@ -1399,10 +1456,7 @@ pub mod game {
         };
         let at = |list: u32| {
             // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe { manager_lists(m) }
-                .list(list)
-                .get(a as usize)
-                .map_or(std::ptr::null_mut(), |&e| core::ptr::with_exposed_provenance_mut(e))
+            unsafe { manager_lists(m) }.list(list).get(a as usize).map_or(std::ptr::null_mut(), |&id| elem_ptr(id))
         };
         // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
         let len = |list: u32| unsafe { manager_lists(m) }.list(list).len() as i64;
@@ -1421,8 +1475,10 @@ pub mod game {
                 0
             }
             EE_SCENARIO_ROUND_PENDING_PUSH => {
-                // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                unsafe { manager_lists(m) }.list_mut(EE_SCENARIO_LIST_PENDING).push(a as usize);
+                if let Some(id) = crate::ids::ScenarioElementId::from_raw(a as u64) {
+                    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+                    unsafe { manager_lists(m) }.list_mut(EE_SCENARIO_LIST_PENDING).push(id);
+                }
                 0
             }
             EE_SCENARIO_ROUND_PENDING_COUNT => len(EE_SCENARIO_LIST_PENDING),
@@ -1455,7 +1511,11 @@ pub mod game {
             // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
             let l = unsafe { manager_lists(s.manager) }.list_mut(slot);
             match (op, value) {
-                (EE_SCENARIO_IO_ELEMENT_KEEP, StreamArg::Ptr(v)) => l.push(v as usize),
+                (EE_SCENARIO_IO_ELEMENT_KEEP, StreamArg::Ptr(v)) => {
+                    if let Some(id) = opt_elem_id(v) {
+                        l.push(id);
+                    }
+                }
                 (_, StreamArg::U32Ref(v)) => *v = l.len() as u32,
                 _ => {}
             }
@@ -1503,12 +1563,10 @@ pub mod game {
         let mut run = || {
             let mut ctx = EeScenarioHostContext { condition: c, ..Default::default() };
             let mut h = host(&mut ctx);
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            let cond = unsafe {
-                with_element::<EESMCondition, _>(c, |cond| {
-                    crate::scenario::condition::EeScenarioCondition::from(&cond.mFields)
-                })
-            };
+            let cond = crate::scenario::store::with_condition(elem_id(c), |cond| {
+                crate::scenario::condition::EeScenarioCondition::from(&cond.mFields)
+            })
+            .expect("live condition");
             crate::scenario::condition::evaluate(&mut h, &cond)
         };
         captured(active(), &mut seed, &mut run, &mut |r, s| cap::ee_scenario_cap_condition(c, r, s))
@@ -1516,9 +1574,9 @@ pub mod game {
 
     /// `EESMCondition::Load` / `Save`.
     pub fn ee_scenario_en_condition_io(c: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let (mut f, strings) = unsafe { with_element::<EESMCondition, _>(c, |r| (r.mFields, r.strings())) };
-        let r = with_stream(file, strings, null(), null(), null(), 0, 0, |t| {
+        let cid = elem_id(c);
+        let mut f = crate::scenario::store::with_condition(cid, |r| r.mFields).expect("live condition");
+        let r = with_element_stream(file, cid, null(), stream_io, |t| {
             if save {
                 save::condition_save(t, &f)
             } else {
@@ -1526,15 +1584,15 @@ pub mod game {
             }
         });
         if !save {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe { with_element::<EESMCondition, _>(c, |r| r.mFields = f) };
+            crate::scenario::store::with_condition_mut(cid, |r| r.mFields = f);
         }
         r
     }
 
     /// `EESMCondition::Copy`: the name, text and chat text, then every number.
     pub fn ee_scenario_en_condition_copy(c: *mut c_void, from: *mut c_void) {
-        with_two_elements::<EESMCondition>(c, from, |to, src| {
+        crate::scenario::store::with_two_elements(elem_id(c), elem_id(from), |dst, src| {
+            let (to, src) = (dst.as_condition_mut().unwrap(), src.as_condition().unwrap());
             elements::assign_wide(&mut to.mName, &src.mName);
             elements::assign_wide(&mut to.mText, &src.mText);
             elements::assign_wide(&mut to.mChatText, &src.mChatText);
@@ -1543,20 +1601,16 @@ pub mod game {
     }
 
     // ------------------------------------------------------------------------------------------ the object
-    /// Run `f` on the live object `o` (a Rust record, elements.rs).
+    /// Run `f` on the live object `o` in [`crate::scenario::store::ScenarioStore`].
     fn with_object<R>(o: *mut c_void, f: impl FnOnce(&mut EESMObject) -> R) -> R {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        unsafe { with_element(o, f) }
-    }
-    fn object_fields(o: *mut c_void) -> *mut EeScenarioObjectFields {
-        with_object(o, |obj| core::ptr::from_mut(&mut obj.mFields))
+        crate::scenario::store::with_object_mut(elem_id(o), f).expect("live object")
     }
 
     /// `EESMObject::Evaluate` (with the SMOB record).
     pub fn ee_scenario_en_object_evaluate(o: *mut c_void, include_dead: bool) -> bool {
         let run = || {
             let mut ctx = EeScenarioHostContext { object: o, ..Default::default() };
-            let mut t = crate::scenario::objeval::ObjectTable { host: host(&mut ctx), fields: object_fields(o) };
+            let mut t = crate::scenario::objeval::ObjectTable { host: host(&mut ctx), object: elem_id(o) };
             crate::scenario::objeval::evaluate(&mut t, include_dead)
         };
         if !active() {
@@ -1632,9 +1686,9 @@ pub mod game {
 
     /// `EESMObject::Load` / `Save` (the name, the unit ids).
     pub fn ee_scenario_en_object_io(o: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
-        let (units, mut f, strings) =
-            with_object(o, |obj| (core::ptr::from_mut(&mut obj.mUnits).cast(), obj.mFields, obj.strings()));
-        let r = with_stream_io(file, strings, units, null(), null(), 0, 0, units_stream_io, |t| {
+        let oid = elem_id(o);
+        let mut f = with_object(o, |obj| obj.mFields);
+        let r = with_element_stream(file, oid, null(), units_stream_io, |t| {
             if save {
                 save::object_save(t, &f, minor)
             } else {
@@ -1665,7 +1719,8 @@ pub mod game {
 
     /// `EESMObject::Copy`: the name, every number, the units when selected on the map.
     pub fn ee_scenario_en_object_copy(o: *mut c_void, from: *mut c_void) {
-        with_two_elements::<EESMObject>(o, from, |to, src| {
+        crate::scenario::store::with_two_elements(elem_id(o), elem_id(from), |dst, src| {
+            let (to, src) = (dst.as_object_mut().unwrap(), src.as_object().unwrap());
             elements::assign_wide(&mut to.mName, &src.mName);
             to.mFields = src.mFields;
             if src.mFields.mIsSelectOnMap {
@@ -1704,7 +1759,7 @@ pub mod game {
         mode: i32,
     ) {
         let s = if active() { seed() } else { 0 };
-        let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0, 0) as i32 };
+        let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
         {
             let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
             let mut h = host(&mut ctx);
@@ -1737,9 +1792,9 @@ pub mod game {
 
     /// `EESMTrigger::Load` / `Save` (the name, the text, the entries through the trigger).
     pub fn ee_scenario_en_trigger_io(t: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let (mut f, strings) = unsafe { with_element::<EESMTrigger, _>(t, |tr| (tr.mFields, tr.strings())) };
-        let r = with_stream(file, strings, null(), t, null(), 0, 0, |s| {
+        let tid = elem_id(t);
+        let mut f = crate::scenario::store::with_trigger(tid, |tr| tr.mFields).expect("live trigger");
+        let r = with_element_stream(file, tid, t, stream_io, |s| {
             if save {
                 save::trigger_save(s, &f)
             } else {
@@ -1747,8 +1802,7 @@ pub mod game {
             }
         });
         if !save {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe { with_element::<EESMTrigger, _>(t, |tr| tr.mFields = f) };
+            crate::scenario::store::with_trigger_mut(tid, |tr| tr.mFields = f);
         }
         r
     }
@@ -1775,8 +1829,7 @@ pub mod game {
     /// `EESMEffect::Execute` (with the SMEX record; the run's context the C++'s EESMEffectRun).
     pub fn ee_scenario_en_effect_execute(e: *mut c_void, cinematic: bool) {
         let mut run = || {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            let fields = unsafe { with_element::<EESMEffect, _>(e, |ef| ef.mFields) };
+            let fields = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields).expect("live effect");
             with_run(e, |h, _| crate::scenario::effect::execute(h, &fields, cinematic));
         };
         captured(active(), &mut seed, &mut run, &mut |(), s| {
@@ -1796,8 +1849,7 @@ pub mod game {
             if object.is_null() {
                 return;
             }
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            let index = unsafe { with_element::<EESMEffect, _>(e, |ef| ef.mFields.mObject) };
+            let index = crate::scenario::store::with_effect(elem_id(e), |ef| ef.mFields.mObject).expect("live effect");
             let fields = with_object(object, |o| o.mFields);
             if crate::scenario::create::create_units(h, index as i32, &fields)
                 && run_op(run, EE_SCENARIO_WORLD_RUN_CREATED, 0) > 0
@@ -1825,13 +1877,9 @@ pub mod game {
 
     /// `EESMEffect::Load` / `Save` (the eight strings, the object list: the record's).
     pub fn ee_scenario_en_effect_io(e: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let (objects, mut f, strings) = unsafe {
-            with_element::<EESMEffect, _>(e, |ef| {
-                (core::ptr::from_mut(&mut ef.mObjects).cast(), ef.mFields, ef.strings())
-            })
-        };
-        let r = with_stream_io(file, strings, objects, null(), null(), 0, 0, units_stream_io, |t| {
+        let eid = elem_id(e);
+        let mut f = crate::scenario::store::with_effect(eid, |ef| ef.mFields).expect("live effect");
+        let r = with_element_stream(file, eid, null(), units_stream_io, |t| {
             if save {
                 save::effect_save(t, &f, major, minor)
             } else {
@@ -1839,8 +1887,7 @@ pub mod game {
             }
         });
         if !save {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe { with_element::<EESMEffect, _>(e, |ef| ef.mFields = f) };
+            crate::scenario::store::with_effect_mut(eid, |ef| ef.mFields = f);
         }
         r
     }
@@ -1857,7 +1904,7 @@ pub mod game {
     pub fn ee_scenario_en_message_io(m: *mut c_void, file: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
         // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
         let (mut n, strings) = unsafe {
-            with_element::<EESMDialogMessage, _>(m, |message| {
+            with_message_ptr(m, |message| {
                 (
                     save::MessageNumbers {
                         scroll_speed: message.mFields.mScrollSpeed,
@@ -1876,7 +1923,7 @@ pub mod game {
         if !save {
             // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
             unsafe {
-                with_element::<EESMDialogMessage, _>(m, |message| {
+                with_message_ptr(m, |message| {
                     message.mFields.mScrollSpeed = n.scroll_speed;
                     message.mFields.mUnitType = n.unit_type;
                     message.mFields.mDuration = n.duration;
@@ -1984,7 +2031,7 @@ pub mod game {
                     unsafe { elements::of_handle(h.queue as usize) },
                 );
                 ee_scenario_en_list(m, EE_SCENARIO_LS_RESET, 0, 0, 0, null());
-                en(EE_SCENARIO_EN_PENDING_CLEAR, m, 0, 0);
+                en(EE_SCENARIO_EN_PENDING_CLEAR, m, 0);
             }
             EE_SCENARIO_MN_PREPARE => {
                 cinematic::ee_scenario_unload_media(h, true);
@@ -2106,10 +2153,9 @@ pub mod game {
     }
 
     // -------------------------------------------------------------------------------------------- the area
-    /// Run `f` on the live area `a` (a Rust record, elements.rs).
+    /// Run `f` on the live area `a` in [`crate::scenario::store::ScenarioStore`].
     fn with_area<R>(a: *mut c_void, f: impl FnOnce(&mut EESMArea) -> R) -> R {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        unsafe { with_element(a, f) }
+        crate::scenario::store::with_area_mut(elem_id(a), f).expect("live area")
     }
     fn with_area_fields<R>(a: *mut c_void, f: impl FnOnce(&mut EeScenarioAreaFields) -> R) -> R {
         with_area(a, |area| f(&mut area.mFields))
@@ -2133,7 +2179,8 @@ pub mod game {
 
     /// `EESMArea::Copy`: the name, the text, the numbers but the tile cache.
     pub fn ee_scenario_en_area_copy(a: *mut c_void, from: *mut c_void) {
-        with_two_elements::<EESMArea>(a, from, |to, src| {
+        crate::scenario::store::with_two_elements(elem_id(a), elem_id(from), |dst, src| {
+            let (to, src) = (dst.as_area_mut().unwrap(), src.as_area().unwrap());
             elements::assign_wide(&mut to.mName, &src.mName);
             elements::assign_wide(&mut to.mText, &src.mText);
             to.mFields.copy_from(&src.mFields);
@@ -2149,7 +2196,7 @@ pub mod game {
             area::contains_unit(&mut h, &record)
         };
         if active() {
-            let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0, 0) as i32 };
+            let id: i32 = if unit.is_null() { -1 } else { en(EE_SCENARIO_EN_UNIT_ID, unit, 0) as i32 };
             cap::ee_scenario_cap_area(a, 0, id, 0, result as i32, 0, 0);
         }
         result
@@ -2191,7 +2238,7 @@ pub mod game {
     /// every read restarting the timer, copied out to `out` (a `std::vector<U2DPoint<long>>`).
     pub fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
-        let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0, 0) as u32;
+        let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0) as u32;
         let stale = with_area(a, |area| {
             let count = area.mTiles.len();
             if area.mFields.tiles_stale(count, tick) {
@@ -2228,8 +2275,9 @@ pub mod game {
 
     /// `EESMArea::Load` / `Save` (the name, the text, the numbers through the save's copy).
     pub fn ee_scenario_en_area_io(a: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        let (mut record, strings) = with_area(a, |area| (area.mFields.save_record(), area.strings()));
-        let r = with_stream(file, strings, null(), null(), null(), 0, 0, |t| {
+        let aid = elem_id(a);
+        let mut record = with_area(a, |area| area.mFields.save_record());
+        let r = with_element_stream(file, aid, null(), stream_io, |t| {
             if save {
                 save::area_save(t, &record)
             } else {
@@ -2247,7 +2295,7 @@ pub mod game {
         if manager.is_null() {
             return (Vec::new(), Vec::new());
         }
-        let n = en(EE_SCENARIO_EN_AREA_COUNT, manager, 0, 0) as usize;
+        let n = en(EE_SCENARIO_EN_AREA_COUNT, manager, 0) as usize;
         (0..n)
             .map(|i| {
                 let area = en_ptr(EE_SCENARIO_EN_AREA_INDEX, manager, i as i64);

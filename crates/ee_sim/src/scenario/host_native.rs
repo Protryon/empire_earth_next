@@ -19,7 +19,6 @@ use crate::scenario::entry::{
     EE_SCENARIO_MN_ADD_PENDING, EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN,
     EE_SCENARIO_MN_START_CINEMATIC,
 };
-use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
 use crate::scenario::manager::EeScenarioManagerFields;
 use crate::scenario::object_reads::{EE_SCENARIO_WZ_PREVIOUS_X, EE_SCENARIO_WZ_PREVIOUS_Y};
@@ -119,7 +118,7 @@ pub fn world(
             unsafe { manager_lists(manager()) }
                 .list(EE_SCENARIO_LIST_OBJECTS)
                 .get(i as u32 as usize)
-                .map_or(0, |&o| o as u64)
+                .map_or(0, |id| id.to_raw())
         };
         // SAFETY: the caller's contract: `ctx`, handles in `a`, and the operation's live objects
         unsafe {
@@ -127,7 +126,11 @@ pub fn world(
             let run_state = || {
                 &mut *ctx.cast::<u8>().add(std::mem::size_of::<EeScenarioHostContext>()).cast::<EeScenarioRunState>()
             };
-            let effect = || &*context().effect.cast::<EeScenarioEffectFields>();
+            let effect = || {
+                crate::ids::ScenarioElementId::from_raw(context().effect as usize as u64)
+                    .and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
+                    .unwrap_or_default()
+            };
             let with_cp = |player: u64, f: &dyn Fn(&mut crate::cp::fields::EeCpFields)| {
                 write_world(|w| {
                     if let Some(cp) = w
@@ -734,7 +737,9 @@ pub fn world(
                 EE_SCENARIO_WORLD_RUN_SET_UNITS => {
                     use crate::world::unit_arrays::VecMember;
                     let created = std::mem::take(&mut run_state().lists().created);
-                    (*context().object.cast::<crate::scenario::elements::EESMObject>()).mUnits.assign(&created);
+                    if let Some(oid) = crate::ids::ScenarioElementId::from_raw(context().object as usize as u64) {
+                        crate::scenario::store::with_object_mut(oid, |o| o.mUnits.assign(&created));
+                    }
                     run_state().lists().created = created;
                     0
                 }
@@ -1097,7 +1102,7 @@ pub fn world(
                 crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => manager_lists(manager())
                     .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
                     .get(a[0] as u32 as usize)
-                    .map_or(0, |&e| e as i64),
+                    .map_or(0, |e| e.to_raw() as i64),
                 crate::scenario::object_reads::EE_SCENARIO_WZ_AREA_CONTAINS_UNIT => {
                     crate::scenario::entry::ee_scenario_en_area_contains_unit(p(a[0] as u64), p(a[1] as u64)) as i64
                 }
@@ -1206,8 +1211,11 @@ pub fn world(
                 // Create Units' object's unit's class
                 EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {
                     use crate::world::unit_arrays::VecMember;
-                    let o = &*context().object.cast::<crate::scenario::elements::EESMObject>();
-                    let id = o.mUnits.as_slice()[a[0] as u32 as usize];
+                    let id = crate::ids::ScenarioElementId::from_raw(context().object as usize as u64)
+                        .and_then(|oid| {
+                            crate::scenario::store::with_object(oid, |o| o.mUnits.as_slice()[a[0] as u32 as usize])
+                        })
+                        .unwrap_or(0);
                     class_of(unit(id as i64)) as i64
                 }
                 _ => return crate::world::game_hooks::scenario_world(ctx, op, a),
@@ -1256,7 +1264,7 @@ pub fn read(
         // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
         // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
         let entry =
-            |list: u32| unsafe { manager_lists(manager()) }.list(list).get(a as u32 as usize).map_or(0, |&e| e as u64);
+            |list: u32| unsafe { manager_lists(manager()) }.list(list).get(a as u32 as usize).map_or(0, |e| e.to_raw());
         // `Player(inA)`: NULL outside the array
         let human = || {
             let player = if a >= 0 { WorldView::global(t).and_then(|w| w.player(a as usize)) } else { None };
