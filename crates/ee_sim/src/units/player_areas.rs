@@ -14,7 +14,7 @@
 use std::ffi::c_void;
 
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
-use crate::units::player_units::{EE_UNITS_PLAYER_NEXT_UNIT, EE_UNITS_PLAYER_UNIT_INFO};
+use crate::units::player_units::EE_UNITS_PLAYER_NEXT_UNIT;
 
 /// `kind` of the area operations: the towns (`mTowns`) or the herds (`mHerds`)
 pub const EE_UNITS_PLAYER_TOWNS: i64 = 0;
@@ -95,9 +95,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// unit `x`'s complex unit (0: none)
     fn complex_of(&mut self, x: i64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        let mut u = crate::units::player_units::EeUnitsPlayerUnit::default();
-        self.h.ask(EE_UNITS_PLAYER_UNIT_INFO, &[x, &mut u as *mut _ as i64]);
-        u
+        self.h.unit_info(x as u64)
     }
 
     /// `EEPlayer::AddUnitToTown`: a town building joins the only town that can take it, a new town when none can,

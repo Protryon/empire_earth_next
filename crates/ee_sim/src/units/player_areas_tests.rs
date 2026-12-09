@@ -25,6 +25,9 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
+        self.units[unit as usize - 1]
+    }
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         let a = io.i;
         let list = |w: &World, k: i64| if k == 0 { w.towns.clone() } else { w.herds.clone() };
@@ -45,11 +48,6 @@ impl PlayerHost for World {
             EE_UNITS_PLAYER_AREA_TILE | EE_UNITS_PLAYER_ASSIGN_TILE => {
                 io.i[0] = a[0] * 10;
                 io.i[1] = a[0] * 10 + 1;
-                0
-            }
-            EE_UNITS_PLAYER_UNIT_INFO => {
-                // SAFETY: the caller's record
-                unsafe { *(a[1] as *mut EeUnitsPlayerUnit) = self.units[a[0] as usize - 1] };
                 0
             }
             EE_UNITS_PLAYER_NEXT_UNIT => {

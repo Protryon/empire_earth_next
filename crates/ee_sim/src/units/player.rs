@@ -160,6 +160,10 @@ pub trait PlayerHost {
         io.i[..args.len()].copy_from_slice(args);
         (self.call(op, &mut io), io)
     }
+    /// Snapshot of unit `unit` for player bookkeeping (`EE_UNITS_PLAYER_UNIT_INFO`).
+    fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
+        crate::units::player_units::EeUnitsPlayerUnit::default()
+    }
 }
 
 /// `(long)` of a float: `cvttss2si` (the integer indefinite, `c_long::MIN`, for NaN and out of range).
@@ -861,13 +865,12 @@ pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::
     crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(f))
 }
 
-/// Runs `f` mutably on a live `Player` handle (registered in `World` or under construction/destruction).
+/// Runs `f` mutably on a live `World`-owned `Player` handle (placed or unplaced).
 pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
     if player == 0 {
         return None;
     }
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    Some(f(unsafe { crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize) }))
+    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(player).map(f))
 }
 
 /// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a
@@ -905,12 +908,15 @@ pub(crate) struct FnHost {
 }
 
 impl PlayerHost for FnHost {
+    fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
+        crate::units::player_views::unit_info_of(unit)
+    }
+
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         #[cfg_attr(test, allow(unused_variables))]
         let (player, f, stats) = (self.player, self.f, self.stats);
         let direct = |op: i32, io: &mut EeUnitsPlayerIo| -> Option<i64> {
-            // SAFETY: the C++ passes a live player and the operations' live objects, holding the world
-            if let Some(v) = unsafe { crate::units::player_views::answer(player as u64, op, io) } {
+            if let Some(v) = crate::units::player_views::answer(player as u64, op, io) {
                 return Some(v);
             }
             if let Some(v) = crate::units::player_upgrades::player(op, player as u64, io) {

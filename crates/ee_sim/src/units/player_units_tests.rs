@@ -32,14 +32,12 @@ struct World {
 }
 
 impl PlayerHost for World {
+    fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
+        self.units[unit as usize - 1]
+    }
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
         let a = io.i;
         match op {
-            EE_UNITS_PLAYER_UNIT_INFO => {
-                // SAFETY: the record the caller passed
-                unsafe { *(a[1] as *mut EeUnitsPlayerUnit) = self.units[a[0] as usize - 1] };
-                0
-            }
             EE_UNITS_PLAYER_NEXT_UNIT | EE_UNITS_PLAYER_NEXT_COMPLEX => {
                 let at = self.order.iter().position(|&u| u == a[0]).map_or(0, |p| p + 1);
                 let mut rest = self.order.iter().skip(if a[0] == 0 { 0 } else { at });
@@ -525,6 +523,9 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
+        fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
+            self.0.unit_info(unit)
+        }
         fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
             if op == EE_UNITS_PLAYER_CIV_POWER {
                 return i64::from(io.i[0] == POWER_SLAVERY);
