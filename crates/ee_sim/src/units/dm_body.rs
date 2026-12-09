@@ -681,13 +681,11 @@ pub mod game {
                     return 0;
                 }
                 EE_UNITS_DM_DG_SAVED_PLAYER => {
-                    let p = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mPlayer)
-                        .unwrap_or(std::ptr::null_mut());
-                    return i64::from(p as usize as u32 as i32);
+                    let p = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mPlayer.raw()).unwrap_or(0);
+                    return i64::from(p as u32 as i32);
                 }
                 EE_UNITS_DM_DG_SAVED_UNIT => {
-                    let id =
-                        crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit as usize as u32).unwrap_or(0);
+                    let id = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u32).unwrap_or(0);
                     return crate::world::game_hooks::world_unit(id) as i64;
                 }
                 _ => {}

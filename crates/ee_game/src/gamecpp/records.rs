@@ -760,17 +760,17 @@ pub mod dop {
 
     /// `mUnit`
     pub fn unit(d: P) -> P {
-        fields(d).mUnit as P
+        fields(d).mUnit.raw()
     }
 
     /// `mPlayer` (the viewing player)
     pub fn viewer(d: P) -> P {
-        fields(d).mPlayer as P
+        fields(d).mPlayer.raw()
     }
 
     /// `mTile`
     pub fn tile(d: P) -> P {
-        fields(d).mTile as P
+        fields(d).tile_handle() as P
     }
 
     /// `IsComplex()`
@@ -828,7 +828,7 @@ pub mod dop {
 
     /// `GetModel()`: a complex one's, else the owner's model of the unit's class
     pub fn model(d: P) -> P {
-        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel.raw(), |c| c.mModel as P)
+        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel.raw(), |c| c.mModel.raw())
     }
 
     /// `GetScale()`: a complex one's, else the unit class's

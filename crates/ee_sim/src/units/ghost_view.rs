@@ -70,9 +70,8 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         }
         EE_UNITS_GHOST_SPACE_DOCK_YAW | EE_UNITS_GHOST_SPACE_DOCK_SITE_OPEN => {
             use crate::units::uu_cloak::*;
-            let (x, y, player) = with_ghost(ghost, |g| {
-                (g.fields.mTileX as i64, g.fields.mTileY as i64, g.fields.mPlayer as usize as u64)
-            })?;
+            let (x, y, player) =
+                with_ghost(ghost, |g| (g.fields.mTileX as i64, g.fields.mTileY as i64, g.fields.mPlayer.raw() as u64))?;
             return Some(if op == EE_UNITS_GHOST_SPACE_DOCK_YAW {
                 i64::from(game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_YAW, 0, 0, x, y) as u32)
             } else {
@@ -107,11 +106,18 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             return Some(0);
         }
         EE_UNITS_GHOST_M_SET_PLAYER => {
-            with_ghost_mut(ghost, |g| g.fields.mPlayer = b as usize as *mut _)?;
+            with_ghost_mut(ghost, |g| {
+                g.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(b as usize)
+            })?;
             return Some(0);
         }
         EE_UNITS_GHOST_M_SET_CLASS => {
-            with_ghost_mut(ghost, |g| g.fields.mUnitClass = b as usize as *mut _)?;
+            let cid = if b == 0 {
+                None
+            } else {
+                crate::world::game_hooks::with_world(|w| w.unit_classes().id_of_handle(b as u64))
+            };
+            with_ghost_mut(ghost, |g| g.fields.mUnitClass = cid)?;
             return Some(0);
         }
         EE_UNITS_GHOST_M_SET_NO_MEDIA => {
@@ -142,7 +148,9 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
     let o = || crate::units::rec::unit_view(&t, a);
     let oc = || ClassView::of(&t, a);
     let gc = || {
-        let cls = with_ghost(ghost, |g| g.fields.mUnitClass as usize as u64)?;
+        let cid = with_ghost(ghost, |g| g.fields.mUnitClass)??;
+        let cls =
+            crate::world::game_hooks::with_world(|w| w.class(cid).map(crate::world::unit_class::UnitClass::as_handle))?;
         ClassView::of(&t, cls)
     };
     Some(match op {
@@ -185,7 +193,7 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_TILE_UNBLOCKED => {
             let map = WorldView::global(&t)?.map()?;
             let tile = map.tile(b as i32 as i64, c as i32 as i64).map_or(0, |k| k.handle());
-            let player = with_ghost(ghost, |g| g.fields.mPlayer as usize as u64)?;
+            let player = with_ghost(ghost, |g| g.fields.mPlayer.raw() as u64)?;
             let unit_type = gc()?.unit_type() as i32 as i32;
             i64::from(crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(player, unit_type, tile))
         }

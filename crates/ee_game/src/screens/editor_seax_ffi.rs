@@ -116,11 +116,11 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
                     .and_then(|u| u.player())
                     .map_or(0, |pl| pl.id() as i32 as isize)
             }
-            EE_SCREENS_SEAX_GHOST_TYPE => (*uc_fields(ghost().mUnitClass as usize)).mUnitType as isize,
+            EE_SCREENS_SEAX_GHOST_TYPE => (*uc_fields(ghost().class_handle() as usize)).mUnitType as isize,
             EE_SCREENS_SEAX_GHOST_TILE_X => ghost().mTileX as i32 as isize,
             EE_SCREENS_SEAX_GHOST_TILE_Y => ghost().mTileY as i32 as isize,
             EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => {
-                (*uc_fields(ghost().mUnitClass as usize)).mTileSize as i32 as isize
+                (*uc_fields(ghost().class_handle() as usize)).mTileSize as i32 as isize
             }
             EE_SCREENS_SEAX_GHOST_ANIMATION => ghost().mAnimation as i32 as isize,
             EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost().mCanPlace as isize,

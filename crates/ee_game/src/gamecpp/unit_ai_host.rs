@@ -842,8 +842,8 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     let g_fields = || rec::at_head_mut::<ee_sim::units::obj_fields::EeUnitsGhostFields>(ghost as usize, 0);
     let ghost_model = || -> usize {
         let gf = g_fields();
-        let pl = gf.mPlayer as usize as u64;
-        let cls = gf.mUnitClass as usize;
+        let pl = gf.mPlayer.raw() as u64;
+        let cls = gf.class_handle() as usize;
         let ut = rec::uc(cls).mUnitType as usize;
         let upg = ee_sim::units::player_upgrades::at(pl, ut);
         rec::at_head_mut::<ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(upg as P, 0).mModel.raw()
@@ -852,7 +852,7 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
         EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {
             #[cfg(not(test))]
             {
-                let pid = rec::pl_rts_mut(g_fields().mPlayer as usize).mPlayerID;
+                let pid = rec::pl_rts_mut(g_fields().mPlayer.raw()).mPlayerID;
                 i64::from(
                     !crate::screens::civ_whole_ffi::ee_screens_aem_find(
                         addr_of!(gobj::gAEManager).cast_mut().cast(),
@@ -927,7 +927,7 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             let frames = rec::at_head_mut::<ee_data::tables::EeDataGraphicObjectFields>(model, 0).mStartFrames;
             frames[b as usize] as i64
         }
-        EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().mUnitClass as usize) as usize as i64,
+        EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().class_handle() as usize) as usize as i64,
         _ => 0,
     }
 }

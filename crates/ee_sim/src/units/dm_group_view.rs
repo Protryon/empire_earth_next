@@ -38,25 +38,42 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
     use crate::units::dm_dop::*;
     use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut};
     use crate::units::rec;
-    let unit = || with_doppelganger(a, |d| d.base.mUnit as usize as u64).unwrap_or(0);
+    let unit = || with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
     Some(match op {
-        EE_UNITS_DM_DOPPELGANGER_PLAYER => with_doppelganger(a, |d| d.base.mPlayer as usize as i64)?,
-        EE_UNITS_DM_DOPPELGANGER_UNIT => with_doppelganger(a, |d| d.base.mUnit as usize as i64)?,
+        EE_UNITS_DM_DOPPELGANGER_PLAYER => with_doppelganger(a, |d| d.base.mPlayer.raw() as i64)?,
+        EE_UNITS_DM_DOPPELGANGER_UNIT => with_doppelganger(a, |d| d.base.mUnit.raw() as i64)?,
         // `GetTile()` (no class overrides it)
-        EE_UNITS_DM_DOPPELGANGER_TILE => with_doppelganger(a, |d| d.base.mTile as usize as i64)?,
+        EE_UNITS_DM_DOPPELGANGER_TILE => {
+            let idx = with_doppelganger(a, |d| d.base.mTile)?;
+            idx.and_then(|i| {
+                crate::world::game_hooks::with_world(|w| {
+                    w.map()?.tile_by_array_index(i as usize).map(crate::world::map::Tile::as_handle)
+                })
+            })
+            .unwrap_or(0) as i64
+        }
         EE_UNITS_DM_COMPLEX_TILE => {
             with_doppelganger(a, |d| (if b == 0 { d.complex.mTileX } else { d.complex.mTileY }) as i64)?
         }
         EE_UNITS_DM_DG_SET_UNIT => {
-            with_doppelganger_mut(a, |d| d.base.mUnit = b as usize as *mut _)?;
+            with_doppelganger_mut(a, |d| {
+                d.base.mUnit = crate::units::player_objects::UnitPtrHandle::from_raw(b as usize)
+            })?;
             0
         }
         EE_UNITS_DM_DG_SET_PLAYER => {
-            with_doppelganger_mut(a, |d| d.base.mPlayer = b as usize as *mut _)?;
+            with_doppelganger_mut(a, |d| {
+                d.base.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(b as usize)
+            })?;
             0
         }
         EE_UNITS_DM_DG_SET_TILE => {
-            with_doppelganger_mut(a, |d| d.base.mTile = b as usize as *mut _)?;
+            let idx = if b == 0 {
+                None
+            } else {
+                crate::world::game_hooks::with_world(|w| w.map()?.array_index_of_handle(b as u64))
+            };
+            with_doppelganger_mut(a, |d| d.base.mTile = idx)?;
             0
         }
         EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => {

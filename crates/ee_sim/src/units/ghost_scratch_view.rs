@@ -41,7 +41,7 @@ thread_local! {
 
 /// The ghost's player's `mPlayerID` (`%ld`).
 fn player_id(ghost: u64) -> i32 {
-    let player = with_ghost(ghost, |g| g.fields.mPlayer as usize as u64).unwrap_or(0);
+    let player = with_ghost(ghost, |g| g.fields.mPlayer.raw() as u64).unwrap_or(0);
     crate::units::host_fwd::player_id_of(player) as i32
 }
 
@@ -198,13 +198,15 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, set as i64)
         }
         EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT => {
-            let cls_h = with_ghost(ghost, |g| g.fields.mUnitClass as usize as u64).unwrap_or(0);
+            let cid = with_ghost(ghost, |g| g.fields.mUnitClass).flatten();
             let mut text = b"The Object Type was ".to_vec();
-            crate::world::game_hooks::with_world(|w| {
-                if let Some(cls) = w.unit_classes().by_handle(cls_h) {
-                    text.extend_from_slice(cls.name_str().as_bytes());
-                }
-            });
+            if let Some(cid) = cid {
+                crate::world::game_hooks::with_world(|w| {
+                    if let Some(cls) = w.class(cid) {
+                        text.extend_from_slice(cls.name_str().as_bytes());
+                    }
+                });
+            }
             TEXT.set(text);
             0
         }

@@ -3642,7 +3642,7 @@ pub(crate) unsafe fn dop_view(
                     0
                 }
                 EE_UNITS_DOPX_ADD_TO_TILES => {
-                    let seen = (*crate::units::obj_fields::EeUnitsDopFields::of(unit)).mUnit as usize as u64;
+                    let seen = (*crate::units::obj_fields::EeUnitsDopFields::of(unit)).mUnit.raw() as u64;
                     let airport = rec::with_unit_class(seen, |_, cls| cls.fields.mUnitType == 66).unwrap_or(false); // kUnitTypeAirport
                     crate::units::dm_body::game::ee_units_dm_body(
                         crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
@@ -3760,7 +3760,7 @@ pub(crate) unsafe fn dop_view(
                     0
                 }
                 EE_UNITS_DOPX_CLEAR_MODEL => {
-                    (*fields()).mModel = std::ptr::null_mut();
+                    (*fields()).mModel = crate::world::unit_class_fields::GraphicObjectHandle::NONE;
                     0
                 }
                 EE_UNITS_DOPX_ZERO_HIT_POINTS => {
@@ -3769,10 +3769,10 @@ pub(crate) unsafe fn dop_view(
                 }
                 EE_UNITS_DOPX_HAS_MODEL => i64::from(!(*fields()).mModel.is_null()),
                 EE_UNITS_DOPX_SET_MODEL => {
-                    (*fields()).mModel = a as usize as _;
+                    (*fields()).mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(a as usize);
                     0
                 }
-                EE_UNITS_DOPX_MODEL_SAVED_ID => saved_id((*fields()).mModel),
+                EE_UNITS_DOPX_MODEL_SAVED_ID => saved_id((*fields()).mModel.as_ptr().cast::<std::ffi::c_void>()),
                 _ => return None,
             }
         },

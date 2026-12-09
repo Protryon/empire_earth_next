@@ -7,7 +7,11 @@
 
 #![allow(non_snake_case)]
 
-use crate::world::unit_fields::{EeCxxRtsTile, EeCxxUnit, EeCxxUnitClass};
+use crate::ids::ClassId;
+use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+use crate::world::unit_class_fields::GraphicObjectHandle;
+use std::collections::HashMap;
+use std::sync::{LazyLock, RwLock};
 
 /// `EEGhostUnit`'s plain members (first field of [`GhostObj`], followed by `transformation`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,9 +23,9 @@ pub struct EeUnitsGhostFields {
     pub mFrame: i32,
     /// 7 after Reset
     pub mAnimation: i32,
-    pub mPlayer: *mut EeCxxPlayer,
+    pub mPlayer: HumanPlayerHandle,
     /// `gUnitClassTable[inUnitClass]`
-    pub mUnitClass: *mut EeCxxUnitClass,
+    pub mUnitClass: Option<ClassId>,
     pub mUnitSet: i32,
     /// per footprint tile: placeable (UpdateFootprint fills it with mCanPlace; Reset clears it)
     pub mFootprint: [[bool; 12]; 12],
@@ -33,21 +37,55 @@ pub struct EeUnitsGhostFields {
 /// `EEDoppelganger`'s members (first field of [`DoppelgangerObj`], followed by [`EeUnitsComplexDopFields`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsDopFields {
-    /// the tile it stands on
-    pub mTile: *mut EeCxxRtsTile,
+    /// the tile it stands on (dense index in `Map::tiles`)
+    pub mTile: Option<u32>,
     /// referenced; its id between Load and RepairPointers
-    pub mUnit: *mut EeCxxUnit,
+    pub mUnit: UnitPtrHandle,
     /// the player who sees it; its index between Load and RepairPointers
-    pub mPlayer: *mut EeCxxPlayer,
+    pub mPlayer: HumanPlayerHandle,
     /// the kind tag (units round 19: was the vtable): an `EEComplexDoppelganger` (its constructor sets it, its
     /// destructor clears it before `~EEDoppelganger`); dop_calls.rs matches it
     pub mIsComplex: bool,
+}
+
+impl EeUnitsGhostFields {
+    /// Transitional handle of `mUnitClass` (0 when none).
+    pub fn class_handle(&self) -> u64 {
+        let Some(cid) = self.mUnitClass else { return 0 };
+        crate::world::game_hooks::with_world(|w| w.class(cid).map_or(0, crate::world::unit_class::UnitClass::as_handle))
+    }
+
+    /// Sets `mUnitClass` from a transitional `UnitClass` handle (0 clears it).
+    pub fn set_class_handle(&mut self, handle: u64) {
+        self.mUnitClass = if handle == 0 {
+            None
+        } else {
+            crate::world::game_hooks::with_world(|w| w.unit_classes().id_of_handle(handle))
+        };
+    }
 }
 
 impl EeUnitsDopFields {
     /// The record of the doppelganger `handle` (an `EEDoppelganger*`).
     pub fn of(handle: u64) -> *mut EeUnitsDopFields {
         handle as usize as *mut EeUnitsDopFields
+    }
+
+    /// Transitional handle of `mTile` (0 when none).
+    pub fn tile_handle(&self) -> u64 {
+        let Some(idx) = self.mTile else { return 0 };
+        crate::world::game_hooks::with_world(|w| {
+            w.map().and_then(|m| m.tile_by_array_index(idx as usize)).map_or(0, crate::world::map::Tile::as_handle)
+        })
+    }
+
+    /// Sets `mTile` from a transitional tile handle (0 clears it).
+    pub fn set_tile_handle(&mut self, handle: u64) {
+        self.mTile = if handle == 0 {
+            None
+        } else {
+            crate::world::game_hooks::with_world(|w| w.map().and_then(|m| m.array_index_of_handle(handle)))
+        };
     }
 }
 
@@ -65,7 +103,7 @@ impl EeUnitsComplexDopFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
-    pub mModel: *mut EeCxxGraphicObject,
+    pub mModel: GraphicObjectHandle,
     /// the unit's animation
     pub mAnimation: u32,
     /// the unit's model scale
@@ -89,8 +127,8 @@ impl Default for EeUnitsGhostFields {
             mTileY: 0,
             mFrame: 0,
             mAnimation: 0,
-            mPlayer: std::ptr::null_mut(),
-            mUnitClass: std::ptr::null_mut(),
+            mPlayer: HumanPlayerHandle::NONE,
+            mUnitClass: None,
             mUnitSet: 0,
             mFootprint: [[false; 12]; 12],
             mCanPlace: false,
@@ -103,7 +141,7 @@ impl Default for EeUnitsGhostFields {
 impl Default for EeUnitsComplexDopFields {
     fn default() -> Self {
         Self {
-            mModel: std::ptr::null_mut(),
+            mModel: GraphicObjectHandle::NONE,
             mAnimation: 0,
             mScale: 0.0,
             mPackedHitPoints: 0,
@@ -118,12 +156,7 @@ impl Default for EeUnitsComplexDopFields {
 
 impl Default for EeUnitsDopFields {
     fn default() -> Self {
-        Self {
-            mTile: std::ptr::null_mut(),
-            mUnit: std::ptr::null_mut(),
-            mPlayer: std::ptr::null_mut(),
-            mIsComplex: false,
-        }
+        Self { mTile: None, mUnit: UnitPtrHandle::NONE, mPlayer: HumanPlayerHandle::NONE, mIsComplex: false }
     }
 }
 
@@ -136,19 +169,15 @@ pub struct DoppelgangerObj {
     pub complex: EeUnitsComplexDopFields,
 }
 
-thread_local! {
-    static DOPPELGANGERS: std::cell::RefCell<std::collections::HashMap<u64, Box<DoppelgangerObj>>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
+static DOPPELGANGERS: LazyLock<RwLock<HashMap<u64, Box<DoppelgangerObj>>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// Allocates a Rust-owned [`DoppelgangerObj`] and returns its stable handle address.
 pub fn new_doppelganger(is_complex: bool) -> u64 {
     let mut obj = Box::new(DoppelgangerObj::default());
     obj.base.mIsComplex = is_complex;
     let handle = std::ptr::from_ref(&*obj) as usize as u64;
-    DOPPELGANGERS.with(|m| {
-        m.borrow_mut().insert(handle, obj);
-    });
+    DOPPELGANGERS.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(handle, obj);
     handle
 }
 
@@ -157,7 +186,7 @@ pub fn with_doppelganger<R>(handle: u64, f: impl FnOnce(&DoppelgangerObj) -> R) 
     if handle == 0 {
         return None;
     }
-    DOPPELGANGERS.with(|m| m.borrow().get(&handle).map(|obj| f(obj)))
+    DOPPELGANGERS.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&handle).map(|obj| f(obj))
 }
 
 /// Mutable checked access to a live [`DoppelgangerObj`] by handle.
@@ -165,7 +194,7 @@ pub fn with_doppelganger_mut<R>(handle: u64, f: impl FnOnce(&mut DoppelgangerObj
     if handle == 0 {
         return None;
     }
-    DOPPELGANGERS.with(|m| m.borrow_mut().get_mut(&handle).map(|obj| f(obj)))
+    DOPPELGANGERS.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(&handle).map(|obj| f(obj))
 }
 
 /// Returns the stable raw pointer of a live [`DoppelgangerObj`] for transitional FFI callbacks.
@@ -173,9 +202,11 @@ pub fn doppelganger_ptr(handle: u64) -> *mut std::ffi::c_void {
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    DOPPELGANGERS.with(|m| {
-        m.borrow().get(&handle).map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(&**obj).cast_mut().cast())
-    })
+    DOPPELGANGERS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&handle)
+        .map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(&**obj).cast_mut().cast())
 }
 
 /// Removes and drops a live [`DoppelgangerObj`] by handle.
@@ -183,7 +214,7 @@ pub fn remove_doppelganger(handle: u64) -> Option<Box<DoppelgangerObj>> {
     if handle == 0 {
         return None;
     }
-    DOPPELGANGERS.with(|m| m.borrow_mut().remove(&handle))
+    DOPPELGANGERS.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&handle)
 }
 
 /// Rust-owned `EEGhostUnit` allocation (`EeUnitsGhostFields` at offset 0, followed by `GeTransformation`).
@@ -200,18 +231,13 @@ impl Default for GhostObj {
     }
 }
 
-thread_local! {
-    static GHOSTS: std::cell::RefCell<std::collections::HashMap<u64, Box<GhostObj>>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
+static GHOSTS: LazyLock<RwLock<HashMap<u64, Box<GhostObj>>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// Allocates a Rust-owned [`GhostObj`] and returns its stable handle address.
 pub fn new_ghost() -> u64 {
     let obj = Box::new(GhostObj::default());
     let handle = std::ptr::from_ref(&*obj) as usize as u64;
-    GHOSTS.with(|m| {
-        m.borrow_mut().insert(handle, obj);
-    });
+    GHOSTS.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(handle, obj);
     handle
 }
 
@@ -220,7 +246,7 @@ pub fn with_ghost<R>(handle: u64, f: impl FnOnce(&GhostObj) -> R) -> Option<R> {
     if handle == 0 {
         return None;
     }
-    GHOSTS.with(|m| m.borrow().get(&handle).map(|obj| f(obj)))
+    GHOSTS.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&handle).map(|obj| f(obj))
 }
 
 /// Mutable checked access to a live [`GhostObj`] by handle.
@@ -228,7 +254,7 @@ pub fn with_ghost_mut<R>(handle: u64, f: impl FnOnce(&mut GhostObj) -> R) -> Opt
     if handle == 0 {
         return None;
     }
-    GHOSTS.with(|m| m.borrow_mut().get_mut(&handle).map(|obj| f(obj)))
+    GHOSTS.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(&handle).map(|obj| f(obj))
 }
 
 /// Returns the stable raw pointer of a live [`GhostObj`] for transitional FFI callbacks.
@@ -236,9 +262,11 @@ pub fn ghost_ptr(handle: u64) -> *mut std::ffi::c_void {
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    GHOSTS.with(|m| {
-        m.borrow().get(&handle).map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(&**obj).cast_mut().cast())
-    })
+    GHOSTS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&handle)
+        .map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(&**obj).cast_mut().cast())
 }
 
 /// Removes and drops a live [`GhostObj`] by handle.
@@ -246,7 +274,7 @@ pub fn remove_ghost(handle: u64) -> Option<Box<GhostObj>> {
     if handle == 0 {
         return None;
     }
-    GHOSTS.with(|m| m.borrow_mut().remove(&handle))
+    GHOSTS.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&handle)
 }
 
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
@@ -279,7 +307,7 @@ mod tests {
     #[test]
     fn the_defaults_are_zero_and_null() {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
-        assert!(g.mPlayer.is_null() && g.mUnitClass.is_null() && d.mModel.is_null());
+        assert!(g.mPlayer.is_null() && g.mUnitClass.is_none() && d.mModel.is_null());
         assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
     }
 }

@@ -1498,7 +1498,7 @@ pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
 
 pub(crate) fn sh_ghost_turns(index: u32) -> bool {
     let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
-    let uc_ptr = r::ghost(g).mUnitClass as usize;
+    let uc_ptr = r::ghost(g).class_handle() as usize;
     let unit_type = r::uc(uc_ptr).mUnitType as usize;
     r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
 }

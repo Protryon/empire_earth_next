@@ -76,7 +76,8 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
             };
             if d != 0 {
                 // SAFETY: live doppelganger and tile
-                super::records::at_head_mut::<ee_sim::units::obj_fields::EeUnitsDopFields>(d, 0).mTile = t as *mut _;
+                super::records::at_head_mut::<ee_sim::units::obj_fields::EeUnitsDopFields>(d, 0)
+                    .set_tile_handle(t as u64);
             }
         }
     }

@@ -427,7 +427,8 @@ pub(crate) mod game {
                 // the loaded model id (a cell: was the C++ `sDopModelID`; units round 15)
                 EE_UNITS_DOP_READ_MODEL_ID => World.dop(op, dop, a, MODEL_ID.with(|m| m.as_ptr() as usize as i64), c),
                 EE_UNITS_DOP_SET_MODEL_FROM_ID => {
-                    record().mModel = MODEL_ID.get() as usize as *mut _;
+                    record().mModel =
+                        crate::world::unit_class_fields::GraphicObjectHandle::from_raw(MODEL_ID.get() as usize);
                     0
                 }
                 _ => World.dop(op, dop, a, b, c),
