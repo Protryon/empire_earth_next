@@ -105,14 +105,6 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
                 let r = ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as i32 as i64, c as i32 as i64, 0);
                 i64::from(r != 0)
             }
-            EE_UNITS_CG_SET_TRANSFORMATION => {
-                // SetTransformation(t, true): the transformation's x and y (its last column)
-                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                let m = unsafe { crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(b as usize, 0) }.get();
-                let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
-                crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0);
-                0
-            }
             // units round 16 (fork C): the one-call statements
             EE_UNITS_CG_DISTANCE_SQUARED => {
                 f[0] = crate::cp::place_world::ee_cp_distance_squared_to_unit(unit, a);
@@ -173,26 +165,14 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
                 f[0] = u()?.complex_fields().mTurretAngles[c as usize];
                 0
             }
-            EE_UNITS_CG_LOCATION => {
-                let rows = u()?.transform();
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                *unsafe { crate::world::unit_arrays::mut_at::<[[f32; 4]; 4]>(b as usize) } = rows;
-                0
-            }
             // the goals' accessors and the unit's timers, each inline over a Rust entry point or a record member
             // (units round 14): the attack goal `a`'s tile, convert flag and target, the heal goal's target, the
-            // ground goal's point (into `b`), the goal's path attempts, the reload and target search timers
+            // goal's path attempts, the reload and target search timers
             EE_UNITS_CG_ATTACK_TILE_X => crate::combat::goal_attack::ee_combat_attack_of(a).tile[0] as i32 as i64,
             EE_UNITS_CG_ATTACK_TILE_Y => crate::combat::goal_attack::ee_combat_attack_of(a).tile[1] as i32 as i64,
             EE_UNITS_CG_CONVERT => i64::from(crate::combat::goal_attack::ee_combat_attack_of(a).convert != 0),
             EE_UNITS_CG_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(a).target as i64,
             EE_UNITS_CG_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(a) as i64,
-            EE_UNITS_CG_GROUND_TARGET => {
-                let point = crate::combat::goal_objects::ee_combat_ground_target_point(a);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                *unsafe { crate::world::unit_arrays::mut_at::<ee_base::math::types::Ge3DPoint>(b as usize) } = point;
-                0
-            }
             EE_UNITS_CG_PATH_ATTEMPTS => {
                 use crate::units::goal_calls::ee_units_goal_set_path_attempts;
                 use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
@@ -208,6 +188,26 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             _ => return None,
         })
     }
+}
+
+/// `unit->mPhysicalModel.GetLocation()`'s 4x4 matrix.
+pub(crate) fn cg_location(unit: u64) -> [[f32; 4]; 4] {
+    with_read(|t| unit_view(t, unit).map_or([[0.0; 4]; 4], |u| u.transform()))
+}
+
+/// `unit->SetTransformation(*m, true)` (its x and y are its last column).
+pub(crate) fn cg_set_transformation(unit: u64, m: &ee_base::math::types::GeTransformation) {
+    let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
+    crate::units::u12a_small::game::ee_units_cu_tiny(
+        w,
+        p(unit),
+        core::ptr::from_ref(m).cast(),
+        1,
+        0,
+        m.m[0][3],
+        m.m[1][3],
+        0.0,
+    );
 }
 
 /// `EEQueryRead`'s plain reads of `object`.
@@ -270,8 +270,9 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
                 1,
             ) != 0,
         ),
-        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => unsafe { crate::units::waypoints::list(object) }.len() as u32,
+        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => {
+            read_unit(object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
+        }
         crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => crate::units::goal_obj::goal_path_attempts(goal) as u32,
         EE_COMBAT_Q_TARGETABLE => {
             let class = crate::units::rec::unit_class_handle(object);
@@ -347,7 +348,7 @@ pub(crate) fn world_context(
     code: i32,
     object: u64,
     other: u64,
-    a: &EeCombatWorldArgs,
+    a: &mut EeCombatWorldArgs,
 ) -> Option<u64> {
     let class_h = ctx.borrow().class;
     let class = p(class_h);
@@ -392,13 +393,7 @@ pub(crate) fn world_context(
             }
             crate::combat::damage::EE_COMBAT_W_TAKE_HIT => {
                 let owner = crate::units::cu_fwd_view::owner(other);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let id = unsafe {
-                    crate::world::unit_arrays::ref_at::<crate::world::player_fields::EeUnitsRtsPlayerFields>(
-                        crate::world::player_fields::rts_of(owner) as usize,
-                    )
-                }
-                .mPlayerID as u32;
+                let id = crate::combat::world_views::read_player(owner, |pl| pl.rts.mPlayerID as u32).unwrap_or(0);
                 crate::units::eu_hit::game::ee_units_eu_take_hit(p(object), p(other), a[0] as i32 as i64, id, 1);
                 0
             }
@@ -438,18 +433,17 @@ pub(crate) fn world_context(
                 ctx.borrow_mut().point = ee_base::math::types::Ge3DPoint { x: arr[0], y: arr[1], z: arr[2] };
                 r
             }
-            EE_COMBAT_W_LINE_BLOCKED_AT => u64::from(
-                crate::units::uu_line::game::ee_units_lf_line_blocked(
-                    object,
-                    other,
-                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                    unsafe { crate::world::unit_arrays::mut_at(a[0] as usize) },
-                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                    unsafe { crate::world::unit_arrays::mut_at(a[1] as usize) },
-                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                    unsafe { crate::world::unit_arrays::mut_at(a[2] as usize) },
-                ) != 0,
-            ),
+            EE_COMBAT_W_LINE_BLOCKED_AT => {
+                let mut blocker: u64 = 0;
+                let (mut x, mut y): (i32, i32) = (0, 0);
+                let blocked =
+                    crate::units::uu_line::game::ee_units_lf_line_blocked(object, other, &mut blocker, &mut x, &mut y)
+                        != 0;
+                a[0] = blocker as i64;
+                a[1] = i64::from(x);
+                a[2] = i64::from(y);
+                u64::from(blocked)
+            }
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
                 let what = if code == EE_COMBAT_W_LAUNCH_SHOT {
                     crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_SHOT

@@ -98,19 +98,16 @@ impl WorldHost for World {
         self.log.push((code, object, other, args[0]));
         match code {
             EE_COMBAT_W_DAMAGE_IN => {
-                // SAFETY: the operation's contract: the caller's record
-                let i = unsafe { &mut *(args[0] as *mut EeCombatDamageIn) };
-                if i.form != DAMAGE_DIRECT || i.attack > 0.0 {
-                    i.attack_factor = 1.0;
-                    i.weapon_factor = 1.0;
-                }
-                i.minimum_damage = 1;
-                i.ally_factor = 0.5;
-                i.herd_ally_factor = 0.1;
-                i.fanatic_factor = 2.0;
-                i.elevation_step = 1.0;
-                i.trample_damage = 5;
-                i.trample_threshold = 1.0;
+                let want = args[0] != 0;
+                args[0] = if want { i64::from(1.0f32.to_bits()) } else { 0 };
+                args[1] = if want { i64::from(1.0f32.to_bits()) } else { 0 };
+                args[2] = 1;
+                args[3] = i64::from(2.0f32.to_bits());
+                args[4] = i64::from(1.0f32.to_bits());
+                args[5] = i64::from(0.5f32.to_bits());
+                args[6] = i64::from(0.1f32.to_bits());
+                args[7] = 5;
+                args[8] = i64::from(1.0f32.to_bits());
             }
             EE_COMBAT_W_ELEVATION => return u64::from(self.elevation.to_bits()),
             EE_COMBAT_W_DAMAGE_CAPTURE => {
