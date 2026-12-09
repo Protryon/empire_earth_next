@@ -921,16 +921,20 @@ ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign'
                MESSAGE_BOX: 'modal_dialog'}
 PLAY_CAMPAIGN, SP_LOAD, IN_GAME_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
     8, 13, 4, 20, 34, 33, 35, 19, 23
-PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE = \
-    28, 29, 18, 27, 3, 25, 7, 15, 16
+PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE, CIV_LOAD = \
+    28, 29, 18, 27, 3, 25, 7, 15, 16, 17
 EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x0607, sp_load=0x0605,
           pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205,
-          cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305, si_back=0x1303,
+          cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305,
+          si_back=0x1303, si_briefing=0x1304, si_hints=0x1305, si_history=0x1306, si_map=0x1307,
           mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
           go_return=0x1c01, go_resign=0x1c02, go_load=0x1c05, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
-          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307, pgs_exit=0x1908,
+          cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307,
+          pgs_summary=0x1901, pgs_timeline=0x1902, pgs_military=0x1903, pgs_economy=0x1904,
+          pgs_epoch=0x1905, pgs_society=0x1906, pgs_misc=0x1907, pgs_exit=0x1908,
           editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
-          editors_civ=0x0905, cb_show_name=0x0701, cb_show_save=0x0705, cb_cancel_save=0x0706, cb_cancel_name=0x0708,
+          editors_civ=0x0905, cb_show_name=0x0701, cb_show_load=0x0703, cb_show_save=0x0705,
+          cb_cancel_save=0x0706, cb_cancel_load=0x0707, cb_cancel_name=0x0708,
           cb_cancel=0x0710, ce_main=0x180d)
 TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
@@ -1082,9 +1086,17 @@ def iced_tour(g, a, summary):
     press(g, a, cov, EDITORS, 'civ_builder', EV['editors_civ'], (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
     assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
+    seq_name = g.command(f'screenevent {CIV_BUILDER} {EV["cb_show_name"]}')
+    g.wait(lambda s: s['command'] >= seq_name and s['form'] == CIV_NAME, 'civilization name dialog', 60)
+    time.sleep(0.5)
+    ms('civ-name', CIV_NAME, differ='civ-builder')
+    press(g, a, cov, CIV_NAME, 'new_civ_cancel', EV['cb_cancel_name'], (CIV_BUILDER,), 'name dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'save_civ', EV['cb_show_save'], (CIV_SAVE,), 'civilization save dialog')
-    ms('civ-save', CIV_SAVE)
+    ms('civ-save', CIV_SAVE, differ='civ-builder')
     press(g, a, cov, CIV_SAVE, 'save_cancel', EV['cb_cancel_save'], (CIV_BUILDER,), 'save dialog cancelled')
+    press(g, a, cov, CIV_BUILDER, 'load_civ', EV['cb_show_load'], (CIV_LOAD,), 'civilization load dialog')
+    ms('civ-load', CIV_LOAD, differ='civ-save')
+    press(g, a, cov, CIV_LOAD, 'load_cancel', EV['cb_cancel_load'], (CIV_BUILDER,), 'load dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'exit_civ', EV['cb_cancel'], (EDITORS, MAIN), 'civilization builder closed', 120)
     time.sleep(0.5)
     if g.state()['form'] == MAIN:
@@ -1137,6 +1149,17 @@ def iced_tour(g, a, summary):
     press(g, a, cov, CAMPAIGN_SCENARIO, 'start', EV['cs_start'], (SCENARIO_INTRO,), 'scenario intro')
     time.sleep(1.0)
     ms('scenario-intro', SCENARIO_INTRO)
+    prev_si = 'scenario-intro'
+    blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
+    for name, key, ev_key in (
+        ('scenario-intro-hints', 'hints', 'si_hints'),
+        ('scenario-intro-history', 'history', 'si_history'),
+        ('scenario-intro-map', 'map', 'si_map'),
+    ):
+        press(g, a, cov, SCENARIO_INTRO, key, EV[ev_key], (SCENARIO_INTRO,), name)
+        time.sleep(0.5)
+        ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
+        prev_si = name
     st = press(g, a, cov, SCENARIO_INTRO, 'back', EV['si_back'], (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
         press(g, a, cov, CAMPAIGN_SCENARIO, 'back', EV['cs_back'], (PLAY_CAMPAIGN,), 'campaign scenario closed')
@@ -1356,6 +1379,19 @@ def iced_tour(g, a, summary):
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
     time.sleep(1.0)
     ms('post-game', POST_GAME)
+    prev_pgs = 'post-game'
+    for name, key, ev_key in (
+        ('post-game-timeline', 'tab_timeline', 'pgs_timeline'),
+        ('post-game-military', 'tab_military', 'pgs_military'),
+        ('post-game-economy', 'tab_economy', 'pgs_economy'),
+        ('post-game-epoch', 'tab_epoch', 'pgs_epoch'),
+        ('post-game-society', 'tab_society', 'pgs_society'),
+        ('post-game-misc', 'tab_misc', 'pgs_misc'),
+    ):
+        press(g, a, cov, POST_GAME, key, EV[ev_key], (POST_GAME,), name)
+        time.sleep(0.5)
+        ms(name, POST_GAME, differ=prev_pgs)
+        prev_pgs = name
     press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
