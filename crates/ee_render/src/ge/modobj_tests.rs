@@ -1234,6 +1234,11 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
             assert_eq!(lazy.vertex_count, eager.vertex_count, "vertex_count");
             assert_eq!(lazy.materials.len(), eager.materials.len(), "material count");
             for (lm, em) in lazy.materials.iter().zip(eager.materials.iter()) {
+                assert_eq!(lm.name, em.name, "material name");
+                assert_eq!(lm.texture_filename, em.texture_filename, "material texture_filename");
+                assert_eq!(lm.texture_index, em.texture_index, "material texture_index");
+                assert_eq!(lm.diffuse, em.diffuse, "material diffuse");
+                assert_eq!(lm.opacity, em.opacity, "material opacity");
                 assert_eq!(lm.lod_ranges, em.lod_ranges, "material lod_ranges");
                 assert_eq!(lm.vertex_start, em.vertex_start, "material vertex_start");
                 assert_eq!(lm.vertex_count, em.vertex_count, "material vertex_count");
