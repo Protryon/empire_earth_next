@@ -165,8 +165,10 @@ class Game(fixture_driver.Game):
     def __init__(self, a, out, label=None):
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
         for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
-                     'EE_DATA_ROOT'):
+                     'EE_DATA_ROOT', 'EE_RENDER_STATS'):
             env.pop(name, None)   # only this run's switches
+        if getattr(a, 'session', None) and a.session.get('render_stats'):
+            env['EE_RENDER_STATS'] = str(a.session['render_stats'])
         if a.time_factor:
             env['EE_TEST_TIME_FACTOR'] = a.time_factor
         if a.seed is not None:
@@ -1338,6 +1340,7 @@ def scenes(g, a, summary):
         home = fixture_driver.camera(g)
     summary['home'] = home
     command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
+    stats_offset = 0
 
     def halt_at(pt):
         command(f'halt {form} 0 {pt}', ('halted',))
@@ -1412,6 +1415,54 @@ def scenes(g, a, summary):
             if 'halt' in step:
                 halt_at(step['halt'])
             command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
+        elif 'restart_game' in step:
+            command(f'freeze {form} 0 0', ('frozen',))
+            command(f'halt {form} 0 0', ('halted',))
+            seq = g.command(f'screenevent {GAME} {EV["mg_options"]}')
+            g.wait(lambda s: s['command'] >= seq and s['form'] == PAUSE, 'pause menu for restart', 60)
+            seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
+            g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
+            seq = g.command(f'screenevent {POST_GAME} {EV["pgs_exit"]}')
+            st = g.wait(lambda s: s['command'] >= seq and s['form'] in (SINGLE, MAIN), 'menu after post-game', 120)
+            if st['form'] == MAIN:
+                g.click(MAIN, 0, SINGLE, 'single player (game 2)')
+            g.click(SINGLE, 1, LOBBY, 'random map setup (game 2)')
+            summary['lobby_game2'] = fixture_driver.setup_lobby(g, a)
+            first2 = step['restart_game']
+            command(f'halt {LOBBY} 0 {first2}', ('halted',))
+            seq = g.command(f'click {LOBBY} 10')
+            g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form (game 2)', 600)
+            g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= first2,
+                   f'PT {first2} (game 2)', 600)
+            summary['civ_preempt_game2'] = fixture_driver.civ_preempt(g)
+            home = fixture_driver.camera(g)
+            summary['home_game2'] = home
+            command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
+            stats_offset = len(g.game_output())
+            g.note(f'SCENE restarted game 2 at PT {first2} ({fixture_driver._fmt(home)})')
+        elif 'assert_static_draws' in step:
+            import re
+            tail = g.game_output()[stats_offset:]
+            matches = re.findall(r'(\d+) static, (\d+) dynamic, (\d+) dynamic_rebuilds', tail)
+            if not matches:
+                raise RuntimeError('SCENE assert_static_draws: no renderer stats lines recorded in game 2')
+            rows = [(int(s), int(d), int(r)) for s, d, r in matches]
+            max_static = max(s for s, _, _ in rows)
+            min_rebuilds = min(r for _, _, r in rows)
+            stats_info = dict(
+                frames=len(rows),
+                max_static=max_static,
+                min_rebuilds=min_rebuilds,
+                total_static=sum(s for s, _, _ in rows),
+                total_dynamic=sum(d for _, d, _ in rows),
+                total_rebuilds=sum(r for _, _, r in rows),
+            )
+            summary['game2_render_stats'] = stats_info
+            g.note(f'SCENE game2 render stats: {stats_info}')
+            if max_static <= 0:
+                raise RuntimeError(f'SCENE assert_static_draws: expected static_draws > 0 in game 2, got {stats_info}')
+            if min_rebuilds != 0:
+                raise RuntimeError(f'SCENE assert_static_draws: expected steady frame with 0 dynamic_rebuilds in game 2, got {stats_info}')
         elif 'shot' in step:
             if 'zoom' in step:
                 command(f'zoom {form} 0 {step["zoom"]}', ('zoomed',))

@@ -334,7 +334,7 @@ mod live {
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
         let mut raw_overrides: Vec<RawNodeOverride> = Vec::new();
-        let mut proc_nodes: Vec<(usize, Option<usize>)> = Vec::new();
+        let mut proc_nodes = Vec::new();
         let mut proc_keys: Vec<MeshKey> = Vec::new();
 
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
@@ -415,7 +415,7 @@ mod live {
 
             if need_procedural {
                 proc_keys.push(ge_mesh_key(model, &[]));
-                proc_nodes.push((model.addr(), None));
+                proc_nodes.push((model, None));
             }
 
             // Static models without sub-models skip the hierarchy walk entirely. Models with sub-models only collect
@@ -423,16 +423,14 @@ mod live {
             // procedural mesh keys when dynamic.
             let root_subs = root.sub_model_handles();
             if !root_subs.is_empty() {
-                let mut queue: Vec<(usize, usize, Vec<u32>)> = Vec::with_capacity(root_subs.len());
-                for (sub_i, &sub_addr) in root_subs.iter().enumerate() {
-                    if sub_addr != 0 {
-                        queue.push((sub_addr, 0, vec![sub_i as u32]));
-                    }
+                let mut queue = Vec::with_capacity(root_subs.len());
+                for (sub_i, sub_ptr) in root.sub_model_ptrs() {
+                    queue.push((sub_ptr, 0, vec![sub_i as u32]));
                 }
                 let mut qi = 0;
                 while qi < queue.len() {
-                    let (addr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
-                    let m = &*cppobj::counted::<EeGeModel>(addr);
+                    let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
+                    let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
                     let mats = read_mats(m);
                     let sub_pre = m.pre_transform();
                     let sub_post = m.post_transform();
@@ -458,19 +456,16 @@ mod live {
                     }
                     let this_proc_idx = if need_procedural {
                         let idx = proc_nodes.len();
-                        let raw_handle = core::ptr::with_exposed_provenance_mut(addr);
-                        proc_keys.push(ge_mesh_key(raw_handle, &path));
-                        proc_nodes.push((addr, Some(parent_idx)));
+                        proc_keys.push(ge_mesh_key(sub_ptr, &path));
+                        proc_nodes.push((sub_ptr, Some(parent_idx)));
                         idx
                     } else {
                         0
                     };
-                    for (sub_i, &sub_addr) in m.sub_model_handles().iter().enumerate() {
-                        if sub_addr != 0 {
-                            let mut sub_path = path.clone();
-                            sub_path.push(sub_i as u32);
-                            queue.push((sub_addr, this_proc_idx, sub_path));
-                        }
+                    for (sub_i, child_ptr) in m.sub_model_ptrs() {
+                        let mut sub_path = path.clone();
+                        sub_path.push(sub_i as u32);
+                        queue.push((child_ptr, this_proc_idx, sub_path));
                     }
                     qi += 1;
                 }
@@ -484,11 +479,10 @@ mod live {
                         let mut built: Vec<Option<LoadedNode>> = proc_nodes
                             .iter()
                             .zip(proc_keys.iter())
-                            .map(|(&(addr, _), key)| {
-                                let raw_handle = core::ptr::with_exposed_provenance_mut(addr);
+                            .map(|(&(raw_handle, _), key)| {
                                 let mesh = meshes.id(key.clone(), || ge_mesh_data(raw_handle));
                                 let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                                let m = &*cppobj::counted::<EeGeModel>(addr);
+                                let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
                                 let lod_count = m.lod_count();
                                 let mat_handles = m.material_handles();
                                 let mut proc_materials = Vec::with_capacity(mat_handles.len());
