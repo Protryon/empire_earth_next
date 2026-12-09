@@ -273,4 +273,33 @@ mod tests {
         assert!(res.is_err());
         assert_eq!(state.active_depth.get(), None);
     }
+
+    #[test]
+    fn open_create_account_tou_credits_emit_live_actions_and_survive_refresh() {
+        use super::super::won_internet;
+
+        let snap = |sv| won_internet::WonInternetSnapshot {
+            sub_view: sv,
+            host_sub_view: Some(sv),
+            ..won_internet::WonInternetSnapshot::default()
+        };
+
+        let mut screen =
+            won_internet::WonRootScreen::new(won_internet::Assets::synthetic(), snap(won_internet::WonSubView::Login));
+
+        assert_eq!(
+            screen.update(won_internet::Message::OpenCreateAccount),
+            vec![won_internet::Action::OpenCreateAccount]
+        );
+        screen.refresh_snapshot(snap(won_internet::WonSubView::CreateAccount));
+        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::CreateAccount);
+
+        assert_eq!(screen.update(won_internet::Message::OpenTou), vec![won_internet::Action::OpenTou]);
+        screen.refresh_snapshot(snap(won_internet::WonSubView::TermsOfUse));
+        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::TermsOfUse);
+
+        assert_eq!(screen.update(won_internet::Message::OpenCredits), vec![won_internet::Action::OpenCredits]);
+        screen.refresh_snapshot(snap(won_internet::WonSubView::Credits));
+        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::Credits);
+    }
 }

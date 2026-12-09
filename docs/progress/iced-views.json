@@ -1227,5 +1227,14 @@
     {"form_id": 37, "id": "update_sierra_account_form", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut())"},
     {"form_id": 38, "id": "select_server_form", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC)"},
     {"form_id": 39, "id": "demo_outro_form", "reason": "Retail demo-only outro screen; unreachable in full game"}
+  ],
+  "known_action_gaps": [
+    {"screen": "won_dialogs", "action": "DirectConnect / DirectConnectSaveHistory", "reason": "Direct Connect modal submission and IP history persistence are not yet bridged from iced won_dialogs to LanLogic (LAN tab Direct Connect is exercised via the toolkit tab in host-direct-connect)."},
+    {"screen": "won_dialogs", "action": "SetLanPort", "reason": "LAN port prompt modal is not yet pushed onto lanview::DIALOG_STACK or bridged to LanLogic::LanPortDialog."},
+    {"screen": "won_dialogs", "action": "SelectNetworkAdapter", "reason": "Multi-NIC adapter picker (InitLogic::INIT_ADAPTER) is host-dependent and not yet bridged to iced won_dialogs."},
+    {"screen": "won_dialogs", "action": "SaveLobbyOptions", "reason": "Standalone LobbyOptionsDialog save action is not yet bridged; live LAN Options tab runs inside the toolkit LobbyOptionsCtrl."},
+    {"screen": "won_dialogs", "action": "AbortLaunch", "reason": "Connect-wait launch abort is not yet bridged to StagingLogic."},
+    {"screen": "won_dialogs", "action": "LoadSavedGame / DeleteSavedGame", "reason": "Lobby saved-game/scenario file browser actions are not yet bridged to StagingLogic."},
+    {"screen": "won_dialogs", "action": "RetryLobby", "reason": "Fatal lobby-error retry is not yet bridged to InitLogic."}
   ]
 }

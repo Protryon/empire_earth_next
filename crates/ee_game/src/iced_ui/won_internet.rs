@@ -1070,6 +1070,9 @@ pub enum Message {
 pub enum WonInternetAction {
     SelectRootTab(RootTab),
     OpenOptions,
+    OpenCreateAccount,
+    OpenTou,
+    OpenCredits,
     BackToMainMenu,
     RetryInit,
     Login { username: String, password: String, remember_password: bool },
@@ -1252,7 +1255,7 @@ impl WonRootScreen {
                     self.credits_return_view = self.snapshot.sub_view;
                     self.snapshot.sub_view = WonSubView::Credits;
                 }
-                Vec::new()
+                vec![WonInternetAction::OpenCredits]
             }
             Message::CloseCredits => {
                 self.snapshot.sub_view = self.credits_return_view;
@@ -1299,7 +1302,7 @@ impl WonRootScreen {
             Message::OpenCreateAccount => {
                 self.create_account_form.error = None;
                 self.snapshot.sub_view = WonSubView::CreateAccount;
-                Vec::new()
+                vec![WonInternetAction::OpenCreateAccount]
             }
             Message::RetryInit => {
                 self.snapshot.connection_status = ConnectionStatus::Connecting;
@@ -1351,7 +1354,7 @@ impl WonRootScreen {
                     self.tou_return_view = self.snapshot.sub_view;
                     self.snapshot.sub_view = WonSubView::TermsOfUse;
                 }
-                Vec::new()
+                vec![WonInternetAction::OpenTou]
             }
             Message::AcceptTou => {
                 self.create_account_form.tou_accepted = true;

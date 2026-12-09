@@ -197,6 +197,7 @@ pub(crate) fn init_failed() -> bool {
     lock().init_failed
 }
 
+#[cfg(feature = "test_profile")]
 pub(crate) fn clear_init_failed() {
     lock().init_failed = false;
 }
@@ -1033,12 +1034,16 @@ pub(crate) fn ee_won_lobby_show_lobby_tab() {
     }
 }
 
-fn login_screen_call(call: EeWonLobbyCtlCall, a: isize) -> isize {
-    let login = screens_call(EeWonLobbyScreensCall::Screen, 0);
+fn login_screen_ctl_call(login: isize, call: EeWonLobbyCtlCall, a: isize) -> isize {
     if login == 0 {
         return 0;
     }
     ee_won_lobbyctl_of(login as *const c_void, u32::MAX).map_or(0, |ctl| ctl.call(call, a, 0, 0))
+}
+
+fn login_screen_call(call: EeWonLobbyCtlCall, a: isize) -> isize {
+    let login = screens_call(EeWonLobbyScreensCall::Screen, 0);
+    login_screen_ctl_call(login, call, a)
 }
 
 pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
@@ -1969,3 +1974,7 @@ pub fn lan_exit_lobby() {
         ee_won_lobby_exit(0);
     }
 }
+
+#[cfg(test)]
+#[path = "gameprv_tests.rs"]
+mod tests;

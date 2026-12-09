@@ -145,7 +145,7 @@ def stage(a, tree):
     if getattr(a, 'exercise', None) == 'editor':   # (lan_game.py stages through here too)
         stage_campaign_scenarios(tree)
     elif getattr(a, 'exercise', None) == 'iced':
-        # custom_campaign pops up a modal "none found" (form 0xffffffff) if Data/Campaigns has no non-builtin *.ssa
+        # custom_campaign pops up a modal "none found" (form 0xfffffffe) if Data/Campaigns has no non-builtin *.ssa
         camp_dir = STAGE / 'Data' / 'Campaigns'
         camp_dir.mkdir(parents=True, exist_ok=True)
         src_camp = camp_dir / 'AOCPacific.ssa'

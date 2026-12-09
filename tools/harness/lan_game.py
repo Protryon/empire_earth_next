@@ -53,8 +53,8 @@ LOBBY_KEYS = ('shown', 'screen', 'lan', 'login', 'modal', 'game', 'host', 'clien
 
 
 def parse_lobby(text):
-    """The fixture's lobby lines -> dict(open, lobby={...}, ctls={id: dict(x, y, w, h, enabled, text)}, lists=[...])"""
-    out = dict(open=False, lobby=None, ctls={}, lists=[])
+    """The fixture's lobby lines -> dict(open, lobby={...}, won_subview, won_dialog, ctls={...}, lists=[...])"""
+    out = dict(open=False, lobby=None, won_subview=None, won_dialog=None, ctls={}, lists=[])
     for line in text.splitlines():
         p = line.split()
         try:
@@ -65,6 +65,9 @@ def parse_lobby(text):
                 for k in range(1, 23, 2):
                     row[p[k]] = p[k + 1] if p[k] == 'name' else int(p[k + 1])
                 out['lobby'] = row
+            elif p[:1] == ['wonstate'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
+                out['won_subview'] = p[2]
+                out['won_dialog'] = p[4]
             elif p[:1] == ['wonctl'] and len(p) >= 8:
                 out['ctls'][int(p[1])] = dict(x=int(p[2]), y=int(p[3]), w=int(p[4]), h=int(p[5]), enabled=int(p[6]),
                                               text=p[7])
@@ -210,7 +213,9 @@ class End(fixture_game.Game):
 
     def capture(self, name):
         try:
-            return fixture_driver.capture_frame(self, f'{self.label}-{name}')
+            pixels = fixture_driver.capture_frame(self, f'{self.label}-{name}')
+            (self.out / f'{self.label}-{name}.txt').write_text(self.raw(), encoding='latin-1')
+            return pixels
         except RuntimeError as error:   # evidence only
             self.note(f'CAPTURE {name} skipped: {error}')
             return None
@@ -267,49 +272,69 @@ def capture_internet_screens(g):
     """From LoginScreen, exercise Login, Create Account, TOU, Credits, Internet Lobby, and Add Friend."""
     # 1. Simulate online init complete -> LoginCtrl enabled on LoginScreen
     g.woninternet(1, 'init complete -> Login')
+    g.wait_lobby(lambda s: s.get('won_subview') == 'login' and s.get('won_dialog') == 'none',
+                 'Login sub-view', 30)
     time.sleep(1)
     g.capture('internet-login')
 
     # 2. Switch LoginScreen right panel to CreateAccountCtrl
     g.woninternet(2, 'Create Account')
+    g.wait_lobby(lambda s: s.get('won_subview') == 'create_account' and s.get('won_dialog') == 'none',
+                 'Create Account sub-view', 30)
     time.sleep(1)
     g.capture('internet-create-account')
     g.woninternet(0, 'restore MOTD panel')
+    g.wait_lobby(lambda s: s.get('won_subview') == 'login', 'MOTD panel restored', 30)
     time.sleep(0.5)
 
     # 3. Modal Terms of Use dialog
     g.woninternet(3, 'Terms of Use dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1, 'TOU dialog open', 30)
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and s.get('won_dialog') == 'tou',
+                 'TOU dialog open', 30)
     time.sleep(1)
     g.capture('internet-tou')
     g.woninternet(7, 'close TOU dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0, 'TOU dialog closed', 30)
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and s.get('won_dialog') == 'none',
+                 'TOU dialog closed', 30)
 
     # 4. Modal Credits dialog
     g.woninternet(4, 'Credits dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1, 'Credits dialog open', 30)
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and s.get('won_dialog') == 'credits',
+                 'Credits dialog open', 30)
     time.sleep(1)
     g.capture('internet-credits')
     g.woninternet(7, 'close Credits dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0, 'Credits dialog closed', 30)
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and s.get('won_dialog') == 'none',
+                 'Credits dialog closed', 30)
 
     # 5. Internet Lobby & Rooms screen
     g.woninternet(5, 'Internet Lobby screen')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['screen'] == 2, 'Internet Lobby screen', 30)
+    g.wait_lobby(
+        lambda s: (s['lobby'] is not None and s['lobby']['screen'] == 2
+                   and s.get('won_subview') == 'internet_lobby' and s.get('won_dialog') == 'none'),
+        'Internet Lobby screen', 30,
+    )
     time.sleep(1)
     g.capture('internet-lobby')
 
     # 6. Modal Add Friend dialog over Internet Lobby
     g.woninternet(6, 'Add Friend dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1, 'Add Friend dialog open', 30)
+    g.wait_lobby(
+        lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and s.get('won_dialog') == 'add_friend',
+        'Add Friend dialog open', 30,
+    )
     time.sleep(1)
     g.capture('dialog-add-friend')
     g.woninternet(7, 'close Add Friend dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0, 'Add Friend dialog closed', 30)
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and s.get('won_dialog') == 'none',
+                 'Add Friend dialog closed', 30)
 
     # Return to LoginScreen so Other Multiplayer -> LAN proceeds identically
     g.woninternet(8, 'return to LoginScreen')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['login'] == 1, 'LoginScreen restored', 30)
+    g.wait_lobby(
+        lambda s: s['lobby'] is not None and s['lobby']['login'] == 1 and s.get('won_subview') == 'login',
+        'LoginScreen restored', 30,
+    )
     time.sleep(0.5)
 
 

@@ -59,6 +59,16 @@ EXPECTED_EDITOR_STATE = {
     'editor-instructions-tab': dict(editor_tab=6),
 }
 
+# Expected WON Internet sub-view and active modal dialog kind for each WON Internet milestone.
+EXPECTED_WON_INTERNET_STATE = {
+    'host-internet-login': dict(won_subview='login', won_dialog='none'),
+    'host-internet-create-account': dict(won_subview='create_account', won_dialog='none'),
+    'host-internet-tou': dict(won_dialog='tou'),
+    'host-internet-credits': dict(won_dialog='credits'),
+    'host-internet-lobby': dict(won_subview='internet_lobby', won_dialog='none'),
+    'host-dialog-add-friend': dict(won_subview='internet_lobby', won_dialog='add_friend'),
+}
+
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
 # to each other on either A (toolkit) or B (iced).
 DISTINCT_MILESTONE_GROUPS = (
@@ -92,6 +102,15 @@ DISTINCT_MILESTONE_GROUPS = (
      'post-game-epoch', 'post-game-society', 'post-game-misc'),
     ('scenario-intro', 'scenario-intro-hints', 'scenario-intro-history', 'scenario-intro-map'),
     ('civ-builder', 'civ-name', 'civ-save', 'civ-load'),
+    (
+        'host-lobby-open',
+        'host-internet-login',
+        'host-internet-create-account',
+        'host-internet-tou',
+        'host-internet-credits',
+        'host-internet-lobby',
+        'host-dialog-add-friend',
+    ),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -460,6 +479,8 @@ def parse_ui_state(text):
         iced_trigger_sub=None,
         iced_players_page=None,
         iced_ui_hidden=None,
+        won_subview=None,
+        won_dialog=None,
     )
     for line in text.splitlines():
         p = line.split()
@@ -484,6 +505,9 @@ def parse_ui_state(text):
                 if len(p) >= 8 and p[4] == 'iced_players_page' and p[6] == 'iced_ui_hidden':
                     info['iced_players_page'] = int(p[5])
                     info['iced_ui_hidden'] = int(p[7])
+            elif p[:1] == ['wonstate'] and len(p) >= 5 and p[1] == 'subview' and p[3] == 'dialog':
+                info['won_subview'] = p[2]
+                info['won_dialog'] = p[4]
         except (IndexError, ValueError):
             pass
     return info
@@ -572,6 +596,8 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
         iced_trigger_sub=None,
         iced_players_page=None,
         iced_ui_hidden=None,
+        won_subview=None,
+        won_dialog=None,
     )
     txt = bmp_path.with_suffix('.txt') if bmp_path is not None else (ev_dir / f'{name}.txt')
     if txt.is_file():
@@ -602,6 +628,10 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
             state['iced_players_page'] = int(row['iced_players_page'])
         if row.get('iced_ui_hidden') is not None:
             state['iced_ui_hidden'] = int(row['iced_ui_hidden'])
+        if row.get('won_subview') is not None:
+            state['won_subview'] = str(row['won_subview'])
+        if row.get('won_dialog') is not None:
+            state['won_dialog'] = str(row['won_dialog'])
     return state
 
 
@@ -672,10 +702,10 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
         if 'editor_players_page' in exp_ed:
             exp_pp = exp_ed['editor_players_page']
             pp_a, pp_b = state_a.get('editor_players_page'), state_b.get('editor_players_page')
-            if (pp_a is not None or pp_b is not None) and (pp_a != exp_pp or pp_b != exp_pp):
+            if pp_a != exp_pp or pp_b != exp_pp:
                 issues.append(f'players sub-page mismatch: expected {exp_pp} (A={pp_a}, B={pp_b})')
             iced_pp_b = state_b.get('iced_players_page')
-            if iced_pp_b is not None and iced_pp_b != exp_pp:
+            if iced_pp_b != exp_pp:
                 issues.append(f'iced probe players sub-page mismatch: expected {exp_pp} (B_iced={iced_pp_b})')
         if 'editor_ui_hidden' in exp_ed:
             exp_h = exp_ed['editor_ui_hidden']
@@ -685,6 +715,19 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
             iced_h_b = state_b.get('iced_ui_hidden')
             if iced_h_b != exp_h:
                 issues.append(f'iced probe ui_hidden mismatch: expected {exp_h} (B_iced={iced_h_b})')
+
+    exp_won = EXPECTED_WON_INTERNET_STATE.get(name)
+    if exp_won is not None:
+        if 'won_subview' in exp_won:
+            exp_sv = exp_won['won_subview']
+            sv_a, sv_b = state_a.get('won_subview'), state_b.get('won_subview')
+            if sv_a != exp_sv or sv_b != exp_sv:
+                issues.append(f'won subview mismatch: expected {exp_sv} (A={sv_a}, B={sv_b})')
+        if 'won_dialog' in exp_won:
+            exp_dlg = exp_won['won_dialog']
+            dlg_a, dlg_b = state_a.get('won_dialog'), state_b.get('won_dialog')
+            if dlg_a != exp_dlg or dlg_b != exp_dlg:
+                issues.append(f'won dialog mismatch: expected {exp_dlg} (A={dlg_a}, B={dlg_b})')
 
     if gameplay:
         gp_ok, gp_reason = check_gameplay_state(state_a, state_b)
