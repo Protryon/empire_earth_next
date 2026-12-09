@@ -2337,9 +2337,8 @@ pub(crate) fn mf_unit_load(call: usize, unit: u32) {
 }
 
 pub(crate) fn mf_ghost_of_node(call: usize) {
-    let node = fc(call).o.mNode as usize;
-    // SAFETY: live tech node
-    let unit_class = unsafe { (*crate::tech_tree::objects::node_data(node)).mUnitClass as i64 };
+    let node = fc(call).o.mNode.expect("the form's tech node");
+    let unit_class = crate::tech_tree::objects::nd(node).mUnitClass as i64;
     let pl = es_direct::current_player() as *mut c_void;
     // SAFETY: live tech node and current player
     sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
@@ -2699,8 +2698,7 @@ pub(crate) fn mg_complex_rally(complex: usize) -> bool {
 }
 
 pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
-    // SAFETY: live tech node
-    let id = unsafe { (*crate::tech_tree::objects::node_data(node)).mID };
+    let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mID;
     r::cx(complex).mBuildQueue.iter().any(|e| e.mTechnology == id)
 }
 
@@ -3058,8 +3056,7 @@ pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
 }
 
 pub(crate) fn sbt_node_calamity_class(node: usize) -> usize {
-    // SAFETY: live tech node
-    let cal = unsafe { (*crate::tech_tree::objects::node_data(node)).mCalamity as u32 };
+    let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node)).mCalamity;
     let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
     crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, cal) as usize
 }

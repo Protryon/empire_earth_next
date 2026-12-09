@@ -85,6 +85,21 @@ const FONTS: [(u8, bool, i64, i64); 38] = [
     (3, false, 72, 1522),
 ];
 
+/// The global fonts the scenario editor's screens draw with, by their place in [`FONTS`]: `gU531930` (Arial 10:
+/// `gSeplScreenFont`'s small font, `EE_SCREENS_SEPL_FONT_530`) and `gU531938` (Arial 14: the large font,
+/// `EE_SCREENS_SEPL_FONT_538`).
+pub(crate) const FONT_U531930: usize = 2;
+pub(crate) const FONT_U531934: usize = 3;
+pub(crate) const FONT_U531938: usize = 4;
+/// `gFontArial18` (the editor's `EE_SCREENS_SEPL_FONT_ARIAL18`).
+pub(crate) const FONT_ARIAL18: usize = 6;
+
+/// The global font `k`'s family (0 Arial, 1 Times New Roman, 2 Courier New, 3 Tahoma), boldness and size ([`FONTS`]).
+pub(crate) fn global_font(k: usize) -> (u8, bool, i64) {
+    let (family, bold, size, _) = FONTS[k];
+    (family, bold, size)
+}
+
 /// The font globals in [`FONTS`] order (were Empire Earth.cpp's `kFonts`).
 fn font_slot(k: usize) -> &'static core::sync::atomic::AtomicPtr<c_void> {
     use super::globals as g;

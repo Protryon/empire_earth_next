@@ -178,7 +178,7 @@ class Game(fixture_driver.Game):
             env['EE_GX_NULL3D'] = str(a.render_key_ms)
         if getattr(a, 'exercise', None) in ('scenes', 'iced') or a.seed is not None:
             # deterministic scenes/iced/seeded compares: the terrain's colour fractal seeded with 1, not the clock
-            # (ge/tmobj.rs: set but empty, EE_SIM_CAPTURE opens no capture file)
+            # (renderer/terrain_state.rs: set but empty, EE_SIM_CAPTURE opens no capture file)
             env['EE_SIM_CAPTURE'] = ''
         if not WINDOWS:
             env['EE_DATA_ROOT'] = str(STAGE)

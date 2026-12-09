@@ -903,7 +903,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 let (pl, cls) = (crate::gamecpp::records::unit_player(p[2]), crate::gamecpp::records::unit_class(p[2]));
                 let tech = (*crate::gamecpp::records::uc_fields(cls)).mTechnology;
                 let node = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), tech);
-                let wt = crate::tech_tree::objects::ee_gamecpp_tech_obj_unit_class(node as *mut c_void, 0);
+                let wt = crate::tech_tree::objects::unit_class(node.expect("the tree's tech node"), 0);
                 (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mBuildGate.wall_type = wt as i32;
             }
             EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {

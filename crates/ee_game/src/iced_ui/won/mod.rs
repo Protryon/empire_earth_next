@@ -4,6 +4,7 @@
 
 use super::ScreenId;
 
+pub(crate) mod fonts;
 pub(super) mod layout;
 pub(super) mod skin;
 

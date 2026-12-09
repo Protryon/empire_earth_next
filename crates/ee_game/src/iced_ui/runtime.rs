@@ -1,11 +1,13 @@
 //! Graphics-thread iced screen instances, runtime, and per-frame rendering (`draw_frame`).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use ee_iced::Element;
 use iced_core::{Event, Point, Size};
 
 use super::mailbox::{mailbox, OpenedTexts, ScreenAction, ScreenMessage};
+use super::ui_db::UiDb;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     debug_out, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu,
@@ -152,6 +154,32 @@ impl Screen {
             Screen::WonDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
             Screen::WonStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonStaging),
             Screen::ModalDialog(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::ModalDialog),
+        }
+    }
+
+    /// The scale the frame is drawn at, for the screens whose text depends on it (the drop shadow's offset).
+    fn set_render_scale(&mut self, scale: f32) {
+        match self {
+            Screen::CampaignEditor(s) => s.set_render_scale(scale),
+            Screen::FilePicker(s) => s.set_render_scale(scale),
+            Screen::ModalDialog(s) => s.set_render_scale(scale),
+            Screen::CampaignScenario(s) => s.set_render_scale(scale),
+            Screen::ChatInput(s) => s.set_render_scale(scale),
+            Screen::ChatLog(s) => s.set_render_scale(scale),
+            Screen::CivBuilder(s) => s.set_render_scale(scale),
+            Screen::CivChoice(s) => s.set_render_scale(scale),
+            Screen::CustomCampaign(s) => s.set_render_scale(scale),
+            Screen::Diplomacy(s) => s.set_render_scale(scale),
+            Screen::EditorSubscreens(s) => s.set_render_scale(scale),
+            Screen::PauseMenu(s) => s.set_render_scale(scale),
+            Screen::PostGame(s) => s.set_render_scale(scale),
+            Screen::RandomMap(s) => s.set_render_scale(scale),
+            Screen::ScenarioEditor(s) => s.set_render_scale(scale),
+            Screen::Settings(s) => s.set_render_scale(scale),
+            Screen::WonStaging(s) => s.set_render_scale(scale),
+            Screen::Hud(s) => s.set_render_scale(scale),
+            Screen::ScenarioIntro(s) => s.set_render_scale(scale),
+            _ => {}
         }
     }
 
@@ -317,6 +345,8 @@ pub(super) struct Runtime {
     won_internet_assets: Option<won_internet::Assets>,
     won_dialogs_assets: Option<won_dialogs::Assets>,
     won_staging_assets: Option<won_staging::Assets>,
+    /// the UI database's forms, fonts and controls (`Data/db`, read when the first screen that needs them opens)
+    ui_db: Option<Rc<UiDb>>,
     modal_dialog_assets: Option<modal_dialog::Assets>,
     /// the screens up, bottom first (as the mailbox's stack)
     pub(super) layers: Vec<Screen>,
@@ -356,14 +386,29 @@ impl Runtime {
             won_internet_assets: None,
             won_dialogs_assets: None,
             won_staging_assets: None,
+            ui_db: None,
             modal_dialog_assets: None,
             layers: Vec::new(),
         }
     }
 
+    /// The UI database (`Data/db`'s `dbuiforms`, `dbuifonts`, `dbuicontrols`, compiled once for this runtime).
+    fn ui_db(&mut self) -> Result<Rc<UiDb>, String> {
+        if let Some(db) = &self.ui_db {
+            return Ok(db.clone());
+        }
+        let db = Rc::new(UiDb::load_game()?);
+        self.ui_db = Some(db.clone());
+        Ok(db)
+    }
+
     fn ensure_fonts(&mut self) {
         if !self.fonts_loaded {
-            self.host_fallback_fonts = theme::load_runtime_fonts();
+            self.host_fallback_fonts = theme::load_runtime_fonts().unwrap_or_else(|problem| {
+                // the translation's text draws as boxes without its font: say so where it shows (the game's log)
+                debug_out(&format!("iced: ERROR: {problem}\n"));
+                Vec::new()
+            });
             // Always drop host/system fonts (in both normal runs and blank-glyph runs) so text shapes identically
             // on every machine and normal/blank captures share the exact same built-in font set.
             ee_iced::forget_system_fonts();
@@ -477,7 +522,8 @@ impl Runtime {
                 let assets = match self.settings_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = settings::Assets::load().map_err(|e| (ScreenId::Settings, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Settings, e))?;
+                        let loaded = settings::Assets::load(&db).map_err(|e| (ScreenId::Settings, e))?;
                         self.settings_assets = Some(loaded.clone());
                         loaded
                     }
@@ -493,7 +539,8 @@ impl Runtime {
                 let assets = match self.random_map_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = random_map::Assets::load().map_err(|e| (ScreenId::RandomMap, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::RandomMap, e))?;
+                        let loaded = random_map::Assets::load(&db).map_err(|e| (ScreenId::RandomMap, e))?;
                         self.random_map_assets = Some(loaded.clone());
                         loaded
                     }
@@ -530,7 +577,8 @@ impl Runtime {
                 let assets = match self.file_picker_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = file_picker::Assets::load().map_err(|e| (id, e))?;
+                        let db = self.ui_db().map_err(|e| (id, e))?;
+                        let loaded = file_picker::Assets::load(&db).map_err(|e| (id, e))?;
                         self.file_picker_assets = Some(loaded.clone());
                         loaded
                     }
@@ -546,7 +594,8 @@ impl Runtime {
                 let assets = match self.pause_menu_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = pause_menu::Assets::load().map_err(|e| (ScreenId::PauseMenu, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::PauseMenu, e))?;
+                        let loaded = pause_menu::Assets::load(&db).map_err(|e| (ScreenId::PauseMenu, e))?;
                         self.pause_menu_assets = Some(loaded.clone());
                         loaded
                     }
@@ -562,7 +611,8 @@ impl Runtime {
                 let assets = match self.chat_log_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = chat_log::Assets::load().map_err(|e| (ScreenId::ChatLog, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ChatLog, e))?;
+                        let loaded = chat_log::Assets::load(&db).map_err(|e| (ScreenId::ChatLog, e))?;
                         self.chat_log_assets = Some(loaded.clone());
                         loaded
                     }
@@ -578,7 +628,8 @@ impl Runtime {
                 let assets = match self.post_game_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = post_game::Assets::load().map_err(|e| (ScreenId::PostGame, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::PostGame, e))?;
+                        let loaded = post_game::Assets::load(&db).map_err(|e| (ScreenId::PostGame, e))?;
                         self.post_game_assets = Some(loaded.clone());
                         loaded
                     }
@@ -594,7 +645,8 @@ impl Runtime {
                 let assets = match self.civ_builder_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = civ_builder::Assets::load().map_err(|e| (ScreenId::CivBuilder, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CivBuilder, e))?;
+                        let loaded = civ_builder::Assets::load(&db).map_err(|e| (ScreenId::CivBuilder, e))?;
                         self.civ_builder_assets = Some(loaded.clone());
                         loaded
                     }
@@ -610,7 +662,8 @@ impl Runtime {
                 let assets = match self.hud_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = hud::Assets::load().map_err(|e| (ScreenId::Hud, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Hud, e))?;
+                        let loaded = hud::Assets::load(&db).map_err(|e| (ScreenId::Hud, e))?;
                         self.hud_assets = Some(loaded.clone());
                         loaded
                     }
@@ -658,7 +711,8 @@ impl Runtime {
                 let assets = match self.scenario_intro_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = scenario_intro::Assets::load().map_err(|e| (ScreenId::ScenarioIntro, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ScenarioIntro, e))?;
+                        let loaded = scenario_intro::Assets::load(&db).map_err(|e| (ScreenId::ScenarioIntro, e))?;
                         self.scenario_intro_assets = Some(loaded.clone());
                         loaded
                     }
@@ -674,7 +728,8 @@ impl Runtime {
                 let assets = match self.diplomacy_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = diplomacy::Assets::load().map_err(|e| (ScreenId::Diplomacy, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Diplomacy, e))?;
+                        let loaded = diplomacy::Assets::load(&db).map_err(|e| (ScreenId::Diplomacy, e))?;
                         self.diplomacy_assets = Some(loaded.clone());
                         loaded
                     }
@@ -708,7 +763,8 @@ impl Runtime {
                 let assets = match self.custom_campaign_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = custom_campaign::Assets::load().map_err(|e| (ScreenId::CustomCampaign, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CustomCampaign, e))?;
+                        let loaded = custom_campaign::Assets::load(&db).map_err(|e| (ScreenId::CustomCampaign, e))?;
                         self.custom_campaign_assets = Some(loaded.clone());
                         loaded
                     }
@@ -726,7 +782,9 @@ impl Runtime {
                 let assets = match self.campaign_scenario_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = campaign_scenario::Assets::load().map_err(|e| (ScreenId::CampaignScenario, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CampaignScenario, e))?;
+                        let loaded =
+                            campaign_scenario::Assets::load(&db).map_err(|e| (ScreenId::CampaignScenario, e))?;
                         self.campaign_scenario_assets = Some(loaded.clone());
                         loaded
                     }
@@ -744,7 +802,8 @@ impl Runtime {
                 let assets = match self.civ_choice_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = civ_choice::Assets::load().map_err(|e| (ScreenId::CivChoice, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CivChoice, e))?;
+                        let loaded = civ_choice::Assets::load(&db).map_err(|e| (ScreenId::CivChoice, e))?;
                         self.civ_choice_assets = Some(loaded.clone());
                         loaded
                     }
@@ -760,7 +819,8 @@ impl Runtime {
                 let assets = match self.chat_input_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = chat_input::Assets::load().map_err(|e| (ScreenId::ChatInput, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ChatInput, e))?;
+                        let loaded = chat_input::Assets::load(&db).map_err(|e| (ScreenId::ChatInput, e))?;
                         self.chat_input_assets = Some(loaded.clone());
                         loaded
                     }
@@ -810,7 +870,8 @@ impl Runtime {
                 let assets = match self.campaign_editor_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = campaign_editor::Assets::load().map_err(|e| (ScreenId::CampaignEditor, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CampaignEditor, e))?;
+                        let loaded = campaign_editor::Assets::load(&db).map_err(|e| (ScreenId::CampaignEditor, e))?;
                         self.campaign_editor_assets = Some(loaded.clone());
                         loaded
                     }
@@ -910,7 +971,8 @@ impl Runtime {
                 let assets = match self.modal_dialog_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = modal_dialog::Assets::load().map_err(|e| (ScreenId::ModalDialog, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::ModalDialog, e))?;
+                        let loaded = modal_dialog::Assets::load(&db).map_err(|e| (ScreenId::ModalDialog, e))?;
                         self.modal_dialog_assets = Some(loaded.clone());
                         loaded
                     }
@@ -1262,7 +1324,7 @@ pub fn draw_frame() {
                 _ => {}
             }
         }
-        let (layers, overlay) = (&rt.layers, &mut rt.overlay);
+        let (layers, overlay) = (&mut rt.layers, &mut rt.overlay);
         crate::rts::frame::overlay(&mut |t| {
             let target = ee_iced::Target {
                 adapter: t.adapter,
@@ -1273,6 +1335,11 @@ pub fn draw_frame() {
                 physical: t.physical,
                 logical: t.logical,
             };
+            // the frame's scale, handed to the screens before they lay out (no ambient state)
+            let scale = target.scale();
+            for screen in layers.iter_mut() {
+                screen.set_render_scale(scale);
+            }
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
             messages =
                 overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {

@@ -152,12 +152,12 @@ fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::N
 
 /// A node's `mData->mUnitClass` (None: no data)
 fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
-    Some(n.data()?.get().mUnitClass)
+    Some(n.data()?.mUnitClass)
 }
 
 /// The live node `node`'s `mButton`
 fn node_button(node: u64) -> Option<*mut c_void> {
-    crate::units::rec::with_node(node, |n| n.fields().get().mButton.cast())
+    crate::units::rec::with_node(node, |n| n.fields().mButton.cast())
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
