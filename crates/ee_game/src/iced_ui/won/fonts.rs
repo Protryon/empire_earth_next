@@ -39,7 +39,7 @@ impl LobbyFont {
     /// The font's pixel size on a surface drawn at `scale` (`EeWonPlatFont::new` / `for_scale`: `MulDiv(points, 96,
     /// 72)`, times the scale, rounded).
     pub fn px(&self, scale: f32) -> u32 {
-        let base = mul_div_round(self.points, 96, 72);
+        let base = points_to_px(self.points);
         if scale == 1.0 {
             return base.max(1) as u32;
         }
@@ -47,11 +47,11 @@ impl LobbyFont {
     }
 }
 
-/// `MulDiv`: `a * b / c` rounded half away from zero (`ee_won_gui::platfont::mul_div_round`).
-fn mul_div_round(a: i32, b: i32, c: i32) -> i32 {
-    let p = a as i64 * b as i64;
-    let half = (c / 2) as i64;
-    ((if p >= 0 { p + half } else { p - half }) / c as i64) as i32
+/// A point size as GDI's character height at 96 dpi (`MulDiv(points, 96, 72)`, rounded half away from zero, as
+/// `ee_won_gui::platfont` sizes the lobby's fonts).
+fn points_to_px(points: i32) -> i32 {
+    let p = points as i64 * 96;
+    ((if p >= 0 { p + 36 } else { p - 36 }) / 72) as i32
 }
 
 /// A translation's six fonts.
