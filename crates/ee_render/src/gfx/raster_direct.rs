@@ -176,13 +176,23 @@ pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
     unsafe { *ptr(m, EeGeModPtr::BoundingRadii).cast::<f32>() }
 }
 
+/// What a material holding the texture `t` shows (the table's resolver, `EeGfxRaster::material_texture`).
+type TextureOf = unsafe fn(EeGfxModel) -> Option<MaterialTexture>;
+
+fn texture_of(t: EeGfxModel, resolve: TextureOf) -> Option<MaterialTexture> {
+    // SAFETY: a live GETexture (the draws'), or null
+    unsafe { resolve(t) }
+}
+
 /// `GetMaterial(0)->SetTexture(texture, screen)` (in the draw state: R4.5b step 2).
-pub(crate) fn material_texture(m: EeGfxModel, texture: Option<MaterialTexture>) {
+pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+    let texture = texture_of(t, resolve);
     edit_draw(m, |d, path| d.set_material_texture(path, 0, texture));
 }
 
 /// `SetTexture(texture, screen)`: every material's, the sub-models' too (in the draw state).
-pub(crate) fn own_texture(m: EeGfxModel, texture: Option<MaterialTexture>) {
+pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+    let texture = texture_of(t, resolve);
     // the paths of `m` and of all its sub-models below it, each with its material count
     let mut paths = Vec::new();
     let mut queue = vec![(m, edit_draw(m, |_, path| path.to_vec()))];
@@ -392,9 +402,9 @@ fn texture_index(mat: *mut EeGeMat) -> u32 {
 
 /// A unit model's frame textures (EEROUnits::DrawUnitModel 0x515cc7: past the frame count, frame 0): for each
 /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
-/// the draw state as `texture_of` gives each frame's texture. (The original set the sub-models' frames again for
+/// the draw state as `resolve` gives each frame's texture. (The original set the sub-models' frames again for
 /// each material after the first: the same frames each time.)
-pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, texture_of: impl Fn(EeGfxModel) -> Option<MaterialTexture>) {
+pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
     let count = val(m, EeGeModVal::MaterialCount);
     if t.is_null() || count <= 1 {
         return;
@@ -405,7 +415,7 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, texture_of: impl Fn(E
     for i in 1..count {
         let index = texture_index(material(m, i));
         let frame = if index < frames { frame_texture(t, index) } else { frame_texture(t, 0) };
-        sets.push((own.clone(), i, texture_of(frame)));
+        sets.push((own.clone(), i, texture_of(frame, resolve)));
     }
     for s in 0..val(m, EeGeModVal::SubModelCount) as u32 {
         let sub = sub_model(m, s);
@@ -414,7 +424,7 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, texture_of: impl Fn(E
         for j in 0..val(sub, EeGeModVal::MaterialCount) {
             let index = texture_index(material(sub, j));
             if index < frames {
-                sets.push((path.clone(), j, texture_of(frame_texture(t, index))));
+                sets.push((path.clone(), j, texture_of(frame_texture(t, index), resolve)));
             }
         }
     }

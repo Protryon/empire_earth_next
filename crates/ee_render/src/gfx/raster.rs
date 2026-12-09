@@ -397,8 +397,7 @@ impl Raster for &EeGfxRaster {
         (self.model_draw)(model, opacity)
     }
     fn model_texture(&mut self, model: EeGfxModel, texture: EeGfxModel) {
-        // SAFETY: the draws' live texture
-        raster_direct::material_texture(model, unsafe { (self.material_texture)(texture) })
+        raster_direct::material_texture(model, texture, self.material_texture)
     }
     fn model_scroll_v(&mut self, model: EeGfxModel, delta: f32) {
         raster_direct::scroll_v(model, delta)
@@ -410,8 +409,7 @@ impl Raster for &EeGfxRaster {
         raster_direct::color(model, color)
     }
     fn model_own_texture(&mut self, model: EeGfxModel, texture: EeGfxModel) {
-        // SAFETY: the draws' live texture
-        raster_direct::own_texture(model, unsafe { (self.material_texture)(texture) })
+        raster_direct::own_texture(model, texture, self.material_texture)
     }
     fn camera(&mut self) -> GeTransformation {
         (self.camera)()
@@ -618,8 +616,7 @@ impl Raster for &EeGfxRaster {
         self.rast().set_fog_range(start, end)
     }
     fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxModel) {
-        // SAFETY: the frames of the draws' live texture
-        raster_direct::frame_textures(model, texture, |frame| unsafe { (self.material_texture)(frame) })
+        raster_direct::frame_textures(model, texture, self.material_texture)
     }
     fn group_color(&mut self, object: EeGfxModel, color: EeGfxColor, part: u32) {
         raster_direct::group_color(object, color, part)

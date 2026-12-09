@@ -59,6 +59,7 @@ pub unsafe fn material_texture(
     #[cfg(not(test))]
     {
         use ee_render::ge::cppobj;
+        use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture};
         use ee_render::gx::ffi::with_renderer;
         use ee_render::renderer::textures::MaterialTexture;
 
@@ -260,7 +261,6 @@ mod live {
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat};
-    use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture};
     use ee_render::gfx::raster::EeGfxModel;
     use ee_render::gx::ffi::with_renderer;
     use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
