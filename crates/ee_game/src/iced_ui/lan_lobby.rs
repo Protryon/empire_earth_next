@@ -1855,27 +1855,22 @@ impl LanLobbyScreen {
             size,
             NineSlicePanel::new(won.dialog_back.clone(), sx, sy),
         ));
+        // the lobby's PasswordDialog at 1024 x 768 (measured from its frame): the title and close button on the top
+        // row, the separator under them, the password input (no label) the dialog's width, OK and Cancel centred
+        // below it 10 apart
         layers.push(place_design(
-            [383.0, 300.0, 616.0, 320.0],
+            [407.0, 333.0, 590.0, 353.0],
             size,
             text(t.password_title.clone()).size((14.0 * sy).max(10.0)).font(bold()).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [622.0, 300.0, 642.0, 320.0],
+            [596.0, 333.0, 616.0, 353.0],
             size,
             WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelJoin)),
         ));
-        layers.push(place_design([378.0, 322.0, 618.0, 326.0], size, EtchedSeparator));
-
+        layers.push(place_design([402.0, 357.0, 591.0, 360.0], size, EtchedSeparator));
         layers.push(place_design(
-            [383.0, 344.0, 466.0, 368.0],
-            size,
-            container(text(t.password.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center),
-        ));
-        layers.push(place_design(
-            [470.0, 344.0, 639.0, 368.0],
+            [407.0, 364.0, 617.0, 386.0],
             size,
             Self::input(
                 "lan_join_password",
@@ -1891,18 +1886,14 @@ impl LanLobbyScreen {
         let ok_btn: Element<'_, Message, R> = WonButton::new(won.option_button.clone(), t.ok.clone(), lbl_px, sx, sy)
             .on_press(Message::ConfirmJoin)
             .into();
-        layers.push(place_design(
-            [397.0, 404.0, 507.0, 434.0],
-            size,
-            ProbeWrap::new("lan_join_confirm", t.ok.clone(), ok_btn),
-        ));
+        layers.push(place_design([407.0, 393.0, 507.0, 423.0], size, ProbeWrap::new("lan_join_confirm", t.ok.clone(), ok_btn)));
 
         let cancel_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.cancel.clone(), lbl_px, sx, sy)
                 .on_press(Message::CancelJoin)
                 .into();
         layers.push(place_design(
-            [515.0, 404.0, 625.0, 434.0],
+            [517.0, 393.0, 617.0, 423.0],
             size,
             ProbeWrap::new("lan_join_cancel", t.cancel.clone(), cancel_btn),
         ));

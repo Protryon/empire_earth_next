@@ -812,6 +812,40 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(lobby_options_chat, lobby_options_friends);
 }
 
+/// The lobby's message boxes and prompts the live LAN gate shows (the wrong password's message, the dissolve
+/// question) and their siblings: each its own golden, each unlike the others.
+#[test]
+fn pixels_message_boxes_and_prompts_golden_hashes() {
+    theme::load_test_fonts();
+    let shots = [
+        (
+            "won_dialog_error",
+            WonDialog::Error(ErrorScreen::new("Join Game Error", "The password you entered is not correct.", false)),
+        ),
+        (
+            "won_dialog_confirm",
+            WonDialog::Confirm(ConfirmDialog::yes_no("Leave Game", "Do you want to dissolve this game?")),
+        ),
+        ("won_dialog_status", WonDialog::Status(StatusDialog::new("Joining Game", "Connecting to the game...", true))),
+        ("won_dialog_password", WonDialog::Password(PasswordDialog::new("This game requires a password."))),
+        ("won_dialog_lan_name", WonDialog::LanName(LanNameDialog::new("lanhost"))),
+        ("won_dialog_lan_port", WonDialog::LanPort(LanPortDialog::new(8585, 33334))),
+    ];
+    let hashes: Vec<String> = shots
+        .into_iter()
+        .map(|(name, dialog)| {
+            let s = screen(dialog);
+            let mut ui = sim(&s);
+            check_golden(&mut ui, name)
+        })
+        .collect();
+    for (i, a) in hashes.iter().enumerate() {
+        for b in &hashes[i + 1..] {
+            assert_ne!(a, b, "two dialogs drew the same pixels");
+        }
+    }
+}
+
 #[test]
 fn dialog_controls_dispatch_expected_actions() {
     let mut s = screen(WonDialog::DirectConnect(sample_direct_connect()));

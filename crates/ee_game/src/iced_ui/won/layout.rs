@@ -284,7 +284,9 @@ impl WonLayout {
             col_players_w: 70.0,
             col_ping_w: 50.0,
             create_modal: [353.0, 257.0, 670.0, 511.0],
-            password_modal: [353.0, 290.0, 669.0, 466.0],
+            // the lobby's PasswordDialog (PasswordDialog.cfg in GenericDialog.cfg, sized by its 150-wide input and its
+            // two 100-wide buttons), measured from the lobby's own frame at 1024 x 768
+            password_modal: [377.0, 324.0, 647.0, 443.0],
         };
         let options = LanOptionsLayout {
             outer_frame: [9.0, 104.0, 1015.0, 687.0],
