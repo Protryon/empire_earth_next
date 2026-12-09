@@ -28,7 +28,6 @@ use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
-use ee_sim::world::WorldRead;
 
 use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::{
@@ -315,7 +314,7 @@ enum RoCmd<'a> {
         &'a mut f32,
     ),
     FillUnitFields(
-        &'a WorldRead,
+        &'a ee_sim::World,
         ee_sim::world::UnitView<'a>,
         *mut ee_render::gfx::fill::EeGfxFillUnit,
         &'a ee_render::gfx::fill::EeGfxFillFrame,
@@ -353,8 +352,8 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                 *out_w = ee_render::gfx::ffi_scene::ee_gfx_capture_ground_circle(ground, x, y, r, pts);
                 0
             }
-            RoCmd::FillUnitFields(t, view, head, frame, out) => {
-                *out = fill_unit_fields(t, view, head, frame, &mut GameFill);
+            RoCmd::FillUnitFields(world, view, head, frame, out) => {
+                *out = fill_unit_fields(world, view, head, frame, &mut GameFill);
                 0
             }
         }
@@ -1004,15 +1003,20 @@ impl FillHost for GameFill {
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
         scaffolding_model(class as P, player as usize) as u64
     }
-    fn unit(&mut self, id: i32) -> u64 {
-        super::map::world_unit(id as i64) as u64
+    fn unit(&mut self, world: &ee_sim::World, id: i32) -> u64 {
+        u32::try_from(id)
+            .ok()
+            .and_then(|raw| world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(raw)))
+            .and_then(|uid| world.units().handle_of(uid))
+            .unwrap_or(0)
     }
-    fn waypoint(&mut self, carrier: u64, x: i32, y: i32) -> EeGfxFillPoint {
+    fn waypoint(&mut self, world: &ee_sim::World, carrier: u64, x: i32, y: i32) -> EeGfxFillPoint {
         let mut point = EeGfxFillPoint::default();
-        // SAFETY: a live complex unit
-        if let Some(waypoint) = ee_sim::units::waypoints::waypoint_at_tile(carrier, x, y) {
-            point.found = true;
-            point.point = waypoint.location;
+        if let Some(uid) = world.units().id_of_handle(carrier) {
+            if let Some(waypoint) = ee_sim::units::waypoints::waypoint_at_tile_in(world, uid, x, y) {
+                point.found = true;
+                point.point = waypoint.location;
+            }
         }
         point
     }
@@ -1073,15 +1077,13 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     list_unit_at(out).head.source = source as u64;
     super::media_load(source, true);
     let frame = fill_frame(info);
-    // SAFETY: the graphics thread under the world's read lock; `unit` is live, `head` the render unit's head
-    let result = {
-        let t = WorldRead::begin();
-        let view = crate::gamecpp::records::arena_unit_view(&t, unit as u64).expect("a unit");
+    let result = ee_sim::world::game_hooks::with_world(|sim_world| {
+        let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
         let head = core::ptr::from_mut(&mut super::records::at_head_mut::<EeGfxListUnit>(out, 0).head);
         let mut r = ee_render::gfx::fill::EeGfxFillUnitResult::default();
-        exec_ro(RoCmd::FillUnitFields(&t, view, head, &frame, &mut r));
+        exec_ro(RoCmd::FillUnitFields(sim_world, view, head, &frame, &mut r));
         r
-    };
+    });
     info.fighting += result.fighting;
     if result.circle {
         let location = crate::gamecpp::records::with_unit(complex, |u| u.physical_model.location);
@@ -1112,11 +1114,10 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     fill_object_at(out).object = object as u64;
     super::media_load(object, true);
     let frame = fill_frame(info);
-    let selected = {
-        let t = WorldRead::begin();
-        let view = crate::gamecpp::records::arena_unit_view(&t, unit as u64).expect("a unit");
-        fill_object_fields(&t, view, fill_object_at(out), &frame, &mut transformation, &mut GameFill)
-    };
+    let selected = ee_sim::world::game_hooks::with_world(|sim_world| {
+        let view = ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64).expect("a unit");
+        fill_object_fields(sim_world, view, fill_object_at(out), &frame, &mut transformation, &mut GameFill)
+    });
     if selected {
         super::ro_lists::select_object(out);
     }
