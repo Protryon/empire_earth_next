@@ -18,9 +18,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder};
-use crate::ge::terrain_water::{self, WATER_GRID};
 use crate::ge::viewport::GeViewport;
+use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder};
+use crate::renderer::terrain_water::{self, WATER_GRID};
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
 use ee_sim::terrain::TerrainField;
 

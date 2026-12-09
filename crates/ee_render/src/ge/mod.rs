@@ -7,10 +7,9 @@
 //! `GETextureSet`'s grid (`texture.rs`), and the texture and model managers' decisions, names and texture pack
 //! (`managers.rs`) and the two managers, `GETexture`, `GEModel`, `GEBitmap` and `GEFontBitmap` whole (`manobj.rs`,
 //! `texobj.rs`, `texobj_tex.rs`, `modobj.rs`, `bmpobj.rs`, `fbobj.rs`) and `GETerrainMesh`'s drawing half (`tmobj.rs`,
-//! `terrain_water.rs`; its terrain, the heights, tiles, queries, edits and codec the simulation uses, is
-//! `ee_sim::terrain` since R0), `GEViewport`'s matrices, planes and
-//! frustum (`viewport.rs`), `UpdateVisibleTerrain` as a plan the
-//! C++ fills its lists from (`terrain_visible.rs`), `GEPhysicalModel`'s viewport test and its walks over the C++ models
+//! its water and visible plan under `renderer/`; its terrain, the heights, tiles, queries, edits and codec the
+//! simulation uses, is `ee_sim::terrain` since R0), `GEViewport`'s matrices, planes and
+//! frustum (`viewport.rs`), `GEPhysicalModel`'s viewport test and its walks over the C++ models
 //! (`physical_walk.rs`), `GEBitmap`'s and
 //! `GERhombus`'s corners and stretched coordinates (`bitmap.rs`), and the text: `GEText`'s extent and `GEFontBitmap`'s
 //! cell layout, alpha pass and draw plan (`font.rs`).
@@ -64,10 +63,6 @@ pub mod smallobj;
 /// `GEInitialize` and `GEShutdown`: the engine's start-up over one-statement C++ shims.
 pub mod startup;
 pub mod surface_px;
-pub mod terrain_visible;
-/// cbindgen:ignore
-pub mod terrain_volume;
-pub mod terrain_water;
 pub mod texobj;
 pub mod texobj_tex;
 pub mod texset;
