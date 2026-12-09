@@ -877,14 +877,22 @@ pub fn fixture_lines() -> String {
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
-    mailbox(|m| {
+    let ok = mailbox(|m| {
         if form == 0 || m.stack.is_empty() || m.top_form != form {
             return false;
         }
         let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
         true
-    })
+    });
+    #[cfg(not(test))]
+    if ok {
+        let manager = ui_manager();
+        if !manager.is_null() {
+            direct::manager_call(manager, EeUiManagerCall::RedrawAll, 0, 0, 0);
+        }
+    }
+    ok
 }
 
 /// The characters the fixture's `itype` clear deletes (more than any input takes).
