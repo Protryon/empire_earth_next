@@ -6,9 +6,8 @@
 //! D9), the pixel formats and a frame's store into a surface (`pixel.rs`), `GETexture`'s surface planning and
 //! `GETextureSet`'s grid (`texture.rs`), and the texture and model managers' decisions, names and texture pack
 //! (`managers.rs`) and the two managers, `GETexture`, `GEModel`, `GEBitmap` and `GEFontBitmap` whole (`manobj.rs`,
-//! `texobj.rs`, `texobj_tex.rs`, `modobj.rs`, `bmpobj.rs`, `fbobj.rs`) and `GETerrainMesh`'s drawing half (`tmobj.rs`,
-//! its water and visible plan under `renderer/`; its terrain, the heights, tiles, queries, edits and codec the
-//! simulation uses, is `ee_sim::terrain` since R0), `GEViewport`'s matrices, planes and
+//! `texobj.rs`, `texobj_tex.rs`, `modobj.rs`, `bmpobj.rs`, `fbobj.rs`) (`GETerrainMesh`'s drawing half is the renderer's
+//! `terrain_state.rs`, its terrain `ee_sim::terrain`), `GEViewport`'s matrices, planes and
 //! frustum (`viewport.rs`), `GEPhysicalModel`'s viewport test and its walks over the C++ models
 //! (`physical_walk.rs`), `GEBitmap`'s and
 //! `GERhombus`'s corners and stretched coordinates (`bitmap.rs`), and the text: `GEText`'s extent and `GEFontBitmap`'s
@@ -65,10 +64,8 @@ pub mod startup;
 pub mod surface_px;
 pub mod texobj;
 pub mod texobj_tex;
-pub mod texset;
 /// cbindgen:ignore
 pub mod texture;
 pub mod texture_ffi;
-pub mod tmobj;
 // the value types' modules (lle/GERust.h's C ABI), under their old paths
 pub use crate::geval::{io, values, vertarr, viewport};

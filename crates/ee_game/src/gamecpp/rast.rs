@@ -18,9 +18,9 @@ use ee_render::ge::rastobj::{
 };
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
-use ee_render::ge::tmobj::EeGeTerrainMesh;
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
+use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 
 /// `kZBufferDisabled`.
@@ -102,8 +102,8 @@ enum RastCmd<'a> {
     Deactivate(Rast),
     VideoMemory(Rast, &'a mut u32),
     SetScreenId(Rast, u32),
-    LightTerrain(Rast, &'a EeGeTerrainMesh, &'a mut Option<ee_render::renderer::terrain::TerrainLights>),
-    TransformToCamera(Rast, &'a EeGeTerrainMesh, f32, bool, &'a mut (ee_render::renderer::terrain::Ripple, f32)),
+    LightTerrain(Rast, &'a TerrainRender, &'a mut Option<ee_render::renderer::terrain::TerrainLights>),
+    TransformToCamera(Rast, &'a TerrainRender, f32, bool, &'a mut (ee_render::renderer::terrain::Ripple, f32)),
     AmbientColor(Rast, &'a mut [f32; 3]),
     AmbientIntensity(Rast, &'a mut f32),
     DrawBitmap(Rast, usize),
@@ -367,7 +367,7 @@ impl Rast {
     }
     /// `Light(mesh)`: the visible terrain's vertices lit.
     /// The lights gathered (None with no visible tile row): the new renderer's terrain lights its points with them.
-    pub(crate) fn light_terrain(self, render: &EeGeTerrainMesh) -> Option<ee_render::renderer::terrain::TerrainLights> {
+    pub(crate) fn light_terrain(self, render: &TerrainRender) -> Option<ee_render::renderer::terrain::TerrainLights> {
         let mut out = None;
         exec(RastCmd::LightTerrain(self, render, &mut out));
         out
@@ -375,7 +375,7 @@ impl Rast {
     /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`.
     pub(crate) fn transform_to_camera(
         self,
-        render: &EeGeTerrainMesh,
+        render: &TerrainRender,
         scale: f32,
         water_only: bool,
     ) -> (ee_render::renderer::terrain::Ripple, f32) {
@@ -494,27 +494,31 @@ pub(crate) fn tex_reference(texture: usize) {
     super::reference_counted(texture);
 }
 
-// ---- the terrain mesh (GETerrainMesh's inline members over its Rust object)
+// ---- the terrain's render state (GETerrainMesh's drawing half: the map's render slot)
 
-/// A map's terrain mesh (`map->mTerrainMesh`'s Rust object).
-pub(crate) fn mesh_of(map: usize) -> *const EeGeTerrainMesh {
-    // SAFETY: a live map's record; its GETerrainMesh (no vtable) is the one pointer to its Rust object
-    *super::records::at_head_mut::<*const EeGeTerrainMesh>(crate::rts::map::map(map).terrain_mesh_handle(), 0)
-}
-
-/// The world's terrain mesh (`gWorld.mMap->mTerrainMesh`).
-pub(crate) fn world_mesh() -> *const EeGeTerrainMesh {
-    mesh_of(super::map::world_map())
+/// A new map's terrain render state, into its render slot (GE counts the textures' references).
+pub(crate) fn attach_render_terrain(map: &mut ee_sim::world::Map) {
+    map.render.set(TerrainRender::new(ee_render::ge::game_hosts::GE_TEXTURE_REFS));
 }
 
 /// A map's terrain render state (`map->mTerrainMesh`'s drawing half).
-pub(crate) fn render_terrain_of<'a>(map: usize) -> &'a EeGeTerrainMesh {
-    super::records::ref_of(mesh_of(map))
+pub(crate) fn render_terrain_of<'a>(map: usize) -> &'a TerrainRender {
+    crate::rts::map::map(map).render.get().expect("a map's terrain render state")
+}
+
+/// A map's terrain render state, to change (the map's set-up, the graphics thread's frame).
+pub(crate) fn render_terrain_of_mut<'a>(map: usize) -> &'a mut TerrainRender {
+    crate::rts::map::map_mut(map).render.get_mut().expect("a map's terrain render state")
 }
 
 /// The world's map's terrain render state.
-pub(crate) fn world_render_terrain() -> &'static EeGeTerrainMesh {
+pub(crate) fn world_render_terrain() -> &'static TerrainRender {
     render_terrain_of(super::map::world_map())
+}
+
+/// The world's map's terrain render state, to change.
+pub(crate) fn world_render_terrain_mut<'a>() -> &'a mut TerrainRender {
+    render_terrain_of_mut(super::map::world_map())
 }
 
 /// A map's terrain (`map->mTerrainMesh`'s height field: the map's own).

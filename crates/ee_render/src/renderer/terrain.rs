@@ -611,7 +611,7 @@ pub fn plan_window(plan: &VisiblePlan, size: (u32, u32)) -> Option<PointRect> {
     if plan.rows.is_empty() {
         return None;
     }
-    let side = crate::ge::tmobj::EE_GE_TM_SIDE as u32;
+    let side = crate::renderer::terrain_state::VISIBLE_SIDE as u32;
     let (x, y) = (plan.bottom_left_x, plan.bottom_left_y);
     if x >= size.0 || y >= size.1 {
         return None;

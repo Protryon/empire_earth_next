@@ -143,10 +143,7 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
         // SAFETY: the live user interface
         unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui().cast(), message, null_mut(), null_mut()) };
     };
-    let mesh = || {
-        // SAFETY: the world's live map's objects
-        unsafe { crate::rts::map::map_ref(records::g_rts().mMap as usize).terrain_mesh_handle() as *mut c_void }
-    };
+    let mesh = || crate::gamecpp::rast::render_terrain_of_mut(records::g_rts().mMap as usize);
     let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
