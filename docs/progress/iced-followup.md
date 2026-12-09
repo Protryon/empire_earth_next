@@ -361,7 +361,10 @@ family.
   it; the host's saved-game dialog over a staged file: Load refused (the lobby's box), Delete asks, deletes the file;
   the joiner's connect status held (fixture `wonhold`), the host's Start then Abort Launch returns both ends to the
   game room. New milestones: host-dialog-direct-connect, host-dialog-saved-games, host-dialog-connect,
-  joiner-dialog-connect; layouts measured from the lobby's frames.
+  joiner-dialog-connect; layouts measured from the lobby's frames. Measured (Windows, `gates.sh --iced`, 1024 x
+  768): host-dialog-connect 1.54%, joiner-dialog-connect 1.42% (PASS); host-dialog-direct-connect 2.33%,
+  host-dialog-saved-games 2.38% (FAIL: text residue, and under the file dialog the iced staging room's own 2.6%).
+  The prompts' 2 px input bevel and 15 px buttons left host-dialog-lan-name / -lan-port at 3.46% / 4.67%.
 - **Not reachable / not wired:** the iced LobbyOptions dialog is never shown (the original's options are tabs; the
   Internet screen's Options is not wired); `SelectNetworkAdapter` is the iced7 lane's; won_internet's server
   actions (login, rooms, chat, friends, admin) need WON servers; won_staging's `SetObserverKind` (no observer slots).
