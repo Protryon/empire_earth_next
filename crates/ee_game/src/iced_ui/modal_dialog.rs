@@ -54,6 +54,17 @@ const EDIT_SELECTION_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 const DIALOG_FONT: ControlFont = ControlFont::tahoma(16, false, FontScale::Window);
 const BUTTON_BORDER: f32 = 1.0;
 
+/// Scales an `EEUIFError` button rectangle (`EE_SCREENS_DLG_CALC`: fractional sides of `size.width`/`size.height`
+/// with exclusive right/bottom edges, e.g. `[388, 465, 510, 491]` -> `x=388, y=465, w=122, h=26` at 1024x768).
+fn dlg_button_rect(frac: [f32; 4], size: Size) -> Rectangle {
+    let [x0, y0, x1, y1] = frac;
+    let l = (x0 * size.width).round();
+    let t = (y0 * size.height).round();
+    let r = (x1 * size.width).round();
+    let b = (y1 * size.height).round();
+    Rectangle { x: l, y: t, width: (r - l).max(0.0), height: (b - t).max(0.0) }
+}
+
 /// Which of the 5 `EEUIFError` modes is active (`screens/dialog.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogMode {
@@ -338,7 +349,7 @@ impl ModalDialogScreen {
         };
 
         let mut push_btn = |key: &'static str, label: &str, frac: [f32; 4], msg: Message| {
-            let r = theme::scale_frac_rect(frac, size);
+            let r = dlg_button_rect(frac, size);
             let placed = tk.button(label, r, DIALOG_FONT, BUTTON_BORDER, TEXT_COLOR);
             let btn = FlatButton::new(btn_skin.clone(), key, label)
                 .border_width(BUTTON_BORDER)

@@ -34,6 +34,9 @@ const BUTTON_BG_COLOR: Color = Color::from_rgba(20.0 / 255.0, 20.0 / 255.0, 0.0,
 const BUTTON_PRESSED_BG_COLOR: Color = Color::from_rgba(55.0 / 255.0, 50.0 / 255.0, 15.0 / 255.0, 0.95);
 const BUTTON_BORDER_COLOR: Color = Color::from_rgba(40.0 / 255.0, 38.0 / 255.0, 18.0 / 255.0, 0.9);
 
+/// Button focus colour (`dbuicontrols.csv` form 28 controls 0..=10: pure yellow 255, 255, 0).
+const BUTTON_FOCUS_COLOR: Color = Color::from_rgb8(255, 255, 0);
+
 /// String IDs for dynamic button text overrides (`screens::main_game_options`).
 const IDS_UNPAUSE: u32 = 30666;
 const IDS_RETURN_TO_EDITOR: u32 = 31257;
@@ -281,7 +284,10 @@ impl PauseMenu {
     /// Handles a widget message; returns the `screens::main_game_options` event code when a button is pressed.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
-            Message::Press(event) => Some(event),
+            Message::Press(event) => {
+                self.help = None;
+                Some(event)
+            }
             Message::Hover(n, true) => {
                 self.help = Some(n);
                 None
@@ -329,7 +335,7 @@ impl PauseMenu {
             font: theme::sans(iced_core::font::Weight::Normal),
             text_size: 18.0 * sy,
             text_color: Color::WHITE,
-            focus_color: theme::BUTTON_FOCUS_COLOR,
+            focus_color: BUTTON_FOCUS_COLOR,
         };
 
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: 600.0 };
@@ -342,7 +348,7 @@ impl PauseMenu {
             let event = self.event_for_button(n);
             let mut btn_skin = base_btn_skin.clone();
             if n == 0 && self.help.is_none() {
-                btn_skin.text_color = theme::BUTTON_FOCUS_COLOR;
+                btn_skin.text_color = BUTTON_FOCUS_COLOR;
             }
             let placed = tk.button(&label, r, BUTTON_FONT, BUTTON_BORDER, btn_skin.text_color);
             let button = FlatButton::new(btn_skin, b.key, label)
