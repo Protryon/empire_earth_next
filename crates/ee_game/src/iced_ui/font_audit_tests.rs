@@ -383,6 +383,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
 
     // 25. editor_triggers (includes text_inputs in Conditions workbench)
     let mut et_snap = editor_triggers::Snapshot::read(&mut host);
+    et_snap.ui_hidden = false;
     et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
