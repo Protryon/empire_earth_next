@@ -81,10 +81,11 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     });
     w.set(EE_SCENARIO_CAP_CONDITION_FIELDS, 0x100, 0, cid.to_raw() as i64);
     w.text(EE_SCENARIO_CAP_CONDITION_CHAT, 0x100, "hello");
-    let m = Box::new(EeScenarioManagerFields { mTime: 1.5, ..Default::default() });
-    w.set(EE_SCENARIO_CAP_MANAGER, 0, 0, 0x200);
-    w.set(EE_SCENARIO_CAP_MANAGER_FIELDS, 0x200, 0, &*m as *const _ as i64);
-    w.text(EE_SCENARIO_CAP_LAST_CHAT, 0x200, "Hello there");
+    let mid = crate::scenario::store::new_manager();
+    crate::scenario::store::with_manager_mut(mid, |m| m.fields.mTime = 1.5);
+    w.set(EE_SCENARIO_CAP_MANAGER, 0, 0, mid.to_raw() as i64);
+    w.set(EE_SCENARIO_CAP_MANAGER_FIELDS, mid.to_raw(), 0, mid.to_raw() as i64);
+    w.text(EE_SCENARIO_CAP_LAST_CHAT, mid.to_raw(), "Hello there");
     w.set(EE_SCENARIO_CAP_SEED, 0, 0, 77);
     take();
     condition(&mut w, 0x100, true, 5);
@@ -100,6 +101,7 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     assert_eq!(u64::from_le_bytes(d[76..84].try_into().unwrap()), fnv_text("Hello there"));
     assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 1.5);
     assert_eq!(&v[22..], &[5, 77, 1]);
+    crate::scenario::store::remove_manager(mid);
     crate::scenario::store::remove_element(cid);
 }
 
@@ -211,14 +213,14 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
 #[test]
 fn every_120th_round_records_the_saves_too() {
     let mut w = Table::default();
-    let m = Box::new(EeScenarioManagerFields::default());
-    w.set(EE_SCENARIO_CAP_MANAGER_FIELDS, 0x200, 0, &*m as *const _ as i64);
-    let q = Box::new(EeScenarioTimedQueue::default());
-    w.set(EE_SCENARIO_CAP_TIMED, 0x200, 0, &*q as *const _ as i64);
+    let mid = crate::scenario::store::new_manager();
+    w.set(EE_SCENARIO_CAP_MANAGER_FIELDS, mid.to_raw(), 0, mid.to_raw() as i64);
+    w.set(EE_SCENARIO_CAP_TIMED, mid.to_raw(), 0, mid.to_raw() as i64);
     take();
     ROUNDS.store(118, std::sync::atomic::Ordering::Relaxed);
-    update(&mut w, 0x200, true, 0);
-    update(&mut w, 0x200, true, 0);
+    update(&mut w, mid.to_raw(), true, 0);
+    update(&mut w, mid.to_raw(), true, 0);
+    crate::scenario::store::remove_manager(mid);
     let tags: Vec<u32> = take().iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
     assert_eq!(tags, vec![up, sv, up]);

@@ -74,38 +74,44 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
         }
         // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes
         EE_SCREENS_SELTX_ERROR_COUNT | EE_SCREENS_SELTX_ERROR => {
-            use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            let errors =
-                &unsafe { data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void) }.mImportErrors;
-            if op == EE_SCREENS_SELTX_ERROR_COUNT {
-                return errors.items.len() as i64;
-            }
-            // SAFETY: a0 indexes the errors (the caller's loop); p2 holds a3 bytes
-            unsafe {
-                let text = errors.items[a[0] as usize].bytes();
-                let n = text.len().min(a[3].max(0) as usize);
-                core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
-                text.len() as i64
-            }
+            use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
+            let mid = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0))
+                .expect("live manager");
+            ee_sim::scenario::store::with_manager(mid, |mgr| {
+                let errors = &mgr.data.mImportErrors;
+                if op == EE_SCREENS_SELTX_ERROR_COUNT {
+                    return errors.items.len() as i64;
+                }
+                // SAFETY: a0 indexes the errors (the caller's loop); p2 holds a3 bytes
+                unsafe {
+                    let text = errors.items[a[0] as usize].bytes();
+                    let n = text.len().min(a[3].max(0) as usize);
+                    core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
+                    text.len() as i64
+                }
+            })
+            .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
             use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
-            use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
+            use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
             // SAFETY: the statement's live spec p1
             let file = unsafe { core::ffi::CStr::from_ptr(ee_base::fs::spec::file_name(p[1] as *const c_void)) };
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            let name = &mut unsafe { data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void) }
-                .mExportFileName;
+            let mid = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0))
+                .expect("live manager");
             let mut w = EeUWideStringObj::from_bytes(file.to_bytes());
-            let r = if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                (w.bytes() != name.bytes()) as i64
-            } else {
-                // SAFETY: both strings live
-                unsafe { ee_uwstring_assign(name.rec, w.rec) };
-                0
-            };
+            let r = ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+                let name = &mut mgr.data.mExportFileName;
+                if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                    (w.bytes() != name.bytes()) as i64
+                } else {
+                    // SAFETY: both strings live
+                    unsafe { ee_uwstring_assign(name.rec, w.rec) };
+                    0
+                }
+            })
+            .unwrap_or(0);
             // SAFETY: the temporary, freed once
             unsafe { w.free() };
             r

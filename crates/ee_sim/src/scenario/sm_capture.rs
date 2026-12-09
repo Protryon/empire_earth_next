@@ -19,7 +19,7 @@ use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
-use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
+use crate::scenario::manager::EeScenarioManagerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::EeFsMemFile;
 
@@ -277,14 +277,17 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         self.ptr(EE_SCENARIO_CAP_MANAGER, 0, 0)
     }
     fn manager_fields(&mut self, m: u64) -> EeScenarioManagerFields {
-        read_copy(self.ptr(EE_SCENARIO_CAP_MANAGER_FIELDS, m, 0))
+        let raw = self.ptr(EE_SCENARIO_CAP_MANAGER_FIELDS, m, 0);
+        crate::ids::ScenarioManagerId::from_raw(raw)
+            .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.fields))
+            .unwrap_or_default()
     }
     /// `TimedEffects`: the count, then each entry's index, time and flags.
     fn timed(&mut self, m: u64) {
-        let q = self.ptr(EE_SCENARIO_CAP_TIMED, m, 0) as usize;
-        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-        let entries =
-            unsafe { crate::world::view::Record::<EeScenarioTimedQueue>::at_offset(q, 0) }.get().entries.clone();
+        let q = self.ptr(EE_SCENARIO_CAP_TIMED, m, 0);
+        let entries = crate::ids::ScenarioManagerId::from_raw(q)
+            .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.timed.entries.clone()))
+            .unwrap_or_default();
         self.u32(entries.len() as u32);
         for e in entries {
             self.u32(e.mEffectIndex as u32);

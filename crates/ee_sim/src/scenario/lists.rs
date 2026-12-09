@@ -135,8 +135,8 @@ pub trait Lists {
     /// `Prepare`'s media of unit class `class` for player `player` loaded and kept.
     fn load_media(&mut self, player: i32, class: u32);
     fn out_name(&mut self, name: &[u8]);
-    fn manager(&mut self) -> &mut EeScenarioManagerFields;
-    fn timed(&mut self) -> &mut EeScenarioTimedQueue;
+    fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields));
+    fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue));
 }
 
 /// `sprintf("%ld")` of an `unsigned long` id or counter.
@@ -288,7 +288,7 @@ pub fn renumber<L: Lists + ?Sized>(l: &mut L, list: u32, old: u32, new: u32) {
                 }
             }
             if effects {
-                l.timed().renumber(old, new);
+                l.with_timed(&mut |q| q.renumber(old, new));
             }
         }
         _ => {}
@@ -370,7 +370,7 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: u32, map: &[(u32, u32)]) {
             if effects {
                 let olds: Vec<u32> = map.iter().map(|&(k, _)| k).collect();
                 let news: Vec<u32> = map.iter().map(|&(_, v)| v).collect();
-                l.timed().remap(&olds, &news);
+                l.with_timed(&mut |q| q.remap(&olds, &news));
             }
         }
         _ => {}
@@ -396,7 +396,7 @@ pub fn sort<L: Lists + ?Sized>(l: &mut L, list: u32) {
             remap(l, list, &map);
         }
         EE_SCENARIO_LIST_EFFECTS => {
-            l.timed().entries.clear();
+            l.with_timed(&mut |q| q.entries.clear());
             sort_range(l, list, 1, n);
             let map = map_of(l, list, &old, 1);
             remap(l, list, &map);
@@ -433,9 +433,13 @@ fn next_id(m: &mut EeScenarioManagerFields, list: u32) -> &mut u32 {
 
 /// `++counter`.
 fn bump<L: Lists + ?Sized>(l: &mut L, list: u32) -> u32 {
-    let id = next_id(l.manager(), list);
-    *id = id.wrapping_add(1);
-    *id
+    let mut out = 0;
+    l.with_manager(&mut |m| {
+        let id = next_id(m, list);
+        *id = id.wrapping_add(1);
+        out = *id;
+    });
+    out
 }
 
 /// An object's Exists condition, appended (`NewObject` and `DuplicateObject` name it themselves).
@@ -482,7 +486,8 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: u32) -> Element {
     };
     let old = if list == EE_SCENARIO_LIST_CONDITIONS { snapshot(l, list) } else { Vec::new() };
     let at = if list == EE_SCENARIO_LIST_CONDITIONS { first_object_condition(l) } else { 0 };
-    let counter = *next_id(l.manager(), list);
+    let mut counter = 0;
+    l.with_manager(&mut |m| counter = *next_id(m, list));
     let id = bump(l, list);
     let e = l.create(list);
     l.set_name(list, e, &cat(&[b"<", kind, &num(counter), b">"]));
@@ -571,7 +576,7 @@ pub fn delete<L: Lists + ?Sized>(l: &mut L, list: u32, index: u32) -> bool {
     let i = index as usize;
     let e = l.at(list, i);
     if list == EE_SCENARIO_LIST_EFFECTS {
-        l.timed().remove_effect(index as i32);
+        l.with_timed(&mut |q| q.remove_effect(index as i32));
     }
     l.erase(list, i);
     l.destroy(list, e);
@@ -718,7 +723,8 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
         EE_SCENARIO_NAMES_USER_AREAS => (EE_SCENARIO_LIST_AREAS, 2),
         _ => return,
     };
-    let debug = l.manager().mShowDebugIDs;
+    let mut debug = false;
+    l.with_manager(&mut |m| debug = m.mShowDebugIDs);
     for i in from..l.count(list) {
         let e = l.at(list, i);
         if list == EE_SCENARIO_LIST_CONDITIONS {
@@ -746,8 +752,7 @@ pub fn names<L: Lists + ?Sized>(l: &mut L, which: u32) {
 /// one operation callback (`EE_SCENARIO_LIST_OP_*`; `text` a NUL-terminated name for `SET_NAME` and `OUT_NAME`).
 pub struct EeScenarioListHost {
     pub ctx: crate::scenario::host::ScenarioHostCtx,
-    pub manager: *mut EeScenarioManagerFields,
-    pub timed: *mut EeScenarioTimedQueue,
+    pub manager: crate::ids::ScenarioManagerId,
     pub op: fn(
         ctx: crate::scenario::host::ScenarioHostCtx,
         op: u32,
@@ -870,13 +875,11 @@ impl Lists for HostLists<'_> {
     fn out_name(&mut self, name: &[u8]) {
         self.call_text(EE_SCENARIO_LIST_OP_OUT_NAME, 0, std::ptr::null_mut(), name);
     }
-    fn manager(&mut self) -> &mut EeScenarioManagerFields {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        unsafe { crate::scenario::elements::of_handle(self.0.manager as usize) }
+    fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
+        crate::scenario::store::with_manager_mut(self.0.manager, |m| f(&mut m.fields));
     }
-    fn timed(&mut self) -> &mut EeScenarioTimedQueue {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        unsafe { crate::scenario::elements::of_handle(self.0.timed as usize) }
+    fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue)) {
+        crate::scenario::store::with_manager_mut(self.0.manager, |m| f(&mut m.timed));
     }
 }
 
@@ -1156,11 +1159,11 @@ mod tests {
         fn out_name(&mut self, name: &[u8]) {
             self.out.push(name.to_vec());
         }
-        fn manager(&mut self) -> &mut EeScenarioManagerFields {
-            &mut self.manager
+        fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
+            f(&mut self.manager);
         }
-        fn timed(&mut self) -> &mut EeScenarioTimedQueue {
-            &mut self.timed
+        fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue)) {
+            f(&mut self.timed);
         }
     }
 

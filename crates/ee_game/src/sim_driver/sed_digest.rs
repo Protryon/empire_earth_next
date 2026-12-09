@@ -15,7 +15,7 @@ use ee_sim::scenario::lists::{
 };
 
 use ee_render::gx::cformat::format_g;
-use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_AREA_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS};
+use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_AREA_FIELDS};
 use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioTConditionWrapper, EeScenarioTEffectWrapper,
 };
@@ -215,7 +215,8 @@ fn with_trigger_fields<R>(t: usize, f: impl FnOnce(&mut ee_sim::scenario::fields
 }
 
 fn with_manager_fields<R>(m: usize, f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
-    with_record(EE_SCENARIO_EN_MANAGER_FIELDS, m, f)
+    let mid = ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager id");
+    ee_sim::scenario::store::with_manager_mut(mid, |mgr| f(&mut mgr.fields)).expect("live manager")
 }
 
 /// A trigger's condition entry (`EESMTConditionWrapper`, from `ScenarioStore`).

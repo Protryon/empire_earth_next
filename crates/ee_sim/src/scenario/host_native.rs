@@ -15,12 +15,10 @@ use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
 use crate::scenario::entry::{
     ee_scenario_en_cap_unit_change, ee_scenario_en_effect_create_units, ee_scenario_en_find_placement,
-    ee_scenario_en_object_pick_unit_type, ee_scenario_en_round, manager_lists, EeScenarioHostContext,
-    EE_SCENARIO_MN_ADD_PENDING, EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN,
-    EE_SCENARIO_MN_START_CINEMATIC,
+    ee_scenario_en_object_pick_unit_type, ee_scenario_en_round, EeScenarioHostContext, EE_SCENARIO_MN_ADD_PENDING,
+    EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, EE_SCENARIO_MN_START_CINEMATIC,
 };
 use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
-use crate::scenario::manager::EeScenarioManagerFields;
 use crate::scenario::object_reads::{EE_SCENARIO_WZ_PREVIOUS_X, EE_SCENARIO_WZ_PREVIOUS_Y};
 use crate::scenario::run_state::EeScenarioRunState;
 use crate::scenario::task::*;
@@ -114,11 +112,13 @@ pub fn world(
         let player_at = |i: i64| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
         // `gWorld.mScenarioManager->GetScenarioObject((unsigned long)i)` (NULL past the end)
         let object_at = |i: i64| {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            unsafe { manager_lists(manager()) }
-                .list(EE_SCENARIO_LIST_OBJECTS)
-                .get(i as u32 as usize)
-                .map_or(0, |id| id.to_raw())
+            crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
+                .and_then(|mid| {
+                    crate::scenario::store::with_manager(mid, |mgr| {
+                        mgr.lists.list(EE_SCENARIO_LIST_OBJECTS).get(i as u32 as usize).map_or(0, |id| id.to_raw())
+                    })
+                })
+                .unwrap_or(0)
         };
         // SAFETY: the caller's contract: `ctx`, handles in `a`, and the operation's live objects
         unsafe {
@@ -403,8 +403,13 @@ pub fn world(
                 EE_SCENARIO_WORLD_DIALOG_IDLE => {
                     // `!mIsShowingDialog && mMessages.size() == 0` (the manager's records)
                     let m = manager();
-                    let idle = !(*m.cast::<EeScenarioManagerFields>()).mIsShowingDialog
-                        && crate::scenario::entry::messages_of(m).items.is_empty();
+                    let idle = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
+                        .and_then(|mid| {
+                            crate::scenario::store::with_manager(mid, |mgr| {
+                                !mgr.fields.mIsShowingDialog && mgr.messages.items.is_empty()
+                            })
+                        })
+                        .unwrap_or(false);
                     idle as i64
                 }
                 // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
@@ -1099,10 +1104,18 @@ pub fn world(
                     0
                 }
                 // the object reads' (on handles)
-                crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => manager_lists(manager())
-                    .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
-                    .get(a[0] as u32 as usize)
-                    .map_or(0, |e| e.to_raw() as i64),
+                crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => {
+                    crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
+                        .and_then(|mid| {
+                            crate::scenario::store::with_manager(mid, |mgr| {
+                                mgr.lists
+                                    .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                                    .get(a[0] as u32 as usize)
+                                    .map_or(0, |e| e.to_raw() as i64)
+                            })
+                        })
+                        .unwrap_or(0)
+                }
                 crate::scenario::object_reads::EE_SCENARIO_WZ_AREA_CONTAINS_UNIT => {
                     crate::scenario::entry::ee_scenario_en_area_contains_unit(p(a[0] as u64), p(a[1] as u64)) as i64
                 }
@@ -1262,9 +1275,15 @@ pub fn read(
         // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
         let by_id = |id: i32| unit(id as u32 as i64);
         // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        let entry =
-            |list: u32| unsafe { manager_lists(manager()) }.list(list).get(a as u32 as usize).map_or(0, |e| e.to_raw());
+        let entry = |list: u32| {
+            crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
+                .and_then(|mid| {
+                    crate::scenario::store::with_manager(mid, |mgr| {
+                        mgr.lists.list(list).get(a as u32 as usize).map_or(0, |e| e.to_raw())
+                    })
+                })
+                .unwrap_or(0)
+        };
         // `Player(inA)`: NULL outside the array
         let human = || {
             let player = if a >= 0 { WorldView::global(t).and_then(|w| w.player(a as usize)) } else { None };
@@ -1275,13 +1294,11 @@ pub fn read(
             EE_SCENARIO_READ_WORLD => WorldView::global(t).map_or(0, |w| w.handle() as i64),
             EE_SCENARIO_READ_PLAYER_HUMAN => human() as i64,
             EE_SCENARIO_READ_TIME => {
-                let ptr = crate::scenario::entry::manager_fields();
-                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                bits(
-                    unsafe { crate::world::view::Record::<EeScenarioManagerFields>::at_offset(ptr as usize, 0) }
-                        .get()
-                        .mTime,
-                )
+                let m = manager();
+                let time = crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
+                    .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.fields.mTime))
+                    .unwrap_or(0.0);
+                bits(time)
             }
             EE_SCENARIO_READ_OBJECT_PICK => {
                 ee_scenario_en_object_pick_unit_type(p(entry(EE_SCENARIO_LIST_OBJECTS))) as i64
@@ -1345,65 +1362,55 @@ pub fn round(m_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: i64, b: i6
                 (o.mSelectedGroup.cast::<c_void>(), o.mActiveGroup.cast::<c_void>())
             })
         };
-        // SAFETY (the calls): the C++ statement's call on the same live objects
-        unsafe {
-            let zoom = (*m.cast::<EeScenarioManagerFields>()).mSavedZoom;
-            let key = &mut *m.cast::<u8>().add(std::mem::size_of::<EeScenarioManagerFields>()).cast::<CameraKey>();
-            if let Some(v) = round_camera(zoom, key, op) {
+        if let Some(mid) = crate::ids::ScenarioManagerId::from_raw(m as usize as u64) {
+            let cam_result = crate::scenario::store::with_manager_mut(mid, |mgr| {
+                round_camera(mgr.fields.mSavedZoom, &mut mgr.camera_key, op)
+            })
+            .flatten();
+            if let Some(v) = cam_result {
                 return Some(v);
             }
-            Some(match op {
-                // the timed effects (the manager's record: its first base)
+            match op {
                 EE_SCENARIO_ROUND_TIMED_FREE => {
-                    let q = (*m.cast::<EeScenarioManagerFields>()).mTimedEffects;
-                    if !q.is_null() {
-                        drop(Box::from_raw(q));
-                    }
-                    0
+                    crate::scenario::store::with_manager_mut(mid, |mgr| mgr.timed.entries.clear());
+                    return Some(0);
                 }
-                EE_SCENARIO_ROUND_TIMED_FORGET => {
-                    (*m.cast::<EeScenarioManagerFields>()).mTimedEffects = std::ptr::null_mut();
-                    0
-                }
-                EE_SCENARIO_ROUND_MOVE_CAMERA => {
-                    ee_scenario_en_round(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
-                    0
-                }
-                EE_SCENARIO_ROUND_CAPTURE_RECORD => {
-                    // TEST ONLY (SMUP)
-                    ee_scenario_en_cap_update(m, a != 0);
-                    0
-                }
-                EE_SCENARIO_ROUND_DELAY_WONDERS => {
-                    sys::ee_units_player_rest(
-                        p(handle()),
-                        EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS,
-                        0,
-                        b as i32 as i64,
-                        0,
-                    );
-                    0
-                }
-                EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
-                EE_SCENARIO_ROUND_UNSELECT => {
-                    sys::ee_units_player_body(p(handle()), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0);
-                    0
-                }
-                EE_SCENARIO_ROUND_COPY_SELECTION => {
-                    let (selected, active) = groups()?;
-                    go::ee_units_group_with(selected.cast(), 2, active.cast());
-                    0
-                }
-                _ => return None,
-            })
+                EE_SCENARIO_ROUND_TIMED_FORGET => return Some(0),
+                _ => {}
+            }
         }
+        Some(match op {
+            EE_SCENARIO_ROUND_MOVE_CAMERA => {
+                ee_scenario_en_round(m, EE_SCENARIO_MN_MOVE_CAMERA, std::ptr::null(), 0, 0);
+                0
+            }
+            EE_SCENARIO_ROUND_CAPTURE_RECORD => {
+                // TEST ONLY (SMUP)
+                ee_scenario_en_cap_update(m, a != 0);
+                0
+            }
+            EE_SCENARIO_ROUND_DELAY_WONDERS => {
+                sys::ee_units_player_rest(p(handle()), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, b as i32 as i64, 0);
+                0
+            }
+            EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
+            EE_SCENARIO_ROUND_UNSELECT => {
+                sys::ee_units_player_body(p(handle()), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0);
+                0
+            }
+            EE_SCENARIO_ROUND_COPY_SELECTION => {
+                let (selected, active) = groups()?;
+                go::ee_units_group_with(selected.cast(), 2, active.cast());
+                0
+            }
+            _ => return None,
+        })
     })
 }
 
 /// The capture read `op` (`EE_SCENARIO_CAP_*` on `object`) answered from a record or a Rust export, or None for the
 /// C++ host's. TEST ONLY.
 pub fn capture(op: u32, object: u64) -> Option<i64> {
-    use crate::scenario::entry::{en_value, messages_of, EE_SCENARIO_EN_MANAGER_TIMED};
     use crate::scenario::sm_capture::*;
     use crate::units::group_obj::{
         ee_units_player_groups_len, EE_UNITS_PLAYER_GROUPS_PENDING, EE_UNITS_PLAYER_GROUPS_RUNNING,
@@ -1413,9 +1420,10 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
         let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
         let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
         Some(match op {
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            EE_SCENARIO_CAP_MESSAGES => unsafe { messages_of(p(object)) }.items.len() as i64,
-            EE_SCENARIO_CAP_TIMED => en_value(EE_SCENARIO_EN_MANAGER_TIMED, p(object)),
+            EE_SCENARIO_CAP_MESSAGES => crate::ids::ScenarioManagerId::from_raw(object)
+                .and_then(|mid| crate::scenario::store::with_manager(mid, |mgr| mgr.messages.items.len() as i64))
+                .unwrap_or(0),
+            EE_SCENARIO_CAP_TIMED => object as i64,
             EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
             EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {
                 let list = if op == EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS {
@@ -1434,21 +1442,8 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
     })
 }
 
-/// The cinematic's saved camera key (`EEScenarioManager::mK008`, an `EECameraKey`: ee/EECameraKey.h), the member
-/// after the manager's record.
-#[repr(C)]
-struct CameraKey {
-    view_turn: ee_base::math::types::GeTransformation,
-    offset_turn: ee_base::math::types::GeTransformation,
-    offset: ee_base::math::types::Ge3DPoint,
-    focus: ee_base::math::types::Ge3DPoint,
-    wait: f32,
-    rate: f32,
-    changed: bool,
-}
-
 /// The round's statements between the world's camera and the manager's saved key, None for another operation.
-fn round_camera(zoom: f32, key: &mut CameraKey, op: u32) -> Option<i64> {
+fn round_camera(zoom: f32, key: &mut crate::scenario::store::ScenarioCameraKey, op: u32) -> Option<i64> {
     use crate::scenario::cinematic::*;
     use crate::scenario::world_views as v;
     let point = |x: &mut ee_base::math::types::Ge3DPoint| core::ptr::from_mut(x) as usize as i64;

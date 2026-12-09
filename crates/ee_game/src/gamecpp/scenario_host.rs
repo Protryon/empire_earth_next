@@ -12,25 +12,19 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::cinematic::*;
-use ee_sim::scenario::elements::{
-    ee_scenario_message_clone, EESMMediaStrings, EeScenarioManagerData, EeScenarioMessages,
-};
+use ee_sim::scenario::elements::ee_scenario_message_clone;
 use ee_sim::scenario::entry::{
-    manager_lists, EE_SCENARIO_EN_CAMPAIGN_PREFIX, EE_SCENARIO_EN_CAPTURE_SEED, EE_SCENARIO_EN_DATA_FIND,
-    EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_DATA, EE_SCENARIO_EN_MANAGER_MEDIA, EE_SCENARIO_EN_MANAGER_MESSAGES,
+    EE_SCENARIO_EN_CAMPAIGN_PREFIX, EE_SCENARIO_EN_CAPTURE_SEED, EE_SCENARIO_EN_DATA_FIND, EE_SCENARIO_EN_MANAGER,
     EE_SCENARIO_EN_SAVE_VERSION, EE_SCENARIO_EN_STRING_APPEND_TEXT, EE_SCENARIO_EN_STRING_ASSIGN,
     EE_SCENARIO_EN_STRING_SET_TEXT, EE_SCENARIO_EN_STRING_TEXT, EE_SCENARIO_EN_UNIT_BY_ID, EE_SCENARIO_EN_VERIFY,
 };
-use ee_sim::scenario::fields::EeScenarioObjectFields;
-use ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
-use ee_sim::scenario::manager::EeScenarioManagerFields;
 use ee_sim::scenario::manager_compose::*;
 use ee_sim::scenario::round::*;
 use ee_sim::scenario::sm_capture::*;
 use ee_sim::scenario::text::*;
 use ee_sim::scenario::world_route::ee_scenario_f32_bits;
 
-use crate::app::camera::{EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
+use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::app_direct;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
@@ -40,18 +34,6 @@ use crate::gamecpp::records::{g_fields, g_physics_saved, g_player, g_rts, g_worl
 use crate::gamecpp::{wstr, P};
 use crate::physics::{ee_physics_out_of_synch_checksum, EePhysicsObject};
 use crate::rts::mouse::EeRtsMouseFields;
-
-/// `EEScenarioManager` layout (ee/EEScenarioManager.h; no vtable, pure C-layout).
-/// cbindgen:ignore
-#[repr(C)]
-#[allow(non_snake_case)]
-pub(crate) struct EeScenarioManagerLayout {
-    pub mFields: EeScenarioManagerFields,
-    pub mK008: EeAppCameraKey,
-    pub mData: EeScenarioManagerData,
-    pub mMessages: EeScenarioMessages,
-    pub mMediaStrings: EESMMediaStrings,
-}
 
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -496,17 +478,6 @@ pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScen
     use ee_sim::scenario::entry::EeScenarioEntryIo as Io;
     let p = p as usize;
     match op {
-        EE_SCENARIO_EN_MANAGER_DATA => {
-            core::ptr::from_mut(&mut crate::gamecpp::records::at_head_mut::<EeScenarioManagerLayout>(p, 0).mData)
-                as usize as i64
-        }
-        EE_SCENARIO_EN_MANAGER_MEDIA => core::ptr::from_mut(
-            &mut crate::gamecpp::records::at_head_mut::<EeScenarioManagerLayout>(p, 0).mMediaStrings,
-        ) as usize as i64,
-        EE_SCENARIO_EN_MANAGER_MESSAGES => {
-            core::ptr::from_mut(&mut crate::gamecpp::records::at_head_mut::<EeScenarioManagerLayout>(p, 0).mMessages)
-                as usize as i64
-        }
         EE_SCENARIO_EN_MANAGER => g_fields().mScenarioManager as usize as i64,
         EE_SCENARIO_EN_SAVE_VERSION => {
             ((gobj::kSaveGameMajorVersion as i64) << 32) | (gobj::kSaveGameMinorVersion as i64)
@@ -600,11 +571,13 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                     (*ph).random[0] as i64
                 }
             }
-            EE_SCENARIO_CAP_MEDIA_SECTION => {
-                let m = ptr::<EeScenarioManagerLayout>(p);
-                let sec = (*m).mMediaStrings.section(a as usize);
-                sec.string() as usize as i64
-            }
+            EE_SCENARIO_CAP_MEDIA_SECTION => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
+                .and_then(|mid| {
+                    ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+                        mgr.media_strings.section(a as usize).string() as usize as i64
+                    })
+                })
+                .unwrap_or(0),
             EE_SCENARIO_CAP_LAST_SUM => {
                 let ph = g::get!(gPhysics) as *const EePhysicsObject;
                 (*ph).members.mLastOutOfSynchChecksum as i64
@@ -1485,12 +1458,16 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 let desc = eff_id(head)
                     .and_then(|id| store::with_effect(id, |e| e.mDescription.bytes().to_vec()))
                     .unwrap_or_default();
-                let mgr = g_fields().mScenarioManager as *mut EeScenarioManagerLayout;
-                let sec = (*mgr).mMediaStrings.section(a[0] as usize) as *mut EeUWideStringObj;
-                let mut text = wstr::bytes(sec as P);
-                text.push(b'\n');
-                text.extend_from_slice(&desc);
-                wstr::assign(sec as P, &text);
+                if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
+                {
+                    store::with_manager_mut(mid, |mgr| {
+                        let sec = mgr.media_strings.section(a[0] as usize);
+                        let mut text = sec.bytes().to_vec();
+                        text.push(b'\n');
+                        text.extend_from_slice(&desc);
+                        sec.assign_bytes(&text);
+                    });
+                }
                 0
             }
             EE_SCENARIO_WY_MSG_TEXT => {
@@ -1597,8 +1574,11 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
                 0
             }
             EE_SCENARIO_WZ_CHAT_LAST => {
-                let mgr = &*(g_fields().mScenarioManager as *const EeScenarioManagerLayout);
-                let bytes = wstr::bytes(&mgr.mData.mLastChatText as *const _ as P);
+                let bytes = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
+                    .and_then(|mid| {
+                        ee_sim::scenario::store::with_manager(mid, |mgr| mgr.data.mLastChatText.bytes().to_vec())
+                    })
+                    .unwrap_or_default();
                 WZ_TEXT.with(|t| t.borrow_mut()[1] = bytes);
                 0
             }
@@ -1632,11 +1612,16 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
             EE_SCENARIO_WZ_TILES_AREA => {
                 #[cfg(not(test))]
                 {
-                    let mgr = g_fields().mScenarioManager as *mut c_void;
-                    let area = manager_lists(mgr)
-                        .list(ee_sim::scenario::lists::EE_SCENARIO_LIST_AREAS)
-                        .get(a[0] as u32 as usize)
-                        .map_or(0, |id| id.to_raw() as usize) as *mut c_void;
+                    let area = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
+                        .and_then(|mid| {
+                            ee_sim::scenario::store::with_manager(mid, |mgr| {
+                                mgr.lists
+                                    .list(ee_sim::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                                    .get(a[0] as u32 as usize)
+                                    .map_or(0, |id| id.to_raw() as usize)
+                            })
+                        })
+                        .unwrap_or(0) as *mut c_void;
                     let mut tiles_vec = crate::gamecpp::PtrVec::<[i32; 2]>::new();
                     sys::ee_scenario_en_area_tiles(area, core::ptr::from_mut(&mut tiles_vec).cast());
                     let slice = tiles_vec.as_slice();

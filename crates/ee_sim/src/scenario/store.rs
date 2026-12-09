@@ -13,13 +13,17 @@ use std::cell::RefCell;
 use ee_base::ustring::EeUWideStringObj;
 
 use crate::arena::Arena;
-use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioMessageId};
-use crate::scenario::elements::{EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger};
+use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId, ScenarioMessageId};
+use crate::scenario::elements::{
+    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger,
+    EeScenarioManagerData, EeScenarioMediaList, EeScenarioMessages, EeScenarioStrings,
+};
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 use crate::scenario::lists::{
     EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
     EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
 };
+use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
 
 /// One scenario element owned by [`ScenarioStore`].
 #[derive(Debug)]
@@ -179,9 +183,83 @@ impl ScenarioElement {
     }
 }
 
-/// Generational arena storage for scenario elements, trigger wrappers, and dialog messages.
+/// The cinematic's saved camera key (`EEScenarioManager::mK008`, an `EECameraKey`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ScenarioCameraKey {
+    pub view_turn: ee_base::math::types::GeTransformation,
+    pub offset_turn: ee_base::math::types::GeTransformation,
+    pub offset: ee_base::math::types::Ge3DPoint,
+    pub focus: ee_base::math::types::Ge3DPoint,
+    pub wait: f32,
+    pub rate: f32,
+    pub changed: bool,
+}
+
+impl Default for ScenarioCameraKey {
+    fn default() -> Self {
+        Self {
+            view_turn: ee_base::math::types::GeTransformation::IDENTITY,
+            offset_turn: ee_base::math::types::GeTransformation::IDENTITY,
+            offset: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+            focus: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
+            wait: 0.0,
+            rate: 0.0,
+            changed: false,
+        }
+    }
+}
+
+/// One scenario manager (`EEScenarioManager`) owned by [`ScenarioStore`].
+#[derive(Debug)]
+pub struct ScenarioManager {
+    pub fields: EeScenarioManagerFields,
+    pub camera_key: ScenarioCameraKey,
+    pub lists: EeScenarioLists,
+    pub timed: EeScenarioTimedQueue,
+    pub data: EeScenarioManagerData,
+    pub messages: EeScenarioMessages,
+    pub media_strings: EESMMediaStrings,
+}
+
+impl ScenarioManager {
+    pub fn new() -> Self {
+        Self {
+            fields: EeScenarioManagerFields::default(),
+            camera_key: ScenarioCameraKey::default(),
+            lists: EeScenarioLists::default(),
+            timed: EeScenarioTimedQueue::default(),
+            data: EeScenarioManagerData {
+                mExportFileName: EeUWideStringObj::new(),
+                mLastChatText: EeUWideStringObj::new(),
+                mUnitClassMedia: EeScenarioMediaList { items: Vec::new() },
+                mImportErrors: EeScenarioStrings { items: Vec::new() },
+            },
+            messages: EeScenarioMessages { items: Vec::new() },
+            media_strings: EESMMediaStrings::new(),
+        }
+    }
+
+    /// Frees the manager's owned strings, messages, and media/error lists.
+    pub fn destroy(&mut self) {
+        self.messages.free();
+        self.data.free();
+        crate::scenario::elements::free_wide(&mut self.data.mExportFileName);
+        crate::scenario::elements::free_wide(&mut self.data.mLastChatText);
+        self.media_strings.destroy();
+    }
+}
+
+impl Default for ScenarioManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Generational arena storage for scenario managers, elements, trigger wrappers, and dialog messages.
 #[derive(Debug, Default)]
 pub struct ScenarioStore {
+    managers: Arena<ScenarioManagerId, ScenarioManager>,
     elements: Arena<ScenarioElementId, ScenarioElement>,
     cond_entries: Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,
     eff_entries: Arena<ScenarioEffEntryId, EeScenarioTEffectWrapper>,
@@ -191,6 +269,29 @@ pub struct ScenarioStore {
 impl ScenarioStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn new_manager(&mut self) -> ScenarioManagerId {
+        self.managers.insert(ScenarioManager::new())
+    }
+
+    pub fn remove_manager(&mut self, id: ScenarioManagerId) {
+        if let Some(mut m) = self.managers.remove(id) {
+            for list in &mut m.lists.lists {
+                for eid in std::mem::take(list) {
+                    self.remove_element(eid);
+                }
+            }
+            m.destroy();
+        }
+    }
+
+    pub fn manager(&self, id: ScenarioManagerId) -> Option<&ScenarioManager> {
+        self.managers.get(id)
+    }
+
+    pub fn manager_mut(&mut self, id: ScenarioManagerId) -> Option<&mut ScenarioManager> {
+        self.managers.get_mut(id)
     }
 
     /// Allocates a new element of list `kind` (`EE_SCENARIO_LIST_*`).
@@ -318,6 +419,22 @@ pub fn with<R>(f: impl FnOnce(&ScenarioStore) -> R) -> R {
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut ScenarioStore) -> R) -> R {
     STORE.with(|s| f(&mut s.borrow_mut()))
+}
+
+pub fn new_manager() -> ScenarioManagerId {
+    with_mut(ScenarioStore::new_manager)
+}
+
+pub fn remove_manager(id: ScenarioManagerId) {
+    with_mut(|s| s.remove_manager(id));
+}
+
+pub fn with_manager<R>(id: ScenarioManagerId, f: impl FnOnce(&ScenarioManager) -> R) -> Option<R> {
+    with(|s| s.manager(id).map(f))
+}
+
+pub fn with_manager_mut<R>(id: ScenarioManagerId, f: impl FnOnce(&mut ScenarioManager) -> R) -> Option<R> {
+    with_mut(|s| s.manager_mut(id).map(f))
 }
 
 /// Allocates a new scenario element of list `kind` (`EE_SCENARIO_LIST_*`).

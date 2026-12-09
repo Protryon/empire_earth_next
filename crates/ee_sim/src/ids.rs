@@ -258,6 +258,8 @@ define_generational_id! {
     ScenarioEffEntryId;
     /// Generational key for a scenario dialog message (`EESMDialogMessage`).
     ScenarioMessageId;
+    /// Generational key for a scenario manager (`ScenarioManager`) in `ScenarioStore`.
+    ScenarioManagerId;
 }
 
 macro_rules! define_opaque_handle {

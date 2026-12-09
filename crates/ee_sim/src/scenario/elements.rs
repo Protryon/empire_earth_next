@@ -487,6 +487,40 @@ pub struct EESMMediaStrings {
 }
 
 impl EESMMediaStrings {
+    /// Creates seven empty `UWideString` handles.
+    pub fn new() -> Self {
+        EESMMediaStrings {
+            mAftermath: wide(),
+            mHints: wide(),
+            mHistory: wide(),
+            mMovieFile: wide(),
+            mSoundFile: wide(),
+            mInstructions: wide(),
+            mMapFile: wide(),
+        }
+    }
+    /// Frees all seven owned `UWideString` handles.
+    pub fn destroy(&mut self) {
+        free_wide(&mut self.mAftermath);
+        free_wide(&mut self.mHints);
+        free_wide(&mut self.mHistory);
+        free_wide(&mut self.mMovieFile);
+        free_wide(&mut self.mSoundFile);
+        free_wide(&mut self.mInstructions);
+        free_wide(&mut self.mMapFile);
+    }
+    /// All seven strings as an immutable slice in save order.
+    pub fn as_array(&self) -> [&EeUWideStringObj; 7] {
+        [
+            &self.mAftermath,
+            &self.mHints,
+            &self.mHistory,
+            &self.mMovieFile,
+            &self.mSoundFile,
+            &self.mInstructions,
+            &self.mMapFile,
+        ]
+    }
     /// String `k` in the save's order (aftermath, hints, history, movie, sound, instructions, map: the original's
     /// `sStrings`; past the end: the map).
     pub fn string(&mut self, k: usize) -> &mut EeUWideStringObj {

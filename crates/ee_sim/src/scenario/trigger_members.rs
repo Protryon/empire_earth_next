@@ -75,22 +75,20 @@ impl TrHost for GameTrHost {
         }
         #[cfg(not(test))]
         {
-            use crate::ids::ScenarioElementId;
-            use crate::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_TIMED};
+            use crate::ids::{ScenarioElementId, ScenarioManagerId};
+            use crate::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
             match op {
                 // `gWorld.mScenarioManager->AddTimedEffect(i, v, mIsInCinematic)`
                 EE_SCENARIO_TR_ADD_TIMED => {
                     let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
-                    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-                    let queue = unsafe {
-                        crate::scenario::elements::of_handle::<crate::scenario::manager::EeScenarioTimedQueue>(
-                            element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize,
-                        )
-                    };
                     let tid = ScenarioElementId::from_raw(t as u64).expect("live trigger id");
                     let cinematic =
                         crate::scenario::store::with_trigger(tid, |tr| tr.mFields.mIsInCinematic).unwrap_or(false);
-                    queue.add(i as i32, v as u32, cinematic);
+                    if let Some(mid) = ScenarioManagerId::from_raw(m) {
+                        crate::scenario::store::with_manager_mut(mid, |mgr| {
+                            mgr.timed.add(i as i32, v as u32, cinematic);
+                        });
+                    }
                     0
                 }
                 // the world's flag (world_views.rs)

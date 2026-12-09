@@ -26,14 +26,8 @@ pub struct EeScenarioUnitClassMedia {
     pub mUnitClass: i32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScenarioManagerFields {
-    /// The element lists (`mTriggers` .. `mPendingEffects`), Rust-owned ([`EeScenarioLists`]; the constructor makes
-    /// them, the destructor frees them).
-    pub mLists: *mut EeScenarioLists,
-    /// The timed effects, sorted by time ([`EeScenarioTimedQueue`]; the constructor makes it; was the class's member
-    /// at +0x164 until scenario/RTS round 5).
-    pub mTimedEffects: *mut EeScenarioTimedQueue,
     pub mGameResult: i32,
     /// The camera zoom `StartCinematic` saves.
     pub mSavedZoom: f32,
@@ -58,33 +52,6 @@ pub struct EeScenarioManagerFields {
     pub mIsEndingCinematic: bool,
 }
 
-impl Default for EeScenarioManagerFields {
-    fn default() -> Self {
-        EeScenarioManagerFields {
-            mLists: std::ptr::null_mut(),
-            mTimedEffects: std::ptr::null_mut(),
-            mGameResult: 0,
-            mSavedZoom: 0.0,
-            mStartX: 0.0,
-            mStartY: 0.0,
-            mTime: 0.0,
-            mTriggerTimer: 0.0,
-            mCinematicStartTime: 0.0,
-            mSavedCameraMode: 0,
-            mNextTriggerID: 0,
-            mNextConditionID: 0,
-            mNextEffectID: 0,
-            mNextObjectID: 0,
-            mNextAreaID: 0,
-            mB234: false,
-            mIsMovingCamera: false,
-            mShowDebugIDs: false,
-            mIsShowingDialog: false,
-            mIsEndingCinematic: false,
-        }
-    }
-}
-
 /// The manager's element lists (once its six `std::vector`s of C++ objects): by `EE_SCENARIO_LIST_*`
 /// (lists.rs), the elements' typed generational ids in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -99,21 +66,6 @@ impl EeScenarioLists {
     }
     pub fn list_mut(&mut self, list: u32) -> &mut Vec<crate::ids::ScenarioElementId> {
         &mut self.lists[(list as usize).min(5)]
-    }
-}
-
-/// `new EEScenarioManager`'s lists (empty).
-pub fn ee_scenario_lists_new() -> *mut EeScenarioLists {
-    Box::into_raw(Box::default())
-}
-
-/// The lists freed (the elements are the C++'s to delete first).
-///
-/// # Safety
-/// `lists` is NULL or from [`ee_scenario_lists_new`], not used again.
-pub unsafe fn ee_scenario_lists_free(lists: *mut EeScenarioLists) {
-    if !lists.is_null() {
-        drop(Box::from_raw(lists));
     }
 }
 

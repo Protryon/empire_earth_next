@@ -127,12 +127,13 @@ pub(crate) fn scenario_manager() -> *mut c_void {
 
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
 pub(crate) fn scenario_entry(list: u32, index: u32) -> usize {
-    let m = scenario_manager();
-    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-    unsafe { ee_sim::scenario::entry::manager_lists(m) }
-        .list(list)
-        .get(index as usize)
-        .map_or(0, |id| id.to_raw() as usize)
+    ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)
+        .and_then(|mid| {
+            ee_sim::scenario::store::with_manager(mid, |mgr| {
+                mgr.lists.list(list).get(index as usize).map_or(0, |id| id.to_raw() as usize)
+            })
+        })
+        .unwrap_or(0)
 }
 
 /// The ids `p` holds (`n` `uint32_t`s) as the C++ widened them (`std::vector<unsigned long>(p, p + n)`).
@@ -364,7 +365,11 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                     .unwrap_or(false) as i32
             }
             EE_SCREENS_SETRX_CONDITION_COUNT => {
-                manager_lists(manager()).list(EE_SCENARIO_LIST_CONDITIONS).len() as u32 as i32
+                ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)
+                    .and_then(|mid| {
+                        store::with_manager(mid, |mgr| mgr.lists.list(EE_SCENARIO_LIST_CONDITIONS).len() as u32 as i32)
+                    })
+                    .unwrap_or(0)
             }
             GET_CONDITIONS => store::with_trigger(eid(), |t| t.mConditions.items.len() as i32).unwrap_or(0),
             GET_EFFECTS => store::with_trigger(eid(), |t| t.mEffects.items.len() as i32).unwrap_or(0),

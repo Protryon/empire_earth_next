@@ -830,14 +830,11 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_tscreen::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SETS_OP_DEBUG_IDS => {
-            use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
-            let m = crate::gamecpp::records::g_fields().mScenarioManager as u64;
-            let f = element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize
-                as *const ee_sim::scenario::manager::EeScenarioManagerFields;
-            // SAFETY: the world's live scenario manager's record
-            unsafe { (*f).mShowDebugIDs as i32 }
-        }
+        EE_SCREENS_SETS_OP_DEBUG_IDS => ee_sim::ids::ScenarioManagerId::from_raw(
+            crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
+        )
+        .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
+        .unwrap_or(0),
         EE_SCREENS_SETS_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
             Some((0, f)) => f[0].to_bits() as i32,
             _ => -1,

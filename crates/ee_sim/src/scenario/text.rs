@@ -770,11 +770,11 @@ mod tests {
         fn out_name(&mut self, _: &[u8]) {
             unimplemented!()
         }
-        fn manager(&mut self) -> &mut EeScenarioManagerFields {
-            &mut self.manager
+        fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
+            f(&mut self.manager);
         }
-        fn timed(&mut self) -> &mut EeScenarioTimedQueue {
-            &mut self.timed
+        fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue)) {
+            f(&mut self.timed);
         }
     }
 

@@ -183,11 +183,10 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
     true
 }
 
-/// The C ABI's round host: the manager's numbers and queue, and the operation callback.
+/// The C ABI's round host: the manager's typed id and the operation callback.
 pub struct EeScenarioRoundHost {
     pub ctx: crate::scenario::host::ScenarioHostCtx,
-    pub fields: *mut EeScenarioManagerFields,
-    pub queue: *mut EeScenarioTimedQueue,
+    pub manager: crate::ids::ScenarioManagerId,
     pub op: fn(ctx: crate::scenario::host::ScenarioHostCtx, op: u32, a: i64, b: i64, time: f32) -> i64,
 }
 
@@ -203,12 +202,10 @@ impl Round for EeScenarioRoundHost {
         (self.op)(self.ctx, op, a, b, time)
     }
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::scenario::elements::of_handle(self.fields as usize) })
+        crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.fields)).expect("live scenario manager")
     }
     fn queue<R>(&mut self, f: impl FnOnce(&mut EeScenarioTimedQueue) -> R) -> R {
-        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::scenario::elements::of_handle(self.queue as usize) })
+        crate::scenario::store::with_manager_mut(self.manager, |m| f(&mut m.timed)).expect("live scenario manager")
     }
 }
 
