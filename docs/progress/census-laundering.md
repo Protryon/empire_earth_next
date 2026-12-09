@@ -21,48 +21,49 @@ from the host's statement arguments (not from a typed lookup) says so in its SAF
 
 | fn (ee_sim) | callers | resolution |
 |---|---|---|
-| `world::unit_arrays::slice_at` | 28 | (a) |
+| `world::unit_arrays::slice_at` | 27 | (a) |
 | `world::unit_arrays::slice_at_mut` | 7 | (a) |
 | `world::unit_arrays::ref_at` | 131 | (a) |
-| `world::unit_arrays::mut_at` | 128 | (a) |
+| `world::unit_arrays::mut_at` | 127 | (a) |
 | `world::unit_arrays::cstr_bytes_at` | 10 | (a) |
 | `world::unit_arrays::RawArray` (safe trait whose `as_slice` read pub raw-part fields) | 7 types | (b) for the 7 scenario arrays: `VecMember` over an owned `Vec` (`items`); ee_game's editors index them |
 | `tech::area_effect` `EeAreaEffectList` / `EeAreaEffectTemplateList` `items`, `with_vec`, `free` | 14 | (a): ee_game's render_object.rs (another lane's file) reads `mItems`/`mCount`, so the parts stay; Vec conversion is follow-up |
-| `world::view::Record::at_offset` | 84 | (a) |
-| `world::view::Record::from_ptr` | 9 | (a) |
+| `world::view::Record::at_offset` | 78 | (a) |
+| `world::view::Record::from_ptr` | 10 | (a) |
 | `units::rec::with_graphic` | 10 | (a) |
 | `units::rec::with_calamity_class` | 6 | (a) |
 | `units::rec::tile_node_links` | 5 | (a) |
-| `scenario::elements::of_handle` (any `T`, any lifetime, `&mut`) | 77 | (a) |
+| `scenario::elements::of_handle` (any `T`, any lifetime, `&mut`) | 75 | (a) |
 | `scenario::elements::free` (`Box::from_raw` of any integer) | 2 | (a) |
 | `scenario::entry::data_of`, `messages_of`, `manager_lists`, `with_element` | 32, 9, 26, 18 | (a) |
-| 31 fns with a `# Safety` doc and an `unsafe` body but a safe signature: host_fwd `cu`, `eu`, `dop`, `dm`, `ub`, `sr`, `lf`, `preload_post`; uc_host_fwd `uc`, `cls`; cu_view `cu_view`, `eu_view`, `ai_view`, `ck_view`, `us_view`, `upd_act_view`, `dop_view`; cu_fwd_view `put`, `eu_fwd`, `cu_fwd`; goal_fwd_view `goal_fwd`; grp_fwd_view `uh_fwd`; uai_fwd_view `upd_act_fwd`; player_native `body`; player_views `answer`; waypoints `list`; dop_calls `is_complex`; eu_describe `append`; pm `step_of_class`; scenario event_native `event`, world_views `capture_f` | 41 | (a) |
+| 32 fns with a `# Safety` doc and an `unsafe` body but a safe signature: host_fwd `cu`, `eu`, `dop`, `dm`, `ub`, `sr`, `lf`, `preload_post`; uc_host_fwd `uc`, `cls`; cu_view `cu_view`, `eu_view`, `ai_view`, `ck_view`, `us_view`, `upd_act_view`, `dop_view`; cu_fwd_view `put`, `eu_fwd`, `cu_fwd`; goal_fwd_view `goal_fwd`; grp_fwd_view `uh_fwd`; uai_fwd_view `upd_act_fwd`; player_native `body`; player_views `answer`; waypoints `list`; dop_calls `is_complex`; eu_describe `append`; pm `step_of_class`; scenario event_native `event`, world_views `capture_f`; dop_calls `ee_units_dop_call` (after the merge of 94805db54) | 48 | (a) |
 | ee_game `gamecpp::mem_zeroed::<T>()` (safe `mem::zeroed` of any `T`) | 9 | (a). Found by the oracle: the scenario manager was zeroed whole, and its arrays are `Vec`s now (`attempted to zero-initialize`); its constructor builds them, and zeroes only the plain records |
 | `world::view::UnitView::of` / `by_id` (fall back to reading any address as a unit) | 31 | not changed: removing the fallback passes ee_sim's tests and the oracle, but ee_render's effect_reads tests (another lane's) build units outside the arena; follow-up. ee_game's HUD test no longer depends on it |
 
 ## Census
 
-Before: rust 59bdf152c; after: this branch.
+Against the current base, rust 94805db54 (sim-records made the tech tree and the message codec typed: their
+readers, `tech::tree_objects::with_node_mut`/`with_node_data`, `EeTechNodeDataFields::class_table*`,
+`tech::nodes::data` and `netmsg::ffi`'s received-buffer `Source`, now go through `TechStore` ids and are gone from
+the list below; its typed versions won every merge conflict), after: this branch.
 
-| ee_sim | before | after | rise |
+| ee_sim | base | after | rise |
 |---|---|---|---|
-| unsafe_blocks | 60 | 656 | +596 |
-| unsafe_fn | 44 | 94 | +50 |
+| unsafe_blocks | 54 | 642 | +588 |
+| unsafe_fn | 32 | 83 | +51 |
 | unsafe_impl | 3 | 3 | 0 (+8 as `unsafe impl RawArray`, then -8 with the Vec conversion) |
-| unsafe_total | 118 | 765 | +647 |
+| unsafe_total | 100 | 740 | +640 |
 
-| ee_game | before | after | rise |
+| ee_game | base | after | rise |
 |---|---|---|---|
-| unsafe_blocks | 2076 | 2100 | +24 (callers of the area-effect list readers, scenario handles, `mem_zeroed`) |
+| unsafe_blocks | 2055 | 2083 | +28 (callers of the area-effect list readers, scenario handles, `mem_zeroed`, `ee_units_dop_call`) |
 | unsafe_fn | 401 | 402 | +1 (`mem_zeroed`) |
-| unsafe_total | 2491 | 2516 | +25 |
+| unsafe_total | 2470 | 2499 | +29 |
 
-No other crate and no crust count changed. Per commit: unit_arrays readers +321; scenario Vec conversion -4
-(ee_game +9); Record and scenario-handle readers +258 (ee_game +6); the 31 dispatchers +72; `mem_zeroed` (ee_game
-+10).
-
+No other crate and no crust count changed. Against the branch's first base (59bdf152c) the rise was ee_sim
+118 -> 765 and ee_game 2491 -> 2516; sim-records' typed tech store removed some of the readers' callers since.
 Every rise is a previously-laundered dereference made explicit; nothing was lowered elsewhere to compensate. The
-ratchet (`--ratchet 59bdf152c`) fails on purpose for ee_sim and ee_game.
+ratchet (`--ratchet 94805db54`) fails on purpose for ee_sim and ee_game.
 
 ## Follow-up work
 
@@ -93,9 +94,11 @@ an `unsafe` block marked "unverified: census-laundering.md". Each is the same pr
 `unsafe fn` (and its callers' blocks honest), or better give it typed ids into the World. Generated with the
 script described below; the count after each name is the number of such sites in it.
 
-575 sites, 267 fns, 139 files.
+570 sites, 259 fns, 138 files.
 
 - ee_game/src/gamecpp/scenario_host.rs: `host_object`
+- ee_game/src/gamecpp/tile.rs: `tile_save`
+- ee_game/src/gamecpp/unit_complex_host.rs: `dm_host` (2)
 - ee_game/src/screens/editor_sefmx.rs: `scenario`
 - ee_game/src/screens/editor_selt_ffi.rs: `statement` (2)
 - ee_game/src/screens/editor_trigx_ffi.rs: `scenario_entry`
@@ -130,7 +133,6 @@ script described below; the count after each name is the number of such sites in
 - ee_sim/src/cp/place_game.rs: `record`, `town_access`, `with_state`
 - ee_sim/src/cp/player_game.rs: `ctx_of` (2)
 - ee_sim/src/cp/town_game.rs: `area_create` (2), `with_town`
-- ee_sim/src/netmsg/ffi.rs: `bytes`
 - ee_sim/src/netmsg/session.rs: `run`
 - ee_sim/src/rmap/object.rs: `initialize_values`, `terrain`
 - ee_sim/src/scenario/ai_store.rs: `compose` (2)
@@ -156,8 +158,7 @@ script described below; the count after each name is the number of such sites in
 - ee_sim/src/tech/area_effect.rs: `with_effect_mut` (2)
 - ee_sim/src/tech/area_effect_save.rs: `io` (8)
 - ee_sim/src/tech/civ_file.rs: `state` (2)
-- ee_sim/src/tech/nodes.rs: `class_table`, `class_table_mut`, `data`
-- ee_sim/src/tech/tree_objects.rs: `get`, `with_node_data`, `with_node_mut`, `with_tree_mut`
+- ee_sim/src/tech/tree_objects.rs: `with_tree_mut`
 - ee_sim/src/units/ag_host.rs: `can_cast`
 - ee_sim/src/units/ai.rs: `ai`
 - ee_sim/src/units/atc.rs: `with`
@@ -166,9 +167,9 @@ script described below; the count after each name is the number of such sites in
 - ee_sim/src/units/cu_dump.rs: `ee_units_cu_describe`
 - ee_sim/src/units/cu_fwd_view.rs: `cu_fwd` (17) [unsafe fn], `eu_fwd` (10) [unsafe fn]
 - ee_sim/src/units/cu_view.rs: `ai_view` [unsafe fn], `ck_view` (18) [unsafe fn], `upd_act_view` (6) [unsafe fn], `us_view` (2) [unsafe fn]
-- ee_sim/src/units/dm_body.rs: `dm` (5)
+- ee_sim/src/units/dm_body.rs: `dm` (8)
 - ee_sim/src/units/dm_group_view.rs: `dop_plain` (4)
-- ee_sim/src/units/dop_calls.rs: `ee_units_dop_call`, `is_complex` [unsafe fn]
+- ee_sim/src/units/dop_calls.rs: `ee_units_dop_call` [unsafe fn], `is_complex` [unsafe fn]
 - ee_sim/src/units/dop_file.rs: `dop` (2)
 - ee_sim/src/units/dop_repair.rs: `dop` (2)
 - ee_sim/src/units/eu_describe.rs: `append` [unsafe fn], `ee_units_eu_describe`
@@ -207,7 +208,6 @@ script described below; the count after each name is the number of such sites in
 - ee_sim/src/units/script.rs: `kind`
 - ee_sim/src/units/store.rs: `refresh_pointers`
 - ee_sim/src/units/sweep_game.rs: `sweep` (2)
-- ee_sim/src/units/tech_cases.rs: `node`
 - ee_sim/src/units/uai_fwd_view.rs: `cond_fwd` (6), `upd_act_fwd` (8) [unsafe fn]
 - ee_sim/src/units/uc_anim.rs: `with_table`
 - ee_sim/src/units/uc_body.rs: `uc_host`
@@ -231,11 +231,11 @@ script described below; the count after each name is the number of such sites in
 - ee_sim/src/units/uu_line.rs: `lf`
 - ee_sim/src/units/uu_search.rs: `sr`
 - ee_sim/src/units/waypoints.rs: `ee_units_wp_host`, `list` [unsafe fn]
-- ee_sim/src/world/tech_view.rs: `data`, `fields` (2), `unit_classes`
+- ee_sim/src/world/tech_view.rs: `fields`
 - ee_sim/src/world/unit_class.rs: `assign_ustring`
 - ee_sim/src/world/unit_fields.rs: `behavior_fields`
 
-### `# Safety` docs on safe fns whose bodies have no `unsafe` block (ee_sim, 206)
+### `# Safety` docs on safe fns whose bodies have no `unsafe` block (ee_sim, 205)
 
 Each either became sound (it goes through typed arena lookups now: the doc is stale and should go) or launders
 through a safe helper one level down (then it is part of the list above). They need a per-fn check:
@@ -278,7 +278,6 @@ through a safe helper one level down (then it is part of the list above). They n
 - units/cu_view.rs: `uh_view`, `cond_host_view`, `save_view`
 - units/dm_body.rs: `ee_units_dm_body`
 - units/dm_dop.rs: `ee_units_dm_dop`
-- units/dop_calls.rs: `ee_units_dop_call`
 - units/eu_body.rs: `ee_units_eu_body`, `ee_units_eu_can_gather`
 - units/eu_hit.rs: `ee_units_eu_take_hit`
 - units/eu_more.rs: `ee_units_eu_more`
