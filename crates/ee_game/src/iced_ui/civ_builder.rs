@@ -660,6 +660,105 @@ impl<'a, R: UiRenderer + 'static> From<ScrollListViewport<'a, R>> for Element<'a
     }
 }
 
+/// Unconditionally isolates its child in a fresh renderer layer so modal dialogs draw strictly above
+/// underlying form text (including text inside clipped list viewports).
+struct ModalLayer<'a, R: UiRenderer> {
+    child: Element<'a, Message, R>,
+}
+
+impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ModalLayer<'a, R> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.child)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.child));
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &R, limits: &layout::Limits) -> layout::Node {
+        let size = limits.resolve(Length::Fill, Length::Fill, Size::ZERO);
+        let child_node = self.child.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        layout::Node::with_children(size, vec![child_node])
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &R, operation: &mut dyn Operation) {
+        if let Some(child_layout) = layout.children().next() {
+            self.child.as_widget_mut().operate(&mut tree.children[0], child_layout, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &R,
+        clipboard: &mut dyn iced_core::Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(child_layout) = layout.children().next() {
+            self.child.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                child_layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &R,
+    ) -> mouse::Interaction {
+        if let Some(child_layout) = layout.children().next() {
+            self.child.as_widget().mouse_interaction(&tree.children[0], child_layout, cursor, viewport, renderer)
+        } else {
+            mouse::Interaction::None
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut R,
+        theme: &iced_core::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else {
+            return;
+        };
+        if let Some(child_layout) = layout.children().next() {
+            renderer.with_layer(clip, |renderer| {
+                self.child.as_widget().draw(&tree.children[0], renderer, theme, style, child_layout, cursor, &clip);
+            });
+        }
+    }
+}
+
+impl<'a, R: UiRenderer + 'static> From<ModalLayer<'a, R>> for Element<'a, Message, R> {
+    fn from(w: ModalLayer<'a, R>) -> Self {
+        Element::new(w)
+    }
+}
+
 /// Read-only host interface for snapshotting the Civilization Builder forms (7, 15, 16, 17).
 pub trait CivUiHost {
     fn string(&mut self, id: u32) -> String;
@@ -1202,7 +1301,7 @@ impl CivBuilderScreen {
         available: bool,
         interactive: bool,
         list_rect: Rectangle,
-        _sx: f32,
+        sx: f32,
         sy: f32,
     ) -> Element<'a, Message, R> {
         let list_id = if available { ScrollList::Available } else { ScrollList::Purchased };
@@ -1210,8 +1309,7 @@ impl CivBuilderScreen {
         let row_px = 14;
         let norm_font = self.fonts.get(Face::Sans, row_px, false);
         let bold_font = self.fonts.get(Face::Sans, row_px, true);
-        let row_h =
-            norm_font.as_deref().map(|f| f.line_height() as f32 + 1.0).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
+        let row_h = norm_font.as_deref().map(|f| f.line_height() as f32).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
         let visible_rows = visible_row_count(list_height, row_h).max(1);
         let needs_sb = list_needs_scrollbar(rows.len(), list_height, row_h);
         let max_scroll = rows.len().saturating_sub(visible_rows);
@@ -1225,7 +1323,7 @@ impl CivBuilderScreen {
                     let elem: Element<'_, Message, R> = match f {
                         Some(font) => {
                             let mut glyphs = Vec::new();
-                            font.place(category, 1.0, font.ascent() as f32, &mut glyphs);
+                            font.place(category, 2.0, font.ascent() as f32, &mut glyphs);
                             font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into()
                         }
                         None => Space::new().height(Length::Fixed(row_h)).into(),
@@ -1237,15 +1335,12 @@ impl CivBuilderScreen {
                         Some(font) => {
                             let mut glyphs = Vec::new();
                             let base_y = font.ascent() as f32;
-                            // `civ_list::INDENT` (7 spaces) from `text_rect.left` (`1.0`).
-                            let indent_x = 1.0 + font.measure("       ") as f32;
-                            font.place(label, indent_x, base_y, &mut glyphs);
+                            font.place(label, 14.0 * sx, base_y, &mut glyphs);
                             let name_el: Element<'_, Message, R> = font.text(glyphs, Color::BLACK).into();
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
-                                // `civ_list::SPACER` (2 trailing spaces), right-aligned inside `text_w`.
-                                let pw = font.measure(&format!("{points}  ")) as f32;
-                                let px = (text_w - pw).max(0.0).floor();
+                                let pw = font.measure(points) as f32;
+                                let px = (text_w - pw - 6.0 * sx).max(0.0).floor();
                                 font.place(points, px, base_y, &mut pt_glyphs);
                                 let pt_el: Element<'_, Message, R> = font.text(pt_glyphs, DARK_BLUE_TEXT).into();
                                 Stack::with_children(vec![name_el, pt_el])
@@ -2003,15 +2098,12 @@ impl CivBuilderScreen {
         let main_interactive = matches!(self.snap.dialog, DialogSnapshot::None);
         self.push_main_layers::<R>(&mut layers, size, main_interactive);
         if !main_interactive {
-            // Render modal sub-dialog in its own clipped layer so its panel and buttons draw strictly above
-            // Form 7's text (otherwise iced_wgpu batches all text in one layer above all quads).
+            // Render modal sub-dialog in its own forced layer so its panel and buttons draw strictly above
+            // Form 7's text (including text inside ScrollListViewport's layer).
             let mut dialog_layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(12);
             self.push_dialog_layers::<R>(&mut dialog_layers, size);
             layers.push(
-                container(Stack::with_children(dialog_layers).width(Length::Fill).height(Length::Fill))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .clip(true)
+                ModalLayer { child: Stack::with_children(dialog_layers).width(Length::Fill).height(Length::Fill).into() }
                     .into(),
             );
         }
