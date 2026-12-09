@@ -99,11 +99,11 @@ REGION_LIMITS = {
     ),
     'editor-triggers-conditions': (
         ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 5.5),
-        ('detail pane', (0.0, 602.0 / 768.0, 760.0 / 1024.0, 700.0 / 768.0), 10.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 10.0),
     ),
     'editor-triggers-effects': (
         ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.5),
-        ('detail pane', (0.0, 602.0 / 768.0, 760.0 / 1024.0, 700.0 / 768.0), 8.0),
+        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 8.0),
     ),
     'editor-triggers-areas': (
         ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.0),
@@ -112,6 +112,22 @@ REGION_LIMITS = {
     'civ-builder': (
         ('bonuses list', (520.0 / 1024.0, 208.0 / 768.0, 770.0 / 1024.0, 625.0 / 768.0), 17.0),
     ),
+}
+
+# Wrong-view peers: for each REGION_LIMITS milestone, the other screens or tabs of its family (same chrome) whose
+# capture must fail its region limits (checked in every run, check_content_assertions 5; and calibrated by
+# tools/iced_region_calibrate.py). `editor` and `editor-map-tab` are both the Map tab (the second after a blank map
+# is made), so neither is the other's wrong view.
+WRONG_VIEW_PEERS = {
+    'editor': ('editor-terrain-tab', 'editor-players-tab', 'editor-triggers-tab'),
+    'editor-map-tab': ('editor-terrain-tab', 'editor-players-tab', 'editor-triggers-tab'),
+    'editor-terrain-tab': ('editor', 'editor-map-tab', 'editor-players-tab', 'editor-triggers-tab'),
+    'editor-players-tab': ('editor', 'editor-map-tab', 'editor-terrain-tab', 'editor-triggers-tab'),
+    'editor-triggers-tab': ('editor-triggers-conditions', 'editor-triggers-effects', 'editor-triggers-areas'),
+    'editor-triggers-conditions': ('editor-triggers-tab', 'editor-triggers-effects', 'editor-triggers-areas'),
+    'editor-triggers-effects': ('editor-triggers-tab', 'editor-triggers-conditions', 'editor-triggers-areas'),
+    'editor-triggers-areas': ('editor-triggers-tab', 'editor-triggers-conditions', 'editor-triggers-effects'),
+    'civ-builder': ('civ-save', 'civ-choice', 'main-menu'),
 }
 
 # All 29 ui_iced config switches (crates/ee_game/src/app/settings.rs).
@@ -736,6 +752,15 @@ def check_content_assertions(images_a, images_b, tolerance):
             pct = _region_diff_pct(images_a[name], images_b[name], box_frac, tolerance)
             if pct > max_pct:
                 fail(name, f'region {label!r} diff {pct:.2f}% exceeds limit {max_pct:.2f}%')
+            # 5. ... and each limit must tell this milestone from its peers in this very run: the iced capture of a
+            # peer (another screen or tab of the same family) must exceed it against this milestone's toolkit one
+            for peer in WRONG_VIEW_PEERS.get(name, ()):
+                if peer not in images_b or images_b[peer][:2] != images_a[name][:2]:
+                    continue
+                wrong = _region_diff_pct(images_a[name], images_b[peer], box_frac, tolerance)
+                if wrong <= max_pct:
+                    fail(name, f'region {label!r} limit {max_pct:.2f}% does not catch the wrong view {peer!r} '
+                               f'({wrong:.2f}%)')
 
     return failures
 
