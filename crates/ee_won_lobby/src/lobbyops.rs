@@ -79,7 +79,8 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
             } else {
                 crate::lanview::LobbyDialogKind::MessageBox
             };
-            let _dialog = crate::lanview::push_dialog_rows(kind, (rows & 0xffff) as usize, ((rows >> 16) & 0xffff) as usize);
+            let _dialog =
+                crate::lanview::push_dialog_rows(kind, (rows & 0xffff) as usize, ((rows >> 16) & 0xffff) as usize);
             if op == Op::YesNo {
                 return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
             }

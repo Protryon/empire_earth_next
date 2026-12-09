@@ -234,6 +234,14 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
             ee_won_lobby::lanview::LobbyDialogKind::Password => {
                 won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(d.details))
             }
+            // the lobby's LAN name and port dialogs (Options -> Add, Change): the name starts empty, as the lobby's
+            ee_won_lobby::lanview::LobbyDialogKind::LanName => {
+                won_dialogs::WonDialog::LanName(won_dialogs::LanNameDialog::new(String::new()))
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::LanPort => {
+                let (lan, game) = ee_won_lobby::lanview::lan_port_dialog_ports();
+                won_dialogs::WonDialog::LanPort(won_dialogs::LanPortDialog::new(lan, game))
+            }
             ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse | ee_won_lobby::lanview::LobbyDialogKind::Credits => {
                 return None;
             }
@@ -284,7 +292,15 @@ pub(in super::super) fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snaps
 
 pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
     match action {
-        won_dialogs::Action::SetLanName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
+        // the lobby's LAN name dialog takes it (its OK saves it); without one, the name is set directly
+        won_dialogs::Action::SetLanName(name) => {
+            if !ee_won_lobby::lanview::submit_lan_name(&name) {
+                ee_won_lobby::gameprv::lan_set_player_name(&name);
+            }
+        }
+        won_dialogs::Action::SetLanPort(port) => {
+            ee_won_lobby::lanview::submit_lan_port(port);
+        }
         won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
         won_dialogs::Action::ConfirmAccepted => ee_won_lobby::lanview::end_dialog(true),
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
@@ -298,7 +314,6 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         }
         won_dialogs::Action::DirectConnect { .. }
         | won_dialogs::Action::DirectConnectSaveHistory(_)
-        | won_dialogs::Action::SetLanPort(_)
         | won_dialogs::Action::SelectNetworkAdapter(_)
         | won_dialogs::Action::SaveLobbyOptions(_)
         | won_dialogs::Action::AbortLaunch

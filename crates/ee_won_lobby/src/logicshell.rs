@@ -1380,9 +1380,25 @@ pub(crate) fn lobby_op(
         }
         L::LanPortSetPort => dlg_lcall(logic, LAN_PORT, LD::SetPort, c as i32 as u16 as isize, 0).map(|_| 0),
         L::LanPortReset => dlg_lcall(logic, LAN_PORT, LD::Reset, 0, 0).map(|_| 0),
-        L::LanPortDo => dlg_do(logic, LAN_PORT),
+        L::LanPortDo => {
+            let _guard = crate::lanview::push_dialog_with_input(
+                crate::lanview::LobbyDialogKind::LanPort,
+                0,
+                0,
+                crate::lanview::DialogInputTarget { logic: logic as isize, slot: LAN_PORT as usize, member: 0 },
+            );
+            dlg_do(logic, LAN_PORT)
+        }
         L::LanPortDialogPort => dlg_lcall(logic, LAN_PORT, LD::GetPort, 0, 0).map(|r| r as u16 as isize),
-        L::LanNameDialogRun => dlg_reset_do(logic, LAN_NAME, 0),
+        L::LanNameDialogRun => {
+            let _guard = crate::lanview::push_dialog_with_input(
+                crate::lanview::LobbyDialogKind::LanName,
+                0,
+                0,
+                crate::lanview::DialogInputTarget { logic: logic as isize, slot: LAN_NAME as usize, member: 0 },
+            );
+            dlg_reset_do(logic, LAN_NAME, 0)
+        }
         L::LanPasswordDialog => {
             let _guard = crate::lanview::push_dialog_with_input(
                 crate::lanview::LobbyDialogKind::Password,

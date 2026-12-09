@@ -1494,6 +1494,8 @@ impl WonDialogsScreen {
                     | WonDialog::Error(_)
                     | WonDialog::Confirm(_)
                     | WonDialog::Status(_)
+                    | WonDialog::LanName(_)
+                    | WonDialog::LanPort(_)
             ) {
                 Vec::new()
             } else {
