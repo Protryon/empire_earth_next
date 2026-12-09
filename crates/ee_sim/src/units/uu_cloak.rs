@@ -484,13 +484,11 @@ pub mod game {
                         CK_HANDLE.store(handle, Ordering::Relaxed);
                         return v;
                     }
-                    // the store of the kept handle (cu_view.rs)
+                    // the store of the kept handle
                     EE_UNITS_CK_KEEP_CLOAK => {
-                        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-                        return unsafe {
-                            crate::units::cu_view::ck_view(op, a, i64::from(CK_HANDLE.load(Ordering::Relaxed)), d, f)
-                        }
-                        .unwrap_or(0);
+                        let handle = CK_HANDLE.load(Ordering::Relaxed);
+                        crate::units::rec::with_unit_mut(a, |u| u.complex.mCloaked = handle);
+                        return 0;
                     }
                     EE_UNITS_CK_DESTROY_EFFECT => {
                         CK_HANDLE.store(c as u32, Ordering::Relaxed);
