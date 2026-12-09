@@ -322,6 +322,10 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         assert_eq!(screen.update(Message::SelectPlayersPage(page)), vec![Action::TriggerControl(tab)]);
         assert_eq!(screen.snapshot().players_page, page);
     }
+    // a refresh (a fresh read of the form, page General) keeps the page the screen turned to
+    let fresh = screen.snapshot().clone();
+    screen.set_snapshot(Snapshot { players_page: PlayersPage::General, ..fresh });
+    assert_eq!(screen.snapshot().players_page, PlayersPage::Diplomacy);
     let before = screen.snapshot().diplomacy[0][2];
     screen.update(Message::CycleDiplomacy(0, 2));
     assert_eq!(screen.snapshot().diplomacy[0][2], before.next());

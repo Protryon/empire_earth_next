@@ -871,7 +871,14 @@ impl EditorSubscreensScreen {
         &self.snapshot
     }
 
-    pub fn set_snapshot(&mut self, snapshot: Snapshot) {
+    /// Takes a fresh read of the live form. The Players tab's page (and its Tech Tree page) is the screen's: the
+    /// toolkit's page tabs follow it (SelectPlayersPage), and a read does not tell them apart, so a refresh keeps it.
+    pub fn set_snapshot(&mut self, mut snapshot: Snapshot) {
+        snapshot.players_page = self.snapshot.players_page;
+        if self.snapshot.active_subscreen == SubscreenKind::Tech && snapshot.active_subscreen == SubscreenKind::Players
+        {
+            snapshot.active_subscreen = SubscreenKind::Tech;
+        }
         self.snapshot = snapshot;
     }
 
