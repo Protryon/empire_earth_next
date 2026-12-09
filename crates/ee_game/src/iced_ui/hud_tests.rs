@@ -654,9 +654,7 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         pressed: None,
         backdrop: None,
         border_width: 0.0,
-        font_size: 11.0,
-        font_bold: false,
-        font_shadow: false,
+        font: None,
         text_color: [255, 255, 255, 255],
         align: TextAlign::Left,
         blocks_world_clicks: true,
@@ -898,16 +896,23 @@ fn covering_dialog_clips_hud_text() {
 }
 
 #[test]
-fn font_spec_reads_bold_and_shadow_from_dbuifonts() {
-    // `tahoma_30_bold_shadow` has `mBold = 0, mStyle10 = 1` in `dbuifonts.csv`.
-    let (size30, bold30, shadow30) = font_spec("tahoma_30_bold_shadow");
-    assert_eq!((size30, bold30, shadow30), (17.0, false, true));
-
-    // `tahoma_12_shadow` has `mBold = 1, mStyle10 = 1`.
-    let (size12s, bold12s, shadow12s) = font_spec("tahoma_12_shadow");
-    assert_eq!((size12s, bold12s, shadow12s), (14.0, true, true));
-
-    // `tahoma_14` has `mBold = 0, mStyle10 = 0`.
-    let (size14, bold14, shadow14) = font_spec("tahoma_14");
-    assert_eq!((size14, bold14, shadow14), (13.0, false, false));
+fn controls_take_their_fonts_from_their_dbuicontrols_records() {
+    // the fonts come from the UI database read at run time (`UiDb`), not a table in the code: the command buttons
+    // are `tahoma_12` at the table's size, the unit name its own record's font
+    let ui_db = crate::iced_ui::ui_db::UiDb::repo();
+    let mut db = Form11Db::builtin();
+    db.resolve_fonts(&ui_db);
+    let font = |index: u32| db.controls.iter().find(|c| c.index == index).and_then(|c| c.font);
+    assert_eq!(font(CTL_DIPLOMACY), None, "a bitmap button has no font");
+    let name = font(CTL_UNIT_NAME).expect("the unit name's font");
+    assert_eq!(name, ui_db.control_font_at(FORM_MAIN_GAME, CTL_UNIT_NAME).unwrap());
+    let cmd = ui_db.control_font_at(FORM_MAIN_GAME, 78).expect("a command button's font");
+    assert_eq!((cmd.px, cmd.bold, cmd.shadow, cmd.scale), (12, false, false, FontScale::Table));
+    // the size `SetupFont` gives a control-scaled font: the closest size to the control's height (less its border)
+    theme::load_test_fonts();
+    let fonts = FontCache::default();
+    let rect = Rectangle { x: 0.0, y: 0.0, width: 100.0, height: 21.0 };
+    let label = ControlFont::tahoma(22, true, FontScale::Control);
+    assert_eq!(fonts.control_px(label, rect, 0.0, 768.0, 1200.0), Some(16));
+    assert_eq!(fonts.control_px(cmd, rect, 0.0, 768.0, 1200.0), Some(12));
 }

@@ -1,11 +1,13 @@
 //! Graphics-thread iced screen instances, runtime, and per-frame rendering (`draw_frame`).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use ee_iced::Element;
 use iced_core::{Event, Point, Size};
 
 use super::mailbox::{mailbox, OpenedTexts, ScreenAction, ScreenMessage};
+use super::ui_db::UiDb;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     debug_out, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu,
@@ -309,6 +311,8 @@ pub(super) struct Runtime {
     won_internet_assets: Option<won_internet::Assets>,
     won_dialogs_assets: Option<won_dialogs::Assets>,
     won_staging_assets: Option<won_staging::Assets>,
+    /// the UI database's forms, fonts and controls (`Data/db`, read when the first screen that needs them opens)
+    ui_db: Option<Rc<UiDb>>,
     /// the screens up, bottom first (as the mailbox's stack)
     pub(super) layers: Vec<Screen>,
 }
@@ -347,8 +351,19 @@ impl Runtime {
             won_internet_assets: None,
             won_dialogs_assets: None,
             won_staging_assets: None,
+            ui_db: None,
             layers: Vec::new(),
         }
+    }
+
+    /// The UI database (`Data/db`'s `dbuiforms`, `dbuifonts`, `dbuicontrols`, compiled once for this runtime).
+    fn ui_db(&mut self) -> Result<Rc<UiDb>, String> {
+        if let Some(db) = &self.ui_db {
+            return Ok(db.clone());
+        }
+        let db = Rc::new(UiDb::load_game()?);
+        self.ui_db = Some(db.clone());
+        Ok(db)
     }
 
     fn ensure_fonts(&mut self) {
@@ -483,7 +498,8 @@ impl Runtime {
                 let assets = match self.random_map_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = random_map::Assets::load().map_err(|e| (ScreenId::RandomMap, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::RandomMap, e))?;
+                        let loaded = random_map::Assets::load(&db).map_err(|e| (ScreenId::RandomMap, e))?;
                         self.random_map_assets = Some(loaded.clone());
                         loaded
                     }
@@ -583,7 +599,8 @@ impl Runtime {
                 let assets = match self.civ_builder_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = civ_builder::Assets::load().map_err(|e| (ScreenId::CivBuilder, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CivBuilder, e))?;
+                        let loaded = civ_builder::Assets::load(&db).map_err(|e| (ScreenId::CivBuilder, e))?;
                         self.civ_builder_assets = Some(loaded.clone());
                         loaded
                     }
@@ -599,7 +616,8 @@ impl Runtime {
                 let assets = match self.hud_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = hud::Assets::load().map_err(|e| (ScreenId::Hud, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Hud, e))?;
+                        let loaded = hud::Assets::load(&db).map_err(|e| (ScreenId::Hud, e))?;
                         self.hud_assets = Some(loaded.clone());
                         loaded
                     }
@@ -715,7 +733,9 @@ impl Runtime {
                 let assets = match self.campaign_scenario_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = campaign_scenario::Assets::load().map_err(|e| (ScreenId::CampaignScenario, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CampaignScenario, e))?;
+                        let loaded =
+                            campaign_scenario::Assets::load(&db).map_err(|e| (ScreenId::CampaignScenario, e))?;
                         self.campaign_scenario_assets = Some(loaded.clone());
                         loaded
                     }
@@ -799,7 +819,8 @@ impl Runtime {
                 let assets = match self.campaign_editor_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = campaign_editor::Assets::load().map_err(|e| (ScreenId::CampaignEditor, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::CampaignEditor, e))?;
+                        let loaded = campaign_editor::Assets::load(&db).map_err(|e| (ScreenId::CampaignEditor, e))?;
                         self.campaign_editor_assets = Some(loaded.clone());
                         loaded
                     }

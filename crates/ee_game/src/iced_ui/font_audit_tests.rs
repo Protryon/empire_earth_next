@@ -740,6 +740,7 @@ fn all_29_iced_screens_pass_render_time_font_audit() {
         background: solid(16, 16).handle(),
         button: theme::gold_button_skin(&solid(256, 256)),
         controls: theme::control_skins(&solid(128, 128)),
+        fonts: campaign_editor::fonts(&super::super::ui_db::UiDb::repo()).expect("form 24's fonts"),
     };
     let ce_snap = campaign_editor::Snapshot::read(&mut host);
     let s = campaign_editor::CampaignEditorScreen::new(ce_assets, ce_snap);

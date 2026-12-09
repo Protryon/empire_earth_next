@@ -11,7 +11,8 @@ use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::lobby_form::{
     LobbyHost, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_GAME_LE_RULE, EE_SCREENS_LE_CANCEL,
     EE_SCREENS_LE_CHEAT_CODES, EE_SCREENS_LE_CITIZENS, EE_SCREENS_LE_COLOR_UP, EE_SCREENS_LE_CUSTOM_CIVS,
@@ -33,6 +34,8 @@ use crate::screens::lobby_form::{
 pub const VISIBLE_SLOTS: usize = 8;
 
 /// Toolkit control indices on form 26 (`dbuicontrols.csv` + `ui_manager.rs`).
+/// The lobby form (`multi_single_setup_screen_lobby`).
+pub const FORM_RANDOM_MAP: u32 = 26;
 pub const CTL_START_GAME: u32 = 10;
 pub const CTL_CANCEL: u32 = 11;
 pub const CTL_PLAYER_TYPE_BASE: u32 = 30;
@@ -594,6 +597,8 @@ pub struct Assets {
     check_on: iced_core::image::Handle,
     check_off: iced_core::image::Handle,
     combo_arrow: iced_core::image::Handle,
+    /// The controls' fonts (their `dbuicontrols` records).
+    fonts: ScreenFonts,
 }
 
 impl Assets {
@@ -613,10 +618,11 @@ impl Assets {
             check_on: solid(40, 200, 40),
             check_off: solid(30, 30, 30),
             combo_arrow: solid(160, 160, 170),
+            fonts: fonts(&UiDb::repo()).expect("form 26's fonts"),
         }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
         let panel = Box::new(theme::load_panel_skin()?);
         let controls = theme::texture("uicontrols")?;
@@ -624,7 +630,7 @@ impl Assets {
         let check_on = controls.cut(0..20 * s, 0..20 * s).handle();
         let check_off = controls.cut(40 * s..60 * s, 0..20 * s).handle();
         let combo_arrow = controls.cut(100 * s..120 * s, 20 * s..40 * s).handle();
-        Ok(Assets { background, panel, check_on, check_off, combo_arrow })
+        Ok(Assets { background, panel, check_on, check_off, combo_arrow, fonts: fonts(db)? })
     }
 }
 
@@ -665,19 +671,58 @@ pub struct RandomMap {
     fonts: FontCache,
 }
 
-/// The screen's fonts (`dbuicontrols.csv`, form 26; none scaled): the title `times_new_roman36_bold`, the column
-/// headers and the buttons `tahoma_16_bold`, the game options heading `tahoma_20_bold_shadow`, the rest `tahoma_14`.
-fn title_font() -> ControlFont {
-    ControlFont::from_dbuifont("times_new_roman36_bold", FontScale::Table)
+/// The form's text controls (`dbuicontrols` form 26; none scaled): the title (`times_new_roman36_bold`), the column
+/// headers (`tahoma_16_bold`; the engine column's header is the port's copy of the ping label), the game options
+/// heading (`tahoma_20_bold_shadow`), the read-only game type.
+const CTL_TITLE: u32 = 0;
+const CTL_HEADER_PLAYERS: u32 = 2;
+const CTL_HEADER_TEAM: u32 = 3;
+const CTL_HEADER_CITIZENS: u32 = 4;
+const CTL_HEADER_PING: u32 = 6;
+const CTL_HEADER_GAME_OPTIONS: u32 = 7;
+const CTL_NAME_LABEL_BASE: u32 = 46;
+const CTL_GAME_TYPE_LABEL: u32 = 174;
+const CTL_GAME_TYPE_VALUE: u32 = 194;
+
+/// A combo box's control for its font: its own, or for the engine column's (added past the database, copies of the
+/// citizens combo boxes) its template's.
+fn combo_font_control(id: ComboId) -> u32 {
+    match id {
+        ComboId::Engine(s) => CTL_CITIZENS_BASE + s as u32,
+        _ => id.control_and_event().0,
+    }
 }
-fn header_font() -> ControlFont {
-    ControlFont::from_dbuifont("tahoma_16_bold", FontScale::Table)
+
+/// A game option combo box's label: the control before it.
+fn option_label_control(spec: &ComboSpec) -> u32 {
+    spec.control - 1
 }
-fn options_heading_font() -> ControlFont {
-    ControlFont::from_dbuifont("tahoma_20_bold_shadow", FontScale::Table)
-}
-fn text_font() -> ControlFont {
-    ControlFont::from_dbuifont("tahoma_14", FontScale::Table)
+
+/// The fonts of the form's text controls, from their `dbuicontrols` records.
+fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
+    let mut controls = vec![
+        CTL_TITLE,
+        CTL_HEADER_PLAYERS,
+        CTL_HEADER_TEAM,
+        CTL_HEADER_CITIZENS,
+        CTL_HEADER_PING,
+        CTL_HEADER_GAME_OPTIONS,
+        CTL_START_GAME,
+        CTL_CANCEL,
+        CTL_GAME_TYPE_LABEL,
+        CTL_GAME_TYPE_VALUE,
+    ];
+    for slot in 0..VISIBLE_SLOTS {
+        controls.push(CTL_NAME_LABEL_BASE + slot as u32);
+        for id in [ComboId::PlayerType(slot), ComboId::Team(slot), ComboId::Citizens(slot), ComboId::Engine(slot)] {
+            controls.push(combo_font_control(id));
+        }
+    }
+    for spec in &OPTION_COMBOS {
+        controls.extend([spec.control, option_label_control(spec)]);
+    }
+    controls.extend(OPTION_CHECKS.iter().map(|c| c.control));
+    db.screen_fonts(&[(FORM_RANDOM_MAP, &controls)])
 }
 
 /// A placed text as an element (nothing when there is no text).
@@ -788,7 +833,8 @@ impl RandomMap {
             .height(Length::Fill)
             .content_fit(ContentFit::Fill);
         // the text box: a left-aligned one-line label with the combo box's 2 px border
-        let label = placed(self.text_layout(size).combo(&value, rect, text_font(), 2.0, Color::WHITE));
+        let font = self.font(combo_font_control(id));
+        let label = placed(self.text_layout(size).combo(&value, rect, font, 2.0, Color::WHITE));
         let text_bar =
             Stack::new().push(BevelRect::new(BOX_BG, 2.0, false)).push(label).width(Length::Fill).height(Length::Fill);
         let content =
@@ -896,7 +942,13 @@ impl RandomMap {
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
-        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: DESIGN.height }
+        let designed_height = self.assets.fonts.designed_height(FORM_RANDOM_MAP);
+        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
+    }
+
+    /// The font of the form's control `control` (its `dbuicontrols` record).
+    fn font(&self, control: u32) -> ControlFont {
+        self.assets.fonts.of(FORM_RANDOM_MAP, control)
     }
 
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
@@ -921,8 +973,15 @@ impl RandomMap {
         // Title (`m_ss_screen_title_label`, `times_new_roman36_bold`)
         let tk = self.text_layout(size);
         let title_rect = theme::scale_rect([310.0, 1.0, 710.0, 45.0], size);
-        let title =
-            placed(tk.label(&self.snapshot.title, title_rect, title_font(), 0.0, Align::Center, false, TITLE_COLOR));
+        let title = placed(tk.label(
+            &self.snapshot.title,
+            title_rect,
+            self.font(CTL_TITLE),
+            0.0,
+            Align::Center,
+            false,
+            TITLE_COLOR,
+        ));
         layers.push(theme::place(
             title,
             title_rect.x,
@@ -933,11 +992,16 @@ impl RandomMap {
 
         // Column headers: Players, Team, Citizens, AI, Game Options
         let headers: [(&str, [f32; 4], Color, ControlFont); 5] = [
-            (&self.snapshot.header_players, [75.0, 45.0, 219.0, 80.0], Color::BLACK, header_font()),
-            (&self.snapshot.header_team, [202.0, 45.0, 327.0, 80.0], Color::BLACK, header_font()),
-            (&self.snapshot.header_citizens, [327.0, 45.0, 427.0, 80.0], Color::BLACK, header_font()),
-            (&self.snapshot.header_ai, [416.0, 45.0, 510.0, 80.0], Color::BLACK, header_font()),
-            (&self.snapshot.header_game_options, [512.0, 49.0, 1024.0, 80.0], Color::WHITE, options_heading_font()),
+            (&self.snapshot.header_players, [75.0, 45.0, 219.0, 80.0], Color::BLACK, self.font(CTL_HEADER_PLAYERS)),
+            (&self.snapshot.header_team, [202.0, 45.0, 327.0, 80.0], Color::BLACK, self.font(CTL_HEADER_TEAM)),
+            (&self.snapshot.header_citizens, [327.0, 45.0, 427.0, 80.0], Color::BLACK, self.font(CTL_HEADER_CITIZENS)),
+            (&self.snapshot.header_ai, [416.0, 45.0, 510.0, 80.0], Color::BLACK, self.font(CTL_HEADER_PING)),
+            (
+                &self.snapshot.header_game_options,
+                [512.0, 49.0, 1024.0, 80.0],
+                Color::WHITE,
+                self.font(CTL_HEADER_GAME_OPTIONS),
+            ),
         ];
         for (label, rect, color, font) in headers {
             let r = theme::scale_rect(rect, size);
@@ -953,7 +1017,13 @@ impl RandomMap {
         let start_r = theme::scale_rect(START_GAME_RECT, size);
         layers.push(theme::place(
             FlatButton::new(btn_skin.clone(), "start_game", self.snapshot.start_game_label.clone())
-                .placed_label(tk.button(&self.snapshot.start_game_label, start_r, header_font(), 2.0, Color::WHITE))
+                .placed_label(tk.button(
+                    &self.snapshot.start_game_label,
+                    start_r,
+                    self.font(CTL_START_GAME),
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_press(Message::StartGame),
             start_r.x,
             start_r.y,
@@ -963,7 +1033,13 @@ impl RandomMap {
         let cancel_r = theme::scale_rect(CANCEL_RECT, size);
         layers.push(theme::place(
             FlatButton::new(btn_skin, "cancel", self.snapshot.cancel_label.clone())
-                .placed_label(tk.button(&self.snapshot.cancel_label, cancel_r, header_font(), 2.0, Color::WHITE))
+                .placed_label(tk.button(
+                    &self.snapshot.cancel_label,
+                    cancel_r,
+                    self.font(CTL_CANCEL),
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_press(Message::Cancel),
             cancel_r.x,
             cancel_r.y,
@@ -977,7 +1053,13 @@ impl RandomMap {
             if slot.is_local {
                 let box_el = Stack::new()
                     .push(BevelRect::new(BOX_READONLY_BG, 1.0, false))
-                    .push(placed(tk.combo(&slot.name, r, text_font(), 2.0, Color::WHITE)))
+                    .push(placed(tk.combo(
+                        &slot.name,
+                        r,
+                        self.font(CTL_NAME_LABEL_BASE + slot.slot as u32),
+                        2.0,
+                        Color::WHITE,
+                    )))
                     .width(Length::Fill)
                     .height(Length::Fill);
                 layers.push(theme::place(box_el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
@@ -1041,7 +1123,7 @@ impl RandomMap {
             placed(tk.label(
                 &self.snapshot.game_type_label,
                 gt_label_r,
-                text_font(),
+                self.font(CTL_GAME_TYPE_LABEL),
                 0.0,
                 Align::Left,
                 false,
@@ -1055,7 +1137,13 @@ impl RandomMap {
         let gt_val_r = theme::scale_rect([540.0, 100.0, 750.0, 120.0], size);
         let gt_box = Stack::new()
             .push(BevelRect::new(BOX_READONLY_BG, 1.0, false))
-            .push(placed(tk.combo(&self.snapshot.game_type_value, gt_val_r, text_font(), 2.0, Color::WHITE)))
+            .push(placed(tk.combo(
+                &self.snapshot.game_type_value,
+                gt_val_r,
+                self.font(CTL_GAME_TYPE_VALUE),
+                2.0,
+                Color::WHITE,
+            )))
             .width(Length::Fill)
             .height(Length::Fill);
         layers.push(theme::place(
@@ -1070,7 +1158,15 @@ impl RandomMap {
         for (i, (spec, combo)) in OPTION_COMBOS.iter().zip(&self.snapshot.combos).enumerate() {
             let lr = theme::scale_rect(spec.label_rect, size);
             layers.push(theme::place(
-                placed(tk.label(&combo.label, lr, text_font(), 0.0, Align::Left, false, Color::WHITE)),
+                placed(tk.label(
+                    &combo.label,
+                    lr,
+                    self.font(option_label_control(spec)),
+                    0.0,
+                    Align::Left,
+                    false,
+                    Color::WHITE,
+                )),
                 lr.x,
                 lr.y,
                 Length::Fixed(lr.width),
@@ -1093,7 +1189,7 @@ impl RandomMap {
                         .height(Length::Fixed(20.0 * sy))
                         .content_fit(ContentFit::Fill),
                 )
-                .push(placed(tk.toggle(&check.label, r, text_font(), 0.0, false, Color::WHITE)));
+                .push(placed(tk.toggle(&check.label, r, self.font(spec.control), 0.0, false, Color::WHITE)));
             let btn = button(content)
                 .on_press(Message::ToggleCheck(i))
                 .padding(0)

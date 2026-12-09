@@ -21,57 +21,6 @@ pub enum Face {
     Serif,
 }
 
-/// One font record parsed from `data/db/dbuifonts.csv` (`mStringID`, `mSize`, `mBold`, `mStyle10`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DbUiFontSpec {
-    pub face: Face,
-    pub px: u32,
-    pub bold: bool,
-    pub shadow: bool,
-}
-
-/// Looks up a font record by `id` in `data/db/dbuifonts.csv` (case-insensitive, trimmed).
-pub fn dbuifont_spec(name: &str) -> Option<DbUiFontSpec> {
-    use std::collections::HashMap;
-    use std::sync::OnceLock;
-
-    static TABLE: OnceLock<HashMap<String, DbUiFontSpec>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let csv = ee_data::text::parse_csv(include_bytes!("../../../../data/db/dbuifonts.csv"))
-            .expect("data/db/dbuifonts.csv must parse");
-        let col = |name: &str| {
-            csv.header
-                .iter()
-                .position(|h| h.trim_ascii() == name.as_bytes())
-                .unwrap_or_else(|| panic!("dbuifonts.csv missing column {name}"))
-        };
-        let i_id = col("id");
-        let i_str = col("mStringID");
-        let i_size = col("mSize");
-        let i_bold = col("mBold");
-        let i_shadow = col("mStyle10");
-        let mut map = HashMap::with_capacity(csv.rows.len());
-        for row in &csv.rows {
-            let cell =
-                |idx: usize| String::from_utf8_lossy(row.get(idx).map(|b| b.as_ref()).unwrap_or(&[])).trim().to_owned();
-            let id = cell(i_id).to_ascii_lowercase();
-            let px: u32 = cell(i_size).parse().unwrap_or(0);
-            if id.is_empty() || px == 0 {
-                continue;
-            }
-            let face = match cell(i_str).parse::<u32>().unwrap_or(4) {
-                2 => Face::Serif,
-                _ => Face::Sans,
-            };
-            let bold = cell(i_bold).parse::<u32>().unwrap_or(0) != 0;
-            let shadow = cell(i_shadow).parse::<u32>().unwrap_or(0) != 0;
-            map.insert(id, DbUiFontSpec { face, px, bold, shadow });
-        }
-        map
-    });
-    table.get(&name.trim().to_ascii_lowercase()).copied()
-}
-
 /// One toolkit font at a pixel size (`GEFont(name, size)`: the em `size` pixels tall).
 pub struct ToolkitFont {
     plat: Box<PlatFont>,
@@ -299,7 +248,8 @@ pub enum FontScale {
     Window,
 }
 
-/// A control's font: its `dbuifonts.csv` record (face, size, bold, `mStyle10` drop shadow) and how `SetupFont` sizes it.
+/// A control's font: its `dbuifonts` record (face, size, bold, `mStyle10` drop shadow) and how `SetupFont` sizes it
+/// ([`super::ui_db::UiDb::control_font`] reads it from the control's `dbuicontrols` record).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlFont {
     pub face: Face,
@@ -318,13 +268,6 @@ impl ControlFont {
     /// A Times New Roman record (`times_new_roman<px>[_bold]`).
     pub const fn times(px: u32, bold: bool, scale: FontScale) -> ControlFont {
         ControlFont { face: Face::Serif, px, bold, scale, shadow: false }
-    }
-
-    /// Builds a [`ControlFont`] directly from `data/db/dbuifonts.csv` (`mStringID`, `mSize`, `mBold`, `mStyle10`).
-    /// Panics if `name` is not present in `dbuifonts.csv`.
-    pub fn from_dbuifont(name: &str, scale: FontScale) -> ControlFont {
-        let spec = dbuifont_spec(name).unwrap_or_else(|| panic!("unknown dbuifonts.csv entry: {name:?}"));
-        ControlFont { face: spec.face, px: spec.px, bold: spec.bold, scale, shadow: spec.shadow }
     }
 
     /// Marks the font as shadowed (`dbuifonts.csv` `mStyle10 = 1`, `GEFontStyle::kFontStyleShadow = 0x10`).
@@ -389,15 +332,29 @@ impl FontCache {
         window_height: f32,
         designed_height: f32,
     ) -> Option<std::rc::Rc<ToolkitFont>> {
-        let px = match font.scale {
+        let px = self.control_px(font, rect, border, window_height, designed_height)?;
+        self.get(font.face, px, font.bold)
+    }
+
+    /// The pixel size `SetupFont` gives `font` for a control `rect` (inclusive pixels) with `border` on a form
+    /// designed `designed_height` high in a window `window_height` high; `None` when the faces are not registered
+    /// (a window-scaled size needs the table font's line height).
+    pub fn control_px(
+        &self,
+        font: ControlFont,
+        rect: Rectangle,
+        border: f32,
+        window_height: f32,
+        designed_height: f32,
+    ) -> Option<u32> {
+        Some(match font.scale {
             FontScale::Table => font.px,
             FontScale::Control => closest_px((rect.height - 1.0 - 2.0 * border).floor() as i64),
             FontScale::Window => {
                 let table = self.get(font.face, font.px, font.bold)?;
                 window_scaled_px(&table, window_height, designed_height)
             }
-        };
-        self.get(font.face, px, font.bold)
+        })
     }
 
     /// The font `face` at `px` (bold or not), made on first use; `None` when the faces are not registered.
