@@ -931,16 +931,18 @@ mod imp {
                 let pl = rec::g_player(a as usize);
                 let tech = super::super::pobj(pl).mTechnologies;
                 let citizen = if tech.is_null() {
-                    core::ptr::null_mut()
+                    None
                 } else {
-                    crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
-                        tech.cast(),
+                    crate::tech_tree::objects::get(
+                        tech.raw(),
                         ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
                     )
                 };
-                if citizen.is_null() {
+                if citizen.is_none() {
                     1
                 } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
+                    // the player's virtual takes its object as a pointer-sized argument: the node's handle
+                    let citizen = crate::tech_tree::objects::handle_of(citizen) as *mut c_void;
                     i64::from(
                         sys::ee_units_player_virtual(
                             &refs,

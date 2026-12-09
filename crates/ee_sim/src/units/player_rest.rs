@@ -920,8 +920,8 @@ pub mod game {
                 }
                 ids.iter()
                     .filter_map(|&id| tree.node(id as i64))
-                    .filter(|n| n.fields().get().mIsUnitMediaLoaded)
-                    .filter_map(|n| n.data().map(|d| d.get().mUnitClass))
+                    .filter(|n| n.fields().mIsUnitMediaLoaded)
+                    .filter_map(|n| n.data().map(|d| d.mUnitClass))
                     .collect()
             })
             .unwrap_or_default()

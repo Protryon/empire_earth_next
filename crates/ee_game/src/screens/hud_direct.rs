@@ -148,7 +148,7 @@ pub struct EeScreensFormCallObjects {
     pub mColor: *const c_void,
     pub mFlags: u32,
     pub mMessage: *const c_void,
-    pub mNode: *mut c_void,
+    pub mNode: Option<ee_sim::ids::TechNodeId>,
     pub mUnit: *mut c_void,
     pub mCaster: *mut c_void,
     pub mCalamity: *mut c_void,

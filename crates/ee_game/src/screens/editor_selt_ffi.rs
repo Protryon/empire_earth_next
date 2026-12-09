@@ -68,8 +68,8 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
         // player p1's mTechnologies->Get(a0)->LoadMedia(p1) / UnloadMedia(p1) (the tree is Rust's: tech_tree objects.rs)
         EE_SCREENS_SELTX_TECH_LOAD_MEDIA | EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA => {
             use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
-            let node = get(player_tree(p[1]), a[0] as u32 as i32);
-            ee_gamecpp_tech_obj_media(node as *mut c_void, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
+            let node = get(player_tree(p[1]), a[0] as u32 as i32).expect("the tree's tech node");
+            ee_gamecpp_tech_obj_media(node, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
             0
         }
         // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes

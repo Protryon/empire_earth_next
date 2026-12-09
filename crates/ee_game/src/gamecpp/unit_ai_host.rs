@@ -172,8 +172,8 @@ pub fn goal_host_op(
                 ee_sim::astar::cm_query::random_continent(cm, 0, rnd) as i64
             }
             EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
-                let data = (*ee_sim::tech::tree_objects::node(a as usize)).mData;
-                let ev_id = (*data).mResearchedEvent;
+                let node = crate::tech_tree::objects::live(a as usize);
+                let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
                 let ev = ee_sim::scenario::event::ee_scenario_ev_event(ev_id);
                 let eff_idx = *(*ev).mEffects;
                 let eff = ee_sim::scenario::event::ee_scenario_ev_effect_at(eff_idx as u32);

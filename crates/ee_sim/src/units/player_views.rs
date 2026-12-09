@@ -144,7 +144,6 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
                 let node = crate::units::rec::node_view(t, a0 as u64);
                 *a = [0; 8];
                 if let Some((n, d)) = node.and_then(|n| n.data().map(|d| (n, d))) {
-                    let d = d.get();
                     *a = [
                         i64::from(d.mMakesUnit),
                         d.mUnitClass as i64,
