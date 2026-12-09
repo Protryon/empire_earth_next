@@ -7,7 +7,7 @@
 //! edit box for text/password prompts.
 //!
 //! State is read from the live `EEUIFError` toolkit form controls via [`ModalDialogHost`]; button clicks, edit-box
-//! changes, and Enter/Escape keys route back through `bridge::dialogs` (`ButtonUp` on controls 1..=3 and `SetEditText`
+//! changes, and Enter submissions route back through `bridge::dialogs` (`ButtonUp` on controls 1..=3 and `SetEditText`
 //! on control 4).
 
 use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, PlacedGlyph, ProbeWrap, SkinnedPanel, UiRenderer};
@@ -16,6 +16,7 @@ use iced_widget::{container, scrollable, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
+use super::ui_db::UiDb;
 
 /// Synthetic toolkit form ID assigned to `EEUIFError` shell forms (`screens/dialog_inputs_ffi.rs`).
 /// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
@@ -50,9 +51,27 @@ const BUTTON_FOCUS_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 const EDIT_BG_COLOR: Color = Color::WHITE;
 const EDIT_SELECTION_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 
-/// Scaled Tahoma 16 font used by `EEUIFError` (`EE_SCREENS_DLG_FONT` scales `tahoma_16` to `window_height / 768`).
-const DIALOG_FONT: ControlFont = ControlFont::tahoma(16, false, FontScale::Window);
+/// The `dbuifonts` row `EEUIFError` draws with (`EE_SCREENS_DLG_FONT`: `UIFontTable::CreateClosestFont(0x1c, ...)`,
+/// `tahoma_16`), scaled to the window's height over 768.
+const DIALOG_FONT_ROW: u32 = 0x1c;
+
+/// The dialog's font: its `dbuifonts` record, scaled to the window.
+fn dialog_font(db: &UiDb) -> Result<ControlFont, String> {
+    let spec = db.font_row(DIALOG_FONT_ROW).ok_or_else(|| format!("dbuifonts: no row {DIALOG_FONT_ROW}"))?;
+    Ok(ControlFont { face: spec.face, px: spec.px, bold: spec.bold, scale: FontScale::Window, shadow: spec.shadow })
+}
 const BUTTON_BORDER: f32 = 1.0;
+
+/// Scales an `EEUIFError` button rectangle (`EE_SCREENS_DLG_CALC`: fractional sides of `size.width`/`size.height`
+/// with exclusive right/bottom edges, e.g. `[388, 465, 510, 491]` -> `x=388, y=465, w=122, h=26` at 1024x768).
+fn dlg_button_rect(frac: [f32; 4], size: Size) -> Rectangle {
+    let [x0, y0, x1, y1] = frac;
+    let l = (x0 * size.width).round();
+    let t = (y0 * size.height).round();
+    let r = (x1 * size.width).round();
+    let b = (y1 * size.height).round();
+    Rectangle { x: l, y: t, width: (r - l).max(0.0), height: (b - t).max(0.0) }
+}
 
 /// Which of the 5 `EEUIFError` modes is active (`screens/dialog.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +180,6 @@ pub enum Message {
     PressCancel,
     EditChanged(String),
     Submit,
-    Escape,
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -177,17 +195,19 @@ pub enum Action {
 #[derive(Clone)]
 pub struct Assets {
     panel: PanelSkin,
+    /// The dialog's font (its `dbuifonts` record).
+    font: ControlFont,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { panel: theme::synthetic_panel_skin() }
+        Assets { panel: theme::synthetic_panel_skin(), font: dialog_font(&UiDb::repo()).expect("the dialog's font") }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let panel = theme::load_gold_panel_skin()?;
-        Ok(Assets { panel })
+        Ok(Assets { panel, font: dialog_font(db)? })
     }
 }
 
@@ -199,6 +219,12 @@ pub struct ModalDialogScreen {
 }
 
 impl ModalDialogScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         ModalDialogScreen { assets, snapshot, fonts: FontCache::default() }
     }
@@ -258,12 +284,6 @@ impl ModalDialogScreen {
                     vec![Action::TriggerButton(CTL_OK)]
                 }
                 DialogMode::Message { show_ok: false } | DialogMode::Cancel => Vec::new(),
-            },
-            Message::Escape => match self.snapshot.mode {
-                DialogMode::Cancel | DialogMode::YesNoCancel => vec![Action::TriggerButton(CTL_CANCEL)],
-                DialogMode::Question => vec![Action::TriggerButton(CTL_NO)],
-                DialogMode::Message { show_ok: true } => vec![Action::TriggerButton(CTL_OK)],
-                DialogMode::Message { show_ok: false } | DialogMode::Password => Vec::new(),
             },
         }
     }
@@ -338,8 +358,8 @@ impl ModalDialogScreen {
         };
 
         let mut push_btn = |key: &'static str, label: &str, frac: [f32; 4], msg: Message| {
-            let r = theme::scale_frac_rect(frac, size);
-            let placed = tk.button(label, r, DIALOG_FONT, BUTTON_BORDER, TEXT_COLOR);
+            let r = dlg_button_rect(frac, size);
+            let placed = tk.button(label, r, self.assets.font, BUTTON_BORDER, TEXT_COLOR);
             let btn = FlatButton::new(btn_skin.clone(), key, label)
                 .border_width(BUTTON_BORDER)
                 .placed_label(placed)
@@ -378,7 +398,7 @@ impl ModalDialogScreen {
         if self.snapshot.message.is_empty() {
             return Space::new().into();
         }
-        let Some(font) = tk.font(DIALOG_FONT, rect, 0.0) else {
+        let Some(font) = tk.font(self.assets.font, rect, 0.0) else {
             return Space::new().into();
         };
         let inset = 1.0;

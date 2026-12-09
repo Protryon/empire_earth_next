@@ -800,6 +800,13 @@ fn pixels_800x600_golden_hashes() {
         let mut ui = sim(&s);
         check_golden(&mut ui, "won_dialog_lobby_file")
     };
+    let add_friend = {
+        let mut dlg = AddFriendDialog::new();
+        dlg.username_input = "Augustus".into();
+        let s = screen(WonDialog::AddFriend(dlg));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "won_dialog_add_friend")
+    };
 
     assert_ne!(direct_connect, connect_wait);
     assert_ne!(direct_connect, lobby_options);
@@ -810,6 +817,8 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(lobby_options, lobby_options_chat);
     assert_ne!(lobby_options, lobby_options_friends);
     assert_ne!(lobby_options_chat, lobby_options_friends);
+    assert_ne!(add_friend, direct_connect);
+    assert_ne!(add_friend, lobby_file);
 }
 
 #[test]

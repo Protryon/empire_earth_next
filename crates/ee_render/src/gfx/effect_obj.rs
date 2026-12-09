@@ -1774,13 +1774,52 @@ pub fn ee_gfx_effect_set_up(e: EffectPtr) -> i32 {
 
 // ---- the render queues
 
-/// The effects' render queues, one per pass (the original's `gEffectQueues[5]`: maps from the texture to the
-/// effects queued under it, in texture order), each effect referenced while queued.
-static QUEUES: parking_lot::Mutex<[BTreeMap<u64, VecDeque<usize>>; 5]> =
-    parking_lot::Mutex::new([BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new()]);
+/// One pass's render queue: the effects grouped under their texture (one batch each), the groups in the order their
+/// texture was first queued and each group's effects in queue order.
+///
+/// The original's `gEffectQueues` were `std::map<GETexture*, ...>`s, drawn in texture *address* order: the draw order
+/// of a pass's effects then followed where the heap put their textures. A volcano's crater glow (an additive sprite
+/// under `sfx_lavaglow`) drawn before the volcano's model (under `sfx_volcano_00T`) was painted over by the crater's
+/// floor, so the crater drew pale grey whenever the glow's texture sat lower in memory (on Windows from 36b992b3f, a
+/// change of nothing but allocations). The queue's own order (the map regions' rows, each region's effects in list
+/// order) is the scene's, the same on every run and platform.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RenderQueue {
+    groups: Vec<(u64, VecDeque<usize>)>,
+}
+
+impl RenderQueue {
+    const fn new() -> Self {
+        Self { groups: Vec::new() }
+    }
+
+    fn push(&mut self, texture: u64, e: usize) {
+        match self.groups.iter_mut().find(|(t, _)| *t == texture) {
+            Some((_, effects)) => effects.push_back(e),
+            None => self.groups.push((texture, VecDeque::from([e]))),
+        }
+    }
+
+    /// Every queued effect, group by group.
+    fn effects(&self) -> impl Iterator<Item = usize> + '_ {
+        self.groups.iter().flat_map(|(_, d)| d.iter().copied())
+    }
+
+    fn clear(&mut self) {
+        self.groups.clear();
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+}
+
+/// The effects' render queues, one per pass (the original's `gEffectQueues[5]`), each effect referenced while queued.
+static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
 
 fn queue_push(index: u32, texture: u64, e: EffectPtr) {
-    QUEUES.lock()[index as usize].entry(texture).or_default().push_back(e as usize);
+    QUEUES.lock()[index as usize].push(texture, e as usize);
 }
 
 /// Every queued effect released, the queues emptied (each frame's start; the scene's release).
@@ -1790,7 +1829,7 @@ fn queue_push(index: u32, texture: u64, e: EffectPtr) {
 pub unsafe fn ee_gfx_effect_queues_clear(release: bool) {
     let queued: Vec<usize> = {
         let mut q = QUEUES.lock();
-        let all = q.iter().flat_map(|m| m.values().flat_map(|d| d.iter().copied())).collect();
+        let all = q.iter().flat_map(RenderQueue::effects).collect();
         for m in q.iter_mut() {
             m.clear();
         }
@@ -1854,7 +1893,7 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
         _ => EeGfxEffect3DOp::DrawPass6,
     };
     let entries: Vec<(u64, Vec<usize>)> =
-        QUEUES.lock()[index].iter().map(|(&t, d)| (t, d.iter().copied().collect())).collect();
+        QUEUES.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().copied().collect())).collect();
     // SAFETY: the registered raster table
     let raster = unsafe { &*world().raster };
     for (texture, effects) in entries {

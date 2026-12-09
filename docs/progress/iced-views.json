@@ -12,7 +12,10 @@
       "exercise": "iced",
       "golden": "splash_single_player",
       "simulator_test": "splash_tests::pixels_single_player_and_multiplayer",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:Splash"
+      ]
     },
     {
       "id": "splash_multiplayer",
@@ -24,7 +27,10 @@
       "exercise": null,
       "golden": "splash_multiplayer",
       "simulator_test": "splash_tests::pixels_single_player_and_multiplayer",
-      "exclusion_reason": "Deferred: multiplayer loading splash requires full LAN game launch beyond --lobby-only"
+      "exclusion_reason": "needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game",
+      "code": [
+        "screen:Splash"
+      ]
     },
     {
       "id": "main_menu_default",
@@ -46,7 +52,10 @@
       ],
       "golden": "main_menu_plain",
       "simulator_test": "main_menu_tests::pixels_plain_and_hovered",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:MainMenu"
+      ]
     },
     {
       "id": "single_player_default",
@@ -64,13 +73,16 @@
       ],
       "golden": "single_player_plain",
       "simulator_test": "single_player_tests::pixels_plain_and_hovered",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:SinglePlayer"
+      ]
     },
     {
       "id": "settings_video",
       "screen": "settings",
       "form_id": 5,
-      "view": "Game Settings \u2014 Video Tab",
+      "view": "Game Settings — Video Tab",
       "fixture_reach": "fixture_game.py --exercise iced/tour: click Game Settings from Main Menu (default Video tab)",
       "milestone": "settings-video",
       "exercise": "iced",
@@ -82,13 +94,18 @@
       ],
       "golden": "settings_video",
       "simulator_test": "settings_tests::pixels_all_three_tabs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:Settings",
+        "settings_tab:Video",
+        "settings_variant:OutOfGame"
+      ]
     },
     {
       "id": "settings_audio",
       "screen": "settings",
       "form_id": 5,
-      "view": "Game Settings \u2014 Audio Tab",
+      "view": "Game Settings — Audio Tab",
       "fixture_reach": "fixture_game.py --exercise iced/tour: click Audio tab on Game Settings",
       "milestone": "settings-audio",
       "exercise": "iced",
@@ -100,13 +117,16 @@
       ],
       "golden": "settings_audio",
       "simulator_test": "settings_tests::pixels_all_three_tabs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "settings_tab:Audio"
+      ]
     },
     {
       "id": "settings_interface",
       "screen": "settings",
       "form_id": 5,
-      "view": "Game Settings \u2014 Interface Tab",
+      "view": "Game Settings — Interface Tab",
       "fixture_reach": "fixture_game.py --exercise iced/tour: click Interface tab on Game Settings",
       "milestone": "settings-interface",
       "exercise": "iced",
@@ -118,7 +138,25 @@
       ],
       "golden": "settings_interface",
       "simulator_test": "settings_tests::pixels_all_three_tabs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "settings_tab:Interface"
+      ]
+    },
+    {
+      "id": "settings_in_game",
+      "screen": "settings",
+      "form_id": 5,
+      "view": "Game Settings — Opened In Game (Pause Menu)",
+      "fixture_reach": "fixture_game.py --exercise iced: Pause Menu -> Game Settings",
+      "milestone": "settings-in-game",
+      "exercise": "iced",
+      "golden": "settings_video",
+      "simulator_test": "settings_tests::pixels_all_three_tabs",
+      "exclusion_reason": null,
+      "code": [
+        "settings_variant:InGame"
+      ]
     },
     {
       "id": "random_map_default",
@@ -136,19 +174,25 @@
       ],
       "golden": "random_map_plain",
       "simulator_test": "random_map_tests::pixels_plain_and_combo_open",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:RandomMap"
+      ]
     },
     {
       "id": "random_map_combo_open",
       "screen": "random_map",
       "form_id": 26,
-      "view": "Random Map Setup \u2014 Dropdown Open",
+      "view": "Random Map Setup — Dropdown Open",
       "fixture_reach": "Transient dropdown popup on Random Map Setup",
       "milestone": null,
       "exercise": null,
       "golden": "random_map_combo_open",
       "simulator_test": "random_map_tests::pixels_plain_and_combo_open",
-      "exclusion_reason": "Transient dropdown popup state verified via Simulator golden"
+      "exclusion_reason": "not a view of its own: a combo's open list is the toolkit's drop-down drawn over random-map-setup; reachable by a click, not yet driven by the iced exercise (open item)",
+      "code": [
+        "screen:RandomMap"
+      ]
     },
     {
       "id": "campaign_picker",
@@ -160,7 +204,10 @@
       "exercise": "iced",
       "golden": "campaign_plain",
       "simulator_test": "campaign_tests::pixels_plain_and_hovered",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:Campaign"
+      ]
     },
     {
       "id": "campaign_scenario_default",
@@ -172,7 +219,10 @@
       "exercise": "iced",
       "golden": "campaign_scenario_default",
       "simulator_test": "campaign_scenario_tests::pixels_default_and_hard_difficulty",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CampaignScenario"
+      ]
     },
     {
       "id": "custom_campaign_default",
@@ -184,19 +234,26 @@
       "exercise": "iced",
       "golden": "custom_campaign_first",
       "simulator_test": "custom_campaign_tests::pixels_first_and_second_selected",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CustomCampaign"
+      ]
     },
     {
       "id": "scenario_intro_briefing",
       "screen": "scenario_intro",
       "form_id": 19,
-      "view": "Scenario Intro \u2014 Briefing Page",
+      "view": "Scenario Intro — Briefing Page",
       "fixture_reach": "fixture_game.py --exercise iced: load scenario -> open briefing/objectives",
       "milestone": "scenario-intro",
       "exercise": "iced",
       "golden": "scenario_intro_briefing",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:ScenarioIntro",
+        "intro_page:Briefing"
+      ]
     },
     {
       "id": "scenario_intro_hints",
@@ -208,7 +265,10 @@
       "exercise": "iced",
       "golden": "scenario_intro_hints",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "intro_page:Hints"
+      ]
     },
     {
       "id": "scenario_intro_history",
@@ -218,9 +278,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: click History button inside Scenario Intro",
       "milestone": "scenario-intro-history",
       "exercise": "iced",
-      "golden": "scenario_intro_hints",
+      "golden": "scenario_intro_history",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "intro_page:History"
+      ]
     },
     {
       "id": "scenario_intro_map",
@@ -230,9 +293,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Map button inside Scenario Intro",
       "milestone": "scenario-intro-map",
       "exercise": "iced",
-      "golden": "scenario_intro_briefing",
+      "golden": "scenario_intro_map",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "intro_page:Map"
+      ]
     },
     {
       "id": "file_picker_load_game",
@@ -244,7 +310,11 @@
       "exercise": "iced",
       "golden": "load_game_plain",
       "simulator_test": "file_picker_tests::pixels_load_game_and_scenario_picker",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:LoadSave",
+        "file_picker:LoadGame"
+      ]
     },
     {
       "id": "file_picker_scenario_picker",
@@ -256,7 +326,11 @@
       "exercise": "iced",
       "golden": "scenario_picker_plain",
       "simulator_test": "file_picker_tests::pixels_load_game_and_scenario_picker",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:ScenarioPicker",
+        "file_picker:Scenario"
+      ]
     },
     {
       "id": "save_game_dialog",
@@ -268,7 +342,10 @@
       "exercise": "iced",
       "golden": "save_game_populated",
       "simulator_test": "save_game_tests::pixels_populated_and_empty",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:SaveGame"
+      ]
     },
     {
       "id": "game_tools_default",
@@ -280,7 +357,10 @@
       "exercise": "iced",
       "golden": "game_tools_plain",
       "simulator_test": "game_tools_tests::pixels_plain_and_hovered",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:GameTools"
+      ]
     },
     {
       "id": "campaign_editor_default",
@@ -292,19 +372,26 @@
       "exercise": "iced",
       "golden": "campaign_editor_plain",
       "simulator_test": "campaign_editor_tests::golden_snapshots_for_campaign_editor",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CampaignEditor"
+      ]
     },
     {
       "id": "post_game_summary",
       "screen": "post_game",
       "form_id": 25,
-      "view": "Post-Game Summary \u2014 Summary Tab",
+      "view": "Post-Game Summary — Summary Tab",
       "fixture_reach": "fixture_game.py --exercise iced: resign from random map game",
       "milestone": "post-game",
       "exercise": "iced",
       "golden": "post_game_victory_summary",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:PostGame",
+        "post_game_tab:Summary"
+      ]
     },
     {
       "id": "post_game_timeline",
@@ -316,7 +403,10 @@
       "exercise": "iced",
       "golden": "post_game_timeline",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "post_game_tab:TimeLine"
+      ]
     },
     {
       "id": "post_game_military",
@@ -328,7 +418,10 @@
       "exercise": "iced",
       "golden": "post_game_military",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "post_game_tab:Military"
+      ]
     },
     {
       "id": "post_game_economy",
@@ -340,7 +433,10 @@
       "exercise": "iced",
       "golden": "post_game_defeat_economy",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "post_game_tab:Economy"
+      ]
     },
     {
       "id": "post_game_epoch",
@@ -350,9 +446,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Epoch tab on Post-Game Summary screen",
       "milestone": "post-game-epoch",
       "exercise": "iced",
-      "golden": "post_game_defeat_economy",
+      "golden": "post_game_epoch",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "post_game_tab:Epoch"
+      ]
     },
     {
       "id": "post_game_society",
@@ -362,9 +461,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Society tab on Post-Game Summary screen",
       "milestone": "post-game-society",
       "exercise": "iced",
-      "golden": "post_game_defeat_economy",
+      "golden": "post_game_society",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "post_game_tab:Society"
+      ]
     },
     {
       "id": "post_game_misc",
@@ -374,9 +476,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: click Misc tab on Post-Game Summary screen",
       "milestone": "post-game-misc",
       "exercise": "iced",
-      "golden": "post_game_defeat_economy",
+      "golden": "post_game_misc",
       "simulator_test": "post_game_tests::pixels_victory_timeline_military_and_defeat",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "post_game_tab:Misc"
+      ]
     },
     {
       "id": "pause_menu_sp",
@@ -388,7 +493,10 @@
       "exercise": "iced",
       "golden": "pause_menu_plain",
       "simulator_test": "pause_menu_tests::pixels_plain_hovered_and_multiplayer",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:PauseMenu"
+      ]
     },
     {
       "id": "pause_menu_mp",
@@ -400,7 +508,10 @@
       "exercise": null,
       "golden": "pause_menu_multiplayer",
       "simulator_test": "pause_menu_tests::pixels_plain_hovered_and_multiplayer",
-      "exclusion_reason": "Deferred: requires live multiplayer gameplay beyond --lobby-only"
+      "exclusion_reason": "needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game",
+      "code": [
+        "screen:PauseMenu"
+      ]
     },
     {
       "id": "chat_input_player",
@@ -412,7 +523,10 @@
       "exercise": "iced",
       "golden": "chat_input_player",
       "simulator_test": "chat_input_tests::pixels_player_and_observer_modes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:ChatInput"
+      ]
     },
     {
       "id": "chat_input_observer",
@@ -424,7 +538,10 @@
       "exercise": null,
       "golden": "chat_input_observer",
       "simulator_test": "chat_input_tests::pixels_player_and_observer_modes",
-      "exclusion_reason": "Deferred: observer mode requires multiplayer observer slot"
+      "exclusion_reason": "no observer can be made: the LAN staging room has no observer slots (won/staging.rs observers() is empty, as the lobby's)",
+      "code": [
+        "screen:ChatInput"
+      ]
     },
     {
       "id": "chat_log_dialog",
@@ -436,7 +553,10 @@
       "exercise": "iced",
       "golden": "chat_log_populated",
       "simulator_test": "chat_log_tests::pixels_populated_and_empty",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:ChatLog"
+      ]
     },
     {
       "id": "diplomacy_dialog",
@@ -448,7 +568,10 @@
       "exercise": "iced",
       "golden": "diplomacy_active",
       "simulator_test": "diplomacy_tests::pixels_active_and_cleared_tributes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:Diplomacy"
+      ]
     },
     {
       "id": "civ_choice_dialog",
@@ -460,7 +583,10 @@
       "exercise": "iced",
       "golden": "civ_choice_default",
       "simulator_test": "civ_choice_tests::pixels_default_and_with_cancel_loading",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CivChoice"
+      ]
     },
     {
       "id": "civ_builder_main",
@@ -472,7 +598,11 @@
       "exercise": "iced",
       "golden": "civ_builder_main",
       "simulator_test": "civ_builder_tests::snapshot_main_plain",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CivBuilder",
+        "civ_dialog:None"
+      ]
     },
     {
       "id": "civ_builder_name_dialog",
@@ -484,7 +614,11 @@
       "exercise": "iced",
       "golden": "civ_builder_name",
       "simulator_test": "civ_builder_tests::snapshot_name_dialog",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CivName",
+        "civ_dialog:Name"
+      ]
     },
     {
       "id": "civ_builder_save_dialog",
@@ -496,7 +630,11 @@
       "exercise": "iced",
       "golden": "civ_builder_save",
       "simulator_test": "civ_builder_tests::snapshot_save_dialog",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CivSave",
+        "civ_dialog:Save"
+      ]
     },
     {
       "id": "civ_builder_load_dialog",
@@ -508,13 +646,17 @@
       "exercise": "iced",
       "golden": "civ_builder_load",
       "simulator_test": "civ_builder_tests::snapshot_load_dialog",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:CivLoad",
+        "civ_dialog:Load"
+      ]
     },
     {
       "id": "hud_no_selection",
       "screen": "hud",
       "form_id": 11,
-      "view": "In-Game HUD \u2014 No Selection (Idle)",
+      "view": "In-Game HUD — No Selection (Idle)",
       "fixture_reach": "fixture_game.py --exercise iced/tour: in-game with nothing selected",
       "milestone": "hud",
       "exercise": "iced",
@@ -526,79 +668,116 @@
       ],
       "golden": "hud_idle",
       "simulator_test": "hud_tests::pixels_idle_selected_and_topbar_states",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:Hud",
+        "hud_state:idle"
+      ]
     },
     {
       "id": "hud_one_unit",
       "screen": "hud",
       "form_id": 11,
-      "view": "In-Game HUD \u2014 One Unit Selected",
+      "view": "In-Game HUD — One Unit Selected",
       "fixture_reach": "fixture_game.py --exercise iced: click idle citizen button to select 1 citizen",
       "milestone": "hud-one-unit",
       "exercise": "iced",
-      "golden": "hud_selected",
-      "simulator_test": "hud_tests::pixels_idle_selected_and_topbar_states",
-      "exclusion_reason": null
+      "golden": "hud_one_unit",
+      "simulator_test": "hud_tests::pixels_one_unit_several_units_building_and_training_queue",
+      "exclusion_reason": null,
+      "code": [
+        "hud_state:one_unit"
+      ]
     },
     {
       "id": "hud_several_units",
       "screen": "hud",
       "form_id": 11,
-      "view": "In-Game HUD \u2014 Several Units Selected",
+      "view": "In-Game HUD — Several Units Selected",
       "fixture_reach": "fixture_game.py --exercise iced: select all starting citizens (5 units)",
       "milestone": "hud-selected",
       "exercise": "iced",
-      "golden": "hud_selected",
-      "simulator_test": "hud_tests::simulator_unit_icon_bar_clicks_reach_toolkit_action",
-      "exclusion_reason": null
+      "golden": "hud_several_units",
+      "simulator_test": "hud_tests::pixels_one_unit_several_units_building_and_training_queue",
+      "exclusion_reason": null,
+      "code": [
+        "hud_state:several_units"
+      ]
     },
     {
       "id": "hud_building",
       "screen": "hud",
       "form_id": 11,
-      "view": "In-Game HUD \u2014 Building Selected (Capitol / Town Center)",
+      "view": "In-Game HUD — Building Selected (Capitol / Town Center)",
       "fixture_reach": "fixture_game.py --exercise iced: press H to select Capitol / Town Center",
       "milestone": "hud-building",
       "exercise": "iced",
-      "golden": "hud_selected",
-      "simulator_test": "hud_tests::simulator_clicks_command_card_cancel_and_control_groups",
-      "exclusion_reason": null
+      "golden": "hud_building",
+      "simulator_test": "hud_tests::pixels_one_unit_several_units_building_and_training_queue",
+      "exclusion_reason": null,
+      "code": [
+        "hud_state:building"
+      ]
     },
     {
       "id": "hud_training_queue",
       "screen": "hud",
       "form_id": 11,
-      "view": "In-Game HUD \u2014 Building With Active Training Queue",
+      "view": "In-Game HUD — Building With Active Training Queue",
       "fixture_reach": "fixture_game.py --exercise iced: click Train Citizen (cmd 1) on Capitol / Town Center",
       "milestone": "hud-training-queue",
       "exercise": "iced",
-      "golden": "hud_selected",
-      "simulator_test": "hud_tests::simulator_clicks_command_card_cancel_and_control_groups",
-      "exclusion_reason": null
+      "golden": "hud_training_queue",
+      "simulator_test": "hud_tests::pixels_one_unit_several_units_building_and_training_queue",
+      "exclusion_reason": null,
+      "code": [
+        "hud_state:training_queue"
+      ]
     },
     {
       "id": "editor_default",
       "screen": "scenario_editor",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Default Entry Shell",
+      "view": "Scenario Editor — Default Entry Shell",
       "fixture_reach": "fixture_game.py --exercise iced: Game Tools -> Scenario Editor",
       "milestone": "editor",
       "exercise": "iced",
       "golden": "editor_subscreens_map",
       "simulator_test": "scenario_editor_tests::simulator_clicks_tabs_toolbar_brushes_and_probes_widgets",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:ScenarioEditor"
+      ]
     },
     {
       "id": "editor_map_tab",
       "screen": "editor_subscreens",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Map Tab",
+      "view": "Scenario Editor — Map Tab",
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Map tab",
       "milestone": "editor-map-tab",
       "exercise": "iced",
       "golden": "editor_subscreens_map",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "editor_tab:Map"
+      ]
+    },
+    {
+      "id": "editor_subscreens_map",
+      "screen": "editor_subscreens",
+      "form_id": null,
+      "view": "Scenario Editor — Map Sub-dialog",
+      "fixture_reach": "none: the Map tab is drawn by the main shell",
+      "milestone": null,
+      "exercise": null,
+      "golden": "editor_subscreens_map",
+      "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
+      "exclusion_reason": "not drawn in the game: the sub-dialogs screen stands in for the toolkit only on the Players and Instructions tabs (editor_subscreens::is_subscreen_tab); on the Map tab the main shell draws (milestone editor-map-tab)",
+      "code": [
+        "subscreen:Map"
+      ]
     },
     {
       "id": "editor_units_tab",
@@ -610,19 +789,26 @@
       "exercise": "iced",
       "golden": "scenario_editor_units",
       "simulator_test": "scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "editor_tab:Units",
+        "editor_tab:Groups"
+      ]
     },
     {
       "id": "editor_terrain_tab",
       "screen": "scenario_editor",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Terrain Tab",
+      "view": "Scenario Editor — Terrain Tab",
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Terrain tab",
       "milestone": "editor-terrain-tab",
       "exercise": "iced",
       "golden": "scenario_editor_terrain",
       "simulator_test": "scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "editor_tab:Terrain"
+      ]
     },
     {
       "id": "editor_elevation_tab",
@@ -634,43 +820,57 @@
       "exercise": "iced",
       "golden": "scenario_editor_elevation",
       "simulator_test": "scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "editor_tab:Elevation"
+      ]
     },
     {
       "id": "editor_triggers_tab",
       "screen": "editor_triggers",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Triggers Tab (Triggers Sub-Tab)",
+      "view": "Scenario Editor — Triggers Tab (Triggers Sub-Tab)",
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Triggers tab",
       "milestone": "editor-triggers-tab",
       "exercise": "iced",
       "golden": "editor_triggers_triggers",
       "simulator_test": "editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:EditorTriggers",
+        "editor_tab:Triggers",
+        "trigger_sub:Triggers"
+      ]
     },
     {
       "id": "editor_triggers_conditions",
       "screen": "editor_triggers",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Triggers > Conditions Sub-Tab",
+      "view": "Scenario Editor — Triggers > Conditions Sub-Tab",
       "fixture_reach": "fixture_game.py --exercise iced: Triggers tab -> Conditions sub-tab",
       "milestone": "editor-triggers-conditions",
       "exercise": "iced",
       "golden": "editor_triggers_conditions",
       "simulator_test": "editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "trigger_sub:Conditions"
+      ]
     },
     {
       "id": "editor_triggers_effects",
       "screen": "editor_triggers",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Triggers > Effects Sub-Tab",
+      "view": "Scenario Editor — Triggers > Effects Sub-Tab",
       "fixture_reach": "fixture_game.py --exercise iced: Triggers tab -> Effects sub-tab",
       "milestone": "editor-triggers-effects",
       "exercise": "iced",
       "golden": "editor_triggers_effects",
       "simulator_test": "editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "trigger_sub:Effects"
+      ]
     },
     {
       "id": "editor_triggers_objects",
@@ -682,19 +882,26 @@
       "exercise": "iced",
       "golden": "editor_triggers_objects",
       "simulator_test": "editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "trigger_sub:Objects"
+      ]
     },
     {
       "id": "editor_triggers_areas",
       "screen": "editor_triggers",
       "form_id": null,
-      "view": "Scenario Editor \u2014 Triggers > Areas Sub-Tab",
+      "view": "Scenario Editor — Triggers > Areas Sub-Tab",
       "fixture_reach": "fixture_game.py --exercise iced: Triggers tab -> Areas sub-tab",
       "milestone": "editor-triggers-areas",
       "exercise": "iced",
       "golden": "editor_triggers_areas",
       "simulator_test": "editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "trigger_sub:Areas",
+        "editor_tab:Areas"
+      ]
     },
     {
       "id": "editor_players_tab",
@@ -706,7 +913,13 @@
       "exercise": "iced",
       "golden": "editor_subscreens_players",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:EditorSubscreens",
+        "editor_tab:Players",
+        "subscreen:Players",
+        "players_page:General"
+      ]
     },
     {
       "id": "editor_players_page2",
@@ -716,9 +929,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> Player Page 2",
       "milestone": "editor-players-page2",
       "exercise": "iced",
-      "golden": "editor_subscreens_players",
+      "golden": "editor_subscreens_players_page2",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "players_page:Diplomacy"
+      ]
     },
     {
       "id": "editor_players_ai",
@@ -728,9 +944,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> AI Settings",
       "milestone": "editor-players-ai",
       "exercise": "iced",
-      "golden": "editor_subscreens_players",
+      "golden": "editor_subscreens_players_ai",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "players_page:Ai"
+      ]
     },
     {
       "id": "editor_players_options",
@@ -740,9 +959,12 @@
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> Options",
       "milestone": "editor-players-options",
       "exercise": "iced",
-      "golden": "editor_subscreens_players",
+      "golden": "editor_subscreens_players_options",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "players_page:GameOptions"
+      ]
     },
     {
       "id": "editor_areas_tab",
@@ -754,7 +976,10 @@
       "exercise": null,
       "golden": "editor_subscreens_areas",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": "No separate top-level toolkit tab; live Areas UI is covered by editor-triggers-areas"
+      "exclusion_reason": "No separate top-level toolkit tab; live Areas UI is covered by editor-triggers-areas",
+      "code": [
+        "subscreen:Areas"
+      ]
     },
     {
       "id": "editor_instructions_tab",
@@ -766,7 +991,11 @@
       "exercise": "iced",
       "golden": "editor_subscreens_instructions",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "editor_tab:Instructions",
+        "subscreen:Instructions"
+      ]
     },
     {
       "id": "editor_groups_tab",
@@ -778,7 +1007,10 @@
       "exercise": null,
       "golden": "editor_subscreens_groups",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": "No separate top-level toolkit tab; live Units UI is covered by editor-units-tab"
+      "exclusion_reason": "No separate top-level toolkit tab; live Units UI is covered by editor-units-tab",
+      "code": [
+        "subscreen:Groups"
+      ]
     },
     {
       "id": "editor_tech_tab",
@@ -790,7 +1022,11 @@
       "exercise": "iced",
       "golden": "editor_subscreens_tech",
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "subscreen:Tech",
+        "editor_tab:Tech"
+      ]
     },
     {
       "id": "editor_hidden_ui",
@@ -802,7 +1038,10 @@
       "exercise": "iced",
       "golden": "scenario_editor_hidden_ui",
       "simulator_test": "scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "editor_tab:Triggers"
+      ]
     },
     {
       "id": "won_internet_root",
@@ -820,7 +1059,12 @@
       ],
       "golden": "won_internet_root_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:WonInternet",
+        "won_sub_view:Root",
+        "won_root_tab:Internet"
+      ]
     },
     {
       "id": "won_internet_init_failed",
@@ -832,7 +1076,10 @@
       "exercise": "won",
       "golden": "won_internet_init_failed_1024x768",
       "simulator_test": "won_internet_tests::init_failed_state_and_retry_init_dispatch",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_sub_view:Root"
+      ]
     },
     {
       "id": "won_internet_login",
@@ -844,7 +1091,10 @@
       "exercise": "won",
       "golden": "won_internet_login_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_sub_view:Login"
+      ]
     },
     {
       "id": "won_internet_create_account",
@@ -856,7 +1106,10 @@
       "exercise": "won",
       "golden": "won_internet_create_account_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_sub_view:CreateAccount"
+      ]
     },
     {
       "id": "won_internet_tou",
@@ -868,7 +1121,10 @@
       "exercise": "won",
       "golden": "won_internet_tou_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_sub_view:TermsOfUse"
+      ]
     },
     {
       "id": "won_internet_credits",
@@ -880,7 +1136,10 @@
       "exercise": "won",
       "golden": "won_internet_credits_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_sub_view:Credits"
+      ]
     },
     {
       "id": "won_internet_lobby",
@@ -892,7 +1151,10 @@
       "exercise": "won",
       "golden": "won_internet_lobby_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_sub_view:InternetLobby"
+      ]
     },
     {
       "id": "lan_lobby_browser_host",
@@ -910,7 +1172,12 @@
       ],
       "golden": "lan_lobby_browser",
       "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:LanLobby",
+        "lan_view:Browser",
+        "won_root_tab:Lan"
+      ]
     },
     {
       "id": "lan_lobby_browser_listed",
@@ -922,43 +1189,57 @@
       "exercise": "won",
       "golden": "lan_lobby_browser",
       "simulator_test": "lan_lobby_tests::the_browser_widgets_send_their_messages",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "lan_view:Browser"
+      ]
     },
     {
       "id": "lan_lobby_create_modal",
       "screen": "lan_lobby",
       "form_id": 30,
-      "view": "LAN Lobby \u2014 Create Game Modal",
+      "view": "LAN Lobby — Create Game Modal",
       "fixture_reach": "lan_game.py --lobby-only: Host clicks Host Game on LAN screen",
       "milestone": "host-create-dialog",
       "exercise": "won",
       "golden": "lan_lobby_create_modal",
       "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "lan_view:CreateModal"
+      ]
     },
     {
       "id": "lan_lobby_password_prompt",
       "screen": "lan_lobby",
       "form_id": 30,
-      "view": "LAN Lobby \u2014 Password Prompt Modal",
+      "view": "LAN Lobby — Password Prompt Modal",
       "fixture_reach": "Join a password-protected LAN room",
       "milestone": null,
       "exercise": null,
       "golden": "lan_lobby_password",
       "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
-      "exclusion_reason": "Deferred: password-protected LAN room join not yet scripted in lan_game.py"
+      "exclusion_reason": "reachable (a game hosted with a password, then joined): lan_game.py hosts without one; open item for the won exercise",
+      "code": [
+        "lan_view:PasswordPrompt"
+      ]
     },
     {
       "id": "won_dialog_direct_connect",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 Direct Connect",
+      "view": "WON Dialog — Direct Connect",
       "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
       "milestone": "host-direct-connect",
       "exercise": "won",
       "golden": "won_dialog_direct_connect",
       "simulator_test": "won_dialogs_tests::simulator_direct_connect_and_probes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:WonDialogs",
+        "won_dialog:DirectConnect",
+        "won_root_tab:DirectConnect"
+      ]
     },
     {
       "id": "won_dialog_lobby_options",
@@ -970,7 +1251,11 @@
       "exercise": "won",
       "golden": "won_dialog_lobby_options",
       "simulator_test": "won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_dialog:LobbyOptions",
+        "lobby_options_tab:General"
+      ]
     },
     {
       "id": "won_dialog_lobby_options_chat",
@@ -982,7 +1267,10 @@
       "exercise": null,
       "golden": "won_dialog_lobby_options_chat",
       "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
-      "exclusion_reason": "Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Chat tab verified via Simulator golden"
+      "exclusion_reason": "the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server)",
+      "code": [
+        "lobby_options_tab:Chat"
+      ]
     },
     {
       "id": "won_dialog_lobby_options_friends",
@@ -994,70 +1282,89 @@
       "exercise": null,
       "golden": "won_dialog_lobby_options_friends",
       "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
-      "exclusion_reason": "Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Friends tab verified via Simulator golden"
+      "exclusion_reason": "the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server)",
+      "code": [
+        "lobby_options_tab:Friends"
+      ]
     },
     {
       "id": "won_dialog_lobby_help",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 Lobby Help",
+      "view": "WON Dialog — Lobby Help",
       "fixture_reach": "lan_game.py --lobby-only: click Help tab from LAN lobby",
       "milestone": "host-lobby-help",
       "exercise": "won",
       "golden": null,
       "golden_exclusion_reason": "Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes",
       "simulator_test": "won_dialogs_tests::simulator_status_confirm_and_error_and_probes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_dialog:Status"
+      ]
     },
     {
       "id": "won_dialog_connect_wait",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 Connect Wait Modal",
+      "view": "WON Dialog — Connect Wait Modal",
       "fixture_reach": "Transient network handshake modal while joining a LAN room",
       "milestone": null,
       "exercise": null,
       "golden": "won_dialog_connect_wait",
       "simulator_test": "won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes",
-      "exclusion_reason": "Transient network handshake modal during LAN join"
+      "exclusion_reason": "Transient network handshake modal during LAN join",
+      "code": [
+        "won_dialog:ConnectWait"
+      ]
     },
     {
       "id": "won_dialog_lobby_file",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 Lobby File Picker",
+      "view": "WON Dialog — Lobby File Picker",
       "fixture_reach": "Staging -> Saved Game / Scenario mode -> Browse",
       "milestone": null,
       "exercise": null,
       "golden": "won_dialog_lobby_file",
       "simulator_test": "won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes",
-      "exclusion_reason": "Deferred: saved-game/scenario lobby file browser not scripted in --lobby-only"
+      "exclusion_reason": "reachable (staging: Saved Game or Scenario mode -> Browse): lan_game.py plays a random map; open item for the won exercise",
+      "code": [
+        "won_dialog:LobbyFile"
+      ]
     },
     {
       "id": "won_dialog_lan_name_port",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 LAN Name / LAN Port Prompts",
+      "view": "WON Dialog — LAN Name / LAN Port Prompts",
       "fixture_reach": "Transient input modals for changing LAN player name or port",
       "milestone": null,
       "exercise": null,
       "golden": null,
       "golden_exclusion_reason": "Small input modals verified via Simulator probe tests",
       "simulator_test": "won_dialogs_tests::simulator_lan_name_and_lan_port_and_probes",
-      "exclusion_reason": "Transient input modals set inline during LAN setup"
+      "exclusion_reason": "Transient input modals set inline during LAN setup",
+      "code": [
+        "won_dialog:LanName",
+        "won_dialog:LanPort"
+      ]
     },
     {
       "id": "won_dialog_adapter_select",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 Choose Network Adapter",
+      "view": "WON Dialog — Choose Network Adapter",
       "fixture_reach": "Host-dependent multi-NIC adapter picker",
       "milestone": null,
       "exercise": null,
       "golden": null,
       "golden_exclusion_reason": "Multi-NIC picker verified via Simulator probe tests",
       "simulator_test": "won_dialogs_tests::simulator_choose_network_adapter_and_probes",
-      "exclusion_reason": "Host-dependent multi-NIC adapter picker"
+      "exclusion_reason": "Host-dependent multi-NIC adapter picker",
+      "code": [
+        "won_dialog:ChooseNetworkAdapter"
+      ]
     },
     {
       "id": "won_dialog_password_friend",
@@ -1067,83 +1374,107 @@
       "fixture_reach": "lan_game.py --lobby-only: Internet Lobby -> Add Friend dialog (woninternet 6)",
       "milestone": "host-dialog-add-friend",
       "exercise": "won",
-      "golden": null,
-      "golden_exclusion_reason": "Small input modals verified via Simulator probe tests",
+      "golden": "won_dialog_add_friend",
       "simulator_test": "won_dialogs_tests::simulator_password_and_add_friend_and_probes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "won_dialog:Password",
+        "won_dialog:AddFriend"
+      ]
     },
     {
       "id": "won_dialog_message_box",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog \u2014 Status / Confirm / Error Message Boxes",
+      "view": "WON Dialog — Status / Confirm / Error Message Boxes",
       "fixture_reach": "Transient error/confirm popups",
       "milestone": null,
       "exercise": null,
       "golden": null,
       "golden_exclusion_reason": "Message box modals verified via Simulator probe tests",
       "simulator_test": "won_dialogs_tests::simulator_status_confirm_and_error_and_probes",
-      "exclusion_reason": "Transient error/confirm popups not triggered on happy-path LAN flow"
+      "exclusion_reason": "Transient error/confirm popups not triggered on happy-path LAN flow",
+      "code": [
+        "won_dialog:Confirm",
+        "won_dialog:Error"
+      ]
     },
     {
       "id": "won_staging_host_options",
       "screen": "won_staging",
       "form_id": null,
-      "view": "WON Staging \u2014 Host Game Options",
+      "view": "WON Staging — Host Game Options",
       "fixture_reach": "lan_game.py --lobby-only: Host creates LAN game room",
       "milestone": "host-staging-host",
       "exercise": "won",
       "golden": "won_staging_host_1024x768",
       "simulator_test": "won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:WonStaging",
+        "lan_view:Staging",
+        "staging_tab:GameOptions"
+      ]
     },
     {
       "id": "won_staging_host_ready",
       "screen": "won_staging",
       "form_id": null,
-      "view": "WON Staging \u2014 Host Ready (Launch Enabled)",
+      "view": "WON Staging — Host Ready (Launch Enabled)",
       "fixture_reach": "lan_game.py --lobby-only: Joiner marks Ready; Host view updates",
       "milestone": "host-staging-ready",
       "exercise": "won",
       "golden": "won_staging_host_1024x768",
       "simulator_test": "won_staging_tests::host_launch_and_kick_interactive_simulator",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "staging_tab:GameOptions"
+      ]
     },
     {
       "id": "won_staging_host_team_chat",
       "screen": "won_staging",
       "form_id": null,
-      "view": "WON Staging \u2014 Host Team Chat Tab",
+      "view": "WON Staging — Host Team Chat Tab",
       "fixture_reach": "lan_game.py --lobby-only: Host switches to Team Chat tab",
       "milestone": "host-staging-team-chat",
       "exercise": "won",
       "golden": "won_staging_team_chat",
       "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "staging_tab:TeamChat"
+      ]
     },
     {
       "id": "won_staging_joiner_options",
       "screen": "won_staging",
       "form_id": null,
-      "view": "WON Staging \u2014 Joiner Game Options",
+      "view": "WON Staging — Joiner Game Options",
       "fixture_reach": "lan_game.py --lobby-only: Joiner joins Host's LAN game room",
       "milestone": "joiner-staging-joiner",
       "exercise": "won",
       "golden": "won_staging_client_1024x768",
       "simulator_test": "won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "staging_tab:GameOptions"
+      ]
     },
     {
       "id": "won_staging_joiner_team_chat",
       "screen": "won_staging",
       "form_id": null,
-      "view": "WON Staging \u2014 Joiner Team Chat Tab",
+      "view": "WON Staging — Joiner Team Chat Tab",
       "fixture_reach": "lan_game.py --lobby-only: Joiner switches to Team Chat tab",
       "milestone": "joiner-staging-team-chat",
       "exercise": "won",
       "golden": "won_staging_team_chat",
       "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "staging_tab:TeamChat"
+      ]
     },
     {
       "id": "file_picker_in_game_load",
@@ -1155,7 +1486,11 @@
       "exercise": "iced",
       "golden": "in_game_load_plain",
       "simulator_test": "file_picker_tests::pixels_load_game_and_scenario_picker",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:InGameLoad",
+        "file_picker:InGameLoad"
+      ]
     },
     {
       "id": "modal_dialog_question",
@@ -1167,7 +1502,11 @@
       "exercise": "iced",
       "golden": "modal_dialog_question",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": null
+      "exclusion_reason": null,
+      "code": [
+        "screen:ModalDialog",
+        "dialog_mode:Question"
+      ]
     },
     {
       "id": "modal_dialog_message",
@@ -1179,7 +1518,10 @@
       "exercise": null,
       "golden": "modal_dialog_message",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone"
+      "exclusion_reason": "reachable (e.g. Custom Campaign with no campaign: the harness stages one to pass the screen); not yet driven by the iced exercise (open item)",
+      "code": [
+        "dialog_mode:Message"
+      ]
     },
     {
       "id": "modal_dialog_yes_no_cancel",
@@ -1191,7 +1533,10 @@
       "exercise": null,
       "golden": "modal_dialog_yes_no_cancel",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone"
+      "exclusion_reason": "reachable where the game asks Yes / No / Cancel (the campaign editor's unsaved changes); not yet driven by the iced exercise (open item)",
+      "code": [
+        "dialog_mode:YesNoCancel"
+      ]
     },
     {
       "id": "modal_dialog_password",
@@ -1203,7 +1548,10 @@
       "exercise": null,
       "golden": "modal_dialog_password",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone"
+      "exclusion_reason": "asked for a password-protected saved multiplayer game: needs a LAN game (see splash_multiplayer)",
+      "code": [
+        "dialog_mode:Password"
+      ]
     },
     {
       "id": "modal_dialog_cancel",
@@ -1215,17 +1563,89 @@
       "exercise": null,
       "golden": "modal_dialog_cancel",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "Covered by unit/Simulator tests and pixel golden; live EEUIFError rendering verified by confirm-dialog milestone"
+      "exclusion_reason": "shown while a cancelable operation runs (a network wait in the lobby): transient on loopback",
+      "code": [
+        "dialog_mode:Cancel"
+      ]
     }
   ],
   "non_iced_dbuiforms": [
-    {"form_id": 2, "id": "test_form", "reason": "Legacy developer test form; unreachable in normal game flow"},
-    {"form_id": 10, "id": "choose_campaign_screen", "reason": "Superseded by play_campaign_form (Form 8) in retail flow"},
-    {"form_id": 14, "id": "campaign_screen", "reason": "Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33)"},
-    {"form_id": 21, "id": "won_net_stat_screen", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21"},
-    {"form_id": 22, "id": "ds_debug_sound_screen", "reason": "Developer DirectSound debug dialog; unreachable in retail UI"},
-    {"form_id": 37, "id": "update_sierra_account_form", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut())"},
-    {"form_id": 38, "id": "select_server_form", "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC)"},
-    {"form_id": 39, "id": "demo_outro_form", "reason": "Retail demo-only outro screen; unreachable in full game"}
+    {
+      "form_id": 2,
+      "id": "test_form",
+      "reason": "Legacy developer test form; unreachable in normal game flow"
+    },
+    {
+      "form_id": 10,
+      "id": "choose_campaign_screen",
+      "reason": "Superseded by play_campaign_form (Form 8) in retail flow"
+    },
+    {
+      "form_id": 14,
+      "id": "campaign_screen",
+      "reason": "Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33)"
+    },
+    {
+      "form_id": 21,
+      "id": "won_net_stat_screen",
+      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21"
+    },
+    {
+      "form_id": 22,
+      "id": "ds_debug_sound_screen",
+      "reason": "Developer DirectSound debug dialog; unreachable in retail UI"
+    },
+    {
+      "form_id": 37,
+      "id": "update_sierra_account_form",
+      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut())"
+    },
+    {
+      "form_id": 38,
+      "id": "select_server_form",
+      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC)"
+    },
+    {
+      "form_id": 39,
+      "id": "demo_outro_form",
+      "reason": "Retail demo-only outro screen; unreachable in full game"
+    }
+  ],
+  "known_action_gaps": [
+    {
+      "screen": "won_dialogs",
+      "action": "DirectConnect / DirectConnectSaveHistory",
+      "reason": "Direct Connect modal submission and IP history persistence are not yet bridged from iced won_dialogs to LanLogic (LAN tab Direct Connect is exercised via the toolkit tab in host-direct-connect)."
+    },
+    {
+      "screen": "won_dialogs",
+      "action": "SetLanPort",
+      "reason": "LAN port prompt modal is not yet pushed onto lanview::DIALOG_STACK or bridged to LanLogic::LanPortDialog."
+    },
+    {
+      "screen": "won_dialogs",
+      "action": "SelectNetworkAdapter",
+      "reason": "Multi-NIC adapter picker (InitLogic::INIT_ADAPTER) is host-dependent and not yet bridged to iced won_dialogs."
+    },
+    {
+      "screen": "won_dialogs",
+      "action": "SaveLobbyOptions",
+      "reason": "Standalone LobbyOptionsDialog save action is not yet bridged; live LAN Options tab runs inside the toolkit LobbyOptionsCtrl."
+    },
+    {
+      "screen": "won_dialogs",
+      "action": "AbortLaunch",
+      "reason": "Connect-wait launch abort is not yet bridged to StagingLogic."
+    },
+    {
+      "screen": "won_dialogs",
+      "action": "LoadSavedGame / DeleteSavedGame",
+      "reason": "Lobby saved-game/scenario file browser actions are not yet bridged to StagingLogic."
+    },
+    {
+      "screen": "won_dialogs",
+      "action": "RetryLobby",
+      "reason": "Fatal lobby-error retry is not yet bridged to InitLogic."
+    }
   ]
 }

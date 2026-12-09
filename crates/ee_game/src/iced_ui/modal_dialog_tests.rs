@@ -1,5 +1,5 @@
 //! The iced generic modal dialog (`EEUIFError`): all 5 modes (Message, Question, YesNoCancel, Password, Cancel),
-//! host snapshot reading, keyboard Enter/Escape routing, headless simulator interaction, fixture probe order, layout
+//! host snapshot reading, keyboard Enter routing, headless simulator interaction, fixture probe order, layout
 //! scaling, and pixel goldens in `crates/ee_game/snapshots/`.
 
 use super::*;
@@ -192,17 +192,15 @@ fn snapshot_derives_all_five_modes_from_control_visibility() {
 }
 
 #[test]
-fn update_routes_buttons_edit_enter_and_escape() {
+fn update_routes_buttons_edit_and_enter() {
     let mut q = screen(question_snapshot());
     assert_eq!(q.update(Message::PressOk), vec![Action::TriggerButton(CTL_OK)]);
     assert_eq!(q.update(Message::PressNo), vec![Action::TriggerButton(CTL_NO)]);
     assert!(q.update(Message::PressCancel).is_empty());
     assert_eq!(q.update(Message::Submit), vec![Action::TriggerButton(CTL_OK)]);
-    assert_eq!(q.update(Message::Escape), vec![Action::TriggerButton(CTL_NO)]);
 
     let mut ync = screen(yes_no_cancel_snapshot());
     assert_eq!(ync.update(Message::PressCancel), vec![Action::TriggerButton(CTL_CANCEL)]);
-    assert_eq!(ync.update(Message::Escape), vec![Action::TriggerButton(CTL_CANCEL)]);
 
     let mut pw = screen(password_snapshot(true));
     assert_eq!(pw.update(Message::EditChanged("hunter2".into())), vec![Action::SetEditText("hunter2".into())]);
@@ -211,12 +209,10 @@ fn update_routes_buttons_edit_enter_and_escape() {
 
     let mut c = screen(cancel_snapshot());
     assert_eq!(c.update(Message::PressCancel), vec![Action::TriggerButton(CTL_CANCEL)]);
-    assert_eq!(c.update(Message::Escape), vec![Action::TriggerButton(CTL_CANCEL)]);
     assert!(c.update(Message::PressOk).is_empty());
 
     let mut m = screen(message_snapshot(false));
     assert!(m.update(Message::PressOk).is_empty());
-    assert!(m.update(Message::Escape).is_empty());
 }
 
 // ---- Level 2: interaction & probe order

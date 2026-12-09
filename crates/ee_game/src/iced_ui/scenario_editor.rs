@@ -22,7 +22,8 @@ use iced_widget::{button, column, container, image, row, scrollable, text, Space
 
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, ControlFont, Face, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION,
@@ -38,6 +39,14 @@ pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
 pub const CTL_HIDE_UI_CHECKBOX: u32 =
     crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
 pub const CTL_TAB_BASE: u32 = 220;
+
+/// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`
+/// shows the box checked (the panels shown) and its `Leave` hides the box (`editor_trigx.rs` `sets_view`, the box made
+/// hidden and checked in `editor_sefmx.rs`); unchecking it hides the panels. A hidden box hides nothing, whatever its
+/// check. Both editor screens (this one and `editor_triggers`) read it here, from the same two control states.
+pub(crate) fn ui_hidden(box_visible: bool, box_checked: bool) -> bool {
+    box_visible && !box_checked
+}
 pub const CTL_BRUSH_BASE: u32 = 2;
 pub const CTL_MAP_CREATE: u32 = 0x65;
 pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
@@ -324,7 +333,6 @@ pub trait ScenarioEditorHost {
         0
     }
     fn active_tab_index(&mut self) -> usize;
-    fn ui_hidden(&mut self) -> bool;
     /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
@@ -428,7 +436,7 @@ impl Snapshot {
     /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
         let active_tab = EditorTab::from_form_tab_index(host.active_tab_index());
-        let ui_hidden = host.ui_hidden();
+        let ui_hidden = ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
         let hide_ui_visible = host.is_visible(CTL_HIDE_UI_CHECKBOX);
         let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let status_text = host.label_text(CTL_LOAD_TEXT);
@@ -733,8 +741,9 @@ impl EditorChromeAssets {
         };
         let unit_panel_bg = match unit_panel_rgba {
             Some(u) if u.width >= 224 && u.height >= 256 => {
-                // `scenunit.png` is 256x256 tiled vertically to cover 224x606 (`editor_unit.rs:82`).
-                let tiled = Rgba::tiles(&[u.clone(), u.clone(), u.clone()], 1);
+                // `scenunit.png` is 256x256 tiled vertically at 255px stride to cover 224x606 (`editor_unit.rs:82`).
+                let tile = u.cut(0..224, 0..255);
+                let tiled = Rgba::tiles(&[tile.clone(), tile.clone(), tile], 1);
                 tiled.cut(0..224, 0..606.min(tiled.height)).handle()
             }
             Some(u) => u.handle(),
@@ -961,6 +970,12 @@ pub struct ScenarioEditorScreen {
 }
 
 impl ScenarioEditorScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         Self {
             assets,
@@ -1388,7 +1403,8 @@ impl ScenarioEditorScreen {
                     window_height: sy * DESIGN.height,
                     designed_height: DESIGN.height,
                 };
-                let small_font = ControlFont::tahoma(10, false, FontScale::Table);
+                // `gSeplScreenFont`'s small font (`EE_SCREENS_SEFMX_FONT_SMALL`: `gU531930`, the game's Arial 10)
+                let small_font = ControlFont::global(FONT_U531930);
                 let yellow_sel = Color::from_rgb8(255, 255, 0);
 
                 // Brush Size (`editor_brush.rs`: x=5, y=616)
@@ -1527,7 +1543,10 @@ impl ScenarioEditorScreen {
                     make_tk_header(self.snapshot.terrain_type_header.as_str(), 200.0),
                 ));
                 let row_h = 16.0 * sy;
-                let row_font = self.fonts.get(Face::Sans, 10, false);
+                let row_font = {
+                    let f = ControlFont::global(FONT_U531930);
+                    self.fonts.get(f.face, f.px, f.bold)
+                };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
                 for item in &self.snapshot.terrain_palette {
                     let is_sel = self.snapshot.selected_terrain == Some(item.id);
@@ -1708,8 +1727,9 @@ impl ScenarioEditorScreen {
                     window_height: sy * DESIGN.height,
                     designed_height: DESIGN.height,
                 };
-                let small_font = ControlFont::tahoma(10, false, FontScale::Table);
-                let med_font = ControlFont::tahoma(12, false, FontScale::Table);
+                // `gSeplScreenFont`'s small font and `gU531934` (the editor's global fonts)
+                let small_font = ControlFont::global(FONT_U531930);
+                let med_font = ControlFont::global(FONT_U531934);
 
                 // Brush Size (`editor_brush.rs`: x=5, y=616)
                 self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
@@ -1869,7 +1889,7 @@ impl ScenarioEditorScreen {
                     window_height: sy * DESIGN.height,
                     designed_height: DESIGN.height,
                 };
-                let med_font = ControlFont::tahoma(12, false, FontScale::Table);
+                let med_font = ControlFont::global(FONT_U531934);
                 let sel_blue = Color::from_rgb8(0, 0, 255);
                 let combo_arrow = &self.assets.chrome.scroll_down_normal;
 
@@ -1942,7 +1962,7 @@ impl ScenarioEditorScreen {
                     }
                 };
 
-                // 3. World Player / Players radios (`editor_unit.rs:333-336`: x=0, y=30 & 52, w=140, h=20)
+                // 3. World Player / Players radios (`editor_unit.rs:333-336`: x=0, y=30 & 51, w=140, h=20)
                 layers.push(place(
                     0.0,
                     30.0,
@@ -1956,7 +1976,7 @@ impl ScenarioEditorScreen {
                 ));
                 layers.push(place(
                     0.0,
-                    52.0,
+                    51.0,
                     140.0,
                     20.0,
                     make_unit_radio(
@@ -1997,7 +2017,7 @@ impl ScenarioEditorScreen {
                 ]
                 .spacing(0.0)
                 .align_y(alignment::Vertical::Center);
-                layers.push(place(0.0, 74.0, 140.0, 19.0, p_combo.into()));
+                layers.push(place(0.0, 72.0, 140.0, 19.0, p_combo.into()));
 
                 // 5. Sort label (`editor_unit.rs:338`: x=145, y=30, w=67, h=16) & Alpha/Epoch/Family radios
                 let sort_rect = Rectangle { x: 0.0, y: 0.0, width: 67.0 * sx, height: 16.0 * sy };
@@ -2032,7 +2052,7 @@ impl ScenarioEditorScreen {
                 for i in 0..3 {
                     layers.push(place(
                         145.0,
-                        48.0 + i as f32 * 22.0,
+                        47.0 + i as f32 * 21.0,
                         67.0,
                         20.0,
                         make_unit_radio(
@@ -2043,16 +2063,19 @@ impl ScenarioEditorScreen {
                     ));
                 }
 
-                // 6. Unit class list (`editor_unit.rs:351-359`: 0, 125, 212x481; Tahoma 10, blue selection, 2px bevel + scrollbar)
-                let row_h = 12.5 * sy;
-                let row_font = self.fonts.get(Face::Sans, 10, false);
+                // 6. Unit class list (`editor_unit.rs:351-359`: 0, 125, 212x481; Tahoma 10, blue selection, 3px bevel + scrollbar)
+                let row_h = 12.0 * sy;
+                let row_font = {
+                    let f = ControlFont::global(FONT_U531930);
+                    self.fonts.get(f.face, f.px, f.bold)
+                };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.unit_palette.len());
                 for item in &self.snapshot.unit_palette {
                     let is_sel = self.snapshot.selected_unit == Some(item.id);
                     let row_content: Element<'_, Message, R> = if let Some(ref tf) = row_font {
                         let mut glyphs = Vec::new();
                         let baseline = tf.ascent() as f32;
-                        tf.place(item.label.as_str(), 2.0 * sx, baseline, &mut glyphs);
+                        tf.place(item.label.as_str(), 0.0, baseline, &mut glyphs);
                         tf.text(glyphs, gold).width(Length::Fill).height(Length::Fill).into()
                     } else {
                         container(text(item.label.as_str()).font(font).size(text_sz).color(gold))
@@ -2086,8 +2109,8 @@ impl ScenarioEditorScreen {
                     border: Border::default(),
                     ..container::Style::default()
                 });
-                let list_bevel = theme::bevel_frame(list_rows.into(), 2.0, true);
-                let sb_w = 19.0;
+                let list_bevel = theme::bevel_frame(list_rows.into(), 3.0, true);
+                let sb_w = 20.0;
                 let sb_btn = 20.0;
                 let unit_sb = column![
                     image::Image::new(self.assets.chrome.scroll_up_normal.clone())
@@ -2108,7 +2131,7 @@ impl ScenarioEditorScreen {
                 .height(Length::Fill);
                 let list_el = Stack::with_children(vec![
                     list_bevel,
-                    theme::place(unit_sb, 212.0 * sx - 19.0, 2.0, Length::Fixed(19.0), Length::Fixed(477.0 * sy)),
+                    theme::place(unit_sb, 212.0 * sx - 21.0, 3.0, Length::Fixed(20.0), Length::Fixed(475.0 * sy)),
                 ])
                 .width(Length::Fill)
                 .height(Length::Fill);
@@ -2198,7 +2221,8 @@ impl ScenarioEditorScreen {
         let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
         let text_layout =
             TextLayout { fonts: &self.fonts, window_height: sy * DESIGN.height, designed_height: DESIGN.height };
-        let small_font = ControlFont::tahoma(10, false, FontScale::Table);
+        // the brush group's `gSeplScreenFont` (the small font, `gU531930`)
+        let small_font = ControlFont::global(FONT_U531930);
 
         let hdr_rect = Rectangle { x: 0.0, y: 0.0, width: 100.0 * sx, height: 11.0 * sy };
         let hdr_inner: Element<'_, Message, R> = if let Some(placed) = text_layout.label(

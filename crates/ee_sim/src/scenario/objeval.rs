@@ -244,10 +244,13 @@ impl Host for ObjectTable {
 
 impl ObjectHost for ObjectTable {
     fn fields(&mut self) -> EeScenarioObjectFields {
-        *crate::scenario::elements::of_handle::<EeScenarioObjectFields>(self.fields as usize)
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        *unsafe { crate::scenario::elements::of_handle::<EeScenarioObjectFields>(self.fields as usize) }
     }
     fn set_select_on_map(&mut self) {
-        crate::scenario::elements::of_handle::<EeScenarioObjectFields>(self.fields as usize).mIsSelectOnMap = true;
+        // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+        unsafe { crate::scenario::elements::of_handle::<EeScenarioObjectFields>(self.fields as usize) }
+            .mIsSelectOnMap = true;
     }
 }
 

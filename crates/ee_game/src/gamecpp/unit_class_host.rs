@@ -202,20 +202,19 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
             }
             EE_UNITS_UC_RECORD_TECH_NODE => {
                 let rec = &*(unit as *const ee_data::tables::DbUnitClass);
-                crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
-                    addr_of!(gobj::gTechTree) as *mut c_void,
-                    rec.mTechnology as i32,
-                ) as usize as i64
+                let tree = addr_of!(gobj::gTechTree) as usize;
+                crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(tree, rec.mTechnology as i32))
+                    as i64
             }
             EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => uc_ref(cls).research_technologies().len() as i64,
-            EE_UNITS_UC_RESEARCH_TECH_NODE => crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
-                addr_of!(gobj::gTechTree) as *mut c_void,
+            EE_UNITS_UC_RESEARCH_TECH_NODE => crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(
+                addr_of!(gobj::gTechTree) as usize,
                 uc_ref(cls).research_technologies()[b as usize],
-            ) as usize as i64,
-            EE_UNITS_UC_RESEARCH_NODE => crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
-                core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+            )) as i64,
+            EE_UNITS_UC_RESEARCH_NODE => crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(
+                a as usize,
                 uc_ref(cls).research_technologies()[b as usize],
-            ) as usize as i64,
+            )) as i64,
             EE_UNITS_UC_SCRIPT_NAME_LENGTH => uc_ref(cls).ai_script_name_len() as i64,
             EE_UNITS_UC_SET_AI_SCRIPT => {
                 #[cfg(not(test))]

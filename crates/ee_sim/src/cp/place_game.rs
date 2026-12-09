@@ -35,7 +35,8 @@ impl EeCpPlaceCtx {
     /// The player's record (the game object's, not this context's: a short-lived `&mut` per access).
     #[allow(clippy::mut_from_ref)]
     pub fn record(&self) -> &mut EeCpFields {
-        crate::world::unit_arrays::mut_at(self.fields as usize)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at(self.fields as usize) }
     }
     /// The record's centres' handles, in order (taken before the forwarders run).
     pub fn center_handles(&self) -> Vec<u64> {
@@ -50,7 +51,8 @@ impl EeCpPlaceCtx {
         if p.is_null() {
             return None;
         }
-        let tile = crate::world::unit_arrays::slice_at_mut::<i32>(p as usize, 2);
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        let tile = unsafe { crate::world::unit_arrays::slice_at_mut::<i32>(p as usize, 2) };
         if let Some((k, v)) = set {
             tile[k] = v;
         }
@@ -774,7 +776,8 @@ fn game(ctx: &EeCpPlaceCtx) -> Game<'_> {
 fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game<'_>, Option<&mut EeCpPlacement>) -> R) -> R {
     let mut h = game(ctx);
     let s =
-        (!ctx.placement.is_null()).then(|| crate::world::unit_arrays::mut_at::<EeCpPlacement>(ctx.placement as usize));
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        (!ctx.placement.is_null()).then(|| unsafe { crate::world::unit_arrays::mut_at::<EeCpPlacement>(ctx.placement as usize) });
     f(&mut h, s)
 }
 

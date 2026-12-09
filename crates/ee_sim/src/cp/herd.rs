@@ -405,7 +405,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             return f(self.f);
         }
         let p = self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize;
-        f(crate::world::view::Record::<EeHerdFields>::at_offset(p, 0).get())
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        f(unsafe { crate::world::view::Record::<EeHerdFields>::at_offset(p, 0) }.get())
     }
 
     fn unit_count(&mut self) -> usize {
@@ -506,7 +507,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let p = std::ptr::with_exposed_provenance::<EeDataAnimalFields>(
             self.op0(EE_CP_HERD_ANIMAL_FIELDS, animal, 0) as usize
         );
-        *crate::world::view::Record::<EeDataAnimalFields>::at_offset(p as usize, 0).get()
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        *unsafe { crate::world::view::Record::<EeDataAnimalFields>::at_offset(p as usize, 0) }.get()
     }
     fn position(&mut self, u: u64) -> Ge3DPoint {
         let mut io = EeHerdIo::default();
