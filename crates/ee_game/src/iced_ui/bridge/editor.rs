@@ -23,13 +23,11 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     if !lbl.is_empty() {
         return String::from_utf8_lossy(&lbl).into_owned();
     }
-    if let Some(btn_lbl) = direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::TextLabel, 0, 0) {
-        let btn_lbl = btn_lbl as Cpp;
-        if !btn_lbl.is_null() {
-            let bl = crate::screens::hud_direct::label_text(btn_lbl);
-            if !bl.is_empty() {
-                return String::from_utf8_lossy(&bl).into_owned();
-            }
+    let btn_lbl = direct::button_text_label(ctl);
+    if !btn_lbl.is_null() {
+        let bl = crate::screens::hud_direct::label_text(btn_lbl);
+        if !bl.is_empty() {
+            return String::from_utf8_lossy(&bl).into_owned();
         }
     }
     if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
@@ -321,8 +319,21 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     let mut f = [0.0f32; 4];
+                    if (editor_subscreens::CTL_TECH_SELECT_BASE..editor_subscreens::CTL_TECH_SELECT_BASE + 2)
+                        .contains(&control)
+                    {
+                        direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonDown, 0, 0, &mut f);
+                    }
                     direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
                 }
+            }
+        }
+        editor_subscreens::Action::SelectListLine { control, line } => {
+            let ctl = control_by_id(form, control);
+            if !ctl.is_null() {
+                let combo_l = direct::combo_list(ctl);
+                let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
+                direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
             }
         }
         editor_subscreens::Action::SelectPlayer(idx) => {
@@ -403,10 +414,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
 }
 
 #[cfg(not(test))]
-fn read_detail_controls(
-    form: Cpp,
-    sub: editor_triggers::TriggerSubScreen,
-) -> Vec<editor_triggers::DetailControl> {
+fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
     use editor_triggers::{DetailControl, DetailControlKind as K, TriggerSubScreen as Sub};
 
     let mut out = Vec::new();
@@ -462,9 +470,7 @@ fn read_detail_controls(
             for id in 0x96a..=0x976 {
                 push(id, K::Label, false);
             }
-            for id in [
-                0x992, 0x993, 0x994, 0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0,
-            ] {
+            for id in [0x992, 0x993, 0x994, 0x997, 0x998, 0x999, 0x99a, 0x99b, 0x99c, 0x99d, 0x99e, 0x99f, 0x9a0] {
                 push(id, K::Combo, false);
             }
             for id in [0x979, 0x97a, 0x97e, 0x97f, 0x983, 0x9ab] {

@@ -451,7 +451,11 @@ class IcedCompareGateTests(unittest.TestCase):
             ev_b.mkdir()
             # 32x24 captures so workbench crop (328/1024..1016/1024, 454/768..602/768) is non-empty (x=10..31, y=14..18)
             w, h = 32, 24
-            ed_txt = lambda tab, sub: f'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab {tab} trigger_sub {sub}\n'
+            ed_txt_a = lambda tab, sub: f'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab {tab} trigger_sub {sub}\n'
+            ed_txt_b = lambda tab, sub: (
+                f'form 4294967295 controls 5\nstack 12 9 4294967295\n'
+                f'editor tab {tab} trigger_sub {sub}\niced_editor_tab {tab} iced_trigger_sub {sub}\n'
+            )
 
             # 1. Identical editor & editor-map-tab, and identical trigger sub-tabs -> FAIL
             for name, tab, sub in (
@@ -465,8 +469,8 @@ class IcedCompareGateTests(unittest.TestCase):
                 color = (20, 40, 60) if tab == 0 else (80, 60, 40)
                 write_bmp24(ev_a / f'{name}.bmp', w, h, lambda x, y, c=color: c)
                 write_bmp24(ev_b / f'{name}.bmp', w, h, lambda x, y, c=color: c)
-                (ev_a / f'{name}.txt').write_text(ed_txt(tab, sub), encoding='latin-1')
-                (ev_b / f'{name}.txt').write_text(ed_txt(tab, sub), encoding='latin-1')
+                (ev_a / f'{name}.txt').write_text(ed_txt_a(tab, sub), encoding='latin-1')
+                (ev_b / f'{name}.txt').write_text(ed_txt_b(tab, sub), encoding='latin-1')
 
             names = ('editor', 'editor-map-tab', 'editor-triggers-tab',
                      'editor-triggers-conditions', 'editor-triggers-effects', 'editor-triggers-areas')
@@ -498,6 +502,120 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertTrue(rep_ok['passed'], rep_ok['failures'])
             self.assertEqual(rep_ok['summary']['content_mismatches'], 0)
             self.assertEqual(rep_ok['summary']['state_mismatches'], 0)
+
+    def test_iced_probe_editor_state_mismatch_and_missing_fail(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            txt_a = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 1\n'
+
+            # 1. Toolkit slot matches on both A and B, but B has NO iced_editor_tab probe -> FAIL
+            ev_a, ev_b = make_pair(base / 'no_probe', 'editor-triggers-conditions', diff_pixels=0,
+                                   txt_a=txt_a, txt_b=txt_a)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_no_probe', expected_size=(10, 10),
+                                            expected_milestones=('editor-triggers-conditions',))
+            self.assertFalse(rep['passed'])
+            self.assertFalse(rep['milestones']['editor-triggers-conditions']['state_match'])
+            self.assertIn('iced probe editor tab mismatch',
+                          rep['milestones']['editor-triggers-conditions']['state_mismatch_reason'])
+
+            # 2. Toolkit slot matches, but iced probe reports wrong trigger sub-tab (0 instead of 1) -> FAIL
+            txt_b_wrong_sub = txt_a + 'iced_editor_tab 4 iced_trigger_sub 0\n'
+            ev_a2, ev_b2 = make_pair(base / 'wrong_sub', 'editor-triggers-conditions', diff_pixels=0,
+                                     txt_a=txt_a, txt_b=txt_b_wrong_sub)
+            rep2 = iced_compare.compare_runs(ev_a2, ev_b2, base / 'out_wrong_sub', expected_size=(10, 10),
+                                             expected_milestones=('editor-triggers-conditions',))
+            self.assertFalse(rep2['passed'])
+            self.assertFalse(rep2['milestones']['editor-triggers-conditions']['state_match'])
+            self.assertIn('iced probe trigger sub-tab mismatch',
+                          rep2['milestones']['editor-triggers-conditions']['state_mismatch_reason'])
+
+            # 3. Both toolkit slot and iced probe match -> PASS
+            txt_b_ok = txt_a + 'iced_editor_tab 4 iced_trigger_sub 1\n'
+            ev_a3, ev_b3 = make_pair(base / 'ok_probe', 'editor-triggers-conditions', diff_pixels=0,
+                                     txt_a=txt_a, txt_b=txt_b_ok)
+            rep3 = iced_compare.compare_runs(ev_a3, ev_b3, base / 'out_ok_probe', expected_size=(10, 10),
+                                             expected_milestones=('editor-triggers-conditions',))
+            self.assertTrue(rep3['passed'], rep3['failures'])
+            self.assertTrue(rep3['milestones']['editor-triggers-conditions']['state_match'])
+
+    def test_per_region_diff_limits_catch_wrong_region_under_global_threshold(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            w, h = 100, 100
+            ev_a, ev_b = base / 'a', base / 'b'
+            ev_a.mkdir()
+            ev_b.mkdir()
+
+            # 1. Trigger detail pane (x=32..99, y=59..78 -> 67x19 = 1273 px = 12.7% of screen):
+            #    Make 14% of the detail pane differ (~1.78% full-screen, PASSES 2.0% global limit)
+            #    but EXCEEDS the 10.0% per-region detail pane limit -> FAIL!
+            txt_a = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 1\n'
+            txt_b = txt_a + 'iced_editor_tab 4 iced_trigger_sub 1\n'
+            write_bmp24(ev_a / 'editor-triggers-conditions.bmp', w, h, lambda x, y: (30, 40, 50))
+            write_bmp24(
+                ev_b / 'editor-triggers-conditions.bmp', w, h,
+                lambda x, y: (220, 40, 50) if (32 <= x < 42 and 59 <= y < 77) else (30, 40, 50),
+            )
+            (ev_a / 'editor-triggers-conditions.txt').write_text(txt_a, encoding='latin-1')
+            (ev_b / 'editor-triggers-conditions.txt').write_text(txt_b, encoding='latin-1')
+
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_wb', expected_size=(w, h),
+                                            expected_milestones=('editor-triggers-conditions',))
+            self.assertFalse(rep['passed'])
+            ms = rep['milestones']['editor-triggers-conditions']
+            self.assertLessEqual(ms['diff_pct'], 2.0, 'global diff must stay under 2.0% to prove region limit caught it')
+            self.assertFalse(ms['content_match'])
+            self.assertIn("region 'detail pane' diff", ms['content_mismatch_reason'])
+
+            # 2. Civ Builder bonuses list (x=50..75, y=27..81 -> 25x54 = 1350 px = 13.5% of screen):
+            #    Dark list rows on A, 20% wrong on B (passes dark-share >1% and passes max_diff=5.0),
+            #    but EXCEEDS the 15.0% per-region bonuses list limit -> FAIL!
+            cb_a, cb_b = base / 'cb_a', base / 'cb_b'
+            cb_a.mkdir()
+            cb_b.mkdir()
+            cb_txt = 'form 7 controls 10\nstack 12 9 7\n'
+            write_bmp24(cb_a / 'civ-builder.bmp', w, h, lambda x, y: (20, 20, 20))
+            write_bmp24(
+                cb_b / 'civ-builder.bmp', w, h,
+                lambda x, y: (220, 220, 220) if (50 <= x < 60 and 27 <= y < 55) else (20, 20, 20),
+            )
+            (cb_a / 'civ-builder.txt').write_text(cb_txt, encoding='latin-1')
+            (cb_b / 'civ-builder.txt').write_text(cb_txt, encoding='latin-1')
+
+            rep_cb = iced_compare.compare_runs(cb_a, cb_b, base / 'out_cb', max_diff=5.0, expected_size=(w, h),
+                                               expected_milestones=('civ-builder',))
+            self.assertFalse(rep_cb['passed'])
+            ms_cb = rep_cb['milestones']['civ-builder']
+            self.assertFalse(ms_cb['content_match'])
+            self.assertIn("region 'bonuses list' diff", ms_cb['content_mismatch_reason'])
+
+            # 3. Terrain tab body (x=0..83, y=77..100): 5% diff inside region -> PASS; 15% diff -> FAIL.
+            ter_a, ter_b = base / 'ter_a', base / 'ter_b'
+            ter_a.mkdir()
+            ter_b.mkdir()
+            ter_txt_a = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 2 trigger_sub -1\n'
+            ter_txt_b = ter_txt_a + 'iced_editor_tab 2 iced_trigger_sub -1\n'
+            write_bmp24(ter_a / 'editor-terrain-tab.bmp', w, h, lambda x, y: (40, 60, 40))
+            write_bmp24(
+                ter_b / 'editor-terrain-tab.bmp', w, h,
+                lambda x, y: (200, 60, 40) if (0 <= x < 10 and 77 <= y < 86) else (40, 60, 40),
+            )
+            (ter_a / 'editor-terrain-tab.txt').write_text(ter_txt_a, encoding='latin-1')
+            (ter_b / 'editor-terrain-tab.txt').write_text(ter_txt_b, encoding='latin-1')
+
+            rep_ter_ok = iced_compare.compare_runs(ter_a, ter_b, base / 'out_ter_ok', expected_size=(w, h),
+                                                   expected_milestones=('editor-terrain-tab',))
+            self.assertTrue(rep_ter_ok['passed'], rep_ter_ok['failures'])
+
+            write_bmp24(
+                ter_b / 'editor-terrain-tab.bmp', w, h,
+                lambda x, y: (200, 60, 40) if (0 <= x < 30 and 77 <= y < 88) else (40, 60, 40),
+            )
+            rep_ter_fail = iced_compare.compare_runs(ter_a, ter_b, base / 'out_ter_fail', max_diff=5.0,
+                                                     expected_size=(w, h), expected_milestones=('editor-terrain-tab',))
+            self.assertFalse(rep_ter_fail['passed'])
+            self.assertIn("region 'tab body' diff",
+                          rep_ter_fail['milestones']['editor-terrain-tab']['content_mismatch_reason'])
 
 
 if __name__ == '__main__':

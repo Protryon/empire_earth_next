@@ -203,7 +203,12 @@ impl Screen {
                 g.update(msg).map(ScreenAction::PostGameEvent).into_iter().collect()
             }
             (Screen::CivBuilder(c), ScreenMessage::CivBuilder(msg)) => {
-                c.update(msg).into_iter().map(ScreenAction::CivBuilder).collect()
+                let acts = c.update(msg).into_iter().map(ScreenAction::CivBuilder).collect();
+                let syncs = c.take_pending_scroll_syncs();
+                if !syncs.is_empty() {
+                    mailbox(|m| m.civ_scroll_outbox.extend(syncs));
+                }
+                acts
             }
             (Screen::Hud(h), ScreenMessage::Hud(msg)) => h.update(msg).map(ScreenAction::Hud).into_iter().collect(),
             (Screen::SaveGame(s), ScreenMessage::SaveGame(msg)) => s

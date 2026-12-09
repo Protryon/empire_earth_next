@@ -14,6 +14,7 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 
 #[derive(Default)]
 struct FakeCampaignEditorHost {
+    strings: BTreeMap<u32, String>,
     edits: BTreeMap<u32, String>,
     lists: BTreeMap<u32, Vec<String>>,
     selected: BTreeMap<u32, usize>,
@@ -23,8 +24,15 @@ struct FakeCampaignEditorHost {
 }
 
 impl FakeCampaignEditorHost {
+    fn with_strings() -> Self {
+        let mut h = Self::default();
+        h.strings.insert(7063, "Back".into());
+        h.strings.insert(30202, "Scenario Editor".into());
+        h
+    }
+
     fn sample() -> Self {
-        let mut h = Self { unlocked: true, ..Default::default() };
+        let mut h = Self { unlocked: true, ..Self::with_strings() };
         h.edits.insert(CTL_NAME_EDIT, "Greek Odyssey".into());
         h.edits.insert(CTL_CIVILIZATION_EDIT, "Ancient Greece".into());
         h.edits.insert(CTL_AUTHOR_EDIT, "Homer".into());
@@ -44,8 +52,8 @@ impl FakeCampaignEditorHost {
 }
 
 impl CampaignEditorUiHost for FakeCampaignEditorHost {
-    fn string(&mut self, _id: u32) -> String {
-        String::new()
+    fn string(&mut self, id: u32) -> String {
+        self.strings.get(&id).cloned().unwrap_or_default()
     }
 
     fn edit_text(&mut self, control: u32) -> String {
@@ -101,7 +109,7 @@ fn snapshot_reads_host_and_handles_empty_defaults() {
     assert_eq!(snap.campaign_scenarios, vec!["Troy.scn", "Marathon.scn"]);
     assert!(snap.unlocked);
 
-    let mut empty = FakeCampaignEditorHost::default();
+    let mut empty = FakeCampaignEditorHost::with_strings();
     let snap_empty = Snapshot::read(&mut empty);
     assert_eq!(snap_empty.backgrounds, vec!["(None)"]);
     assert!(!snap_empty.unlocked);

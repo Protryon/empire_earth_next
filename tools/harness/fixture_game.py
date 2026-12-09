@@ -237,6 +237,10 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
         row['editor_tab'] = post_st['editor_tab']
     if post_st.get('editor_trigger_sub') is not None:
         row['editor_trigger_sub'] = post_st['editor_trigger_sub']
+    if post_st.get('iced_editor_tab') is not None:
+        row['iced_editor_tab'] = post_st['iced_editor_tab']
+    if post_st.get('iced_trigger_sub') is not None:
+        row['iced_trigger_sub'] = post_st['iced_trigger_sub']
     if post_tel.get('ticks') is not None:
         row['pt'] = post_tel['ticks']
     if post_box.get('selection') is not None:

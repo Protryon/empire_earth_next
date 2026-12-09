@@ -51,14 +51,9 @@ fn ctl_form(c: usize) -> Cpp {
     direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut())
 }
 
-/// The form's mouse location (`GetMouseLocation()`: the address of the Rust form's point), (0, 0) for none.
+/// The form's mouse location (`GetMouseLocation()`), (0, 0) for none.
 fn form_mouse(form: Cpp) -> (f32, f32) {
-    let p: *const f32 = core::ptr::with_exposed_provenance(direct::form_call(form, F::MouseLocation, 0, 0) as usize);
-    if p.is_null() {
-        return (0.0, 0.0);
-    }
-    // SAFETY: the Rust form's GE2DPoint (two floats), live with the form
-    unsafe { (*p, *p.add(1)) }
+    direct::form_mouse_location(form).unwrap_or((0.0, 0.0))
 }
 
 // ---- the generic background's (ee_screens backgrounds_calls.rs)
