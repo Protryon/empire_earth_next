@@ -51,7 +51,13 @@ impl CaptureWorld for Table {
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         *self.floats.get(&(op, p)).unwrap_or(&0.0)
     }
-    fn text_bytes(&mut self, op: u32, p: u64, a: i64) -> Option<Vec<u8>> {
+    fn text_bytes(&mut self, query: CaptureText) -> Option<Vec<u8>> {
+        let (op, p, a) = match query {
+            CaptureText::ConditionChat(p) => (EE_SCENARIO_CAP_CONDITION_CHAT, p, 0),
+            CaptureText::LastChat(p) => (EE_SCENARIO_CAP_LAST_CHAT, p, 0),
+            CaptureText::UnitName(p) => (EE_SCENARIO_CAP_UNIT_NAME, p, 0),
+            CaptureText::MediaSection(p, a) => (EE_SCENARIO_CAP_MEDIA_SECTION, p, a),
+        };
         self.reads.push(op);
         self.texts.get(&(op, p, a)).cloned()
     }

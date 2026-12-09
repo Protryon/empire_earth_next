@@ -155,7 +155,7 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
                 sys::ee_screens_ui_post(
                     g::get!(gUserInterface).cast(),
                     0x422,
-                    core::ptr::with_exposed_provenance_mut(cloned),
+                    core::ptr::without_provenance_mut(cloned),
                     null_mut(),
                 );
                 0

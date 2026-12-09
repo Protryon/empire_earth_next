@@ -48,23 +48,19 @@ impl CaptureWorld for Game {
         crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record)
             .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture_f)(op) as f32)
     }
-    fn text_bytes(&mut self, op: u32, p: u64, a: i64) -> Option<Vec<u8>> {
+    fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
         use crate::ids::{ScenarioElementId, ScenarioManagerId};
-        use crate::scenario::sm_capture::{
-            EE_SCENARIO_CAP_CONDITION_CHAT, EE_SCENARIO_CAP_LAST_CHAT, EE_SCENARIO_CAP_MEDIA_SECTION,
-            EE_SCENARIO_CAP_UNIT_NAME,
-        };
+        use crate::scenario::sm_capture::CaptureText;
         use crate::scenario::store;
-        match op {
-            EE_SCENARIO_CAP_CONDITION_CHAT => {
+        match query {
+            CaptureText::ConditionChat(p) => {
                 ScenarioElementId::from_raw(p).and_then(|id| store::with_condition(id, |c| c.mChatText.bytes_vec()))
             }
-            EE_SCENARIO_CAP_LAST_CHAT => ScenarioManagerId::from_raw(p)
+            CaptureText::LastChat(p) => ScenarioManagerId::from_raw(p)
                 .and_then(|mid| store::with_manager(mid, |m| m.data.mLastChatText.bytes_vec())),
-            EE_SCENARIO_CAP_MEDIA_SECTION => ScenarioManagerId::from_raw(p)
+            CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p)
                 .and_then(|mid| store::with_manager_mut(mid, |m| m.media_strings.section(a as usize).bytes_vec())),
-            EE_SCENARIO_CAP_UNIT_NAME => Some((crate::host::game().ee_scenario_cap_unit_name)(p)),
-            _ => None,
+            CaptureText::UnitName(p) => Some((crate::host::game().ee_scenario_cap_unit_name)(p)),
         }
     }
     fn location(&mut self, complex: u64) -> [f32; 16] {

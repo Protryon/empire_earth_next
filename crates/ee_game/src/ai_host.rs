@@ -86,7 +86,7 @@ fn physics() -> usize {
 }
 
 /// Typed lookup into the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
-pub fn ee_ai_next_catalog(id: Option<&[u8]>) -> Option<Vec<u8>> {
+pub fn next_catalog(id: Option<&[u8]>) -> Option<Vec<u8>> {
     match id {
         None => classic_entry().map(|e| e.id.clone()),
         Some(id) => entry_by_id(id).map(|e| e.script.clone()),
