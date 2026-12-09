@@ -1530,15 +1530,20 @@ impl EeWonLobbyDlg {
         let item = self.op(Op::ListGetSel, self.ctl(FD_LIST), 0, 0);
         let mut path = Vec::new();
         if item != 0 {
-            let text = self.op(Op::ItemText, item, 0, 0);
-            // SAFETY: the op's NUL-terminated copy of the entry's text, read before the next op
-            let name = unsafe { cstr_bytes(text) };
+            let name = self.row_bytes(item);
             path.extend_from_slice(&self.directory.borrow());
             path.extend_from_slice(&name);
             path.extend_from_slice(&self.extension.borrow());
         }
         path.push(0);
         path
+    }
+
+    /// The narrow bytes of the list row `item`'s text (ItemText's copy).
+    fn row_bytes(&self, item: isize) -> Vec<u8> {
+        let text = self.op(Op::ItemText, item, 0, 0);
+        // SAFETY: the op's NUL-terminated copy of the row's text, read before the next op
+        unsafe { cstr_bytes(text) }
     }
 
     /// LoadSelectedFile: the saved game loaded; the dialog ends with OK when that worked.
@@ -1677,10 +1682,7 @@ impl EeWonLobbyDlg {
 
     /// The text of the list row `item` (a text row: a connect row, a file entry).
     fn row_text(&self, item: isize) -> String {
-        let text = self.op(Op::ItemText, item, 0, 0);
-        // SAFETY: the op's NUL-terminated copy of the row's text, read before the next op
-        let bytes = unsafe { cstr_bytes(text) };
-        String::from_utf8_lossy(&bytes).into_owned()
+        String::from_utf8_lossy(&self.row_bytes(item)).into_owned()
     }
 
     /// EELobbyConnectDialog's list as it shows it: each seated player's slot, name and state, in list order.
