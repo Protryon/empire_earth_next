@@ -441,9 +441,9 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => done(uc_rest_call(EE_UNITS_UC_DO_R_REGISTER_CLASS, (0, 0), (a, 0, 0))),
             (_, EE_UNITS_UC_ATC_CARGO) => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::units::atc::EeUnitsAtc>(player_atc(x.u()?.player()?.handle(), b) as usize) }
-                    .cargo(c as i32) as i64
+                crate::units::atc::with_atc(crate::units::uc_view::player_atc(x.u()?.player()?.handle(), b), |atc| {
+                    atc.cargo(c as i32) as i64
+                })?
             }
             (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
                 crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b), u) as i64
@@ -511,13 +511,11 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
                 crate::units::atc::host_find_nearest_airport(o.cast(), u) as usize as i64
             }
-            // SAFETY: a live record (host contract, unverified: census-laundering.md)
             (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => {
-                unsafe { ref_at::<crate::units::atc::EeUnitsAtc>(o as usize) }.slot_count() as i64
+                crate::units::atc::with_atc(a, |atc| atc.slot_count() as i64)?
             }
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::units::atc::EeUnitsAtc>(o as usize) }.slot_airport(b as u32) as usize as i64
+                crate::units::atc::with_atc(a, |atc| atc.slot_airport(b as u32) as usize as i64)?
             }
             (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
                 let home = p(x.u()?.home_base_handle());
