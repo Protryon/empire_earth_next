@@ -165,7 +165,11 @@ pub struct EeGfxRaster {
     pub camera_pitch: fn() -> f32,
     /// an effect batch (`effect_batch.rs`: 0 the camera batch, 1 the ground batch) drawn: its vertices, a quad each
     /// four, in `texture` (the effects' pass records it)
-    pub batch_draw: fn(which: u32, vertices: &[crate::renderer::effects::EffectVertex], texture: EeGfxModel) -> i32,
+    pub batch_draw: fn(
+        kind: crate::renderer::effects::EffectBatchKind,
+        vertices: &[crate::renderer::effects::EffectVertex],
+        texture: EeGfxModel,
+    ) -> i32,
     /// `gScreenIndex` (the screen the models' and materials' textures are set for: raster_direct.rs)
     pub screen: fn() -> u32,
     /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (raster_direct.rs makes
@@ -656,10 +660,11 @@ impl Raster for &EeGfxRaster {
         raster_direct::reference(texture)
     }
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32) {
-        crate::gfx::effect_batch::store_quad(which, quad, index)
+        crate::gfx::effect_batch::store_quad(crate::gfx::effect_batch::batch_kind(which), quad, index)
     }
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxModel) -> i32 {
-        crate::gfx::effect_batch::with_vertices(which, count, |vertices| (self.batch_draw)(which, vertices, texture))
+        let kind = crate::gfx::effect_batch::batch_kind(which);
+        crate::gfx::effect_batch::with_vertices(kind, count, |vertices| (self.batch_draw)(kind, vertices, texture))
     }
 }
 

@@ -109,8 +109,11 @@ fn camera_pitch() -> f32 {
 }
 /// `gRasterizer->Draw(polygons, count / 2, vertices, count, texture, ...)`: the flushed batch recorded into the
 /// effects' pass.
-fn batch_draw(which: u32, vertices: &[ee_render::renderer::effects::EffectVertex], texture: EeGfxModel) -> i32 {
-    let batch = ee_render::renderer::effects::EffectBatchKind::from_batch(which == 0);
+fn batch_draw(
+    batch: ee_render::renderer::effects::EffectBatchKind,
+    vertices: &[ee_render::renderer::effects::EffectVertex],
+    texture: EeGfxModel,
+) -> i32 {
     super::ro_models::record_batch(batch, vertices, texture as usize);
     0
 }

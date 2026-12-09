@@ -22,7 +22,7 @@ use crate::gfx::raster::{
     EeGfxModel, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
     ZBUFFER_TEST_ONLY,
 };
-use crate::renderer::effects::EffectVertex;
+use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 
 /// The batches `batch_quad` and `batch_draw` name: the camera batch, the ground batch.
 pub const EE_GFX_BATCH_CAMERA: u32 = 0;
@@ -79,10 +79,23 @@ pub fn quad_vertices(q: &EeGfxEffectQuad) -> [EffectVertex; 4] {
     })
 }
 
-/// The raster table's `batch_quad` in the game: `quad`'s four vertices into batch `which` from `index` on.
-pub fn store_quad(which: u32, quad: &EeGfxEffectQuad, index: u32) {
+/// The batch the raster table's `which` names (0 the camera batch, else the ground batch).
+pub fn batch_kind(which: u32) -> EffectBatchKind {
+    EffectBatchKind::from_batch(which == EE_GFX_BATCH_CAMERA)
+}
+
+/// A batch's place in [`Batches`]' arrays (`EE_GFX_BATCH_CAMERA`, `EE_GFX_BATCH_GROUND`).
+fn slot(kind: EffectBatchKind) -> usize {
+    match kind {
+        EffectBatchKind::CameraAdditive => EE_GFX_BATCH_CAMERA as usize,
+        EffectBatchKind::GroundBlended => EE_GFX_BATCH_GROUND as usize,
+    }
+}
+
+/// The raster table's `batch_quad` in the game: `quad`'s four vertices into the batch from `index` on.
+pub fn store_quad(kind: EffectBatchKind, quad: &EeGfxEffectQuad, index: u32) {
     let mut b = batches();
-    let vertices = &mut b.vertices[which as usize];
+    let vertices = &mut b.vertices[slot(kind)];
     let at = index as usize;
     if vertices.len() < at + 4 {
         vertices.resize(at + 4, EffectVertex::default());
@@ -90,11 +103,11 @@ pub fn store_quad(which: u32, quad: &EeGfxEffectQuad, index: u32) {
     vertices[at..at + 4].copy_from_slice(&quad_vertices(quad));
 }
 
-/// `f` on batch `which`'s first `count` vertices (fewer when it holds fewer), the batches unlocked meanwhile.
-pub fn with_vertices<R>(which: u32, count: u32, f: impl FnOnce(&[EffectVertex]) -> R) -> R {
-    let vertices = std::mem::take(&mut batches().vertices[which as usize]);
+/// `f` on the batch's first `count` vertices (fewer when it holds fewer), the batches unlocked meanwhile.
+pub fn with_vertices<R>(kind: EffectBatchKind, count: u32, f: impl FnOnce(&[EffectVertex]) -> R) -> R {
+    let vertices = std::mem::take(&mut batches().vertices[slot(kind)]);
     let result = f(&vertices[..(count as usize).min(vertices.len())]);
-    batches().vertices[which as usize] = vertices;
+    batches().vertices[slot(kind)] = vertices;
     result
 }
 
@@ -439,11 +452,14 @@ mod tests {
             assert_eq!((v.position, v.color, v.uv), ([a.x, a.y, a.z], a.color, [a.tu, a.tv]));
         }
         assert_eq!(ours[1].color, 0x80ff_8040, "a corner's opacity is its alpha byte (0.5 * 255 rounds to even)");
-        store_quad(EE_GFX_BATCH_GROUND, &quad, 0);
-        store_quad(EE_GFX_BATCH_GROUND, &quad, 4);
-        assert_eq!(with_vertices(EE_GFX_BATCH_GROUND, 4, |v| v.to_vec()), ours);
-        assert_eq!(with_vertices(EE_GFX_BATCH_GROUND, 99, |v| v.len()), 8);
+        let ground = batch_kind(EE_GFX_BATCH_GROUND);
+        assert_eq!(ground, EffectBatchKind::GroundBlended);
+        store_quad(ground, &quad, 0);
+        store_quad(ground, &quad, 4);
+        assert_eq!(with_vertices(ground, 4, |v| v.to_vec()), ours);
+        assert_eq!(with_vertices(ground, 99, |v| v.len()), 8);
+        assert_eq!(with_vertices(EffectBatchKind::CameraAdditive, 4, |v| v.len()), 0);
         release_vertices();
-        assert_eq!(with_vertices(EE_GFX_BATCH_GROUND, 4, |v| v.len()), 0);
+        assert_eq!(with_vertices(ground, 4, |v| v.len()), 0);
     }
 }
