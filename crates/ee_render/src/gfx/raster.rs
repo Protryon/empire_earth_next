@@ -660,10 +660,15 @@ impl Raster for &EeGfxRaster {
         raster_direct::reference(texture)
     }
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32) {
-        crate::gfx::effect_batch::store_quad(crate::gfx::effect_batch::batch_kind(which), quad, index)
+        let kind = crate::renderer::effects::EffectBatchKind::from_batch(
+            which == crate::gfx::effect_batch::EE_GFX_BATCH_CAMERA,
+        );
+        crate::gfx::effect_batch::store_quad(kind, quad, index)
     }
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxModel) -> i32 {
-        let kind = crate::gfx::effect_batch::batch_kind(which);
+        let kind = crate::renderer::effects::EffectBatchKind::from_batch(
+            which == crate::gfx::effect_batch::EE_GFX_BATCH_CAMERA,
+        );
         crate::gfx::effect_batch::with_vertices(kind, count, |vertices| (self.batch_draw)(kind, vertices, texture))
     }
 }

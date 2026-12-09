@@ -79,11 +79,6 @@ pub fn quad_vertices(q: &EeGfxEffectQuad) -> [EffectVertex; 4] {
     })
 }
 
-/// The batch the raster table's `which` names (0 the camera batch, else the ground batch).
-pub fn batch_kind(which: u32) -> EffectBatchKind {
-    EffectBatchKind::from_batch(which == EE_GFX_BATCH_CAMERA)
-}
-
 /// A batch's place in [`Batches`]' arrays (`EE_GFX_BATCH_CAMERA`, `EE_GFX_BATCH_GROUND`).
 fn slot(kind: EffectBatchKind) -> usize {
     match kind {
@@ -452,8 +447,7 @@ mod tests {
             assert_eq!((v.position, v.color, v.uv), ([a.x, a.y, a.z], a.color, [a.tu, a.tv]));
         }
         assert_eq!(ours[1].color, 0x80ff_8040, "a corner's opacity is its alpha byte (0.5 * 255 rounds to even)");
-        let ground = batch_kind(EE_GFX_BATCH_GROUND);
-        assert_eq!(ground, EffectBatchKind::GroundBlended);
+        let ground = EffectBatchKind::GroundBlended;
         store_quad(ground, &quad, 0);
         store_quad(ground, &quad, 4);
         assert_eq!(with_vertices(ground, 4, |v| v.to_vec()), ours);
