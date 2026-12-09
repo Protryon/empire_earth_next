@@ -515,8 +515,9 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEPX_POST_406 | EE_SCREENS_SEPX_POST_407 => {
                 let pl = crate::gamecpp::records::g_player(i[0] as usize);
-                let epoch = (*crate::tech_tree::objects::tree_fields(crate::tech_tree::objects::player_tree(pl)))
-                    .mStartEpoch as isize as usize;
+                let epoch = crate::tech_tree::objects::with_tree(crate::tech_tree::objects::player_tree(pl), |t| {
+                    t.mStartEpoch as isize as usize
+                });
                 let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
                 crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
             }

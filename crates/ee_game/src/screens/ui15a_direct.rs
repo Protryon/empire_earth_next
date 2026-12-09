@@ -1493,8 +1493,7 @@ pub(crate) fn sh_select_tab(_control: usize, tab: u8, page: i32) {
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize) {
-    // SAFETY: live tech tree's player record
-    let player = unsafe { (*crate::tech_tree::objects::tree_fields(tree)).mPlayer as u64 };
+    let player = crate::tech_tree::load::player_pointer(tree) as u64;
     // SAFETY: live player's RTS record
     let pid = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID as u32 };
     se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_MARK_CHANGED, pid, 0);
@@ -2161,8 +2160,9 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
 }
 
 pub(crate) fn cinematic_ending() -> bool {
-    // SAFETY: live scenario manager
-    unsafe { (*ee_sim::scenario::entry::manager_fields()).mIsEndingCinematic }
+    ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
+        .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mIsEndingCinematic))
+        .unwrap_or(false)
 }
 
 pub(crate) fn mf_start_selection(call: usize) {
@@ -2298,7 +2298,7 @@ pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, len
     let mut joined = Vec::from(&b"Sounds\\"[..]);
     // SAFETY: live `EESMDialogMessage::mSound`
     unsafe {
-        let s = ee_uwstring_text((*msg).mSound.rec);
+        let s = ee_uwstring_text((*msg).mSound.as_ptr());
         if !s.is_null() {
             joined.extend_from_slice(core::ffi::CStr::from_ptr(s).to_bytes());
         }
@@ -2537,13 +2537,11 @@ pub(crate) fn mf_lag_color(call: usize, control: i64, player: i64) {
 }
 
 pub(crate) fn mf_has_instructions() -> bool {
-    let scenario = r::g_fields().mScenarioManager.cast();
-    let media = ee_sim::scenario::entry::manager_media(scenario) as *const EeUWideStringObj;
-    // SAFETY: live `EEScenarioManager::mMediaStrings` (`mInstructions` is field 5)
-    unsafe {
-        let s = ee_uwstring_text((*media.add(5)).rec);
-        !s.is_null() && *s != 0
-    }
+    ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
+        .and_then(|mid| {
+            ee_sim::scenario::store::with_manager(mid, |mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
+        })
+        .unwrap_or(false)
 }
 
 pub(crate) fn mf_create_error_lock(call: usize) {
@@ -3891,16 +3889,19 @@ pub(crate) fn music_pause() {
 
 /// `sci->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the 7 media strings).
 pub(crate) fn uh_intro_media_copy() {
-    let scenario = r::g_fields().mScenarioManager;
-    let from = ee_sim::scenario::entry::manager_media(scenario.cast()) as *const *mut ee_base::ustring::EeUWideString;
+    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64) else {
+        return;
+    };
     let sci =
         crate::screens::sci_calls::ffi::ee_screens_sci_get() as *mut crate::screens::form_managers::EeScreensSciForm;
-    // SAFETY: live scenario manager and scenario intro form manager (7 UWideStrings each)
-    unsafe {
-        for i in 0..7 {
-            ee_base::ustring::ee_uwstring_assign((*sci).mMediaStrings[i].rec, *from.add(i));
+    ee_sim::scenario::store::with_manager(mid, |mgr| {
+        // SAFETY: live scenario intro form manager (7 UWideStrings)
+        unsafe {
+            for (dst, src) in (*sci).mMediaStrings.iter_mut().zip(mgr.media_strings.as_array().iter()) {
+                ee_base::ustring::ee_uwstring_assign(dst.rec, src.as_ptr());
+            }
         }
-    }
+    });
 }
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).

@@ -202,9 +202,6 @@ mod game {
     }
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
-    ///
-    /// # Safety
-    /// `unit` a live unit.
     pub fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
         can_get_to_unit_safe(unit, (x, y))
     }
@@ -286,9 +283,6 @@ mod game {
     }
 
     /// `AreConnectedForUnit(unit, first, second)` with its CNTQ record (the unit's passable flags; 0 without one).
-    ///
-    /// # Safety
-    /// `unit` 0 or a live unit; the continents live areas (or 0).
     pub fn connected_for_unit(unit: u64, first: u64, second: u64) -> bool {
         connected_for_unit_safe(unit, (first, second))
     }
@@ -298,9 +292,6 @@ mod game {
 pub use game::*;
 
 /// `EEAIContinentManager::CanGetTo(unit, x, y)`.
-///
-/// # Safety
-/// `unit` a live unit.
 #[cfg(not(test))]
 pub fn ee_astar_cm_can_get_to(unit: u64, x: i32, y: i32) -> bool {
     can_get_to_unit_safe(unit, (x, y))

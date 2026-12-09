@@ -524,11 +524,13 @@ fn path_area(v: &EeAStarWorldView, id: u16) -> EeAStarPathAreaInfo {
     EeAStarPathAreaInfo { found: true, ..info }
 }
 
-fn stored_path_area_id(v: &EeAStarWorldView, storage: *const c_void, x: i32, y: i32) -> u16 {
-    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-    let a = unsafe { crate::world::view::Record::<crate::astar::flood::EeAStarFlood>::at_offset(storage as usize, 0) }
-        .get()
-        .id_at(x, y);
+fn stored_path_area_id(
+    v: &EeAStarWorldView,
+    storage: Option<&crate::astar::flood::EeAStarFlood>,
+    x: i32,
+    y: i32,
+) -> u16 {
+    let a = storage.map_or(0, |s| s.id_at(x, y));
     note(v, Q_STORED_PATH_AREA_ID, x, y, a as i32, 0, 0) as u16
 }
 

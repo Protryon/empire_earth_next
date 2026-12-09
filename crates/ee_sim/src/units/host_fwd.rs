@@ -851,28 +851,28 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_DUMP_AFFECTING => {
-                (crate::host::game().ee_screens_ae_dump)((*(*affecting).mItems.add(b as usize)).cast(), p(a));
+                (crate::host::game().ee_screens_ae_dump)((*affecting).items()[b as usize].cast(), p(a));
                 0
             }
             EE_UNITS_CU_DUMP_AREA_EFFECT => {
-                (crate::host::game().ee_screens_ae_dump)((*(*area).mItems.add(b as usize)).cast(), p(a));
+                (crate::host::game().ee_screens_ae_dump)((*area).items()[b as usize].cast(), p(a));
                 0
             }
-            EE_UNITS_CU_AREA_EFFECT_RADIUS => i64::from(
-                (crate::host::game().ee_screens_ae_radius)(*(*area).mItems.add(b as usize) as usize).to_bits(),
-            ),
+            EE_UNITS_CU_AREA_EFFECT_RADIUS => {
+                i64::from((crate::host::game().ee_screens_ae_radius)((*area).items()[b as usize] as usize).to_bits())
+            }
             EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
                 (crate::host::game().ee_screens_ae_removed_from)(
-                    *(*affecting).mItems.add(b as usize) as usize,
+                    (*affecting).items()[b as usize] as usize,
                     unit as usize,
                 );
                 0
             }
             EE_UNITS_CU_AFFECTING_CHECKSUM => {
-                (crate::host::game().ee_screens_ae_checksum)((*(*affecting).mItems.add(b as usize)).cast()) as i64
+                (crate::host::game().ee_screens_ae_checksum)((*affecting).items()[b as usize].cast()) as i64
             }
             EE_UNITS_CU_AREA_EFFECT_CHECKSUM => {
-                (crate::host::game().ee_screens_ae_checksum)((*(*area).mItems.add(b as usize)).cast()) as i64
+                (crate::host::game().ee_screens_ae_checksum)((*area).items()[b as usize].cast()) as i64
             }
             EE_UNITS_CU_AREA_EFFECTS_ADD => {
                 (crate::host::game().ee_screens_ael_add)(area.cast(), p(a).cast());

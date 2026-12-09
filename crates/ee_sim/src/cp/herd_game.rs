@@ -22,6 +22,12 @@ impl HerdHost for Game {
     fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
         world_op(self.herd, op, a, b, io).unwrap_or_else(|| super::herd_world::cpp(self.herd, op, a, b, io))
     }
+    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
+        (crate::host::game().ee_cp_animal_fields)(animal)
+    }
+    fn with_other_fields(&mut self, herd: u64, f: &mut dyn FnMut(&EeHerdFields)) {
+        crate::astar::objects::with_herd_fields(herd, |fields| f(fields));
+    }
 }
 
 /// The herd's operations on its area, the continent manager and the unit registry, over their Rust records (AI

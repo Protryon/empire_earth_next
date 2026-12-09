@@ -179,13 +179,16 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_TECH_OBSOLETE => return Some(i64::from(to::is_obsolete(node(b)))),
                     EE_UNITS_PLAYER_BODY_TECH_ALLOW => to::with_node_mut(node(b), |n| n.mIsAllowed = c != 0),
                     EE_UNITS_PLAYER_BODY_TECH_SET_INDEX => {
-                        (*(tree as *mut crate::tech::nodes::EeTechTreeFields)).mPlayerIndex = b as i32
+                        to::with_tree_mut(tree, |t| t.mPlayerIndex = b as i32);
                     }
                     EE_UNITS_PLAYER_BODY_TECH_SET_PLAYER => {
-                        let t = (*o).mTechnologies.cast::<crate::tech::nodes::EeTechTreeFields>();
-                        (*t).mPlayer = ptr(p);
                         let w = crate::world::WorldRead::begin();
-                        (*t).mPlayerIndex = crate::world::PlayerView::of(&w, p)?.id() as i32;
+                        let pid = crate::world::PlayerView::of(&w, p)?.id() as i32;
+                        let pl = crate::units::player_objects::HumanPlayerHandle::from_ptr(ptr(p));
+                        to::with_tree_mut(tree, |t| {
+                            t.mPlayer = pl;
+                            t.mPlayerIndex = pid;
+                        });
                     }
                     EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE => {
                         to::walk_tree(tree, EeTechTreeOp::ResetEpochRange, b as i32, c as i32, 0);
@@ -323,8 +326,12 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // a herd's animal, a town's patrol group, the world table, the teams, a patrol group's nearest point
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_ANIMAL => return Some((*herd(a)).mAnimalID as i64),
-            EE_UNITS_PLAYER_BODY_TOWN_PATROL => return Some((*town(a)).mPatrolGroup as usize as i64),
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL => (*town(a)).mPatrolGroup = ptr(b as u64),
+            EE_UNITS_PLAYER_BODY_TOWN_PATROL => {
+                return Some((*town(a)).mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64)
+            }
+            crate::units::player_rest::EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL => {
+                (*town(a)).mPatrolGroup = crate::ids::PatrolGroupId::from_raw(b as u64)
+            }
             EE_UNITS_PLAYER_BODY_WORLD_LONG => return Some(world_long(b)),
             EE_UNITS_PLAYER_BODY_TEAM_COUNT => {
                 return Some(crate::app::teams_ffi::ee_app_teams_get(usize::MAX, &mut []) as i64)
@@ -1221,7 +1228,9 @@ pub fn player(
                 return Some(0);
             }
             // a town's patrol group; the world table's rows
-            EE_UNITS_PLAYER_X_TOWN_PATROL_OF => return Some((*town(a0 as u64)).mPatrolGroup as usize as i64),
+            EE_UNITS_PLAYER_X_TOWN_PATROL_OF => {
+                return Some((*town(a0 as u64)).mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64)
+            }
             EE_UNITS_PLAYER_X_POINTS_MAX => return Some(world_long(W::kWorldUnitImprovementPointsMax as i64)),
             EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS => {
                 io.f[0] = world_float(W::kWorldWonderHitPointBonus as i64);
@@ -1513,7 +1522,7 @@ pub fn save(
             };
             crate::tech::tree_objects::with_tree_mut(tree_h as usize, |t| {
                 if op == EE_UNITS_PLAYER_SAVE_X_TECH_PLAYER {
-                    t.mPlayer = ptr(p);
+                    t.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_ptr(ptr(p));
                 }
                 t.mPlayerIndex = id;
             });

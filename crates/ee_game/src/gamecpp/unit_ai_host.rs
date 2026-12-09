@@ -11,7 +11,6 @@ use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::CppFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
-use ee_sim::combat::goal_dispatch::EE_COMBAT_G_CLASS_NAME;
 use ee_sim::units::goal_obj::{ee_units_goal_register_host, EeUnitsGoalBase};
 use ee_sim::units::goal_split::*;
 use ee_sim::units::group_host::{
@@ -210,14 +209,6 @@ pub fn goal_host_op(
                     }
                 }
                 0
-            }
-            EE_COMBAT_G_CLASS_NAME => {
-                let class = rec::unit_class(a as usize);
-                if class == 0 {
-                    0
-                } else {
-                    class_name_ptr(class) as usize as i64
-                }
             }
             _ => 0,
         }

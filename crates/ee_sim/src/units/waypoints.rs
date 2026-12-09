@@ -789,6 +789,28 @@ pub fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
     with_list(unit, |l| l.get(i).copied()).flatten()
 }
 
+/// Safe read-only lookup of a complex unit's waypoint at tile `(x, y)` inside an already-held `&World`.
+pub fn waypoint_at_tile_in(world: &crate::World, unit: crate::ids::UnitId, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
+    let list = world.units().get(unit)?.waypoints.as_deref()?;
+    let points = list.locations();
+    let (tx, ty) = (i64::from(x), i64::from(y));
+    let mut found = None;
+    for (i, p) in points.iter().enumerate() {
+        let (mut wx, mut wy) = (i64::from(ee_base::math::um::floor(p[0])), i64::from(ee_base::math::um::floor(p[1])));
+        let on = world.map().is_some_and(|m| m.tile(wx, wy).is_some());
+        if !on {
+            let (_, qx, qy) = (crate::host::game().ee_units_map_closest_tile)(0, [p[0], p[1], p[2]]);
+            wx = i64::from(qx);
+            wy = i64::from(qy);
+        }
+        if wx == tx && wy == ty {
+            found = Some(i);
+            break;
+        }
+    }
+    list.get(found?).copied()
+}
+
 #[cfg(test)]
 #[path = "waypoints_tests.rs"]
 mod tests;

@@ -10,8 +10,9 @@
 use std::collections::BTreeMap;
 
 use crate::arena::Arena;
-use crate::ids::{TechDataId, TechNodeId};
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
+use crate::ids::{TechDataId, TechNodeId, TechTreeId};
+use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
+use crate::tech::tech_ids;
 
 /// An epoch's containers: its nodes by id (in the map's order) and the unit classes whose media LoadMedia loaded.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -76,14 +77,50 @@ impl TechNodeData {
     }
 }
 
-/// Every tech tree node, epoch and node data of the game.
+/// Every tech tree, node, epoch and node data of the game.
 #[derive(Debug, Default)]
 pub struct TechStore {
+    trees: Arena<TechTreeId, EeTechTreeFields>,
+    global_tree: Option<TechTreeId>,
     nodes: Arena<TechNodeId, TechNode>,
     data: Arena<TechDataId, TechNodeData>,
 }
 
 impl TechStore {
+    /// A new tech tree (`EETechTree`).
+    pub fn new_tree(&mut self) -> TechTreeId {
+        self.trees.insert(EeTechTreeFields::default())
+    }
+    /// Frees a tech tree.
+    pub fn remove_tree(&mut self, id: TechTreeId) -> Option<EeTechTreeFields> {
+        self.trees.remove(id)
+    }
+    /// The database's global tech tree (`gTechTree`), allocated on first access.
+    pub fn global_tree(&mut self) -> TechTreeId {
+        *self.global_tree.get_or_insert_with(|| self.trees.insert(EeTechTreeFields::default()))
+    }
+    pub fn tree(&self, id: TechTreeId) -> Option<&EeTechTreeFields> {
+        self.trees.get(id)
+    }
+    pub fn tree_mut(&mut self, id: TechTreeId) -> Option<&mut EeTechTreeFields> {
+        self.trees.get_mut(id)
+    }
+    /// The tree's fields (panics on a freed tree: a stale id is a bug).
+    pub fn tree_fields(&self, id: TechTreeId) -> &EeTechTreeFields {
+        self.trees.get(id).expect("live tech tree")
+    }
+    pub fn tree_fields_mut(&mut self, id: TechTreeId) -> &mut EeTechTreeFields {
+        self.trees.get_mut(id).expect("live tech tree")
+    }
+    /// `EETechTree::Get` for a tree in this store: the node (or epoch) of `node_id` in its epoch, or `None`.
+    pub fn tree_get(&self, tree: TechTreeId, node_id: i32) -> Option<TechNodeId> {
+        let e = self.trees.get(tree)?.epoch(tech_ids::epoch_of(node_id) as i64)?;
+        if self.node_data(e).is_some_and(|d| d.fields.mID == node_id) {
+            Some(e)
+        } else {
+            self.lists(e)?.nodes.get(&node_id).copied()
+        }
+    }
     /// A new node (`epoch`: an epoch, with its lists): the constructors' values, no data, tree or button.
     pub fn new_node(&mut self, epoch: bool) -> TechNodeId {
         let fields = crate::tech::nodes::node_fields_new();
@@ -161,6 +198,42 @@ pub fn with<R>(f: impl FnOnce(&TechStore) -> R) -> R {
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut TechStore) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.tech_mut()))
+}
+
+/// A new tech tree in the world's tech store.
+#[track_caller]
+pub fn new_tree() -> TechTreeId {
+    with_mut(TechStore::new_tree)
+}
+
+/// Frees a tech tree in the world's tech store.
+#[track_caller]
+pub fn remove_tree(id: TechTreeId) -> Option<EeTechTreeFields> {
+    with_mut(|s| s.remove_tree(id))
+}
+
+/// The database's global tech tree (`gTechTree`), allocated on first access.
+#[track_caller]
+pub fn global_tree() -> TechTreeId {
+    with_mut(TechStore::global_tree)
+}
+
+/// Reads a live tech tree's fields.
+#[track_caller]
+pub fn with_tree<R>(id: TechTreeId, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+    with(|s| f(s.tree_fields(id)))
+}
+
+/// Mutates a live tech tree's fields.
+#[track_caller]
+pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
+    with_mut(|s| f(s.tree_fields_mut(id)))
+}
+
+/// `EETechTree::Get` on a tree in the world's tech store.
+#[track_caller]
+pub fn tree_get(tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+    with(|s| s.tree_get(tree, id))
 }
 
 /// A copy of the node's plain members.

@@ -25,7 +25,7 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use crate::ids::{TechDataId, TechNodeId};
+use crate::ids::{TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tech_ids;
 use crate::tech::tree::{
@@ -160,7 +160,7 @@ pub struct EeTechTreeFields {
     /// the player's index (`SetPlayerIndex`; the original RTSTechTree's +0x04)
     pub mPlayerIndex: i32,
     /// the player (`SetPlayer`; null: `GetPlayer` finds it by index)
-    pub mPlayer: *mut crate::units::obj_fields::EeCxxPlayer,
+    pub mPlayer: crate::units::player_objects::HumanPlayerHandle,
     /// the epochs, one per epoch of the tech tree file (ids into the world's tech store; None before the first;
     /// pointer-sized, None when zeroed: `gTechTree`'s storage)
     pub mEpochs: Option<Box<Vec<TechNodeId>>>,
@@ -178,7 +178,7 @@ impl Default for EeTechTreeFields {
             mIsLoaded: false,
             mSaved: None,
             mPlayerIndex: 0,
-            mPlayer: ptr::null_mut(),
+            mPlayer: crate::units::player_objects::HumanPlayerHandle::NONE,
             mEpochs: None,
         }
     }
@@ -401,15 +401,13 @@ fn id_of(n: TechNodeId) -> i32 {
     data(n).mID as i32
 }
 
-/// The tree's record behind its raw pointer.
+/// The tree's id in the world's tech store.
 #[derive(Clone, Copy)]
-pub struct Tree(pub *mut EeTechTreeFields);
+pub struct Tree(pub TechTreeId);
 
 impl Tree {
     pub(crate) fn with_ref<R>(self, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-        let mut out = None;
-        self.set(|t| out = Some(f(t)));
-        out.unwrap()
+        store::with_tree(self.0, f)
     }
     fn get(self) -> TreeView {
         self.with_ref(|t| TreeView {
@@ -420,7 +418,7 @@ impl Tree {
         })
     }
     fn set(self, f: impl FnOnce(&mut EeTechTreeFields)) {
-        crate::tech::tree_objects::with_tree_mut(self.0 as usize, f)
+        store::with_tree_mut(self.0, f)
     }
     /// The saved lists, made on first use.
     fn saved(self, f: impl FnOnce(&mut EeTechTreeSaved)) {
@@ -1516,7 +1514,7 @@ pub fn is_latest_effect<H: TechHost + ?Sized>(
 // ---- FFI
 
 struct FfiHost {
-    ctx: *mut c_void,
+    ctx: TechCtx,
     f: EeTechHostFn,
     /// the tree's record (the captured operations' tree)
     t: Tree,
@@ -1551,7 +1549,7 @@ impl TechHost for FfiHost {
             EE_TECH_HOST_CAPTURE_EPOCHS => cap::epochs_record(self, t, v[0], v[1], v[2]),
             EE_TECH_HOST_CAPTURE_EPOCH_STEP => ee_tech_capture_epoch_step(v[0] as i32, v[1] as i32),
             EE_TECH_HOST_CAPTURE_RESEARCH_TO_EPOCH => cap::research_to_epoch_record(self, t, v[0], v[1] != 0),
-            _ => return (self.f)(TechCtx::from_ptr(self.ctx), op, io),
+            _ => return (self.f)(self.ctx, op, io),
         }
         0
     }
@@ -1591,15 +1589,12 @@ pub enum EeTechNodeOp {
 }
 
 /// A node's (or an epoch's) operation of the tree `t` (`ctx`); its answer, else 0.
-///
-/// # Safety
-/// `f` is valid with `ctx`; `t` and `n`'s records are live.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_tech_walk_node(
-    ctx: *mut c_void,
+    ctx: TechCtx,
     f: EeTechHostFn,
     op: EeTechNodeOp,
-    t: *mut EeTechTreeFields,
+    t: TechTreeId,
     n: TechNodeId,
     a: i32,
     b: bool,
@@ -1645,15 +1640,12 @@ pub enum EeTechEpochOp {
 }
 
 /// An epoch's operation; `Research`'s result, else 0.
-///
-/// # Safety
-/// As [`ee_tech_walk_node`].
 #[allow(clippy::too_many_arguments)]
 pub fn ee_tech_walk_epoch(
-    ctx: *mut c_void,
+    ctx: TechCtx,
     f: EeTechHostFn,
     op: EeTechEpochOp,
-    t: *mut EeTechTreeFields,
+    t: TechTreeId,
     e: TechNodeId,
     a: i32,
     b: bool,
@@ -1711,14 +1703,11 @@ pub enum EeTechTreeOp {
 }
 
 /// A tree operation; `Checksum`'s value, `Load`'s and `Save`'s result, else 0.
-///
-/// # Safety
-/// As [`ee_tech_walk_node`].
 pub fn ee_tech_walk_tree(
-    ctx: *mut c_void,
+    ctx: TechCtx,
     f: EeTechHostFn,
     op: EeTechTreeOp,
-    t: *mut EeTechTreeFields,
+    t: TechTreeId,
     a: i32,
     b: i32,
     unit: *mut c_void,
@@ -1747,14 +1736,11 @@ pub fn ee_tech_walk_tree(
     0
 }
 
-/// `EETechTree::IsLatestEffect` for the tree `ctx` (`t` its record).
-///
-/// # Safety
-/// As [`ee_tech_walk_node`].
+/// `EETechTree::IsLatestEffect` for the tree `ctx` (`t` its id).
 pub fn ee_tech_is_latest_effect(
-    ctx: *mut c_void,
+    ctx: TechCtx,
     f: EeTechHostFn,
-    t: *mut EeTechTreeFields,
+    t: TechTreeId,
     id: i32,
     unit_type: i32,
     kind: i32,

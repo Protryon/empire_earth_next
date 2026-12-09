@@ -583,7 +583,9 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             Op::FxUnitPatrolGroup => {
                 gc::records::cx(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
             }
-            Op::FxTownPatrolGroup => gc::records::town(c.h as usize).mPatrolGroup as i64,
+            Op::FxTownPatrolGroup => {
+                gc::records::town(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
+            }
             Op::FxPhysicsValue => {
                 let physics = gc::globals::get!(gPhysics) as usize;
                 let r = crate::physics::rec(physics);

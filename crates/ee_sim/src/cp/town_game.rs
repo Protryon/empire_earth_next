@@ -191,22 +191,6 @@ pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     EeHerdPoint { mX: p.x as _, mY: p.y as _ }
 }
 
-/// `EEAIArea::Create` (slot +0x08): the area made of the `n` tiles (a herd's: its own). Was EEAIRectangleArea.cpp's.
-pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize) {
-    use crate::astar::objects::{area_kind_of, AreaKind};
-    let h = area as u64;
-    if area_kind_of(h) == Some(AreaKind::Herd) {
-        // SAFETY: a live record (host contract, unverified: census-laundering.md)
-        let slice = unsafe { crate::world::unit_arrays::slice_at::<EeHerdPoint>(tiles as usize, n) };
-        super::herd_game::herd_create(h, slice);
-    } else {
-        // SAFETY: a live record (host contract, unverified: census-laundering.md)
-        let slice =
-            unsafe { crate::world::unit_arrays::slice_at::<crate::astar::hull::EeHullPoint>(tiles as usize, n) };
-        crate::astar::cm_host::ee_astar_area_create_of(h, slice);
-    }
-}
-
 /// `new EETown(player, id)`: allocated in `AreaTable`, the record value-initialized with its owner, then the
 /// constructor's body. Its handle (the `EEAIArea*`).
 pub fn new_town(player: u64, id: i32) -> u64 {
