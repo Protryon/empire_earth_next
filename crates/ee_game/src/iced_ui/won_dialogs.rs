@@ -409,6 +409,10 @@ const LOBBY_QUESTION_FRAME: [f32; 4] = [357.0, 298.0, 668.0, 470.0];
 const LOBBY_QUESTION_BUTTONS: [[f32; 4]; 2] = [[402.0, 421.0, 502.0, 450.0], [522.0, 421.0, 622.0, 450.0]];
 const LOBBY_MESSAGE_FRAME: [f32; 4] = [317.0, 298.0, 708.0, 470.0];
 const LOBBY_MESSAGE_BUTTON: [f32; 4] = [462.0, 421.0, 562.0, 450.0];
+/// The lobby's one-input prompts (PasswordDialog.cfg / LANNameDialog.cfg: a 150-wide input over two 100-wide
+/// buttons) and the LAN port prompt (LANPortDialog.cfg), measured at 1024 x 768.
+const LOBBY_PROMPT_FRAME: [f32; 4] = [377.0, 324.0, 647.0, 443.0];
+const LOBBY_PORT_FRAME: [f32; 4] = [363.0, 299.0, 661.0, 469.0];
 
 /// One button of a lobby message box: its probe key, label, message and rectangle (1024 x 768).
 struct BoxButton {
@@ -1684,6 +1688,90 @@ impl WonDialogsScreen {
         layers.push(place_rect(body, modal_rect));
     }
 
+    /// A lobby prompt's frame, title, close button and separator (GenericDialog.cfg, as [`Self::push_lobby_box`]).
+    #[allow(clippy::too_many_arguments)]
+    fn push_lobby_frame<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        frame: [f32; 4],
+        title: &str,
+        close: Message,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let won = &self.assets.won;
+        let [left, top, right, _] = frame;
+        layers.push(place_design(frame, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+        layers.push(place_design(
+            [left + 30.0, top + 9.0, right - 57.0, top + 29.0],
+            size,
+            text(title.to_owned())
+                .size((15.0 * sy).max(10.0))
+                .font(theme::sans(iced_core::font::Weight::Bold))
+                .color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            [right - 51.0, top + 9.0, right - 31.0, top + 29.0],
+            size,
+            WonSpriteButton::new(won.close_button.clone(), Some(close)),
+        ));
+        layers.push(place_design([left + 25.0, top + 33.0, right - 56.0, top + 36.0], size, EtchedSeparator));
+    }
+
+    /// A lobby input (InputBox in a sunken black frame) at `rect` (1024 x 768).
+    #[allow(clippy::too_many_arguments)]
+    fn push_lobby_input<'a, R: UiRenderer + 'static>(
+        layers: &mut Vec<Element<'a, Message, R>>,
+        key: &'static str,
+        value: &'a str,
+        on_input: fn(String) -> Message,
+        on_submit: Message,
+        rect: [f32; 4],
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) }));
+        let input = text_input("", value)
+            .on_input(on_input)
+            .on_submit(on_submit)
+            .size((12.0 * sy).max(9.0))
+            .font(theme::sans(iced_core::font::Weight::Normal))
+            .padding([2.0 * sy, 5.0 * sx])
+            .style(|_, _| text_input::Style {
+                background: iced_core::Background::Color(Color::TRANSPARENT),
+                border: iced_core::Border::default(),
+                icon: Color::WHITE,
+                placeholder: MUTED_TEXT,
+                value: Color::WHITE,
+                selection: Color::from_rgb8(49, 106, 197),
+            });
+        layers.push(place_design(rect, size, ProbeWrap::new(key, value.to_owned(), input)));
+    }
+
+    /// An option button of a lobby dialog (enabled when `on_press` is given).
+    #[allow(clippy::too_many_arguments)]
+    fn push_lobby_button<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        key: &'static str,
+        label: &str,
+        on_press: Option<Message>,
+        rect: [f32; 4],
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let btn: Element<'a, Message, R> =
+            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), (12.0 * sy).max(9.0), sx, sy)
+                .on_press_maybe(on_press)
+                .into();
+        layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
+    }
+
+    /// The lobby's LANNameDialog (the PasswordDialog's layout: the input the dialog's width, OK / Cancel under it),
+    /// measured from the lobby's frame at 1024 x 768.
     fn push_lan_name<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1692,54 +1780,35 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let input = ProbeWrap::new(
+        self.push_lobby_frame(layers, LOBBY_PROMPT_FRAME, &t.lan_name_title, Message::LanNameCancel, size, sx, sy);
+        Self::push_lobby_input(
+            layers,
             "won_lan_name_input",
-            d.name_input.clone(),
-            text_input("", &d.name_input)
-                .on_input(Message::LanNameChanged)
-                .on_submit(Message::LanNameOk)
-                .size((14.0 * sy).max(10.0))
-                .font(font_norm)
-                .padding([6.0 * sy, 8.0 * sx])
-                .style(input_style),
+            &d.name_input,
+            Message::LanNameChanged,
+            Message::LanNameOk,
+            [407.0, 364.0, 617.0, 386.0],
+            size,
+            sx,
+            sy,
         );
-
-        let flat_skin = theme::flat_button_skin(0.70, (14.0 * sy).max(10.0));
-        let mut ok_btn = FlatButton::new(flat_skin.clone(), "won_lan_name_ok", t.ok.clone());
-        if d.is_valid() {
-            ok_btn = ok_btn.on_press(Message::LanNameOk);
-        }
-        let cancel_btn =
-            FlatButton::new(flat_skin, "won_lan_name_cancel", t.cancel.clone()).on_press(Message::LanNameCancel);
-
-        let body = column![
-            centered_title(&t.lan_name_title, sy, font_bold),
-            Space::new().height(18.0 * sy),
-            text(t.name.clone()).size((13.0 * sy).max(10.0)).font(font_norm).color(SUBHEADER_COLOR),
-            Space::new().height(12.0 * sy),
-            container(input).width(Length::Fill).height(Length::Fixed(34.0 * sy)),
-            Space::new().height(Length::Fill),
-            row![
-                Space::new().width(Length::Fill),
-                container(ok_btn).width(Length::Fixed(132.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(20.0 * sx),
-                container(cancel_btn).width(Length::Fixed(132.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([24.0 * sy, 28.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+        let ok = d.is_valid().then_some(Message::LanNameOk);
+        self.push_lobby_button(layers, "won_lan_name_ok", &t.ok, ok, [407.0, 393.0, 507.0, 423.0], size, sx, sy);
+        self.push_lobby_button(
+            layers,
+            "won_lan_name_cancel",
+            &t.cancel,
+            Some(Message::LanNameCancel),
+            [517.0, 393.0, 617.0, 423.0],
+            size,
+            sx,
+            sy,
+        );
     }
 
+    /// The lobby's LANPortDialog: the port's label and input on one row, the two rule lines under them, OK / Cancel;
+    /// measured from the lobby's frame at 1024 x 768.
     fn push_lan_port<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1748,62 +1817,61 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let validation = d.validate();
-        let input = ProbeWrap::new(
+        let [left, top, right, _] = LOBBY_PORT_FRAME;
+        self.push_lobby_frame(layers, LOBBY_PORT_FRAME, &t.lan_port_title, Message::LanPortCancel, size, sx, sy);
+        let body_px = (12.0 * sy).max(9.0);
+        let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        layers.push(place_design(
+            [left + 30.0, top + 36.0, left + 127.0, top + 58.0],
+            size,
+            container(text(t.broadcast_port.clone()).size(body_px).font(font_norm).color(Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+        ));
+        Self::push_lobby_input(
+            layers,
             "won_lan_port_input",
-            d.port_input.clone(),
-            text_input("5000 - 65535", &d.port_input)
-                .on_input(Message::LanPortChanged)
-                .on_submit(Message::LanPortOk)
-                .size((14.0 * sy).max(10.0))
-                .font(font_norm)
-                .padding([6.0 * sy, 8.0 * sx])
-                .style(input_style),
+            &d.port_input,
+            Message::LanPortChanged,
+            Message::LanPortOk,
+            [left + 131.0, top + 36.0, left + 259.0, top + 58.0],
+            size,
+            sx,
+            sy,
         );
-
-        // the lobby's instructions, red while the port breaks them
-        let rule_color = if validation.is_ok() { MUTED_TEXT } else { ERROR_RED };
-
-        let flat_skin = theme::flat_button_skin(0.70, (14.0 * sy).max(10.0));
-        let mut ok_btn = FlatButton::new(flat_skin.clone(), "won_lan_port_ok", t.ok.clone());
-        if validation.is_ok() {
-            ok_btn = ok_btn.on_press(Message::LanPortOk);
-        }
-        let cancel_btn =
-            FlatButton::new(flat_skin, "won_lan_port_cancel", t.cancel.clone()).on_press(Message::LanPortCancel);
-
-        let body = column![
-            centered_title(&t.lan_port_title, sy, font_bold),
-            Space::new().height(14.0 * sy),
-            text(t.broadcast_port.clone()).size((13.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
-            Space::new().height(6.0 * sy),
-            container(input).width(Length::Fill).height(Length::Fixed(34.0 * sy)),
-            Space::new().height(10.0 * sy),
-            text(t.port_instructions1.clone()).size((12.0 * sy).max(10.0)).font(font_norm).color(rule_color),
-            text(format!("{}{}", t.port_instructions2, d.game_port))
-                .size((12.0 * sy).max(10.0))
-                .font(font_norm)
-                .color(rule_color),
-            Space::new().height(Length::Fill),
-            row![
-                Space::new().width(Length::Fill),
-                container(ok_btn).width(Length::Fixed(132.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(20.0 * sx),
-                container(cancel_btn).width(Length::Fixed(132.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(Length::Fill),
+        layers.push(place_design(
+            [left + 30.0, top + 63.0, right - 20.0, top + 101.0],
+            size,
+            column![
+                text(t.port_instructions1.clone()).size(body_px).font(font_norm).color(Color::WHITE),
+                text(format!("{}{}", t.port_instructions2, d.game_port))
+                    .size(body_px)
+                    .font(font_norm)
+                    .color(Color::WHITE),
             ],
-        ]
-        .padding([22.0 * sy, 28.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+        ));
+        let ok = d.is_valid().then_some(Message::LanPortOk);
+        self.push_lobby_button(
+            layers,
+            "won_lan_port_ok",
+            &t.ok,
+            ok,
+            [left + 43.0, top + 113.0, left + 143.0, top + 142.0],
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_button(
+            layers,
+            "won_lan_port_cancel",
+            &t.cancel,
+            Some(Message::LanPortCancel),
+            [left + 159.0, top + 113.0, left + 259.0, top + 142.0],
+            size,
+            sx,
+            sy,
+        );
     }
 
     fn push_password<'a, R: UiRenderer + 'static>(
