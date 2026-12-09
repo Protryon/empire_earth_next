@@ -1100,7 +1100,7 @@ pub type Action = WonInternetAction;
 /// Graphics assets for the WON Internet screens.
 #[derive(Clone)]
 pub struct Assets {
-    won: WonSkinAssets,
+    pub(super) won: WonSkinAssets,
 }
 
 impl Assets {

@@ -1002,7 +1002,7 @@ pub enum Action {
 /// Graphics assets for the Multiplayer Staging Room screen.
 #[derive(Clone)]
 pub struct Assets {
-    won: WonSkinAssets,
+    pub(super) won: WonSkinAssets,
 }
 
 impl Assets {

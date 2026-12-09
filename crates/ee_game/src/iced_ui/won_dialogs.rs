@@ -1095,7 +1095,7 @@ impl Action {
 /// Graphics assets for WON dialogs.
 #[derive(Clone)]
 pub struct Assets {
-    won: WonSkinAssets,
+    pub(super) won: WonSkinAssets,
     button: ButtonSkin,
     controls: ControlSkins,
 }

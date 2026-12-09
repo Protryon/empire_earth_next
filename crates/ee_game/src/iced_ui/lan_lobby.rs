@@ -616,7 +616,7 @@ pub enum Action {
 /// The screen's pictures.
 #[derive(Clone)]
 pub struct Assets {
-    won: WonSkinAssets,
+    pub(super) won: WonSkinAssets,
 }
 
 impl Assets {

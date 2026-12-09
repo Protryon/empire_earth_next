@@ -284,6 +284,21 @@ pub struct WonSkinAssets {
     pub password_icon: image::Handle,
 }
 
+impl WonSkinAssets {
+    /// Large WON background and logo pictures that must upload synchronously before frame 1
+    /// (prevents `iced_wgpu` background-upload race where `bkg_fleet.jpg` misses the first frame).
+    pub fn preload_handles(&self) -> Vec<image::Handle> {
+        vec![
+            self.main_bg.clone(),
+            self.main_bg_tile.clone(),
+            self.fleet_bg.clone(),
+            self.game_logo.clone(),
+            self.sierra_logo.clone(),
+            self.default_banner.clone(),
+        ]
+    }
+}
+
 fn find_won_file(rel: &str) -> Option<PathBuf> {
     let base = Path::new("Data/WONLobby Resources");
     let direct = base.join(rel);
