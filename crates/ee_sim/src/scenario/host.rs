@@ -275,7 +275,12 @@ impl Host for EeScenarioHost<'_> {
         if let Some(value) = crate::scenario::ca_compose::compose(&mut cpp, op, args) {
             return value;
         }
-        if let Some(value) = crate::scenario::ai_store::compose(&mut cpp, op, args) {
+        if let Some(value) = crate::scenario::ai_store::compose(
+            &mut cpp,
+            crate::scenario::world_views::with_cp_fields_by_index_mut,
+            op,
+            args,
+        ) {
             return value;
         }
         if let Some(value) = crate::scenario::effect_text::compose(&mut cpp, op, args) {

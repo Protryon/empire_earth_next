@@ -91,6 +91,27 @@ pub(crate) fn read_complex<R>(handle: u64, f: impl FnOnce(u64, &crate::world::un
     })
 }
 
+/// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
+pub(crate) fn with_cp_fields_by_index_mut(player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
+    let Some(pl_handle) = with_read(|t| {
+        if player_index < 0 {
+            return None;
+        }
+        WorldView::global(t)?.player(player_index as usize).map(|p| p.handle())
+    }) else {
+        return;
+    };
+    write_world(|w| {
+        if let Some(cp) = w
+            .player_id_of_addr(pl_handle as usize)
+            .and_then(|id| w.player_mut(id))
+            .and_then(|p| p.computer.as_deref_mut())
+        {
+            f(&mut cp.fields);
+        }
+    });
+}
+
 /// Mutates plain fields of the complex unit of `handle` under a single [`crate::World`] write lock.
 #[cfg(not(test))]
 pub(crate) fn mutate_complex(handle: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
