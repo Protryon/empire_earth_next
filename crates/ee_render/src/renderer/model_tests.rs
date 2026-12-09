@@ -1701,6 +1701,34 @@ fn draw_state_setters_keep_the_originals_semantics_through_the_walk() {
     assert_eq!(walk(&d)[3].world[0][3], 1.0 + 1.0, "the stretch given back");
 }
 
+/// R4.5b step 2: the player colour and the material colours and opacities the draws set lie over the GE materials'
+/// (textures, stages, loaded colours) field by field, the earlier materials made when a later one is set.
+#[test]
+fn draw_state_materials_lie_over_the_loaded_ones() {
+    use super::model_store::{lay_materials, MaterialDrawOverride, ModelDrawState};
+
+    let mut d = ModelDrawState::default();
+    d.set_material_color(&[], 2, [1.0, 0.0, 0.0]);
+    d.set_material_opacity(&[], 0, 0.5);
+    d.set_material_color(&[0, 1], 0, [0.0, 0.0, 1.0]);
+    assert_eq!(d.materials.len(), 3);
+    assert_eq!(d.materials[1], MaterialDrawOverride::default());
+    assert_eq!(d.node(&[0, 1]).unwrap().materials[0].diffuse, Some([0.0, 0.0, 1.0]));
+
+    let loaded = |c: f32| MaterialDrawOverride {
+        diffuse: Some([c; 3]),
+        opacity: Some(1.0),
+        mip_map_bias: Some(-1.0),
+        ..MaterialDrawOverride::default()
+    };
+    let mut base = vec![loaded(0.1), loaded(0.2)];
+    lay_materials(&mut base, &d.materials);
+    assert_eq!(base[0], MaterialDrawOverride { opacity: Some(0.5), ..loaded(0.1) });
+    assert_eq!(base[1], loaded(0.2), "a material the draws never set keeps the loaded one");
+    assert_eq!(base[2].diffuse, Some([1.0, 0.0, 0.0]), "a set material past the loaded ones is kept");
+    assert_eq!(base[2].mip_map_bias, None);
+}
+
 #[test]
 fn clear_dynamic_meshes_retains_static_models_and_drops_dynamic() {
     use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};

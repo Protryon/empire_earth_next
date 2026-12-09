@@ -255,6 +255,33 @@ pub struct MaterialDrawOverride {
     pub alpha_mode: Option<StageOp>,
 }
 
+impl MaterialDrawOverride {
+    /// This override's fields, the unset ones taken from `base`.
+    pub fn over(&self, base: &MaterialDrawOverride) -> MaterialDrawOverride {
+        MaterialDrawOverride {
+            texture: self.texture.or(base.texture),
+            diffuse: self.diffuse.or(base.diffuse),
+            opacity: self.opacity.or(base.opacity),
+            specular: self.specular.or(base.specular),
+            specular_power: self.specular_power.or(base.specular_power),
+            mip_map_bias: self.mip_map_bias.or(base.mip_map_bias),
+            address_mode: self.address_mode.or(base.address_mode),
+            color_mode: self.color_mode.or(base.color_mode),
+            alpha_mode: self.alpha_mode.or(base.alpha_mode),
+        }
+    }
+}
+
+/// `overrides` laid over `base` material by material (`overrides` past `base`'s end added as they are).
+pub fn lay_materials(base: &mut Vec<MaterialDrawOverride>, overrides: &[MaterialDrawOverride]) {
+    for (i, o) in overrides.iter().enumerate() {
+        match base.get_mut(i) {
+            Some(b) => *b = o.over(b),
+            None => base.push(*o),
+        }
+    }
+}
+
 /// Computes a node's local graphics transform matching `GEModel::PrepareTransforms`:
 /// `post * scale3x3(internal * pre, scale)` (keeping translation unscaled before `post`).
 pub fn compose_graphics_transform(
@@ -449,6 +476,25 @@ impl ModelDrawState {
             let o = self.node_mut(path);
             (o.next_frame, o.fraction) = (Some(next), Some(fraction));
         }
+    }
+
+    /// Material `index`'s override at `path` (made, with every material before it, when missing).
+    pub fn material_mut(&mut self, path: &[u32], index: usize) -> &mut MaterialDrawOverride {
+        let materials = if path.is_empty() { &mut self.materials } else { &mut self.node_mut(path).materials };
+        if materials.len() <= index {
+            materials.resize(index + 1, MaterialDrawOverride::default());
+        }
+        &mut materials[index]
+    }
+
+    /// `GetMaterial(index)->SetColor(color)`.
+    pub fn set_material_color(&mut self, path: &[u32], index: usize, color: [f32; 3]) {
+        self.material_mut(path, index).diffuse = Some(color);
+    }
+
+    /// `GetMaterial(index)->SetOpacity(opacity)`.
+    pub fn set_material_opacity(&mut self, path: &[u32], index: usize, opacity: f32) {
+        self.material_mut(path, index).opacity = Some(opacity);
     }
 
     /// Frame 0's internal transform of the sub-model at `path` (not empty) replaced (`Some`) or given back (`None`).

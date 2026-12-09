@@ -199,7 +199,7 @@ mod live {
     use ee_render::gfx::raster::EeGfxModel;
     use ee_render::gx::ffi::with_renderer;
     use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
-    use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
+    use ee_render::renderer::model_store::{lay_materials, MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::models::{AddressMode, MeshKey, StageOp};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::{Pass, RecordTarget};
@@ -556,9 +556,16 @@ mod live {
                         alpha_mode: Some(m.alpha_mode),
                     }
                 };
+                // The GE materials' textures, stages and loaded colours, under what the draws set (the player colour,
+                // tints, material colours and opacities: R4.5b step 2).
+                let set = std::mem::take(&mut draw.materials);
                 draw.materials = root_materials.into_iter().map(&mut resolve_mat).collect();
+                lay_materials(&mut draw.materials, &set);
                 for (path, materials) in sub_materials {
-                    draw.node_mut(&path).materials = materials.into_iter().map(&mut resolve_mat).collect();
+                    let node = draw.node_mut(&path);
+                    let set = std::mem::take(&mut node.materials);
+                    node.materials = materials.into_iter().map(&mut resolve_mat).collect();
+                    lay_materials(&mut node.materials, &set);
                 }
             }
             (state, model_id, draw)

@@ -26,9 +26,7 @@ use crate::ge::rastobj::{
     ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
-use crate::ge::smallobj::{
-    ee_ge_mat_color, ee_ge_mat_get, ee_ge_mat_set, ee_ge_mat_set_opacity, ee_ge_mat_set_texture, EeGeMat, EeGeMatField,
-};
+use crate::ge::smallobj::{ee_ge_mat_get, ee_ge_mat_set, ee_ge_mat_set_texture, EeGeMat, EeGeMatField};
 use crate::ge::texobj_tex::{
     ee_ge_tex_dereference, ee_ge_tex_frame_texture, ee_ge_tex_get, ee_ge_tex_set_frame, ee_ge_tex_set_stage,
     EeGeTexStageField, EeGeTexVal, EeGeTexture,
@@ -189,16 +187,14 @@ pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxModel, screen: u32) {
     unsafe { ee_ge_mod_set_texture(model(m), t, screen as u32) }
 }
 
-/// `GetMaterial(0)->SetColor(color)`.
+/// `GetMaterial(0)->SetColor(color)` (in the draw state: R4.5b step 2).
 pub(crate) fn color(m: EeGfxModel, c: EeGfxColor) {
-    // SAFETY: the material's colour (three floats)
-    unsafe { *ee_ge_mat_color(material(m, 0)).cast::<[f32; 3]>() = [c.red, c.green, c.blue] }
+    edit_draw(m, |d, path| d.set_material_color(path, 0, [c.red, c.green, c.blue]));
 }
 
-/// `GetMaterial(0)->SetOpacity(opacity)`.
+/// `GetMaterial(0)->SetOpacity(opacity)` (in the draw state).
 pub(crate) fn material_opacity(m: EeGfxModel, opacity: f32) {
-    // SAFETY: a live material
-    unsafe { ee_ge_mat_set_opacity(&mut *material(m, 0), opacity) }
+    edit_draw(m, |d, path| d.set_material_opacity(path, 0, opacity));
 }
 
 /// Material 0's ranges: polygons from 0 (LOD 0), vertices from 0.
