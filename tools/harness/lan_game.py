@@ -256,7 +256,9 @@ def lobby_dialog(raw):
 # A view and the iced widgets it draws when iced stands in for the lobby (its probe keys)
 LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confirm', 'lan_join_cancel'},
                    'message_box': {'won_error_back'},
-                   'yes_no': {'won_confirm_ok', 'won_confirm_cancel'}}
+                   'yes_no': {'won_confirm_ok', 'won_confirm_cancel'},
+                   'lan_name': {'won_lan_name_input', 'won_lan_name_ok', 'won_lan_name_cancel'},
+                   'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'}}
 
 
 def lobby_view(raw):
@@ -296,6 +298,7 @@ def capture_lobby_tabs(g):
     g.wonclickat(opt['x'] + opt['w'] // 2, opt['y'] + opt['h'] // 2, 'Options tab')
     time.sleep(1)
     g.capture('lobby-options')
+    capture_lan_name_port(g)
 
     hlp = find_wonctl_by_text(g, 'Help')
     g.wonclickat(hlp['x'] + hlp['w'] // 2, hlp['y'] + hlp['h'] // 2, 'Help tab')
@@ -305,6 +308,33 @@ def capture_lobby_tabs(g):
     # Return to the LAN tab (sits directly left of Direct_Connect).
     g.wonclickat(dc['x'] - dc['w'] // 2, dc['y'] + dc['h'] // 2, 'the LAN tab')
     g.wait_lobby(lambda s: s['ctls'].get(ID_HOST, {}).get('enabled') == 1, 'the LAN tab restored', 30)
+
+
+def close_lobby_dialog(g, kind, cancel_key):
+    """Cancels the lobby's dialog `kind`: its iced Cancel when iced draws it, else the lobby's own Cancel."""
+    if cancel_key in iced_keys(g.raw()):
+        g.iclick(cancel_key, f'Cancel ({kind})')
+    else:
+        g.wonclick(ID_CANCEL, f'Cancel ({kind})')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and s['lobby'] is not None and s['lobby']['modal'] == 0,
+                 f'the {kind} dialog closed', 30)
+
+
+def capture_lan_name_port(g):
+    """On the LAN screen's Options tab: Add (the lobby's LAN name dialog) and Change (its LAN port dialog), each
+    captured with its identity (the lobby's wonstate dialog, the iced dialog's widgets when iced draws it) and
+    cancelled."""
+    g.wonclick(ID_ADD_LAN_NAME, 'Add (LAN name)')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'lan_name', 'the LAN name dialog', 30)
+    time.sleep(1)
+    g.capture('dialog-lan-name', view=lobby_view)
+    close_lobby_dialog(g, 'lan_name', 'won_lan_name_cancel')
+    change = find_wonctl_by_text(g, 'Change')
+    g.wonclickat(change['x'] + change['w'] // 2, change['y'] + change['h'] // 2, 'Change (LAN port)')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'lan_port', 'the LAN port dialog', 30)
+    time.sleep(1)
+    g.capture('dialog-lan-port', view=lobby_view)
+    close_lobby_dialog(g, 'lan_port', 'won_lan_port_cancel')
 
 
 def capture_staging_team_chat(host, joiner, staging_iced=False):

@@ -1319,18 +1319,32 @@
       ]
     },
     {
-      "id": "won_dialog_lan_name_port",
+      "id": "won_dialog_lan_name",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog — LAN Name / LAN Port Prompts",
-      "fixture_reach": "Transient input modals for changing LAN player name or port",
-      "milestone": null,
-      "exercise": null,
+      "view": "WON Dialog — LAN Name Prompt",
+      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Add: the lobby's LANNameDialog (LanLogic control 1), drawn by the lobby or by iced WonDialogs (LanName, its name submitted into the lobby's input); cancelled",
+      "milestone": "host-dialog-lan-name",
+      "exercise": "won",
       "golden": "won_dialog_lan_name",
       "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
-      "exclusion_reason": "not wired into the game: Options -> Add (LAN name) and Change (LAN port) run the lobby's own dialogs (lanobj change_lan_name / change_lan_port: LanNameDialogRun, the port dialog), which push no lanview dialog kind, and live.rs maps none to WonDialog::LanName / LanPort, so the lobby draws them with every switch on; the iced views are drawn only by their tests",
+      "exclusion_reason": null,
       "code": [
-        "won_dialog:LanName",
+        "won_dialog:LanName"
+      ]
+    },
+    {
+      "id": "won_dialog_lan_port",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Dialog — LAN Port Prompt",
+      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Change: the lobby's LANPortDialog (LanLogic control 2), drawn by the lobby or by iced WonDialogs (LanPort, its port submitted into the lobby's input); cancelled",
+      "milestone": "host-dialog-lan-port",
+      "exercise": "won",
+      "golden": "won_dialog_lan_port",
+      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": null,
+      "code": [
         "won_dialog:LanPort"
       ]
     },

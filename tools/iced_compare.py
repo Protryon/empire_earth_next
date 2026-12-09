@@ -85,6 +85,8 @@ EXPECTED_VIEWS = {
     'joiner-lan-password': 'lan_password_prompt',
     'joiner-dialog-error': 'message_box',
     'host-dialog-confirm': 'yes_no',
+    'host-dialog-lan-name': 'lan_name',
+    'host-dialog-lan-port': 'lan_port',
 }
 
 # Expected WON Internet sub-view and active modal dialog kind for each WON Internet milestone.
@@ -99,6 +101,8 @@ EXPECTED_WON_INTERNET_STATE = {
     'joiner-lan-password': dict(won_subview='lan', won_dialog='none'),
     'joiner-dialog-error': dict(won_subview='lan', won_dialog='message_box'),
     'host-dialog-confirm': dict(won_dialog='yes_no'),
+    'host-dialog-lan-name': dict(won_subview='lan', won_dialog='lan_name'),
+    'host-dialog-lan-port': dict(won_subview='lan', won_dialog='lan_port'),
 }
 
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
@@ -147,6 +151,7 @@ DISTINCT_MILESTONE_GROUPS = (
     ('random-map-setup', 'random-map-combo-open'),
     ('joiner-lan-list', 'joiner-lan-password', 'joiner-dialog-error'),
     ('host-staging-ready', 'host-staging-team-chat', 'host-dialog-confirm'),
+    ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -350,6 +355,8 @@ EXPECTED_MILESTONES = {
         'host-create-dialog',
         'host-dialog-add-friend',
         'host-dialog-confirm',
+        'host-dialog-lan-name',
+        'host-dialog-lan-port',
         'host-direct-connect',
         'host-internet-create-account',
         'host-internet-credits',
