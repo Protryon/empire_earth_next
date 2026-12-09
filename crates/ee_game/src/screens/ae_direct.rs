@@ -129,38 +129,47 @@ pub(crate) fn ael_count(l: usize) -> usize {
 }
 
 pub(crate) fn ael_at(l: usize, index: usize) -> usize {
-    list(l).items()[index] as usize
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    (unsafe { list(l).items() })[index] as usize
 }
 
 /// `Add(effect)`: referenced, then appended.
 pub(crate) fn ael_add(l: usize, effect: usize) {
     reference(effect);
-    list(l).with_vec(|v| v.push(effect as *mut EeCxxAreaEffect));
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    unsafe { list(l).with_vec(|v| v.push(effect as *mut EeCxxAreaEffect)) };
 }
 
 /// `Remove(effect)`: the first slot holding it dereferenced, then erased.
 pub(crate) fn ael_remove(l: usize, effect: usize) {
-    let Some(at) = list(l).items().iter().position(|&e| e as usize == effect) else { return };
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    let Some(at) = unsafe { list(l).items() }.iter().position(|&e| e as usize == effect) else { return };
     effect_dereference(effect);
-    list(l).with_vec(|v| {
-        v.remove(at);
-    });
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    unsafe {
+        list(l).with_vec(|v| {
+            v.remove(at);
+        })
+    };
 }
 
 /// `Clear()`: every effect dereferenced, then the list emptied (its array freed).
 pub(crate) fn clear(l: usize) {
-    let items: Vec<usize> = list(l).items().iter().map(|&e| e as usize).collect();
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    let items: Vec<usize> = unsafe { list(l).items() }.iter().map(|&e| e as usize).collect();
     for e in items {
         effect_dereference(e);
     }
-    list(l).free();
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    unsafe { list(l).free() };
 }
 
 /// `operator=(other)`: cleared, then a referenced copy of each of `other`'s effects (read after the clear: a list
 /// assigned to itself ends empty, as the original's did).
 pub(crate) fn ael_list_assign(l: usize, other: usize) {
     clear(l);
-    let items: Vec<usize> = list(other).items().iter().map(|&e| e as usize).collect();
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    let items: Vec<usize> = unsafe { list(other).items() }.iter().map(|&e| e as usize).collect();
     for e in items {
         ael_add(l, e);
     }
@@ -252,7 +261,8 @@ pub(crate) fn aem_effects_release(m: usize) {
 
 /// `mEffects.mItems.clear()` (after the release: already empty).
 pub(crate) fn aem_effects_erase(m: usize) {
-    list(effects(m)).free();
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    unsafe { list(effects(m)).free() };
 }
 
 pub(crate) fn aem_effects_add(m: usize, effect: usize) {
@@ -264,16 +274,19 @@ pub(crate) fn aem_templates_count(m: usize) -> usize {
 }
 
 pub(crate) fn aem_template_at(m: usize, index: usize) -> usize {
-    manager(m).mTemplates.items()[index] as usize
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    (unsafe { manager(m).mTemplates.items() })[index] as usize
 }
 
 /// `mTemplates.clear()` (each was dereferenced first).
 pub(crate) fn aem_templates_clear(m: usize) {
-    manager(m).mTemplates.free();
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    unsafe { manager(m).mTemplates.free() };
 }
 
 pub(crate) fn aes_templates_push(m: usize, t: usize) {
-    manager(m).mTemplates.with_vec(|v| v.push(t as *mut EeCxxAreaEffectTemplate));
+    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
+    unsafe { manager(m).mTemplates.with_vec(|v| v.push(t as *mut EeCxxAreaEffectTemplate)) };
 }
 
 // ---- the units through ee_sim's views

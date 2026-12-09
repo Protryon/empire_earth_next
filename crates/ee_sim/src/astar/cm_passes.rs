@@ -145,11 +145,13 @@ impl Cm {
     }
 
     fn rec(&self) -> &EeAStarCmRecord {
-        crate::world::view::Record::<EeAStarCmRecord>::at_offset(self.0.as_ptr() as usize, 0).get()
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::view::Record::<EeAStarCmRecord>::at_offset(self.0.as_ptr() as usize, 0) }.get()
     }
 
     fn rec_mut(&mut self) -> &mut EeAStarCmRecord {
-        crate::world::unit_arrays::mut_at(self.0.as_ptr() as usize)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at(self.0.as_ptr() as usize) }
     }
 
     fn resize(&mut self, t: EeAStarCmTable, n: usize) {

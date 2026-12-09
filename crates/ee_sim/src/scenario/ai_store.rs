@@ -250,13 +250,15 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
     if op != EE_SCENARIO_WORLD_AI_STORE {
         return None;
     }
-    let write = *crate::scenario::elements::of_handle::<EeScenarioAiWrite>(a[1] as usize);
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    let write = *unsafe { crate::scenario::elements::of_handle::<EeScenarioAiWrite>(a[1] as usize) };
     let fields = cpp(EE_SCENARIO_WK_AI_FIELDS, [a[0], 0, 0, 0, 0, 0]) as usize;
     if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
         cpp(EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW, [a[0], 0, 0, 0, 0, 0]);
         return Some(0);
     }
-    store(crate::scenario::elements::of_handle::<EeCpFields>(fields), &write, &mut || {});
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    store(unsafe { crate::scenario::elements::of_handle::<EeCpFields>(fields) }, &write, &mut || {});
     Some(0)
 }
 

@@ -80,7 +80,7 @@ thread_local! {
 ///
 /// # Safety
 /// As the host's: `a` a unit id (or a class index), `b` a unit, `c` and `d` values.
-pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::cu_body::game::ee_units_cu_body;
     let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)
@@ -137,10 +137,12 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         }
         // calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected` (its record at its address: no vtable)
         EE_UNITS_UH_CLASS_ENUM => {
-            crate::units::rec::with_calamity_class(b, |c| c.mClassEnum as i32 as i64).unwrap_or(0)
+            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
+            unsafe { crate::units::rec::with_calamity_class(b, |c| c.mClassEnum as i32 as i64) }.unwrap_or(0)
         }
         EE_UNITS_UH_CAST_BY_ALL => {
-            i64::from(crate::units::rec::with_calamity_class(b, |c| c.mIsCastByAllSelected).unwrap_or(false))
+            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
+            i64::from(unsafe { crate::units::rec::with_calamity_class(b, |c| c.mIsCastByAllSelected) }.unwrap_or(false))
         }
         // `ee_units_ag_split_calamity_casters(ActiveOf(a), b, node c, d == -1 ? NULL : UnitOf(d))`
         EE_UNITS_UH_SPLIT_CASTERS => {
@@ -180,8 +182,10 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
         EE_UNITS_UH_TOWN_PATROL_GROUP => {
             let ptr = crate::astar::objects::town_fields_ptr(b);
-            crate::world::view::Record::<crate::cp::town::EeTownFields>::at_offset(ptr as usize, 0).get().mPatrolGroup
-                as usize as i64
+            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+            unsafe { crate::world::view::Record::<crate::cp::town::EeTownFields>::at_offset(ptr as usize, 0) }
+                .get()
+                .mPatrolGroup as usize as i64
         }
         EE_UNITS_UH_ADD_PATROL_GROUP => {
             crate::units::player_lists::with_lists_mut(a, |lists| {

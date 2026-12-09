@@ -494,7 +494,8 @@ pub(crate) fn stream_io(file: u64, io: ee_sim::scenario::entry::EeScenarioStream
 /// cbindgen:ignore
 pub(crate) fn host_object(index: i32) -> *const EeScenarioObjectFields {
     let mgr = g_fields().mScenarioManager as *mut c_void;
-    manager_lists(mgr).list(EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied().unwrap_or(0)
+    // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
+    unsafe { manager_lists(mgr) }.list(EE_SCENARIO_LIST_OBJECTS).get(index as u32 as usize).copied().unwrap_or(0)
         as *const EeScenarioObjectFields
 }
 

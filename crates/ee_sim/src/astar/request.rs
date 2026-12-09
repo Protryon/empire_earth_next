@@ -27,7 +27,8 @@ pub(crate) fn read_asg_flags(flags: u64) -> EePathAsgFlags {
     if flags == 0 {
         return EePathAsgFlags::default();
     }
-    *crate::world::view::Record::<EePathAsgFlags>::at_offset(flags as usize, 0).get()
+    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+    *unsafe { crate::world::view::Record::<EePathAsgFlags>::at_offset(flags as usize, 0) }.get()
 }
 
 /// A request: its reference count and its fields (the saved record's) and path.

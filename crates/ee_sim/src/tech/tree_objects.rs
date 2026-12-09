@@ -45,7 +45,8 @@ pub fn with_node<R>(n: TechNodeId, f: impl FnOnce(&EeTechNodeFields) -> R) -> R 
 
 /// Runs `f` mutably on a live tech tree handle.
 pub fn with_tree_mut<R>(t: usize, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
-    f(crate::world::unit_arrays::mut_at(t))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    f(unsafe { crate::world::unit_arrays::mut_at(t) })
 }
 
 /// Reads a node's data, if it has some.

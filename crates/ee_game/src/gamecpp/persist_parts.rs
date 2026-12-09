@@ -430,7 +430,8 @@ fn hdr_strings(header: P) -> [*mut EeUStringObj; 4] {
 /// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
 /// constructor's body ([`hdr_init`]).
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
-    let header = Box::into_raw(Box::new(super::mem_zeroed::<HeaderM>())) as P;
+    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
+    let header = Box::into_raw(Box::new(unsafe { super::mem_zeroed::<HeaderM>() })) as P;
     for s in hdr_strings(header) {
         *super::records::ref_mut(s) = EeUStringObj::new();
     }
