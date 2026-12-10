@@ -46747,3 +46747,22 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   mouse location showed the form can keep its point for over 60 s after a `pointer` command (the parked pointer after
   the box selection), so the fix belongs in the fixture's pointer path (the UI pass that takes the held point), not
   in a longer sleep.
+
+## R4.5b step 4: model metadata off GEModel (r45i, 2026-12-10)
+
+- **The record before the readers.** A GE-free record of a loaded model (`ModelInfo`) made in `store_loaded` reaches
+  headless `ee-sim` too, which the renderer's `LoadedModel` does not (it is registered at the first draw when the model
+  was loaded before DirectDraw). The sim's readers (box tops, tag points, launch chains) must not lock GX or enter the
+  World from inside its callbacks (nested World access panics; draw passes may not enter World at all), so the record
+  is an immutable `Arc` tree each GE node holds, with a `Weak` parent for the tag chains: no lock on any reader's path.
+- **Pin the record against what it replaces before deleting it.** A test that loads a model with tag points, a shared
+  frame, two LODs, short boxes and refused/missing sub-models and compares the record with the GE arrays node for node
+  went in with the record; the arrays were deleted in the next commit (the test with them). Shared frames are the
+  trap: a shared frame's tag points are its *source's array*, and a file frame whose target is shared writes into it.
+- **Python on Windows writes CRLF.** `open(p).read()` / `open(p, 'w').write()` in text mode turned this repository's LF
+  files (`* -text`: stored byte for byte) into CRLF, and every edited file showed as rewritten whole (`git diff --stat`
+  thousands of lines for a 5-line change). Edit with `open(p, newline='')` on both sides, or check
+  `tr -cd '\r' < file | wc -c` before committing. Git Bash's `grep -c $'\r$'` does not find the CRs (it counted every
+  line of an LF file as CRLF and the reverse). The fix for unpushed commits: rebuild each commit's tree with the files'
+  CRs stripped (`git hash-object -w` + `update-index --cacheinfo` in a temporary index, `commit-tree` on the same
+  parent) rather than a rebase.
