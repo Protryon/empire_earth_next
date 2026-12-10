@@ -385,11 +385,7 @@ pub mod game {
         let [class, unit, transport] = objs;
         let mut s = S { h: &mut GameK, class, unit };
         if kinds(&mut s) & EE_CLASS_KIND_TRANSPORT != 0 {
-            return crate::units::ucx_transports::game::ee_units_ucx_boarding(
-                [class, unit, transport],
-                at,
-                out.as_mut_ptr() as usize as u64,
-            );
+            return crate::units::ucx_transports::game::ee_units_ucx_boarding([class, unit, transport], at, out);
         }
         false
     }
