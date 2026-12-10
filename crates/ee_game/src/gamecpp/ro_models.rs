@@ -204,38 +204,32 @@ fn plan_model_slot(
     ModelSlotPlan::SyncDynamic(existing_dyn)
 }
 
-/// Applies the resolved `ModelId` for `plan` back onto `model`, updating only `render_model_id` for
-/// `RegisterStatic` and only `dynamic_render_model_id` for `SyncDynamic`.
+/// The root's renderer entries after `plan` resolved `resolved`: only the static entry for `RegisterStatic` (when one
+/// was registered), only the dynamic entry for `SyncDynamic`.
 fn apply_model_slot(
-    model: &mut ee_render::ge::modobj::EeGeModel,
+    mut entries: ee_render::model_cache::RenderEntries,
     plan: ModelSlotPlan,
     resolved: Option<ee_render::renderer::model_store::ModelId>,
-) {
+) -> ee_render::model_cache::RenderEntries {
     match plan {
         ModelSlotPlan::UseStatic(_) => {}
         ModelSlotPlan::RegisterStatic => {
             if resolved.is_some() {
-                model.set_render_model_id(resolved);
+                entries.static_id = resolved;
             }
         }
-        ModelSlotPlan::SyncDynamic(existing_dyn) => {
-            if resolved != existing_dyn {
-                model.set_dynamic_render_model_id(resolved);
-            }
-        }
+        ModelSlotPlan::SyncDynamic(_) => entries.dynamic_id = resolved,
     }
+    entries
 }
 
 #[cfg(not(test))]
 mod live {
     use ee_render::dx7::draw_ffi::ge_model_state;
-    use ee_render::ge::cppobj;
-    use ee_render::ge::modobj::EeGeModel;
     use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
     use ee_render::gx::ffi::with_renderer;
-    use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
+    use ee_render::model_cache::cache;
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
-    use ee_render::renderer::models::MeshKey;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::texture_files::{self, TextureRequest};
     use ee_render::renderer::textures::{AnimatedTextureId, TextureId, TextureLoad, TextureStage, Textures};
@@ -431,106 +425,47 @@ mod live {
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
-        let mut proc_nodes = Vec::new();
-        let mut proc_keys: Vec<MeshKey> = Vec::new();
-
-        // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
-        let (state, model_id, draw) = unsafe {
-            let (state, _) = ge_model_state(dx7, screen, 0);
+        // SAFETY: the live rasterizer and its screen
+        let (state, _) = unsafe { ge_model_state(dx7, screen, 0) };
+        let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table (R4.5b step 3)
-            let model = match model {
-                EeGfxModel::Built(id) => {
-                    with_renderer(|r| r.record_built_for(target, id, &view, detail, state));
-                    return true;
-                }
-                EeGfxModel::Ge(p) => p,
-            };
-            let (plan, draw) = {
-                let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
-                let existing_id = root.render_model_id();
-                let is_static_loaded = root.is_static_loaded();
-                let existing_dyn = root.dynamic_render_model_id();
-                // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no
-                // `EeGeModel::mesh_key` or `EeGeModel::mesh_data`); procedural/dynamic models and UV-scrolled effect
-                // models reuse their cached `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract
-                // vertex data lazily on a `MeshTable` cache miss.
-                let existing_id_is_static =
-                    existing_id.is_some_and(|id| with_renderer(|r| r.model_store().is_static(id)));
-                let plan =
-                    super::plan_model_slot(target, existing_id, existing_id_is_static, is_static_loaded, existing_dyn);
-
-                // The draws' per-frame state (transforms, scale, opacity, frames, material textures and colours, the
-                // sub-models' sparse overrides) is the root's draw state, set by the raster table's setters (R4.5b
-                // steps 1 and 2): nothing of it is read from the models here.
-                let draw = root.draw_state().clone();
-
-                // Procedural models walk their sub-models for their mesh keys.
-                if !matches!(plan, super::ModelSlotPlan::UseStatic(_)) {
-                    proc_keys.push(root.mesh_key(&[]));
-                    proc_nodes.push((model, None));
-                    let mut queue: Vec<_> =
-                        root.sub_model_ptrs().map(|(sub_i, sub_ptr)| (sub_ptr, 0, vec![sub_i as u32])).collect();
-                    let mut qi = 0;
-                    while qi < queue.len() {
-                        let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
-                        let m = &mut *cppobj::counted::<EeGeModel>(sub_ptr.addr());
-                        let this_proc_idx = proc_nodes.len();
-                        proc_keys.push(m.mesh_key(&path));
-                        proc_nodes.push((sub_ptr, Some(parent_idx)));
-                        for (sub_i, child_ptr) in m.sub_model_ptrs() {
-                            let mut sub_path = path.clone();
-                            sub_path.push(sub_i as u32);
-                            queue.push((child_ptr, this_proc_idx, sub_path));
-                        }
-                        qi += 1;
-                    }
-                }
-                (plan, draw)
-            };
-
-            let model_id = if let super::ModelSlotPlan::UseStatic(id) = plan {
-                Some(id)
-            } else {
-                let build_loaded = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
-                    let mut built: Vec<Option<LoadedNode>> = proc_nodes
-                        .iter()
-                        .zip(proc_keys.iter())
-                        .map(|(&(raw_handle, _), key)| {
-                            let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
-                            Some(m.build_loaded_node(key, meshes))
-                        })
-                        .collect();
-                    for idx in (1..built.len()).rev() {
-                        if let Some(mut child) = built[idx].take() {
-                            child.sub_models.reverse();
-                            if let Some(p) = proc_nodes[idx].1 {
-                                if let Some(parent_node) = built[p].as_mut() {
-                                    parent_node.sub_models.push(child);
-                                }
-                            }
-                        }
-                    }
-                    let mut root = built.first_mut()?.take()?;
-                    root.sub_models.reverse();
-                    Some(LoadedModel { root })
-                };
-                match plan {
-                    super::ModelSlotPlan::UseStatic(id) => Some(id),
-                    super::ModelSlotPlan::RegisterStatic => {
-                        let registered = with_renderer(|r| r.register_static_loaded(build_loaded));
-                        super::apply_model_slot(&mut *cppobj::counted::<EeGeModel>(model.addr()), plan, registered);
-                        registered
-                    }
-                    super::ModelSlotPlan::SyncDynamic(existing_dyn) => {
-                        let synced = with_renderer(|r| r.sync_dynamic_model(existing_dyn, &proc_keys, build_loaded));
-                        super::apply_model_slot(&mut *cppobj::counted::<EeGeModel>(model.addr()), plan, synced);
-                        synced
-                    }
-                }
-            };
-            (state, model_id, draw)
+            EeGfxModel::Built(id) => {
+                with_renderer(|r| r.record_built_for(target, id, &view, detail, state));
+                return true;
+            }
+            EeGfxModel::Loaded(h) => h,
+            EeGfxModel::None => return false,
         };
-
+        let models = cache();
+        // The draw's per-frame state (transforms, scale, opacity, frames, material textures and colours, the
+        // sub-models' sparse overrides, the vertex edits) is the root's draw state, set by the raster table's setters
+        // (R4.5b steps 1, 2 and 6): nothing of it is read from the meshes here.
+        let Some(entries) = models.render_entries(handle) else { return true };
+        let static_id = entries.static_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)));
+        let Some(first) = models.draw_view(handle, false) else { return true };
+        let plan =
+            super::plan_model_slot(target, entries.static_id, static_id.is_some(), first.loaded, entries.dynamic_id);
+        // Static models registered in `ModelStore` draw their preloaded meshes; the rest (and every effect draw, whose
+        // vertex edits change its frame 0) build their `LoadedModel` from the cache's meshes, reusing it while the
+        // nodes' `MeshKey`s are unchanged.
+        let (model_id, draw) = match plan {
+            super::ModelSlotPlan::UseStatic(id) => (Some(id), first.draw),
+            super::ModelSlotPlan::RegisterStatic | super::ModelSlotPlan::SyncDynamic(_) => {
+                let Some(full) = models.draw_view(handle, true) else { return true };
+                let keys = full.keys();
+                let resolved = match plan {
+                    super::ModelSlotPlan::RegisterStatic => {
+                        with_renderer(|r| r.register_static_loaded(|meshes| full.loaded_model(meshes)))
+                    }
+                    super::ModelSlotPlan::SyncDynamic(existing) => {
+                        with_renderer(|r| r.sync_dynamic_model(existing, &keys, |meshes| full.loaded_model(meshes)))
+                    }
+                    super::ModelSlotPlan::UseStatic(_) => unreachable!(),
+                };
+                models.set_render_entries(handle, super::apply_model_slot(entries, plan, resolved));
+                (resolved, full.draw)
+            }
+        };
         let Some(model_id) = model_id else {
             return true;
         };

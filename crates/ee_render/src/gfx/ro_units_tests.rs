@@ -22,7 +22,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
         object: 0x10 as EeGfxObject,
-        model: EeGfxModel::Ge(0x20 as *mut std::ffi::c_void),
+        model: EeGfxModel::test_loaded(0x20),
         texture: EeGfxTexture::for_test(0x30),
         center: Ge3DPoint::default(),
         bar: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 },
@@ -170,12 +170,12 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
     u.object2 = 0x40 as EeGfxObject;
-    u.model2 = EeGfxModel::Ge(0x50 as *mut std::ffi::c_void);
+    u.model2 = EeGfxModel::test_loaded(0x50);
     u.drawn2 = true;
     u.second_full_opacity = true;
     u.opacity = 0.5;
     let angles = [0.25_f32];
-    let models = [0x60usize];
+    let models = [Some(ee_sim::geom::model_handle::ModelHandle::new(0x60, std::num::NonZeroU32::MIN))];
     u.wheel_angles = &angles;
     u.wheel_models = &models;
     let mut f = Frame::new(vec![u]);

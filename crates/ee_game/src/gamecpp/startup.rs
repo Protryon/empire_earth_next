@@ -429,8 +429,6 @@ pub fn ee_gamecpp_startup_graphics() {
     let font_name = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
     super::app_direct_ops::new_texture_manager();
     verify(crate::gamecpp::globals::have!(gTextureManager), 1332);
-    super::app_direct_ops::new_model_manager();
-    verify(crate::gamecpp::globals::have!(gModelManager), 1336);
     ee_gamecpp_startup_video_mode(640, 480, (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32, true);
     super::app_direct_ops::window_resize(640, 480);
     // kPixelFormatZPrefer16
@@ -765,8 +763,7 @@ fn exec_startup(cmd: StartupCmd) -> i64 {
                 i64::from(ee_base::input::system::initialize_globals(window as *mut c_void, has_resource, 100, 250))
             }
             StartupCmd::GraphicsShutdown => {
-                let mm = *(super::globals::get!(gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager);
-                ee_render::ge::manobj::ee_ge_modman_remove_all(mm);
+                ee_render::model_cache::cache().remove_all();
                 let tm =
                     *(super::globals::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
                 ee_render::ge::texobj::ee_ge_texman_remove_all(tm);
@@ -799,7 +796,8 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::rast::rast().deactivate();
     crate::rts::render_objects::new_user_interface(core::ptr::null_mut());
     super::app_direct_ops::delete_texture_manager();
-    super::app_direct_ops::delete_model_manager();
+    // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
+    ee_render::model_cache::cache().remove_all();
 }
 
 /// `kThreadMessageQuit`: every thread's message loop stops on it.

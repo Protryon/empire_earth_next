@@ -34,7 +34,7 @@ pub struct ModelVolumes {
 #[derive(Debug)]
 pub struct UnitPhysicalModel {
     pub location: GeTransformation,
-    pub model: usize,
+    pub model: Option<crate::geom::model_handle::ModelHandle>,
     pub collision_model: CollisionModelId,
     pub scale: f32,
     pub frame: u32,
@@ -54,7 +54,7 @@ impl UnitPhysicalModel {
     pub const fn new() -> Self {
         Self {
             location: GeTransformation::IDENTITY,
-            model: 0,
+            model: None,
             collision_model: CollisionModelId::NULL,
             scale: 1.0,
             frame: 0,

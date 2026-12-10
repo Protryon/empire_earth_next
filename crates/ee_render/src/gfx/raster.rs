@@ -16,6 +16,7 @@ use crate::gfx::raster_direct;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
+use ee_sim::geom::model_handle::ModelHandle;
 pub use ee_sim::world::unit::ModelVolumes;
 
 /// `kZBufferTestOnly`, `kZBufferTestAndWrite` (rust/render/gestate.h).
@@ -36,30 +37,33 @@ pub const EE_GFX_SPRITE_GLOW: u32 = 0;
 pub const EE_GFX_SPRITE_GROUND: u32 = 1;
 pub const EE_GFX_SPRITE_BLENDED: u32 = 2;
 
-/// A model to draw: one of the Graphics Engine's (`GEModel*` of the model manager, opaque to Rust: the units' loaded
-/// models, the volcano's; null for none) or one built in Rust (the procedural models: R4.5b step 3,
-/// `renderer::built_models`).
+/// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
+/// one built in Rust (the procedural models: R4.5b step 3, `renderer::built_models`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGfxModel {
-    Ge(EeGfxGeModel),
+    None,
+    Loaded(ModelHandle),
     Built(BuiltModelId),
 }
 
-/// A model of the Graphics Engine's model manager (`GEModel*`; null for none), opaque to Rust.
-pub type EeGfxGeModel = *mut c_void;
-
 impl EeGfxModel {
     /// No model.
-    pub const NULL: EeGfxModel = EeGfxModel::Ge(std::ptr::null_mut());
+    pub const NULL: EeGfxModel = EeGfxModel::None;
 
-    /// The GE model at `address` as a record keeps it (a graphic object's models, an orbital's, the volcano's).
-    pub fn ge_at(address: usize) -> EeGfxModel {
-        EeGfxModel::Ge(address as EeGfxGeModel)
+    /// The loaded model a record keeps (a graphic object's models, an orbital's, a turret's), none for none.
+    pub fn loaded(model: Option<ModelHandle>) -> EeGfxModel {
+        model.map_or(EeGfxModel::None, EeGfxModel::Loaded)
     }
 
-    /// Whether this is no model (a null GE model).
+    /// Whether this is no model.
     pub fn is_null(self) -> bool {
-        matches!(self, EeGfxModel::Ge(p) if p.is_null())
+        self == EeGfxModel::None
+    }
+
+    /// The tests' stand-in for a loaded model (`n` its index, the log's number).
+    #[cfg(test)]
+    pub fn test_loaded(n: u32) -> EeGfxModel {
+        EeGfxModel::Loaded(ModelHandle::new(n, std::num::NonZeroU32::MIN))
     }
 }
 
@@ -91,7 +95,7 @@ impl BuiltSlot {
     pub(crate) fn set(&self, model: EeGfxModel) {
         *self.slot() = match model {
             EeGfxModel::Built(id) => Some(id),
-            EeGfxModel::Ge(_) => None,
+            EeGfxModel::None | EeGfxModel::Loaded(_) => None,
         };
     }
 
@@ -802,7 +806,7 @@ impl LogRaster {
     pub fn model(&self, model: EeGfxModel) -> crate::renderer::built_models::BuiltView {
         match model {
             EeGfxModel::Built(id) => self.built.view(id).expect("a live built model"),
-            EeGfxModel::Ge(_) => panic!("not a built model"),
+            EeGfxModel::None | EeGfxModel::Loaded(_) => panic!("not a built model"),
         }
     }
     /// The names of the models made, in the order made.
@@ -815,12 +819,14 @@ impl LogRaster {
     }
 }
 
-/// A model's number in the log: a built one's slot + 1 (the order made, while none went), a GE one's address.
+/// A model's number in the log: a built one's slot + 1 (the order made, while none went), a loaded one's index (0 for
+/// none).
 #[cfg(test)]
 pub fn log_id(model: EeGfxModel) -> usize {
     match model {
         EeGfxModel::Built(id) => id.index() as usize + 1,
-        EeGfxModel::Ge(p) => p as usize,
+        EeGfxModel::Loaded(h) => h.index() as usize,
+        EeGfxModel::None => 0,
     }
 }
 
@@ -994,19 +1000,19 @@ impl Raster for LogRaster {
     fn vertex_count(&mut self, model: EeGfxModel) -> u32 {
         match model {
             EeGfxModel::Built(id) => self.built.vertex_count(id),
-            EeGfxModel::Ge(_) => self.vertices.len() as u32,
+            EeGfxModel::None | EeGfxModel::Loaded(_) => self.vertices.len() as u32,
         }
     }
     fn vertex_point(&mut self, model: EeGfxModel, index: u32) -> Ge3DPoint {
         match model {
             EeGfxModel::Built(id) => self.built.vertex_point(id, index),
-            EeGfxModel::Ge(_) => self.vertices[index as usize],
+            EeGfxModel::None | EeGfxModel::Loaded(_) => self.vertices[index as usize],
         }
     }
     fn set_vertex_point(&mut self, model: EeGfxModel, index: u32, p: &Ge3DPoint) {
         match model {
             EeGfxModel::Built(id) => self.built.set_vertex_point(id, index, p),
-            EeGfxModel::Ge(_) => self.vertices[index as usize] = *p,
+            EeGfxModel::None | EeGfxModel::Loaded(_) => self.vertices[index as usize] = *p,
         }
         self.calls.push(format!("point {index} {} {} {}", p.x, p.y, p.z));
     }
@@ -1061,7 +1067,7 @@ impl Raster for LogRaster {
     fn sub_model(&mut self, model: EeGfxModel, index: u32) -> EeGfxModel {
         match model {
             EeGfxModel::Built(id) => self.built.sub_model(id, index).map_or(EeGfxModel::NULL, EeGfxModel::Built),
-            EeGfxModel::Ge(_) => EeGfxModel::NULL,
+            EeGfxModel::None | EeGfxModel::Loaded(_) => EeGfxModel::NULL,
         }
     }
     fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
@@ -1080,7 +1086,7 @@ impl Raster for LogRaster {
     fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<ModelVolumes> {
         match model {
             EeGfxModel::Built(id) => self.built.bounding_volumes(id),
-            EeGfxModel::Ge(_) => None,
+            EeGfxModel::None | EeGfxModel::Loaded(_) => None,
         }
     }
     fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool) {

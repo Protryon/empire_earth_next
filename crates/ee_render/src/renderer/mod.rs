@@ -204,7 +204,7 @@ impl Renderer {
         Some(self.model_store.insert(loaded))
     }
 
-    /// Registers a static [`gltf_mesh::LoadedModel`] built lazily from an already-loaded `EeGeModel` (used when a
+    /// Registers a static [`gltf_mesh::LoadedModel`] built lazily from an already-loaded model of the model cache (used when a
     /// static glTF model was preloaded before DirectDraw/device initialization).
     pub fn register_static_loaded(
         &mut self,

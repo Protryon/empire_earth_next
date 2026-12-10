@@ -20,7 +20,6 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector}
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::world::{PlayerView, UnitView};
 
-use crate::ge::modobj::info_of;
 use crate::gfx::effect_additive::EeGfxUnitFrame;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_confirm::EeGfxConfirmUnit;
@@ -34,8 +33,10 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::tags::{self, CppModels, EeGfxGraphicTags, EeGfxTagList};
+use crate::gfx::tags::{self, CacheModels, EeGfxGraphicTags, EeGfxTagList};
+use crate::model_cache::cache;
 use crate::renderer::textures::AnimatedTextureId;
+use ee_sim::geom::model_handle::ModelHandle;
 
 /// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
 /// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
@@ -145,30 +146,29 @@ unsafe fn vector(at: usize) -> Vec<usize> {
 
 // ---- the models
 
-/// The model's record (its facts as loaded: R4.5b step 4).
-fn info(model: usize) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
-    // SAFETY: a live GEModel (the readers' contract)
-    unsafe { info_of(model) }
+/// The model's record (its facts as loaded: R4.5b step 4; none's or a stale one's, a model's as constructed).
+pub fn model_info(model: Option<ModelHandle>) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
+    model.and_then(|m| cache().info(m)).unwrap_or_else(crate::openformats::model_info::ModelInfo::constructed)
 }
 
 /// `GetBoundingBox(frame)`.
-pub fn model_box(model: usize, frame: usize) -> GeBoundingBox {
-    info(model).bounding_box(frame).unwrap_or_default()
+pub fn model_box(model: Option<ModelHandle>, frame: usize) -> GeBoundingBox {
+    model_info(model).bounding_box(frame).unwrap_or_default()
 }
 
 /// `GetBoundingRadius(frame)`.
-pub fn model_radius(model: usize, frame: usize) -> f32 {
-    info(model).radius(frame).unwrap_or_default()
+pub fn model_radius(model: Option<ModelHandle>, frame: usize) -> f32 {
+    model_info(model).radius(frame).unwrap_or_default()
 }
 
 /// `GetTagPoint(index, frame)`: the tag point `index` of frame `frame`.
-pub fn model_tag_point(model: usize, index: usize, frame: usize) -> Ge3DPoint {
-    info(model).tag_point(index, frame).unwrap_or_default()
+pub fn model_tag_point(model: Option<ModelHandle>, index: usize, frame: usize) -> Ge3DPoint {
+    model_info(model).tag_point(index, frame).unwrap_or_default()
 }
 
 /// `GetCenterPoint()`.
-pub fn model_center(model: usize) -> Ge3DPoint {
-    info(model).center
+pub fn model_center(model: Option<ModelHandle>) -> Ge3DPoint {
+    model_info(model).center
 }
 
 // ---- the graphic objects
@@ -187,8 +187,8 @@ impl Gobj {
         unsafe { rd(self.0, off) }
     }
     /// `mModels[i]`
-    pub fn model(self, i: usize) -> usize {
-        self.at(l().gobj_models + (i * PTR) as u64)
+    pub fn model(self, i: usize) -> Option<ModelHandle> {
+        self.at(l().gobj_models + (i * std::mem::size_of::<Option<ModelHandle>>()) as u64)
     }
     /// `mTextures[i]`: the renderer's texture (none while unloaded or not found)
     pub fn texture(self, i: usize) -> Option<AnimatedTextureId> {
@@ -199,11 +199,11 @@ impl Gobj {
         self.at(l().gobj_texture)
     }
     /// `mModel`
-    pub fn shared_model(self) -> usize {
+    pub fn shared_model(self) -> Option<ModelHandle> {
         self.at(l().gobj_model)
     }
     /// `mShadowModel`
-    pub fn shadow_model(self) -> usize {
+    pub fn shadow_model(self) -> Option<ModelHandle> {
         self.at(l().gobj_shadow_model)
     }
     /// `mShadowTexture`: the renderer's texture
@@ -247,7 +247,7 @@ impl Gobj {
     pub fn tag_points(self, part: usize, kind: i32) -> Option<&'static EeGfxTagList> {
         let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
         // SAFETY: the object's store, live while the object is loaded
-        unsafe { store.as_ref() }.and_then(|s| s.find(self.model(part), kind))
+        unsafe { store.as_ref() }.and_then(|s| s.find(self.model(part)?, kind))
     }
     fn turret_parts(self) -> Vec<usize> {
         // SAFETY: the object's vector of turret parts
@@ -258,10 +258,10 @@ impl Gobj {
         self.turret_parts().len()
     }
     /// `FindTurretPart(model, out)`: 0 and the part's index when one is `model`'s, else 3
-    pub fn find_turret_part(self, model: usize) -> (i32, Option<usize>) {
+    pub fn find_turret_part(self, model: Option<ModelHandle>) -> (i32, Option<usize>) {
         for (i, &part) in self.turret_parts().iter().enumerate() {
             // SAFETY: a live turret part
-            if unsafe { rd::<usize>(part, l().turret_part_model) } == model {
+            if unsafe { rd::<Option<ModelHandle>>(part, l().turret_part_model) } == model {
                 return (0, Some(i));
             }
         }
@@ -281,9 +281,9 @@ impl Gobj {
         unsafe { orbital_at(self.orbitals()[i]) }
     }
     /// `mTurretParts[i]->mModel`
-    pub fn turret_model(self, i: usize) -> usize {
+    pub fn turret_model(self, i: usize) -> Option<ModelHandle> {
         // SAFETY: a live turret part of the object
-        unsafe { rd::<usize>(self.turret_parts()[i], l().turret_part_model) }
+        unsafe { rd(self.turret_parts()[i], l().turret_part_model) }
     }
 }
 
@@ -295,7 +295,7 @@ pub unsafe fn orbital_at(o: usize) -> EeGfxOrbital {
     // SAFETY: the caller's contract
     unsafe {
         EeGfxOrbital {
-            model: EeGfxModel::ge_at(rd::<usize>(o, l().orbital_model)),
+            model: EeGfxModel::loaded(rd(o, l().orbital_model)),
             speed: rd(o, l().orbital_speed),
             angle: rd(o, l().orbital_angle),
         }
@@ -417,7 +417,7 @@ pub(crate) fn tag_point(
     t: &GeTransformation,
     part: Option<&GeTransformation>,
 ) -> Ge3DPoint {
-    tags::point_at(&CppModels, list.point(i), frame as usize, t, part)
+    tags::point_at(&CacheModels(cache()), list.point(i), frame as usize, t, part)
 }
 
 fn count(list: Option<&EeGfxTagList>) -> usize {
@@ -637,7 +637,7 @@ impl Ask<'_> {
         });
         if !facts.tree && hp <= 0 && complex != 0 {
             let graphic = self.graphic_of(self.unit);
-            if graphic.shared_model() != 0 {
+            if graphic.shared_model().is_some() {
                 facts.dead_top = true;
                 facts.top = graphic.top_point();
                 facts.scale = self.view(complex, |c| physical(&c).scale);
@@ -655,11 +655,11 @@ impl Ask<'_> {
     }
     /// `mGraphicObject->mModel`
     pub fn model(&self) -> EeGfxModel {
-        EeGfxModel::ge_at(self.object().shared_model())
+        EeGfxModel::loaded(self.object().shared_model())
     }
     /// `mGraphicObject->mModels[i]`
     pub fn model_at(&self, i: u32) -> EeGfxModel {
-        EeGfxModel::ge_at(self.object().model(i as usize))
+        EeGfxModel::loaded(self.object().model(i as usize))
     }
     /// `mGraphicObject->mTextures[i]`
     pub fn texture_at(&self, i: u32) -> EeGfxTexture {
@@ -690,7 +690,7 @@ impl Ask<'_> {
     }
     /// `mUnitModel->mModels[i]`
     pub fn unit_model_at(&self, i: u32) -> EeGfxModel {
-        EeGfxModel::ge_at(self.unit_model().model(i as usize))
+        EeGfxModel::loaded(self.unit_model().model(i as usize))
     }
 
     // ---- the unit's reads
@@ -781,8 +781,8 @@ impl Ask<'_> {
         let (from, to) = self.vent_lists();
         let (from, to) = (from.expect("the vents"), to.expect("the aims"));
         (
-            tags::offset(&CppModels, from.point(tag as usize), 0, None),
-            tags::offset(&CppModels, to.point(tag as usize), 0, None),
+            tags::offset(&CacheModels(cache()), from.point(tag as usize), 0, None),
+            tags::offset(&CacheModels(cache()), to.point(tag as usize), 0, None),
         )
     }
     /// Vent `tag` and its aim at frame 0 in the unit's location scaled by its stats, and the vent's offset from the
@@ -798,7 +798,7 @@ impl Ask<'_> {
         let i = tag as usize;
         let p_from = tag_point(from, i, 0, &t, None);
         let p_to = tag_point(to, i, 0, &t, None);
-        let offset = tags::offset(&CppModels, from.point(i), 0, None);
+        let offset = tags::offset(&CacheModels(cache()), from.point(i), 0, None);
         let center = model_center(model);
         let translation =
             t.apply_vector(GeVector { x: offset.x - center.x, y: offset.y - center.y, z: offset.z - center.z });
@@ -841,7 +841,7 @@ impl Ask<'_> {
             tags::scale(&mut from, scale);
             if graphic.num_parts() > 0 {
                 let mut part = identity();
-                if let (0, Some(i)) = graphic.find_turret_part(list.point(weapon).mModel as usize) {
+                if let (0, Some(i)) = graphic.find_turret_part(Some(list.point(weapon).model)) {
                     let yaw = self.view(turret, |c| turret_angle(&c, i));
                     part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
                 }
@@ -921,7 +921,7 @@ impl Ask<'_> {
                     tags::scale(&mut t, p.scale);
                     if graphic.num_parts() > 0 {
                         let mut part = identity();
-                        let (result, index) = graphic.find_turret_part(list.point(tag).mModel as usize);
+                        let (result, index) = graphic.find_turret_part(Some(list.point(tag).model));
                         facts.follow_result = result;
                         if let Some(i) = index {
                             let yaw = self.view(c, |c| turret_angle(&c, i));
@@ -1054,7 +1054,7 @@ impl Ask<'_> {
     pub fn glow_tag_name(&self, i: u32, terrain_z: &dyn Fn(f32, f32) -> f32) -> Vec<u8> {
         let (list, _, _) = self.glow_tags(terrain_z);
         let point = list.expect("the light tags").point(i as usize);
-        tags::TagModels::tag_name(&CppModels, point.mModel as usize, point.mIndex as usize)
+        tags::TagModels::tag_name(&CacheModels(cache()), point.model, point.index as usize)
     }
     /// `PlaceGlows`' unit (0xe266f): hidden for another player's cloaked unit or an unfinished land building; its
     /// light tags, its frame and its scaled location for `glow_point`

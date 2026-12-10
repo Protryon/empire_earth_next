@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use crate::ge::viewport::GeViewport;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -91,11 +92,11 @@ pub struct EeGfxRenderUnit<'a> {
     pub health_bars: &'a [f32],
     /// `mTurretAngles` with `mTurretModels`, `mOrbitalAngles` with `mOrbitalModels`, `mWheelAngles` with `mWheelModels`
     pub turret_angles: &'a [f32],
-    pub turret_models: &'a [usize],
+    pub turret_models: &'a [Option<ModelHandle>],
     pub orbital_angles: &'a [f32],
-    pub orbital_models: &'a [usize],
+    pub orbital_models: &'a [Option<ModelHandle>],
     pub wheel_angles: &'a [f32],
-    pub wheel_models: &'a [usize],
+    pub wheel_models: &'a [Option<ModelHandle>],
     /// `mName` (UTF-8 bytes, without trailing NUL)
     pub name: &'a [u8],
     pub scale: f32,
@@ -553,7 +554,7 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
     for (angles, models, pitch) in parts {
         for (&angle, &part) in angles.iter().zip(models) {
             let r = if pitch { turned(0.0, angle) } else { turned(angle, 0.0) };
-            x.model_pre_transform(EeGfxModel::Ge(std::ptr::with_exposed_provenance_mut(part)), &r);
+            x.model_pre_transform(EeGfxModel::loaded(part), &r);
         }
     }
     let mut second = GeTransformation::IDENTITY;

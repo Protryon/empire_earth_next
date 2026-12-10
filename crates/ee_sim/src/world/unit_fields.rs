@@ -289,7 +289,7 @@ pub struct EeUnitsComplexUnitFields {
 /// An owned copy of a model's orbital (`EEOrbital`: model handle, speed, angle).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsOrbital {
-    pub model: usize,
+    pub model: Option<crate::geom::model_handle::ModelHandle>,
     pub speed: f32,
     pub angle: f32,
 }
@@ -297,7 +297,7 @@ pub struct EeUnitsOrbital {
 /// An owned copy of a model's wheel (`EEWheel`: model handle, radius, angle).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsWheel {
-    pub model: usize,
+    pub model: Option<crate::geom::model_handle::ModelHandle>,
     pub radius: f32,
     pub angle: f32,
 }

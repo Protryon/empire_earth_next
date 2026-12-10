@@ -72,9 +72,6 @@ fn ge_by_id(id: u32) -> u64 {
 fn ge_count() -> u32 {
     0
 }
-fn model_release(m: u64) {
-    log(format!("model- {m:x}"));
-}
 fn media_load(o: u64) -> i32 {
     log(format!("media load {o:x}"));
     0
@@ -136,7 +133,6 @@ fn world_once() {
             graphic_effect_media: ge_media,
             graphic_effect_by_id: ge_by_id,
             graphic_effect_count: ge_count,
-            model_release,
             media_load,
             media_unload,
             sound_release,
@@ -255,9 +251,14 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     head(e).rumble = 0x52;
     head(e).graphic_object = 0x60;
     rec(e).storm.sounds = [1, 2, 3];
-    rec(e).storm.model = crate::gfx::raster::EeGfxModel::Ge(0x90 as *mut c_void);
+    // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
+    let cache = crate::model_cache::cache();
+    let storm = cache.store(b"storm", &crate::model_cache::tests::hierarchy(), &[]).expect("stored");
+    cache.reference(storm);
+    rec(e).storm.model = crate::gfx::raster::EeGfxModel::Loaded(storm);
     // SAFETY: the last reference
     unsafe { ee_gfx_effect_release(e) };
+    assert!(!cache.is_live(storm), "the storm's model released (the cache's reference with it)");
     assert_eq!(
         take(),
         vec![
@@ -266,7 +267,6 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
             "sound object unload 1",
             "sound object unload 2",
             "sound object unload 3",
-            "model- 90",
             "media unload 60",
         ]
     );

@@ -3,7 +3,7 @@
 //! formats, `Recreate`, the stage setters over every frame, `SetFrame`, `SetSurface`, the texture pack's logical
 //! shift) and the header's accessors.
 //!
-//! As the managers (`manobj.rs`, `texobj.rs`): the C++ `GETexture` stays the type the game, the renderer and the
+//! As the texture manager (`texobj.rs`): the C++ `GETexture` stays the type the game, the renderer and the
 //! managers use; its methods are one-line forwarders and its only member is this object. Every call the original
 //! made on another object (its surfaces, its screen, the rasterizer, its manager, its frames' textures, the decoded
 //! file) is one host operation (`EeGeTexOp`, `GETexture::Host`), in the original's order. A frame texture's fields

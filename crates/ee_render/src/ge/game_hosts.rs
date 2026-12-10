@@ -126,21 +126,13 @@ pub fn ee_ge_game_win_new(
 
 unsafe fn noop_man_host(
     _: *mut c_void,
-    _: crate::ge::manobj::EeGeManOp,
+    _: crate::ge::texobj::EeGeManOp,
     _: *mut c_void,
     _: isize,
     _: isize,
     _: isize,
 ) -> isize {
     0
-}
-
-/// `GEModelManager(path)` over the game's Rust host.
-///
-/// # Safety
-/// `owner` and `path` are live.
-pub unsafe fn ee_ge_game_modman_new(owner: *mut c_void, path: *mut c_void) -> *mut crate::ge::manobj::EeGeModelManager {
-    crate::ge::manobj::ee_ge_modman_new(noop_man_host, owner, path)
 }
 
 /// `GETextureManager(path)` over the game's Rust host.
