@@ -18,34 +18,29 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::arena::Arena;
 use crate::ids::AtcId;
 use crate::units::player_objects::UnitPtrHandle;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fmt::Write as _;
-use std::sync::{LazyLock, RwLock};
 
-/// Owned air traffic controllers, addressed by generational [`AtcId`].
-static ATC_ARENA: LazyLock<RwLock<Arena<AtcId, EeUnitsAtc>>> = LazyLock::new(|| RwLock::new(Arena::new()));
-
-/// Allocates a new `EeUnitsAtc` in the generational arena and returns its encoded handle.
+/// Allocates a new `EeUnitsAtc` in [`World`](crate::world::World)'s ATC arena and returns its encoded handle.
 pub(crate) fn alloc_atc(state: EeUnitsAtc) -> *mut EeUnitsAtc {
-    let id = ATC_ARENA.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(state);
+    let id = crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().insert(state));
     id.to_raw() as usize as *mut EeUnitsAtc
 }
 
 /// Borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
 pub fn with_atc<R>(handle: u64, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
     let id = AtcId::from_raw(handle)?;
-    ATC_ARENA.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).map(f)
+    crate::world::game_hooks::with_world(|w| w.atcs().get(id).map(f))
 }
 
 /// Mutably borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
 pub fn with_atc_mut<R>(handle: u64, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> Option<R> {
     let id = AtcId::from_raw(handle)?;
-    ATC_ARENA.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(id).map(f)
+    crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().get_mut(id).map(f))
 }
 
 /// A unit: the C++ object's address (an `EEComplexUnit*`), or between a load and `RepairPointers` its saved id.
@@ -993,11 +988,11 @@ pub fn delete(p: *mut EeUnitsAtc) {
     let Some(id) = AtcId::from_raw(p as usize as u64) else {
         return;
     };
-    if ATC_ARENA.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).is_none() {
+    if crate::world::game_hooks::with_world(|w| w.atcs().get(id).is_none()) {
         return;
     }
     destroy(AtcRef(p), &mut host());
-    ATC_ARENA.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
+    crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().remove(id));
 }
 
 // ---- internal methods over the registered host

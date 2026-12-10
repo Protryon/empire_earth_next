@@ -25,7 +25,6 @@ use crate::units::player_save::{
     EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG,
 };
 use std::ffi::{c_void, CString};
-use std::sync::Mutex;
 
 /// One host operation's values: numbers, a placement, and a list the host fills (up to `cap`, answering the full
 /// count) or reads (`cap` entries).
@@ -306,15 +305,10 @@ pub enum Pending {
 }
 
 /// The loaded ghosts' records and the units made from them, until the first tick.
-struct Ghosts {
+#[derive(Debug, Default)]
+pub(crate) struct Ghosts {
     records: Vec<EeUnitsWorldGhost>,
     made: Vec<usize>,
-}
-
-static GHOSTS: Mutex<Ghosts> = Mutex::new(Ghosts { records: Vec::new(), made: Vec::new() });
-
-fn ghosts() -> std::sync::MutexGuard<'static, Ghosts> {
-    GHOSTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn after_load<H: WorldHost + ?Sized>(h: &mut H, pending: Pending) {
@@ -483,7 +477,7 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
         i += 1;
     }
     if result == OK {
-        ghosts().records = records;
+        crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records = records);
         after_load(h, Pending::Ghosts);
     }
     result
@@ -984,11 +978,11 @@ fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids:
 /// The ghosts made from the records are dereferenced (the loaded units' references keep them from here on) and the
 /// records dropped.
 fn restore_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
-    let made = std::mem::take(&mut ghosts().made);
+    let made = crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.world_save_ghosts.made));
     for unit in made {
         h.ask(EE_UNITS_WORLD_DEREFERENCE, unit as i64, 0);
     }
-    ghosts().records.clear();
+    crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.records.clear());
 }
 
 /// One part put back at the first tick.
@@ -1051,7 +1045,7 @@ pub unsafe fn ee_units_world_restore(pending: *mut c_void, ctx: *mut c_void, f: 
 
 /// The loaded ghost of id `id`, if any.
 pub(crate) fn ghost_find(id: u32) -> Option<EeUnitsWorldGhost> {
-    ghosts().records.iter().find(|r| r.id == id).copied()
+    crate::world::game_hooks::with_world(|w| w.world_save_ghosts.records.iter().find(|r| r.id == id).copied())
 }
 
 /// The loaded ghost of id `id`, if any.
@@ -1061,12 +1055,12 @@ pub fn ee_units_world_ghost_find(id: u32) -> Option<EeUnitsWorldGhost> {
 
 /// A unit made from a loaded ghost (one reference, dropped at the first tick).
 pub fn ee_units_world_ghost_made(unit: *mut c_void) {
-    ghosts().made.push(unit as usize);
+    crate::world::game_hooks::with_world_mut(|w| w.world_save_ghosts.made.push(unit as usize));
 }
 
 /// The made ghost unit whose id `unit_id` answers `id`, or null.
 pub fn ee_units_world_ghost_made_find(id: u32, unit_id: fn(*mut c_void) -> u32) -> *mut c_void {
-    let made = ghosts().made.clone();
+    let made = crate::world::game_hooks::with_world(|w| w.world_save_ghosts.made.clone());
     for unit in made {
         if unit_id(unit as *mut c_void) == id {
             return unit as *mut c_void;

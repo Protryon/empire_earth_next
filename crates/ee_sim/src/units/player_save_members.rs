@@ -94,6 +94,18 @@ pub fn answer(
             | EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE
             | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE
     );
+    if matches!(op, EE_UNITS_PLAYER_SAVE_AIR_LOAD | EE_UNITS_PLAYER_SAVE_AIR_SAVE) {
+        let atc_ptr = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize].as_ptr())?;
+        return Some(if op == EE_UNITS_PLAYER_SAVE_AIR_LOAD {
+            let mut loaded = crate::units::atc::EeUnitsAtc::default();
+            let rc = crate::units::atc_save::ee_units_atc_load(&mut loaded, f, file_primitive);
+            crate::units::atc::AtcRef(atc_ptr).with(|atc| *atc = loaded);
+            rc
+        } else {
+            let snapshot = crate::units::atc::with_atc(atc_ptr as usize as u64, Clone::clone)?;
+            crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
+        });
+    }
     crate::units::player::with_player_mut(p, |pl| {
         Some(match op {
             // the statistics' result is not checked (the original's `mSavedGroups.Load(...)` statement)
@@ -101,10 +113,6 @@ pub fn answer(
                 ee_units_statistics_file(&mut pl.statistics, crate::units::player_save::SaveCtx::from_ptr(f), save);
                 0
             }
-            EE_UNITS_PLAYER_SAVE_AIR_LOAD => crate::units::atc::AtcRef(pl.objects.mAirTraffic[index as usize].as_ptr())
-                .with(|atc| crate::units::atc_save::ee_units_atc_load(atc, f, file_primitive)),
-            EE_UNITS_PLAYER_SAVE_AIR_SAVE => crate::units::atc::AtcRef(pl.objects.mAirTraffic[index as usize].as_ptr())
-                .with(|atc| crate::units::atc_save::ee_units_atc_save(atc, f, file_primitive, unit_id)),
             EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
                 crate::units::group_host::ee_units_group_file(pl.objects.mActiveGroup.cast(), save, f, file_primitive)
             }

@@ -157,6 +157,12 @@ pub fn geffect_fields(index: u32) -> Option<EeDataGraphicEffectFields> {
     (ptr != 0).then(|| Effect(ptr).fields())
 }
 
+/// Copies the `EeDataGraphicEffectFields` of `handle` if `handle` is registered in the effects table.
+pub fn geffect_fields_by_handle(handle: u64) -> Option<EeDataGraphicEffectFields> {
+    let ptr = handle as usize;
+    (ptr != 0 && EFFECTS.read().unwrap().contains(&ptr)).then(|| Effect(ptr).fields())
+}
+
 /// `EEGraphicEffect::GetCount()`.
 pub fn ee_gfx_geffect_count() -> u32 {
     EFFECTS.read().unwrap().len() as u32

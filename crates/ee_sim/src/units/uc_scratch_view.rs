@@ -63,7 +63,7 @@ thread_local! {
     /// the gate bodies' unit and tile lists, one per local of the originals (ucb_gate.rs; units round 22: were
     /// EEUnitClass.cpp's `sUcbUnits[9]` and `sUcbTiles[3]`); a handle is the list's address
     static UNIT_LISTS: [RefCell<Vec<u64>>; 9] = const { [const { RefCell::new(Vec::new()) }; 9] };
-    static TILE_LISTS: [RefCell<Vec<Tile>>; 3] = const { [const { RefCell::new(Vec::new()) }; 3] };
+    static TILE_LISTS: RefCell<Vec<Vec<Tile>>> = const { RefCell::new(Vec::new()) };
 }
 
 type Tile = [i32; 2];
@@ -76,9 +76,37 @@ pub(crate) fn with_unit_list<R>(handle: u64, f: impl FnOnce(&mut Vec<u64>) -> R)
     UNIT_LISTS.with(|l| f(&mut l[(handle - 1) as usize].borrow_mut()))
 }
 
-/// Runs `f` on the gate body's tile list for 1-based slot handle `handle`.
-fn with_tile_list<R>(handle: u64, f: impl FnOnce(&mut Vec<Tile>) -> R) -> R {
-    TILE_LISTS.with(|l| f(&mut l[(handle - 1) as usize].borrow_mut()))
+/// Runs `f` on the tile list for 1-based slot handle `handle` (1..=3 are the gate bodies' slots; >= 4 are
+/// stack-scoped temporary lists pushed by `uu_host::with_tile_vec`).
+pub(crate) fn with_tile_list<R>(handle: u64, f: impl FnOnce(&mut Vec<Tile>) -> R) -> R {
+    TILE_LISTS.with(|l| {
+        let mut lists = l.borrow_mut();
+        if lists.len() < 3 {
+            lists.resize_with(3, Vec::new);
+        }
+        f(&mut lists[(handle - 1) as usize])
+    })
+}
+
+/// Pushes a fresh temporary tile list and returns its 1-based handle (>= 4).
+pub(crate) fn push_tile_list() -> u64 {
+    TILE_LISTS.with(|l| {
+        let mut lists = l.borrow_mut();
+        if lists.len() < 3 {
+            lists.resize_with(3, Vec::new);
+        }
+        lists.push(Vec::new());
+        lists.len() as u64
+    })
+}
+
+/// Pops the temporary tile list pushed by [`push_tile_list`] and returns its contents.
+pub(crate) fn pop_tile_list(handle: u64) -> Vec<Tile> {
+    TILE_LISTS.with(|l| {
+        let mut lists = l.borrow_mut();
+        debug_assert_eq!(lists.len(), handle as usize);
+        lists.pop().unwrap_or_default()
+    })
 }
 
 fn ub_body(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
@@ -168,12 +196,7 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             let yaw = GeTransformation { m: *placement }.orientation().yaw;
             adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
             *adjusted = adj.m;
-            crate::units::u12a_small::game::call(
-                crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-                [target, std::ptr::from_mut(adjusted) as usize as u64],
-                [1, 0],
-                [adj.m[0][3], adj.m[1][3], 0.0],
-            );
+            crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
             0
         }
         UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
@@ -212,6 +235,9 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             let r = crate::units::ucn_noted::turn_gate_part(&mut t, direction as i32, index as i32) as i64;
             *m = t.m;
             r
+        }
+        UcTypedOp::UnloadById { unit, m, cargo_id, .. } => {
+            crate::units::cu_body::game::unload_cargo_by_id_matrix(unit, cargo_id as u32 as i64, m) as i64
         }
     }
 }
@@ -334,18 +360,22 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
-        // Counted graphic effects and units still use reference counting.
-        EE_UNITS_UC_EFFECT_REFERENCE
-        | EE_UNITS_UC_EFFECT_DEREFERENCE
-        | EE_UNITS_UC_REFERENCE
-        | EE_UNITS_UC_DEREFERENCE => {
-            // SAFETY: live counted graphic effect or unit handle
+        // Units use safe arena-checked refcounting; graphic effects still use raw refcounting.
+        EE_UNITS_UC_REFERENCE => {
+            crate::units::cu_fwd_view::unit_reference(x.a);
+            0
+        }
+        EE_UNITS_UC_DEREFERENCE => {
+            crate::units::cu_fwd_view::unit_dereference(x.a);
+            0
+        }
+        EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
+            // SAFETY: live counted graphic effect handle
             unsafe {
-                match op {
-                    EE_UNITS_UC_EFFECT_REFERENCE => ee_base::util::refcount::reference(ptr_mut(x.a)),
-                    EE_UNITS_UC_EFFECT_DEREFERENCE => ee_base::util::refcount::release(ptr_mut(x.a)),
-                    EE_UNITS_UC_REFERENCE => crate::units::cu_fwd_view::unit_reference(x.a),
-                    _ => crate::units::cu_fwd_view::unit_dereference(x.a),
+                if op == EE_UNITS_UC_EFFECT_REFERENCE {
+                    ee_base::util::refcount::reference(ptr_mut(x.a));
+                } else {
+                    ee_base::util::refcount::release(ptr_mut(x.a));
                 }
             }
             0
@@ -416,11 +446,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             0
         }
         EE_UNITS_UC_SORT_TYPES => {
-            crate::units::uc_rest::unit_types_sort(|t| {
-                let id = crate::world::ClassView::by_index(x.t, t as usize)
-                    .map_or(0, |c| c.unit_class().fields.mNameStringID);
-                ee_base::util::strings::resource_string(id as u16).unwrap_or("").as_bytes().to_vec()
-            });
+            crate::units::uc_rest::unit_types_sort_by_resource_name();
             0
         }
         // the unit's model's animation state b (its record's arrays: `GetModel()->mLoops[b]` ..)

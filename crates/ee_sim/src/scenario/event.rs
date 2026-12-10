@@ -1119,7 +1119,7 @@ pub struct EeScenarioEvent {
 }
 
 /// Every dbeffects record and every dbevents row with its owned effect list.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EvTable {
     effects: Vec<EeScenarioEvEffect>,
     events: Vec<EeScenarioEvent>,
@@ -1211,28 +1211,30 @@ impl EvTable {
     }
 }
 
-/// The one table (the C++'s globals: loaded once at start-up, read by the simulation's and the AI's threads).
-static TABLE: std::sync::Mutex<EvTable> = std::sync::Mutex::new(EvTable { effects: Vec::new(), events: Vec::new() });
+/// Run `f` with shared access to the world's event table.
+fn with_table_read<R>(f: impl FnOnce(&EvTable) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(&w.event_table))
+}
 
-/// Run `f` with exclusive access to the global event table.
+/// Run `f` with exclusive access to the world's event table.
+#[cfg(not(test))]
 fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
-    let mut guard = TABLE.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+    crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
 }
 
 /// `EEEvent::GetEventEffect(index)`: the effect record `index` (None past the table).
 pub fn effect_by_index(index: u32) -> Option<EeScenarioEvEffect> {
-    with_table(|t| t.effect_by_index(index))
+    with_table_read(|t| t.effect_by_index(index))
 }
 
 /// `EEEvent::Get(id)->mNumEffects` (None for an id off the table).
 pub fn event_effect_count(id: i32) -> Option<usize> {
-    with_table(|t| t.event_by_id(id).map(|e| e.mNumEffects as usize))
+    with_table_read(|t| t.event_by_id(id).map(|e| e.mNumEffects as usize))
 }
 
 /// `EEEvent::Get(id)->mEffects[index]` (None if the event or index is out of range).
 pub fn event_effect_index(id: i32, index: usize) -> Option<i32> {
-    with_table(|t| {
+    with_table_read(|t| {
         let ev = t.event_by_id(id)?;
         if index < ev.mNumEffects as usize {
             ev.effects.get(index).copied()
@@ -1355,10 +1357,10 @@ impl EvHost for EeScenarioEvGame {
         crate::units::uu_direct::player_units_of_type(unit_type, index)
     }
     fn effect(&mut self, k: usize) -> Option<EeScenarioEvEffect> {
-        with_table(|t| t.effect_by_index(k as u32))
+        with_table_read(|t| t.effect_by_index(k as u32))
     }
     fn event_effect(&mut self, event: i64, index: usize) -> Option<i32> {
-        with_table(|t| t.event_handle(event)?.effects.get(index).copied())
+        with_table_read(|t| t.event_handle(event)?.effects.get(index).copied())
     }
     fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
         crate::scenario::world_views::read_world(|w| {

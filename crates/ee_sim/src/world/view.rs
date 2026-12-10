@@ -986,6 +986,10 @@ impl<'t> StatsView<'t> {
     pub fn from_upgrade(upgrade: &'t crate::world::unit_class_upgrade::UnitClassUpgrade) -> Self {
         StatsView { object: std::ptr::from_ref(upgrade) as usize, _t: PhantomData }
     }
+    /// Safe view of a unit-class upgrade in `world` by its handle (`None` for 0 or an unknown handle).
+    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
+        world.upgrade(handle).map(Self::from_upgrade)
+    }
     /// The view of the stats `handle` (an `EEUnitClassUpgrade*`; None for 0).
     pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
         let _ = token;

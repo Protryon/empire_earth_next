@@ -586,14 +586,13 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
     use crate::units::ucs_shots::game::ee_units_ucs_call;
     use crate::units::ucx_transports::game::ee_units_ucx_call;
     use std::os::raw::c_void;
-    use std::ptr::{null_mut, with_exposed_provenance, with_exposed_provenance_mut};
+    use std::ptr::{null_mut, with_exposed_provenance_mut};
     let (class, unit, a) = (x.class, x.unit, x.a);
     let p = |h: u64| with_exposed_provenance_mut::<c_void>(h as usize);
     let (k, u, n) = (p(class), p(unit), null_mut::<c_void>());
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc, bc) = (b as i32 as i64, c as i32 as i64, i64::from(c != 0));
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
-    let m = with_exposed_provenance::<[[f32; 4]; 4]>(b as usize);
     let flag = |v: i64| i64::from(v != 0);
     // the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
@@ -754,19 +753,6 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 let w = EE_UNITS_UC_DO_BASE_CREATE_UNIT;
                 return Some(uc_call(w, [class, 0, a], [b, player * 2 + found], None, None));
             }
-            // b the transformation (legacy raw-matrix dispatch for host_fwd.rs / ee_units_uck_dispatch;
-            // typed callers use uck_dispatch::game::create_unit_at directly)
-            EE_UNITS_UCK_D_MINING_CREATE_UNIT_AT
-            | EE_UNITS_UCK_D_NAVAL_PRIEST_CREATE_UNIT_AT
-            | EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT_AT
-            | EE_UNITS_UCK_D_BUILDING_CREATE_UNIT_AT
-            | EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT_AT
-            | EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let mat =
-                    (!m.is_null()).then(|| *unsafe { crate::world::unit_arrays::ref_at::<[[f32; 4]; 4]>(m as usize) });
-                return Some(crate::units::uck_dispatch::game::create_unit_at(class, a, mat, player, found));
-            }
             EE_UNITS_UCK_D_GATE_GATE_REPLACED => {
                 ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, (k as usize as u64, a), (b as u64, 0, 0), 0.0, None);
             }
@@ -804,22 +790,6 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                     0,
                     (a != 0).then_some(&pt),
                 )));
-            }
-            // a the location, b and c the tile's x and y outputs (legacy raw-pointer dispatch for host_fwd.rs /
-            // ee_units_uck_dispatch; typed callers use uck_dispatch::game::location_to_tile directly)
-            EE_UNITS_UCK_D_NAVAL_CITIZEN_TO_TILE
-            | EE_UNITS_UCK_D_SPACE_BUILDING_TO_TILE
-            | EE_UNITS_UCK_D_AMBIENT_TO_TILE
-            | EE_UNITS_UCK_D_SUBMERGED_TO_TILE => {
-                // SAFETY: live point and unaliased tile output pointers (host contract, unverified: census-laundering.md)
-                let (point, tx, ty) = unsafe {
-                    (
-                        *crate::world::unit_arrays::ref_at::<[f32; 3]>(a as usize),
-                        crate::world::unit_arrays::mut_at::<i32>(b as usize),
-                        crate::world::unit_arrays::mut_at::<i32>(c as usize),
-                    )
-                };
-                crate::units::uck_dispatch::game::location_to_tile(class, point, tx, ty);
             }
             EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION => {
                 uc_call(EE_UNITS_UC_DO_REMOVE_FROM_REGION, [class, 0, a], [0, 0], None, None);

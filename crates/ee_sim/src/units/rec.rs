@@ -236,11 +236,11 @@ pub fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 
 /// `mStats`' record.
 pub fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
-    let st = with_unit(u, |unit| crate::ids::StatsHandle::opt_raw(unit.unit.mStats)).unwrap_or(0);
-    if st == 0 {
-        return std::ptr::null_mut();
-    }
-    at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
+    crate::world::game_hooks::with_world_mut(|w| {
+        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, u)?.unit.mStats);
+        w.upgrade_mut(st).map(|upg| std::ptr::addr_of_mut!(upg.fields))
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 
 pub(crate) fn read_token() -> WorldRead {
@@ -265,17 +265,13 @@ pub(crate) fn tile_view<'t>(t: &'t WorldRead, tile: u64) -> Option<crate::world:
     }
 }
 
-/// Reads `(mNext, mPrev)` from a live `RTSUnitLink` tile node handle (`0` returns `(0, 0)`).
-///
-/// # Safety
-/// `node` is 0 or the address of a live `RTSUnitLink` (two words).
-pub(crate) unsafe fn tile_node_links(node: u64) -> (u64, u64) {
-    if node == 0 {
+/// Reads `(mNext, mPrev)` from a unit's owned [`RtsUnitLink`](crate::world::unit::RtsUnitLink) via its encoded
+/// [`UnitId`](crate::ids::UnitId) tile-node handle (`0` or stale id returns `(0, 0)`).
+pub(crate) fn tile_node_links(node: u64) -> (u64, u64) {
+    let Some(id) = crate::ids::UnitId::from_raw(node) else {
         return (0, 0);
-    }
-    // SAFETY: the caller's contract
-    let pair = *unsafe { crate::world::view::Record::<[usize; 2]>::at_offset(node as usize, 0) }.get();
-    (pair[0] as u64, pair[1] as u64)
+    };
+    with_units(|units| units.get(id).and_then(|u| u.tile_node).map_or((0, 0), |l| (l.next as u64, l.prev as u64)))
 }
 
 /// Safe view of a live player handle (returns `None` when `player == 0`).
@@ -419,8 +415,19 @@ pub(crate) fn tick_random() -> i64 {
 /// Runs `f` on `handle`'s `mStats` (`EeUnitsUnitClassUpgradeFields`), returning `None` if absent.
 #[inline]
 pub(crate) fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFields) -> R) -> Option<R> {
-    let st = with_unit(handle, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-    with_stats(st, |sv| f(sv.fields().get()))
+    crate::world::game_hooks::with_world(|w| {
+        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, handle)?.unit.mStats);
+        Some(f(&w.upgrade(st)?.fields))
+    })
+}
+
+/// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
+#[inline]
+pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClassUpgrade) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| {
+        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, handle)?.unit.mStats);
+        Some(f(w.upgrade(st)?))
+    })
 }
 
 /// Runs `f` on the [`UnitClass`](crate::world::UnitClass) for `class_handle`, returning `None` if absent.

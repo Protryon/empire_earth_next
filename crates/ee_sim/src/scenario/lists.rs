@@ -776,10 +776,6 @@ impl HostLists<'_, '_> {
         let cstr = CStr::from_bytes_until_nul(&z).ok();
         (self.0.op)(self.0.manager, &self.0.names, op, list, 0, element as usize, cstr);
     }
-    fn c_text(p: *mut c_void) -> Vec<u8> {
-        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
-        unsafe { crate::world::unit_arrays::cstr_bytes_at(p as usize) }
-    }
     fn elem_id(p: Element) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
@@ -861,9 +857,14 @@ impl Lists for HostLists<'_, '_> {
         }
     }
     fn resource(&mut self, which: usize) -> Vec<u8> {
-        self.call(EE_SCENARIO_LIST_OP_RESOURCE, 0, EE_SCENARIO_STRING_IDS[which], std::ptr::null_mut());
-        let p = self.call(EE_SCENARIO_LIST_OP_TEXT, 0, 0, std::ptr::null_mut());
-        Self::c_text(p)
+        let id = EE_SCENARIO_STRING_IDS[which] as u16;
+        match ee_base::util::strings::resource_string_for_get(id) {
+            Some(text) => text.strip_suffix(b"\0").unwrap_or(&text).to_vec(),
+            None => {
+                ee_base::error::ee_error_record_native(1814);
+                Vec::new()
+            }
+        }
     }
     fn set_anchor(&mut self, area: Element, x: i32, y: i32) {
         self.call(EE_SCENARIO_LIST_OP_ANCHOR, x as u32, y as isize as usize, area);

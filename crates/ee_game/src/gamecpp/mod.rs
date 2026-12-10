@@ -885,10 +885,6 @@ impl<T> PtrVec<T> {
         }
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.with_vec(|v| v.clear());
-    }
-
     pub(crate) fn as_slice(&self) -> &[T] {
         if self.begin.is_null() || self.end <= self.begin {
             &[]

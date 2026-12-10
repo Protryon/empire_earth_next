@@ -12,9 +12,14 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-use crate::astar::objects::{Area, AreaTable};
+use crate::ai::units_state::{UnitsState, UnitsStateId};
+use crate::arena::Arena;
+use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::collision::CollisionStore;
-use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::ids::{AreaId, AtcId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::scenario::store::ScenarioStore;
+use crate::units::atc::EeUnitsAtc;
+use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
@@ -64,8 +69,76 @@ pub struct World {
     // ---- the tech trees' nodes, epochs and node data (Arena<TechNodeId, _>, Arena<TechDataId, _>) ----
     /// Outlives a game ([`World::clear`] keeps it): the database's tree is loaded once.
     tech: crate::tech::store::TechStore,
+
+    // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
+    /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, keyed by their stable `Box` address.
+    /// Freed individually via [`World::remove_doppelganger`] on destroy.
+    doppelgangers: HashMap<u64, Box<DoppelgangerObj>>,
+    /// Owned `EEGhostUnit` objects, keyed by their stable `Box` address.
+    /// Freed individually via [`World::remove_ghost`] on destroy.
+    ghosts: HashMap<u64, Box<GhostObj>>,
+    /// Owned air traffic controllers (`EEAirTrafficControl`), addressed by generational [`AtcId`].
+    atcs: Arena<AtcId, EeUnitsAtc>,
+    /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
+    ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
+    towns: TownTable,
+    /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
+    scenario: ScenarioStore,
+
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
+
+    // ---- Wave 4 Lane 2: migrated sim registries ----
+    /// Active unit lists (`mActivateQueue`, `mDeactivateQueue`, `mActiveUnits`; moved from `app::active::LISTS`).
+    pub(crate) active_lists: crate::app::active::ActiveLists,
+    /// Placement ghost unit addresses (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
+    pub(crate) app_ghosts: Vec<usize>,
+    /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
+    pub(crate) teams: crate::app::teams::Teams,
+    /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
+    pub(crate) formations: crate::formations::units::FormationStore,
+    /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
+    pub(crate) rmap_generators: Vec<crate::rmap::object::Generator>,
+    /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
+    pub(crate) update_order: crate::units::order::UpdateOrder,
+    /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
+    pub(crate) path_requests: std::collections::BTreeMap<u64, Box<crate::astar::request::PathRequest>>,
+    /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
+    pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
+    /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
+    pub(crate) cm_loaded_regions: Vec<u8>,
+    /// Deferred computer-player restores during save loading (moved from `cp::player_game::DEFERRED`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) cp_deferred_restores: Vec<(u64, i32)>,
+    /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
+    pub(crate) event_table: crate::scenario::event::EvTable,
+    /// Player diplomacy tables (moved from `units::players::PLAYERS`).
+    pub(crate) unit_players: crate::units::players::Players,
+    /// Unit plain-state store (moved from `units::store::STORE`).
+    pub(crate) unit_store: crate::units::store::Store,
+    /// Shadowed live units during world reload/clear (moved from `units::ffi::SHADOWED`).
+    pub(crate) unit_shadowed: Vec<(u32, usize)>,
+    /// Invalidated but still-referenced units (moved from `units::ffi::DYING`).
+    pub(crate) unit_dying: Vec<(u32, usize)>,
+    /// Test-only unit sweep scratch point (moved from `units::unit_sweep::POINT`).
+    pub(crate) sweep_point: [f32; 4],
+    /// Test-only unit sweep producer unit ids per player (moved from `units::unit_sweep::PRODUCERS`).
+    pub(crate) sweep_producers: Vec<[u32; 5]>,
+    /// Pending saved towns awaiting player `RepairPointers` (moved from `units::town_save::PENDING`).
+    pub(crate) pending_towns: Option<crate::units::town_save::PendingTowns>,
+    /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,
+    /// Unit contact lists currently being restored on first tick (moved from `units::dop_contacts::TAKEN`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) dop_contacts_taken: Vec<(u64, u32, Vec<u32>)>,
+    /// Loaded ghost unit records and made handles (moved from `units::world_save::GHOSTS`).
+    pub(crate) world_save_ghosts: crate::units::world_save::Ghosts,
+    /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).
+    pub(crate) fanaticism_colors: crate::units::cu_life::FanaticismColors,
+    /// Cached world-table reload time random range (outlives a game; moved from `units::cu_world::RELOAD_RANGE`).
+    pub(crate) reload_range: Option<(i64, i64)>,
 }
 
 impl Default for World {
@@ -85,7 +158,36 @@ impl Default for World {
             units: Units::new(),
             collision: CollisionStore::new(),
             tech: crate::tech::store::TechStore::default(),
+            doppelgangers: HashMap::new(),
+            ghosts: HashMap::new(),
+            atcs: Arena::new(),
+            ai_units_states: Arena::new(),
+            towns: TownTable::default(),
+            scenario: ScenarioStore::new(),
             tick_count: 0,
+            active_lists: crate::app::active::ActiveLists::new(),
+            app_ghosts: Vec::new(),
+            teams: Vec::new(),
+            formations: crate::formations::units::FormationStore::new(),
+            rmap_generators: Vec::new(),
+            update_order: crate::units::order::UpdateOrder::new(),
+            path_requests: std::collections::BTreeMap::new(),
+            choke_grids: None,
+            cm_loaded_regions: Vec::new(),
+            cp_deferred_restores: Vec::new(),
+            event_table: crate::scenario::event::EvTable::default(),
+            unit_players: crate::units::players::Players::new(),
+            unit_store: crate::units::store::Store::new(),
+            unit_shadowed: Vec::new(),
+            unit_dying: Vec::new(),
+            sweep_point: [0.0; 4],
+            sweep_producers: Vec::new(),
+            pending_towns: None,
+            dop_contacts_loaded: Vec::new(),
+            dop_contacts_taken: Vec::new(),
+            world_save_ghosts: crate::units::world_save::Ghosts::default(),
+            fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
+            reload_range: None,
         }
     }
 }
@@ -516,6 +618,117 @@ impl World {
     /// Unregisters `saved` from `BTreeMap<SavedUnitId, UnitId>` if it still maps to `id`.
     pub fn unregister_unit_saved_id(&mut self, saved: SavedUnitId, id: UnitId) {
         self.units.unregister_saved_id(saved, id);
+    }
+
+    // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
+
+    /// Registers an owned [`DoppelgangerObj`] in this world and returns its stable handle address.
+    pub fn register_doppelganger(&mut self, obj: Box<DoppelgangerObj>) -> u64 {
+        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+        self.doppelgangers.insert(handle, obj);
+        handle
+    }
+
+    /// Shared checked access to a live [`DoppelgangerObj`] by handle.
+    pub fn doppelganger(&self, handle: u64) -> Option<&DoppelgangerObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.doppelgangers.get(&handle).map(Box::as_ref)
+    }
+
+    /// Mutable checked access to a live [`DoppelgangerObj`] by handle.
+    pub fn doppelganger_mut(&mut self, handle: u64) -> Option<&mut DoppelgangerObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.doppelgangers.get_mut(&handle).map(Box::as_mut)
+    }
+
+    /// Removes a live [`DoppelgangerObj`] from this world and returns ownership to the caller.
+    pub fn remove_doppelganger(&mut self, handle: u64) -> Option<Box<DoppelgangerObj>> {
+        if handle == 0 {
+            return None;
+        }
+        self.doppelgangers.remove(&handle)
+    }
+
+    /// Registers an owned [`GhostObj`] in this world and returns its stable handle address.
+    pub fn register_ghost(&mut self, obj: Box<GhostObj>) -> u64 {
+        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+        self.ghosts.insert(handle, obj);
+        handle
+    }
+
+    /// Shared checked access to a live [`GhostObj`] by handle.
+    pub fn ghost(&self, handle: u64) -> Option<&GhostObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.ghosts.get(&handle).map(Box::as_ref)
+    }
+
+    /// Mutable checked access to a live [`GhostObj`] by handle.
+    pub fn ghost_mut(&mut self, handle: u64) -> Option<&mut GhostObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.ghosts.get_mut(&handle).map(Box::as_mut)
+    }
+
+    /// Removes a live [`GhostObj`] from this world and returns ownership to the caller.
+    pub fn remove_ghost(&mut self, handle: u64) -> Option<Box<GhostObj>> {
+        if handle == 0 {
+            return None;
+        }
+        self.ghosts.remove(&handle)
+    }
+
+    /// Shared access to the owned air-traffic-control arena.
+    pub fn atcs(&self) -> &Arena<AtcId, EeUnitsAtc> {
+        &self.atcs
+    }
+
+    /// Mutable access to the owned air-traffic-control arena.
+    pub fn atcs_mut(&mut self) -> &mut Arena<AtcId, EeUnitsAtc> {
+        &mut self.atcs
+    }
+
+    /// Shared access to the owned AI per-unit state arena.
+    pub fn ai_units_states(&self) -> &Arena<UnitsStateId, UnitsState> {
+        &self.ai_units_states
+    }
+
+    /// Mutable access to the owned AI per-unit state arena.
+    pub fn ai_units_states_mut(&mut self) -> &mut Arena<UnitsStateId, UnitsState> {
+        &mut self.ai_units_states
+    }
+
+    /// Shared access to the owned CP town table.
+    pub fn towns(&self) -> &TownTable {
+        &self.towns
+    }
+
+    /// Mutable access to the owned CP town table.
+    pub fn towns_mut(&mut self) -> &mut TownTable {
+        &mut self.towns
+    }
+
+    /// Shared access to the owned scenario store.
+    pub fn scenario(&self) -> &ScenarioStore {
+        &self.scenario
+    }
+
+    /// Mutable access to the owned scenario store.
+    pub fn scenario_mut(&mut self) -> &mut ScenarioStore {
+        &mut self.scenario
+    }
+
+    /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
+    /// refreshes and saved-id syncs never re-enter `with_world`.
+    pub(crate) fn with_unit_store_ctx<R>(&mut self, f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>) -> R) -> R {
+        let mut ctx = crate::units::store::StoreCtx::new(&mut self.unit_store, &self.goals, &mut self.units);
+        f(&mut ctx)
     }
 }
 
