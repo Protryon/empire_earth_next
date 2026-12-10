@@ -269,13 +269,21 @@ pub struct GameHost {
     /// `gMiniMap`
     pub g_mini_map: fn() -> *mut c_void,
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
-    pub preload_post: fn(u32, i32, i32),
+    pub preload_post: fn(PreloadPost),
     /// `gUserInterface`
     pub g_user_interface: fn() -> *mut *mut c_void,
     /// `gAEManager` (the object)
     pub g_ae_manager: fn() -> *mut u8,
     /// `gEEAIRegionSize` (a `long&`: the path manager's member)
     pub g_ai_region_size: fn() -> *const i32,
+}
+
+/// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).
+#[derive(Clone, Copy, Debug)]
+pub struct PreloadPost {
+    pub message: u32,
+    pub player: i32,
+    pub value: i32,
 }
 
 static HOST: OnceLock<&'static GameHost> = OnceLock::new();

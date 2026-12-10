@@ -559,7 +559,7 @@ use crate::astar::cm_unit::PATH_NON_SPACE;
 /// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`.
 pub(crate) fn preload_post(message: u32, player: u64, value: i32) {
     let id = player_id_of(player) as i32;
-    (crate::host::game().preload_post)(message, id, value);
+    (crate::host::game().preload_post)(crate::host::PreloadPost { message, player: id, value });
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)

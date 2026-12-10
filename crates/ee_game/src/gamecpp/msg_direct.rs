@@ -230,16 +230,11 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
 
 /// `gDataPreLoading->Post*(player, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
 /// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`; the object's `mThread` is at its address.
-pub(crate) fn preload_post(message: u32, player: i32, value: i32) {
+pub(crate) fn preload_post(post: ee_sim::host::PreloadPost) {
     let preloading = get!(gDataPreLoading) as *const *mut EeTsThread;
     // SAFETY: the live preloading object's first member
     let thread = *super::records::at_head_mut(preloading as usize, 0);
-    thread_post(thread, message, player as isize as usize, value as isize as usize);
-}
-
-/// `gDataPreLoading->PostUnloadUnitClass(player, class)` (0x409) or `PostLoadUnitClass` (0x404).
-pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
-    preload_post(if load { 0x404 } else { 0x409 }, player as i32, class as i32);
+    thread_post(thread, post.message, post.player as isize as usize, post.value as isize as usize);
 }
 
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).
