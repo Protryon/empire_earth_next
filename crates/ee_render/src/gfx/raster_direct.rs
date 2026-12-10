@@ -27,10 +27,6 @@ use crate::ge::rastobj::{
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
 use crate::ge::smallobj::{ee_ge_mat_get, EeGeMat, EeGeMatField};
-use crate::ge::texobj_tex::{
-    ee_ge_tex_dereference, ee_ge_tex_frame_texture, ee_ge_tex_get, ee_ge_tex_set_frame, ee_ge_tex_set_stage,
-    EeGeTexStageField, EeGeTexVal, EeGeTexture,
-};
 use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField, EeGeVertexArray};
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
@@ -39,7 +35,8 @@ use crate::gfx::raster::{EeGfxFogAttributes, EeGfxGeModel, EeGfxModel, EeGfxObje
 use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::ModelDrawState;
-use crate::renderer::textures::MaterialTexture;
+use crate::renderer::models::AddressMode;
+use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
 
 /// A GE model (`GEModel*`, the drawers' live model).
 type GeModel = EeGfxGeModel;
@@ -77,11 +74,6 @@ fn vertices(m: GeModel) -> *mut EeGeVertexArray {
     unsafe { (*(*ptr(m, EeGeModPtr::VertexArrays).cast::<*const cppobj::CppArray>())).rust.cast::<EeGeVertexArray>() }
 }
 
-fn texture(t: EeGfxTexture) -> *mut EeGeTexture {
-    // SAFETY: a live GETexture
-    unsafe { cppobj::counted::<EeGeTexture>(t as usize) }
-}
-
 fn internal0(m: GeModel) -> GeTransformation {
     // SAFETY: the model's per-frame transformations
     unsafe { *ptr(m, EeGeModPtr::InternalTransforms).cast::<GeTransformation>() }
@@ -100,6 +92,21 @@ fn with_built<R>(f: impl FnOnce(&mut BuiltModels) -> R) -> R {
         static BUILT: std::cell::RefCell<BuiltModels> = std::cell::RefCell::default();
     }
     BUILT.with(|b| f(&mut b.borrow_mut()))
+}
+
+/// `f` on the renderer's animated textures (the textures' frames and stages: R4.5b step 5).
+#[cfg(not(test))]
+fn with_animated<R>(f: impl FnOnce(&mut AnimatedTextures) -> R) -> R {
+    crate::gx::ffi::with_renderer(|r| f(r.animated_textures_mut()))
+}
+
+// the test builds have no GX: the animated textures are the test thread's
+#[cfg(test)]
+pub(crate) fn with_animated<R>(f: impl FnOnce(&mut AnimatedTextures) -> R) -> R {
+    thread_local! {
+        static ANIMATED: std::cell::RefCell<AnimatedTextures> = std::cell::RefCell::default();
+    }
+    ANIMATED.with(|a| f(&mut a.borrow_mut()))
 }
 
 /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust (flags 1: a vertex
@@ -278,23 +285,15 @@ pub(crate) fn bounding_volumes(m: EeGfxModel) -> Option<ModelVolumes> {
     }
 }
 
-/// What a material holding the texture `t` shows (the table's resolver, `EeGfxRaster::material_texture`).
-type TextureOf = unsafe fn(EeGfxTexture) -> Option<MaterialTexture>;
-
-fn texture_of(t: EeGfxTexture, resolve: TextureOf) -> Option<MaterialTexture> {
-    // SAFETY: a live GETexture (the draws'), or null
-    unsafe { resolve(t) }
-}
-
 /// `GetMaterial(0)->SetTexture(texture, screen)` (in the draw state: R4.5b step 2).
-pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
-    let texture = texture_of(t, resolve);
+pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxTexture) {
+    let texture = t.material();
     edit_draw(m, |d, path| d.set_material_texture(path, 0, texture));
 }
 
 /// `SetTexture(texture, screen)`: every material's, the sub-models' too (in the draw state).
-pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
-    let texture = texture_of(t, resolve);
+pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxTexture) {
+    let texture = t.material();
     // the paths of `m` and of all its sub-models below it, each with its material count
     let paths = match m {
         EeGfxModel::Ge(p) => {
@@ -505,14 +504,20 @@ pub(crate) fn sub_model_offset(m: EeGfxModel, scale: f32) -> GeTransformation {
     t
 }
 
+/// `GetFrameCount` of a texture: its animated texture's frames; a fixed frame of one has none of its own (the
+/// original's frame textures had no frame array).
 fn frame_count(t: EeGfxTexture) -> u32 {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_get(texture(t), EeGeTexVal::FrameCount) as u32 }
+    match t.material() {
+        Some(m) if m.frame.is_none() => with_animated(|a| a.frame_count(m.texture)),
+        _ => 0,
+    }
 }
 
-fn frame_texture(t: EeGfxTexture, frame: u32) -> EeGfxTexture {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_frame_texture(&*texture(t), frame) }
+/// `GetFrameTexture(frame)` (format 0) of a texture with `frame` in its frames: frame 0 is the texture itself, any
+/// other that fixed frame of it.
+fn frame_texture(t: EeGfxTexture, frame: u32) -> Option<MaterialTexture> {
+    let m = t.material()?;
+    Some(if frame == 0 { m } else { MaterialTexture { texture: m.texture, frame: Some(frame) } })
 }
 
 fn texture_index(mat: *mut EeGeMat) -> u32 {
@@ -522,13 +527,12 @@ fn texture_index(mat: *mut EeGeMat) -> u32 {
 
 /// A unit model's frame textures (EEROUnits::DrawUnitModel 0x515cc7: past the frame count, frame 0): for each
 /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
-/// the draw state as `resolve` gives each frame's texture. (The original set the sub-models' frames again for
-/// each material after the first: the same frames each time.) A unit's loaded (GE) model: nothing for a built one
-/// (one material).
-pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
+/// the draw state. (The original set the sub-models' frames again for each material after the first: the same
+/// frames each time.) A unit's loaded (GE) model: nothing for a built one (one material).
+pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture) {
     let EeGfxModel::Ge(p) = m else { return };
     let count = val(p, EeGeModVal::MaterialCount);
-    if t.is_null() || count <= 1 {
+    if t.is_none() || count <= 1 {
         return;
     }
     let own = own_path(m);
@@ -536,8 +540,9 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf)
     let mut sets = Vec::new();
     for i in 1..count {
         let index = texture_index(material(p, i));
-        let frame = if index < frames { frame_texture(t, index) } else { frame_texture(t, 0) };
-        sets.push((own.clone(), i, texture_of(frame, resolve)));
+        // (past the frames, frame 0: none for a fixed frame's texture, which has no frames)
+        let frame = if index < frames { frame_texture(t, index) } else { frame_texture(t, 0).filter(|_| frames > 0) };
+        sets.push((own.clone(), i, frame));
     }
     for s in 0..val(p, EeGeModVal::SubModelCount) as u32 {
         let sub = ge_sub_model(p, s);
@@ -546,7 +551,7 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf)
         for j in 0..val(sub, EeGeModVal::MaterialCount) {
             let index = texture_index(material(sub, j));
             if index < frames {
-                sets.push((path.clone(), j, texture_of(frame_texture(t, index), resolve)));
+                sets.push((path.clone(), j, frame_texture(t, index)));
             }
         }
     }
@@ -557,23 +562,18 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf)
     });
 }
 
+/// `SetFrame(frame)`: the frame the renderer's texture shows from now (a fixed frame's texture follows no frame).
 pub(crate) fn texture_frame(t: EeGfxTexture, frame: u32) {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_set_frame(texture(t), frame as u32) }
+    if let Some(m) = t.material().filter(|m| m.frame.is_none()) {
+        with_animated(|a| a.set_frame(m.texture, frame));
+    }
 }
 
+/// `SetStageTextureAddressingMode(kAddressingWrap)`: the renderer's texture sampled wrapped from now.
 pub(crate) fn texture_wrap(t: EeGfxTexture) {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_set_stage(texture(t), EeGeTexStageField::TextureAddressingMode, 2) }
-}
-
-pub(crate) fn texture_reference(t: EeGfxTexture) {
-    reference_counted(t)
-}
-
-pub(crate) fn texture_dereference(t: EeGfxTexture) {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_dereference(texture(t)) }
+    if let Some(m) = t.material() {
+        with_animated(|a| a.set_address_mode(m.texture, AddressMode::Wrap));
+    }
 }
 
 /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).

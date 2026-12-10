@@ -53,7 +53,7 @@ impl Effect2DHost for Host {
         0.0
     }
     fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn spawn_point(&mut self, kind: u32) -> Ge3DPoint {
         self.calls.push(format!("spawn {kind}"));
@@ -65,7 +65,7 @@ impl Effect2DHost for Host {
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
 }
 

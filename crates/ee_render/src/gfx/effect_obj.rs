@@ -31,7 +31,7 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, ModelVolumes};
+use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxRaster, ModelVolumes};
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
@@ -208,6 +208,9 @@ pub struct EeGfxEffectWorld {
     pub terrain: fn() -> &'static ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
     pub raster: *const EeGfxRaster,
+    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
+    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
+    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
     pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
     /// the weather storms' map
@@ -1332,8 +1335,8 @@ fn a_set_part(context: *mut c_void, index: u32, part: *const EeGfx2DPart) {
 fn a_part_frames(context: *mut c_void, index: u32) -> EeGfxFrames {
     Gobj(obj(e_of(context)).parts[index as usize].object as usize).frames(0)
 }
-fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxTexture {
-    Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0) as EeGfxTexture
+fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxGeTexture {
+    Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0) as EeGfxGeTexture
 }
 fn a_parts_snapshot(context: *mut c_void) {
     for p in &mut obj(e_of(context)).parts {
@@ -1892,14 +1895,15 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
     let raster = unsafe { &*world().raster };
     for (texture, effects) in entries {
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_begin(raster, texture as *mut c_void);
+            // SAFETY: the queued effects' graphic object's texture (the queue's key), kept while they are queued
+            let texture = unsafe { (world().ge_texture)(texture as EeGfxGeTexture) };
+            crate::gfx::ffi::ee_gfx_effect_batches_begin(texture);
         }
         for e in effects {
             crate::gfx::effect_obj::ee_gfx_effect_call_arg(e as EffectPtr, op, std::ptr::null_mut());
         }
         if pass != 3 {
             crate::gfx::ffi::ee_gfx_effect_batches_flush(raster);
-            crate::gfx::ffi::ee_gfx_effect_batches_end(raster);
         }
     }
 }

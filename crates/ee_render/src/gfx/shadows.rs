@@ -239,7 +239,7 @@ mod tests {
         EeGfxUnitShadow {
             transformation: t,
             model: EeGfxModel::NULL,
-            texture: std::ptr::null_mut(),
+            texture: EeGfxTexture::NONE,
             category: 1,
             shadow_scale: 0.5,
             ground_z: ground,
@@ -285,7 +285,7 @@ mod tests {
     fn only_shadows_with_a_scale_are_drawn() {
         let mut x = LogRaster::default();
         let s = |scale| EeGfxShadow {
-            texture: std::ptr::null_mut(),
+            texture: EeGfxTexture::NONE,
             location: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
             scale,
             opacity: 0.5,

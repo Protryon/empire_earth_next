@@ -263,6 +263,7 @@ fn glow_rows(_: *mut c_void) -> u32 {
 
 fn world() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
+        ge_texture: super::ro_models::ge_texture,
         unit_reference,
         unit_release,
         unit_by_id,

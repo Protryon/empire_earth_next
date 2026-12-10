@@ -319,7 +319,7 @@ pub trait Effect3DHost {
     }
     /// the tests' hosts that draw no explosion or wave answer nothing
     fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
         EeGfxUnitTile::default()
@@ -515,7 +515,8 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().model()
     }
     fn texture(&mut self) -> EeGfxTexture {
-        self.ask().texture_at(0)
+        // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
+        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(0)) }
     }
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
         let (move_to, context) = (self.move_to, self.context);
@@ -582,7 +583,8 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         (self.spawn)(self.context, point)
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        self.ask().texture_at(index)
+        // SAFETY: as `texture`
+        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(index)) }
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
         self.ask().with_views(|w, u, _| effect_views::unit_tile(w, u))
@@ -1093,7 +1095,7 @@ mod tests {
             EeGfxModel::NULL
         }
         fn texture(&mut self) -> EeGfxTexture {
-            std::ptr::null_mut()
+            EeGfxTexture::NONE
         }
         fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {
             self.calls.push("follow".into());

@@ -40,7 +40,7 @@ impl Effect3DHost for Host {
         EeGfxModel::NULL
     }
     fn texture(&mut self) -> EeGfxTexture {
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
@@ -154,7 +154,7 @@ fn the_set_up_reads_the_settings_and_builds_the_raindrop_once() {
     assert_eq!(
         x.calls,
         vec![
-            "texture textures\\raindrop 16 true 1 1 0 false",
+            "texture textures\\raindrop 16 true 1 1 0",
             "create EEE3DRainDropModel 1 3 0 1",
             "store 1 3 1",
             "ranges 1 1 3",

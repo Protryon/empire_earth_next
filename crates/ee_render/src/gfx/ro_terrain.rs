@@ -8,7 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::Mutex;
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -89,10 +89,8 @@ const CLOUD_TEXTURE: usize = 0;
 const STAR_TEXTURE: usize = 1;
 const AREA_EFFECT: usize = 2;
 const CIRCLE_AREA_EFFECT: usize = 3;
-#[allow(clippy::declare_interior_mutable_const)]
-const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static MODELS: [BuiltSlot; 4] = [BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new()];
-static TEXTURES: [AtomicPtr<c_void>; 4] = [NONE; 4];
+static TEXTURES: Mutex<[EeGfxTexture; 4]> = Mutex::new([EeGfxTexture::NONE; 4]);
 
 fn get(i: usize) -> EeGfxModel {
     MODELS[i].get()
@@ -100,12 +98,15 @@ fn get(i: usize) -> EeGfxModel {
 fn set(i: usize, m: EeGfxModel) {
     MODELS[i].set(m)
 }
+fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 4]> {
+    TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
+}
 #[cfg(test)]
 fn texture(i: usize) -> EeGfxTexture {
-    TEXTURES[i].load(Ordering::Relaxed)
+    textures()[i]
 }
 fn set_texture(i: usize, t: EeGfxTexture) {
-    TEXTURES[i].store(t, Ordering::Relaxed)
+    textures()[i] = t;
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
@@ -148,7 +149,6 @@ fn sky_texture<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia, mip_filter: u32) -> 
         mip_filter,
         mip_bias: 0.0,
         addressing: ADDRESSING_WRAP,
-        reference: true,
     }
 }
 
@@ -232,7 +232,6 @@ fn area_texture(op: u32) -> EeGfxTextureLoad {
         mip_filter: MIP_FILTER_NONE,
         mip_bias: 0.0,
         addressing: ADDRESSING_WRAP,
-        reference: true,
     }
 }
 
@@ -254,28 +253,17 @@ pub fn create_sky_model<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) -> EeGfxTer
     EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }
 }
 
-/// `ReleaseSkyModels` (0x5138d2): every model and texture dereferenced and forgotten.
+/// `ReleaseSkyModels` (0x5138d2): every model dereferenced and forgotten, the textures forgotten (the renderer's,
+/// kept by it: the original's texture dereferences have nothing to drop).
 pub fn release_sky_models<R: Raster>(x: &mut R) {
-    // (the original's order: the sky, the cloud and its texture, the stars and theirs, the area-effect textures)
-    let models = |i: usize| MODELS[i].take();
-    let textures = |i: usize| TEXTURES[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
-    let none = std::ptr::null_mut();
-    let release = [
-        (models(SKY), none),
-        (models(CLOUD), textures(CLOUD_TEXTURE)),
-        (models(OUTER_STAR), none),
-        (models(INNER_STAR), textures(STAR_TEXTURE)),
-        (EeGfxModel::NULL, textures(AREA_EFFECT)),
-        (EeGfxModel::NULL, textures(CIRCLE_AREA_EFFECT)),
-    ];
-    for (model, texture) in release {
+    // (the original's order: the sky, the cloud, the stars)
+    for i in [SKY, CLOUD, OUTER_STAR, INNER_STAR] {
+        let model = MODELS[i].take();
         if !model.is_null() {
             x.model_dereference(model);
         }
-        if !texture.is_null() {
-            x.texture_dereference(texture);
-        }
     }
+    *textures() = [EeGfxTexture::NONE; 4];
 }
 
 /// The frame's facts for the sky and clouds.
@@ -660,16 +648,15 @@ mod tests {
         assert_eq!(
             textures,
             [
-                "texture textures\\stars 32 true 1 2 2 true",
-                "texture textures\\fx_cloudtexture 32 true 1 2 2 true",
-                "texture textures\\AreaEffect 16 false 0 0 2 true",
-                "texture textures\\CircleAreaEffect 16 false 0 0 2 true",
+                "texture textures\\stars 32 true 1 2 2",
+                "texture textures\\fx_cloudtexture 32 true 1 2 2",
+                "texture textures\\AreaEffect 16 false 0 0 2",
+                "texture textures\\CircleAreaEffect 16 false 0 0 2",
             ]
         );
         release_sky_models(&mut x);
-        assert!(get(SKY).is_null() && get(CLOUD).is_null() && texture(AREA_EFFECT).is_null());
+        assert!(get(SKY).is_null() && get(CLOUD).is_null() && texture(AREA_EFFECT).is_none());
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
-        assert_eq!(x.calls.iter().filter(|c| c.starts_with("texture dereference")).count(), 4);
     }
 
     #[test]
