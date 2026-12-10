@@ -120,7 +120,6 @@ mod imp {
     use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
     use ee_base::math::types::{GeColor, GeRectangle, GeVector};
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
-    use ee_render::dx7::rastobj::ee_dx7r_add_light;
     use ee_render::dx7::surfobj::{ee_dx7sf_lock, ee_dx7sf_unlock};
     use ee_render::ge::cppobj::{self, plain};
     use ee_render::ge::game_hosts::ee_ge_game_prim_new;
@@ -146,44 +145,53 @@ mod imp {
         globals::get!(gRasterizer) as usize
     }
 
-    /// The scene's one light and its index in the rasterizer; the DX7 rasterizer keeps the light's address.
-    struct SceneLight(std::cell::UnsafeCell<Option<EeGeLight>>, std::cell::UnsafeCell<u32>);
-    // SAFETY: the graphics thread alone reads and writes it
-    unsafe impl Sync for SceneLight {}
-    static LIGHT: SceneLight = SceneLight(std::cell::UnsafeCell::new(None), std::cell::UnsafeCell::new(0));
+    /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).
+    static LIGHT: std::sync::Mutex<Option<(EeGeLight, u32)>> = std::sync::Mutex::new(None);
 
-    fn light_mut<'a>() -> &'a mut EeGeLight {
-        // SAFETY: the graphics thread's light, made on first use
-        unsafe { (*LIGHT.0.get()).get_or_insert_with(EeGeLight::new) }
-    }
-
-    fn light() -> *mut EeGeLight {
-        light_mut() as *mut EeGeLight
+    fn with_light<R>(f: impl FnOnce(&mut EeGeLight, &mut u32) -> R) -> R {
+        let mut guard = LIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        let (light, slot) = guard.get_or_insert_with(|| (EeGeLight::new(), 0));
+        f(light, slot)
     }
 
     pub(crate) fn light_set_attenuation(which: u8, v: f32) {
-        let l = light_mut();
-        match which {
+        with_light(|l, _| match which {
             0 => l.attenuation0 = v,
             1 => l.attenuation1 = v,
             _ => l.attenuation2 = v,
-        }
+        });
     }
 
     pub(crate) fn light_set_style(style: u32) {
-        light_mut().style = style;
+        with_light(|l, _| l.style = style);
     }
 
     pub(crate) fn light_set_color(c: [f32; 3]) {
-        ee_ge_light_set_color(light_mut(), c);
+        with_light(|l, _| ee_ge_light_set_color(l, c));
     }
 
     pub(crate) fn light_set_intensity(v: f32) {
-        ee_ge_light_set_intensity(light_mut(), v);
+        with_light(|l, _| ee_ge_light_set_intensity(l, v));
     }
 
     pub(crate) fn light_set_direction(d: [f32; 3]) {
-        ee_ge_light_set_direction(light_mut(), d);
+        with_light(|l, _| ee_ge_light_set_direction(l, d));
+    }
+
+    /// `AddLight(light)` (its slot kept) or `UpdateLight(slot, light)` on the renderer's scene lights.
+    pub(crate) fn rast_light(update: bool) {
+        use ee_render::renderer::lights::LIGHT_SLOTS;
+        with_light(|l, slot| {
+            let light = l.scene_light();
+            ee_render::gx::ffi::with_renderer(|r| {
+                let lights = r.scene_lights_mut();
+                if update {
+                    lights.update(*slot, light);
+                } else {
+                    *slot = lights.add(light).unwrap_or(LIGHT_SLOTS as u32);
+                }
+            });
+        });
     }
 
     struct Scene {
@@ -312,7 +320,6 @@ mod imp {
 
     /// Unified GE/DX7 call bridge for the graphics thread's live render objects.
     enum GfxCmd<'a> {
-        RastLight(bool),
         ScreenLine(f32, f32, f32, f32, f32, f32),
         WindowSize(bool),
         TargetSize(bool),
@@ -345,19 +352,6 @@ mod imp {
         // SAFETY: live graphics-thread GE/DX7 objects owned by the game/scene globals
         unsafe {
             match cmd {
-                GfxCmd::RastLight(false) => {
-                    ee_dx7r_add_light(ge::dx7r(rasterizer()), light().cast(), screen_index(), LIGHT.1.get());
-                    0
-                }
-                GfxCmd::RastLight(true) => {
-                    ee_render::dx7::rastobj::EeDx7Rasterizer::update_light(
-                        ge::dx7r(rasterizer()),
-                        *LIGHT.1.get(),
-                        light().cast(),
-                        screen_index(),
-                    );
-                    0
-                }
                 GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1) => {
                     let mut prim = ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line);
                     ee_ge_prim_set_xy(prim, 0, &Ge2DPoint { x: x0, y: y0 });
@@ -439,9 +433,6 @@ mod imp {
         }
     }
 
-    pub(crate) fn rast_light(update: bool) {
-        exec(GfxCmd::RastLight(update));
-    }
     pub(crate) fn draw_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, op0: f32, op1: f32) -> i32 {
         exec(GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1)) as i32
     }

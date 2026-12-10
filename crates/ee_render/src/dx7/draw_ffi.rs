@@ -11,7 +11,7 @@ use core::ffi::{c_char, c_void};
 
 use crate::dx7::draw::*;
 use crate::dx7::draw2d::{self, Draw2DHost, TextHost, TextInfo, TextRect};
-use crate::dx7::gx::{device_light, yield_now, RawDevice, RawGx, RawHost};
+use crate::dx7::gx::{yield_now, RawDevice, RawGx, RawHost};
 use crate::dx7::rastobj::{EeDx7RastOp, EeDx7Rasterizer};
 use crate::dx7::state::ScreenState;
 use crate::dx7::vertex::Dx7StdColorVertex;
@@ -169,16 +169,13 @@ pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: u32, rhom
 /// visible tile row: `visible_rows` is the terrain's count).
 pub unsafe fn ee_dx7r_light_terrain(
     rast: *mut EeDx7Rasterizer,
-    screen: u32,
     visible_rows: usize,
 ) -> Option<crate::renderer::terrain::TerrainLights> {
     if visible_rows == 0 {
         return None;
     }
     let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
-    let device = (&*rast).device_of(screen);
-    let lights: Vec<_> =
-        (0..8u32).filter(|&i| EeDx7Rasterizer::light_in_use(i as usize)).map(|i| device_light(device, i)).collect();
+    let lights = crate::gx::ffi::with_renderer(|r| r.scene_lights().terrain_lights());
     Some(crate::renderer::terrain::TerrainLights::gather([c.red, c.green, c.blue], lights))
 }
 
@@ -383,7 +380,7 @@ pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f3
 // ---- the new renderer's reads of dynamic models and GE screen state
 
 /// The units' scene's state now (what the classic model draw would draw in): GE's screen state (lighting, colour
-/// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and lights in use, the culling and the
+/// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and the scene's lights, the culling and the
 /// viewport's depth range. When `texture` is non-zero, also returns that texture's stage settings
 /// `(mip_map_bias, address_mode, color_mode, alpha_mode)`.
 ///
@@ -397,21 +394,13 @@ pub unsafe fn ge_model_state(
     crate::renderer::models::ModelState,
     (f32, crate::renderer::models::AddressMode, crate::renderer::models::StageOp, crate::renderer::models::StageOp),
 ) {
-    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelLight, ModelState, StageOp};
+    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelState, StageOp};
     let r = &*rast;
     let s = &*r.ge_record(screen);
     let lighting = (s.lighting != 0).then(|| {
         let c = *crate::ge::rastobj::ee_ge_rast_color(r.base(), true);
         let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0).clamp(0, 255) as f32 / 255.0;
-        let device = r.device_of(screen);
-        let lights = (0..8u32)
-            .filter(|&i| EeDx7Rasterizer::light_in_use(i as usize))
-            .map(|i| super::gx::device_light_specular(device, i))
-            .filter(|&(kind, diffuse, specular, _)| {
-                kind == crate::renderer::terrain::LIGHT_DIRECTIONAL && (diffuse != [0.0; 3] || specular != [0.0; 3])
-            })
-            .map(|(_, diffuse, specular, d)| ModelLight { diffuse, specular, to_light: [-d[0], -d[1], -d[2]] })
-            .collect();
+        let lights = crate::gx::ffi::with_renderer(|r| r.scene_lights().model_lights());
         Lighting { ambient: [byte(c.red), byte(c.green), byte(c.blue)], lights }
     });
     let fog = (s.fog_state == 1).then(|| crate::renderer::terrain::Fog {

@@ -22,9 +22,7 @@ use crate::ge::viewport::GeViewport;
 
 use crate::dx7::api::*;
 use crate::dx7::gx::{direct_draw_enumerate, RawDevice, RawGx, RawHost};
-use crate::dx7::raster::{
-    self, view_and_projection, EnumerationHost, Flavor, FrameStats, LightParams, RasterHost, LIGHT_SLOTS,
-};
+use crate::dx7::raster::{self, view_and_projection, EnumerationHost, Flavor, FrameStats, RasterHost};
 use crate::dx7::screen::VideoMode;
 use crate::dx7::state::{self, ScreenState, StageView};
 
@@ -117,8 +115,6 @@ pub struct EeDx7Rasterizer {
     activation: (u32, usize, usize),
 }
 
-/// `gLightsInUse`: the D3D light slots in use, shared by every screen and rasterizer.
-static LIGHTS_IN_USE: Mutex<[u32; LIGHT_SLOTS]> = Mutex::new([0; LIGHT_SLOTS]);
 /// `sWaterTime`: the water animation clock `TransformToCamera` advances.
 static WATER_TIME: Mutex<f32> = Mutex::new(0.0);
 
@@ -496,7 +492,8 @@ impl EeDx7Rasterizer {
                 dx(p, screen).mVertexBuffer = NULL;
             }
             if !dx(p, screen).mDevice.is_null() {
-                Self::remove_all_lights(p, screen);
+                // the device's lights (`RemoveAllLights`): the renderer's scene lights
+                crate::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
                 RawGx.device_release(dx(p, screen).mDevice);
                 dx(p, screen).mDevice = NULL;
             }
@@ -555,58 +552,6 @@ impl EeDx7Rasterizer {
     pub fn card_flags(&self, screen: u32) -> (bool, bool) {
         let state = &self.screens[screen as usize];
         (state.mCanModulateTextureAlpha, state.mDirtyRectangleSupport)
-    }
-
-    // ---- lights ---------------------------------------------------------------------------------------------------------
-
-    /// The fields `AddLight`/`UpdateLight` read from a `GELight` (its record is Rust's: ee_render ge light.rs).
-    ///
-    /// # Safety
-    /// `light` is a live C++ `GELight`.
-    unsafe fn light_params(light: H) -> LightParams {
-        (*light.cast::<crate::ge::light::EeGeLight>()).params()
-    }
-
-    /// `AddLight`: (result, the slot).
-    ///
-    /// # Safety
-    /// As `begin_scene`; `light` is a C++ `GELight`.
-    pub unsafe fn add_light(p: *mut Self, light: H, screen: u32) -> (i32, u32) {
-        let (params, device) = (Self::light_params(light), rs(p).device_of(screen));
-        let mut in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
-        raster::add_light(&mut RawGx, device, &mut in_use, &params)
-    }
-
-    /// `UpdateLight`.
-    ///
-    /// # Safety
-    /// As `add_light`.
-    pub unsafe fn update_light(p: *mut Self, index: u32, light: H, screen: u32) -> i32 {
-        let (params, device) = (Self::light_params(light), rs(p).device_of(screen));
-        let in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
-        raster::update_light(&mut RawGx, device, &in_use, index, &params)
-    }
-
-    /// `RemoveLight`.
-    pub fn remove_light(&self, index: u32, screen: u32) -> i32 {
-        let device = self.device_of(screen);
-        let mut in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
-        raster::remove_light(&mut RawGx, device, &mut in_use, index)
-    }
-
-    /// `RemoveAllLights`.
-    ///
-    /// # Safety
-    /// As `begin_scene`.
-    pub unsafe fn remove_all_lights(p: *mut Self, screen: u32) -> i32 {
-        let device = rs(p).device_of(screen);
-        let mut in_use = LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner());
-        raster::remove_all_lights(&mut RawGx, device, &mut in_use)
-    }
-
-    /// Whether slot `index` is in use (`gLightsInUse[index] != 0`).
-    pub(crate) fn light_in_use(index: usize) -> bool {
-        LIGHTS_IN_USE.lock().unwrap_or_else(|e| e.into_inner())[index] != 0
     }
 
     // ---- transforms, target, viewport ----------------------------------------------------------------------------------
@@ -1188,13 +1133,6 @@ pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: u32, dirty: boo
     } else {
         modulate
     }
-}
-
-/// `AddLight`: `light` is a `GELight`.
-pub unsafe fn ee_dx7r_add_light(p: *mut EeDx7Rasterizer, light: *mut c_void, screen: u32, out_index: *mut u32) -> i32 {
-    let (result, index) = EeDx7Rasterizer::add_light(p, light, screen);
-    *out_index = index;
-    result
 }
 
 pub unsafe fn ee_dx7r_set(p: *mut EeDx7Rasterizer, which: EeDx7RastSet, value: u32, screen: u32) {
