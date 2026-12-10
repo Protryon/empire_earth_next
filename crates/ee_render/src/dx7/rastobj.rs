@@ -1098,24 +1098,6 @@ pub unsafe fn ee_dx7r_deactivate(p: *mut EeDx7Rasterizer) -> i32 {
     K_OK
 }
 
-/// `Clear` (`color` a `GEColor`) or, `color` NULL, `ClearZBuffer` to `z`; `rect` is left, top, right, bottom.
-pub unsafe fn ee_dx7r_clear(
-    p: *mut EeDx7Rasterizer,
-    ge_rect: *const [f32; 4],
-    color: *const EeGeRastColor,
-    z: f32,
-    screen: u32,
-) -> i32 {
-    // a GERectangle's members (bottom, left, right, top) as left, top, right, bottom
-    let [bottom, left, right, top] = *ge_rect;
-    let rect = [left, top, right, bottom];
-    let r = &*p;
-    match color.as_ref() {
-        Some(c) => r.clear(rect, [c.red, c.green, c.blue], screen),
-        None => r.clear_z(rect, z, screen),
-    }
-}
-
 /// `GetTotalVideoMemory` (`total`) or `GetAvailableVideoMemory`: `out` is written on success only.
 pub unsafe fn ee_dx7r_video_memory(p: *mut EeDx7Rasterizer, screen: u32, total: bool, out: *mut u32) -> i32 {
     let (result, t, f) = EeDx7Rasterizer::video_memory(p, screen);
