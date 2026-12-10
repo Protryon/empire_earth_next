@@ -9,8 +9,6 @@
 //!
 //! Drawn only (the renderer's thread): nothing here is simulation state.
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -19,8 +17,8 @@ use crate::geval::vertarr::{float_to_long, rgba};
 use crate::gfx::effects::{self, EeGfxColor, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
-    EeGfxModel, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
-    ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW,
+    EE_GFX_SPRITE_GROUND, ZBUFFER_TEST_ONLY,
 };
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 
@@ -112,7 +110,7 @@ pub fn release_vertices() {
 }
 
 /// `BeginEffectBatches` (0x102724): both batches empty with `texture`, referenced once for each.
-pub fn begin<R: Raster + ?Sized>(x: &mut R, texture: EeGfxModel) {
+pub fn begin<R: Raster + ?Sized>(x: &mut R, texture: EeGfxTexture) {
     with(EE_GFX_BATCH_CAMERA, |b| b.texture = texture as usize);
     with(EE_GFX_BATCH_GROUND, |b| b.texture = texture as usize);
     if !texture.is_null() {
@@ -129,7 +127,7 @@ pub fn begin<R: Raster + ?Sized>(x: &mut R, texture: EeGfxModel) {
 
 /// `EndEffectBatches` (0x102f20): both references dropped through the camera batch's texture.
 pub fn end<R: Raster + ?Sized>(x: &mut R) {
-    let texture = get(EE_GFX_BATCH_CAMERA).texture as EeGfxModel;
+    let texture = get(EE_GFX_BATCH_CAMERA).texture as EeGfxTexture;
     if !texture.is_null() {
         x.texture_dereference(texture);
         x.texture_dereference(texture);
@@ -160,7 +158,7 @@ pub fn flush<R: Raster + ?Sized>(x: &mut R, which: u32) {
         x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
         x.lighting(EeGfxLighting::Prelit);
     }
-    x.batch_draw(which, b.count, b.texture as EeGfxModel);
+    x.batch_draw(which, b.count, b.texture as EeGfxTexture);
     if camera {
         x.set_fog(fog);
     }
@@ -283,11 +281,11 @@ pub fn ground_strip<R: Raster + ?Sized>(
 
 /// The shared plane models: [0] on the ground facing up (0x4e8df4), [1] standing facing -y (0x4e8df8, the 2D
 /// effects' quad), each referenced.
-static PLANES: [AtomicPtr<c_void>; 2] = [AtomicPtr::new(std::ptr::null_mut()), AtomicPtr::new(std::ptr::null_mut())];
+static PLANES: [BuiltSlot; 2] = [BuiltSlot::new(), BuiltSlot::new()];
 
-/// A shared plane model (null before `create_planes`).
+/// A shared plane model (none before `create_planes`).
 pub fn plane_model(standing: bool) -> EeGfxModel {
-    PLANES[standing as usize].load(Ordering::Acquire)
+    PLANES[standing as usize].get()
 }
 
 /// `CreatePlaneModels` (0x1030ab): the horizontal plane, then the standing one, each replacing (dereferencing) the
@@ -295,7 +293,7 @@ pub fn plane_model(standing: bool) -> EeGfxModel {
 /// bounding volumes.
 pub fn create_planes<R: Raster + ?Sized>(x: &mut R) {
     for standing in [false, true] {
-        let old = PLANES[standing as usize].swap(std::ptr::null_mut(), Ordering::AcqRel);
+        let old = PLANES[standing as usize].take();
         if !old.is_null() {
             x.model_dereference(old);
         }
@@ -305,14 +303,14 @@ pub fn create_planes<R: Raster + ?Sized>(x: &mut R) {
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
         x.model_bounds(model);
-        PLANES[standing as usize].store(model, Ordering::Release);
+        PLANES[standing as usize].set(model);
     }
 }
 
 /// `ReleasePlaneModels` (0x104275): the horizontal plane, then the standing one, dereferenced.
 pub fn release_planes<R: Raster + ?Sized>(x: &mut R) {
     for standing in [false, true] {
-        let old = PLANES[standing as usize].swap(std::ptr::null_mut(), Ordering::AcqRel);
+        let old = PLANES[standing as usize].take();
         if !old.is_null() {
             x.model_dereference(old);
         }
@@ -322,7 +320,7 @@ pub fn release_planes<R: Raster + ?Sized>(x: &mut R) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::raster::{LogRaster, EE_GFX_SPRITE_BLENDED};
+    use crate::gfx::raster::{log_id, LogRaster, EE_GFX_SPRITE_BLENDED};
 
     /// The batches and planes are the process's: one test at a time.
     static LOCK: Mutex<()> = Mutex::new(());
@@ -333,7 +331,7 @@ mod tests {
     fn a_full_batch_is_drawn_before_its_next_quad() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut x = LogRaster::default();
-        begin(&mut x, 7 as EeGfxModel);
+        begin(&mut x, 7 as EeGfxTexture);
         let p = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         for i in 0..0x200 {
             sprite(&mut x, EE_GFX_SPRITE_GROUND, &p, WHITE, 0.0, 1.0, 1.0, 1.0, if i == 5 { 0.25 } else { 0.5 });
@@ -400,7 +398,7 @@ mod tests {
         let mut x = LogRaster::default();
         create_planes(&mut x);
         let (ground, standing) = (plane_model(false), plane_model(true));
-        assert_eq!((ground as usize, standing as usize), (1, 2));
+        assert_eq!((log_id(ground), log_id(standing)), (1, 2));
         assert_eq!(x.model(ground).points[0], Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 });
         assert_eq!(x.model(standing).triangles[1], [2, 1, 3]);
         create_planes(&mut x);

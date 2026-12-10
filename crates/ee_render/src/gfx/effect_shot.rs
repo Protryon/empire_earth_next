@@ -127,7 +127,7 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
             let (mut t, s) = (r.transformation, r.shot);
             let mut glow_t = t;
             let model = h.model();
-            let glow = if ball { h.model_at(1) } else { std::ptr::null_mut() };
+            let glow = if ball { h.model_at(1) } else { crate::gfx::raster::EeGfxModel::NULL };
             let scale = g.size;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();

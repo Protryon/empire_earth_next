@@ -5,7 +5,7 @@ use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_state::set_random_seed;
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxModel, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeTransformation;
 
 #[derive(Default)]
@@ -31,7 +31,7 @@ impl Effect2DHost for Host {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn selection_size(&mut self) -> f32 {
         0.0
@@ -51,7 +51,7 @@ impl Effect2DHost for Host {
     fn terrain_z(&mut self, _x: f32, _y: f32) -> f32 {
         0.0
     }
-    fn command_texture(&mut self, _index: u32) -> EeGfxModel {
+    fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
         std::ptr::null_mut()
     }
     fn object_media(&mut self) -> i32 {
