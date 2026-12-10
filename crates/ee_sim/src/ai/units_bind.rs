@@ -711,8 +711,7 @@ fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -
 
 fn with_units_state_taken<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
     let id = UnitsStateId::from_raw(crate::ai::next_game::units_state_of(me) as usize as u64)?;
-    let mut st =
-        crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().get_mut(id).map(std::mem::take))?;
+    let mut st = crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().get_mut(id).map(std::mem::take))?;
     let out = f(&mut st);
     crate::world::game_hooks::with_world_mut(|w| {
         if let Some(slot) = w.ai_units_states_mut().get_mut(id) {
@@ -818,7 +817,15 @@ pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u
         }
         let k = category(&u);
         let (x, y) = u.tile_xy();
-        Some((id, lost, attacker, k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN, Game::on_map(&u), x as i32, y as i32))
+        Some((
+            id,
+            lost,
+            attacker,
+            k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN,
+            Game::on_map(&u),
+            x as i32,
+            y as i32,
+        ))
     });
     let Some((id, lost, attacker, citizen, on_map, x, y)) = info else { return };
     let t_now = now();
