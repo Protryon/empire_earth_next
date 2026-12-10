@@ -1809,3 +1809,20 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
     );
     eprintln!("OK: audited {scanned} iced UI source files (screens + won/ + bridge/ + ee_iced widgets) with 0 hardcoded user-facing literals");
 }
+
+#[test]
+fn await_pump_waits_for_two_ui_thread_passes_after_the_call() {
+    use std::time::Duration;
+    // no pass: the wait gives up
+    assert!(!await_pump(Duration::from_millis(30)));
+    // one pass (perhaps begun before the change) is not enough; the second ends the wait
+    let pass = || mailbox(|m| m.pumps = m.pumps.wrapping_add(1));
+    let ui = std::thread::spawn(move || {
+        for _ in 0..2 {
+            std::thread::sleep(Duration::from_millis(20));
+            pass();
+        }
+    });
+    assert!(await_pump(Duration::from_secs(10)));
+    ui.join().unwrap();
+}

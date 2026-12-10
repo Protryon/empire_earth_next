@@ -811,6 +811,11 @@ impl Scheduler {
         *self.pump.lock().unwrap_or_else(|e| e.into_inner()) = pump;
         self.pump_thread.store(thread_id, Relaxed);
     }
+    /// Whether the calling thread is the pump's (the window events' thread; false before a pump is set).
+    pub fn is_pump_thread(&self, host: &impl Host) -> bool {
+        self.pump.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+            && host.current_thread_id() == self.pump_thread.load(Relaxed)
+    }
     /// One pump call on the pump's thread -> it dispatched an event (false elsewhere or without a pump).
     fn pump_here(&self, host: &impl Host) -> bool {
         let Some(f) = *self.pump.lock().unwrap_or_else(|e| e.into_inner()) else {
@@ -851,6 +856,11 @@ impl Default for Scheduler {
 
 /// The game's scheduler.
 pub static SCHEDULER: Scheduler = Scheduler::new();
+
+/// Whether the calling thread is the game's window pump thread (the UI thread).
+pub fn on_pump_thread() -> bool {
+    SCHEDULER.is_pump_thread(&PlatHost)
+}
 
 // ------------------------------------------------------------------------------------------- the C interface
 
@@ -1367,5 +1377,21 @@ mod tests {
         let many: Vec<&EeTsEvent> = (0..65).map(|_| &*e).collect();
         assert_eq!(EeTsEvent::wait_any(&h, &many, 0), EE_TS_WAIT_FAILED);
         assert_eq!(EeTsEvent::wait_any(&h, &many[..3], 0), 2);
+    }
+
+    #[test]
+    fn the_pump_thread_is_the_one_set_with_a_pump() {
+        fn pump() -> bool {
+            false
+        }
+        let (h, s) = (Fake::default(), Scheduler::new());
+        h.current.set(7);
+        assert!(!s.is_pump_thread(&h), "no pump set");
+        s.set_pump(None, 7);
+        assert!(!s.is_pump_thread(&h), "a thread without a pump");
+        s.set_pump(Some(pump), 7);
+        assert!(s.is_pump_thread(&h));
+        h.current.set(8);
+        assert!(!s.is_pump_thread(&h), "another thread (the UI fixture's)");
     }
 }
