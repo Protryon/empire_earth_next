@@ -139,10 +139,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 }
                 let result = self.area_add(EE_UNITS_PLAYER_TOWNS, town, unit);
                 if !old_groups.is_empty() {
-                    self.h.ask(
-                        EE_UNITS_PLAYER_TOWN_REPATROL,
-                        &[town, old_groups.as_ptr() as i64, old_groups.len() as i64],
-                    );
+                    self.h.town_repatrol(town, &old_groups);
                 }
                 result
             }
