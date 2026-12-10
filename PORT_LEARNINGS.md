@@ -46827,3 +46827,19 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   clicks' communications tick and one more), failing only within 100 PTs of 4000; the milestone's hold checks no
   schedule when nothing was given since the check. Each `hud_pace` record now has `halted_s`, the seconds the
   simulation stood halted before it.
+
+## ee_won_core: moving the lobby's primitives under the per-crate ratchet (p3-6a, 2026-12-10)
+
+- Problem: P3-6 step 1 moves what the lobby's logic uses from ee_won_gui into a crate below it. The census
+  ratchet is per crate and compares a crate missing from the base with zero, so any unsafe or C form moved into the
+  new crate (or into ee_won_net) fails it, and moving an `unsafe` between crates is not a reduction anyway
+  (docs/progress/census-laundering.md).
+- What worked: move only the safe halves and leave the raw layer in the GUI crate around them: guistring's
+  algorithms (the C ABI comparison stays), localize's `get_str` (the GUIString shim stays), `sound::Sound` (the
+  `#[repr(C)]` RefCount `EeWonSound` wraps it and derefs to it), `handles` whole. ee_won_core counts zero in every
+  column.
+- Global state: compobj's `GAME_HOST` only ever held `ee_won_comp_game_host`, so it became ee_won_core's game mark
+  (`register_game`), and the host is derived from the mark: no state duplicated.
+- Not moved: `guistrobj`, the GUIString objects (88 unsafe, two `#[repr(C)]` blocks). Its free is also every GUI
+  RefCount kind's free (window events, sounds, wrapped texts, listeners, text items). The lobby's model, chat parser,
+  transfers, prefs and directory reads still hold texts as `GUIStringData*`; that needs a safe text type, not a move.
