@@ -861,3 +861,47 @@ fn render_texture_survives_frame_changes_and_goes_stale_on_reload() {
         assert_eq!(stale(p), (None, Some(m2)), "ee_ge_tex_load");
     }
 }
+
+/// R4.5b step 5 part 2: the loads the renderer decodes a loaded texture's frames with
+/// (`renderer::texture_files::frame_loads`) are the GE texture's own facts after `Load`: frame 0 the texture's
+/// dropped levels and MIP chain, frames 1.. the bare frame textures the load made, every frame's surface without
+/// alpha as the description says.
+#[test]
+fn the_renderers_frame_loads_are_the_loaded_textures_facts() {
+    use crate::renderer::texture_files::{frame_loads, TexturePack, TextureRequest};
+    use crate::renderer::textures::TextureLoad;
+
+    quiet_world();
+    for (pixel_depth, has_alpha, mip_maps, drop) in [(32, false, true, 1), (16, true, false, 0), (32, true, true, 2)] {
+        let t = new_texture(MANAGER_BASE + 1);
+        with(|w| w.file = [8, 8, 3]);
+        let (_, _, no_alpha) = crate::ge::managers::surface_format(pixel_depth, has_alpha);
+        let mut d = EeGeSurfaceDescription { kind: 5, pixel_depth, no_alpha, ..Default::default() };
+        // SAFETY: a live texture of the world
+        let facts = unsafe {
+            let p = tex(t);
+            ee_ge_tex_load(p, FILE as *const c_void, &mut d, std::ptr::dangling_mut::<c_void>(), mip_maps, drop, 0);
+            // as the renderer read them (`db_media::texture_animation`)
+            let load = |f: *mut EeGeTexture| TextureLoad {
+                drop_levels: ee_ge_tex_get(f, EeGeTexVal::NumMipLevelsToDrop) as u32,
+                mip_maps: ee_ge_tex_get(f, EeGeTexVal::CreateMipMaps) != 0,
+                opaque: ee_ge_tex_get(f, EeGeTexVal::NoAlpha) != 0,
+            };
+            let count = ee_ge_tex_get(p, EeGeTexVal::FrameCount) as u32;
+            (0..count)
+                .map(|i| {
+                    let f = ee_ge_tex_frame_texture(&*p, i) as usize;
+                    let file = if i == 0 { "textures\\x".to_owned() } else { format!("textures\\x@{i}") };
+                    (file, load(if f != 0 { tex(f) } else { p }))
+                })
+                .collect::<Vec<_>>()
+        };
+        let request =
+            TextureRequest { pixel_depth, has_alpha, mip_maps, drop_levels: drop, frame_format: 0, use_pack: true };
+        assert_eq!(
+            frame_loads("textures\\x", &request, &TexturePack::default(), false, 3),
+            facts,
+            "{pixel_depth} {drop}"
+        );
+    }
+}

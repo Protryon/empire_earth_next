@@ -3,7 +3,7 @@
 
 use std::ffi::{c_char, c_void, CStr};
 
-use crate::ge::managers::with_pack;
+use crate::renderer::texture_files::with_pack;
 
 /// The C string at `s` as bytes (empty for NULL).
 ///

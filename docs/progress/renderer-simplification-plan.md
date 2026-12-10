@@ -1177,3 +1177,76 @@ Verification (Windows, merged with `origin/rust` `b895f23f2`):
 - `two-games` PASS (static share 0.5, 0 dynamic rebuilds);
 - the editor exercise panics on the known `ee_sim` nested World access (`units/player.rs:875` outer,
   `gamecpp/records.rs:427` inner), simfix1's; `origin/rust` panics at the same place.
+
+### R4.5b Step 5 (part 2): textures loaded by the renderer; terrain textures by id (2026-12-10, branch `r45g`)
+
+What moved:
+
+- **The texture manager's decisions in Rust** (`renderer/texture_files.rs`): the cache name (`texture_stem`), the
+  texture pack (`TexturePack`, `with_pack`, moved from `ge/managers.rs`; GE's manager calls them), and
+  `texture_files(name, request, pack, frames_in)`: the pack's file first when the request takes the pack and the pack
+  is on (never for the data pictures), else the original; the frame count from the file found; frame 0 with the
+  caller's drop (a pack file's extra drop given back, as `SetTexturePackSizes` did) and the load's MIP chain (a pack
+  file always gets one); with one texture per frame, frame k is `<name>@k` loaded bare (no drop, no MIP chain: the
+  frame textures `Load` made); `no_alpha` only for a 32-bit surface without alpha. Each is pinned against GE:
+  `no_alpha` against `surface_format`, the pack choice against `load_plan`/`pack_sizes`, and the frame loads against
+  a GE texture's own facts after `ee_ge_tex_load` (`texobj_tex_tests.rs`). The renderer decodes from the cache name's
+  files whether or not the pack had the texture, as it did when it read GE's facts (no pixel change; see below).
+- **Loaded textures by name with use counts** (`AnimatedTextures::{use_loaded, insert_loaded, release_loaded,
+  loaded_as}`): a name's first load decides its files until its last use is released (GE's cache dropped a texture
+  at its last dereference); the name and load a texture was loaded as stay known for the session.
+- **The raster table's `load_texture`** (sky stars and clouds, area-effect, line and command textures, weather) is
+  `ro_models::load_texture` -> `load_animated`: no GE texture, no unsafe boundary (`EeGfxRaster::load_texture` is a
+  safe `fn(&str, &EeGfxTextureLoad) -> EeGfxTexture`); `ee_gamecpp_ro_load_texture` is gone.
+- **Terrain textures by id.** The terrains' textures (`EeGameTerrainMembers::mTextures`, now a
+  `Vec<Option<AnimatedTextureId>>`) and the space-cliff textures (`CLIFF_TEXTURES`) are loaded by the renderer;
+  `TerrainTextureSet::set` and `set_space_cliff_textures` are safe and take ids; the visible plan keys a texture by
+  its raw id (`terrain_state::texture_key`, 0 none) where it keyed the GE address; `material_map_in_order` and
+  `water_textures` answer ids; `te_texture_named` reads `loaded_as` instead of GE's facts (`db_media::texture_facts`
+  deleted). `TextureRefs`, `GE_TEXTURE_REFS`, the frame materials' references and the terrain's texture releases are
+  gone; the terrain's unload releases its loads.
+- Deleted: `GfxCmd::LoadTexture`, `gfxops_direct::load_texture`, `render_object::TextureDescription`,
+  `db_media::new_array`.
+
+Behaviour notes:
+- The live game's terrain draw order (`TextureOrder::Address`, the material map's order) now follows the renderer's
+  allocation order instead of GE's heap addresses (already run-dependent). The reference scenes use the ranked
+  order (`EE_SIM_CAPTURE`), which depends only on which tiles share a texture: unchanged.
+- With the 4x pack on and a pack file present, GE's facts (and so the renderer's load) gave the original's file a
+  MIP chain; `texture_files` keeps that. The 3D renderer still decodes the original `Data/Textures` files, not the
+  pack's (it did before too): drawing the pack's files in 3D would be a visible change for the owner to approve.
+- The editor's terrain-list previews stay GE textures (the old UI's list draws them; until iced Phase 3).
+
+Still on GE for 3D textures:
+- the graphic objects' media (`gobj_media.rs` loads; the records in `preload_media.rs`, simids' file): units' skins,
+  shadows, effects' parts and objects, the effect queues' texture keys, the command arrow's `mTexture`; they reach the
+  renderer through `ro_models::ge_texture` (the GE facts, `db_media::texture_animation`);
+- the loader materials (`record_for` / `set_loaded_materials`, `frame_textures`): GE model loads
+  (`EeGeModel::load_textures` through the GE texture manager); moving them needs the model loader's description per
+  load and the glTF material data in `ModelStore`;
+- `smallobj`/`texobj` split and deletion: not started (`EeGeMat` is still read by the loader materials and
+  `tags::set_material_color`).
+
+Census (origin/rust `3aa929721` -> `r45g`; ratchet PASS):
+- `ee_render`: `unsafe_blocks` 498 -> 495, `unsafe_fn` 593 -> 591, `unsafe_total` 1098 -> 1092, `test_unsafe` 359 -> 357;
+- `ee_game`: `unsafe_blocks` 2001 -> 1997, `unsafe_total` 2416 -> 2412, `repr_c` 203 -> 202, `c_types` 4023 -> 4011,
+  `raw_ptr_fns` 1419 -> 1414, `ptr_casts` 2798 -> 2794; `[world]` unchanged.
+
+Verification (Windows; branch checks on `origin/rust` `3aa929721`, then on the tip merged with `origin/rust` `080fbd7aa`: both
+builds, clippy, the ratchet, the gates (PT 9936, lan 2930/2925), `core` and the oracle/effects captures again, same results):
+- both builds link (`tools/build_game.py`, release and `--test-profile`);
+- `cargo clippy --workspace --all-targets -D warnings` clean; `rust_build.py gate` PASS (a first run under load failed
+  `gx::gpu::device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`, a GX timing test this lane does not touch;
+  it passed on the idle machine);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `gates.sh` GATES PASS: ai-game PT 9936, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game
+  PT 2887/2887;
+- `core` vs `20261208-022505-A`: all `<= 0.0072%` but `stone-volcano` 1.4385% (the jitter mode); `industrial-home-near`
+  0.0017%, `middle-home-near` 0.0068%, crater PASS;
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-placement` 0.0071% this run: the iced placement
+  text is timing-dependent; the base build's run showed it); `ui-world2d` A/B against an `origin/rust` build 0% on
+  every shot;
+- `procmodels` A/B against an `origin/rust` build: 0% but `pm-overview` 0.0001% (one pixel, as before);
+- the 4x pack present (a test pack of the 109 textures this lane moved, upscaled 4x, `texture_resolution: 4`): `core`
+  A/B against an `origin/rust` build 0% on every shot but `industrial-home-near` 0.0222% (unsteady in both);
+- `two-games` PASS (static share 0.5, 0 dynamic rebuilds); the editor exercise PASS.

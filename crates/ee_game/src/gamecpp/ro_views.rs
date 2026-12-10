@@ -190,7 +190,7 @@ fn wa_water_frame(mesh: &TerrainRender) {
     if !wanted {
         return;
     }
-    let named: Vec<_> = mesh.water_textures().iter().copied().map(te_texture_named).collect();
+    let named: Vec<_> = mesh.water_textures().into_iter().map(te_texture_named).collect();
     ee_render::gx::ffi::with_renderer(|r| {
         let textures: Vec<_> = named
             .iter()
@@ -497,17 +497,15 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     });
 }
 
-/// A terrain or water texture's name and load as the new renderer loads it (None: no texture, or one without a
-/// name).
+/// A terrain or water texture's name and load as the new renderer loaded it (None: no texture).
 #[cfg(not(test))]
-pub(crate) fn te_texture_named(texture: usize) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
-    let facts = (texture != 0).then(|| super::db_media::texture_facts(texture, true))?;
-    let load = ee_render::renderer::textures::TextureLoad {
-        drop_levels: facts.drop,
-        mip_maps: facts.mip_maps,
-        opaque: facts.no_alpha,
-    };
-    facts.name.map(|name| (name, load))
+pub(crate) fn te_texture_named(
+    texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
+) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
+    let texture = texture?;
+    ee_render::gx::ffi::with_renderer(|r| {
+        r.animated_textures_mut().loaded_as(texture).map(|(name, load)| (name.to_owned(), load))
+    })
 }
 
 /// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the
