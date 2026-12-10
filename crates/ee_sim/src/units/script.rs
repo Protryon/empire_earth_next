@@ -395,6 +395,7 @@ pub fn delete_all() {
 /// `a` a pointer, `b` a length), the round 9 replacement of the reader callback: the operations below.
 pub trait ScriptOps {
     fn script(&mut self, op: i32, a: u64, b: i64) -> i64;
+    fn read_bytes(&mut self, buf: &mut [u8]) -> i64;
 }
 
 /// `theName.Copy(the name's `b` bytes at `a`)` (the read's locals are the host's)
@@ -432,7 +433,7 @@ impl<O: ScriptOps + ?Sized> ScriptSource for OpSource<'_, O> {
             h.script(EE_UNITS_SCRIPT_H_GET_LENGTH, 0, 0);
             let length = h.script(EE_UNITS_SCRIPT_H_LENGTH, 0, 0) as u32 as usize;
             let mut buffer = vec![0u8; length + 1];
-            h.script(EE_UNITS_SCRIPT_H_READ, buffer.as_mut_ptr() as usize as u64, length as i64);
+            h.read_bytes(&mut buffer[..length]);
             buffer.truncate(length);
             bytes = Some(buffer);
         }
@@ -472,13 +473,20 @@ pub mod game {
                     host(op, self.file, &mut self.length as *mut _ as usize as u64, 0, 0)
                 }
                 EE_UNITS_SCRIPT_H_LENGTH => self.length as i64,
-                EE_UNITS_SCRIPT_H_READ => {
-                    let mut count: u32 = 0;
-                    host(op, self.file, a, b, &mut count as *mut u32 as usize as i64)
-                }
                 EE_UNITS_SCRIPT_H_NAME => host(op, a, b as u64, 0, 0),
                 _ => host(op, self.file, 0, 0, 0),
             }
+        }
+        fn read_bytes(&mut self, buf: &mut [u8]) -> i64 {
+            let mut count: u32 = 0;
+            ee_units_cls_cond_host(
+                EE_UNITS_SCRIPT_H_READ,
+                self.file,
+                buf.as_mut_ptr() as usize as u64,
+                buf.len() as i64,
+                &mut count as *mut u32 as usize as i64,
+                None,
+            )
         }
     }
 
@@ -515,13 +523,8 @@ mod tests {
         }
     }
 
-    fn kind(action: u64) -> u32 {
-        if action == 0 {
-            0
-        } else {
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            unsafe { crate::world::view::Record::<Action>::at_offset(action as usize, 0) }.get().kind
-        }
+    fn script_action_kind(script: &Script, action: u64) -> u32 {
+        script.actions.values().find(|a| action_addr(a) == action).map_or(0, |a| a.kind)
     }
 
     fn triggers(script: &Script, id: i32) -> Vec<Trigger> {
@@ -589,8 +592,8 @@ mod tests {
         assert_eq!(idle.len(), 2);
         assert!(idle[0].all_of && !idle[0].any_of);
         assert_eq!(idle[0].conditions, [2001, i64::from(trigger_id(b"AlwaysTrue"))]);
-        assert_eq!((idle[0].true_id, kind(idle[0].true_action)), (8017, 8017));
-        assert_eq!((idle[1].false_id, kind(idle[1].false_action)), (4002, 4002));
+        assert_eq!((idle[0].true_id, script_action_kind(&s, idle[0].true_action)), (8017, 8017));
+        assert_eq!((idle[1].false_id, script_action_kind(&s, idle[1].false_action)), (4002, 4002));
         // the include's BuildingDestroyed trigger: "remove()" is skipped, so the next trigger closes it with no
         // actions and removes it; BuildingRepaired with no actions removes the include's too
         let repair = triggers(&s, 4002);
@@ -619,7 +622,7 @@ mod tests {
         let h = get_script(b"cached test script", &mut files);
         assert_eq!(get_script(b"cached test script", &mut Files(vec![])), h);
         let idle = find_action(h, 5000);
-        assert_eq!(kind(idle), 5000);
+        assert_eq!(action_kind(idle), Some(5000));
         let (view, ids) = trigger_view(idle, 0).unwrap();
         assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
         assert!(trigger_view(idle, 1).is_none());
@@ -643,21 +646,20 @@ mod op_source_tests {
     }
 
     impl ScriptOps for Rec {
-        fn script(&mut self, op: i32, a: u64, b: i64) -> i64 {
+        fn script(&mut self, op: i32, _a: u64, _b: i64) -> i64 {
             self.log.push(op);
             match op {
                 EE_UNITS_SCRIPT_H_FIND => self.find,
                 EE_UNITS_SCRIPT_H_HAS_FILE => 1,
                 EE_UNITS_SCRIPT_H_OPEN => self.open,
                 EE_UNITS_SCRIPT_H_LENGTH => self.length,
-                EE_UNITS_SCRIPT_H_READ => {
-                    // SAFETY: the source's buffer of b + 1 bytes
-                    let out = unsafe { crate::world::unit_arrays::slice_at_mut::<u8>(a as usize, b as usize + 1) };
-                    out[..b as usize].copy_from_slice(&b"abcdef"[..b as usize]);
-                    0
-                }
                 _ => 0,
             }
+        }
+        fn read_bytes(&mut self, buf: &mut [u8]) -> i64 {
+            self.log.push(EE_UNITS_SCRIPT_H_READ);
+            buf.copy_from_slice(&b"abcdef"[..buf.len()]);
+            0
         }
     }
 
