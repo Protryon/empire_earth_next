@@ -18,8 +18,8 @@ use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_OPACITY, EE_GFX_MESH_POINT,
 };
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
-    COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    EeGfxModel, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO,
+    COMPARE_LESS, COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
@@ -80,24 +80,32 @@ pub(crate) const SKY_COLORS: [EeGfxColor; 68] = {
     ]
 };
 
-/// The models and textures (0x5293fc..0x529410; the area-effect textures 0x5293f4, 0x5293f8).
+/// The models (0x5293fc..0x529410) and textures (the sky's, the area-effect ones 0x5293f4, 0x5293f8).
 const SKY: usize = 0;
 const CLOUD: usize = 1;
-const CLOUD_TEXTURE: usize = 2;
-const OUTER_STAR: usize = 3;
-const INNER_STAR: usize = 4;
-const STAR_TEXTURE: usize = 5;
-const AREA_EFFECT: usize = 6;
-const CIRCLE_AREA_EFFECT: usize = 7;
+const OUTER_STAR: usize = 2;
+const INNER_STAR: usize = 3;
+const CLOUD_TEXTURE: usize = 0;
+const STAR_TEXTURE: usize = 1;
+const AREA_EFFECT: usize = 2;
+const CIRCLE_AREA_EFFECT: usize = 3;
 #[allow(clippy::declare_interior_mutable_const)]
 const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static MEDIA: [AtomicPtr<c_void>; 8] = [NONE; 8];
+static MODELS: [AtomicPtr<c_void>; 4] = [NONE; 4];
+static TEXTURES: [AtomicPtr<c_void>; 4] = [NONE; 4];
 
 fn get(i: usize) -> EeGfxModel {
-    MEDIA[i].load(Ordering::Relaxed)
+    MODELS[i].load(Ordering::Relaxed)
 }
 fn set(i: usize, m: EeGfxModel) {
-    MEDIA[i].store(m, Ordering::Relaxed)
+    MODELS[i].store(m, Ordering::Relaxed)
+}
+#[cfg(test)]
+fn texture(i: usize) -> EeGfxTexture {
+    TEXTURES[i].load(Ordering::Relaxed)
+}
+fn set_texture(i: usize, t: EeGfxTexture) {
+    TEXTURES[i].store(t, Ordering::Relaxed)
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
@@ -111,8 +119,8 @@ pub struct EeGfxTerrainMedia {
 /// The area-effect textures `CreateSkyModel` loads (`gAreaEffectTexture`, `gCircleAreaEffectTexture`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxTerrainTextures {
-    pub area_effect: EeGfxModel,
-    pub circle_area_effect: EeGfxModel,
+    pub area_effect: EeGfxTexture,
+    pub circle_area_effect: EeGfxTexture,
 }
 
 fn vertex(set: u32) -> EeGfxMeshVertex {
@@ -184,7 +192,7 @@ fn create_star_models<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) {
     x.model_own_texture(inner, texture);
     set(OUTER_STAR, outer);
     set(INNER_STAR, inner);
-    set(STAR_TEXTURE, texture);
+    set_texture(STAR_TEXTURE, texture);
 }
 
 /// `CreateCloudModel` (0x512bc4): the cloud layer (an opaque inner square in a transparent outer one) and its
@@ -205,7 +213,7 @@ fn create_cloud_model<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) {
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
     x.model_own_texture(cloud, texture);
     set(CLOUD, cloud);
-    set(CLOUD_TEXTURE, texture);
+    set_texture(CLOUD_TEXTURE, texture);
 }
 
 /// An area-effect texture's load: 16 bits, no alpha, no MIP maps, point filtered, wrapped, the stage operation `op`.
@@ -241,21 +249,30 @@ pub fn create_sky_model<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) -> EeGfxTer
     }
     let area = x.load_texture("textures\\AreaEffect", &area_texture(STAGE_OP_TEXTURE));
     let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(STAGE_OP_MODULATE));
-    set(AREA_EFFECT, area);
-    set(CIRCLE_AREA_EFFECT, circle);
+    set_texture(AREA_EFFECT, area);
+    set_texture(CIRCLE_AREA_EFFECT, circle);
     EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }
 }
 
 /// `ReleaseSkyModels` (0x5138d2): every model and texture dereferenced and forgotten.
 pub fn release_sky_models<R: Raster>(x: &mut R) {
-    for i in [SKY, CLOUD, CLOUD_TEXTURE, OUTER_STAR, INNER_STAR, STAR_TEXTURE, AREA_EFFECT, CIRCLE_AREA_EFFECT] {
-        let m = MEDIA[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
-        if m.is_null() {
-            continue;
+    // (the original's order: the sky, the cloud and its texture, the stars and theirs, the area-effect textures)
+    let models = |i: usize| MODELS[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+    let textures = |i: usize| TEXTURES[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+    let release = [
+        (models(SKY), std::ptr::null_mut()),
+        (models(CLOUD), textures(CLOUD_TEXTURE)),
+        (models(OUTER_STAR), std::ptr::null_mut()),
+        (models(INNER_STAR), textures(STAR_TEXTURE)),
+        (std::ptr::null_mut(), textures(AREA_EFFECT)),
+        (std::ptr::null_mut(), textures(CIRCLE_AREA_EFFECT)),
+    ];
+    for (model, texture) in release {
+        if !model.is_null() {
+            x.model_dereference(model);
         }
-        match i {
-            CLOUD_TEXTURE | STAR_TEXTURE | AREA_EFFECT | CIRCLE_AREA_EFFECT => x.texture_dereference(m),
-            _ => x.model_dereference(m),
+        if !texture.is_null() {
+            x.texture_dereference(texture);
         }
     }
 }
@@ -649,7 +666,7 @@ mod tests {
             ]
         );
         release_sky_models(&mut x);
-        assert!(get(SKY).is_null() && get(CLOUD).is_null() && get(AREA_EFFECT).is_null());
+        assert!(get(SKY).is_null() && get(CLOUD).is_null() && texture(AREA_EFFECT).is_null());
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("texture dereference")).count(), 4);
     }

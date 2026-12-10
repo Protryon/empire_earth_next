@@ -31,7 +31,7 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
@@ -1333,8 +1333,8 @@ fn a_set_part(context: *mut c_void, index: u32, part: *const EeGfx2DPart) {
 fn a_part_frames(context: *mut c_void, index: u32) -> EeGfxFrames {
     Gobj(obj(e_of(context)).parts[index as usize].object as usize).frames(0)
 }
-fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxModel {
-    Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0) as EeGfxModel
+fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxTexture {
+    Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0) as EeGfxTexture
 }
 fn a_parts_snapshot(context: *mut c_void) {
     for p in &mut obj(e_of(context)).parts {

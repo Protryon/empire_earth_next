@@ -21,8 +21,9 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxScreenLine, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO,
-    COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE,
+    BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE,
+    ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -73,18 +74,18 @@ pub struct EeGfxRenderUnit<'a> {
     pub tint_color: EeGfxColor,
     /// `mSource` (`EEGraphicObject*`), its model and texture of `mAnimation`, that model's centre, its bar tag,
     /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
-    pub object: EeGfxModel,
+    pub object: EeGfxObject,
     pub model: EeGfxModel,
-    pub texture: EeGfxModel,
+    pub texture: EeGfxTexture,
     pub center: Ge3DPoint,
     pub bar: Ge3DPoint,
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
     /// `mSource2` (null: none), its `mModel`, `mTexture`, `mIsDrawn`
-    pub object2: EeGfxModel,
+    pub object2: EeGfxObject,
     pub model2: EeGfxModel,
-    pub texture2: EeGfxModel,
+    pub texture2: EeGfxTexture,
     pub drawn2: bool,
     /// `mHealthBars`
     pub health_bars: &'a [f32],
@@ -143,7 +144,7 @@ pub struct EeGfxGhostRecord<'a> {
 pub struct EeGfxRenderObject {
     pub location: Ge3DPoint,
     pub model: EeGfxModel,
-    pub texture: EeGfxModel,
+    pub texture: EeGfxTexture,
     pub bar: Ge3DPoint,
     pub alpha_ref: f32,
     pub object_opacity: f32,
@@ -202,34 +203,41 @@ pub struct EeGfxUnitsScene<'a> {
     pub models: fn(on: bool),
 }
 
-/// The media (0x5294e0..0x529504).
+/// The media (0x5294e0..0x529504): the textures, then the models.
 const COMMAND0: usize = 0;
 const COMMAND1: usize = 1;
 const COMMAND2: usize = 2;
 const LINE_TEXTURE: usize = 3;
 const SELECTION_TEXTURE: usize = 4;
 const AREA_TEXTURE: usize = 5;
-const RING_MODEL: usize = 6;
-const SELECTION0: usize = 7;
+const RING_MODEL: usize = 0;
+const SELECTION0: usize = 1;
 #[allow(clippy::declare_interior_mutable_const)]
 const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static MEDIA: [AtomicPtr<c_void>; 10] = [NONE; 10];
+static TEXTURES: [AtomicPtr<c_void>; 6] = [NONE; 6];
+static MODELS: [AtomicPtr<c_void>; 4] = [NONE; 4];
 
+fn texture(i: usize) -> EeGfxTexture {
+    TEXTURES[i].load(Ordering::Relaxed)
+}
+fn set_texture(i: usize, t: EeGfxTexture) {
+    TEXTURES[i].store(t, Ordering::Relaxed)
+}
 fn get(i: usize) -> EeGfxModel {
-    MEDIA[i].load(Ordering::Relaxed)
+    MODELS[i].load(Ordering::Relaxed)
 }
 fn set(i: usize, m: EeGfxModel) {
-    MEDIA[i].store(m, Ordering::Relaxed)
+    MODELS[i].store(m, Ordering::Relaxed)
 }
 
 /// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`).
-pub fn command_texture(i: u32) -> EeGfxModel {
-    get(COMMAND0 + (i as usize).min(2))
+pub fn command_texture(i: u32) -> EeGfxTexture {
+    texture(COMMAND0 + (i as usize).min(2))
 }
 
 /// The placement lines' texture (`sDottedLineTexture`).
-pub fn line_texture() -> EeGfxModel {
-    get(LINE_TEXTURE)
+pub fn line_texture() -> EeGfxTexture {
+    texture(LINE_TEXTURE)
 }
 
 fn vertex(set: u32) -> EeGfxMeshVertex {
@@ -249,15 +257,15 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
         reference: true,
         ..EeGfxTextureLoad::effect(ADDRESSING_WRAP)
     };
-    set(LINE_TEXTURE, x.load_texture("textures\\DottedLine", &dotted));
+    set_texture(LINE_TEXTURE, x.load_texture("textures\\DottedLine", &dotted));
     let load = EeGfxTextureLoad { reference: true, ..EeGfxTextureLoad::effect(ADDRESSING_WRAP) };
-    set(COMMAND0, x.load_texture("textures\\UnitCommandConfirmation", &load));
-    set(COMMAND1, x.load_texture("textures\\PathCommandConfirmation", &load));
-    set(COMMAND2, x.load_texture("textures\\ClickCommandConfirmation", &load));
+    set_texture(COMMAND0, x.load_texture("textures\\UnitCommandConfirmation", &load));
+    set_texture(COMMAND1, x.load_texture("textures\\PathCommandConfirmation", &load));
+    set_texture(COMMAND2, x.load_texture("textures\\ClickCommandConfirmation", &load));
     let selection = x.load_texture("textures\\UnitSelection", &load);
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
-    set(SELECTION_TEXTURE, selection);
-    set(AREA_TEXTURE, area);
+    set_texture(SELECTION_TEXTURE, selection);
+    set_texture(AREA_TEXTURE, area);
     debug_assert_eq!(load.alpha_mode, STAGE_OP_MODULATE);
     let ring = x.create_model(0xa, 0x1a, 0, "area effect", 1);
     let r = area_effect_ring();
@@ -305,15 +313,15 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
 
 /// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch.
 pub fn release_media<R: Raster>(x: &mut R) {
-    for i in [SELECTION_TEXTURE, LINE_TEXTURE, AREA_TEXTURE, COMMAND0, COMMAND1, COMMAND2, RING_MODEL, SELECTION0, 8, 9]
-    {
-        let m = MEDIA[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
-        if m.is_null() {
-            continue;
+    for i in [SELECTION_TEXTURE, LINE_TEXTURE, AREA_TEXTURE, COMMAND0, COMMAND1, COMMAND2] {
+        let t = TEXTURES[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+        if !t.is_null() {
+            x.texture_dereference(t);
         }
-        if i < RING_MODEL {
-            x.texture_dereference(m);
-        } else {
+    }
+    for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
+        let m = MODELS[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+        if !m.is_null() {
             x.model_dereference(m);
         }
     }

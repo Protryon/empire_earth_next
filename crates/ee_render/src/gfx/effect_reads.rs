@@ -34,7 +34,7 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
-use crate::gfx::raster::EeGfxModel;
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CppModels, EeGfxGraphicTags, EeGfxTagList};
 
 /// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
@@ -664,8 +664,8 @@ impl Ask<'_> {
         self.object().model(i as usize) as EeGfxModel
     }
     /// `mGraphicObject->mTextures[i]`
-    pub fn texture_at(&self, i: u32) -> EeGfxModel {
-        self.object().texture(i as usize) as EeGfxModel
+    pub fn texture_at(&self, i: u32) -> EeGfxTexture {
+        self.object().texture(i as usize) as EeGfxTexture
     }
     /// `mGraphicObject`'s animation `i`
     pub fn frames(&self, i: u32) -> EeGfxFrames {

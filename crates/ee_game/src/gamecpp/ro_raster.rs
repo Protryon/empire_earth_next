@@ -12,7 +12,7 @@ use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::EeGfxOpacityHost;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTextureLoad};
+use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
@@ -66,7 +66,7 @@ fn store_mesh(
         super::slice_from_raw(triangles, triangle_count),
     );
 }
-fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxModel {
+fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxTexture {
     ee_gamecpp_ro_load_texture(name, super::records::ref_of(load))
 }
 fn draw_sky(_model: EeGfxModel, _sorted: bool) -> i32 {
@@ -112,7 +112,7 @@ fn camera_pitch() -> f32 {
 fn batch_draw(
     batch: ee_render::renderer::effects::EffectBatchKind,
     vertices: &[ee_render::renderer::effects::EffectVertex],
-    texture: EeGfxModel,
+    texture: EeGfxTexture,
 ) -> i32 {
     super::ro_models::record_batch(batch, vertices, texture);
     0

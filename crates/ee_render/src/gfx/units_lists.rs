@@ -16,7 +16,7 @@ use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
 use crate::gfx::effect_reads::layout;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxTexture};
 use crate::gfx::rfil::{slice, EeGfxListGhost, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
@@ -62,9 +62,9 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
-        object: object as EeGfxModel,
+        object: object as EeGfxObject,
         model: model as EeGfxModel,
-        texture: object_word(object, g.gobj_textures, animation) as EeGfxModel,
+        texture: object_word(object, g.gobj_textures, animation) as EeGfxTexture,
         center,
         bar: rd(object, g.gobj_bar as usize),
         drawn: fields.mIsDrawn,
@@ -105,9 +105,9 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
     };
     let object2 = u.source2 as usize;
     if object2 != 0 {
-        r.object2 = object2 as EeGfxModel;
+        r.object2 = object2 as EeGfxObject;
         r.model2 = object_word(object2, g.gobj_model, 0) as EeGfxModel;
-        r.texture2 = object_word(object2, g.gobj_texture, 0) as EeGfxModel;
+        r.texture2 = object_word(object2, g.gobj_texture, 0) as EeGfxTexture;
         r.drawn2 = object_fields(object2).mIsDrawn;
     }
     if let Some(class) = ClassView::from_world_handle(world, u.info) {
@@ -126,7 +126,7 @@ fn object_record(s: &EeGfxFillObject) -> EeGfxRenderObject {
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
         model: object_word(object, g.gobj_models, index) as EeGfxModel,
-        texture: object_word(object, g.gobj_textures, index) as EeGfxModel,
+        texture: object_word(object, g.gobj_textures, index) as EeGfxTexture,
         bar: rd(object, g.gobj_bar as usize),
         alpha_ref: fields.mAlphaReference,
         object_opacity: fields.mOpacity,

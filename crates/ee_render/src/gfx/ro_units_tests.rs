@@ -21,9 +21,9 @@ fn unit() -> EeGfxRenderUnit<'static> {
         transformation: t,
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
-        object: 0x10 as EeGfxModel,
+        object: 0x10 as EeGfxObject,
         model: 0x20 as EeGfxModel,
-        texture: 0x30 as EeGfxModel,
+        texture: 0x30 as EeGfxTexture,
         center: Ge3DPoint::default(),
         bar: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 },
         drawn: true,
@@ -170,7 +170,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = 0x40 as EeGfxModel;
+    u.object2 = 0x40 as EeGfxObject;
     u.model2 = 0x50 as EeGfxModel;
     u.drawn2 = true;
     u.second_full_opacity = true;

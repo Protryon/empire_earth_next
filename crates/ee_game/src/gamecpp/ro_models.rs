@@ -34,7 +34,7 @@ pub fn scene_effects(on: bool) {
 pub fn record_batch(
     batch: ee_render::renderer::effects::EffectBatchKind,
     vertices: &[ee_render::renderer::effects::EffectVertex],
-    texture: ee_render::gfx::raster::EeGfxModel,
+    texture: ee_render::gfx::raster::EeGfxTexture,
 ) {
     #[cfg(not(test))]
     live::record_batch(batch, vertices, texture);
@@ -49,7 +49,7 @@ pub fn record_batch(
 /// # Safety
 /// `texture` is null or a live `GETexture` of the texture manager's (or a frame of one).
 pub unsafe fn material_texture(
-    texture: ee_render::gfx::raster::EeGfxModel,
+    texture: ee_render::gfx::raster::EeGfxTexture,
 ) -> Option<ee_render::renderer::textures::MaterialTexture> {
     #[cfg(test)]
     {
@@ -126,7 +126,7 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
 pub fn draw_model_with_state(
     model: ee_render::gfx::raster::EeGfxModel,
     draw: ee_render::renderer::model_store::ModelDrawState,
-    texture: ee_render::gfx::raster::EeGfxModel,
+    texture: ee_render::gfx::raster::EeGfxTexture,
     detail: f32,
     screen: u32,
     orthographic: bool,
@@ -261,7 +261,7 @@ mod live {
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat};
-    use ee_render::gfx::raster::EeGfxModel;
+    use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
     use ee_render::gx::ffi::with_renderer;
     use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
     use ee_render::renderer::model_store::{BaseMaterial, MaterialDrawOverride, ModelDrawState, ModelView};
@@ -359,7 +359,7 @@ mod live {
     pub(super) fn record_batch(
         batch: ee_render::renderer::effects::EffectBatchKind,
         verts: &[ee_render::renderer::effects::EffectVertex],
-        texture: EeGfxModel,
+        texture: EeGfxTexture,
     ) {
         if with_renderer(|r| r.recording()) != RecordTarget::Effects || verts.len() < 4 {
             return;
@@ -546,7 +546,7 @@ mod live {
     pub(super) fn draw_model_with_state(
         model: EeGfxModel,
         mut draw: ModelDrawState,
-        texture: EeGfxModel,
+        texture: EeGfxTexture,
         detail: f32,
         screen: u32,
         orthographic: bool,

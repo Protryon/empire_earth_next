@@ -5,7 +5,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::{EeGfxParticleTick, RANDOM_TESTS};
-use crate::gfx::raster::{EeGfxModel, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -40,7 +40,7 @@ impl Effect3DHost for Host {
     fn model(&mut self) -> EeGfxModel {
         5 as EeGfxModel
     }
-    fn texture(&mut self) -> EeGfxModel {
+    fn texture(&mut self) -> EeGfxTexture {
         6 as EeGfxModel
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}

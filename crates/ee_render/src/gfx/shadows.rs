@@ -17,7 +17,7 @@ use ee_base::math::um;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
-use crate::gfx::raster::{EeGfxModel, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kShadowHeight`: the shadows' lift over the ground (.rdata 0x4413e4).
 const SHADOW_HEIGHT: f32 = 0.01;
@@ -31,7 +31,7 @@ const CULL_NONE: u32 = 0;
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxShadow {
-    pub texture: EeGfxModel,
+    pub texture: EeGfxTexture,
     /// `mLocation`
     pub location: Ge3DPoint,
     /// `mScale` (drawn when positive)
@@ -49,7 +49,7 @@ pub struct EeGfxUnitShadow {
     /// `mSource->mShadowModel` (null: the shared quad)
     pub model: EeGfxModel,
     /// `mSource->mShadowTexture`
-    pub texture: EeGfxModel,
+    pub texture: EeGfxTexture,
     /// `mCategory`
     pub category: i32,
     /// `mShadowScale` (drawn when positive)

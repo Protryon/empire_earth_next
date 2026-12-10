@@ -34,7 +34,7 @@ use crate::ge::texobj_tex::{
 use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField, EeGeVertexArray};
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel};
+use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel, EeGfxObject, EeGfxTexture};
 use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::textures::MaterialTexture;
@@ -72,7 +72,7 @@ fn vertices(m: EeGfxModel) -> *mut EeGeVertexArray {
     unsafe { (*(*ptr(m, EeGeModPtr::VertexArrays).cast::<*const cppobj::CppArray>())).rust.cast::<EeGeVertexArray>() }
 }
 
-fn texture(t: EeGfxModel) -> *mut EeGeTexture {
+fn texture(t: EeGfxTexture) -> *mut EeGeTexture {
     // SAFETY: a live GETexture
     unsafe { cppobj::counted::<EeGeTexture>(t as usize) }
 }
@@ -161,8 +161,13 @@ pub(crate) fn normals(m: EeGfxModel) {
 }
 
 pub(crate) fn reference(m: EeGfxModel) {
-    // SAFETY: a live reference-counted object
-    unsafe { cppobj::reference(m as usize) }
+    reference_counted(m)
+}
+
+/// `Reference` of a model's or a texture's reference counter.
+fn reference_counted(object: *mut c_void) {
+    // SAFETY: a live reference-counted object (the drawers' model or texture)
+    unsafe { cppobj::reference(object as usize) }
 }
 
 pub(crate) fn dereference(m: EeGfxModel) {
@@ -177,21 +182,21 @@ pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
 }
 
 /// What a material holding the texture `t` shows (the table's resolver, `EeGfxRaster::material_texture`).
-type TextureOf = unsafe fn(EeGfxModel) -> Option<MaterialTexture>;
+type TextureOf = unsafe fn(EeGfxTexture) -> Option<MaterialTexture>;
 
-fn texture_of(t: EeGfxModel, resolve: TextureOf) -> Option<MaterialTexture> {
+fn texture_of(t: EeGfxTexture, resolve: TextureOf) -> Option<MaterialTexture> {
     // SAFETY: a live GETexture (the draws'), or null
     unsafe { resolve(t) }
 }
 
 /// `GetMaterial(0)->SetTexture(texture, screen)` (in the draw state: R4.5b step 2).
-pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
     let texture = texture_of(t, resolve);
     edit_draw(m, |d, path| d.set_material_texture(path, 0, texture));
 }
 
 /// `SetTexture(texture, screen)`: every material's, the sub-models' too (in the draw state).
-pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
     let texture = texture_of(t, resolve);
     // the paths of `m` and of all its sub-models below it, each with its material count
     let mut paths = Vec::new();
@@ -385,12 +390,12 @@ pub(crate) fn sub_model_offset(m: EeGfxModel, scale: f32) -> GeTransformation {
     t
 }
 
-fn frame_count(t: EeGfxModel) -> u32 {
+fn frame_count(t: EeGfxTexture) -> u32 {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_get(texture(t), EeGeTexVal::FrameCount) as u32 }
 }
 
-fn frame_texture(t: EeGfxModel, frame: u32) -> EeGfxModel {
+fn frame_texture(t: EeGfxTexture, frame: u32) -> EeGfxTexture {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_frame_texture(&*texture(t), frame) }
 }
@@ -404,7 +409,7 @@ fn texture_index(mat: *mut EeGeMat) -> u32 {
 /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
 /// the draw state as `resolve` gives each frame's texture. (The original set the sub-models' frames again for
 /// each material after the first: the same frames each time.)
-pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
     let count = val(m, EeGeModVal::MaterialCount);
     if t.is_null() || count <= 1 {
         return;
@@ -435,23 +440,27 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
     });
 }
 
-pub(crate) fn texture_frame(t: EeGfxModel, frame: u32) {
+pub(crate) fn texture_frame(t: EeGfxTexture, frame: u32) {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_set_frame(texture(t), frame as u32) }
 }
 
-pub(crate) fn texture_wrap(t: EeGfxModel) {
+pub(crate) fn texture_wrap(t: EeGfxTexture) {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_set_stage(texture(t), EeGeTexStageField::TextureAddressingMode, 2) }
 }
 
-pub(crate) fn texture_dereference(t: EeGfxModel) {
+pub(crate) fn texture_reference(t: EeGfxTexture) {
+    reference_counted(t)
+}
+
+pub(crate) fn texture_dereference(t: EeGfxTexture) {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_dereference(texture(t)) }
 }
 
 /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
-pub(crate) fn group_color(object: EeGfxModel, c: EeGfxColor, part: u32) {
+pub(crate) fn group_color(object: EeGfxObject, c: EeGfxColor, part: u32) {
     if object.is_null() {
         return;
     }
