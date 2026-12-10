@@ -860,6 +860,7 @@ pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
 }
 
 /// Runs `f` on a live `World`-owned `Player` handle (placed or unplaced).
+#[track_caller]
 pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::Player) -> R) -> Option<R> {
     if player == 0 {
         return None;
@@ -868,6 +869,7 @@ pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::
 }
 
 /// Runs `f` mutably on a live `World`-owned `Player` handle (placed or unplaced).
+#[track_caller]
 pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
     if player == 0 {
         return None;
