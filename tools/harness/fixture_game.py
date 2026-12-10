@@ -1009,14 +1009,18 @@ ICED_CITIZEN_BUTTON = (246 / 1024, 674 / 768)   # the capitol's Citizen: the com
 ICED_CAPITOL_TYPE = 0x29   # kUnitTypeCapitol (ee/EEUnitClassIDs.h)
 ICED_FROZEN_MS = 10000
 DIK_C = 46
-# The pace the HUD milestones assume (the exercise does not pin the PT rate, so it sees the game's own): the server's
-# CPU tuning (ee_net tune.rs tune_for_slow_cpu) sets the PTs a second from the physics' average tick work in whole ms,
-# 1000 / (ms * 3.33) narrowed to a byte as the original did: 1 ms -> 300 -> 44 PT/s, 2 ms -> 150 -> 125 (the maximum).
-# A physics tick that averages 2 ms or more almost triples the rate, and the server, which runs on in real time while
-# the simulation is halted, then stands thousands of PTs ahead: the inputs given while halted land past their
-# milestone ticks (Wave 5's media table scan, 8a38841b3: the second HUD selection missed its tick, the server at PT
-# 23282 by hud-training-queue against some 4400). The server's lead over the halted simulation at each HUD milestone
-# is checked against ICED_MAX_LEAD (a healthy run: some 300 to 500 PTs at 44 PT/s).
+# The pace the HUD milestones assume. Left to itself, the server's CPU tuning (ee_net tune.rs tune_for_slow_cpu) sets
+# the PTs a second from the physics' average tick work in whole ms, 1000 / (ms * 3.33) narrowed to a byte as the
+# original did: 1 ms -> 300 -> 44 PT/s, 2 ms -> 150 -> 125 (the maximum). A physics tick that averages 2 ms or more
+# (a slower build, or a machine busy with other games) almost triples the rate, and the server, which runs on in real
+# time while the simulation is halted, then stands thousands of PTs ahead: the inputs given while halted land past
+# their milestone ticks (Wave 5's media table scan, 8a38841b3: the second HUD selection missed its tick, the server
+# at PT 23282 by hud-training-queue against some 4400). So the exercise pins the rate (--pt-rate, unless given) at
+# ICED_PT_RATE, the healthy 44's pace (15 PTs a communications tick) just under it: a 1 ms tick's 44 is then cut to
+# the maximum, not counted as a slow CPU (a pin at 44 would count it, and report the local player as lagging). The
+# server's lead over the halted simulation at each HUD milestone is checked against ICED_MAX_LEAD (a healthy run:
+# some 150 to 450 PTs).
+ICED_PT_RATE = 43
 ICED_MAX_LEAD = 900
 
 
@@ -2213,8 +2217,11 @@ def main():
     ap.add_argument('--no-render', action='store_true', help="GX's null 3D device (EE_GX_NULL3D)")
     ap.add_argument('--render-key-ms', type=int, default=1000, help='with --no-render: one drawn scene every MS real ms')
     ap.add_argument('--seed', type=lambda v: int(v, 0), help='the start seed (EE_TEST_SEED)')
-    ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
+    ap.add_argument('--pt-rate', type=int,
+                    help=f'pin the PT rate (network.pt_rate.min = max = N; iced: {ICED_PT_RATE} unless given)')
     a = ap.parse_args()
+    if a.exercise == 'iced' and not a.pt_rate:
+        a.pt_rate = ICED_PT_RATE
     if not 1 <= a.ai_players < VISIBLE_SLOTS:
         ap.error('--ai-players must be 1..7')
     if a.seed is not None and not 0 <= a.seed <= 0xffffffff:
