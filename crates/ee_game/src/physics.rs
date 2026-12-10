@@ -1181,8 +1181,8 @@ fn dump_out_of_synch(p: P, flags: u32) {
                     );
                 }
             }
-            for k in 0..4 {
-                ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k].as_ptr(), file as *mut c_void);
+            for atc in objects(player).mAirTraffic.into_iter().flatten() {
+                ee_sim::units::atc::ee_units_atc_dump(atc, file as *mut c_void);
             }
         }
         let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
@@ -1297,8 +1297,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
             continue;
         }
         for k in 0..4 {
-            // SAFETY: the player's live air traffic control
-            let atc = { ee_sim::units::atc::ee_units_atc_checksum(objects(player).mAirTraffic[k].as_ptr()) };
+            let atc = objects(player).mAirTraffic[k].map_or(0, ee_sim::units::atc::ee_units_atc_checksum);
             add(&mut sum, atc as i64);
         }
     }

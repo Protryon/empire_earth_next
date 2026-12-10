@@ -375,7 +375,6 @@ pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2:
                         0,
                     )
                     .mName
-                    .as_obj()
                     .bytes(),
                 );
                 true
@@ -388,7 +387,6 @@ pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2:
                 0,
             )
             .mName
-            .as_obj()
             .assign_bytes(text.to_bytes());
             false
         }
@@ -580,13 +578,6 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                     (*ph).random[0] as i64
                 }
             }
-            EE_SCENARIO_CAP_MEDIA_SECTION => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
-                .and_then(|mid| {
-                    ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.media_strings.section(a as usize).string() as usize as i64
-                    })
-                })
-                .unwrap_or(0),
             EE_SCENARIO_CAP_LAST_SUM => {
                 let ph = g::get!(gPhysics) as *const EePhysicsObject;
                 (*ph).members.mLastOutOfSynchChecksum as i64
@@ -674,11 +665,6 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                 crate::gamecpp::persistent::MemFile::free(p as P);
                 0
             }
-            EE_SCENARIO_CAP_UNIT_NAME => {
-                let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p).mStats);
-                let name = stats_name_obj(stats);
-                (*name).string() as usize as i64
-            }
             EE_SCENARIO_CAP_BEHAVIORS => {
                 ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
             }
@@ -714,8 +700,8 @@ pub(crate) fn capture_f(op: u32) -> f64 {
 
 /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
 pub(crate) fn cap_unit_name(p: u64) -> Vec<u8> {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p as P).mStats);
-    wstr::bytes(stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET)
+    let stats = ee_sim::ids::StatsHandle::opt_u64(crate::gamecpp::records::un(p as P).mStats);
+    ee_sim::world::unit_class_upgrade::with_upgrade(stats, |u| u.name().bytes_vec()).unwrap_or_default()
 }
 
 thread_local! {
@@ -924,11 +910,6 @@ pub(crate) fn host_write(op: u32, player: i32, b: i64, c: i64, d: i64) {
 
 use ee_sim::scenario::run_state::EeScenarioRun;
 
-/// `&stats->mName` of an `EEUnitClassUpgrade`.
-fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
-    (stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET) as *mut EeUWideStringObj
-}
-
 /// The campaign's sound folder ("" outside a campaign).
 fn sme_sound_path() -> Vec<u8> {
     let opts = crate::gamecpp::records::world_options_ptr(g_world());
@@ -1032,7 +1013,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 0
             }
             EE_SCENARIO_WX_NODE_IDS => {
-                let tree = tech_of(a[0]).cast();
+                let tree = ee_sim::tech::tree_objects::tree_raw(tech_of(a[0]));
                 let add = crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree, true, 0);
                 head.state.lists().node_ids.extend(add);
                 0
@@ -1040,12 +1021,14 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_NODE_COUNT => head.state.lists().node_ids.len() as i64,
             EE_SCENARIO_WX_NODE_CALAMITY => {
                 let id = head.state.lists().node_ids[a[1] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), id).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])), id)
+                    .expect("the tree's tech node");
                 crate::tech_tree::objects::nd(node).mCalamity as i64
             }
             EE_SCENARIO_WX_NODE_AVAILABLE => {
                 let id = head.state.lists().node_ids[a[1] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), id).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])), id)
+                    .expect("the tree's tech node");
                 i64::from(crate::tech_tree::objects::is_available(node))
             }
             EE_SCENARIO_WX_CAL_PUSH => {
@@ -1057,7 +1040,8 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_CAL_COUNT => head.state.lists().calamities.len() as i64,
             EE_SCENARIO_WX_CAL_CONTAINS => {
                 let id = head.state.lists().calamities[a[2] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[1]).raw(), id).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[1])), id)
+                    .expect("the tree's tech node");
                 let ut = (*ee_sim::units::rec::class(cx_of(a[0]) as u64)).mUnitType as i32;
                 let contains = ee_sim::tech::tree_objects::with_node_data(node, |d| d.contains_class(ut));
                 i64::from(contains.expect("a loaded tech node's data"))
@@ -1090,8 +1074,11 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_TECH_REPLACE_QUEUED => {
                 #[cfg(not(test))]
                 {
-                    let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), effect_tech())
-                        .expect("the tree's tech node");
+                    let node = crate::tech_tree::objects::get(
+                        ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])),
+                        effect_tech(),
+                    )
+                    .expect("the tree's tech node");
                     let cls = crate::gamecpp::records::uc_at(crate::tech_tree::objects::nd(node).mUnitClass as usize);
                     sys::ee_units_ub_body(
                         ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
@@ -1183,7 +1170,8 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             }
             EE_SCENARIO_WX_TECH_NEEDS_MEDIA => {
                 let node =
-                    crate::tech_tree::objects::get(tech_of(a[0]).raw(), effect_tech()).expect("the tree's tech node");
+                    crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])), effect_tech())
+                        .expect("the tree's tech node");
                 i64::from(
                     crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node, true)
                         && !crate::tech_tree::objects::nf(node).mIsUnitMediaLoaded,
@@ -1193,8 +1181,11 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 #[cfg(not(test))]
                 {
                     let pl = player(a[0]);
-                    let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), effect_tech())
-                        .expect("the tree's tech node");
+                    let node = crate::tech_tree::objects::get(
+                        ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])),
+                        effect_tech(),
+                    )
+                    .expect("the tree's tech node");
                     let cls_id = crate::tech_tree::objects::nd(node).mUnitClass;
                     ee_sim::units::host_fwd::player_class_media(
                         pl as u64,
@@ -1258,10 +1249,10 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
             }
             EE_SCENARIO_WORLD_RENAME_UNIT => {
                 if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
-                    let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(unit(args[0])).mStats);
-                    ee_sim::scenario::store::with_effect(eid, |eff| {
-                        (*stats_name_obj(stats)).assign(&eff.mNewName.as_obj());
-                    });
+                    let stats = ee_sim::ids::StatsHandle::opt_u64(crate::gamecpp::records::un(unit(args[0])).mStats);
+                    if let Some(name) = ee_sim::scenario::store::with_effect(eid, |eff| eff.mNewName.clone()) {
+                        ee_sim::world::unit_class_upgrade::with_upgrade_mut(stats, |u| u.name_mut().assign(&name));
+                    }
                 }
                 0
             }
@@ -1269,10 +1260,10 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                 if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
                     let cls = crate::gamecpp::records::uc_at(args[1] as usize);
                     let ut = (*crate::gamecpp::records::uc_fields(cls)).mUnitType as usize;
-                    let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut) as usize;
-                    ee_sim::scenario::store::with_effect(eid, |eff| {
-                        (*stats_name_obj(upg)).assign(&eff.mNewName.as_obj());
-                    });
+                    let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut);
+                    if let Some(name) = ee_sim::scenario::store::with_effect(eid, |eff| eff.mNewName.clone()) {
+                        ee_sim::world::unit_class_upgrade::with_upgrade_mut(upg, |u| u.name_mut().assign(&name));
+                    }
                 }
                 0
             }
@@ -1280,14 +1271,18 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                 #[cfg(not(test))]
                 {
                     if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
-                        if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone_handle()) {
-                            let mut msg = msg.as_obj();
+                        if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone()) {
+                            let mut msg = msg.to_obj();
+                            // the run's text through a UWideString record (the expansion writes one), then back
+                            let mut out = head.text.to_obj();
                             sys::ee_scenario_en_effect_expand_tokens(
                                 head.ctx.effect,
                                 core::ptr::from_mut(&mut msg).cast(),
-                                core::ptr::addr_of_mut!(head.text).cast(),
+                                core::ptr::from_mut(&mut out).cast(),
                             );
+                            head.text.assign_bytes(out.bytes());
                             msg.free();
+                            out.free();
                         }
                     }
                 }
@@ -1470,7 +1465,7 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
             EE_SCENARIO_WY_MSG_TEXT => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
                 if let Some(mid) = ScenarioMessageId::from_raw(a[0] as u64) {
-                    let head_text = wstr::bytes(&head.text as *const _ as P);
+                    let head_text = head.text.bytes_vec();
                     store::with_message_mut(mid, |msg| {
                         let mut text = msg.mText.bytes_vec();
                         text.extend_from_slice(&head_text);
@@ -1496,13 +1491,13 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
             EE_SCENARIO_WY_CHAT_LOG => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
                 let a = args(1);
-                let text = wstr::bytes(&head.text as *const _ as P);
+                let text = head.text.bytes_vec();
                 wstr::add_chat_line([0.0, 0.0, 0.0], b"", &text, a[0] as u32, 1);
                 0
             }
             EE_SCENARIO_WY_CHAT_TEXT => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
-                let text = wstr::bytes(&head.text as *const _ as P);
+                let text = head.text.bytes_vec();
                 SME_CHAT.with(|c| *c.borrow_mut() = text);
                 0
             }
@@ -1560,7 +1555,7 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
             }
             EE_SCENARIO_WZ_CHAT_TEXT => {
                 if let Some(cond) = cond {
-                    let bytes = wstr::bytes(&cond.mChatText as *const _ as P);
+                    let bytes = cond.mChatText.bytes_vec();
                     WZ_TEXT.with(|t| t.borrow_mut()[0] = bytes);
                 }
                 0

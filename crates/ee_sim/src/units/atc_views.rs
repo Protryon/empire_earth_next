@@ -92,16 +92,15 @@ mod tests {
     fn the_entry_points_call_the_registered_host() {
         let airport = 0x1000 as Unit;
         let p = ee_units_atc_new(host);
-        let h = p as usize as u64;
         host_add_airport(p, airport);
-        assert_eq!(with_atc(h, |a| a.slot_count()), Some(1));
-        assert_eq!(with_atc(h, |a| a.slot_airport(0)), Some(airport));
+        assert_eq!(with_atc(p, |a| a.slot_count()), Some(1));
+        assert_eq!(with_atc(p, |a| a.slot_airport(0)), Some(airport));
         assert_eq!(host_queue_length(p, airport), 0);
-        assert_eq!(with_atc(h, |a| a.cargo(1)), Some(0));
+        assert_eq!(with_atc(p, |a| a.cargo(1)), Some(0));
         ee_units_atc_remove_airport(p, airport);
-        assert_eq!(with_atc(h, |a| a.slot_count()), Some(0));
+        assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
         delete(p);
-        assert_eq!(with_atc(h, |a| a.slot_count()), None);
+        assert_eq!(with_atc(p, |a| a.slot_count()), None);
         // the airport's reference was taken and given back
         assert_eq!(REFS.load(Ordering::SeqCst), 0);
     }

@@ -63,10 +63,6 @@ fn ptr_ref<T>(h: u64) -> *const T {
     std::ptr::with_exposed_provenance(h as usize)
 }
 
-fn ptr_mut<T>(h: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// A statement's answer: 0 (the member returned nothing, or its answer was dropped).
 fn done(_: i64) -> i64 {
     0
@@ -97,9 +93,9 @@ fn set_transformation(unit: u64, m: u64) -> i64 {
     0
 }
 
-/// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`).
-fn player_atc(player: u64, kind: i64) -> *mut crate::units::atc::EeUnitsAtc {
-    ptr_mut(crate::units::uc_view::player_atc(player, kind))
+/// `player->mAirTraffic[kind - 1]` (None for no control).
+fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
+    crate::units::uc_view::player_atc(player, kind)
 }
 
 /// `ee_units_uca_call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, NULL, carrier, 0, player, 0, NULL)`.
@@ -147,6 +143,8 @@ fn unit_of<'t>(x: &Ctx<'t>, h: u64) -> Option<crate::world::view::UnitView<'t>> 
 pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
+    // an air traffic control crosses `a` as its id (`EE_UNITS_UCA_ATC`'s `to_raw`)
+    let control = || crate::ids::AtcId::from_raw(a);
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
@@ -420,12 +418,11 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
             (_, EE_UNITS_UC_REGISTER_CLASS) => done(uc_rest_call(EE_UNITS_UC_DO_R_REGISTER_CLASS, (0, 0), (a, 0, 0))),
             (_, EE_UNITS_UC_ATC_CARGO) => {
-                crate::units::atc::with_atc(crate::units::uc_view::player_atc(x.u()?.player()?.handle(), b), |atc| {
-                    atc.cargo(c as i32) as i64
-                })?
+                let control = player_atc(x.u()?.player()?.handle(), b)?;
+                crate::units::atc::with_atc(control, |atc| atc.cargo(c as i32) as i64)?
             }
             (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
-                crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b), u) as i64
+                crate::units::atc::host_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b)?, u) as i64
             }
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(a, -1),
             (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(a, i64::from(x.u()?.player()?.id())),
@@ -462,7 +459,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
                 let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
-                crate::units::atc::host_remove_from_takeoff_queues(p(atc).cast(), o);
+                crate::units::atc::host_remove_from_takeoff_queues(atc, o);
                 0
             }
             (_, EE_UNITS_UCB_NAVY_YARD_FACING) => {
@@ -481,23 +478,23 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (_, EE_UNITS_UCA_ATC_REMOVE_PLANE) => {
                 let home = p(x.u()?.home_base_handle());
-                crate::units::atc::host_remove_plane(o.cast(), home, u);
+                crate::units::atc::host_remove_plane(control()?, home, u);
                 0
             }
             (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
-                crate::units::atc::host_find_nearest_airport(o.cast(), u) as usize as i64
+                crate::units::atc::host_find_nearest_airport(control()?, u) as usize as i64
             }
-            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => crate::units::atc::with_atc(a, |atc| atc.slot_count() as i64)?,
+            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => crate::units::atc::with_atc(control()?, |atc| atc.slot_count() as i64)?,
             (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
-                crate::units::atc::with_atc(a, |atc| atc.slot_airport(b as u32) as usize as i64)?
+                crate::units::atc::with_atc(control()?, |atc| atc.slot_airport(b as u32) as usize as i64)?
             }
             (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
                 let home = p(x.u()?.home_base_handle());
-                crate::units::atc::host_queue_request(o.cast(), home, u, 1) as i64
+                crate::units::atc::host_queue_request(control()?, home, u, 1) as i64
             }
             (_, EE_UNITS_UCA_ATC_ADD_WEIGHT) => {
                 let atc = crate::units::uc_view::air_traffic(&x.u()?)?;
-                crate::units::atc::host_add_cargo_weight(p(atc).cast(), u);
+                crate::units::atc::host_add_cargo_weight(atc, u);
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them

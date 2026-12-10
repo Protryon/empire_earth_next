@@ -665,10 +665,10 @@ pub fn world(
                     let u = unit(a[0]);
                     let (c, atc) = read_world(|w| {
                         let Some(uid) = unit_id_in(w, u) else {
-                            return (0, std::ptr::null_mut());
+                            return (0, None);
                         };
                         let Some(unit_rec) = w.units().get(uid) else {
-                            return (0, std::ptr::null_mut());
+                            return (0, None);
                         };
                         let kind = unit_rec
                             .unit
@@ -676,19 +676,20 @@ pub fn world(
                             .and_then(|cid| w.class(cid))
                             .map_or(0, |k| k.fields.mAirTrafficType as usize);
                         let Some((c, cid)) = complex_of_id_in(w, uid) else {
-                            return (0, std::ptr::null_mut());
+                            return (0, None);
                         };
                         let pid = w.units().get(cid).and_then(|cu| cu.rts.mPlayer);
                         let atc = pid
                             .and_then(|id| w.player(id))
-                            .and_then(|pl| pl.objects.mAirTraffic.get(kind.wrapping_sub(1)))
-                            .map_or(std::ptr::null_mut(), |h| h.as_ptr());
+                            .and_then(|pl| pl.objects.mAirTraffic.get(kind.wrapping_sub(1)).copied().flatten());
                         (c, atc)
                     });
-                    if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
-                        crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
-                    } else {
-                        crate::units::atc::host_add_airport(atc, p(c));
+                    if let Some(atc) = atc {
+                        if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
+                            crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
+                        } else {
+                            crate::units::atc::host_add_airport(atc, p(c));
+                        }
                     }
                     0
                 }
@@ -913,7 +914,7 @@ pub fn world(
                             9,
                             true,
                             EE_UNITS_GOAL_NEW_PATROL,
-                            s.mPatrol as u64,
+                            s.mPatrol.map_or(0, crate::ids::PatrolGroupId::to_raw),
                             s.mPatrolTarget as u64,
                             None,
                         ),
@@ -1063,32 +1064,27 @@ pub fn world(
                 // the patrol goal's group: its points, the first unit's player's patrol list
                 EE_SCENARIO_WX_PATROL_ADD_FIRST | EE_SCENARIO_WX_PATROL_ADD | EE_SCENARIO_WX_FIRST_ADD_PATROL => {
                     let s = ctx_run.as_deref_mut().expect("effect run");
-                    let group: *mut crate::units::patrol_group::EeUnitsPatrolGroup =
-                        core::ptr::with_exposed_provenance_mut(crate::units::goal_obj::ee_units_goal_call(
-                            crate::units::rust_goal::EE_UNITS_GOAL_PATROL_GROUP,
-                            s.mGroupGoal,
-                            0,
-                            0,
-                            std::ptr::null_mut(),
-                        ) as usize);
+                    // the goal's group crosses its integer answer (the id's `to_raw`)
+                    let group = crate::units::goal_obj::ee_units_goal_call(
+                        crate::units::rust_goal::EE_UNITS_GOAL_PATROL_GROUP,
+                        s.mGroupGoal,
+                        0,
+                        0,
+                        std::ptr::null_mut(),
+                    ) as u64;
                     let first = go::ee_units_group_unit(s.mGroup, 0) as u64;
                     match op {
                         EE_SCENARIO_WX_PATROL_ADD_FIRST => {
                             let (x, y) = tile_xy_of(first);
                             crate::units::patrol_group::game_add_point(
-                                group as usize as u64,
+                                group,
                                 x as i32 as f32,
                                 y as i32 as f32,
                                 a[0] as u32,
                             );
                         }
                         EE_SCENARIO_WX_PATROL_ADD => {
-                            crate::units::patrol_group::game_add_point(
-                                group as usize as u64,
-                                fb(a[1]),
-                                fb(a[2]),
-                                a[0] as u32,
-                            );
+                            crate::units::patrol_group::game_add_point(group, fb(a[1]), fb(a[2]), a[0] as u32);
                         }
                         _ => {
                             crate::units::player_lists::player_op(
@@ -1152,21 +1148,19 @@ pub fn world(
                 }
                 EE_SCENARIO_WX_TOWN_PATROL => {
                     let town = ctx_run.as_deref_mut().expect("effect run").mTown as u64;
-                    let pg = crate::astar::objects::with_town_fields(town, |t| t.mPatrolGroup)
-                        .flatten()
-                        .map_or(0, crate::ids::PatrolGroupId::to_raw);
-                    ctx_run.as_deref_mut().expect("effect run").mPatrol =
-                        core::ptr::with_exposed_provenance_mut(pg as usize);
-                    pg as i64
+                    let pg = crate::astar::objects::with_town_fields(town, |t| t.mPatrolGroup).flatten();
+                    ctx_run.as_deref_mut().expect("effect run").mPatrol = pg;
+                    // the group crosses the answer as its id (`to_raw`, 0 none)
+                    pg.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
                 }
                 EE_SCENARIO_WX_PATROL_NEAREST => {
                     let (x, y) = read_complex(unit(a[0]), |_, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
+                    let group =
+                        ctx_run.as_deref().expect("effect run").mPatrol.map_or(0, crate::ids::PatrolGroupId::to_raw);
+                    let target = crate::units::patrol_group::ee_units_pg_nearest(group, (x as i32, y as i32));
+                    // the point's unit (an `EEComplexUnit*`, as the run keeps it)
                     ctx_run.as_deref_mut().expect("effect run").mPatrolTarget =
-                        crate::units::patrol_group::ee_units_pg_nearest(
-                            ctx_run.as_deref_mut().expect("effect run").mPatrol,
-                            x as i32,
-                            y as i32,
-                        );
+                        core::ptr::with_exposed_provenance_mut(target as usize);
                     ctx_run.as_deref_mut().expect("effect run").mPatrolTarget as i64
                 }
                 EE_SCENARIO_WX_TASK_FIND_PLACEMENT => {

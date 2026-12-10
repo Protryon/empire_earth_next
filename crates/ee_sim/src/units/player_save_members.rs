@@ -48,11 +48,7 @@ pub fn ee_units_statistics_file(
 ) -> i32 {
     let f = file.as_ptr();
     let mut cpp_file = ee_base::fs::CppFile(f);
-    let r = if save {
-        s.mName.with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file)).unwrap_or(0)
-    } else {
-        s.mName.with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file)).unwrap_or(0)
-    };
+    let r = if save { s.mName.save(&mut cpp_file) } else { s.mName.load(&mut cpp_file) };
     if r != 0 {
         r
     } else if save {
@@ -86,14 +82,14 @@ pub fn answer(
             | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE
     );
     if matches!(op, EE_UNITS_PLAYER_SAVE_AIR_LOAD | EE_UNITS_PLAYER_SAVE_AIR_SAVE) {
-        let atc_ptr = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize].as_ptr())?;
+        let atc_id = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize])??;
         return Some(if op == EE_UNITS_PLAYER_SAVE_AIR_LOAD {
             let mut loaded = crate::units::atc::EeUnitsAtc::default();
             let rc = crate::units::atc_save::ee_units_atc_load(&mut loaded, f, file_primitive);
-            crate::units::atc::AtcRef(atc_ptr).with(|atc| *atc = loaded);
+            crate::units::atc::AtcRef::new(atc_id).with(|atc| *atc = loaded);
             rc
         } else {
-            let snapshot = crate::units::atc::with_atc(atc_ptr as usize as u64, Clone::clone)?;
+            let snapshot = crate::units::atc::with_atc(atc_id, Clone::clone)?;
             crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
         });
     }
@@ -221,16 +217,8 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
                 pl.objects.mShadeColor.blue = c.blue * 0.6;
                 0
             }
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl
-                .names
-                .mName
-                .with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut ee_base::fs::CppFile(f)))
-                .unwrap_or(0),
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl
-                .names
-                .mName
-                .with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut ee_base::fs::CppFile(f)))
-                .unwrap_or(0),
+            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl.names.mName.load(&mut ee_base::fs::CppFile(f)),
+            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl.names.mName.save(&mut ee_base::fs::CppFile(f)),
             _ => return None,
         })
     })

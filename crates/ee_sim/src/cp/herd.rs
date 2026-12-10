@@ -235,9 +235,6 @@ pub struct EeCpHerdObj {
     pub herd: EeHerdFields,
 }
 
-/// Where a herd's record is in its object (the layout's `herd_fields`; `herd_area` is 0).
-pub const HERD_FIELDS: usize = std::mem::offset_of!(EeCpHerdObj, herd);
-
 /// A unit as the herd reads it (`EEComplexUnit` and its class; one host call).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeHerdUnit {

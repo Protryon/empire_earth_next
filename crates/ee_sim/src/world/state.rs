@@ -16,7 +16,7 @@ use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::collision::CollisionStore;
-use crate::ids::{AreaId, AtcId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::ids::{AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
 use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
@@ -71,12 +71,12 @@ pub struct World {
     tech: crate::tech::store::TechStore,
 
     // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
-    /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, keyed by their stable `Box` address.
+    /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, addressed by [`DoppelgangerId`].
     /// Freed individually via [`World::remove_doppelganger`] on destroy.
-    doppelgangers: HashMap<u64, Box<DoppelgangerObj>>,
-    /// Owned `EEGhostUnit` objects, keyed by their stable `Box` address.
+    doppelgangers: Arena<DoppelgangerId, DoppelgangerObj>,
+    /// Owned `EEGhostUnit` objects, addressed by [`GhostId`].
     /// Freed individually via [`World::remove_ghost`] on destroy.
-    ghosts: HashMap<u64, Box<GhostObj>>,
+    ghosts: Arena<GhostId, GhostObj>,
     /// Owned air traffic controllers (`EEAirTrafficControl`), addressed by generational [`AtcId`].
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
@@ -92,8 +92,8 @@ pub struct World {
     // ---- Wave 4 Lane 2: migrated sim registries ----
     /// Active unit lists (`mActivateQueue`, `mDeactivateQueue`, `mActiveUnits`; moved from `app::active::LISTS`).
     pub(crate) active_lists: crate::app::active::ActiveLists,
-    /// Placement ghost unit addresses (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
-    pub(crate) app_ghosts: Vec<usize>,
+    /// Placement ghost units (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
+    pub(crate) app_ghosts: Vec<GhostId>,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
     pub(crate) teams: crate::app::teams::Teams,
     /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
@@ -103,7 +103,7 @@ pub struct World {
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
-    pub(crate) path_requests: std::collections::BTreeMap<u64, Box<crate::astar::request::PathRequest>>,
+    pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
     pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
@@ -195,8 +195,8 @@ impl Default for World {
             units: Units::new(),
             collision: CollisionStore::new(),
             tech: crate::tech::store::TechStore::default(),
-            doppelgangers: HashMap::new(),
-            ghosts: HashMap::new(),
+            doppelgangers: Arena::new(),
+            ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             towns: TownTable::default(),
@@ -208,7 +208,7 @@ impl Default for World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Vec::new(),
             update_order: crate::units::order::UpdateOrder::new(),
-            path_requests: std::collections::BTreeMap::new(),
+            path_requests: Arena::new(),
             choke_grids: None,
             cm_loaded_regions: Vec::new(),
             cp_deferred_restores: Vec::new(),
@@ -675,66 +675,44 @@ impl World {
 
     // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
 
-    /// Registers an owned [`DoppelgangerObj`] in this world and returns its stable handle address.
-    pub fn register_doppelganger(&mut self, obj: Box<DoppelgangerObj>) -> u64 {
-        let handle = std::ptr::from_ref(&*obj) as usize as u64;
-        self.doppelgangers.insert(handle, obj);
-        handle
+    /// Registers an owned [`DoppelgangerObj`] in this world and returns its id.
+    pub fn register_doppelganger(&mut self, obj: DoppelgangerObj) -> DoppelgangerId {
+        self.doppelgangers.insert(obj)
     }
 
-    /// Shared checked access to a live [`DoppelgangerObj`] by handle.
-    pub fn doppelganger(&self, handle: u64) -> Option<&DoppelgangerObj> {
-        if handle == 0 {
-            return None;
-        }
-        self.doppelgangers.get(&handle).map(Box::as_ref)
+    /// Shared checked access to a live [`DoppelgangerObj`].
+    pub fn doppelganger(&self, id: DoppelgangerId) -> Option<&DoppelgangerObj> {
+        self.doppelgangers.get(id)
     }
 
-    /// Mutable checked access to a live [`DoppelgangerObj`] by handle.
-    pub fn doppelganger_mut(&mut self, handle: u64) -> Option<&mut DoppelgangerObj> {
-        if handle == 0 {
-            return None;
-        }
-        self.doppelgangers.get_mut(&handle).map(Box::as_mut)
+    /// Mutable checked access to a live [`DoppelgangerObj`].
+    pub fn doppelganger_mut(&mut self, id: DoppelgangerId) -> Option<&mut DoppelgangerObj> {
+        self.doppelgangers.get_mut(id)
     }
 
-    /// Removes a live [`DoppelgangerObj`] from this world and returns ownership to the caller.
-    pub fn remove_doppelganger(&mut self, handle: u64) -> Option<Box<DoppelgangerObj>> {
-        if handle == 0 {
-            return None;
-        }
-        self.doppelgangers.remove(&handle)
+    /// Removes a live [`DoppelgangerObj`] from this world and returns it.
+    pub fn remove_doppelganger(&mut self, id: DoppelgangerId) -> Option<DoppelgangerObj> {
+        self.doppelgangers.remove(id)
     }
 
-    /// Registers an owned [`GhostObj`] in this world and returns its stable handle address.
-    pub fn register_ghost(&mut self, obj: Box<GhostObj>) -> u64 {
-        let handle = std::ptr::from_ref(&*obj) as usize as u64;
-        self.ghosts.insert(handle, obj);
-        handle
+    /// Registers an owned [`GhostObj`] in this world and returns its id.
+    pub fn register_ghost(&mut self, obj: GhostObj) -> GhostId {
+        self.ghosts.insert(obj)
     }
 
-    /// Shared checked access to a live [`GhostObj`] by handle.
-    pub fn ghost(&self, handle: u64) -> Option<&GhostObj> {
-        if handle == 0 {
-            return None;
-        }
-        self.ghosts.get(&handle).map(Box::as_ref)
+    /// Shared checked access to a live [`GhostObj`].
+    pub fn ghost(&self, id: GhostId) -> Option<&GhostObj> {
+        self.ghosts.get(id)
     }
 
-    /// Mutable checked access to a live [`GhostObj`] by handle.
-    pub fn ghost_mut(&mut self, handle: u64) -> Option<&mut GhostObj> {
-        if handle == 0 {
-            return None;
-        }
-        self.ghosts.get_mut(&handle).map(Box::as_mut)
+    /// Mutable checked access to a live [`GhostObj`].
+    pub fn ghost_mut(&mut self, id: GhostId) -> Option<&mut GhostObj> {
+        self.ghosts.get_mut(id)
     }
 
-    /// Removes a live [`GhostObj`] from this world and returns ownership to the caller.
-    pub fn remove_ghost(&mut self, handle: u64) -> Option<Box<GhostObj>> {
-        if handle == 0 {
-            return None;
-        }
-        self.ghosts.remove(&handle)
+    /// Removes a live [`GhostObj`] from this world and returns it.
+    pub fn remove_ghost(&mut self, id: GhostId) -> Option<GhostObj> {
+        self.ghosts.remove(id)
     }
 
     /// Shared access to the owned air-traffic-control arena.

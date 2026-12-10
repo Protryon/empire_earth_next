@@ -680,11 +680,10 @@ pub(crate) mod game {
             }
         }
         fn pg_nearest(&mut self, group: u64, x: i32, y: i32) -> u64 {
-            // SAFETY: a town's live patrol group
-            crate::units::patrol_group::ee_units_pg_nearest(group as usize as *mut _, x, y) as usize as u64
+            crate::units::patrol_group::ee_units_pg_nearest(group, (x, y))
         }
         fn pg_new(&mut self) -> u64 {
-            crate::units::patrol_group::ee_units_pg_new() as usize as u64
+            crate::units::patrol_group::ee_units_pg_new()
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
             crate::units::patrol_group::game_add_point(group, x, y, player)

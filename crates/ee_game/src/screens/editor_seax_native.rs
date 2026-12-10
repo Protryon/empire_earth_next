@@ -29,7 +29,6 @@ mod sys {
     pub(crate) use crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post_event;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
-    pub(crate) use ee_sim::app::ghosts::ee_app_ghost_at;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::atc::ee_units_atc_remove_airport;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
@@ -167,7 +166,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                     as isize
             }
             SEP_GHOSTS | EE_SCREENS_SEAX_GHOST_COUNT => sys::ee_app_ghost_count() as u32 as isize,
-            EE_SCREENS_SEAX_GHOST => sys::ee_app_ghost_at(i(0) as usize) as isize,
+            // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
+            EE_SCREENS_SEAX_GHOST => ee_sim::app::ghosts::at(i(0) as usize).map_or(0, |g| g.to_raw() as isize),
             CLEAR_GHOSTS => {
                 crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(g_world() as *mut c_void);
                 0
@@ -330,7 +330,9 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 let player = crate::gamecpp::records::unit_player(p) as u64;
                 let kind = uc(crate::gamecpp::records::unit_class(p)).mAirTrafficType as usize;
                 let atc = (*ee_sim::world::player_fields::objects_of(player)).mAirTraffic[kind - 1];
-                sys::ee_units_atc_remove_airport(atc.cast(), pv);
+                if let Some(atc) = atc {
+                    sys::ee_units_atc_remove_airport(atc, pv);
+                }
                 0
             }
             // the terrain mesh's statements (GETerrainMesh's inline members over its Rust object)

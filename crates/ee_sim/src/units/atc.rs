@@ -25,21 +25,18 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fmt::Write as _;
 
-/// Allocates a new `EeUnitsAtc` in [`World`](crate::world::World)'s ATC arena and returns its encoded handle.
-pub(crate) fn alloc_atc(state: EeUnitsAtc) -> *mut EeUnitsAtc {
-    let id = crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().insert(state));
-    id.to_raw() as usize as *mut EeUnitsAtc
+/// Allocates a new `EeUnitsAtc` in [`World`](crate::world::World)'s ATC arena and returns its id.
+pub(crate) fn alloc_atc(state: EeUnitsAtc) -> AtcId {
+    crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().insert(state))
 }
 
-/// Borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
-pub fn with_atc<R>(handle: u64, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
-    let id = AtcId::from_raw(handle)?;
+/// Borrows the live `EeUnitsAtc` `id` (None when it is gone).
+pub fn with_atc<R>(id: AtcId, f: impl FnOnce(&EeUnitsAtc) -> R) -> Option<R> {
     crate::world::game_hooks::with_world(|w| w.atcs().get(id).map(f))
 }
 
-/// Mutably borrows the live `EeUnitsAtc` for encoded generational handle `handle` (None for 0 or stale).
-pub fn with_atc_mut<R>(handle: u64, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> Option<R> {
-    let id = AtcId::from_raw(handle)?;
+/// Mutably borrows the live `EeUnitsAtc` `id` (None when it is gone).
+pub fn with_atc_mut<R>(id: AtcId, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> Option<R> {
     crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().get_mut(id).map(f))
 }
 
@@ -233,11 +230,19 @@ pub trait AtcHost {
 
 /// The state behind its generational [`AtcId`] handle: each access a fresh borrow that ends before the next host call.
 #[derive(Clone, Copy)]
-pub struct AtcRef(pub *mut EeUnitsAtc);
+pub struct AtcRef(AtcId);
 
 impl AtcRef {
+    /// The control `id`.
+    pub fn new(id: AtcId) -> Self {
+        Self(id)
+    }
+    /// The control's id.
+    pub fn id(self) -> AtcId {
+        self.0
+    }
     pub(crate) fn with<R>(self, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> R {
-        with_atc_mut(self.0 as usize as u64, f).expect("live AtcId")
+        with_atc_mut(self.0, f).expect("live AtcId")
     }
     fn slot_count(self) -> usize {
         self.with(|a| a.slots.len())
@@ -892,14 +897,14 @@ fn host() -> FfiHost {
 }
 
 /// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
-pub fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
+pub fn ee_units_atc_new(f: EeUnitsAtcFn) -> AtcId {
     let _ = HOST.set(f);
     alloc_atc(EeUnitsAtc::default())
 }
 
 /// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
 #[cfg(not(test))]
-pub fn ee_units_atc_new_game() -> *mut EeUnitsAtc {
+pub fn ee_units_atc_new_game() -> AtcId {
     ee_units_atc_new(game::host)
 }
 
@@ -983,84 +988,75 @@ mod game {
 }
 
 /// The destructor's body over the registered host (every queued plane and airport released), then the state
-/// removed from the arena. Null or stale handle does nothing.
-pub fn delete(p: *mut EeUnitsAtc) {
-    let Some(id) = AtcId::from_raw(p as usize as u64) else {
-        return;
-    };
+/// removed from the arena. A control that is gone does nothing.
+pub fn delete(id: AtcId) {
     if crate::world::game_hooks::with_world(|w| w.atcs().get(id).is_none()) {
         return;
     }
-    destroy(AtcRef(p), &mut host());
+    destroy(AtcRef(id), &mut host());
     crate::world::game_hooks::with_world_mut(|w| w.atcs_mut().remove(id));
 }
 
 // ---- internal methods over the registered host
 
-pub fn host_add_cargo_weight(p: *mut EeUnitsAtc, unit: Unit) {
+pub fn host_add_cargo_weight(p: AtcId, unit: Unit) {
     add_cargo_weight(AtcRef(p), &mut host(), unit);
 }
-pub fn host_remove_cargo_weight(p: *mut EeUnitsAtc, unit: Unit) {
+pub fn host_remove_cargo_weight(p: AtcId, unit: Unit) {
     remove_cargo_weight(AtcRef(p), &mut host(), unit);
 }
-pub fn host_add_airport(p: *mut EeUnitsAtc, airport: Unit) {
+pub fn host_add_airport(p: AtcId, airport: Unit) {
     add_airport(AtcRef(p), &mut host(), airport);
 }
-pub fn host_queue_request(p: *mut EeUnitsAtc, airport: Unit, unit: Unit, kind: i32) -> i32 {
+pub fn host_queue_request(p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
     queue_request(AtcRef(p), &mut host(), airport, unit, kind) as i32
 }
-pub fn host_free_cargo_weight(p: *mut EeUnitsAtc, airport: Unit) -> i32 {
+pub fn host_free_cargo_weight(p: AtcId, airport: Unit) -> i32 {
     free_cargo_weight(AtcRef(p), &mut host(), airport) as i32
 }
-pub fn host_remove_from_takeoff_queues(p: *mut EeUnitsAtc, unit: Unit) -> bool {
+pub fn host_remove_from_takeoff_queues(p: AtcId, unit: Unit) -> bool {
     remove_from_takeoff_queues(AtcRef(p), &mut host(), unit)
 }
-pub fn host_clear_airport_queue(p: *mut EeUnitsAtc, airport: Unit, kind: i32) -> bool {
+pub fn host_clear_airport_queue(p: AtcId, airport: Unit, kind: i32) -> bool {
     clear_airport_queue(AtcRef(p), &mut host(), airport, kind)
 }
-pub fn host_queue_length(p: *mut EeUnitsAtc, airport: Unit) -> u32 {
+pub fn host_queue_length(p: AtcId, airport: Unit) -> u32 {
     queue_length(AtcRef(p), airport) as u32
 }
-pub fn host_queue_position(p: *mut EeUnitsAtc, unit: Unit, which: i32) -> i32 {
+pub fn host_queue_position(p: AtcId, unit: Unit, which: i32) -> i32 {
     queue_position(AtcRef(p), &mut host(), unit, which) as i32
 }
-pub fn host_remove_plane(p: *mut EeUnitsAtc, airport: Unit, unit: Unit) {
+pub fn host_remove_plane(p: AtcId, airport: Unit, unit: Unit) {
     remove_plane(AtcRef(p), &mut host(), airport, unit);
 }
-pub fn host_repair_pointers(p: *mut EeUnitsAtc) -> i32 {
+pub fn host_repair_pointers(p: AtcId) -> i32 {
     repair_pointers(AtcRef(p), &mut host()) as i32
 }
-pub fn host_find_nearest_airport(p: *mut EeUnitsAtc, unit: Unit) -> Unit {
+pub fn host_find_nearest_airport(p: AtcId, unit: Unit) -> Unit {
     find_nearest_airport(AtcRef(p), &mut host(), unit)
 }
-pub fn host_update(p: *mut EeUnitsAtc) {
+pub fn host_update(p: AtcId) {
     update(AtcRef(p), &mut host());
 }
 
 // ---- external C ABI entry points
 
 /// `RemoveAirport(airport)` (the airport is gone)
-pub fn ee_units_atc_remove_airport(p: *mut EeUnitsAtc, airport: Unit) {
+pub fn ee_units_atc_remove_airport(p: AtcId, airport: Unit) {
     remove_airport(AtcRef(p), &mut host(), airport);
 }
 /// `GetChecksum()` (the out-of-sync checksum)
-///
-/// # Safety
-/// `p` is a live state.
-pub fn ee_units_atc_checksum(p: *mut EeUnitsAtc) -> i32 {
+pub fn ee_units_atc_checksum(p: AtcId) -> i32 {
     checksum(AtcRef(p), &mut host()) as i32
 }
-/// `Dump(file)`: the lines go to the host's `DUMP_LINE` with `file` as its context
-///
-/// # Safety
-/// `p` is a live state; `file` is the host's `FILE*`.
-pub fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
+/// `Dump(file)`: the lines go to the host's `DUMP_LINE` with `file` as its context (the host's `FILE*`)
+pub fn ee_units_atc_dump(p: AtcId, file: *mut c_void) {
     let mut h = host();
     h.ctx = file;
     dump(AtcRef(p), &mut h);
 }
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
-pub fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: &[(Unit, Unit)]) {
+pub fn ee_units_atc_replace(p: AtcId, swaps: &[(Unit, Unit)]) {
     replace_units(AtcRef(p), &mut host(), swaps);
 }
 

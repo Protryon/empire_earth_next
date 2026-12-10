@@ -229,11 +229,11 @@ pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
 }
 
 /// `tile->mDoppelgangers`: the doppelgangers seen on the tile.
-pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
+pub(crate) fn tile_doppelgangers(t: P) -> Vec<ee_sim::ids::DoppelgangerId> {
     if t == 0 {
-        return &[];
+        return Vec::new();
     }
-    tile_ref(t).doppelgangers()
+    tile_ref(t).doppelgangers().to_vec()
 }
 
 /// Clears every tile's unit list and drops the tile buffer on `Map`.

@@ -785,7 +785,7 @@ impl GoalHost for OpHost<'_> {
 #[cfg(not(test))]
 impl PatrolHost for OpHost<'_> {
     fn new_group(&mut self) -> u64 {
-        pg::ee_units_pg_new() as usize as u64
+        pg::ee_units_pg_new()
     }
     fn group_next(&mut self, group: u64, unit: u64) -> u64 {
         pg::game_next(group, unit)
@@ -800,7 +800,7 @@ impl PatrolHost for OpHost<'_> {
         pg::group_id(group)
     }
     fn group_nearest(&mut self, group: u64, x: i64, y: i64) -> u64 {
-        pg::ee_units_pg_nearest(pg_of(group), x as i32, y as i32) as usize as u64
+        pg::ee_units_pg_nearest(group, (x as i32, y as i32))
     }
     fn player_group(&mut self, unit: u64, id: u32) -> u64 {
         self.op(EE_UNITS_GOAL_HOST_PLAYER_GROUP, unit, u64::from(id)) as u64
@@ -843,11 +843,6 @@ impl PatrolHost for OpHost<'_> {
     fn group_point(&mut self, group: u64, index: u32) -> u64 {
         self.op(EE_UNITS_GOAL_HOST_GROUP_POINT, group, u64::from(index)) as u64
     }
-}
-
-#[cfg(not(test))]
-fn pg_of(group: u64) -> *mut pg::EeUnitsPatrolGroup {
-    std::ptr::with_exposed_provenance_mut(group as usize)
 }
 
 impl CalamityHost for OpHost<'_> {

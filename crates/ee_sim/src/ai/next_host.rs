@@ -244,7 +244,7 @@ pub(super) fn micro_player(slot: u8) -> CpHandle {
         let pid = crate::ids::PlayerId::new(slot)?;
         let p = w.player(pid)?;
         let cp = p.computer()?;
-        if cp.objects.mUnitsState.is_null() || cp.objects.mNextState.is_null() || !cp.fields.mActive {
+        if cp.objects.mUnitsState.is_none() || cp.objects.mNextState.is_null() || !cp.fields.mActive {
             return None;
         }
         Some(CpHandle(std::ptr::from_ref(p) as usize as u64))

@@ -114,6 +114,11 @@ impl EeTechTreeFields {
     }
 }
 
+/// A tree's integer handle (the tree bodies' and the walks' argument: its id's `to_raw`; 0 for none).
+pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
+    tree.map_or(0, |t| t.to_raw() as usize)
+}
+
 /// [`EeTechTreeFields::get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
 pub fn tree_get(t: usize, id: i32) -> Option<TechNodeId> {
     let tid = TechTreeId::from_raw(t as u64)?;
@@ -125,7 +130,7 @@ pub fn player_tree(player: usize) -> usize {
     if player == 0 {
         return 0;
     }
-    crate::units::rec::with_player_ref(player as u64, |p| p.objects.mTechnologies.raw()).unwrap_or(0)
+    crate::units::rec::with_player_ref(player as u64, |p| tree_raw(p.objects.mTechnologies)).unwrap_or(0)
 }
 
 /// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).
@@ -143,8 +148,8 @@ fn host() -> Option<crate::tech::nodes::EeTechHostFn> {
 /// `node->Walk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_node(n: TechNodeId, op: crate::tech::nodes::EeTechNodeOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
-    let t_raw = with_node(n, |nf| nf.mTree.raw());
-    let Some(tid) = TechTreeId::from_raw(t_raw as u64) else { return 0 };
+    let Some(tid) = with_node(n, |nf| nf.mTree) else { return 0 };
+    let t_raw = tid.to_raw() as usize;
     crate::tech::nodes::ee_tech_walk_node(
         crate::tech::nodes::TechCtx(t_raw),
         f,
@@ -160,8 +165,8 @@ pub fn walk_node(n: TechNodeId, op: crate::tech::nodes::EeTechNodeOp, a: i32, b:
 /// `epoch->EpochWalk(op, a, b, unit)` over its tree (0 without the layout).
 pub fn walk_epoch(e: TechNodeId, op: crate::tech::nodes::EeTechEpochOp, a: i32, b: bool, unit: usize) -> i32 {
     let Some(f) = host() else { return 0 };
-    let t_raw = with_node(e, |nf| nf.mTree.raw());
-    let Some(tid) = TechTreeId::from_raw(t_raw as u64) else { return 0 };
+    let Some(tid) = with_node(e, |nf| nf.mTree) else { return 0 };
+    let t_raw = tid.to_raw() as usize;
     crate::tech::nodes::ee_tech_walk_epoch(
         crate::tech::nodes::TechCtx(t_raw),
         f,
