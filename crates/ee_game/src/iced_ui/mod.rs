@@ -475,9 +475,38 @@ fn top_form() -> (Cpp, u32) {
 }
 
 /// The UI thread, before each window event: the iced screens up (and the forms the toolkit draws), each new one's
-/// texts, each other one's refreshes, and the screen actions the top screen sent.
+/// texts, each other one's refreshes, and the screen actions the top screen sent; then the pass counted (the
+/// fixture's [`await_pump`]). Only on the window pump's thread: the pass reads the toolkit's forms and the screens'
+/// shared scratch and runs their actions, which are that thread's (a pass from another thread raced it).
 #[cfg(not(test))]
 pub fn pump_begin() {
+    if !ee_base::ts::on_pump_thread() {
+        debug_out("iced: pump_begin off the UI thread ignored\n");
+        return;
+    }
+    pump_pass();
+    mailbox(|m| m.pumps = m.pumps.wrapping_add(1));
+}
+
+/// Waits up to `timeout` for the UI thread to finish a pump of the iced screens begun after this call (a thread's
+/// wait for the screens to follow a change it made, the fixture's) -> whether one finished.
+pub fn await_pump(timeout: std::time::Duration) -> bool {
+    let start = mailbox(|m| m.pumps);
+    let end = std::time::Instant::now() + timeout;
+    loop {
+        // two passes: the one under way at the call may have begun before the change
+        if mailbox(|m| m.pumps).wrapping_sub(start) >= 2 {
+            return true;
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[cfg(not(test))]
+fn pump_pass() {
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
         ee_base::plat_sdl::exports::set_clipboard_text(&copied);
     }

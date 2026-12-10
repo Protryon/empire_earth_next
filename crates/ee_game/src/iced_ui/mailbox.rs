@@ -305,6 +305,9 @@ pub(super) struct Mailbox {
     /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
     /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
     pub(super) top_form: u32,
+    /// the UI thread's pump passes finished (`pump_begin`): a thread that changed the UI waits for the next ones
+    /// (`await_pump`)
+    pub(super) pumps: u64,
     /// to the top screen: input events, each at the pointer (`None`) or at a point of its own (the fixture's clicks)
     pub(super) events: Vec<(Event, Option<Point>)>,
     /// to the screens: their texts, as each (re)opened (it starts over)
