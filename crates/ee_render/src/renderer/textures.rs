@@ -298,6 +298,19 @@ pub struct TextureStage {
     pub alpha_mode: StageOp,
 }
 
+impl TextureStage {
+    /// The stage GE's modes ask for (`GETStage`'s colour and alpha operations, addressing and MIP bias; the bias
+    /// clamped as GX clamped it).
+    pub fn from_ge(color_mode: u32, alpha_mode: u32, addressing: u32, mip_map_bias: f32) -> TextureStage {
+        TextureStage {
+            mip_map_bias: mip_map_bias.clamp(-16.0, 15.99),
+            address_mode: AddressMode::from_ge(addressing),
+            color_mode: StageOp::from_ge(color_mode),
+            alpha_mode: StageOp::from_ge(alpha_mode),
+        }
+    }
+}
+
 impl Default for TextureStage {
     fn default() -> Self {
         TextureStage {
@@ -336,13 +349,34 @@ impl MaterialTexture {
 }
 
 /// The renderer's animated textures, by id: what materials hold (a material takes a texture once, the draws then
-/// change the frame it shows).
+/// change the frame it shows). The ones the renderer loaded itself ([`AnimatedTextures::insert_loaded`]) are found
+/// again by their cache name, as GE's texture manager cached them: a name's first load decides its files for every
+/// later load of it.
 #[derive(Default)]
 pub struct AnimatedTextures {
     table: Table<AnimatedTexture>,
+    loaded: HashMap<String, AnimatedTextureId>,
 }
 
 impl AnimatedTextures {
+    /// The texture loaded before as `name` (a cache name: `texture_files::texture_stem`), if any.
+    pub fn loaded(&self, name: &str) -> Option<AnimatedTextureId> {
+        self.loaded.get(name).copied()
+    }
+
+    /// A texture of `frames` loaded as `name`, showing frame 0, sampled as `stage`; found again by
+    /// [`AnimatedTextures::loaded`].
+    pub fn insert_loaded(
+        &mut self,
+        name: &str,
+        frames: Vec<Option<TextureId>>,
+        stage: TextureStage,
+    ) -> AnimatedTextureId {
+        let id = self.insert(frames, 0, stage);
+        self.loaded.insert(name.to_owned(), id);
+        id
+    }
+
     /// A texture of `frames`, showing `frame`, sampled as `stage`.
     pub fn insert(&mut self, frames: Vec<Option<TextureId>>, frame: u32, stage: TextureStage) -> AnimatedTextureId {
         self.table.insert(AnimatedTexture { frames, frame, stage })

@@ -19,7 +19,6 @@ use crate::ge::pixel;
 use crate::ge::texobj::EeGeSurfaceDescription;
 use crate::ge::texture;
 use crate::openformats::{EeOfTextureFrame, EeOfTextureInfo};
-use crate::renderer::models::{AddressMode, StageOp};
 use crate::renderer::textures::{MaterialTexture, TextureStage};
 use ee_base::math::types::GeRectangle;
 
@@ -59,12 +58,7 @@ pub struct EeGeTStage {
 impl EeGeTStage {
     /// The stage as the renderer samples a material's texture with it (the MIP bias clamped as GX clamped it).
     pub fn render_stage(&self) -> TextureStage {
-        TextureStage {
-            mip_map_bias: self.mip_map_bias.clamp(-16.0, 15.99),
-            address_mode: AddressMode::from_ge(self.texture_addressing_mode),
-            color_mode: StageOp::from_ge(self.color_mode),
-            alpha_mode: StageOp::from_ge(self.alpha_mode),
-        }
+        TextureStage::from_ge(self.color_mode, self.alpha_mode, self.texture_addressing_mode, self.mip_map_bias)
     }
 }
 
