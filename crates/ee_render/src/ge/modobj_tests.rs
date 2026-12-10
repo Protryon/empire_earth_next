@@ -209,7 +209,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
 
         // BFS matching ro_models.rs's lazy static hierarchy builder.
         let mut proc_nodes: Vec<(*mut c_void, Option<usize>)> = vec![(root_handle as *mut c_void, None)];
-        let mut proc_keys = vec![(*root_ptr).mesh_key(&[])];
+        let mut proc_keys = vec![(*root_ptr).mesh_key(&[], None)];
         let mut queue: Vec<(*mut c_void, usize, Vec<u32>)> = Vec::new();
         for (sub_i, sub_ptr) in (*root_ptr).sub_model_ptrs() {
             queue.push((sub_ptr, 0, vec![sub_i as u32]));
@@ -219,7 +219,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
             let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
             let idx = proc_nodes.len();
             let m = &mut *cppobj::counted::<EeGeModel>(sub_ptr.addr());
-            proc_keys.push(m.mesh_key(&path));
+            proc_keys.push(m.mesh_key(&path, None));
             proc_nodes.push((sub_ptr, Some(parent_idx)));
             for (sub_i, child_ptr) in m.sub_model_ptrs() {
                 let mut sub_path = path.clone();
@@ -236,7 +236,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
                     .zip(proc_keys.iter())
                     .map(|(&(raw_handle, _), key)| {
                         let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
-                        Some(m.build_loaded_node(key, meshes))
+                        Some(m.build_loaded_node(key, None, meshes))
                     })
                     .collect();
                 for idx in (1..built.len()).rev() {
@@ -474,43 +474,57 @@ fn mesh_key_caches_steady_calls_and_invalidates_on_vertex_uv_and_index_writes() 
         assert_eq!(m.mesh_key_computes(), 0);
 
         // First call hashes; subsequent steady calls reuse the cached MeshKey without re-hashing.
-        let key0 = m.mesh_key(&[]);
+        let key0 = m.mesh_key(&[], None);
         assert_eq!(m.mesh_key_computes(), 1);
         for _ in 0..10 {
-            assert_eq!(m.mesh_key(&[]), key0);
+            assert_eq!(m.mesh_key(&[], None), key0);
         }
         assert_eq!(m.mesh_key_computes(), 1, "steady frames must reuse cached MeshKey");
 
-        // Mutating a vertex position bumps va0 revision and recomputes a distinct MeshKey.
+        // A draw-state vertex edit (the scrolls, the beam's stretch) hashes as the same values written into the array
+        // would (the original wrote them there): the same key and the same mesh, the array untouched.
+        let edit = {
+            let mut d = crate::renderer::model_store::ModelDrawState::default();
+            let (mut points, mut uvs) = m.frame0_vertices();
+            points[1] = [2.5, 0.0, 0.0];
+            uvs[2] = [0.25, 0.75];
+            d.push_vertex_edit(&[], Some(points), uvs);
+            d.vertex_edit(&[]).cloned().unwrap()
+        };
+        let key_edit = m.mesh_key(&[], Some(&edit));
+        assert_eq!(m.mesh_key_computes(), 2);
+        assert_ne!(key_edit, key0, "a vertex edit must change MeshKey");
+        assert_eq!(m.mesh_key(&[], Some(&edit)), key_edit);
+        assert_eq!(m.mesh_key_computes(), 2);
+        let edited_mesh = m.mesh_data(Some(&edit));
+        assert_eq!(m.mesh_key(&[], None), key0, "the loaded arrays stay as loaded");
+        assert_eq!(m.mesh_key_computes(), 3);
+
+        // Mutating a vertex position and a UV coordinate in the array (as the original's scrolls did) bumps the va0
+        // revision and recomputes: the edit's key and mesh exactly.
         let va0_handle = m.vertex_array_handle(0);
         let va0 =
             &mut *(*core::ptr::with_exposed_provenance::<cppobj::CppArray>(va0_handle)).rust.cast::<EeGeVertexArray>();
         ee_ge_va_set(va0, EeGeVaField::Point, 1, &[2.5, 0.0, 0.0]);
-        let key_pos = m.mesh_key(&[]);
-        assert_eq!(m.mesh_key_computes(), 2);
-        assert_ne!(key_pos, key0, "vertex position mutation must change MeshKey");
-        assert_eq!(m.mesh_key(&[]), key_pos);
-        assert_eq!(m.mesh_key_computes(), 2);
-
-        // Mutating a UV coordinate (e.g. volcano crater UV scroll) invalidates and recomputes.
         ee_ge_va_set(va0, EeGeVaField::Uv, 2, &[0.25, 0.75]);
-        let key_uv = m.mesh_key(&[]);
-        assert_eq!(m.mesh_key_computes(), 3);
-        assert_ne!(key_uv, key_pos, "UV mutation must change MeshKey");
+        let key_uv = m.mesh_key(&[], None);
+        assert_eq!(m.mesh_key_computes(), 4);
+        assert_eq!(key_uv, key_edit, "an edit hashes as the array written");
+        assert_eq!(m.mesh_data(None), edited_mesh, "an edit builds the mesh of the array written");
 
         // Mutating a polygon index invalidates and recomputes.
         let pa0_handle = m.polygon_array_handle(0);
         let pa0 =
             &mut *(*core::ptr::with_exposed_provenance::<cppobj::CppArray>(pa0_handle)).rust.cast::<EeGePolygonArray>();
         ee_ge_pa_set_index(pa0, 0, 2, 1);
-        let key_idx = m.mesh_key(&[]);
-        assert_eq!(m.mesh_key_computes(), 4);
+        let key_idx = m.mesh_key(&[], None);
+        assert_eq!(m.mesh_key_computes(), 5);
         assert_ne!(key_idx, key_uv, "polygon index mutation must change MeshKey");
 
         // Explicit invalidation forces recomputation on the next call.
         m.invalidate_mesh_key();
-        assert_eq!(m.mesh_key(&[]), key_idx);
-        assert_eq!(m.mesh_key_computes(), 5);
+        assert_eq!(m.mesh_key(&[], None), key_idx);
+        assert_eq!(m.mesh_key_computes(), 6);
 
         EeGeModel::destroy(p);
     }

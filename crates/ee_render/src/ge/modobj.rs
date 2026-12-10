@@ -21,6 +21,7 @@ use crate::ge::model_geom;
 use crate::ge::model_store::CemModel;
 use crate::geval::viewport::GeViewport;
 use crate::openformats::model_info::ModelInfo;
+use crate::renderer::model_store::VertexEdit;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// The pointers' size in `SizeOf`'s estimate (`sizeof(GEModel*)` and the like).
@@ -74,7 +75,16 @@ struct CachedMeshKey {
     pa0_handle: usize,
     pa0_rev: u64,
     path: Vec<u32>,
+    /// The draws' vertex edit the key was hashed with.
+    edit: Option<VertexEdit>,
     key: crate::renderer::models::MeshKey,
+}
+
+/// A draw-state vertex edit's points and texture coordinates for vertex `i` (`None` where the edit leaves it).
+fn edited(edit: Option<&VertexEdit>, i: usize) -> (Option<[f32; 3]>, Option<[f32; 2]>) {
+    let Some(e) = edit else { return (None, None) };
+    let shown = &e.shown;
+    (shown.points.as_ref().and_then(|p| p.get(i).copied()), shown.uvs.as_ref().and_then(|u| u.get(i).copied()))
 }
 
 /// The model.
@@ -787,6 +797,20 @@ impl EeGeModel {
         arr.rust.cast::<crate::geval::vertarr::EeGePolygonArray>().as_ref()
     }
 
+    /// Frame 0's points and texture coordinates as loaded (none without a frame-0 array): what the draws' vertex
+    /// edits start from.
+    ///
+    /// # Safety
+    /// The frame-0 vertex array, when there is one, is live.
+    pub unsafe fn frame0_vertices(&self) -> (Vec<[f32; 3]>, Vec<[f32; 2]>) {
+        use crate::geval::vertarr::EeGeVertexArray;
+        match self.vertex_array(0) {
+            Some(EeGeVertexArray::Standard(a)) => a.vertices().iter().map(|v| ([v.x, v.y, v.z], [v.tu, v.tv])).unzip(),
+            Some(EeGeVertexArray::Color(a)) => a.vertices().iter().map(|v| ([v.x, v.y, v.z], [v.tu, v.tv])).unzip(),
+            None => (Vec::new(), Vec::new()),
+        }
+    }
+
     /// `mSubModels`: the C++ sub-models (0 for an empty slot).
     pub fn sub_model_handles(&self) -> &[usize] {
         self.subs.as_deref().unwrap_or(&[])
@@ -877,12 +901,14 @@ impl EeGeModel {
     /// and a 64-bit content hash over its centre, level and material counts, frame-0 vertices and LOD-0 indices so
     /// distinct models with identical node names and counts (such as maple vs spruce tree variants) never collide.
     ///
-    /// Cached on `self` against the frame-0 vertex array and LOD-0 polygon array write revisions so steady frames
-    /// reuse the key in O(1) without re-hashing every vertex (the record's facts never change).
+    /// Cached on `self` against the frame-0 vertex array and LOD-0 polygon array write revisions and the draws'
+    /// vertex edit, so steady frames reuse the key without re-hashing every vertex (the record's facts never change).
+    /// The hash covers frame 0's vertices as `edit` shows them (R4.5b step 6: the scrolls and the beam's stretch are
+    /// draw-state edits, no longer written into the arrays).
     ///
     /// # Safety
     /// The model's vertex arrays and polygon arrays are live.
-    pub unsafe fn mesh_key(&mut self, path: &[u32]) -> crate::renderer::models::MeshKey {
+    pub unsafe fn mesh_key(&mut self, path: &[u32], edit: Option<&VertexEdit>) -> crate::renderer::models::MeshKey {
         use crate::geval::vertarr::EeGeVertexArray;
         use crate::renderer::models::MeshHasher;
         let va0_handle = self.vertex_array_handle(0);
@@ -895,6 +921,7 @@ impl EeGeModel {
                 && cached.pa0_handle == pa0_handle
                 && cached.pa0_rev == pa0_rev
                 && cached.path.as_slice() == path
+                && cached.edit.as_ref() == edit
             {
                 return cached.key.clone();
             }
@@ -916,29 +943,33 @@ impl EeGeModel {
         match va0 {
             Some(EeGeVertexArray::Standard(a)) => {
                 hasher.write_u32(0);
-                for v in a.vertices() {
-                    hasher.write_f32(v.x);
-                    hasher.write_f32(v.y);
-                    hasher.write_f32(v.z);
+                for (i, v) in a.vertices().iter().enumerate() {
+                    let (point, uv) = edited(edit, i);
+                    for c in point.unwrap_or([v.x, v.y, v.z]) {
+                        hasher.write_f32(c);
+                    }
                     hasher.write_f32(v.nx);
                     hasher.write_f32(v.ny);
                     hasher.write_f32(v.nz);
-                    hasher.write_f32(v.tu);
-                    hasher.write_f32(v.tv);
+                    for c in uv.unwrap_or([v.tu, v.tv]) {
+                        hasher.write_f32(c);
+                    }
                 }
             }
             Some(EeGeVertexArray::Color(a)) => {
                 hasher.write_u32(1);
-                for v in a.vertices() {
-                    hasher.write_f32(v.x);
-                    hasher.write_f32(v.y);
-                    hasher.write_f32(v.z);
+                for (i, v) in a.vertices().iter().enumerate() {
+                    let (point, uv) = edited(edit, i);
+                    for c in point.unwrap_or([v.x, v.y, v.z]) {
+                        hasher.write_f32(c);
+                    }
                     hasher.write_f32(v.nx);
                     hasher.write_f32(v.ny);
                     hasher.write_f32(v.nz);
                     hasher.write_u32(v.color);
-                    hasher.write_f32(v.tu);
-                    hasher.write_f32(v.tv);
+                    for c in uv.unwrap_or([v.tu, v.tv]) {
+                        hasher.write_f32(c);
+                    }
                 }
             }
             None => {}
@@ -956,17 +987,24 @@ impl EeGeModel {
             polygons: self.polygon_count,
             content_hash: hasher.finish(),
         };
-        self.cached_mesh_key =
-            Some(CachedMeshKey { va0_handle, va0_rev, pa0_handle, pa0_rev, path: path.to_vec(), key: key.clone() });
+        self.cached_mesh_key = Some(CachedMeshKey {
+            va0_handle,
+            va0_rev,
+            pa0_handle,
+            pa0_rev,
+            path: path.to_vec(),
+            edit: edit.cloned(),
+            key: key.clone(),
+        });
         key
     }
 
     /// This GE model's mesh: every frame's vertex array (standard ones white, as the classic's copy), every level of
-    /// detail's polygon array.
+    /// detail's polygon array; the draws' vertex `edit` on frame 0 and on the frames that share frame 0's array.
     ///
     /// # Safety
     /// The model's vertex arrays and polygon arrays are live (see [`Self::vertex_array`], [`Self::polygon_array`]).
-    pub unsafe fn mesh_data(&self) -> crate::renderer::models::MeshData {
+    pub unsafe fn mesh_data(&self, edit: Option<&VertexEdit>) -> crate::renderer::models::MeshData {
         use crate::geval::vertarr::EeGeVertexArray;
         use crate::renderer::models::{MeshData, ModelVertex};
         let vertex_count = self.vertex_count();
@@ -998,6 +1036,13 @@ impl EeGeModel {
                 None => Vec::new(),
             };
             vertices.resize(vertex_count as usize, ModelVertex::default());
+            if edit.is_some() && self.vertex_array_handle(frame) == self.vertex_array_handle(0) {
+                for (i, v) in vertices.iter_mut().enumerate() {
+                    let (point, uv) = edited(edit, i);
+                    v.position = point.unwrap_or(v.position);
+                    v.uv = uv.unwrap_or(v.uv);
+                }
+            }
             data.vertices.extend(vertices);
         }
         for lod in 0..lod_count {
@@ -1011,7 +1056,8 @@ impl EeGeModel {
     }
 
     /// Builds a [`crate::renderer::gltf_mesh::LoadedNode`] for this model node (without sub-models), uploading or
-    /// reusing its mesh in `meshes` under `key` ([`Self::mesh_data`] on a `MeshTable` miss), its materials, bounding
+    /// reusing its mesh in `meshes` under `key` ([`Self::mesh_data`] with the draws' vertex `edit` on a `MeshTable`
+    /// miss), its materials, bounding
     /// volumes and internal transforms from the record (the colour, opacity and texture are the loader's: white,
     /// opaque, none).
     ///
@@ -1020,11 +1066,12 @@ impl EeGeModel {
     pub unsafe fn build_loaded_node(
         &self,
         key: &crate::renderer::models::MeshKey,
+        edit: Option<&VertexEdit>,
         meshes: &mut crate::renderer::models::MeshTable,
     ) -> crate::renderer::gltf_mesh::LoadedNode {
         use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
 
-        let mesh = meshes.id(key.clone(), || self.mesh_data());
+        let mesh = meshes.id(key.clone(), || self.mesh_data(edit));
         let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
         let info = &self.info;
         let materials = info

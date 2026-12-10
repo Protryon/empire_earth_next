@@ -1789,6 +1789,29 @@ fn draw_state_materials_are_kept_per_material() {
 }
 
 #[test]
+fn draw_state_vertex_edits_push_pop_and_drop_when_given_back() {
+    use super::model_store::{EditedVertices, ModelDrawState};
+
+    let mut d = ModelDrawState::default();
+    // a pop with nothing pushed changes nothing
+    d.pop_vertex_edit(&[]);
+    assert!(d.vertex_edits.is_empty());
+    // a scroll pushed and popped leaves the node as loaded (no edit left)
+    d.push_vertex_edit(&[0], None, vec![[0.0, 0.5]]);
+    assert_eq!(d.vertex_edit(&[0]).unwrap().shown, EditedVertices { points: None, uvs: Some(vec![[0.0, 0.5]]) });
+    d.pop_vertex_edit(&[0]);
+    assert!(d.vertex_edits.is_empty());
+    // a kept shift stays; a stretch over it gives the shift back at its pop
+    d.set_vertex_uvs(&[], vec![[0.0, 0.25]]);
+    d.push_vertex_edit(&[], Some(vec![[1.0, 2.0, 3.0]]), vec![[4.0, 5.0]]);
+    let stretched = EditedVertices { points: Some(vec![[1.0, 2.0, 3.0]]), uvs: Some(vec![[4.0, 5.0]]) };
+    assert_eq!(d.vertex_edit(&[]).unwrap().shown, stretched);
+    d.pop_vertex_edit(&[]);
+    assert_eq!(d.vertex_edit(&[]).unwrap().shown, EditedVertices { points: None, uvs: Some(vec![[0.0, 0.25]]) });
+    assert!(d.vertex_edit(&[0]).is_none());
+}
+
+#[test]
 fn clear_dynamic_meshes_retains_static_models_and_drops_dynamic() {
     use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
     use super::model_store::{ModelDrawState, ModelView};

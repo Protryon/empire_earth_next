@@ -10,8 +10,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use std::sync::Mutex;
-
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 #[cfg(not(test))]
@@ -25,7 +23,6 @@ use crate::ge::rastobj::{
     ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
-use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField, EeGeVertexArray};
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -61,15 +58,6 @@ fn ge_sub_models(m: GeModel) -> Vec<GeModel> {
 /// `GetSubModel(i)` of a GE model.
 fn ge_sub_model(m: GeModel, i: u32) -> GeModel {
     ge_sub_models(m).get(i as usize).copied().unwrap_or(std::ptr::null_mut())
-}
-
-/// `GetVertexArray(0)`'s Rust object (the game's arrays are the base class: cppobj.rs `CppArray`).
-fn vertices(m: GeModel) -> *mut EeGeVertexArray {
-    // SAFETY: a live model; its frame 0 array is a live array
-    unsafe {
-        let handle = (*model(m)).vertex_array_handle(0);
-        (*core::ptr::with_exposed_provenance::<cppobj::CppArray>(handle)).rust.cast::<EeGeVertexArray>()
-    }
 }
 
 /// `f` on the renderer's built models.
@@ -149,18 +137,6 @@ pub(crate) fn vertex_count(m: EeGfxModel) -> u32 {
         EeGfxModel::Built(id) => with_built(|b| b.vertex_count(id)),
         EeGfxModel::Ge(_) => 0,
     }
-}
-
-fn get<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32) -> [f32; N] {
-    let mut out = [0.0; N];
-    // SAFETY: a live array; room for the field's floats
-    ee_ge_va_get(unsafe { &*a }, field, i, &mut out);
-    out
-}
-
-fn set<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32, value: [f32; N]) {
-    // SAFETY: a live array
-    ee_ge_va_set(unsafe { &mut *a }, field, i, &value)
 }
 
 /// `GetVertexArray(0)->GetPoint(point, index)`.
@@ -338,93 +314,74 @@ pub(crate) fn copy_vertices(from: EeGfxModel, to: EeGfxModel, with_normals: bool
     }
 }
 
-/// What the texture-coordinate scrolls changed (`model_scroll_v` / `_u`), put back by the restores (the graphics
-/// thread's, as the C++'s statics).
-static KEPT_V: Mutex<Vec<f32>> = Mutex::new(Vec::new());
-static KEPT_U: Mutex<Vec<f32>> = Mutex::new(Vec::new());
-
-/// Each vertex's coordinate `axis` moved by `delta`, the old values kept.
-fn scroll(m: EeGfxModel, axis: TexAxis, delta: f32, kept: Option<&Mutex<Vec<f32>>>) {
-    match m {
-        EeGfxModel::Ge(p) => scroll_array(vertices(p), axis, delta, kept),
-        EeGfxModel::Built(id) => {
-            let old = with_built(|b| b.scroll(id, axis, delta));
-            if let Some(k) = kept {
-                *k.lock().unwrap() = old;
+/// A GE model's frame-0 points and texture coordinates as the draws show them now: its draw-state vertex edit's, else
+/// the loaded ones.
+fn shown_vertices(p: GeModel) -> (Vec<[f32; 3]>, Vec<[f32; 2]>) {
+    // SAFETY: a live model (the drawers')
+    let (mut points, mut uvs) = unsafe { (*model(p)).frame0_vertices() };
+    let m = EeGfxModel::Ge(p);
+    edit_draw(m, |d, path| {
+        if let Some(e) = d.vertex_edit(path) {
+            if let Some(edited) = &e.shown.points {
+                points.clone_from(edited);
+            }
+            if let Some(edited) = &e.shown.uvs {
+                uvs.clone_from(edited);
             }
         }
-    }
+    });
+    (points, uvs)
 }
 
-fn scroll_array(a: *mut EeGeVertexArray, axis: TexAxis, delta: f32, kept: Option<&Mutex<Vec<f32>>>) {
-    let which = axis.index();
-    let mut kept = kept.map(|k| k.lock().unwrap());
-    if let Some(k) = kept.as_mut() {
-        k.clear();
-    }
-    // SAFETY: a live array
-    let n = ee_ge_va_size(unsafe { &*a }, false);
-    for i in 0..n {
-        let mut uv: [f32; 2] = get(a, EeGeVaField::Uv, i);
-        if let Some(k) = kept.as_mut() {
-            k.push(uv[which]);
-        }
-        uv[which] += delta;
-        set(a, EeGeVaField::Uv, i, uv);
-    }
-}
-
-fn restore(m: EeGfxModel, axis: TexAxis, kept: &Mutex<Vec<f32>>) {
+/// Each vertex's coordinate `axis` moved by `delta`; with `keep`, given back by [`restore`] after the draw. A GE
+/// model's scroll is a vertex edit in its draw state (R4.5b step 6: the loaded mesh is never written); a built model's
+/// is its own mesh's.
+fn scroll(m: EeGfxModel, axis: TexAxis, delta: f32, keep: bool) {
     match m {
-        EeGfxModel::Ge(p) => restore_array(vertices(p), axis, kept),
-        EeGfxModel::Built(id) => {
-            let kept = kept.lock().unwrap();
-            with_built(|b| b.restore(id, axis, &kept));
+        EeGfxModel::Ge(p) => {
+            let (_, mut uvs) = shown_vertices(p);
+            let which = axis.index();
+            for uv in &mut uvs {
+                uv[which] += delta;
+            }
+            if keep {
+                edit_draw(m, |d, path| d.push_vertex_edit(path, None, uvs));
+            } else {
+                edit_draw(m, |d, path| d.set_vertex_uvs(path, uvs));
+            }
         }
+        EeGfxModel::Built(id) => with_built(|b| b.scroll(id, axis, delta, keep)),
     }
 }
 
-fn restore_array(a: *mut EeGeVertexArray, axis: TexAxis, kept: &Mutex<Vec<f32>>) {
-    let which = axis.index();
-    let kept = kept.lock().unwrap();
-    // SAFETY: a live array
-    let n = ee_ge_va_size(unsafe { &*a }, false);
-    for i in 0..n {
-        let mut uv: [f32; 2] = get(a, EeGeVaField::Uv, i);
-        uv[which] = kept[i as usize];
-        set(a, EeGeVaField::Uv, i, uv);
+fn restore(m: EeGfxModel, axis: TexAxis) {
+    match m {
+        EeGfxModel::Ge(_) => {
+            edit_draw(m, |d, path| d.pop_vertex_edit(path));
+        }
+        EeGfxModel::Built(id) => with_built(|b| b.restore(id, axis)),
     }
 }
 
 pub(crate) fn scroll_v(m: EeGfxModel, delta: f32) {
-    scroll(m, TexAxis::V, delta, Some(&KEPT_V));
+    scroll(m, TexAxis::V, delta, true);
 }
 
 pub(crate) fn restore_v(m: EeGfxModel) {
-    restore(m, TexAxis::V, &KEPT_V);
+    restore(m, TexAxis::V);
 }
 
 pub(crate) fn scroll_u(m: EeGfxModel, delta: f32) {
-    scroll(m, TexAxis::U, delta, Some(&KEPT_U));
+    scroll(m, TexAxis::U, delta, true);
 }
 
 pub(crate) fn restore_u(m: EeGfxModel) {
-    restore(m, TexAxis::U, &KEPT_U);
+    restore(m, TexAxis::U);
 }
 
 /// The v coordinates moved by `delta`, nothing kept.
 pub(crate) fn shift_v(m: EeGfxModel, delta: f32) {
-    scroll(m, TexAxis::V, delta, None);
-}
-
-/// The tracer beam's vertices before the stretch.
-static KEPT_BEAM: Mutex<Vec<EeGfxBeamVertex>> = Mutex::new(Vec::new());
-
-fn set_beam_vertices(a: *mut EeGeVertexArray, values: &[EeGfxBeamVertex]) {
-    for (i, v) in values.iter().enumerate() {
-        set(a, EeGeVaField::Point, i as u32, [v.point.x, v.point.y, v.point.z]);
-        set(a, EeGeVaField::Uv, i as u32, [v.coord.u, v.coord.v]);
-    }
+    scroll(m, TexAxis::V, delta, false);
 }
 
 /// The draw-state paths of a GE model's sub-models (its own path, then each sub-model's index).
@@ -439,26 +396,21 @@ fn sub_paths(m: GeModel) -> Vec<Vec<u32>> {
         .collect()
 }
 
-/// EEE3DTracerBeam::DrawPass6's stretch (0xfca9b): vertex array 0 kept and stretched (beam.rs), the sub-models'
-/// frame-0 internal ys stretched in the draw state (the model's own transforms untouched), the bounding volumes. The
-/// beam is a loaded (GE) model: nothing for a built one.
+/// EEE3DTracerBeam::DrawPass6's stretch (0xfca9b): frame 0's vertices stretched (beam.rs) and the sub-models'
+/// frame-0 internal ys stretched, both in the draw state (the model's mesh and transforms untouched), the bounding
+/// volumes. The beam is a loaded (GE) model: nothing for a built one.
 pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
     let EeGfxModel::Ge(p) = m else { return };
-    let a = vertices(p);
-    let mut kept = KEPT_BEAM.lock().unwrap();
-    // SAFETY: a live array
-    let n = ee_ge_va_size(unsafe { &*a }, false);
-    *kept = (0..n)
-        .map(|i| {
-            let [x, y, z] = get(a, EeGeVaField::Point, i);
-            let [u, v] = get(a, EeGeVaField::Uv, i);
-            EeGfxBeamVertex { point: Ge3DPoint { x, y, z }, coord: EeGfxTexCoord { u, v } }
-        })
+    let (points, uvs) = shown_vertices(p);
+    let mut stretched: Vec<EeGfxBeamVertex> = points
+        .iter()
+        .zip(&uvs)
+        .map(|(&[x, y, z], &[u, v])| EeGfxBeamVertex { point: Ge3DPoint { x, y, z }, coord: EeGfxTexCoord { u, v } })
         .collect();
-    let mut stretched = kept.clone();
     beam::stretch(&mut stretched, length, width, scroll);
-    set_beam_vertices(a, &stretched);
-    drop(kept);
+    let points = stretched.iter().map(|v| [v.point.x, v.point.y, v.point.z]).collect();
+    let uvs = stretched.iter().map(|v| [v.coord.u, v.coord.v]).collect();
+    edit_draw(m, |d, path| d.push_vertex_edit(path, Some(points), uvs));
     let node = info(p);
     for (j, path) in sub_paths(p).into_iter().enumerate() {
         let mut t = node.sub_model(j).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
@@ -471,9 +423,7 @@ pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
 /// The stretch put back: the vertices, the sub-models' internal transforms.
 pub(crate) fn unstretch(m: EeGfxModel) {
     let EeGfxModel::Ge(p) = m else { return };
-    let kept = KEPT_BEAM.lock().unwrap();
-    set_beam_vertices(vertices(p), &kept);
-    drop(kept);
+    edit_draw(m, |d, path| d.pop_vertex_edit(path));
     for path in sub_paths(p) {
         edit_draw(m, |d, _| d.set_internal_frame0(&path, None));
     }

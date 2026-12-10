@@ -464,10 +464,11 @@ mod live {
                 // steps 1 and 2): nothing of it is read from the models here.
                 let draw = root.draw_state().clone();
 
-                // Procedural models walk their sub-models for their mesh keys.
+                // Procedural models walk their sub-models for their mesh keys (each node's frame 0 as the draws'
+                // vertex edits show it: the effects' scrolls, the tracer beam's stretch).
                 if !matches!(plan, super::ModelSlotPlan::UseStatic(_)) {
-                    proc_keys.push(root.mesh_key(&[]));
-                    proc_nodes.push((model, None));
+                    proc_keys.push(root.mesh_key(&[], draw.vertex_edit(&[])));
+                    proc_nodes.push((model, None, Vec::new()));
                     let mut queue: Vec<_> =
                         root.sub_model_ptrs().map(|(sub_i, sub_ptr)| (sub_ptr, 0, vec![sub_i as u32])).collect();
                     let mut qi = 0;
@@ -475,8 +476,8 @@ mod live {
                         let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
                         let m = &mut *cppobj::counted::<EeGeModel>(sub_ptr.addr());
                         let this_proc_idx = proc_nodes.len();
-                        proc_keys.push(m.mesh_key(&path));
-                        proc_nodes.push((sub_ptr, Some(parent_idx)));
+                        proc_keys.push(m.mesh_key(&path, draw.vertex_edit(&path)));
+                        proc_nodes.push((sub_ptr, Some(parent_idx), path.clone()));
                         for (sub_i, child_ptr) in m.sub_model_ptrs() {
                             let mut sub_path = path.clone();
                             sub_path.push(sub_i as u32);
@@ -495,9 +496,9 @@ mod live {
                     let mut built: Vec<Option<LoadedNode>> = proc_nodes
                         .iter()
                         .zip(proc_keys.iter())
-                        .map(|(&(raw_handle, _), key)| {
+                        .map(|((raw_handle, _, path), key)| {
                             let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
-                            Some(m.build_loaded_node(key, meshes))
+                            Some(m.build_loaded_node(key, draw.vertex_edit(path), meshes))
                         })
                         .collect();
                     for idx in (1..built.len()).rev() {
