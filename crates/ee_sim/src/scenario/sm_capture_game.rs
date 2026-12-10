@@ -41,11 +41,10 @@ impl CaptureWorld for Game {
         if let Some(v) = crate::scenario::host_native::capture(op, p) {
             return v;
         }
-        world_views::capture(op, p, a, &entry::element_record)
-            .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p, a, b))
+        world_views::capture(op, p, a).unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p, a, b))
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
-        crate::scenario::world_views::capture_f(op, p, &crate::scenario::entry::element_record)
+        crate::scenario::world_views::capture_f(op, p)
             .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture_f)(op) as f32)
     }
     fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
@@ -93,7 +92,7 @@ pub fn ee_scenario_cap_condition(condition: *const c_void, result: bool, seed: u
 
 /// The trigger's state before its Evaluate (`trigger` an `EESMTrigger*`).
 pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTriggerBefore {
-    sm_capture::trigger_before(&mut Game, h(trigger))
+    sm_capture::trigger_before(h(trigger))
 }
 
 /// SMTE.

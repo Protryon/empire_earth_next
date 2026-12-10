@@ -67,8 +67,7 @@ pub const EE_SCENARIO_LIST_OP_SET_NAME: u32 = 10;
 pub const EE_SCENARIO_LIST_OP_ID: u32 = 11;
 /// The element's id set to `index`.
 pub const EE_SCENARIO_LIST_OP_SET_ID: u32 = 12;
-/// The element's numbers (the condition's, effect's, object's or trigger's fields record; NULL for an area).
-pub const EE_SCENARIO_LIST_OP_FIELDS: u32 = 13;
+// (13, the element's fields record, went: the elements are the scenario store's, read by id)
 // (14 and 15, an effect's object count and ids, went: the effect is a Rust record, elements.rs)
 // (16 and 17, a trigger's entry count and entry, went: the trigger is a Rust record, elements.rs)
 /// `gResource->GetString(index, the host's text)` (`index` a string id: [`EE_SCENARIO_STRING_IDS`]).

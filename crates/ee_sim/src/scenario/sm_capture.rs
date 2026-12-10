@@ -55,26 +55,22 @@ pub const EE_SCENARIO_CAP_SAVE_GROUPS: u32 = 36;
 /// `new FSMemoryFile(p, false)` over a Rust memory file `p` (an `EeFsMemFile*` the record owns), its `delete`.
 pub const EE_SCENARIO_CAP_FILE_NEW: u32 = 40;
 pub const EE_SCENARIO_CAP_FILE_FREE: u32 = 42;
-/// The manager's record (`EeScenarioManagerFields*`), `mLastChatText`, `mMediaStrings.GetSection(a)`,
-/// `mMessages.size()`, `mTimedEffects`; the camera's `mKeys.size()` and `mPathIndex`.
-pub const EE_SCENARIO_CAP_MANAGER_FIELDS: u32 = 50;
+// (50, 60, 62, 65 and 68, the manager's and an element's record, went: the records read the scenario store by id)
+/// The manager's `mLastChatText`, `mMediaStrings.GetSection(a)`, `mMessages.size()`, `mTimedEffects`; the camera's
+/// `mKeys.size()` and `mPathIndex`.
 pub const EE_SCENARIO_CAP_LAST_CHAT: u32 = 51;
 pub const EE_SCENARIO_CAP_MEDIA_SECTION: u32 = 52;
 pub const EE_SCENARIO_CAP_MESSAGES: u32 = 53;
 pub const EE_SCENARIO_CAP_TIMED: u32 = 54;
 pub const EE_SCENARIO_CAP_CAMERA_KEYS: u32 = 55;
 pub const EE_SCENARIO_CAP_CAMERA_PATH: u32 = 56;
-/// A condition's record and `mChatText`; a trigger's record, `mConditions.size()`, `mEffects.size()`; an object's
-/// record, `mUnits.size()`, `mUnits[a]`; an effect's record.
-pub const EE_SCENARIO_CAP_CONDITION_FIELDS: u32 = 60;
+/// A condition's `mChatText`; a trigger's `mConditions.size()`, `mEffects.size()`; an object's `mUnits.size()`,
+/// `mUnits[a]`.
 pub const EE_SCENARIO_CAP_CONDITION_CHAT: u32 = 61;
-pub const EE_SCENARIO_CAP_TRIGGER_FIELDS: u32 = 62;
 pub const EE_SCENARIO_CAP_TRIGGER_CONDITIONS: u32 = 63;
 pub const EE_SCENARIO_CAP_TRIGGER_EFFECTS: u32 = 64;
-pub const EE_SCENARIO_CAP_OBJECT_FIELDS: u32 = 65;
 pub const EE_SCENARIO_CAP_OBJECT_UNITS: u32 = 66;
 pub const EE_SCENARIO_CAP_OBJECT_UNIT: u32 = 67;
-pub const EE_SCENARIO_CAP_EFFECT_FIELDS: u32 = 68;
 /// An area's `mID`, `mSelectMode`, `mAnchor.mX`, `.mY`, `mRect`'s left, top, right, bottom (floats).
 pub const EE_SCENARIO_CAP_AREA_ID: u32 = 70;
 pub const EE_SCENARIO_CAP_AREA_SELECT: u32 = 71;
@@ -283,9 +279,9 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn manager(&mut self) -> u64 {
         self.ptr(EE_SCENARIO_CAP_MANAGER, 0, 0)
     }
+    /// The manager `m`'s record (`m` its packed id), in the scenario store.
     fn manager_fields(&mut self, m: u64) -> EeScenarioManagerFields {
-        let raw = self.ptr(EE_SCENARIO_CAP_MANAGER_FIELDS, m, 0);
-        crate::ids::ScenarioManagerId::from_raw(raw)
+        crate::ids::ScenarioManagerId::from_raw(m)
             .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.fields))
             .unwrap_or_default()
     }
@@ -350,10 +346,9 @@ impl<'w, W: CaptureWorld> R<'w, W> {
 /// SMCE: a condition's Evaluate.
 pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
     let mut r = R::new(w, b"SMCE");
-    let c: EeScenarioConditionFields =
-        crate::ids::ScenarioElementId::from_raw(r.ptr(EE_SCENARIO_CAP_CONDITION_FIELDS, condition, 0))
-            .and_then(|id| crate::scenario::store::with_condition(id, |c| c.mFields))
-            .unwrap_or_default();
+    let c: EeScenarioConditionFields = crate::ids::ScenarioElementId::from_raw(condition)
+        .and_then(|id| crate::scenario::store::with_condition(id, |c| c.mFields))
+        .unwrap_or_default();
     for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
         r.u32(v as u32);
     }
@@ -384,20 +379,21 @@ pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed:
 }
 
 /// The trigger's state before its Evaluate.
-pub fn trigger_before<W: CaptureWorld>(w: &mut W, trigger: u64) -> EeScenarioCapTriggerBefore {
-    let t = trigger_fields(w, trigger);
+pub fn trigger_before(trigger: u64) -> EeScenarioCapTriggerBefore {
+    let t = trigger_fields(trigger);
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
 }
 
-fn trigger_fields<W: CaptureWorld>(w: &mut W, trigger: u64) -> EeScenarioTriggerFields {
-    crate::ids::ScenarioElementId::from_raw(w.read(EE_SCENARIO_CAP_TRIGGER_FIELDS, trigger, 0, 0) as u64)
+/// The trigger `trigger`'s record (`trigger` its packed id), in the scenario store.
+fn trigger_fields(trigger: u64) -> EeScenarioTriggerFields {
+    crate::ids::ScenarioElementId::from_raw(trigger)
         .and_then(|id| crate::scenario::store::with_trigger(id, |t| t.mFields))
         .unwrap_or_default()
 }
 
 /// SMTE: a trigger's Evaluate.
 pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
-    let t = trigger_fields(w, trigger);
+    let t = trigger_fields(trigger);
     let mut r = R::new(w, b"SMTE");
     r.u32(t.mID as u32);
     r.u32(b(before.mIsOn) | (b(before.mHasFired) << 1));
@@ -453,10 +449,9 @@ pub fn object_end<W: CaptureWorld>(
     let mut r = R::new(w, b"SMOB");
     let index = r.index_of(EE_SCENARIO_CAP_OBJECTS, EE_SCENARIO_CAP_OBJECT_AT, object);
     r.i32(index);
-    let o: EeScenarioObjectFields =
-        crate::ids::ScenarioElementId::from_raw(r.ptr(EE_SCENARIO_CAP_OBJECT_FIELDS, object, 0))
-            .and_then(|id| crate::scenario::store::with_object(id, |o| o.mFields))
-            .unwrap_or_default();
+    let o: EeScenarioObjectFields = crate::ids::ScenarioElementId::from_raw(object)
+        .and_then(|id| crate::scenario::store::with_object(id, |o| o.mFields))
+        .unwrap_or_default();
     for v in [
         o.mL64,
         o.mOwner,
@@ -559,15 +554,16 @@ pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x
     r.commit();
 }
 
-fn effect_fields<W: CaptureWorld>(w: &mut W, effect: u64) -> EeScenarioEffectFields {
-    crate::ids::ScenarioElementId::from_raw(w.read(EE_SCENARIO_CAP_EFFECT_FIELDS, effect, 0, 0) as u64)
+/// The effect `effect`'s record (`effect` its packed id), in the scenario store.
+fn effect_fields(effect: u64) -> EeScenarioEffectFields {
+    crate::ids::ScenarioElementId::from_raw(effect)
         .and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
         .unwrap_or_default()
 }
 
 /// SMEX: an effect's run, then SMEW (its world after).
 pub fn effect<W: CaptureWorld>(w: &mut W, effect: u64, cinematic: bool, seed: u32, version: EeScenarioCapVersion) {
-    let e = effect_fields(w, effect);
+    let e = effect_fields(effect);
     let mut r = R::new(w, b"SMEX");
     for v in [
         e.mID,
@@ -697,7 +693,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     if m == 0 {
         return;
     }
-    let e = effect_fields(w, effect);
+    let e = effect_fields(effect);
     let mut r = R::new(w, b"SMEW");
     r.u32(e.mID as u32);
     let (result, hash) = r.saved(|s, file| s.w.read(EE_SCENARIO_CAP_SAVE_EFFECT, effect, file as i64, version));
@@ -796,7 +792,7 @@ fn triggers_state<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, start: bool) {
             r.u32(0xffff_ffff);
             continue;
         }
-        let f = trigger_fields(r.w, t);
+        let f = trigger_fields(t);
         let mut v = b(f.mIsOn) | (b(f.mHasFired) << 1);
         if start {
             v |= (f.mConditionStartTime as u32) << 2;
