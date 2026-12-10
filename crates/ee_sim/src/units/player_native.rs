@@ -336,7 +336,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return Some(i64::from(crate::app::teams_ffi::ee_app_teams_contains(b as usize, c as u32)))
             }
             EE_UNITS_PLAYER_BODY_PATROL_NEAREST => {
-                return Some(crate::units::patrol_group::ee_units_pg_nearest(ptr(a), b as i32, c as i32) as usize as i64)
+                return Some(crate::units::patrol_group::ee_units_pg_nearest(a, (b as i32, c as i32)) as i64)
             }
             // an upgrade's (EEUnitStats') terrain mask, button loads, class's unit type
             EE_UNITS_PLAYER_BODY_TERRAIN_MASK

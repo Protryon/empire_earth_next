@@ -1490,7 +1490,7 @@ pub fn msg_player_act(i: &[i64], pl: P) {
             ) as usize;
             if unit != 0 {
                 // SAFETY: the live unit's patrol group and the player (EEPPatrolGroup's select)
-                ee_sim::units::patrol_group::ee_units_pg_select(patrol_group(unit) as *mut _, pl as *mut c_void, true);
+                ee_sim::units::patrol_group::ee_units_pg_select(patrol_group(unit), pl as u64, true);
             }
         }
         _ => {}
