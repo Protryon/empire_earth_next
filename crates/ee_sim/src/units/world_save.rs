@@ -223,6 +223,27 @@ pub trait WorldHost {
     fn unit_id(&mut self, unit: u64) -> u32 {
         self.ask(EE_UNITS_WORLD_UNIT_ID, unit as i64, 0) as u32
     }
+    /// The ghost units and how many at the front are complex (`EE_UNITS_WORLD_GHOSTS`).
+    fn ghosts(&mut self) -> (Vec<u64>, usize) {
+        let mut io = EeUnitsWorldIo::default();
+        let mut units = vec![0u64; 64];
+        io.list = units.as_mut_ptr();
+        io.cap = units.len();
+        let n = self.call(EE_UNITS_WORLD_GHOSTS, &mut io).max(0) as usize;
+        if n > units.len() {
+            units = vec![0u64; n];
+            io.list = units.as_mut_ptr();
+            io.cap = n;
+            self.call(EE_UNITS_WORLD_GHOSTS, &mut io);
+        }
+        units.truncate(n);
+        (units, io.a.max(0) as usize)
+    }
+    /// Schedules `pending` for the first tick (`EEAfterLoad`).
+    fn after_load(&mut self, pending: Pending) {
+        let p = Box::into_raw(Box::new(pending));
+        self.ask(EE_UNITS_WORLD_AFTER_LOAD, p as usize as i64, 0);
+    }
 }
 
 /// The file's primitives through the world host.
@@ -297,8 +318,7 @@ fn ghosts() -> std::sync::MutexGuard<'static, Ghosts> {
 }
 
 fn after_load<H: WorldHost + ?Sized>(h: &mut H, pending: Pending) {
-    let p = Box::into_raw(Box::new(pending));
-    h.ask(EE_UNITS_WORLD_AFTER_LOAD, p as usize as i64, 0);
+    h.after_load(pending);
 }
 
 // ---- the load
@@ -672,19 +692,7 @@ fn save_region_order<H: WorldHost + ?Sized>(h: &mut H) {
 
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
 fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
-    let mut io = EeUnitsWorldIo::default();
-    let mut units = vec![0u64; 64];
-    io.list = units.as_mut_ptr();
-    io.cap = units.len();
-    let n = h.call(EE_UNITS_WORLD_GHOSTS, &mut io).max(0) as usize;
-    if n > units.len() {
-        units = vec![0u64; n];
-        io.list = units.as_mut_ptr();
-        io.cap = n;
-        h.call(EE_UNITS_WORLD_GHOSTS, &mut io);
-    }
-    units.truncate(n);
-    let complex = io.a.max(0) as usize;
+    let (units, complex) = h.ghosts();
     File(h).write_ulong(units.len() as u32);
     for (i, &unit) in units.iter().enumerate() {
         let is_complex = i < complex;

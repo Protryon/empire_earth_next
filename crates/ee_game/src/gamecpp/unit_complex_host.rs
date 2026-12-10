@@ -400,10 +400,7 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             #[cfg(not(test))]
             if a != 0 {
                 let ptr = ee_sim::units::obj_fields::doppelganger_ptr(a);
-                // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
-                unsafe {
-                    ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0)
-                };
+                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0);
                 ee_sim::units::obj_fields::with_doppelganger_mut(a, |d| d.base.mIsComplex = false);
                 let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
             }
@@ -413,10 +410,7 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             #[cfg(not(test))]
             if a != 0 {
                 let ptr = ee_sim::units::obj_fields::doppelganger_ptr(a);
-                // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
-                unsafe {
-                    ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0)
-                };
+                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0);
                 let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
             }
             0

@@ -183,6 +183,30 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             None,
             Some(m),
         ),
+        UcTypedOp::CreateUnitAt { op, unit, target_class, m, player, .. } => {
+            use crate::units::uck_dispatch::game::create_unit_at;
+            match op {
+                EE_UNITS_UC_CREATE_AT => {
+                    let Some(pid) = crate::world::game_hooks::with_world(|w| {
+                        let u = crate::units::rec::unit_in(w, unit)?;
+                        let ph = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+                        Some(w.player_by_handle(ph)?.rts.mPlayerID as i64)
+                    }) else {
+                        return 0;
+                    };
+                    create_unit_at(target_class, unit, Some(m), pid, 0)
+                }
+                EE_UNITS_UC_CREATE_AT_FOR => create_unit_at(target_class, 0, Some(m), player as i32 as i64, 0),
+                EE_UNITS_UC_CREATE_AT_BY => create_unit_at(target_class, unit, Some(m), player as i32 as i64, 0),
+                crate::units::ucg_ground::EE_UNITS_UCG_CREATE_PLANE => {
+                    crate::units::uc_fwd_view::complex_of(create_unit_at(target_class, unit, Some(m), 0, 0))
+                }
+                crate::units::uca_air::EE_UNITS_UCA_CREATE_CARRIED => crate::units::uc_fwd_view::complex_of(
+                    create_unit_at(target_class, unit, Some(m), player as i32 as i64, 0),
+                ),
+                _ => 0,
+            }
+        }
         UcTypedOp::TurnGatePart { m, direction, index, .. } => {
             let mut t = GeTransformation { m: *m };
             let r = crate::units::ucn_noted::turn_gate_part(&mut t, direction as i32, index as i32) as i64;
@@ -288,11 +312,6 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // the turret part into the cell (its address in a), then the part
         EE_UNITS_UC_FIND_TURRET_PART => host(x, op, PART.with(|p| p.as_ptr() as usize as u64), b, c, f),
         EE_UNITS_UC_TURRET_PART => PART.get() as i64,
-        // `CreateUnitAt(*b, theUnit->GetPlayer()->GetPlayerID(), false, theUnit)`: its one Rust call (uc_fwd_view.rs)
-        EE_UNITS_UC_CREATE_AT => {
-            let player = x.u()?.player()?.id() as i32 as i64;
-            crate::units::uc_fwd_view::create_unit_at(x.a, x.unit, b as u64, player, false)
-        }
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {
             let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();

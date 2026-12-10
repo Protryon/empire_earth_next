@@ -204,7 +204,7 @@ impl AgHost for AgGame {
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
-        crate::units::goals::with_queue(u, q as usize, |queue| queue.add_goal(usize::MAX, goal));
+        crate::units::goals::add_goal(u, q as usize, usize::MAX, goal);
         self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
         self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
     }
@@ -664,8 +664,7 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 /// hosts).
 pub(crate) fn queue_goal(unit: u64, goal: u64, item: i32) {
     use crate::units::goals;
-    // SAFETY: the unit's live queue (the C++ indexed it unchecked) and a goal the unit takes
-    goals::with_queue(unit, item as usize, |q| q.add_goal(usize::MAX, goal));
+    goals::add_goal(unit, item as usize, usize::MAX, goal);
     goals::ee_units_unit_refresh_goals(unit);
     goals::ee_units_unit_refresh_active_goal(unit);
 }

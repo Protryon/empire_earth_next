@@ -157,20 +157,18 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
 
 /// Runs `body` over the live herd identified by handle `h`.
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
-    let f = fields_ptr(h);
+    let mut fields = crate::astar::objects::take_herd_fields(h).unwrap_or_default();
     let mut game = Game { herd: h };
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    let mut herd = Herd::new(&mut game, unsafe { crate::world::unit_arrays::mut_at(f as usize) });
-    body(&mut herd)
+    let result = {
+        let mut herd = Herd::new(&mut game, &mut fields);
+        body(&mut herd)
+    };
+    crate::astar::objects::put_herd_fields(h, fields);
+    result
 }
 
 /// `kAIAreaHerd` (ee/EEAIKindIDs.h)
 const AREA_KIND_HERD: i32 = 9;
-
-/// A herd's record (`h` its handle, owned by `AreaTable`).
-fn fields_ptr(h: u64) -> *mut EeHerdFields {
-    crate::astar::objects::herd_fields_ptr(h)
-}
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default() -> u64 {
@@ -200,7 +198,7 @@ pub fn delete_herd(h: u64) {
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
 pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
-    fields_ptr(h)
+    crate::astar::objects::herd_fields_ptr(h)
 }
 
 /// The unit's herd's `AttackBack(unit, true)` (`inAll`) or `HandleUnitHit(unit)` (ActionChanged's; was the update

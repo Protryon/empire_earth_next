@@ -179,7 +179,14 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
     t.m[1][3] = y.wrapping_sub(1) as f32;
     t.m[2][3] = s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, plane_class, 0);
     t.set_orientation(RotationOrder::Ypr, YAW_PI, 0.0, 0.0);
-    let plane = s.ab(EE_UNITS_UCG_CREATE_PLANE, plane_class, addr(&mut t.m) as i64) as u64;
+    let plane = s.h.uc_typed(crate::units::uc_body::UcTypedOp::CreateUnitAt {
+        op: EE_UNITS_UCG_CREATE_PLANE,
+        class: s.class,
+        unit: s.unit,
+        target_class: plane_class,
+        m: t.m,
+        player: 0,
+    }) as u64;
     s.a(EE_UNITS_UCG_CARRIER_AIRCRAFT, plane);
     let mut f = [YAW_PI, 0.0, 0.0, 0.0];
     s.f(EE_UNITS_UC_SET_ORIENTATION, plane, 0, 0, &mut f);

@@ -1260,22 +1260,15 @@ pub(crate) fn mf_gate_create_ghost(rec: usize) {
 pub(crate) fn mf_form_gate_create_ghost(rec: usize) {
     gate_ghost(&objects(form(rec)).mBuildGate)
 }
-/// `unit->mGoalQueues[queue].mGoals` (the complex unit's Rust queue; NULL past the queues).
-fn goal_queue(complex: usize, queue: usize) -> *mut ee_sim::units::goals::EeUnitsGoalQueue {
-    crate::gamecpp::records::try_with_unit(complex, |u| u.goal_queues().get(queue).copied()).flatten().unwrap_or(0)
-        as *mut _
-}
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
-    // SAFETY: the unit's live queue
-    unsafe { (*goal_queue(complex_of(unit), queue as usize)).time_left_now() as i64 }
+    let now = ee_sim::units::goals::game_time_now();
+    ee_sim::units::goals::with_queue(complex_of(unit) as u64, queue as usize, |q| q.time_left(now)).unwrap_or(0) as i64
 }
 pub(crate) fn ib_goals_empty(unit: usize) -> bool {
-    // SAFETY: the unit's live queue
-    unsafe { (*goal_queue(unit, 1)).is_empty() }
+    ee_sim::units::goals::with_queue(unit as u64, 1, |q| q.is_empty()).unwrap_or(true)
 }
 pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
-    // SAFETY: the unit's live queue
-    unsafe { (*goal_queue(unit, 1)).goal(0).unwrap_or(0) == 0 }
+    ee_sim::units::goals::with_queue(unit as u64, 1, |q| q.goal(0).unwrap_or(0) == 0).unwrap_or(true)
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {

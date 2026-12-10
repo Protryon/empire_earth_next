@@ -179,9 +179,7 @@ pub fn answer(
 pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile) -> Option<i32> {
     let (f, pv) = (file.file as *mut c_void, p as usize as *mut c_void);
     if op == EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING {
-        crate::units::group_host::with_lists(p, |lists| {
-            (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, lists, true, false);
-        });
+        (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, true, false);
         return Some(0);
     }
     crate::units::player::with_player_mut(p, |pl| {

@@ -470,9 +470,11 @@ pub(crate) fn civh_recompute_area_effects(player: i32) {
 /// `ee_units_lists_add(gWorld.mPlayers[player]->mLists, EE_UNITS_LISTS_MEDIA, sound)` (an `EESoundObject*` is its
 /// `EEMedia*`: its first base; player/tech round 12: was EECivilizationBuilder.cpp's shim)
 pub(crate) fn civh_add_sound(player: i32, sound: usize) {
-    let lists = player_lists::player_lists(player_handle(player as i64) as u64);
-    // SAFETY: the live player's lists
-    player_lists::ee_units_lists_add(unsafe { &mut *lists }, player_lists::EE_UNITS_LISTS_MEDIA, sound as u64);
+    player_lists::player_op(
+        player_handle(player as i64) as u64,
+        player_lists::EE_UNITS_LISTS_MEDIA,
+        player_lists::ListOp::Add(sound as u64),
+    );
 }
 
 /// `unit->mNext`.

@@ -680,36 +680,39 @@ fn events_host() -> Option<EeUnitsEventsFn> {
 /// list (the player's `mEvents`) with `player` the host's player (0: NULL); None before a list was made.
 pub fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
     let f = events_host()?;
-    crate::units::player::with_player_mut(p, |pl| {
-        with_events_ptr(pl.events.mList.as_ptr(), |events| {
-            let mut h = FnHost { list: &mut pl.events, player, f };
-            match what {
-                EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
-                EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
-                EE_UNITS_EVENTS_HIDE_ALL => events.show(&mut h, false),
-                EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
-                _ => events.tick(&mut h, elapsed),
-            }
-        });
-    })
+    let mut list = crate::units::player::with_player(p, |pl| pl.events)?;
+    with_events_ptr(list.mList.as_ptr(), |events| {
+        let mut h = FnHost { list: &mut list, player, f };
+        match what {
+            EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
+            EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
+            EE_UNITS_EVENTS_HIDE_ALL => events.show(&mut h, false),
+            EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
+            _ => events.tick(&mut h, elapsed),
+        }
+    });
+    crate::units::player::with_player_mut(p, |pl| pl.events = list);
+    Some(())
 }
 
 /// `p->mEvents.AddEvent(tile, kind, player, text, force)` (`AddPlayerEvent` from no location) on player `p`'s list;
 /// None before a list was made (game core round 26: was Empire Earth.cpp's PlAddEvent).
 pub fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
     let f = events_host()?;
-    crate::units::player::with_player_mut(p, |pl| {
-        ee_units_events_add(&mut pl.events, player, f, tile.0, tile.1, -10000, -10000, kind, text, force);
-    })
+    let mut list = crate::units::player::with_player(p, |pl| pl.events)?;
+    ee_units_events_add(&mut list, player, f, tile.0, tile.1, -10000, -10000, kind, text, force);
+    crate::units::player::with_player_mut(p, |pl| pl.events = list);
+    Some(())
 }
 
 /// `ee_gamecpp_player_add_event(&p->mEvents, p, tile, from, kind, text, false)` on player `p`'s own list (the unit
 /// hosts' events: sim round 1); None before a list was made.
 pub fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
     let f = events_host()?;
-    crate::units::player::with_player_mut(p, |pl| {
-        ee_units_events_add(&mut pl.events, p, f, tile.0, tile.1, from.0, from.1, kind, text, false);
-    })
+    let mut list = crate::units::player::with_player(p, |pl| pl.events)?;
+    ee_units_events_add(&mut list, p, f, tile.0, tile.1, from.0, from.1, kind, text, false);
+    crate::units::player::with_player_mut(p, |pl| pl.events = list);
+    Some(())
 }
 
 /// `GetNextEvent`'s source tile, or `None` without an event.

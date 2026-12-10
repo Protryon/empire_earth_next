@@ -80,35 +80,35 @@ mod game {
             return;
         }
         let pu = p as u64;
-        // SAFETY: a live `Player` made by `new`, not used after
+        if player_mut(p).is_computer() {
+            ee_sim::cp::player_game::ee_cp_pl_destroy(player_mut(p));
+        }
+        player_mut(p).kind.mKind = EeUnitsPlayerKindTag::Plain;
+        ee_sim::units::player_body::game::ee_units_player_body(
+            p as *mut c_void,
+            ee_sim::units::player_body::EE_UNITS_PLAYER_DO_DESTROY,
+            0,
+            0,
+            0,
+            0.0,
+        );
+        ee_sim::units::us_fill::game::ee_units_store_clear_player_object(pu);
+        let pl = player_mut(p);
+        ee_sim::units::player_events::ee_units_events_destroy(
+            &mut pl.events,
+            crate::gamecpp::player_hosts::ee_plcpp_events_host,
+        );
+        // SAFETY: owned UString/UWideString records allocated in `new`, not used after
         unsafe {
-            if player_mut(p).is_computer() {
-                ee_sim::cp::player_game::ee_cp_pl_destroy(player_mut(p));
-            }
-            player_mut(p).kind.mKind = EeUnitsPlayerKindTag::Plain;
-            ee_sim::units::player_body::game::ee_units_player_body(
-                p as *mut c_void,
-                ee_sim::units::player_body::EE_UNITS_PLAYER_DO_DESTROY,
-                0,
-                0,
-                0,
-                0.0,
-            );
-            ee_sim::units::us_fill::game::ee_units_store_clear_player_object(pu);
-            let pl = player_mut(p);
-            ee_sim::units::player_events::ee_units_events_destroy(
-                &mut pl.events,
-                crate::gamecpp::player_hosts::ee_plcpp_events_host,
-            );
             pl.statistics.mName.as_obj().free();
             pl.civilization.mName.as_obj().free();
             ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
             pl.names.mHumanName.as_obj().free();
             pl.names.mCivilizationFile.as_obj().free();
             pl.names.mName.as_obj().free();
-            // Take ownership out of `World` (whether placed in `players` or still in `unplaced_players`) and drop it.
-            let _ = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p));
         }
+        // Take ownership out of `World` (whether placed in `players` or still in `unplaced_players`) and drop it.
+        let _ = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p));
     }
 }
 

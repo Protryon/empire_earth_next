@@ -169,7 +169,6 @@ pub(crate) enum Rec {
     CommandUnits = 12,
     UserInterface = 13,
     ButtonObject = 14,
-    DialogMessage = 15,
     SelectedGroup = 16,
     Ghost = 17,
     // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
@@ -968,7 +967,6 @@ pub(crate) fn ui_mute_in_background() -> bool {
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
 
 use ee_data::tables::EeDataButtonFields as ButtonF;
-use ee_sim::scenario::fields::EeScenarioMessageFields as MsgF;
 use ee_sim::units::obj_fields::EeUnitsGhostFields as GhostF;
 
 pub(crate) fn mg_object_position(object: usize) -> i64 {
@@ -983,11 +981,15 @@ fn call_message(rec: usize) -> usize {
     with_call(rec, |c| c.mMessage as usize)
 }
 pub(crate) fn mf_info_unit_type(rec: usize) -> u32 {
-    with_rec!(call_message(rec), DialogMessage, MsgF, |r| r.mUnitType as u32)
+    ee_sim::ids::ScenarioMessageId::from_raw(call_message(rec) as u64)
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32))
+        .unwrap_or(0)
 }
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: usize) -> i64 {
-    with_rec!(call_message(rec), DialogMessage, MsgF, |r| r.mDuration as i64)
+    ee_sim::ids::ScenarioMessageId::from_raw(call_message(rec) as u64)
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mDuration as i64))
+        .unwrap_or(0)
 }
 
 use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;

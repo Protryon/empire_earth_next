@@ -390,6 +390,10 @@ impl ScenarioStore {
         self.messages.insert(EESMDialogMessage::new())
     }
 
+    pub fn insert_message(&mut self, msg: EESMDialogMessage) -> ScenarioMessageId {
+        self.messages.insert(msg)
+    }
+
     pub fn remove_message(&mut self, id: ScenarioMessageId) {
         if let Some(mut m) = self.messages.remove(id) {
             m.destroy();
@@ -580,6 +584,11 @@ pub fn with_eff_entry_mut<R>(id: ScenarioEffEntryId, f: impl FnOnce(&mut EeScena
 
 pub fn new_message() -> ScenarioMessageId {
     with_mut(ScenarioStore::new_message)
+}
+
+pub fn clone_message(m: &EESMDialogMessage) -> ScenarioMessageId {
+    let cloned = m.clone_of();
+    with_mut(|s| s.insert_message(cloned))
 }
 
 pub fn remove_message(id: ScenarioMessageId) {

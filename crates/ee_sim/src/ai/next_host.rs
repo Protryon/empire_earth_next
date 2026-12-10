@@ -141,37 +141,12 @@ pub(super) fn forest_point(index: usize, tile: [i32; 2], hull: bool) -> (i32, i3
     .unwrap_or((0, 0))
 }
 
-fn plat_open(path: &CStr, read: bool) -> Option<Vec<u8>> {
-    // SAFETY: `path` is a valid NUL-terminated path passed to `PlatFOpen`
-    unsafe {
-        let f = ee_base::plat_sys::file::imp::PlatFOpen(path.as_ptr(), c"rb".as_ptr()).cast::<libc::FILE>();
-        if f.is_null() {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        let mut ok = true;
-        if read {
-            let mut buffer = [0u8; 4096];
-            loop {
-                let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f);
-                if n == 0 {
-                    break;
-                }
-                bytes.extend_from_slice(&buffer[..n]);
-            }
-            ok = libc::ferror(f) == 0;
-        }
-        libc::fclose(f);
-        ok.then_some(bytes)
-    }
-}
-
 pub(super) fn read_file(path: &CStr) -> Option<Vec<u8>> {
-    plat_open(path, true)
+    ee_base::plat_sys::file::safe::read_bytes(path.to_bytes())
 }
 
 pub(super) fn file_exists(path: &CStr) -> bool {
-    plat_open(path, false).is_some()
+    ee_base::plat_sys::file::safe::file_exists(path.to_bytes())
 }
 
 pub(super) fn town_tile_raw(me: CpHandle) -> Option<(i32, i32)> {

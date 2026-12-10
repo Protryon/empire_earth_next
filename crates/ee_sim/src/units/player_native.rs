@@ -132,8 +132,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // the player's own
     unsafe {
         use crate::units::player_objects::{
-            AtcHandle, ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, PlayerGroupsHandle, PlayerListsHandle,
-            RtsUnitHandle, SelectedGroupHandle, TechTreeHandle, UnitSetHandle,
+            AtcHandle, ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle,
+            TechTreeHandle, UnitSetHandle,
         };
         let o = objects(p);
         let atc = |i: i64| &mut (*o).mAirTraffic[i as usize];
@@ -229,24 +229,10 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 (*player_fields_ptr(p)).mWonderState.counts.clear();
                 (*player_fields_ptr(p)).mWonderState.powers.clear();
             }
-            EE_UNITS_PLAYER_BODY_LISTS_NEW => {
-                (*o).mLists = PlayerListsHandle::from_ptr(crate::units::player_lists::ee_units_lists_new())
-            }
-            EE_UNITS_PLAYER_BODY_LISTS_FREE => {
-                let l = (*o).mLists.as_ptr();
-                if !l.is_null() {
-                    drop(Box::from_raw(l));
-                }
-            }
-            EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW => {
-                (*o).mGroupLists = PlayerGroupsHandle::from_ptr(crate::units::group_obj::ee_units_player_groups_new())
-            }
-            EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => {
-                let g = (*o).mGroupLists.as_ptr();
-                if !g.is_null() {
-                    drop(Box::from_raw(g));
-                }
-            }
+            EE_UNITS_PLAYER_BODY_LISTS_NEW => crate::units::player_lists::alloc_for_player(p),
+            EE_UNITS_PLAYER_BODY_LISTS_FREE => crate::units::player_lists::free_for_player(p),
+            EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW => crate::units::group_obj::alloc_player_groups_for(p),
+            EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => crate::units::group_obj::free_player_groups_for(p),
             EE_UNITS_PLAYER_BODY_BB44_CLEAR => (*player_fields_ptr(p)).mBB44 = false,
             EE_UNITS_PLAYER_BODY_POPULATION_BONUS_CLEAR => (*player_fields_ptr(p)).mPopulationLimitBonus = 0,
             EE_UNITS_PLAYER_BODY_TRIBUTE_RESET => {
@@ -474,12 +460,15 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     let (x, y) = crate::units::rec::unit_view(&t, a)?.tile_xy();
                     let time = crate::world::WorldView::global(&t)?.game_time();
                     drop(t);
-                    (*(*o).mLists.as_ptr()).off_map(crate::units::player_lists::OffMapOp::Add {
-                        unit: a,
-                        x: x as i32,
-                        y: y as i32,
-                        time: time as u32,
-                    });
+                    crate::units::player_lists::player_off_map(
+                        p,
+                        crate::units::player_lists::OffMapOp::Add {
+                            unit: a,
+                            x: x as i32,
+                            y: y as i32,
+                            time: time as u32,
+                        },
+                    );
                 }
             }
             _ => {

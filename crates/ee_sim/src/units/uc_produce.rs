@@ -291,7 +291,14 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         if can_load {
             placement[0][3] = -10000.0;
             placement[1][3] = -10000.0;
-            created = p.ab(EE_UNITS_UC_CREATE_AT, made, placement.as_mut_ptr() as i64) as u64;
+            created = p.h.uc_typed(UcTypedOp::CreateUnitAt {
+                op: EE_UNITS_UC_CREATE_AT,
+                class: p.class,
+                unit: p.unit,
+                target_class: made,
+                m: placement,
+                player: 0,
+            }) as u64;
             p.a(EE_UNITS_UC_LOAD_CARGO, created);
             loaded = true;
             if p.a(EE_UNITS_UC_PARATROOPER_BOMBER, created) != 0 {
@@ -366,7 +373,14 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         if !placed {
             success = false;
         } else {
-            created = p.ab(EE_UNITS_UC_CREATE_AT, made, placement.as_mut_ptr() as i64) as u64;
+            created = p.h.uc_typed(UcTypedOp::CreateUnitAt {
+                op: EE_UNITS_UC_CREATE_AT,
+                class: p.class,
+                unit: p.unit,
+                target_class: made,
+                m: placement,
+                player: 0,
+            }) as u64;
             if p.a(EE_UNITS_UC_CLASS_DOMAINS, made) & MOVEMENT_SEA != 0 {
                 p.h.uc_typed(UcTypedOp::AlignYaw {
                     class: p.class,
