@@ -821,19 +821,6 @@ mod imp {
         handle
     }
 
-    /// Rust-owned `std::vector<T>`-layout buffer (`{ begin, end, cap_end }`), compatible with `{ begin, end }` readers.
-    /// cbindgen:ignore
-    pub fn ee_units_uu_host_tiles_new() -> u64 {
-        Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())) as usize as u64
-    }
-
-    /// cbindgen:ignore
-    pub fn ee_units_uu_host_tiles_delete(tiles: u64) {
-        if tiles != 0 {
-            drop(super::super::take_boxed::<PtrVec<[i32; 2]>>(tiles as usize));
-        }
-    }
-
     /// cbindgen:ignore
     pub fn ee_units_uu_host_tiles_set(out: u64, slice: &[[i32; 2]]) {
         rec::at_head_mut::<PtrVec<[i32; 2]>>(out as usize, 0).assign(slice);

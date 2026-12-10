@@ -58,7 +58,6 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
     pub(crate) use ee_sim::units::script::ee_units_script_find;
     pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest_f;
-    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
 }
 
 #[inline]
@@ -1954,19 +1953,12 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 // SAFETY: p is a live EEGhostUnit*
                 let g = { &mut *rec::ghost_fields(p) };
-                let at = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-                // SAFETY: g is live and at/mTileX/mTileY are valid pointers
-                {
-                    sys::ee_units_uck_dispatch(
-                        ee_sim::units::cls_dispatch::EE_UNITS_BODY_LOCATION_TO_TILE,
-                        core::ptr::with_exposed_provenance_mut(g.class_handle() as usize),
-                        null_mut(),
-                        core::ptr::from_ref(&at) as u64,
-                        &mut g.mTileX as *mut i32 as i64,
-                        &mut g.mTileY as *mut i32 as i64,
-                        null_mut(),
-                    );
-                }
+                ee_sim::units::uck_dispatch::game::location_to_tile(
+                    g.class_handle(),
+                    [f[0], f[1], f[2]],
+                    &mut g.mTileX,
+                    &mut g.mTileY,
+                );
                 0
             }
             O::PaintSetArea => {

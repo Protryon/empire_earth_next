@@ -236,9 +236,6 @@ pub struct GameHost {
     pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
     pub ee_units_upgrade_host: fn(i32) -> i32,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
-    /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
-    pub ee_units_uu_host_tiles_new: fn() -> u64,
-    pub ee_units_uu_host_tiles_delete: fn(u64),
     /// a fresh `std::vector<EEUnit*>`, and its end
     pub ee_units_uu_host_units_new: fn() -> u64,
     pub ee_units_uu_host_units_delete: fn(u64),
@@ -260,26 +257,33 @@ pub struct GameHost {
     /// the class host (EEUnitClass.cpp)
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
-    pub ee_units_uu_host_tiles_set: fn(u64, &[[i32; 2]]),
-    // the game's globals (ee_game gamecpp globals.rs, global_objects.rs): their addresses
+    // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
     /// `gFreeCamera`
-    pub g_free_camera: fn() -> *mut bool,
+    pub g_free_camera: fn() -> bool,
     /// `gSightUpdatesEnabled`
-    pub g_sight_updates_enabled: fn() -> *mut bool,
-    /// `gGhostUnitsChanged`
-    pub g_ghost_units_changed: fn() -> *mut bool,
+    pub g_sight_updates_enabled: fn() -> bool,
+    /// `gGhostUnitsChanged = v`
+    pub g_set_ghost_units_changed: fn(bool),
     /// `gCameraFollowing`
     pub g_camera_following: fn() -> *mut bool,
     /// `gMiniMap`
-    pub g_mini_map: fn() -> *mut *mut c_void,
-    /// `gDataPreLoading`
-    pub g_data_preloading: fn() -> *mut *mut c_void,
+    pub g_mini_map: fn() -> *mut c_void,
+    /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
+    pub preload_post: fn(PreloadPost),
     /// `gUserInterface`
     pub g_user_interface: fn() -> *mut *mut c_void,
     /// `gAEManager` (the object)
     pub g_ae_manager: fn() -> *mut u8,
     /// `gEEAIRegionSize` (a `long&`: the path manager's member)
     pub g_ai_region_size: fn() -> *const i32,
+}
+
+/// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).
+#[derive(Clone, Copy, Debug)]
+pub struct PreloadPost {
+    pub message: u32,
+    pub player: i32,
+    pub value: i32,
 }
 
 static HOST: OnceLock<&'static GameHost> = OnceLock::new();

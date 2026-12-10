@@ -176,6 +176,7 @@ pub enum UcTypedOp<'a> {
     BaseCreateAt { class: u64, unit: u64, m: [[f32; 4]; 4], player_flag: i64, creator: u64 },
     CreateUnitAt { op: i32, class: u64, unit: u64, target_class: u64, m: [[f32; 4]; 4], player: i64 },
     TurnGatePart { class: u64, unit: u64, m: &'a mut [[f32; 4]; 4], direction: i64, index: i64 },
+    UnloadById { class: u64, unit: u64, m: &'a [[f32; 4]; 4], cargo_id: i64 },
 }
 
 /// The C++ statements of the bodies.
@@ -216,6 +217,15 @@ pub trait UcHost {
                 0,
                 direction,
                 index,
+                &mut [0.0; 4],
+            ),
+            UcTypedOp::UnloadById { class, unit, m, cargo_id } => self.uc(
+                crate::units::ucb_release::EE_UNITS_UCB_UNLOAD_BY_ID,
+                class,
+                unit,
+                std::ptr::from_ref(m) as usize as u64,
+                cargo_id,
+                0,
                 &mut [0.0; 4],
             ),
         }

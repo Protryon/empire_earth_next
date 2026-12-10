@@ -508,7 +508,6 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
         use crate::units::player_kind as pk;
-        use crate::world::unit_arrays::ref_at;
         // the host's `theClass`: the class `a`, else the unit's
         let the_class = || if a != 0 { a } else { class(unit) };
         Some(match op {
@@ -863,22 +862,6 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 fl[1] = out[1];
                 i64::from(r)
             }
-            EE_UNITS_CU_UNIT_SET_TRANSFORMATION => {
-                // SetTransformation(t, true): the transformation's x and y (its last column)
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let t = unsafe { ref_at::<[[f32; 4]; 4]>(b as usize) };
-                crate::units::u12a_small::game::ee_units_cu_tiny(
-                    EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-                    p(a),
-                    b as usize as *mut c_void,
-                    1,
-                    0,
-                    t[0][3],
-                    t[1][3],
-                    0.0,
-                );
-                0
-            }
             EE_UNITS_CU_PART_SET_AWAY => {
                 let z = location(a)[2];
                 crate::units::u12a_small::game::ee_units_cu_tiny(
@@ -938,16 +921,6 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                     0,
                 );
                 0
-            }
-            // `UnloadCargoAt(index b, location a)`: the unloaded unit
-            EE_UNITS_CU_UNLOAD_CARGO_AT | EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX => {
-                crate::units::cu_body::game::ee_units_cu_body(
-                    EE_UNITS_CU_DO_UNLOAD_CARGO_AT,
-                    p(unit),
-                    b as u32 as i64,
-                    a as i64,
-                    0,
-                )
             }
             EE_UNITS_CU_UNIT_FREE_NODE => {
                 crate::world::game_hooks::rts_free_node(unit);
@@ -1034,6 +1007,50 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 a,
                 "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
             ),
+            EE_UNITS_CU_DUMP_QUEUE => {
+                let len = crate::units::goals::with_queue(unit, b as usize, |q| q.len()).unwrap_or(0);
+                put(
+                    a,
+                    &format!(
+                        "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************\n",
+                        b as i32, len
+                    ),
+                )
+            }
+            EE_UNITS_CU_DUMP_WAYPOINT_SIZE => {
+                let len = crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0);
+                put(a, &format!("OUT OF SYNCH DUMP:  Waypoint Size:{}\n", len))
+            }
+            EE_UNITS_CU_DUMP_GOAL_KIND => {
+                let g =
+                    crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
+                put(
+                    a,
+                    &format!(
+                        "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
+                        c as i32,
+                        i32::from(crate::units::goal_obj::goal_kind_at(g as usize))
+                    ),
+                )
+            }
+            EE_UNITS_CU_DUMP_GROUP => {
+                let group =
+                    with_unit(unit, |u| u.complex.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)).unwrap_or(0);
+                let action = crate::units::group_obj::active_group_fields(group).mAction;
+                let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
+                put(a, &text)
+            }
+            EE_UNITS_CU_DUMP_AFFECTING => {
+                let item =
+                    with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[b as usize]).unwrap_or(null_mut());
+                (crate::host::game().ee_screens_ae_dump)(item.cast(), p(a));
+                0
+            }
+            EE_UNITS_CU_DUMP_AREA_EFFECT => {
+                let item = with_unit(unit, |u| u.complex.mAreaEffects.items()[b as usize]).unwrap_or(null_mut());
+                (crate::host::game().ee_screens_ae_dump)(item.cast(), p(a));
+                0
+            }
             // units round 21 (fork C): the statements whose callee is Rust (host_fwd.rs)
             _ => return crate::units::host_fwd::cu(op, unit, a, b, c, fl),
         })

@@ -725,7 +725,7 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
         t[0][3] += offset;
         t[1][3] += offset;
     }
-    s.qa(crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION, t.as_ptr() as usize as u64);
+    s.h.pm_set_location(unit, &t);
     let scale = s.qa(EE_UNITS_CU_CLASS_SCALE, class);
     s.qb(EE_UNITS_CU_PM_SET_SCALE, scale);
     s.qa(EE_UNITS_CU_INIT_CARGO_ROOM, class);

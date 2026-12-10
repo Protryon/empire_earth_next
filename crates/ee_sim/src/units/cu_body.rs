@@ -412,6 +412,80 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 pub trait CuHost {
     /// one statement (`EE_UNITS_CU_*`) on the complex unit `unit`
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
+
+    /// `unit->mPhysicalModel.SetLocation(*m)` (default forwards to `cu` for test mocks).
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.cu(
+            crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION,
+            unit,
+            std::ptr::from_ref(m) as usize as u64,
+            0,
+            0,
+            &mut [0.0; 4],
+        );
+    }
+
+    /// `target->SetTransformation(*m, true)` (default forwards to `cu` for test mocks).
+    fn set_unit_transformation(&mut self, unit: u64, target: u64, m: &[[f32; 4]; 4]) {
+        self.cu(
+            crate::units::cu_cargo::EE_UNITS_CU_UNIT_SET_TRANSFORMATION,
+            unit,
+            target,
+            std::ptr::from_ref(m) as usize as i64,
+            0,
+            &mut [0.0; 4],
+        );
+    }
+
+    /// `EEGetBallisticPitch(unit, unit->mStats, from, to, &pitch) != 0` (default forwards to `cu` for test mocks).
+    fn ballistic_pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> bool {
+        let points = [from, to];
+        self.cu(
+            crate::units::cu_world::EE_UNITS_CU_BALLISTIC_PITCH,
+            unit,
+            0,
+            0,
+            points.as_ptr() as usize as i64,
+            &mut [0.0; 4],
+        ) != 0
+    }
+
+    /// `EELineBlockedAt(unit->mTileX, unit->mTileY, x, y, ...)` (default forwards to `cu` for test mocks).
+    fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {
+        let mut out = [0u64; 2];
+        self.cu(
+            crate::units::cu_world::EE_UNITS_CU_LINE_BLOCKED,
+            unit,
+            out.as_mut_ptr() as usize as u64,
+            x,
+            y,
+            &mut [0.0; 4],
+        ) != 0
+    }
+
+    /// `unit->UnloadCargoAt(index, *location)` (default forwards to `cu` for test mocks).
+    fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+        self.cu(
+            crate::units::cu_cargo::EE_UNITS_CU_UNLOAD_CARGO_AT,
+            unit,
+            std::ptr::from_ref(location) as usize as u64,
+            index,
+            0,
+            &mut [0.0; 4],
+        )
+    }
+
+    /// `unit->UnloadCargoAt(index, *location)` from `UnloadCargoByID` (default forwards to `cu` for test mocks).
+    fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+        self.cu(
+            crate::units::cu_world::EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX,
+            unit,
+            std::ptr::from_ref(location) as usize as u64,
+            index,
+            0,
+            &mut [0.0; 4],
+        )
+    }
 }
 
 fn s<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64) -> i64 {
@@ -1111,6 +1185,45 @@ pub mod game {
             }
             (crate::host::game().ee_units_cu_host)(op, unit, a, b, c, Some(f))
         }
+
+        fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+            crate::units::host_fwd::set_unit_transform(unit, *m);
+        }
+
+        fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {
+            crate::units::u12a_small::game::set_transformation_of(target, m, true);
+        }
+
+        fn ballistic_pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> bool {
+            let stats =
+                crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
+            let mut pitch = 0.0f32;
+            crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, from, to, &mut pitch) != 0
+        }
+
+        fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {
+            let (tx, ty) = crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
+            let (mut wall, mut bx, mut by) = (0u64, 0i32, 0i32);
+            crate::units::uu_adapt::ee_units_uu_line_blocked_at(tx, ty, x as i32, y as i32, &mut wall, &mut bx, &mut by)
+        }
+
+        fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+            crate::units::cu_cargo::unload_cargo_at(self, unit, index as u32 as i64, location)
+        }
+
+        fn unload_cargo_at_index(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+            crate::units::cu_cargo::unload_cargo_at(self, unit, index as u32 as i64, location)
+        }
+    }
+
+    /// Safe typed `UnloadCargoAt(index, location)` entry point.
+    pub fn unload_cargo_at_matrix(unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
+        crate::units::cu_cargo::unload_cargo_at(&mut Game, unit, index as u32 as i64, location)
+    }
+
+    /// Safe typed `UnloadCargoByID(id, location)` entry point.
+    pub fn unload_cargo_by_id_matrix(unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
+        crate::units::cu_world::unload_cargo_by_id(&mut Game, unit, id, location)
     }
 
     /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.

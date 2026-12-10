@@ -1125,17 +1125,9 @@ pub fn world(
                 EE_SCENARIO_WX_UNLOAD_CARGO => {
                     let (id, container_id) =
                         read_complex(unit(a[0]), |_, u| (u.rts.mUnitID as i64, u.complex.mContainer));
-                    let container = std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_handle(
-                        container_id,
-                    ) as usize);
-                    let t = core::ptr::from_ref(&ctx_run.as_deref_mut().expect("effect run").mTransformation) as i64;
-                    sys::ee_units_cu_body(
-                        crate::units::cu_world::EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID,
-                        container,
-                        id,
-                        t,
-                        0,
-                    );
+                    let container = crate::units::rec::unit_handle(container_id);
+                    let t = ctx_run.as_deref_mut().expect("effect run").mTransformation.m;
+                    crate::units::cu_body::game::unload_cargo_by_id_matrix(container, id, &t);
                     0
                 }
                 // the town patrol: the complex unit's nearest town, its patrol group, the group's nearest unit
