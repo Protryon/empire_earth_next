@@ -71,6 +71,40 @@ pub struct EeScenarioEvEffect {
 // the dbeffects record's size (tools/eedata specgen reads this assert)
 const _: () = assert!(std::mem::size_of::<EeScenarioEvEffect>() == 88);
 
+impl EeScenarioEvEffect {
+    /// Decodes one 88-byte little-endian `dbeffects` row (`EEEventEffect`).
+    pub fn from_le_bytes(b: &[u8; 88]) -> Self {
+        let i32_at = |o: usize| i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        let f32_at = |o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        Self {
+            mUnused1: i32_at(0),
+            mUnusedID: i32_at(4),
+            mValue: f32_at(8),
+            mOffset: f32_at(12),
+            mFactor: f32_at(16),
+            mUnitClass: i32_at(20),
+            mNewUnitClass: i32_at(24),
+            mUnitSet: i32_at(28),
+            mKind: i32_at(32),
+            mMediaIndex: i32_at(36),
+            mTechnology: i32_at(40),
+            mAttribute: i32_at(44),
+            mSoundID: i32_at(48),
+            mButton: i32_at(52),
+            mAreaEffect: i32_at(56),
+            mTerrainType: i32_at(60),
+            mUnused2: i32_at(64),
+            mRunOnLoad: b[68],
+            mUnused3: b[69],
+            mUnused4: u16::from_le_bytes([b[70], b[71]]),
+            mUnused5: i32_at(72),
+            mUnused6: i32_at(76),
+            mUnused7: i32_at(80),
+            mUnused8: i32_at(84),
+        }
+    }
+}
+
 // ---- the statements (`ee_scenariocpp_event(op, a)`: a[0..4] the arguments, pointers as integers; a float is its
 // bits in the low 32 bits)
 /// `gEventEffects.data()` (`EeScenarioEvEffect*`), `.size()`; `gLoadingSavedGame`; `gEventsEnabled`.
@@ -228,6 +262,8 @@ pub trait EvHost {
     fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields;
     /// Mutates `player`'s `EeUnitsPlayerFields`.
     fn with_player_fields(&mut self, player: i64, f: &mut dyn FnMut(&mut EeUnitsPlayerFields));
+    /// Mutates `upgrade`'s `EeUnitsUnitClassUpgradeFields`.
+    fn with_upgrade_fields(&mut self, upgrade: i64, f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields));
 }
 
 fn tag(name: &[u8; 4]) -> u32 {
@@ -271,13 +307,19 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     fn player_id(&mut self, player: i64) -> u32 {
         self.x(EE_SCENARIO_EV_PLAYER_ID, player) as u32
     }
-    fn with_upgrade_fields<R>(&mut self, upgrade: i64, f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R) -> R {
-        // SAFETY: live unit class upgrade fields from event host entry (unverified: census-laundering.md)
-        f(unsafe {
-            crate::world::unit_arrays::mut_at::<EeUnitsUnitClassUpgradeFields>(
-                self.x(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade) as usize,
-            )
-        })
+    fn with_upgrade_fields<R: Default>(
+        &mut self,
+        upgrade: i64,
+        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
+    ) -> R {
+        let mut out = R::default();
+        let mut f = Some(f);
+        self.h.with_upgrade_fields(upgrade, &mut |u| {
+            if let Some(f) = f.take() {
+                out = f(u);
+            }
+        });
+        out
     }
     fn class(&mut self, index: i64) -> i64 {
         self.x(EE_SCENARIO_EV_CLASS, index)
@@ -1269,14 +1311,16 @@ impl EvHost for EeScenarioEvGame {
                     });
                 }
                 if op == EE_SCENARIO_EV_EFFECTS_READ {
-                    // the effect records' bytes into the table's (a1, a2: where and how many)
-                    let (ptr, bytes) = with_table(|t| {
-                        let bytes = (t.effects.len() * std::mem::size_of::<EeScenarioEvEffect>()) as i64;
-                        (t.effects.as_mut_ptr() as usize as i64, bytes)
+                    return with_table(|t| {
+                        let mut bytes =
+                            vec![0u8; t.effects.len().wrapping_mul(std::mem::size_of::<EeScenarioEvEffect>())];
+                        let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(a[0] as usize));
+                        let r = f.read_text(&mut bytes).0 as i64;
+                        for (dst, chunk) in t.effects.iter_mut().zip(bytes.as_chunks::<88>().0) {
+                            *dst = EeScenarioEvEffect::from_le_bytes(chunk);
+                        }
+                        r
                     });
-                    let args = [a[0], ptr, bytes, 0];
-                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-                    return unsafe { crate::scenario::event_native::event(op, &args) }.unwrap_or(0);
                 }
                 // the world's reads (world_views.rs), then the other statements (event_native.rs; an operation
                 // neither names answers 0, as EEEvent.cpp's host did)
@@ -1327,6 +1371,9 @@ impl EvHost for EeScenarioEvGame {
                 f(&mut p.fields);
             }
         });
+    }
+    fn with_upgrade_fields(&mut self, upgrade: i64, f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields)) {
+        crate::world::unit_class_upgrade::with_upgrade_mut(upgrade as u64, |u| f(&mut u.fields));
     }
 }
 
