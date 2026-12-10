@@ -423,7 +423,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     }
     let terrain = world_terrain();
     // the materials' textures by name, with their loads (read outside the renderer)
-    let map: Vec<(Option<(String, TextureLoad, bool)>, u32)> =
+    let map: Vec<(Option<PassFile>, u32)> =
         mesh.material_map_in_order().into_iter().map(|(texture, index)| (te_texture_named(texture), index)).collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
     let (highlights, grid_runs) = {
@@ -532,12 +532,14 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     });
 }
 
+/// A file a pass decodes: its name, its load and whether it is the texture pack's.
+#[cfg(not(test))]
+type PassFile = (String, ee_render::renderer::textures::TextureLoad, bool);
+
 /// A terrain or water texture's file and load as the new renderer decoded it (the pack's when it decoded the pack's
 /// file) and whether it is the pack's (None: no texture).
 #[cfg(not(test))]
-pub(crate) fn te_texture_named(
-    texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
-) -> Option<(String, ee_render::renderer::textures::TextureLoad, bool)> {
+pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::AnimatedTextureId>) -> Option<PassFile> {
     let texture = texture?;
     ee_render::gx::ffi::with_renderer(|r| {
         let a = r.animated_textures_mut();
