@@ -1065,7 +1065,7 @@ pub(crate) fn civh_add_effect(player: i32, effect: usize) {
         return;
     }
     ee_sim::units::player_lists::player_op(
-        p as u64,
+        p,
         ee_sim::units::player_lists::EE_UNITS_LISTS_MEDIA,
         ee_sim::units::player_lists::ListOp::Add(effect_to_media(effect) as u64),
     );
