@@ -690,6 +690,20 @@ pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> 
     })
 }
 
+/// Runs `f` mutably on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
+#[cfg(not(test))]
+pub(crate) fn with_herd_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeHerdFields) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        let store = w.areas_mut();
+        let id = *store.herd_by_handle.get(&handle)?;
+        let obj = store.herds.get_mut(id)?;
+        Some(f(&mut obj.herd))
+    })
+}
+
 /// Takes the `EeHerdFields` of a live herd out of [`World::areas`](crate::world::World::areas) for borrow-free mutation.
 #[cfg(not(test))]
 pub(crate) fn take_herd_fields(handle: u64) -> Option<EeHerdFields> {

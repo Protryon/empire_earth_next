@@ -18,7 +18,6 @@ use ee_base::math::um;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
-use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
 use ee_sim::terrain::TerrainField;
 #[cfg(not(test))]
 use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
@@ -62,7 +61,6 @@ pub(crate) fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
 }
 
 enum MapCmd<'a> {
-    FreeCombatRegions(*mut ee_sim::combat::regions::EeCombatUnitRegions),
     #[cfg(not(test))]
     CreateMap(P, i32, i32, u32, bool),
     FreeEffectRegions(*mut ee_render::gfx::effect_obj::EeGfxEffectRegions),
@@ -74,7 +72,6 @@ fn exec_map(cmd: MapCmd<'_>) {
     // SAFETY: live map, terrain mesh, and region objects owned by the world or caller
     unsafe {
         match cmd {
-            MapCmd::FreeCombatRegions(ptr) => ee_combat_regions_free(ptr),
             #[cfg(not(test))]
             MapCmd::CreateMap(m, w, h, players, tiles) => crate::rts::map::create_map(m, w, h, players, tiles),
             MapCmd::FreeEffectRegions(ptr) => ee_gfx_effect_regions_free(ptr),
@@ -86,10 +83,9 @@ fn exec_map(cmd: MapCmd<'_>) {
     }
 }
 
-/// The map's unit regions freed (`ee_combat_regions_free(mUnitRegions)`; the pointer is set again after).
+/// The map's unit regions cleared.
 fn free_unit_regions(m: P) {
-    let ptr = map_mut(m).unit_regions_handle() as *mut ee_sim::combat::regions::EeCombatUnitRegions;
-    exec_map(MapCmd::FreeCombatRegions(ptr));
+    map_mut(m).clear_unit_regions();
 }
 
 /// `gWorld.mMap` (0 before the world has one), from the world views.
@@ -305,10 +301,9 @@ fn make_regions(m: P) {
     let size = rts(m).mSize;
     free_unit_regions(m);
     free_effect_regions(m);
-    let unit_reg = ee_combat_regions_new(ceil_unsigned(size as f32 / 3.0) as u32, 3) as usize;
     let effect_reg = ee_gfx_effect_regions_new(ceil_unsigned(size as f32 / 10.0) as u32, 10) as usize;
     let map = map_mut(m);
-    map.set_unit_regions_handle(unit_reg);
+    map.init_unit_regions(ceil_unsigned(size as f32 / 3.0) as u32, 3);
     map.set_effect_regions_handle(effect_reg);
 }
 
@@ -556,7 +551,7 @@ pub fn map_initialize(m: P) {
     // only the clock's read is kept
     let _ = ee_base::time::ee_time_get();
     let map_obj = map_mut(m);
-    map_obj.set_unit_regions_handle(0);
+    map_obj.clear_unit_regions();
     map_obj.set_effect_regions_handle(0);
     map_obj.clear_tiles();
     map_obj.fields.mChecksumCursor = 0;

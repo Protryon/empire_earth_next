@@ -86,8 +86,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_SOUND_FRAME => {
                 let model = crate::units::host_fwd::unit_model(unit);
-                // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-                unsafe { crate::units::rec::with_graphic(model, |g| g.mSound1Frames[b as usize] as i32 as i64) }
+                crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[b as usize] as i32 as i64)
                     .unwrap_or(0)
             }
             EE_UNITS_CG_FACES_POINT => {

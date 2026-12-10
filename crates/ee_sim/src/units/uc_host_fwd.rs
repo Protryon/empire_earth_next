@@ -1162,7 +1162,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             EE_UNITS_UC_FLAMING_CLASS => {
                 let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-                let unit_type = crate::tech::civ::tables().power(power).map_or(0, |p| p.mUnitType);
+                let unit_type = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
                 class_at(unit_type as i32 as usize) as i64
             }
             EE_UNITS_UC_SET_PLANET => {
@@ -1343,7 +1343,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             // the upgrade's button and range from its class (Init's)
             EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
-                let own = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let own = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let own_links = class_links(own)?;
                 if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
                     crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| u.links.mButton = own_links.mButton)?;
@@ -1473,13 +1473,13 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_UPGRADE_MODEL => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mModel.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mAcknowledgeSounds[b as usize].raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(
                     a,
@@ -1489,19 +1489,19 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_UPGRADE_CREATION => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mCreationSound.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_DEATH => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mDeathSound.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_SELECTION => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mSelectionSounds[b as usize].raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(
                     a,
@@ -1934,7 +1934,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FLAMING_CHANCE => {
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            crate::tech::civ::tables().power(power).map_or(0.0, |p| p.mChance as f32).to_bits() as i32
+            crate::tech::civ::with_tables(|t| t.power(power).map_or(0.0, |p| p.mChance as f32)).to_bits() as i32
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
@@ -2084,8 +2084,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_UNIT_SET => {
-            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
-            let set = unsafe { crate::units::rec::with_calamity_class(a, |c| c.mUnitSet as usize) }.unwrap_or(0);
+            let set = (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mUnitSet as usize);
             crate::app::unit_sets::ee_unit_sets_get(set) as usize as i64
         }
         EE_COMBAT_SHOT_X_PLAY => {

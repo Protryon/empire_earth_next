@@ -21,7 +21,7 @@ use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
-use ee_sim::combat::regions::{regions_order, regions_restore, EeCombatUnitRegions};
+use ee_sim::combat::regions::{regions_order, regions_restore};
 use ee_sim::cp::player_game::{apply_loaded_zones, cp_state_block, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
@@ -204,26 +204,22 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
     main_form_io(file, major, minor, false)
 }
 
+#[cfg(not(test))]
 enum PwCmd {
-    #[cfg(not(test))]
     ChatLogIo(Pf, bool),
-    WorldRestore(P),
 }
 
+#[cfg(not(test))]
 fn exec_pw(cmd: PwCmd) {
-    // SAFETY: live chat log file or world restore pending handle
+    // SAFETY: live chat log file handle
     unsafe {
         match cmd {
-            #[cfg(not(test))]
             PwCmd::ChatLogIo(file, save) => {
                 if save {
                     crate::screens::chat_log_ffi::ee_screens_chat_log_save(file.0 as *mut c_void);
                 } else {
                     crate::screens::chat_log_ffi::ee_screens_chat_log_load(file.0 as *mut c_void);
                 }
-            }
-            PwCmd::WorldRestore(pending) => {
-                ee_units_world_restore(pending as *mut c_void, std::ptr::null_mut(), ee_gamecpp_pworld_host);
             }
         }
     }
@@ -506,14 +502,6 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         }
         EE_UNITS_WORLD_PART_LOAD => part(super::records::at_head_mut::<PwCtx>(ctx, 0), true, io.a, io.b != 0),
         EE_UNITS_WORLD_PART_SAVE => part(super::records::at_head_mut::<PwCtx>(ctx, 0), false, io.a, false),
-        EE_UNITS_WORLD_AFTER_LOAD => {
-            let pending = io.a as usize;
-            crate::physics::after_load_rust(Box::new(move || {
-                // SAFETY: the record world_save.rs handed over; the host takes no context at the first tick
-                exec_pw(PwCmd::WorldRestore(pending));
-            }));
-            0
-        }
         EE_UNITS_WORLD_DEBUG => {
             super::debug_out_cstr(io.list as usize as i64);
             0
@@ -603,13 +591,12 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         }
         EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
             let map = map();
-            let table = if map != 0 { super::map_more::map_ref(map).unit_regions_handle() as P } else { 0 };
             if op == EE_UNITS_WORLD_REGION_RESTORE {
                 let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&x| x as u32).collect();
-                let tbl = (table != 0).then(|| super::records::at_head_mut::<EeCombatUnitRegions>(table, 0));
+                let tbl = (map != 0).then(|| crate::rts::map::map_mut(map)).and_then(|m| m.unit_regions_mut());
                 return regions_restore(tbl, io.a as u32, &ids) as i64;
             }
-            let tbl = (table != 0).then(|| &*super::records::at_head_mut::<EeCombatUnitRegions>(table, 0));
+            let tbl = (map != 0).then(|| super::map_more::map_ref(map)).and_then(|m| m.unit_regions_ref());
             let order = regions_order(tbl);
             for (k, &v) in order.iter().enumerate() {
                 fill(io, k, v as u64);

@@ -125,10 +125,11 @@ fn hides_units(category: u32, unit_type: u32, resource: i32) -> bool {
 /// the units' dots after it (a wall's facing for its next three segments).
 fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
     let unit = crate::gamecpp::records::dop::unit(d);
-    let (class, cx) = crate::gamecpp::records::with_units(|units| {
+    let (cid, cx) = crate::gamecpp::records::with_units(|units| {
         let u = units.get_by_handle(unit as u64).expect("live unit");
-        (crate::gamecpp::records::class_handle(u.unit.mUnitClass), units.handle_of_opt(u.unit.mComplexUnit) as P)
+        (u.unit.mUnitClass, units.handle_of_opt(u.unit.mComplexUnit) as P)
     });
+    let class = crate::gamecpp::records::class_handle(cid);
     let c = *class_fields(class);
     let mut item = EeAppMiniMapItem { shown: c.mMiniMapColor != MM_NO_COLOR, ..Default::default() };
     if item.shown {
@@ -150,16 +151,17 @@ fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
 /// A unit's dot (none for a class without a mini map colour or another player's foundation): gaia's in its class
 /// colour, others' in the owner's.
 fn unit_item(u: P) -> EeAppMiniMapItem {
-    let (cls, resource, cx, tile_x, tile_y) = crate::gamecpp::records::with_units(|units| {
+    let (cid, resource, cx, tile_x, tile_y) = crate::gamecpp::records::with_units(|units| {
         let unit = units.get_by_handle(u as u64).expect("live unit");
         (
-            crate::gamecpp::records::class_handle(unit.unit.mUnitClass),
+            unit.unit.mUnitClass,
             unit.unit.mResourceType as i32,
             units.handle_of_opt(unit.unit.mComplexUnit) as P,
             unit.rts.mTileX,
             unit.rts.mTileY,
         )
     });
+    let cls = crate::gamecpp::records::class_handle(cid);
     let c = *class_fields(cls);
     let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     let mut item = EeAppMiniMapItem {

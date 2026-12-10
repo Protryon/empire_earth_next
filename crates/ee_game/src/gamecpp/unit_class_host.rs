@@ -108,26 +108,32 @@ fn change_level(upg: &mut UnitClassUpgrade, imp: i32, delta: i32) {
     #[cfg(not(test))]
     {
         let cls = rec::class_handle(upg.links.mUnitClass);
-        let cls_fields = rec::uc(cls);
         let cls_links = rec::uc_links(cls);
         let proj = rec::class_handle(cls_links.mProjectileClass);
-        let proj_fields = if proj == 0 { None } else { Some(rec::uc(proj)) };
-        let imps =
-            if cls_links.mImprovements.is_null() { None } else { Some(rec::ref_of(cls_links.mImprovements.as_ptr())) };
-        sys::ee_units_improve_change_level_records(
-            cls_fields,
-            imps,
-            &mut upg.fields,
-            cls_fields,
-            proj_fields,
-            &mut upg.levels,
-            &mut upg.total_cost,
-            imp,
-            delta,
-        );
+        change_level_with_classes(upg, cls, proj, imp, delta);
     }
     #[cfg(test)]
     let _ = (upg, imp, delta);
+}
+
+#[cfg(not(test))]
+fn change_level_with_classes(upg: &mut UnitClassUpgrade, cls: P, proj: P, imp: i32, delta: i32) {
+    let cls_fields = rec::uc(cls);
+    let cls_links = rec::uc_links(cls);
+    let proj_fields = if proj == 0 { None } else { Some(rec::uc(proj)) };
+    let imps =
+        if cls_links.mImprovements.is_null() { None } else { Some(rec::ref_of(cls_links.mImprovements.as_ptr())) };
+    sys::ee_units_improve_change_level_records(
+        cls_fields,
+        imps,
+        &mut upg.fields,
+        cls_fields,
+        proj_fields,
+        &mut upg.levels,
+        &mut upg.total_cost,
+        imp,
+        delta,
+    );
 }
 
 pub(crate) unsafe fn upgrade_media(
@@ -572,9 +578,24 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
                 0
             }
             7 => {
-                ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
-                    change_level(u, arg, value as usize as isize as i32);
-                });
+                #[cfg(not(test))]
+                {
+                    let (cls, proj) = crate::sim_world::with_world(|w| {
+                        let Some(u) = w.upgrade(upgrade) else {
+                            return (0, 0);
+                        };
+                        let Some(c) = u.links.mUnitClass.and_then(|id| w.class(id)) else {
+                            return (0, 0);
+                        };
+                        let cls = c.as_handle() as P;
+                        let proj =
+                            c.links.mProjectileClass.and_then(|id| w.class(id)).map_or(0, |p| p.as_handle() as P);
+                        (cls, proj)
+                    });
+                    ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
+                        change_level_with_classes(u, cls, proj, arg, value as usize as isize as i32);
+                    });
+                }
                 0
             }
             8 => upgrade_media(

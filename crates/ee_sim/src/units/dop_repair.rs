@@ -734,8 +734,7 @@ pub(crate) mod game {
                     class,
                 );
             }
-            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            if let Some(v) = unsafe { crate::units::host_fwd::dop(op, unit, a, b, c) } {
+            if let Some(v) = crate::units::host_fwd::dop(op, unit, a, b, c) {
                 return v;
             }
             (crate::host::game().ee_units_dop_host)(op, unit, a, b, c)

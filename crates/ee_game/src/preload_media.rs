@@ -417,6 +417,16 @@ pub(crate) fn media_get(index: u64) -> P {
     }
 }
 
+/// Validated snapshot of a live `EEGraphicObject`'s fields (`None` if not registered in the media table).
+pub fn graphic_object_fields_by_handle(object: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
+    let target = object as P;
+    if target == 0 {
+        return None;
+    }
+    let m = media();
+    (0..m.len()).any(|i| m.at(i) as P == target).then(|| graphic_obj(target).fields)
+}
+
 /// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.
 pub(crate) fn media_load(media: P, load: bool) {
     media_load_inner(media, load);

@@ -925,7 +925,7 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
     let result = ee_sim::units::physics_save::ee_units_physics_load(
         &c as *const SaveFile as *mut c_void,
         save_operation,
-        rec(p),
+        &mut object(p).saved,
         version.0,
         version.1,
     );
@@ -938,8 +938,11 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 /// `EEPhysics::Save`: as [`physics_load`].
 pub fn physics_save(p: usize, file: usize) -> i32 {
     let c = SaveFile { physics: p, file: file as *mut c_void };
-    ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, rec(p))
-        as i32
+    ee_sim::units::physics_save::ee_units_physics_save(
+        &c as *const SaveFile as *mut c_void,
+        save_operation,
+        &object(p).saved,
+    ) as i32
 }
 
 static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
@@ -1180,7 +1183,10 @@ fn dump_out_of_synch(p: P, flags: u32) {
                 ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k].as_ptr(), file as *mut c_void);
             }
         }
-        ee_sim::astar::pm::dump_file(ee_sim::astar::pm::PathDump::OutOfSynch, file as *mut c_void);
+        let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
+        if !pm_dump.is_empty() {
+            put(file, &pm_dump);
+        }
         if flags & 4 != 0 {
             crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
         }

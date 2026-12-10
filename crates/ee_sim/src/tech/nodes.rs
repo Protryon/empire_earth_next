@@ -1730,7 +1730,9 @@ pub fn ee_tech_walk_tree(
         EeTechTreeOp::Save => return tree_save(h, t),
         EeTechTreeOp::ApplySavedState => tree_apply_saved_state(h, t, a != 0, b != 0),
         EeTechTreeOp::BuildUnitClassInfo => {
-            crate::world::unit_class::with_tech_class_info_mut(|table| build_unit_class_info(h, table));
+            let mut table = crate::world::unit_class::tech_class_info_take();
+            build_unit_class_info(h, &mut table);
+            crate::world::unit_class::tech_class_info_set(table);
         }
     }
     0

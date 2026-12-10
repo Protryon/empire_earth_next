@@ -123,13 +123,11 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn unit_damaged(u: u64) {
-    let (cls, cx) = super::records::with_units(|units| {
+    let (cid, cx) = super::records::with_units(|units| {
         let unit = units.get_by_handle(u).expect("live unit");
-        (
-            crate::gamecpp::records::class_handle(unit.unit.mUnitClass) as u64,
-            units.handle_of_opt(unit.unit.mComplexUnit),
-        )
+        (unit.unit.mUnitClass, units.handle_of_opt(unit.unit.mComplexUnit))
     });
+    let cls = crate::gamecpp::records::class_handle(cid) as u64;
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }
 fn loading_saved_game() -> bool {

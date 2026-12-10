@@ -1028,7 +1028,8 @@ pub(crate) fn ghost_tile_y(ghost: u32) -> i64 {
     with_ghost(ghost, 0, |g| g.mTileY as i64)
 }
 pub(crate) fn ghost_type(ghost: u32) -> u32 {
-    let class = with_ghost(ghost, 0, |g| g.class_handle() as usize);
+    let cid = with_ghost(ghost, None, |g| g.mUnitClass);
+    let class = crate::gamecpp::records::class_handle(cid);
     let t = token();
     // SAFETY: the ghost's class, a live unit class or NULL
     { ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as u32)

@@ -225,7 +225,7 @@ pub(crate) mod hosts {
             game_time,
             pl.statistics.mStats.as_ptr().cast(),
             pl.statistics.mEndTime,
-            pl.events.mList.as_ptr().cast(),
+            pl.events.events.as_deref().map_or(std::ptr::null(), std::ptr::from_ref).cast(),
         );
         ee_sim::units::player_tick::ee_units_player_update(&mut pl.saved, &mut pl.fields);
     }
@@ -604,17 +604,14 @@ pub(crate) mod hosts {
         let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
         let pl = player_mut(p);
         // SAFETY: a live player and an open file
-        {
-            ee_sim::units::player_save::ee_units_player_load(
-                std::ptr::from_mut(&mut c).cast(),
-                save_op,
-                &mut pl.saved,
-                &mut pl.fields.mQueued,
-                major,
-                minor,
-                ptr(file),
-            )
-        }
+        ee_sim::units::player_save::ee_units_player_load(
+            std::ptr::from_mut(&mut c).cast(),
+            save_op,
+            p as u64,
+            &mut pl.fields.mQueued,
+            (major, minor),
+            ptr(file),
+        )
     }
 
     /// `EEPlayer::Save`: the write status.
@@ -622,17 +619,14 @@ pub(crate) mod hosts {
         let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
         let pl = player_mut(p);
         // SAFETY: a live player and an open file
-        {
-            ee_sim::units::player_save::ee_units_player_save(
-                std::ptr::from_mut(&mut c).cast(),
-                save_op,
-                &mut pl.saved,
-                &mut pl.fields.mQueued,
-                major,
-                minor,
-                ptr(file),
-            )
-        }
+        ee_sim::units::player_save::ee_units_player_save(
+            std::ptr::from_mut(&mut c).cast(),
+            save_op,
+            p as u64,
+            &mut pl.fields.mQueued,
+            (major, minor),
+            ptr(file),
+        )
     }
 
     /// The load's and save's C++ parts: the file's primitives, the upgrades' load and save, the load's stand-in.

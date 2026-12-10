@@ -7,7 +7,6 @@
 //! (`ReleaseUnitClasses`).
 
 use std::mem::{offset_of, size_of};
-use std::sync::RwLock;
 
 use ee_base::ustring::{ee_ustring_delete, ee_ustring_new, EeUString, EeUStringObj};
 
@@ -17,27 +16,22 @@ use crate::world::unit_class_fields::{
     AiScriptHandle, EeUnitsUnitClassFields, EeUnitsUnitClassLinks, GraphicEffectHandle, EE_UNIT_CLASS_EFFECTS,
 };
 
-/// Read-only mirror of live class table handles (`Vec<usize>`, 0 for empty slots), synced
-/// whenever [`UnitClassTable`] is populated or cleared so transitional callers that do not
-/// yet carry `&World` (such as `ClassView::count` / `ClassView::by_index`) can look up
-/// classes without a global raw vector.
-static CLASS_HANDLES: RwLock<Vec<usize>> = RwLock::new(Vec::new());
+/// Takes the per-unit-type tech media info table out of [`World`](crate::World) so
+/// `EETechTree::BuildUnitClassInfo` can populate it without holding a `World` borrow across host callbacks.
+pub fn tech_class_info_take() -> std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo> {
+    crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.tech_class_info))
+}
 
-/// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `tech::nodes::UNIT_CLASS_INFO`).
-static TECH_CLASS_INFO: std::sync::Mutex<std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// Mutably accesses the per-unit-type tech media info table (`EETechTree::BuildUnitClassInfo`).
-pub fn with_tech_class_info_mut<R>(
-    f: impl FnOnce(&mut std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>) -> R,
-) -> R {
-    let mut guard = TECH_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+/// Stores the populated per-unit-type tech media info table back into [`World`](crate::World).
+pub fn tech_class_info_set(table: std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.tech_class_info = table;
+    });
 }
 
 /// Clones the tech media info entry for `unit_type`, if present (`EETechTree::IsLatestEffect`).
 pub fn tech_class_info_get(unit_type: i32) -> Option<crate::tech::nodes::UnitClassInfo> {
-    TECH_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner()).get(&unit_type).cloned()
+    crate::world::game_hooks::with_world(|w| w.tech_class_info.get(&unit_type).cloned())
 }
 
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].
@@ -304,7 +298,6 @@ impl UnitClassTable {
     pub fn assign_slots(&mut self, slot_count: usize) {
         self.clear();
         self.slots.resize_with(slot_count, || None);
-        self.sync_mirror();
     }
 
     /// Allocates a new `UnitClass` in `pending` and returns its stable handle (`u64`).
@@ -327,7 +320,6 @@ impl UnitClassTable {
                 self.handle_to_id.remove(&old.as_handle());
                 old.release_effects_and_links();
             }
-            self.sync_mirror_slot(idx, 0);
             return;
         }
         if let Some(pos) = self.pending.iter().position(|c| c.as_handle() == handle) {
@@ -339,10 +331,6 @@ impl UnitClassTable {
                 old.release_effects_and_links();
             }
             self.handle_to_id.insert(addr as u64, id);
-            self.sync_mirror_slot(idx, addr);
-        } else {
-            // External/test handle not allocated via `alloc_pending`: update mirror only.
-            self.sync_mirror_slot(idx, handle as usize);
         }
     }
 
@@ -358,7 +346,6 @@ impl UnitClassTable {
             self.handle_to_id.remove(&old.as_handle());
         }
         self.handle_to_id.insert(handle, id);
-        self.sync_mirror();
         handle
     }
 
@@ -375,6 +362,11 @@ impl UnitClassTable {
     /// Looks up a class by [`ClassId`].
     pub fn get(&self, id: ClassId) -> Option<&UnitClass> {
         self.slots.get(id.index()).and_then(|s| s.as_deref())
+    }
+
+    /// Returns the transitional `u64` handle at `index`, or `None` if empty or out of bounds.
+    pub fn handle_at(&self, index: usize) -> Option<u64> {
+        self.slots.get(index).and_then(|s| s.as_deref()).map(UnitClass::as_handle)
     }
 
     /// Mutably looks up a class by [`ClassId`].
@@ -452,21 +444,6 @@ impl UnitClassTable {
             cls.release_effects_and_links();
         }
         self.sorted_types.clear();
-        CLASS_HANDLES.write().unwrap_or_else(|e| e.into_inner()).clear();
-    }
-
-    fn sync_mirror(&self) {
-        let mut guard = CLASS_HANDLES.write().unwrap_or_else(|e| e.into_inner());
-        guard.clear();
-        guard.extend(self.slots.iter().map(|s| s.as_deref().map_or(0, |c| c.as_handle() as usize)));
-    }
-
-    fn sync_mirror_slot(&self, idx: usize, addr: usize) {
-        let mut guard = CLASS_HANDLES.write().unwrap_or_else(|e| e.into_inner());
-        if idx >= guard.len() {
-            guard.resize(idx + 1, 0);
-        }
-        guard[idx] = addr;
     }
 }
 
@@ -481,7 +458,7 @@ pub fn class_table_len() -> usize {
     if let Some(len) = TEST_CLASS_HANDLES.with(|t| t.borrow().as_ref().map(Vec::len)) {
         return len;
     }
-    CLASS_HANDLES.read().unwrap_or_else(|e| e.into_inner()).len()
+    crate::world::game_hooks::with_world(|w| w.unit_classes().len())
 }
 
 /// Transitional reader: handle at `index` in the active unit-class table (`None` if empty or out of bounds).
@@ -492,7 +469,7 @@ pub fn class_handle_at(index: usize) -> Option<u64> {
     {
         return val;
     }
-    CLASS_HANDLES.read().unwrap_or_else(|e| e.into_inner()).get(index).copied().filter(|&p| p != 0).map(|p| p as u64)
+    crate::world::game_hooks::with_world(|w| w.unit_classes().handle_at(index))
 }
 
 /// Transitional reader: resolves an `Option<ClassId>` to its class handle (`0` if `None` or absent).
@@ -506,19 +483,13 @@ pub fn class_id_of_handle(handle: u64) -> Option<ClassId> {
     if handle == 0 {
         return None;
     }
-    let target = handle as usize;
     #[cfg(test)]
     if let Some(found) =
-        TEST_CLASS_HANDLES.with(|t| t.borrow().as_ref().and_then(|v| v.iter().position(|&p| p == target)))
+        TEST_CLASS_HANDLES.with(|t| t.borrow().as_ref().and_then(|v| v.iter().position(|&p| p == handle as usize)))
     {
         return Some(ClassId::new(found as u16));
     }
-    CLASS_HANDLES
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .position(|&p| p == target)
-        .map(|i| ClassId::new(i as u16))
+    crate::world::game_hooks::with_world(|w| w.unit_classes().id_of_handle(handle))
 }
 
 /// TEST ONLY: installs `handles` as this thread's class table until the guard drops.
@@ -554,9 +525,9 @@ mod tests {
         let cls = table.get(ClassId::new(3)).expect("registered class");
         assert_eq!(cls.id(), ClassId::new(3));
         assert_eq!(cls.as_handle(), h);
-        assert_eq!(class_table_len(), 10);
-        assert_eq!(class_handle_at(3), Some(h));
-        assert_eq!(class_handle_at(4), None);
+        assert_eq!(table.handle_at(3), Some(h));
+        assert_eq!(table.handle_at(4), None);
+        assert_eq!(table.id_of_handle(h), Some(ClassId::new(3)));
 
         table.get_mut(ClassId::new(3)).unwrap().resize_research(2);
         table.get_mut(ClassId::new(3)).unwrap().set_research(0, 101);
@@ -565,10 +536,11 @@ mod tests {
 
         table.set_slot(ClassId::new(3), 0);
         assert!(table.get(ClassId::new(3)).is_none());
-        assert_eq!(class_handle_at(3), None);
+        assert_eq!(table.handle_at(3), None);
+        assert_eq!(table.id_of_handle(h), None);
 
         table.clear();
         assert!(table.is_empty());
-        assert_eq!(class_table_len(), 0);
+        assert_eq!(table.len(), 0);
     }
 }

@@ -116,10 +116,11 @@ impl<'t, T> Record<'t, T> {
     fn at(object: usize, offset: u64) -> Self {
         Record { p: std::ptr::with_exposed_provenance(object + offset as usize), _t: PhantomData }
     }
-    /// The record at `object + offset` (the sibling views': tech_view.rs).
+    /// The record at `object + offset`.
     ///
     /// # Safety
     /// `object + offset` is the exposed address of a live `T` that no one writes while the record is read.
+    #[cfg(not(test))]
     pub(crate) unsafe fn at_offset(object: usize, offset: u64) -> Self {
         Self::at(object, offset)
     }
@@ -1590,12 +1591,11 @@ impl<'t> MapView<'t> {
     }
     /// `mUnitRegions` (the map's unit regions; null before the map has them)
     pub fn unit_regions(&self) -> *const crate::combat::regions::EeCombatUnitRegions {
-        std::ptr::with_exposed_provenance(self.map.unit_regions_handle() as usize)
+        self.map.unit_regions_ref().map_or(std::ptr::null(), std::ptr::from_ref)
     }
     /// Safe shared reference to the map's unit regions for `'t` (`None` before the map has them).
     pub fn unit_regions_ref(&self) -> Option<&'t crate::combat::regions::EeCombatUnitRegions> {
-        let h = self.map.unit_regions_handle();
-        (h != 0).then(|| Record::<'t, crate::combat::regions::EeCombatUnitRegions>::at(h, 0).get())
+        self.map.unit_regions_ref()
     }
     /// The visibility words per tile (two players a word)
     pub fn visibility_words(&self) -> usize {

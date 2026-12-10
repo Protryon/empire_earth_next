@@ -247,11 +247,11 @@ pub fn ee_ai_units_host_cpp(op: i32, me: u64, args: [i64; 3], out: u64) -> i64 {
     let [a, b, c] = args;
     let me = core::ptr::with_exposed_provenance_mut::<c_void>(me as usize);
     let out = core::ptr::with_exposed_provenance_mut::<c_void>(out as usize);
+    if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c) {
+        return r;
+    }
     // SAFETY (every arm): the bindings hand live objects of the operation, on the simulation thread
     unsafe {
-        if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c, out) {
-            return r;
-        }
         let world = crate::gamecpp::records::g_world() as *mut c_void;
         match op {
             EE_AI_UNITS_HOST_UNIT => {
