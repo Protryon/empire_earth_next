@@ -236,9 +236,6 @@ pub struct GameHost {
     pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
     pub ee_units_upgrade_host: fn(i32) -> i32,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
-    /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
-    pub ee_units_uu_host_tiles_new: fn() -> u64,
-    pub ee_units_uu_host_tiles_delete: fn(u64),
     /// a fresh `std::vector<EEUnit*>`, and its end
     pub ee_units_uu_host_units_new: fn() -> u64,
     pub ee_units_uu_host_units_delete: fn(u64),
@@ -260,7 +257,6 @@ pub struct GameHost {
     /// the class host (EEUnitClass.cpp)
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
-    pub ee_units_uu_host_tiles_set: fn(u64, &[[i32; 2]]),
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs): their addresses
     /// `gFreeCamera`
     pub g_free_camera: fn() -> *mut bool,

@@ -410,14 +410,10 @@ pub(crate) fn preview_wall_rust(tiles: &[[i32; 2]], technology: i32, player: i32
     ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
-    // SAFETY: valid slice pointers for a C++ `std::vector<EETileCoordinate>` header
-    let tiles_hdr: [*const [i32; 2]; 3] = unsafe {
-        [long_tiles.as_ptr(), long_tiles.as_ptr().add(long_tiles.len()), long_tiles.as_ptr().add(long_tiles.capacity())]
-    };
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = r::g_rts();
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, tiles_hdr.as_ptr() as usize as u64, &mut corners);
+    sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, &long_tiles, &mut corners);
     sys::ee_units_ghost_build_walls(&long_tiles, &corners, technology as i64, world_player.cast(), 0.0);
 }
 

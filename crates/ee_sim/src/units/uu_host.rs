@@ -728,16 +728,14 @@ impl UuWorld for Game {
     }
 }
 
-/// Allocates a temporary C++ tile vector, passes its address to `f`, reads the tiles out, and deletes it.
+/// Allocates a temporary tile vector slot, passes its handle to `f`, and returns the collected tiles.
 fn with_tile_vec(f: impl FnOnce(u64)) -> Vec<Tile> {
-    let h = (crate::host::game().ee_units_uu_host_tiles_new)();
+    let h = crate::units::uc_scratch_view::push_tile_list();
     f(h);
-    let tiles = tiles_of_handle(h);
-    (crate::host::game().ee_units_uu_host_tiles_delete)(h);
-    tiles
+    crate::units::uc_scratch_view::pop_tile_list(h)
 }
 
-/// `class->GetSurroundingTiles(unit, tiles, corners, false)` (ucn_noted.rs) into a fresh C++ list, as the
+/// `class->GetSurroundingTiles(unit, tiles, corners, false)` (ucn_noted.rs) into a fresh list, as the
 /// originals' locals: the tiles.
 pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<Tile> {
     with_tile_vec(|list| {
@@ -745,34 +743,22 @@ pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<T
     })
 }
 
-/// Tiles as `U2DPoint<long>` holds them (`long` pairs: 32 bits each on Windows, 64 elsewhere).
-#[allow(clippy::unnecessary_cast)]
-fn long_pairs(tiles: &[Tile]) -> Vec<[i32; 2]> {
-    tiles.iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
-}
-
-/// A `std::vector<U2DPoint<long> >`'s tiles, read in place: a vector's first two words are its begin and end
-/// (EEWorldLayout.cpp checks that), a tile two longs.
-#[allow(clippy::unnecessary_cast)]
+/// Reads the tiles of a temporary tile vector handle.
 pub(crate) fn tiles_of_handle(h: u64) -> Vec<Tile> {
-    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-    let words = unsafe { crate::world::view::Record::<[usize; 2]>::at_offset(h as usize, 0) }.get();
-    let (begin, end) = (words[0], words[1]);
-    if begin == 0 || end <= begin {
+    if h == 0 {
         return Vec::new();
     }
-    let count = (end - begin) / std::mem::size_of::<[i32; 2]>();
-    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-    unsafe { crate::world::unit_arrays::slice_at::<[i32; 2]>(begin, count) }
-        .iter()
-        .map(|t| [t[0] as i32, t[1] as i32])
-        .collect()
+    crate::units::uc_scratch_view::with_tile_list(h, |v| v.clone())
 }
 
-/// Replaces a `std::vector<U2DPoint<long> >`'s tiles.
+/// Replaces the tiles of a temporary tile vector handle.
 pub(crate) fn set_tiles_handle(h: u64, tiles: &[Tile]) {
-    let tiles = long_pairs(tiles);
-    (crate::host::game().ee_units_uu_host_tiles_set)(h, &tiles)
+    if h != 0 {
+        crate::units::uc_scratch_view::with_tile_list(h, |v| {
+            v.clear();
+            v.extend_from_slice(tiles);
+        });
+    }
 }
 
 /// Reads a `std::vector<EEUnit*>`'s handles by vector handle.
