@@ -442,6 +442,81 @@ The owner's pass for Phase 3: non-text under the limit and the text's style matc
 - Found on the way: origin/rust from bee807d73 did not build on Windows (`text_mode` unix-only); fixed on rust by
   18c67f146 (this branch's own fix replaced by it at the merge).
 
+#### 5g. The last residues (`iced10`, 2026-12-10)
+
+- **WON login and Internet labels in the lobby's fonts.** Every label of `won_internet` that iced's smoothed `text`
+  still drew (the root overview, the login, init-failed, getting-started and status panels, the create-account
+  birth-date captions, the terms and credits dialogs, the Internet lobby's lists, headings, chat and modals) now goes
+  through the lobby's platform font (`won::fonts`): `lobby_sized_label`, an element its text's size, so the
+  containers that centred iced's text on its own size place it as the lobby's `Label` places its text (`VertAlign` /
+  `HorzAlign: Center`), and `lobby_paragraph`, a wrapping `Label` (InitFailedCtrl's DescLabel centred per line and
+  on the panel's height, GettingStartedCtrl's DescLabel, the news, terms and credits) broken by the toolkit's word
+  wrap. TitleFont titles, BoldFont status and headings, DefaultFont the rest; the login's check boxes take
+  `WonCheck::lobby_font`. The getting-started text breaks at 297 pixels: at 305 the word wrap kept "LAN" on the
+  first line, at 290 it moved "the" (the lobby breaks between). Login screens (final run):
+  host-internet-login 0.55% (non-text 0.16%), create-account 1.95 -> 1.06% (0.28%), lobby-open 0.66% (0.04%),
+  credits 0.86%, terms 0.68%, Internet lobby 1.27%. Style: the same face, weight and sizes as the lobby by eye.
+- **The post-game timeline's end time.** A test-profile hold of the communications ticks: the fixture's `commhold
+  <form> 0 <pt>` (fixture/scene.rs) lets the server's ticks carry physics ticks only up to server tick `pt` (the
+  tick that reaches it carries the remainder, the ones after it none, still with their inputs); the ui-state line
+  `commhold <pt> <server pt>`. The server asks its host before each tick (`ServerHost::test_physics_tick_hold`, op
+  `TestPhysicsTickHold`, answered 0 = no hold by every production host). The iced exercise sets it at
+  `ICED_EXIT_PT` (5000) right after hud-training-queue, waits for the server to stand there, releases the halt and
+  quits: the quit executes at PT 5000 in both runs. Production unchanged (the op answers 0 unless the test
+  profile's fixture set a hold). Not yet seen live: on this round's rust the server runs thousands of PTs ahead of
+  the halted simulation (23282 at the training milestone, see the regression below), past the hold, so the
+  exercise stops there with that message; on a healthy server (some 400 PTs ahead) the hold stands at 5000.
+- **Civ dialogs' bottom bitmaps.** Measured A against B on civ-builder / -load / -save / -name: the medallions'
+  top-left aligned and their bottom and right halves matched best one pixel down and right: iced drew the 128 x 128
+  cuts a pixel wider and taller (`theme::bitmap_frac_rect`, right for the scenario intro's icons). The medallions
+  now cover their controls (`civ_builder::bitmap_rect`, a test pins it); goldens refreshed.
+- **The excluded views, 5 -> 3.** The Lobby Options modal (General / Chat / Friends) was an iced invention: the lobby
+  has no options dialog (its Options are a page of the LAN and Internet screens; CommonOptions.cfg, LanOptions.cfg
+  and InternetOptions.cfg have no tab control, their one "Tab" being the Default Tab combo) and nothing in the game
+  pushed `WonDialog::LobbyOptions`. Removed with its messages, Save action and goldens; the inventory lists the three
+  views under "Not in the original" with that evidence (`iced_view_coverage.py` check 9), and
+  `won:host-lobby-options` is now `lan_lobby`'s Options tab (its golden and test). The three editor sub-dialog views
+  (Map, Areas, Groups) stay excluded with a proof: the toolkit's editor tabs are full views only on Players and
+  Instructions (`screens/editor_form.rs` EDITOR_TABS, its test asserts two), so it never draws a full-view Map,
+  Areas or Groups screen; its panels are what iced's scenario_editor and editor_triggers draw (editor-map-tab,
+  editor-units-tab, editor-triggers-areas). They are dead iced code for Phase 3 to delete.
+- **Found: the iced exercise's in-game steps broke on rust at the sim-burndown-wave5 merge (2c554f222).** The second
+  HUD selection (one unit, a box drag at a held tick) does not execute by its milestone tick: the server's
+  communications ticks run thousands of PTs ahead of the halted simulation (an input given at PT 1000 executes
+  near the server's tick; 23282 by the training milestone), and the toolkit run fails `box iced-select-one`
+  on every build from 2c554f222 on (c479fcc2e, simfix1's tip, this branch), while e911f0453's build (its first
+  parent) passes. Not iced: run A is the toolkit's. It blocks the gate's in-game milestones (hud-one-unit on,
+  post-game) until a sim lane fixes it. The measurement below relaxed those checks locally (not committed) to
+  reach the later milestones; their HUD captures do not show the intended selections.
+- **The measurement** (exe of this branch merged with origin/rust b895f23f2, Windows, 1024 x 768, tolerance 8,
+  `--text-mask`; total / in the text mask / non-text). WON: a full `iced_compare --exercise won --text-mask` (30/33).
+  iced: the toolkit run complete with the in-game checks relaxed locally (see above), the iced run complete to
+  hud-training-queue and the dialogs (two iced runs stopped at "timeout waiting for the scenario editor" and one at
+  "in-game settings: no iced widget", both after the regression's long waits; the blank runs passed), so the
+  post-game, save / load, confirm and in-game settings milestones were not compared this round. Every milestone over
+  2% or not compared:
+
+  | milestone | total | text | non-text | style |
+  |---|---|---|---|---|
+  | host-lobby-help | 2.35 | 2.13 | 0.22 | matches (text rasterization, iced9) |
+  | host-staging-ready | 2.13 | 1.70 | 0.43 | matches |
+  | joiner-lobby-open | 2.89 | 2.85 | 0.04 | state race: captured 2 s after the lobby shows; B showed the login (Init complete), A Init Failed. Same view as host-lobby-open, which passed (0.66%) |
+  | campaign-scenario | 2.32 | 2.23 | 0.09 | matches |
+  | civ-builder | 2.69 (was 3.31) | 2.57 | 0.12 (was 0.75) | matches (medallions fixed) |
+  | civ-load | 2.17 (was 2.79) | 1.85 | 0.32 (was 0.94) | matches |
+  | civ-save | 2.12 (was 2.74) | 1.91 | 0.21 (was 0.83) | matches |
+  | civ-name | 1.50 (was 2.13) | - | - | matches (under the limit) |
+  | editor-tech-tab | 2.06 | 1.78 | 0.28 | matches |
+  | scenario-intro / -hints / -history | 5.10 / 2.75 / 9.21 | 4.58 / 2.23 / 8.72 | 0.52 / 0.52 / 0.49 | matches (dense text, iced9) |
+  | post-game (7 tabs), save-game, in-game-load, confirm-dialog, settings-in-game | - | - | - | not compared (above) |
+
+  Every compared milestone's non-text is under 1% (the largest 0.52%), and the text's style matches by eye. The
+  WON login screens all pass: host-internet-login 0.55, create-account 1.06, credits 0.86, terms 0.68, Internet
+  lobby 1.27, host-lobby-open 0.66 (all non-text under 0.6%).
+- Found, not done: `won_internet`'s Options button (`OpenOptions`) does nothing (the Internet screen's options page
+  has no iced view); the inventory's `won_dialog_lobby_help` row names WonDialogs' Status view though the live Help
+  page is `lan_lobby`'s (the Status dialog has no milestone of its own).
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then

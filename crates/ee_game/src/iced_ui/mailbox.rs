@@ -217,7 +217,6 @@ impl ScreenAction {
                 | ScreenAction::WonDialogs(won_dialogs::Action::SubmitPassword(_))
                 | ScreenAction::WonDialogs(won_dialogs::Action::AddFriend(_))
                 | ScreenAction::WonDialogs(won_dialogs::Action::SelectNetworkAdapter(_))
-                | ScreenAction::WonDialogs(won_dialogs::Action::SaveLobbyOptions(_))
                 | ScreenAction::WonDialogs(won_dialogs::Action::AbortLaunch)
                 | ScreenAction::WonDialogs(won_dialogs::Action::LeaveGame)
                 | ScreenAction::WonDialogs(won_dialogs::Action::LoadSavedGame { .. })

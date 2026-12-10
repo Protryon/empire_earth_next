@@ -1162,16 +1162,67 @@ impl WonRootScreen {
         let lobby = self.assets.fonts.get(font);
         match super::won::fonts::lobby_text(&self.fonts, lobby, sy, content, color) {
             Some(t) => t.into(),
-            None => text(content.to_owned())
-                .size(lobby.px(sy) as f32)
-                .font(theme::sans(if lobby.bold {
-                    iced_core::font::Weight::Bold
-                } else {
-                    iced_core::font::Weight::Normal
-                }))
-                .color(color)
-                .into(),
+            None => self.iced_text(content, lobby, sy, color),
         }
+    }
+
+    /// A lobby label in `font`, the element its text's size (`won::fonts::lobby_sized_label`: a container places it
+    /// as the lobby's `Label` places its text), or iced's text without the faces.
+    fn label<'a, R: UiRenderer + 'static>(
+        &self,
+        content: &str,
+        font: LobbyFontId,
+        sy: f32,
+        color: Color,
+    ) -> Element<'a, Message, R> {
+        let lobby = self.assets.fonts.get(font);
+        match super::won::fonts::lobby_sized_label(&self.fonts, lobby, sy, content, color) {
+            Some(t) => t.into(),
+            None => self.iced_text(content, lobby, sy, color),
+        }
+    }
+
+    /// A wrapping lobby label (`Label` with `Wrap: true`) `width` pixels wide in `font`
+    /// (`won::fonts::lobby_paragraph`), each line centred when `centred`; or iced's text without the faces.
+    #[allow(clippy::too_many_arguments)]
+    fn paragraph<'a, R: UiRenderer + 'static>(
+        &self,
+        content: &str,
+        font: LobbyFontId,
+        sy: f32,
+        color: Color,
+        width: f32,
+        centred: bool,
+    ) -> Element<'a, Message, R> {
+        let lobby = self.assets.fonts.get(font);
+        match super::won::fonts::lobby_paragraph(&self.fonts, lobby, sy, content, color, width, centred) {
+            Some(t) => t.into(),
+            None => {
+                let align = if centred { alignment::Horizontal::Center } else { alignment::Horizontal::Left };
+                text(content.to_owned())
+                    .size(lobby.px(sy) as f32)
+                    .font(Self::iced_font(lobby))
+                    .color(color)
+                    .width(width)
+                    .align_x(align)
+                    .into()
+            }
+        }
+    }
+
+    /// iced's font for a lobby font (no built-in faces: the tests' fallback).
+    fn iced_font(lobby: super::won::fonts::LobbyFont) -> iced_core::Font {
+        theme::sans(if lobby.bold { iced_core::font::Weight::Bold } else { iced_core::font::Weight::Normal })
+    }
+
+    fn iced_text<'a, R: UiRenderer + 'static>(
+        &self,
+        content: &str,
+        lobby: super::won::fonts::LobbyFont,
+        sy: f32,
+        color: Color,
+    ) -> Element<'a, Message, R> {
+        text(content.to_owned()).size(lobby.px(sy) as f32).font(Self::iced_font(lobby)).color(color).into()
     }
 
     /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`won::fonts::lobby_label`).
@@ -1818,11 +1869,6 @@ impl WonRootScreen {
         let tab_bg = won.layout.root.tab_bg;
         let ly = &won.layout.internet;
         let t = &self.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
-        let body_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Left translucent WON panel: active mode heading, connection status, Login action
         layers.push(place_in_tab_bg(
@@ -1832,12 +1878,14 @@ impl WonRootScreen {
             SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) },
         ));
         let left_body = column![
-            text(t.tab(self.snapshot.active_tab)).size((18.0 * sy).max(12.0)).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.label(t.tab(self.snapshot.active_tab), LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
             Space::new().height(14.0 * sy),
-            text(format!("{}: {}", t.status, t.connection(self.snapshot.connection_status, &self.snapshot.username)))
-                .size(body_px)
-                .font(font_bold)
-                .color(self.snapshot.connection_status.color()),
+            self.label(
+                &format!("{}: {}", t.status, t.connection(self.snapshot.connection_status, &self.snapshot.username)),
+                LobbyFontId::Bold,
+                sy,
+                self.snapshot.connection_status.color()
+            ),
             Space::new().height(Length::Fill),
         ]
         .padding([12.0 * sy, 14.0 * sx])
@@ -1871,15 +1919,22 @@ impl WonRootScreen {
                 .style(|_| container::Style { background: Some(MOTD_LINE_COLOR.into()), ..Default::default() }),
         ));
         let news_body = column![
-            text(t.announcements.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.label(&t.announcements, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
             Space::new().height(12.0 * sy),
-            text(self.snapshot.motd.clone()).size(body_px).font(font_bold).color(MOTD_COLOR),
+            self.label(&self.snapshot.motd, LobbyFontId::Bold, sy, MOTD_COLOR),
             Space::new().height(14.0 * sy),
-            text(t.news.as_str()).size(title_px).font(font_bold).color(SUBHEADER_COLOR),
+            self.label(&t.news, LobbyFontId::Title, sy, SUBHEADER_COLOR),
             Space::new().height(6.0 * sy),
-            scrollable(text(self.snapshot.server_news.clone()).size(body_px).font(font_norm).color(Color::WHITE))
-                .width(Length::Fill)
-                .height(Length::Fill),
+            scrollable(self.paragraph(
+                &self.snapshot.server_news,
+                LobbyFontId::Default,
+                sy,
+                Color::WHITE,
+                (ly.root_right_panel[2] - ly.root_right_panel[0] - 24.0) * sx,
+                false,
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill),
         ]
         .padding([8.0 * sy, 12.0 * sx])
         .width(Length::Fill)
@@ -1901,11 +1956,6 @@ impl<'a> WonLoginView<'a> {
         let won = &s.assets.won;
         let ly = &won.layout.login;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
-        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         self.push_login_top_left_and_options(layers, size, sx, sy, probed);
 
@@ -1914,7 +1964,7 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [ly.right_panel[0] + 5.0, ly.right_panel[1] + 5.0, ly.right_panel[2] - 5.0, ly.right_divider[1]],
             size,
-            text(t.announcements.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.screen.label(&t.announcements, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
         ));
         layers.push(place_design(
             ly.right_divider,
@@ -1926,11 +1976,18 @@ impl<'a> WonLoginView<'a> {
         ));
         if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
             let motd_col = column![
-                text(s.snapshot.motd.clone()).size(body_px).font(font_bold).color(MOTD_COLOR),
+                self.screen.label(&s.snapshot.motd, LobbyFontId::Bold, sy, MOTD_COLOR),
                 Space::new().height(8.0 * sy),
-                scrollable(text(s.snapshot.server_news.clone()).size(body_px).font(font_norm).color(Color::WHITE))
-                    .width(Length::Fill)
-                    .height(Length::Fill),
+                scrollable(self.screen.paragraph(
+                    &s.snapshot.server_news,
+                    LobbyFontId::Default,
+                    sy,
+                    Color::WHITE,
+                    (ly.right_panel[2] - ly.right_panel[0] - 20.0) * sx,
+                    false,
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill),
             ]
             .padding([6.0 * sy, 8.0 * sx])
             .width(Length::Fill)
@@ -1965,10 +2022,8 @@ impl<'a> WonLoginView<'a> {
         let won = &s.assets.won;
         let ly = &won.layout.login;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        // the lobby's DefaultFont (`won::fonts`)
         let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
@@ -1978,22 +2033,24 @@ impl<'a> WonLoginView<'a> {
             layers.push(place_design(
                 [ly.top_left[0] + 5.0, ly.top_left[1] + 5.0, ly.top_left[2] - 5.0, ly.top_left[1] + 24.0],
                 size,
-                text(t.init_failed_title.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+                self.screen.label(&t.init_failed_title, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
             ));
-            let desc = container(
-                text(t.init_failed_desc.as_str())
-                    .size(body_px)
-                    .font(font_norm)
-                    .color(Color::WHITE)
-                    .align_x(alignment::Horizontal::Center),
-            )
+            // InitFailedCtrl's DescLabel: wrapped, each line centred, 10 in and 30 narrower than the panel, centred
+            // on the panel's height (VertCenterLayout)
+            let desc_width = ly.top_left[2] - ly.top_left[0] - 30.0;
+            let desc = container(self.screen.paragraph(
+                &t.init_failed_desc,
+                LobbyFontId::Default,
+                sy,
+                Color::WHITE,
+                desc_width * sx,
+                true,
+            ))
             .width(Length::Fill)
             .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .padding([0.0, 14.0 * sx]);
+            .align_y(alignment::Vertical::Center);
             layers.push(place_design(
-                [ly.top_left[0] + 10.0, ly.top_left[1] + 24.0, ly.top_left[2] - 20.0, ly.init_retry_btn[1]],
+                [ly.top_left[0] + 10.0, ly.top_left[1], ly.top_left[0] + 10.0 + desc_width, ly.top_left[3]],
                 size,
                 desc,
             ));
@@ -2041,6 +2098,7 @@ impl<'a> WonLoginView<'a> {
                     sx,
                     sy,
                 )
+                .lobby_font(&s.fonts, s.assets.fonts.get(LobbyFontId::Default), sy)
                 .on_press_maybe(Some(Message::ToggleRememberPassword))
                 .into(),
             );
@@ -2070,12 +2128,12 @@ impl<'a> WonLoginView<'a> {
             layers.push(place_design(
                 [ly.top_left[0] + 5.0, ly.top_left[1] + 5.0, ly.top_left[2] - 5.0, ly.top_left[1] + 24.0],
                 size,
-                text(t.login.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+                self.screen.label(&t.login, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
             ));
             layers.push(place_design(
                 [167.0, 226.0, 248.0, 249.0],
                 size,
-                container(text(t.username.as_str()).size(body_px).font(font_norm).color(Color::WHITE))
+                container(self.screen.label(&t.username, LobbyFontId::Default, sy, Color::WHITE))
                     .height(Length::Fill)
                     .align_y(alignment::Vertical::Center),
             ));
@@ -2097,7 +2155,7 @@ impl<'a> WonLoginView<'a> {
             layers.push(place_design(
                 [167.0, 259.0, 248.0, 281.0],
                 size,
-                container(text(t.password.as_str()).size(body_px).font(font_norm).color(Color::WHITE))
+                container(self.screen.label(&t.password, LobbyFontId::Default, sy, Color::WHITE))
                     .height(Length::Fill)
                     .align_y(alignment::Vertical::Center),
             ));
@@ -2112,7 +2170,7 @@ impl<'a> WonLoginView<'a> {
                 layers.push(place_design(
                     [167.0, 312.0, 492.0, 328.0],
                     size,
-                    text(t.error(err)).size((11.0 * sy).max(8.0)).font(font_bold).color(ERROR_RED),
+                    self.screen.label(t.error(err), LobbyFontId::Bold, sy, ERROR_RED),
                 ));
             }
             layers.push(place_design([180.0, 332.0, 324.0, 361.0], size, create_btn));
@@ -2124,7 +2182,7 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [ly.bottom_left[0] + 5.0, ly.bottom_left[1] + 5.0, ly.bottom_left[2] - 5.0, ly.bottom_left[1] + 24.0],
             size,
-            text(t.options.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.screen.label(&t.options, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
         ));
         layers.push(place_design(
             [
@@ -2134,7 +2192,17 @@ impl<'a> WonLoginView<'a> {
                 ly.btn_lost_password[1] - 4.0,
             ],
             size,
-            text(t.getting_started_desc.as_str()).size(body_px).font(font_norm).color(Color::WHITE),
+            self.screen.paragraph(
+                &t.getting_started_desc,
+                LobbyFontId::Default,
+                sy,
+                Color::WHITE,
+                // DescLabel is 40 narrower than the panel (GettingStartedCtrl.cfg); the lobby breaks its lines a little
+                // short of that (measured at 1024 x 768: "...play on the" / "LAN or connect directly..."; at 305 the
+                // word wrap kept "LAN" on the first line, at 290 it moved "the" to the second)
+                (ly.bottom_left[2] - ly.bottom_left[0] - 48.0) * sx,
+                false,
+            ),
         ));
 
         let lost_pw_btn: Element<'a, Message, R> =
@@ -2182,11 +2250,6 @@ impl<'a> WonLoginView<'a> {
         let won = &s.assets.won;
         let ly = &won.layout.login;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
-        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
         // 4. Bottom status bar: `LoginStatusCtrl` ("Status", status message, "Other Multiplayer", "Back")
@@ -2197,9 +2260,9 @@ impl<'a> WonLoginView<'a> {
             t.connection(s.snapshot.connection_status, &s.snapshot.username)
         };
         let status_row = row![
-            text(t.status.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.screen.label(&t.status, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
             Space::new().width(10.0 * sx),
-            text(status_text).size(body_px).font(font_norm).color(Color::WHITE),
+            self.screen.label(&status_text, LobbyFontId::Default, sy, Color::WHITE),
         ]
         .align_y(alignment::Vertical::Center)
         .padding([0.0, 5.0 * sx]);
@@ -2242,9 +2305,8 @@ impl<'a> WonLoginView<'a> {
         let ly = &won.layout.login;
         let f = &s.create_account_form;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        // the lobby's DefaultFont (`won::fonts`)
         let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `LoginScreen.cfg`: left panels (`LoginCtrl` + `GettingStartedCtrl`) and bottom `LoginStatusCtrl`
@@ -2283,6 +2345,7 @@ impl<'a> WonLoginView<'a> {
             "won_create_newsletter",
             t.newsletter.clone(),
             WonCheck::new(won.checkbox.clone(), f.newsletter, t.newsletter.as_str(), body_px, sx, sy)
+                .lobby_font(&self.screen.fonts, self.screen.assets.fonts.get(LobbyFontId::Default), sy)
                 .on_press_maybe(Some(Message::ToggleNewsletter)),
         )
         .into();
@@ -2381,29 +2444,17 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [672.0, 458.0, 704.0, 474.0],
             size,
-            text(t.birth_month.as_str())
-                .size(body_px)
-                .font(font_norm)
-                .color(Color::WHITE)
-                .align_x(alignment::Horizontal::Center),
+            container(self.screen.label(&t.birth_month, LobbyFontId::Default, sy, Color::WHITE)).center_x(Length::Fill),
         ));
         layers.push(place_design(
             [718.0, 458.0, 750.0, 474.0],
             size,
-            text(t.birth_day.as_str())
-                .size(body_px)
-                .font(font_norm)
-                .color(Color::WHITE)
-                .align_x(alignment::Horizontal::Center),
+            container(self.screen.label(&t.birth_day, LobbyFontId::Default, sy, Color::WHITE)).center_x(Length::Fill),
         ));
         layers.push(place_design(
             [764.0, 458.0, 811.0, 474.0],
             size,
-            text(t.birth_year.as_str())
-                .size(body_px)
-                .font(font_norm)
-                .color(Color::WHITE)
-                .align_x(alignment::Horizontal::Center),
+            container(self.screen.label(&t.birth_year, LobbyFontId::Default, sy, Color::WHITE)).center_x(Length::Fill),
         ));
 
         // Newsletter checkbox & centered Create button
@@ -2412,7 +2463,7 @@ impl<'a> WonLoginView<'a> {
             layers.push(place_design(
                 [537.0, 520.0, 855.0, 534.0],
                 size,
-                text(t.error(err)).size((10.5 * sy).max(8.0)).font(font_bold).color(ERROR_RED),
+                self.screen.label(t.error(err), LobbyFontId::Bold, sy, ERROR_RED),
             ));
         }
         layers.push(place_design([644.0, 535.0, 744.0, 563.0], size, submit_btn));
@@ -2430,10 +2481,7 @@ impl<'a> WonLoginView<'a> {
         let won = &s.assets.won;
         let dlg_rect = won.layout.internet.tou_dialog;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        // the lobby's DefaultFont (`won::fonts`)
         let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `TOUDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
@@ -2451,7 +2499,7 @@ impl<'a> WonLoginView<'a> {
         let tou_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }),
             container(
-                scrollable(text(terms).size(body_px).font(font_norm).color(Color::WHITE))
+                scrollable(self.screen.paragraph(&terms, LobbyFontId::Default, sy, Color::WHITE, 330.0 * sx, false))
                     .width(Length::Fill)
                     .height(Length::Fill),
             )
@@ -2475,6 +2523,7 @@ impl<'a> WonLoginView<'a> {
                 sx,
                 sy,
             )
+            .lobby_font(&self.screen.fonts, self.screen.assets.fonts.get(LobbyFontId::Default), sy)
             .on_press_maybe(Some(Message::ToggleTouAgreeCheck)),
         )
         .into();
@@ -2499,14 +2548,14 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [332.0, 159.0, 670.0, 178.0],
             size,
-            text(t.tou_title.as_str()).size(title_px).font(font_bold).color(Color::WHITE),
+            self.screen.label(&t.tou_title, LobbyFontId::Title, sy, Color::WHITE),
         ));
         layers.push(place_design([672.0, 159.0, 690.0, 177.0], size, close_btn));
         layers.push(place_design([332.0, 180.0, 692.0, 182.0], size, EtchedSeparator));
         layers.push(place_design(
             [337.0, 194.0, 687.0, 212.0],
             size,
-            text(t.tou_agree.as_str()).size(body_px).font(font_norm).color(Color::WHITE),
+            self.screen.label(&t.tou_agree, LobbyFontId::Default, sy, Color::WHITE),
         ));
         layers.push(place_design([337.0, 217.0, 687.0, 517.0], size, tou_box));
         layers.push(place_design([337.0, 530.0, 687.0, 550.0], size, agree_check));
@@ -2525,11 +2574,6 @@ impl<'a> WonLoginView<'a> {
         let won = &s.assets.won;
         let dlg_rect = won.layout.internet.credits_dialog;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
-        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `CreditsDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
         self.push_login_layers(layers, size, sx, sy, false);
@@ -2545,13 +2589,14 @@ impl<'a> WonLoginView<'a> {
         let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(Color::WHITE) }),
             container(
-                scrollable(
-                    text(s.snapshot.credits_text.clone())
-                        .size(body_px)
-                        .font(font_norm)
-                        .color(Color::BLACK)
-                        .align_x(alignment::Horizontal::Center),
-                )
+                scrollable(self.screen.paragraph(
+                    &s.snapshot.credits_text,
+                    LobbyFontId::Default,
+                    sy,
+                    Color::BLACK,
+                    261.0 * sx,
+                    true,
+                ))
                 .width(Length::Fill)
                 .height(Length::Fill),
             )
@@ -2574,7 +2619,7 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [367.0, 231.0, 634.0, 249.0],
             size,
-            text(t.credits_title.as_str()).size(title_px).font(font_bold).color(Color::WHITE),
+            self.screen.label(&t.credits_title, LobbyFontId::Title, sy, Color::WHITE),
         ));
         layers.push(place_design([636.0, 231.0, 654.0, 249.0], size, close_x));
         layers.push(place_design([367.0, 251.0, 657.0, 253.0], size, EtchedSeparator));
@@ -2595,7 +2640,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let won = &s.assets.won;
         let tab_bg = won.layout.root.tab_bg;
         let ly = &won.layout.internet;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
         let show_rooms_sidebar = !s.snapshot.rooms.is_empty();
@@ -2610,7 +2654,7 @@ impl<'a> WonInternetLobbyView<'a> {
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
-        let rooms_content = self.view_room_list(sx, sy, font_bold, font_norm);
+        let rooms_content = self.view_room_list(sx, sy);
         layers.push(place_in_tab_bg(
             ly.rooms_panel,
             tab_bg,
@@ -2625,7 +2669,7 @@ impl<'a> WonInternetLobbyView<'a> {
             size,
             SunkenFrame3D { thickness: 1.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
-        let games_content = self.view_game_list(sx, sy, font_bold, font_norm);
+        let games_content = self.view_game_list(sx, sy);
         layers.push(place_in_tab_bg(
             ly.games_panel,
             tab_bg,
@@ -2642,9 +2686,9 @@ impl<'a> WonInternetLobbyView<'a> {
             .map(|r| r.name.as_str())
             .unwrap_or(s.snapshot.texts.disconnected.as_str());
         let splitter_row = row![
-            text(s.snapshot.texts.change_room.as_str()).size((11.5 * sy).max(9.0)).font(font_bold).color(Color::WHITE),
+            self.screen.label(&s.snapshot.texts.change_room, LobbyFontId::Bold, sy, Color::WHITE),
             Space::new().width(8.0 * sx),
-            text(active_room).size((11.5 * sy).max(9.0)).font(font_norm).color(Color::WHITE),
+            self.screen.label(active_room, LobbyFontId::Default, sy, Color::WHITE),
             Space::new().width(Length::Fill),
         ]
         .align_y(alignment::Vertical::Center)
@@ -2678,7 +2722,7 @@ impl<'a> WonInternetLobbyView<'a> {
             size,
             SunkenFrame3D { thickness: 1.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
-        let players_content = self.view_player_list(sx, sy, font_bold, font_norm);
+        let players_content = self.view_player_list(sx, sy);
         layers.push(place_in_tab_bg(
             ly.users_panel,
             tab_bg,
@@ -2723,7 +2767,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let lan = &won.layout.lan;
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
 
         // 1. Top `ServerListCtrl`: 2px sunken translucent frame + 7-column header + game rows
         layers.push(place_in_tab_bg(
@@ -2752,26 +2795,24 @@ impl<'a> WonInternetLobbyView<'a> {
             let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
             let r = row![
                 Space::new().width(Length::Fixed(lan.col_icon_w * sx)),
-                text(t.skill_level(game.skill_level))
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(MUTED_TEXT)
+                container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_skill_w * sx)),
-                text(name_lbl)
-                    .size((11.0 * sy).max(9.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::Fill),
+                container(self.screen.label(
+                    &name_lbl,
+                    if selected { LobbyFontId::Bold } else { LobbyFontId::Default },
+                    sy,
+                    Color::WHITE
+                ))
+                .width(Length::Fill),
                 Space::new().width(Length::Fixed(300.0 * sx)),
-                text(format!("{}/{}", game.players, game.max_players))
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(Color::WHITE)
-                    .width(Length::Fixed(lan.col_players_w * sx)),
-                text(game.ping_ms.to_string())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(MUTED_TEXT)
+                container(self.screen.label(
+                    &format!("{}/{}", game.players, game.max_players),
+                    LobbyFontId::Default,
+                    sy,
+                    Color::WHITE
+                ))
+                .width(Length::Fixed(lan.col_players_w * sx)),
+                container(self.screen.label(&game.ping_ms.to_string(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::Fixed(lan.col_ping_w * sx)),
             ]
             .align_y(alignment::Vertical::Center)
@@ -2862,7 +2903,7 @@ impl<'a> WonInternetLobbyView<'a> {
             s.lobby_text(&t.disconnected, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         let arrow_box = |glyph: &'static str| -> Element<'a, Message, R> {
-            container(text(glyph).size((9.0 * sy).max(7.0)).font(font_bold).color(Color::from_rgb8(200, 200, 200)))
+            container(self.screen.label(glyph, LobbyFontId::Bold, sy, Color::from_rgb8(200, 200, 200)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(alignment::Horizontal::Center)
@@ -2888,8 +2929,8 @@ impl<'a> WonInternetLobbyView<'a> {
         for entry in s.snapshot.filtered_chat() {
             let stamp = if entry.timestamp.is_empty() { String::new() } else { format!("[{}] ", entry.timestamp) };
             let line = row![
-                text(stamp).size((11.0 * sy).max(8.5)).font(font_norm).color(TIMESTAMP_COLOR),
-                text(t.chat_line(entry)).size((11.5 * sy).max(9.0)).font(font_norm).color(entry.channel.color()),
+                self.screen.label(&stamp, LobbyFontId::Default, sy, TIMESTAMP_COLOR),
+                self.screen.label(&t.chat_line(entry), LobbyFontId::Default, sy, entry.channel.color()),
             ]
             .align_y(alignment::Vertical::Center);
             lines = lines.push(line);
@@ -2966,10 +3007,12 @@ impl<'a> WonInternetLobbyView<'a> {
         let mut p_col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, p) in s.snapshot.players.iter().enumerate() {
             let selected = s.snapshot.selected_player == Some(idx);
-            let p_row = row![text(p.name.as_str())
-                .size((11.0 * sy).max(9.0))
-                .font(if selected || p.is_local { font_bold } else { font_norm })
-                .color(Color::WHITE)]
+            let p_row = row![container(self.screen.label(
+                &p.name,
+                if selected || p.is_local { LobbyFontId::Bold } else { LobbyFontId::Default },
+                sy,
+                Color::WHITE
+            ))]
             .padding([3.0 * sy, 5.0 * sx]);
             let btn: Element<'a, Message, R> = button(p_row)
                 .on_press(Message::SelectPlayer(idx))
@@ -3077,25 +3120,21 @@ impl<'a> WonInternetLobbyView<'a> {
             .into()
     }
 
-    fn view_room_list<R: UiRenderer + 'static>(
-        &self,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
+    fn view_room_list<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'a, Message, R> {
         let s = self.screen;
         let mut col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, room) in s.snapshot.rooms.iter().enumerate() {
             let selected = s.snapshot.selected_room == Some(idx);
             let label = if room.has_password { format!("* {}", room.name) } else { room.name.clone() };
             let r_row = row![
-                text(label)
-                    .size((11.5 * sy).max(9.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::Fill),
-                text(format!("{}", room.user_count)).size((11.0 * sy).max(8.5)).font(font_norm).color(SUBHEADER_COLOR),
+                container(self.screen.label(
+                    &label,
+                    if selected { LobbyFontId::Bold } else { LobbyFontId::Default },
+                    sy,
+                    Color::WHITE
+                ))
+                .width(Length::Fill),
+                self.screen.label(&format!("{}", room.user_count), LobbyFontId::Default, sy, SUBHEADER_COLOR),
             ]
             .padding([3.0 * sy, 5.0 * sx])
             .align_y(alignment::Vertical::Center);
@@ -3125,10 +3164,7 @@ impl<'a> WonInternetLobbyView<'a> {
         .into();
 
         column![
-            text(s.snapshot.texts.rooms_title.as_str())
-                .size((13.0 * sy).max(10.0))
-                .font(font_bold)
-                .color(LOGIN_TITLE_COLOR),
+            self.screen.label(&s.snapshot.texts.rooms_title, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR),
             Space::new().height(4.0 * sy),
             scrollable(col).width(Length::Fill).height(Length::Fill),
             Space::new().height(4.0 * sy),
@@ -3139,13 +3175,7 @@ impl<'a> WonInternetLobbyView<'a> {
         .into()
     }
 
-    fn view_game_list<R: UiRenderer + 'static>(
-        &self,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
+    fn view_game_list<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'a, Message, R> {
         let s = self.screen;
         let won = &s.assets.won;
         let t = &s.snapshot.texts;
@@ -3174,7 +3204,7 @@ impl<'a> WonInternetLobbyView<'a> {
             filter_name.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')).unwrap_or(filter_name);
         let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&visible.len().to_string(), filter_inner]);
         let title_bar = row![
-            text(summary).size((13.0 * sy).max(10.0)).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.screen.label(&summary, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR),
             Space::new().width(Length::Fill),
             container(filter_btn(GameFilter::All, "won_filter_all", &t.no_filter))
                 .width(Length::Fixed(84.0 * sx))
@@ -3206,30 +3236,25 @@ impl<'a> WonInternetLobbyView<'a> {
             let selected = s.snapshot.selected_game == Some(orig_idx);
             let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
             let r = row![
-                text(name_lbl)
-                    .size((11.0 * sy).max(9.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::FillPortion(4)),
-                text(format!("{}/{}", game.players, game.max_players))
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(Color::WHITE)
+                container(self.screen.label(
+                    &name_lbl,
+                    if selected { LobbyFontId::Bold } else { LobbyFontId::Default },
+                    sy,
+                    Color::WHITE
+                ))
+                .width(Length::FillPortion(4)),
+                container(self.screen.label(
+                    &format!("{}/{}", game.players, game.max_players),
+                    LobbyFontId::Default,
+                    sy,
+                    Color::WHITE
+                ))
+                .width(Length::FillPortion(2)),
+                container(self.screen.label(t.skill_level(game.skill_level), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(2)),
-                text(t.skill_level(game.skill_level))
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(MUTED_TEXT)
-                    .width(Length::FillPortion(2)),
-                text(t.game_status(game.status))
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_bold)
-                    .color(game.status.color())
+                container(self.screen.label(t.game_status(game.status), LobbyFontId::Bold, sy, game.status.color()))
                     .width(Length::FillPortion(3)),
-                text(game.ping_ms.to_string())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(MUTED_TEXT)
+                container(self.screen.label(&game.ping_ms.to_string(), LobbyFontId::Default, sy, MUTED_TEXT))
                     .width(Length::FillPortion(1)),
             ]
             .align_y(alignment::Vertical::Center)
@@ -3295,13 +3320,7 @@ impl<'a> WonInternetLobbyView<'a> {
         .into()
     }
 
-    fn view_player_list<R: UiRenderer + 'static>(
-        &self,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
+    fn view_player_list<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'a, Message, R> {
         let s = self.screen;
         let mut col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, p) in s.snapshot.players.iter().enumerate() {
@@ -3317,10 +3336,12 @@ impl<'a> WonInternetLobbyView<'a> {
                 Color::WHITE
             };
             let label = if badges.is_empty() { p.name.clone() } else { format!("{} {badges}", p.name) };
-            let p_row = row![text(label)
-                .size((11.0 * sy).max(9.0))
-                .font(if selected || p.is_local { font_bold } else { font_norm })
-                .color(name_color)]
+            let p_row = row![container(self.screen.label(
+                &label,
+                if selected || p.is_local { LobbyFontId::Bold } else { LobbyFontId::Default },
+                sy,
+                name_color
+            ))]
             .padding([3.0 * sy, 5.0 * sx]);
 
             let btn: Element<'a, Message, R> = button(p_row)
@@ -3392,10 +3413,12 @@ impl<'a> WonInternetLobbyView<'a> {
         }
 
         column![
-            text(format!("{} ({})", t.users, s.snapshot.players.len()))
-                .size((13.0 * sy).max(10.0))
-                .font(font_bold)
-                .color(LOGIN_TITLE_COLOR),
+            self.screen.label(
+                &format!("{} ({})", t.users, s.snapshot.players.len()),
+                LobbyFontId::Bold,
+                sy,
+                LOGIN_TITLE_COLOR
+            ),
             Space::new().height(4.0 * sy),
             scrollable(col).width(Length::Fill).height(Length::Fill),
             Space::new().height(4.0 * sy),
@@ -3445,8 +3468,8 @@ impl<'a> WonInternetLobbyView<'a> {
         for entry in s.snapshot.filtered_chat() {
             let stamp = if entry.timestamp.is_empty() { String::new() } else { format!("[{}] ", entry.timestamp) };
             let line = row![
-                text(stamp).size((11.0 * sy).max(8.5)).font(font_norm).color(TIMESTAMP_COLOR),
-                text(t.chat_line(entry)).size((11.5 * sy).max(9.0)).font(font_norm).color(entry.channel.color()),
+                self.screen.label(&stamp, LobbyFontId::Default, sy, TIMESTAMP_COLOR),
+                self.screen.label(&t.chat_line(entry), LobbyFontId::Default, sy, entry.channel.color()),
             ]
             .align_y(alignment::Vertical::Center);
             lines = lines.push(line);
@@ -3509,7 +3532,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let modal_rect = won.layout.internet.lobby_modal;
         let f = &s.create_room_form;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
         layers.push(modal_backdrop());
@@ -3539,6 +3561,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 sx,
                 sy,
             )
+            .lobby_font(&s.fonts, s.assets.fonts.get(LobbyFontId::Default), sy)
             .on_press_maybe(Some(Message::ToggleCreateRoomPassword)),
         )
         .into();
@@ -3555,7 +3578,7 @@ impl<'a> WonInternetLobbyView<'a> {
             ProbeWrap::new("won_create_room_pw", "*".repeat(f.password.len()), pw_in).into();
 
         let error_line: Element<'a, Message, R> = match f.error {
-            Some(e) => text(t.error(e)).size((11.5 * sy).max(9.0)).font(font_bold).color(ERROR_RED).into(),
+            Some(e) => self.screen.label(t.error(e), LobbyFontId::Bold, sy, ERROR_RED),
             None => Space::new().height(14.0 * sy).into(),
         };
 
@@ -3574,10 +3597,7 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let body = column![
             row![
-                text(t.create_room_title.as_str())
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(LOGIN_TITLE_COLOR)
+                container(self.screen.label(&t.create_room_title, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR))
                     .width(Length::Fill),
                 container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
             ]
@@ -3585,7 +3605,7 @@ impl<'a> WonInternetLobbyView<'a> {
             Space::new().height(4.0 * sy),
             container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
             Space::new().height(12.0 * sy),
-            text(t.room_name.as_str()).size((12.0 * sy).max(9.0)).font(font_bold).color(Color::WHITE),
+            self.screen.label(&t.room_name, LobbyFontId::Bold, sy, Color::WHITE),
             Space::new().height(4.0 * sy),
             container(name_probed).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
             Space::new().height(10.0 * sy),
@@ -3623,7 +3643,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let modal_rect = won.layout.internet.lobby_modal;
         let f = &s.admin_form;
         let t = &s.snapshot.texts;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
         layers.push(modal_backdrop());
@@ -3687,11 +3706,13 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let body = column![
             row![
-                text(format!("{}: {target_name}", t.admin_kind(f.kind)))
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(LOGIN_TITLE_COLOR)
-                    .width(Length::Fill),
+                container(self.screen.label(
+                    &format!("{}: {target_name}", t.admin_kind(f.kind)),
+                    LobbyFontId::Bold,
+                    sy,
+                    LOGIN_TITLE_COLOR
+                ))
+                .width(Length::Fill),
                 container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
             ]
             .align_y(alignment::Vertical::Center),
@@ -3700,14 +3721,11 @@ impl<'a> WonInternetLobbyView<'a> {
             Space::new().height(10.0 * sy),
             kind_row,
             Space::new().height(10.0 * sy),
-            text(format!("{} ({})", t.duration, t.minutes))
-                .size((12.0 * sy).max(9.0))
-                .font(font_bold)
-                .color(Color::WHITE),
+            self.screen.label(&format!("{} ({})", t.duration, t.minutes), LobbyFontId::Bold, sy, Color::WHITE),
             Space::new().height(4.0 * sy),
             container(dur_in).width(Length::Fixed(120.0 * sx)).height(Length::Fixed(26.0 * sy)),
             Space::new().height(10.0 * sy),
-            text(t.explanation.as_str()).size((12.0 * sy).max(9.0)).font(font_bold).color(Color::WHITE),
+            self.screen.label(&t.explanation, LobbyFontId::Bold, sy, Color::WHITE),
             Space::new().height(4.0 * sy),
             container(comment_in).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
             Space::new().height(Length::Fill),
@@ -3736,8 +3754,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let s = self.screen;
         let won = &s.assets.won;
         let modal_rect = won.layout.internet.lobby_modal;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
         layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
@@ -3766,11 +3782,13 @@ impl<'a> WonInternetLobbyView<'a> {
             .into();
             list = list.push(
                 row![
-                    text(format!("{} ({kind}, {time}) - {}", b.name, b.reason))
-                        .size((11.5 * sy).max(9.0))
-                        .font(font_norm)
-                        .color(Color::WHITE)
-                        .width(Length::Fill),
+                    container(self.screen.label(
+                        &format!("{} ({kind}, {time}) - {}", b.name, b.reason),
+                        LobbyFontId::Default,
+                        sy,
+                        Color::WHITE
+                    ))
+                    .width(Length::Fill),
                     container(remove_btn).width(Length::Fixed(76.0 * sx)).height(Length::Fixed(22.0 * sy)),
                 ]
                 .align_y(alignment::Vertical::Center),
@@ -3798,10 +3816,7 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let body = column![
             row![
-                text(t.bad_users_title.as_str())
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(LOGIN_TITLE_COLOR)
+                container(self.screen.label(&t.bad_users_title, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR))
                     .width(Length::Fill),
                 container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
             ]
