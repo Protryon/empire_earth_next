@@ -140,7 +140,6 @@ fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
     x.model_frame(model, p.frame);
     x.model_scale(model, p.draw_scale);
     x.model_transform(model, &t);
-    x.model_prepare(model);
     let result = x.model_draw(model, 1.0);
     x.set_fog(fog);
     result

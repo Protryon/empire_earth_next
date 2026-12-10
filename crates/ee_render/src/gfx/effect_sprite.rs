@@ -432,7 +432,6 @@ fn impact_draw<H: Effect2DHost, R: Raster>(
         x.model_transform(model, &t);
     }
     x.model_scale(model, g.size);
-    x.model_prepare(model);
     let res = x.model_draw(model, 1.0);
     x.set_fog(fog);
     res
@@ -465,7 +464,6 @@ fn blood_draw<H: Effect2DHost, R: Raster>(
     x.model_texture(model, texture);
     x.model_transform(model, &at(camera, &start));
     x.model_scale(model, g.size);
-    x.model_prepare(model);
     x.model_color(model, EeGfxColor { red: 0.8, green: 0.0, blue: 0.0 });
     let res = x.model_draw(model, 1.0);
     x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
@@ -602,7 +600,6 @@ fn lightning<H: Effect2DHost, R: Raster>(
                 x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
                 x.model_transform(model, &at(camera, &p));
                 x.model_scale(model, g.size);
-                x.model_prepare(model);
                 res = x.model_draw(model, 1.0);
             }
             x.set_fog(fog);
@@ -691,7 +688,6 @@ fn plasma<H: Effect2DHost, R: Raster>(
             x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
             x.model_transform(model, &at(camera, &p));
             x.model_scale(model, g.size);
-            x.model_prepare(model);
             let res = x.model_draw(model, 1.0);
             x.set_fog(fog);
             res
@@ -795,7 +791,6 @@ fn pulse_wave<H: Effect2DHost, R: Raster>(
             let value = x.fog_factor(&p, fog);
             let light = if age < 0.9 { value } else { (1.0 - age) * value * 10.0 };
             x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-            x.model_prepare(model);
             let res = x.model_draw(model, 1.0);
             x.set_fog(fog);
             res

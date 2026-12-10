@@ -157,7 +157,6 @@ pub fn tracer<H: Effect3DHost, R: Raster>(
             scale.set_scale(g.size, g.size, g.size);
             x.model_transform(model, &t.compose(&scale));
             x.model_stretch(model, b.draw_length, b.draw_width, b.draw_scroll);
-            x.model_prepare(model);
             let result = x.model_draw(model, 1.0);
             x.set_fog(fog);
             x.model_unstretch(model);

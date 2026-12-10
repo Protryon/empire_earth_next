@@ -186,7 +186,6 @@ pub fn parts<H: Effect2DHost, R: Raster>(
                 t.m[2][3] = part.position.z;
                 x.model_transform(model, &t);
                 x.model_scale(model, g.size);
-                x.model_prepare(model);
                 res = x.model_draw(model, 1.0);
                 i += 1;
             }
@@ -222,7 +221,6 @@ pub fn parts<H: Effect2DHost, R: Raster>(
                 t.m[2][3] = part.position.z;
                 x.model_transform(model, &t);
                 x.model_scale(model, scale);
-                x.model_prepare(model);
                 res = x.model_draw(model, 1.0);
                 i += 1;
             }

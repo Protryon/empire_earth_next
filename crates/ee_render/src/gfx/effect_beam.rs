@@ -94,7 +94,6 @@ pub(crate) fn beam<H: Effect3DHost, R: Raster>(
             x.model_transform(model, &t);
             x.model_scale(model, s.scale);
             x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-            x.model_prepare(model);
             let result = x.model_draw(model, 1.0);
             x.set_fog(fog);
             result

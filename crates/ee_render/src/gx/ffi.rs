@@ -476,48 +476,6 @@ pub(crate) fn device_set_texture(device: *mut c_void, stage: u32, texture: *mut 
     device::set_texture(&mut gx, dev, stage, texture)
 }
 
-pub(crate) fn device_set_material(device: *mut c_void, material: GxMaterial) -> GxResult {
-    let guard = lock();
-    let mut devices = guard.devices.borrow_mut();
-    let object = devices[slot_idx(device)].as_mut().expect("live Device");
-    object.material = material;
-    object.uniform_dirty = true;
-    GX_OK
-}
-
-pub(crate) fn device_set_light(device: *mut c_void, index: u32, light: GxLight) -> GxResult {
-    let guard = lock();
-    if index >= 8 {
-        return GXERR_INVALIDPARAMS;
-    }
-    let mut devices = guard.devices.borrow_mut();
-    let object = devices[slot_idx(device)].as_mut().expect("live Device");
-    object.lights[index as usize] = light;
-    object.uniform_dirty = true;
-    GX_OK
-}
-
-pub(crate) fn device_get_light(device: *mut c_void, index: u32) -> Option<GxLight> {
-    let guard = lock();
-    if index >= 8 {
-        return None;
-    }
-    let devices = guard.devices.borrow();
-    Some(devices[slot_idx(device)].as_ref().expect("live Device").lights[index as usize])
-}
-
-pub(crate) fn device_light_enable(device: *mut c_void, index: u32, enable: bool) -> GxResult {
-    let guard = lock();
-    if index >= 8 {
-        return GXERR_INVALIDPARAMS;
-    }
-    let mut devices = guard.devices.borrow_mut();
-    let object = devices[slot_idx(device)].as_mut().expect("live Device");
-    object.light_on[index as usize] = enable;
-    object.uniform_dirty = true;
-    GX_OK
-}
-
 pub(crate) fn device_draw(
     device: *mut c_void,
     primitive: u32,

@@ -625,8 +625,7 @@ pub fn ee_gamecpp_te_create_sky_model() {
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
 pub fn ee_gamecpp_te_release_sky_models() {
-    // SAFETY: the raster table
-    ee_gfx_ro_terrain_release(raster());
+    ee_gfx_ro_terrain_release();
     *area_textures() = None;
 }
 
@@ -652,42 +651,15 @@ fn te_draw(_: *mut c_void) {
     crate::rts::frame::run_pass(ee_render::renderer::Pass::Terrain);
 }
 
-/// Terrain highlights, editor grid, map grid-run lines, and 3D terrain polylines are all drawn by `TerrainPass`.
-fn te_highlights(_: *mut c_void, _opacity: f32) {}
-fn te_grid(_: *mut c_void) {}
-fn te_grid_lines(_: *mut c_void) {}
-fn te_lines(_: *mut c_void) {}
-
 fn te_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
     draw_effect_queue(4);
 }
 
-/// EEROTerrain::RenderScene: the terrain pass and the ground effects (ee_gfx ro_terrain.rs), from the frame's
-/// snapshot. Sky, highlights, grid, grid runs, and 3D polylines are drawn by the wgpu sky and terrain passes.
-pub fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
-    let (space_map, grid_runs) = {
-        let s = snapshot();
-        (s.space_map, s.grid_runs.len())
-    };
-    let scene = EeGfxTerrainScene {
-        context: std::ptr::null_mut(),
-        sky: false,
-        space_map,
-        draw_clouds: super::global_objects::with_pref(|p| p.mDisplayClouds),
-        orthographic: orthographic(),
-        grid: {
-            let _ = ro;
-            crate::rts::render_objects::grid_mode() != 0
-        },
-        grid_runs,
-        draw_terrain: te_draw,
-        draw_highlights: te_highlights,
-        draw_grid: te_grid,
-        draw_grid_lines: te_grid_lines,
-        draw_lines: te_lines,
-        draw_effects: te_effects,
-    };
+/// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
+/// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
+pub fn ee_gamecpp_te_render_scene(_ro: *mut c_void) {
+    let scene = EeGfxTerrainScene { context: std::ptr::null_mut(), draw_terrain: te_draw, draw_effects: te_effects };
     // SAFETY: the raster table and the scene live through the call
     ee_gfx_ro_terrain_render(raster(), &scene);
 }
@@ -741,6 +713,7 @@ pub(crate) fn snapshot() -> MutexGuard<'static, Snapshot> {
 }
 
 /// `gOrthographicView`.
+#[cfg(not(test))]
 fn orthographic() -> bool {
     super::orthographic()
 }

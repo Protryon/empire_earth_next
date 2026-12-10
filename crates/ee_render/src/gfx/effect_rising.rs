@@ -1028,7 +1028,6 @@ fn rising<H: Effect3DHost, R: Raster>(
             t.m[2][3] = location.z;
             x.model_transform(model, &t);
             x.model_scale(model, g.size);
-            x.model_prepare(model);
             let result = x.model_draw(model, 1.0);
             x.set_ambient(ambient);
             x.set_fog(fog);
@@ -1205,7 +1204,6 @@ mod tests {
                 "fogfactor 1 2 3 1",
                 "transform 1 2 3",
                 "scale 1.5",
-                "prepare",
                 "draw 1",
                 "ambient 0 0 0",
                 "fog 1",

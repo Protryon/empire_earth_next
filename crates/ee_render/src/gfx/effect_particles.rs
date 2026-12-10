@@ -225,7 +225,6 @@ fn particle_draw<H: Effect3DHost, R: Raster>(
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     x.model_transform(model, &t);
     x.model_scale(model, size);
-    x.model_prepare(model);
     let res = x.model_draw(model, 1.0);
     x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
     x.model_opacity(model, 1.0);
