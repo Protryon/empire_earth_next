@@ -132,8 +132,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // the player's own
     unsafe {
         use crate::units::player_objects::{
-            ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle,
-            TechTreeHandle, UnitSetHandle,
+            ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle, TechTreeHandle,
+            UnitSetHandle,
         };
         let o = objects(p);
         let atc = |i: i64| &mut (*o).mAirTraffic[i as usize];

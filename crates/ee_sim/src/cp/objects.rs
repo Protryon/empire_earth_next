@@ -33,12 +33,7 @@ pub struct EeCpObjects {
 impl Default for EeCpObjects {
     /// default values: null handles, the next engine
     fn default() -> Self {
-        EeCpObjects {
-            placement: None,
-            mEngine: 1,
-            mNextState: CpNextStateHandle::NONE,
-            mUnitsState: None,
-        }
+        EeCpObjects { placement: None, mEngine: 1, mNextState: CpNextStateHandle::NONE, mUnitsState: None }
     }
 }
 

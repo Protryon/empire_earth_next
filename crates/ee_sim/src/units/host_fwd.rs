@@ -1592,9 +1592,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         // gWorld.mPlayers[b] != NULL && its mComputerPlayer != NULL && that one's mUnitsState != NULL
         crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => i64::from(
             u8::try_from(b).ok().and_then(crate::ids::PlayerId::new).and_then(|pid| {
-                crate::world::game_hooks::with_world(|w| {
-                    Some(w.player(pid)?.computer()?.objects.mUnitsState.is_some())
-                })
+                crate::world::game_hooks::with_world(|w| Some(w.player(pid)?.computer()?.objects.mUnitsState.is_some()))
             }) == Some(true),
         ),
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
