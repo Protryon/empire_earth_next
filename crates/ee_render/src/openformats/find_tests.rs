@@ -1027,6 +1027,7 @@ fn gltf_differential_collision_retail_models_when_data_root_present() {
         let (ge_line_hits, ge_scaled_hits) =
             verify_store_loaded_differential_collision(&cem, &format!("{name}[store_loaded]"));
         assert_eq!((ge_line_hits, ge_scaled_hits), (line_hits, scaled_hits));
+        crate::model_cache::tests::assert_stored_meshes_equal_ge(&cem, &[]);
         tested += 1;
     }
     assert_eq!(tested, sample_names.len(), "all retail sample models must be verified");
