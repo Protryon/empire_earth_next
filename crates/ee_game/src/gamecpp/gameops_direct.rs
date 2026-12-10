@@ -700,7 +700,7 @@ mod imp {
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
         let r = rec::rts(u);
-        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(rec::tile_handle(r.mTile)) }
+        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(rec::unit_tile(u)) }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.

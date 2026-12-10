@@ -643,8 +643,8 @@ impl EeGeModel {
         let mut m = Box::from_raw(p);
         if !m.collision_id.is_null() {
             let cid = m.collision_id;
-            ee_sim::world::game_hooks::with_world_mut(|w| {
-                w.collision_mut().remove(cid);
+            ee_sim::world::game_hooks::with_world(|w| {
+                w.collision().remove(cid);
             });
             m.collision_id = ee_sim::geom::collision::CollisionModelId::NULL;
         }
@@ -969,7 +969,7 @@ impl EeGeModel {
         {
             let old = self.collision_id;
             self.collision_id =
-                ee_sim::world::game_hooks::with_world_mut(|w| w.collision_mut().insert_or_replace(old, collision));
+                ee_sim::world::game_hooks::with_world(|w| w.collision().insert_or_replace(old, collision));
         }
         // Mark root glTF/CEM models as statically loaded and register immediately when the graphics device is active.
         // If loaded before DirectDraw exists, `render_model_id` stays `None` and the first draw registers it lazily as

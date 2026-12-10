@@ -261,7 +261,7 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
     };
 
     let cm = cem_to_collision_model(&cem, &[(1, -1)], false, vec![]).expect("valid collision model");
-    let mut store = CollisionStore::new();
+    let store = CollisionStore::new();
     let id = store.insert(cm);
 
     assert_eq!(store.lod_count(id), 2);

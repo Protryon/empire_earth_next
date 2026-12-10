@@ -9,7 +9,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataGraphicObjectFields;
-use ee_sim::world::ClassView;
 
 use crate::ge::cppobj;
 use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
@@ -22,8 +21,6 @@ use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
 
-/// `kMovementAir` (the class's domains).
-const MOVEMENT_AIR: u8 = 1;
 /// `kUnitTypeWaypoint`.
 const UNIT_TYPE_WAYPOINT: u64 = 0x104;
 
@@ -44,8 +41,8 @@ fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
 }
 
-/// One render unit as its passes read it (`UnitRecord`).
-fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRenderUnit<'a> {
+/// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
+fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
     let u = unit.head;
     let g = layout();
     let object = u.source as usize;
@@ -89,14 +86,14 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
         fraction: u.fraction,
         sub_model_offset_scale: u.sub_model_offset_scale,
         fog_scale: u.fog_scale,
-        inner_collision_sphere: 0.0,
+        inner_collision_sphere: unit.inner_collision_sphere,
         category: u.category as i32,
         command_type: u.command_type as i32,
         animation: u.animation as i32,
         current_frame: u.current_frame as u32,
         next_frame: u.next_frame as u32,
         area_effect_strength: u.area_effect_strength as u32,
-        air: false,
+        air: unit.air,
         waypoint: u.unit_class_index as u64 == UNIT_TYPE_WAYPOINT,
         fogged: u.is_fogged,
         tinted: u.is_tinted,
@@ -109,10 +106,6 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
         r.model2 = EeGfxModel::ge_at(object_word(object2, g.gobj_model, 0));
         r.texture2 = EeGfxTexture::loaded(Gobj(object2).shared_texture());
         r.drawn2 = object_fields(object2).mIsDrawn;
-    }
-    if let Some(class) = ClassView::from_world_handle(world, u.info) {
-        r.inner_collision_sphere = class.inner_collision_sphere();
-        r.air = class.domains() & MOVEMENT_AIR != 0;
     }
     r
 }
@@ -187,27 +180,23 @@ pub unsafe fn draw_lists(mut raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxU
     let units_src = unsafe { slice(f.units, f.units_used) };
     // SAFETY: the caller's contract
     let ghosts_src = unsafe { slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count) };
-    let (units, ghosts): (Vec<EeGfxRenderUnit<'_>>, Vec<EeGfxGhostRecord<'_>>) =
-        ee_sim::world::game_hooks::with_world(|world| {
-            let units = units_src.iter().map(|u| unit_record(world, u)).collect();
-            let ghosts = ghosts_src
-                .iter()
-                .map(|record| {
-                    let u = record.unit.head;
-                    EeGfxGhostRecord {
-                        unit: unit_record(world, &record.unit),
-                        heights: record.heights,
-                        cells: record.cells,
-                        tile_x: record.tile_x as i32,
-                        tile_y: record.tile_y as i32,
-                        grid_size: u.grid_size as i32,
-                        can_place: u.can_place,
-                        land_building: ClassView::from_world_handle(world, u.info).is_some_and(|c| c.land_building()),
-                    }
-                })
-                .collect();
-            (units, ghosts)
-        });
+    let units: Vec<EeGfxRenderUnit<'_>> = units_src.iter().map(unit_record).collect();
+    let ghosts: Vec<EeGfxGhostRecord<'_>> = ghosts_src
+        .iter()
+        .map(|record| {
+            let u = record.unit.head;
+            EeGfxGhostRecord {
+                unit: unit_record(&record.unit),
+                heights: record.heights,
+                cells: record.cells,
+                tile_x: record.tile_x as i32,
+                tile_y: record.tile_y as i32,
+                grid_size: u.grid_size as i32,
+                can_place: u.can_place,
+                land_building: record.land_building,
+            }
+        })
+        .collect();
     let objects: Vec<EeGfxRenderObject> =
         (0..f.shadows_used).map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride))).collect();
     let lists = [

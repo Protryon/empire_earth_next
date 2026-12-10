@@ -39,7 +39,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
     let dropped = run_batch(
         actions,
         sender,
-        || iced_stack().0.last().copied(),
+        || crate::gamecpp::with_world_read_lock(iced_stack).0.last().copied(),
         |action| {
             if let ScreenAction::PlaySound(path) = action {
                 mailbox(|m| {
@@ -61,6 +61,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
                 other => other,
             };
             let _lock = UiLock::take(manager);
+            let _world = crate::gamecpp::WorldReadGuard::acquire();
             dialogs::run_action(form, action);
         },
     );

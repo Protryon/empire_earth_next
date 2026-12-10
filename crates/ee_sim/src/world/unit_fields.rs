@@ -69,8 +69,6 @@ pub struct EeUnitsUnitFields {
     pub mHitPoints: i32,
     /// what a resource has left (saved)
     pub mResourceAmount: i32,
-    /// 0x10: `MoveTo` moved it; 0x20 and the low 2 bits: `UpdateHidden`
-    pub mHiddenFlags: u8,
     /// +0x2c (the unit store reads it: EEUnitStore.h)
     pub mUnitClass: Option<ClassId>,
     /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
