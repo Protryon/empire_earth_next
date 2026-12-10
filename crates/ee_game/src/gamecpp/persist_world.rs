@@ -525,16 +525,14 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
             while c != 0 {
                 fill(io, n, c as u64);
                 n += 1;
-                c = *super::records::at_head_mut::<P>(ee_sim::ids::TileNodeHandle::opt_raw(rts(c).mTileNode) as P, 0);
+                c = crate::gamecpp::records::unit_tile_next(c);
             }
             n as i64
         }
         EE_UNITS_WORLD_UNIT => world_unit(io.a as u32) as i64,
         EE_UNITS_WORLD_IN_CHAIN => {
-            let node = crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize;
-            (node != 0
-                && (*super::records::at_head_mut::<P>(node, core::mem::size_of::<P>()) != 0
-                    || crate::gamecpp::records::world_units_first() == u)) as i64
+            let link = crate::gamecpp::records::try_with_unit(u, |unit| unit.tile_node).flatten();
+            link.is_some_and(|l| l.prev != 0 || crate::gamecpp::records::world_units_first() == u) as i64
         }
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
         EE_UNITS_WORLD_LINK => {
