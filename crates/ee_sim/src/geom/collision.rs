@@ -7,9 +7,9 @@
 //! # Coverage & Mutation Invariants
 //!
 //! - **Decoded models only:** `CollisionStore` is populated exclusively from decoded `.cem`/glTF
-//!   models in `EeGeModel::store_loaded` and freed individually on `EeGeModel::destroy`. Persistent
+//!   models in the model cache's store (ee_render `model_cache.rs`) and freed individually when its node goes. Persistent
 //!   models outlive a single game, so `World::clear` does not clear `CollisionStore`.
-//! - **Procedural models:** Models constructed in code via `create_with_counts` / `ee_ge_modman_create`
+//! - **Procedural models:** Models built in Rust (ee_render `built_models.rs`)
 //!   (volcano, farm ground/stalks, earthquake, weather rain/snow, sky/cloud/star layers, selection and
 //!   area-effect rings, static shadow quad, horizontal effect plane, editor `"Unit Direction Model"`)
 //!   are visual-only renderer meshes and are never attached to a unit's `UnitPhysicalModel` or to an
@@ -90,8 +90,8 @@ struct CollisionInner {
 
 /// Sim-owned generational registry of loaded [`CollisionModel`]s indexed by [`CollisionModelId`].
 ///
-/// Entries live for the lifetime of their owning `EeGeModel` (`insert` / `insert_or_replace` in
-/// `EeGeModel::store_loaded`, `remove` in `EeGeModel::destroy`) and are retained across `World::clear`
+/// Entries live for the lifetime of their owning model cache node (`insert_or_replace` at its store, `remove` when
+/// it goes) and are retained across `World::clear`
 /// because persistent unit/building models outlive a single game. Stale handles from removed models
 /// fail generation checks and behave as null. [`Self::clear`] is reserved for explicit test resets.
 ///
@@ -334,13 +334,13 @@ pub fn units_scaled_walk(
     let a = &a_unit.physical_model;
     let b = &b_unit.physical_model;
     debug_assert!(
-        a.model == 0 || !a.collision_model.is_null(),
-        "unit A has a live GEModel ({:#x}) without a registered CollisionModelId",
+        a.model.is_none() || !a.collision_model.is_null(),
+        "unit A has a loaded model ({:?}) without a registered CollisionModelId",
         a.model
     );
     debug_assert!(
-        b.model == 0 || !b.collision_model.is_null(),
-        "unit B has a live GEModel ({:#x}) without a registered CollisionModelId",
+        b.model.is_none() || !b.collision_model.is_null(),
+        "unit B has a loaded model ({:?}) without a registered CollisionModelId",
         b.model
     );
     let l = line.map_or(

@@ -328,6 +328,34 @@ pub struct ModelDrawState {
     pub materials: Vec<MaterialDrawOverride>,
     /// Sparse per-submodel overrides (empty for standard units/buildings/effects without per-part overrides).
     pub node_overrides: Vec<NodeOverride>,
+    /// Frame 0's vertices as the draws edited them (the effects' texture-coordinate scrolls, the tracer beam's
+    /// stretch), by node (the root's path `[]` included); empty for every model the draws leave as loaded.
+    pub vertex_edits: Vec<VertexEdit>,
+}
+
+/// A node's frame-0 vertices as the draws edited them: its points and texture coordinates in place of the loaded
+/// mesh's (`None`: the loaded ones), and what an edit made with [`ModelDrawState::push_vertex_edit`] replaced, which
+/// [`ModelDrawState::pop_vertex_edit`] gives back. The original wrote these into the model's vertex array; a mesh
+/// built from the model applies them to frame 0 and to every frame that shares frame 0's vertices.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VertexEdit {
+    pub path: Vec<u32>,
+    /// What a mesh built from the node shows.
+    pub shown: EditedVertices,
+    saved: Option<EditedVertices>,
+}
+
+/// Frame-0 points and texture coordinates in place of the loaded mesh's (`None`: the loaded ones).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditedVertices {
+    pub points: Option<Vec<[f32; 3]>>,
+    pub uvs: Option<Vec<[f32; 2]>>,
+}
+
+impl EditedVertices {
+    fn is_empty(&self) -> bool {
+        self.points.is_none() && self.uvs.is_none()
+    }
 }
 
 impl Default for ModelDrawState {
@@ -343,6 +371,7 @@ impl Default for ModelDrawState {
             fraction: 0.0,
             materials: Vec::new(),
             node_overrides: Vec::new(),
+            vertex_edits: Vec::new(),
         }
     }
 }
@@ -476,6 +505,58 @@ impl ModelDrawState {
             return;
         }
         self.node_mut(path).internal_frame0 = t;
+    }
+
+    /// The vertex edit of the node at `path` (`[]`: the root), when it has one.
+    pub fn vertex_edit(&self, path: &[u32]) -> Option<&VertexEdit> {
+        self.vertex_edits.iter().find(|e| e.path == path)
+    }
+
+    /// `f` on the vertex edit at `path` (made when missing); an edit left showing and saving nothing is dropped, so
+    /// a node given back its loaded vertices draws as one never edited.
+    fn edit_vertices<R>(&mut self, path: &[u32], f: impl FnOnce(&mut VertexEdit) -> R) -> R {
+        let at = match self.vertex_edits.iter().position(|e| e.path == path) {
+            Some(at) => at,
+            None => {
+                self.vertex_edits.push(VertexEdit { path: path.to_vec(), ..VertexEdit::default() });
+                self.vertex_edits.len() - 1
+            }
+        };
+        let result = f(&mut self.vertex_edits[at]);
+        let e = &self.vertex_edits[at];
+        if e.shown.is_empty() && e.saved.is_none() {
+            self.vertex_edits.swap_remove(at);
+        }
+        result
+    }
+
+    /// The node's frame-0 texture coordinates set to `uvs`, nothing saved (`EENuclear`'s scroll, which stays).
+    pub fn set_vertex_uvs(&mut self, path: &[u32], uvs: Vec<[f32; 2]>) {
+        self.edit_vertices(path, |e| e.shown.uvs = Some(uvs));
+    }
+
+    /// The node's frame-0 points (when given) and texture coordinates set, what they replaced saved for
+    /// [`Self::pop_vertex_edit`] (a scroll or the beam's stretch, given back after the draw).
+    pub fn push_vertex_edit(&mut self, path: &[u32], points: Option<Vec<[f32; 3]>>, uvs: Vec<[f32; 2]>) {
+        self.edit_vertices(path, |e| {
+            e.saved = Some(e.shown.clone());
+            if points.is_some() {
+                e.shown.points = points;
+            }
+            e.shown.uvs = Some(uvs);
+        });
+    }
+
+    /// The vertices a [`Self::push_vertex_edit`] replaced given back (nothing without one).
+    pub fn pop_vertex_edit(&mut self, path: &[u32]) {
+        if self.vertex_edit(path).is_none() {
+            return;
+        }
+        self.edit_vertices(path, |e| {
+            if let Some(saved) = e.saved.take() {
+                e.shown = saved;
+            }
+        });
     }
 }
 

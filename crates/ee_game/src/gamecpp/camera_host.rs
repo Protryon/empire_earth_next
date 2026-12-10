@@ -33,12 +33,12 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
     let point = if cx != 0 {
         let scale = super::physical_scale(cx);
         let (model, volumes) =
-            super::records::with_unit(cx, |u| (u.physical_model.model as usize, u.physical_model.built_volumes));
+            super::records::with_unit(cx, |u| (u.physical_model.model, u.physical_model.built_volumes));
         // the centre and frame 0's box: a built model's bounding volumes (the farm's ground), else the GE model's
         let (center, height) = match volumes {
             Some(v) => (v.center, v.bbox.height),
             None => {
-                let info = super::model_info(model);
+                let info = ee_render::gfx::effect_reads::model_info(model);
                 (info.center, info.bounding_box(0).unwrap_or_default().height)
             }
         };

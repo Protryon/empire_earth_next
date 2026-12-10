@@ -284,7 +284,6 @@ fn camera_direction() -> GeVector {
 }
 
 enum RoCmd<'a> {
-    PmVisible(*const c_void, *mut ee_render::geval::viewport::GeViewport, bool),
     VolumesVisible(
         &'a GeTransformation,
         f32,
@@ -318,7 +317,6 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
     // SAFETY: live graphics-thread render objects, terrain mesh, effect queues, and picker
     unsafe {
         match cmd {
-            RoCmd::PmVisible(placed, vp, ortho) => ee_render::ge::modobj::ee_ge_pm_visible(placed, vp, ortho) as usize,
             RoCmd::VolumesVisible(location, scale, volumes, vp, ortho) => {
                 ee_render::ge::physical::volumes_visible(location, scale, volumes, &*vp, ortho) as usize
             }
@@ -351,14 +349,14 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
     }
 }
 
-fn placed_visible(placed: &ee_render::ge::modobj::PlacedModel) -> bool {
-    exec_ro(RoCmd::PmVisible(core::ptr::from_ref(placed).cast(), super::rast::game_viewport(), orthographic())) != 0
+/// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
+fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
+    placed.visible(super::rast::game_viewport_ref(), orthographic()).unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
-fn model_in_view(model: P, t: &GeTransformation, scale: f32) -> bool {
-    let placed = ee_render::ge::modobj::PlacedModel { location: *t, model: model as *mut c_void, scale, frame: 0 };
-    placed_visible(&placed)
+fn model_in_view(model: Option<ee_sim::geom::model_handle::ModelHandle>, t: &GeTransformation, scale: f32) -> bool {
+    placed_visible(&ee_render::model_cache::PlacedModel { location: *t, model, scale, frame: 0 })
 }
 
 // ---------------------------------------------------------------------------------------------- the scene
@@ -941,21 +939,21 @@ impl FillHost for GameFill<'_> {
         let object = Gobj(ru.head.source as usize);
         let turrets = object.num_parts();
         ru.turret_angles.resize(turrets, 0.0);
-        ru.turret_models.resize(turrets, 0);
+        ru.turret_models.resize(turrets, None);
         for i in 0..turrets {
             ru.turret_angles[i] = cx.mTurretAngles[i];
             ru.turret_models[i] = object.turret_model(i);
         }
         let orbitals = cx.mOrbitals.len();
         ru.orbital_angles.resize(orbitals, 0.0);
-        ru.orbital_models.resize(orbitals, 0);
+        ru.orbital_models.resize(orbitals, None);
         for (i, o) in cx.mOrbitals.iter().enumerate() {
             ru.orbital_angles[i] = o.angle;
             ru.orbital_models[i] = o.model;
         }
         let wheels = cx.mWheels.len();
         ru.wheel_angles.resize(wheels, 0.0);
-        ru.wheel_models.resize(wheels, 0);
+        ru.wheel_models.resize(wheels, None);
         for (i, w) in cx.mWheels.iter().enumerate() {
             ru.wheel_angles[i] = w.angle;
             ru.wheel_models[i] = w.model;
@@ -1407,9 +1405,9 @@ fn drawn_complex(ask: *mut c_void) -> bool {
     let cx = super::records::complex_of(drawn_ask(ask).unit);
     let (placed, volumes) = super::records::with_unit(cx, |u| {
         let pm = &u.physical_model;
-        let placed = ee_render::ge::modobj::PlacedModel {
+        let placed = ee_render::model_cache::PlacedModel {
             location: pm.location,
-            model: pm.model as *mut _,
+            model: pm.model,
             scale: pm.scale,
             frame: pm.frame,
         };

@@ -263,8 +263,8 @@ pub fn ee_gamecpp_gs_render_scene() {
             let source = u.source as P;
             units.push(EeGfxUnitShadow {
                 transformation: u.transformation,
-                model: ee_render::gfx::raster::EeGfxModel::Ge(
-                    ee_render::gfx::effect_reads::Gobj(source).shadow_model() as *mut c_void,
+                model: ee_render::gfx::raster::EeGfxModel::loaded(
+                    ee_render::gfx::effect_reads::Gobj(source).shadow_model(),
                 ),
                 texture: ee_render::gfx::raster::EeGfxTexture::loaded(
                     ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),

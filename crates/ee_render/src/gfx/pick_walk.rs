@@ -27,8 +27,8 @@ use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxPickEntry {
     pub location: GeTransformation,
-    /// `GEModel*` (kept for refcounting and `PlacedPixelSize`)
-    pub model: *const c_void,
+    /// the loaded model (referenced while the entry holds it; `PlacedPixelSize` reads its record)
+    pub model: Option<ee_sim::geom::model_handle::ModelHandle>,
     /// a built model's bounding volumes instead of `model` (the farm's ground: its unit's physical model's)
     pub volumes: Option<ModelVolumes>,
     /// Generational handle in `World::collision`
@@ -147,8 +147,8 @@ pub trait PickModels: Sized {
 impl PickModels for CollisionStore {
     fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32, distance: &mut f32) -> bool {
         debug_assert!(
-            entry.model.is_null() || !entry.collision_model.is_null(),
-            "pick entry for unit {} has a live GEModel ({:p}) without a registered CollisionModelId",
+            entry.model.is_none() || !entry.collision_model.is_null(),
+            "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
             entry.unit_id,
             entry.model
         );
@@ -186,8 +186,8 @@ impl PickModels for CollisionStore {
     }
     fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
         debug_assert!(
-            entry.model.is_null() || !entry.collision_model.is_null(),
-            "pick entry for unit {} has a live GEModel ({:p}) without a registered CollisionModelId",
+            entry.model.is_none() || !entry.collision_model.is_null(),
+            "pick entry for unit {} has a loaded model ({:?}) without a registered CollisionModelId",
             entry.unit_id,
             entry.model
         );
@@ -600,7 +600,7 @@ mod tests {
         location.m[0][3] = x;
         EeGfxPickEntry {
             location,
-            model: std::ptr::null(),
+            model: None,
             volumes: None,
             collision_model: CollisionModelId { index: model, generation: 1 },
             scale: 1.0,
@@ -784,7 +784,7 @@ mod tests {
         loc.m[0][3] = 3.0;
         let mut entries = [EeGfxPickEntry {
             location: loc,
-            model: std::ptr::null(),
+            model: None,
             volumes: None,
             collision_model: id,
             scale: 1.0,
