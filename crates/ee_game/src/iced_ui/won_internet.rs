@@ -2245,7 +2245,6 @@ impl<'a> WonLoginView<'a> {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         // the lobby's TitleFont and DefaultFont (`won::fonts`)
-        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
         let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `LoginScreen.cfg`: left panels (`LoginCtrl` + `GettingStartedCtrl`) and bottom `LoginStatusCtrl`
@@ -2304,16 +2303,16 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [527.0, 199.0, 862.0, 218.0],
             size,
-            text(t.create_title.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.screen.lobby_text(&t.create_title, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
         ));
+        // the labels in DefaultFont (mono at 1:1), centred on their 22-pixel rows; the descriptions from their tops
         let lbl = |s: &'a str| -> Element<'a, Message, R> {
-            container(text(s).size(body_px).font(font_norm).color(Color::WHITE))
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center)
+            container(self.screen.lobby_text(s, LobbyFontId::Default, sy, Color::WHITE))
+                .padding(iced_core::Padding { top: (3.0 * sy).round(), ..iced_core::Padding::ZERO })
                 .into()
         };
         let desc = |s: &'a str| -> Element<'a, Message, R> {
-            text(s).size(body_px).font(font_norm).color(Color::WHITE).into()
+            self.screen.lobby_text(s, LobbyFontId::Default, sy, Color::WHITE)
         };
 
         // Row 1: Username
