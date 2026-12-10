@@ -149,7 +149,7 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
                 0
             }
             EE_UNITS_PLAYER_X_EXPLORATION_AMOUNT => {
-                io.f[0] = crate::tech::civ::tables().power(POWER_EXPLORATION).map_or(0.0, |p| p.mAmount);
+                io.f[0] = crate::tech::civ::with_tables(|t| t.power(POWER_EXPLORATION).map_or(0.0, |p| p.mAmount));
                 0
             }
             // the patrol groups (patrol_group.rs)

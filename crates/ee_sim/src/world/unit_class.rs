@@ -16,21 +16,22 @@ use crate::world::unit_class_fields::{
     AiScriptHandle, EeUnitsUnitClassFields, EeUnitsUnitClassLinks, GraphicEffectHandle, EE_UNIT_CLASS_EFFECTS,
 };
 
-/// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `tech::nodes::UNIT_CLASS_INFO`).
-static TECH_CLASS_INFO: std::sync::Mutex<std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// Takes the per-unit-type tech media info table out of [`World`](crate::World) so
+/// `EETechTree::BuildUnitClassInfo` can populate it without holding a `World` borrow across host callbacks.
+pub fn tech_class_info_take() -> std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo> {
+    crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.tech_class_info))
+}
 
-/// Mutably accesses the per-unit-type tech media info table (`EETechTree::BuildUnitClassInfo`).
-pub fn with_tech_class_info_mut<R>(
-    f: impl FnOnce(&mut std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>) -> R,
-) -> R {
-    let mut guard = TECH_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+/// Stores the populated per-unit-type tech media info table back into [`World`](crate::World).
+pub fn tech_class_info_set(table: std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.tech_class_info = table;
+    });
 }
 
 /// Clones the tech media info entry for `unit_type`, if present (`EETechTree::IsLatestEffect`).
 pub fn tech_class_info_get(unit_type: i32) -> Option<crate::tech::nodes::UnitClassInfo> {
-    TECH_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner()).get(&unit_type).cloned()
+    crate::world::game_hooks::with_world(|w| w.tech_class_info.get(&unit_type).cloned())
 }
 
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].

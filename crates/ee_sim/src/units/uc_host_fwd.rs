@@ -1162,7 +1162,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             EE_UNITS_UC_FLAMING_CLASS => {
                 let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-                let unit_type = crate::tech::civ::tables().power(power).map_or(0, |p| p.mUnitType);
+                let unit_type = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
                 class_at(unit_type as i32 as usize) as i64
             }
             EE_UNITS_UC_SET_PLANET => {
@@ -1934,7 +1934,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FLAMING_CHANCE => {
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            crate::tech::civ::tables().power(power).map_or(0.0, |p| p.mChance as f32).to_bits() as i32
+            crate::tech::civ::with_tables(|t| t.power(power).map_or(0.0, |p| p.mChance as f32)).to_bits() as i32
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {

@@ -146,7 +146,7 @@ fn unit_epoch_media(x: &Ctx<'_>) -> Option<ee_data::generated::rules_gen::EpochM
 /// The Bundeswehr power's record, if any.
 fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
     let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-    crate::tech::civ::tables().power(id).copied()
+    crate::tech::civ::with_tables(|t| t.power(id).copied())
 }
 
 /// The gate bodies' unit list `which` (its 1-based slot handle).

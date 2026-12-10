@@ -519,7 +519,7 @@ pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
 fn camouflage_set() -> i64 {
-    let set = crate::tech::civ::tables().power(POWER_CAMOUFLAGE).map_or(0, |r| r.mUnitSet as u32 as usize);
+    let set = crate::tech::civ::with_tables(|t| t.power(POWER_CAMOUFLAGE).map_or(0, |r| r.mUnitSet as u32 as usize));
     crate::app::unit_sets::ee_unit_sets_get(set) as usize as i64
 }
 
