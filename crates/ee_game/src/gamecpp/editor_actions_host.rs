@@ -385,7 +385,8 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             {
                 let pl = rec::g_player(iv(0) as usize);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let node = crate::tech_tree::objects::get(tech.raw(), iv(1) as i32).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech), iv(1) as i32)
+                    .expect("the tree's tech node");
                 let cls = rec::uc_at(crate::tech_tree::objects::nd(node).mUnitClass as usize);
                 let mut walls = SEAX.with(|s| core::mem::take(&mut s.borrow_mut().walls));
                 ee_sim::units::uu_ffi::plan_wall(

@@ -895,11 +895,11 @@ mod imp {
             EE_UNITS_GAME_OVER_CAN_TRAIN => {
                 let pl = rec::g_player(a as usize);
                 let tech = super::super::pobj(pl).mTechnologies;
-                let citizen = if tech.is_null() {
+                let citizen = if tech.is_none() {
                     None
                 } else {
                     crate::tech_tree::objects::get(
-                        tech.raw(),
+                        ee_sim::tech::tree_objects::tree_raw(tech),
                         ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
                     )
                 };

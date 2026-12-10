@@ -341,8 +341,7 @@ pub fn ee_gamecpp_tech_unload_all(tree: *mut c_void) {
 }
 
 /// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
-pub fn ee_gamecpp_tech_node_ids(tree: *mut c_void, all: bool, epoch: i32) -> Vec<i32> {
-    let tree = tree as P;
+pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32) -> Vec<i32> {
     let mut ids = Vec::new();
     for i in 0..ob::epoch_count(tree) {
         if all || i == epoch as i64 {
@@ -503,8 +502,8 @@ pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32
 }
 
 /// EETechTree::GetPlayer: the tree's player, by its index when no player pointer is set.
-pub fn ee_gamecpp_tech_tree_player(tree: *mut c_void) -> *mut c_void {
-    tree_player(tree as P) as *mut c_void
+pub fn ee_gamecpp_tech_tree_player(tree: usize) -> *mut c_void {
+    tree_player(tree) as *mut c_void
 }
 
 /// [`ee_gamecpp_tech_tree_player`].
@@ -562,7 +561,7 @@ pub fn ee_gamecpp_tech_epoch_delete_nodes(epoch: TechNodeId, unload: bool) -> i3
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch.
 pub fn node_ids(tree: P) -> Vec<i32> {
-    ee_gamecpp_tech_node_ids(tree as *mut c_void, true, 0)
+    ee_gamecpp_tech_node_ids(tree, true, 0)
 }
 
 /// EETechTreeEpoch::LoadMedia: the media of every unit class the epoch's buildings make (kept in its loaded list),

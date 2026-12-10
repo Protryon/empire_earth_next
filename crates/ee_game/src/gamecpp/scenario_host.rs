@@ -1008,7 +1008,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 0
             }
             EE_SCENARIO_WX_NODE_IDS => {
-                let tree = tech_of(a[0]).cast();
+                let tree = ee_sim::tech::tree_objects::tree_raw(tech_of(a[0]));
                 let add = crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree, true, 0);
                 head.state.lists().node_ids.extend(add);
                 0
@@ -1016,12 +1016,14 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_NODE_COUNT => head.state.lists().node_ids.len() as i64,
             EE_SCENARIO_WX_NODE_CALAMITY => {
                 let id = head.state.lists().node_ids[a[1] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), id).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])), id)
+                    .expect("the tree's tech node");
                 crate::tech_tree::objects::nd(node).mCalamity as i64
             }
             EE_SCENARIO_WX_NODE_AVAILABLE => {
                 let id = head.state.lists().node_ids[a[1] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), id).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])), id)
+                    .expect("the tree's tech node");
                 i64::from(crate::tech_tree::objects::is_available(node))
             }
             EE_SCENARIO_WX_CAL_PUSH => {
@@ -1033,7 +1035,8 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_CAL_COUNT => head.state.lists().calamities.len() as i64,
             EE_SCENARIO_WX_CAL_CONTAINS => {
                 let id = head.state.lists().calamities[a[2] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[1]).raw(), id).expect("the tree's tech node");
+                let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[1])), id)
+                    .expect("the tree's tech node");
                 let ut = (*ee_sim::units::rec::class(cx_of(a[0]) as u64)).mUnitType as i32;
                 let contains = ee_sim::tech::tree_objects::with_node_data(node, |d| d.contains_class(ut));
                 i64::from(contains.expect("a loaded tech node's data"))
@@ -1066,8 +1069,11 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_TECH_REPLACE_QUEUED => {
                 #[cfg(not(test))]
                 {
-                    let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), effect_tech())
-                        .expect("the tree's tech node");
+                    let node = crate::tech_tree::objects::get(
+                        ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])),
+                        effect_tech(),
+                    )
+                    .expect("the tree's tech node");
                     let cls = crate::gamecpp::records::uc_at(crate::tech_tree::objects::nd(node).mUnitClass as usize);
                     sys::ee_units_ub_body(
                         ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
@@ -1159,7 +1165,8 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             }
             EE_SCENARIO_WX_TECH_NEEDS_MEDIA => {
                 let node =
-                    crate::tech_tree::objects::get(tech_of(a[0]).raw(), effect_tech()).expect("the tree's tech node");
+                    crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])), effect_tech())
+                        .expect("the tree's tech node");
                 i64::from(
                     crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node, true)
                         && !crate::tech_tree::objects::nf(node).mIsUnitMediaLoaded,
@@ -1169,8 +1176,11 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 #[cfg(not(test))]
                 {
                     let pl = player(a[0]);
-                    let node = crate::tech_tree::objects::get(tech_of(a[0]).raw(), effect_tech())
-                        .expect("the tree's tech node");
+                    let node = crate::tech_tree::objects::get(
+                        ee_sim::tech::tree_objects::tree_raw(tech_of(a[0])),
+                        effect_tech(),
+                    )
+                    .expect("the tree's tech node");
                     let cls_id = crate::tech_tree::objects::nd(node).mUnitClass;
                     ee_sim::units::host_fwd::player_class_media(
                         pl as u64,

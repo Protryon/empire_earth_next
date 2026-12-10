@@ -11,7 +11,6 @@
 
 use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
-use crate::tech::nodes::EeCxxTechTree;
 use crate::units::obj_fields::EeCxxPlayer;
 use crate::wide_text::WideText;
 use crate::world::unit_fields::{
@@ -44,8 +43,6 @@ define_player_handle! {
     SelectedGroupHandle => EeCxxSelectedGroup;
     /// Opaque handle to a `EEUnitSet`.
     UnitSetHandle => EeCxxUnitSet;
-    /// Opaque handle to a `EETechTree`.
-    TechTreeHandle => EeCxxTechTree;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
     RtsUnitHandle => EeCxxRtsUnit;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
@@ -122,7 +119,7 @@ pub struct EeUnitsPlayerObjects {
     /// the air traffic controls (atc.rs)
     pub mAirTraffic: [Option<crate::ids::AtcId>; EE_UNITS_PLAYER_AIR_TRAFFIC],
     /// its tech tree
-    pub mTechnologies: TechTreeHandle,
+    pub mTechnologies: Option<crate::ids::TechTreeId>,
     /// the unit the interface views, and the selected one (referenced)
     pub mViewedUnit: RtsUnitHandle,
     pub mSelectedViewedUnit: RtsUnitHandle,
@@ -152,7 +149,7 @@ impl Default for EeUnitsPlayerObjects {
             mSelectedGroup: SelectedGroupHandle::NONE,
             mHealedUnitSet: UnitSetHandle::NONE,
             mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
-            mTechnologies: TechTreeHandle::NONE,
+            mTechnologies: None,
             mViewedUnit: RtsUnitHandle::NONE,
             mSelectedViewedUnit: RtsUnitHandle::NONE,
             mColor: WHITE,

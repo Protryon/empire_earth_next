@@ -471,7 +471,8 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 {
                     let pl = rec::unit_player(unit_p);
                     let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                    let epoch = crate::tech_tree::objects::current_epoch(tech.raw()) as i32;
+                    let epoch =
+                        crate::tech_tree::objects::current_epoch(ee_sim::tech::tree_objects::tree_raw(tech)) as i32;
                     let rules = ee_data::ffi::game_rules();
                     let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                     let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;

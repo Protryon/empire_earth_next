@@ -208,7 +208,7 @@ impl Cp {
         self.with_view(|p| p.units().map(|u| u.handle()).collect()).unwrap_or_default()
     }
     fn has_tree(&self) -> bool {
-        self.with_player(|p| !p.objects.mTechnologies.is_null())
+        self.with_player(|p| p.objects.mTechnologies.is_some())
     }
     fn current_epoch(&self) -> Option<i64> {
         self.with_view(|p| p.tech_tree().map(|tree| tree.current_epoch())).flatten()

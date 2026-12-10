@@ -425,7 +425,7 @@ pub(crate) mod hosts {
                     terrain().set_tile_reference_count(b as u32, c as u32, v as u16);
                 }
                 EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
-                    let tree = player_mut(p).objects.mTechnologies.raw();
+                    let tree = ee_sim::tech::tree_objects::tree_raw(player_mut(p).objects.mTechnologies);
                     let sum =
                         crate::tech_tree::objects::tree_walk(tree, ee_sim::tech::nodes::EeTechTreeOp::Checksum, 0, 0);
                     let name = c"EETechTree".as_ptr();

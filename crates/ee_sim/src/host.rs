@@ -52,7 +52,7 @@ pub struct GameHost {
     pub ee_screens_ae_kind: fn(usize) -> i32,
     pub ee_screens_ae_max_level: fn(usize) -> i32,
     pub ee_screens_ae_mark_dirty: fn(usize),
-    pub ee_gamecpp_tech_tree_player: fn(*mut c_void) -> *mut c_void,
+    pub ee_gamecpp_tech_tree_player: fn(usize) -> *mut c_void,
     pub ee_screens_aem_has_area_effect: fn(i32, i32, i32, i32) -> bool,
     pub ee_screens_aem_template_radius: fn(u32) -> f32,
     pub ee_scenariocpp_entry: fn(u32, u64, i64, EeScenarioEntryIo<'_>) -> i64,
