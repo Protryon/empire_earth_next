@@ -23,7 +23,6 @@ pub mod udp;
 pub(crate) mod last_error;
 #[cfg(unix)]
 mod native_path;
-// the CR LF filter: POSIX's PlatFOpen text mode, and on every system the safe text read (file::safe::read_text)
 mod text_mode;
 #[cfg(any(unix, test))]
 mod wildcard;

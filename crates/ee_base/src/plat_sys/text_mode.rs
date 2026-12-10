@@ -2,9 +2,9 @@
 //! (the game's text files, the random map scripts and the debug files, have CR LF lines; fgets/fscanf callers expect
 //! LF). Pure parts here (tested on every system); the `FILE*` wrapping is in `file_posix.rs`.
 
-#[cfg(any(unix, test))]
 /// The mode the C library gets, and whether this is a read-only text open: the CRT's mode letters 'b' (binary) and
 /// 't' (text, the default); the C library takes neither 't' nor a text mode.
+#[cfg(any(unix, test))]
 pub fn translate_mode(mode: &[u8]) -> (Vec<u8>, bool) {
     let mut out: Vec<u8> = mode.iter().copied().filter(|&c| c != b't').collect();
     let binary = mode.contains(&b'b');
