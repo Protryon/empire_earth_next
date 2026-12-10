@@ -1965,7 +1965,8 @@ impl EeGeModel {
 
     /// Builds a [`crate::renderer::gltf_mesh::LoadedNode`] for this model node (without sub-models), uploading or
     /// reusing its mesh in `meshes` under `key` ([`Self::mesh_data`] on a `MeshTable` miss) and populating materials (`name`, `texture_filename`, `texture_index`, `lod_ranges`,
-    /// `vertex_start`, `vertex_count`, `diffuse`, `opacity`), bounding volumes, and internal transforms.
+    /// `vertex_start`, `vertex_count`; the colour, opacity and texture are the loader's: white, opaque, none, as GE's
+    /// materials stay in the game), bounding volumes, and internal transforms.
     ///
     /// # Safety
     /// The model's vertex/polygon arrays, materials, and texture filename strings are live.
@@ -1974,7 +1975,6 @@ impl EeGeModel {
         key: &crate::renderer::models::MeshKey,
         meshes: &mut crate::renderer::models::MeshTable,
     ) -> crate::renderer::gltf_mesh::LoadedNode {
-        use crate::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity};
         use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
 
         let mesh = meshes.id(key.clone(), || self.mesh_data());
@@ -2007,7 +2007,6 @@ impl EeGeModel {
                     ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
                 ));
             }
-            let c = core::slice::from_raw_parts(ee_ge_mat_color(mat), 3);
             materials.push(LoadedMaterial {
                 name,
                 texture_filename,
@@ -2015,8 +2014,6 @@ impl EeGeModel {
                 lod_ranges,
                 vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
                 vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                diffuse: [c[0], c[1], c[2]],
-                opacity: ee_ge_mat_opacity(mat),
                 ..LoadedMaterial::default()
             });
         }

@@ -224,15 +224,6 @@ impl Renderer {
         &self.model_store
     }
 
-    /// [`model_store::ModelStore::set_loaded_materials`].
-    pub fn set_loaded_materials(
-        &mut self,
-        id: model_store::ModelId,
-        nodes: &[(Vec<u32>, Vec<model_store::BaseMaterial>)],
-    ) {
-        self.model_store.set_loaded_materials(id, nodes);
-    }
-
     /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into the current frame's
     /// `Pass::Models` draw list.
     pub fn record_model(

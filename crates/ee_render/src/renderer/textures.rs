@@ -409,14 +409,6 @@ impl AnimatedTextures {
         self.table.insert(AnimatedTexture { frames, frame, stage })
     }
 
-    /// `texture`'s frames made again (its file reloaded), the frame it shows and its stage kept (they are the
-    /// renderer's: the draws set them here); false for a stale id.
-    pub fn refill(&mut self, texture: AnimatedTextureId, frames: Vec<Option<TextureId>>) -> bool {
-        let Some(t) = self.table.get_mut(texture) else { return false };
-        t.frames = frames;
-        true
-    }
-
     /// The number of `texture`'s frames (0 for a stale id).
     pub fn frame_count(&self, texture: AnimatedTextureId) -> u32 {
         self.table.get(texture).map_or(0, |t| t.frames.len() as u32)
