@@ -1232,7 +1232,8 @@ Census (origin/rust `3aa929721` -> `r45g`; ratchet PASS):
 - `ee_game`: `unsafe_blocks` 2001 -> 1997, `unsafe_total` 2416 -> 2412, `repr_c` 203 -> 202, `c_types` 4023 -> 4011,
   `raw_ptr_fns` 1419 -> 1414, `ptr_casts` 2798 -> 2794; `[world]` unchanged.
 
-Verification (Windows, on `origin/rust` `3aa929721`, nothing newer to merge):
+Verification (Windows; branch checks on `origin/rust` `3aa929721`, then on the tip merged with `origin/rust` `080fbd7aa`: both
+builds, clippy, the ratchet, the gates (PT 9936, lan 2930/2925), `core` and the oracle/effects captures again, same results):
 - both builds link (`tools/build_game.py`, release and `--test-profile`);
 - `cargo clippy --workspace --all-targets -D warnings` clean; `rust_build.py gate` PASS (a first run under load failed
   `gx::gpu::device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`, a GX timing test this lane does not touch;
