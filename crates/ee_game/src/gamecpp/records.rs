@@ -752,7 +752,7 @@ pub mod dop {
     use ee_sim::units::obj_fields::{DoppelgangerObj, EeUnitsComplexDopFields, EeUnitsDopFields};
 
     fn read<R>(d: DoppelgangerId, f: impl FnOnce(&DoppelgangerObj) -> R) -> Option<R> {
-        crate::sim_world::with_world(|w| w.doppelganger(d).map(f))
+        ee_sim::units::obj_fields::with_doppelganger(d.to_raw(), f)
     }
 
     fn fields<R: Default>(d: DoppelgangerId, f: impl FnOnce(&EeUnitsDopFields) -> R) -> R {
@@ -776,10 +776,7 @@ pub mod dop {
 
     /// `mTile`
     pub fn tile(d: DoppelgangerId) -> P {
-        let Some(index) = fields(d, |f| f.mTile) else { return 0 };
-        crate::sim_world::with_world(|w| {
-            w.map().and_then(|m| m.tile_by_array_index(index as usize)).map_or(0, ee_sim::world::map::Tile::as_handle)
-        }) as P
+        read(d, |o| o.base).map_or(0, |base| base.tile_handle()) as P
     }
 
     /// `IsComplex()`

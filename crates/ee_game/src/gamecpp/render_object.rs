@@ -1369,7 +1369,7 @@ fn fill_ghost_records() {
     if super::globals::get!(gGhostUnitsChanged) {
         for i in 0..ee_sim::app::ghosts::count() {
             let Some(ghost) = ee_sim::app::ghosts::at(i) else { continue };
-            let Some(obj) = crate::sim_world::with_world(|w| w.ghost(ghost).copied()) else { continue };
+            let Some(obj) = crate::gamecpp::records::ghost(ghost.to_raw()) else { continue };
             let g = &obj.fields;
             let class = g.class_handle() as P;
             let upgrade = super::records::player_upgrade(g.mPlayer.raw(), crate::gamecpp::records::uc(class).mUnitType);

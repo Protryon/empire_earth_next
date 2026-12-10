@@ -1013,8 +1013,11 @@ pub(crate) fn cur_t_disabled(ctx: usize) -> bool {
 
 /// `gWorld.GetGhostUnit(ghost)`'s record read by `f` (`default` past the end: the C++ would have crashed).
 fn with_ghost<R>(ghost: u32, default: R, f: impl FnOnce(&GhostF) -> R) -> R {
-    let Some(g) = ee_sim::app::ghosts::at(ghost as usize) else { return default };
-    crate::sim_world::with_world(|w| w.ghost(g).map(|o| f(&o.fields))).unwrap_or(default)
+    let Some(g) = ee_sim::app::ghosts::at(ghost as usize).and_then(|g| crate::gamecpp::records::ghost(g.to_raw()))
+    else {
+        return default;
+    };
+    f(&g.fields)
 }
 pub(crate) fn ghost_can_place(ghost: u32) -> bool {
     with_ghost(ghost, false, |g| g.mCanPlace)

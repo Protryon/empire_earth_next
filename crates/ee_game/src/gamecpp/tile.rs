@@ -75,14 +75,7 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
                 0
             };
             // the loaded doppelganger crosses the manager's integer answer as its id (`to_raw`)
-            if let Some(d) = ee_sim::units::obj_fields::doppelganger_id(d as u64) {
-                let tile = crate::sim_world::with_world(|w| w.map().and_then(|m| m.array_index_of_handle(t as u64)));
-                crate::sim_world::with_world_mut(|w| {
-                    if let Some(dop) = w.doppelganger_mut(d) {
-                        dop.base.mTile = tile;
-                    }
-                });
-            }
+            ee_sim::units::obj_fields::set_doppelganger_tile(d as u64, t as u64);
         }
     }
     result

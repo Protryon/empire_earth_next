@@ -176,6 +176,17 @@ pub fn with_doppelganger_mut<R>(handle: u64, f: impl FnOnce(&mut DoppelgangerObj
     crate::world::game_hooks::with_world_mut(|w| w.doppelganger_mut(id).map(f))
 }
 
+/// Sets the doppelganger `handle`'s tile (`mTile`) from a tile handle (0, or a tile off the map, clears it).
+pub fn set_doppelganger_tile(handle: u64, tile: u64) {
+    let Some(id) = doppelganger_id(handle) else { return };
+    crate::world::game_hooks::with_world_mut(|w| {
+        let index = if tile == 0 { None } else { w.map().and_then(|m| m.array_index_of_handle(tile)) };
+        if let Some(d) = w.doppelganger_mut(id) {
+            d.base.mTile = index;
+        }
+    });
+}
+
 /// Removes and returns a live [`DoppelgangerObj`] by handle.
 pub fn remove_doppelganger(handle: u64) -> Option<DoppelgangerObj> {
     let id = doppelganger_id(handle)?;

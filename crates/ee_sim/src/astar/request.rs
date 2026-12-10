@@ -40,10 +40,6 @@ fn id_of(h: u64) -> Option<PathRequestId> {
     PathRequestId::from_raw(h)
 }
 
-fn insert_request(req: PathRequest) -> u64 {
-    handle_of(crate::world::game_hooks::with_world_mut(|w| w.path_requests.insert(req)))
-}
-
 pub(crate) fn with_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> R) -> Option<R> {
     let id = id_of(h)?;
     crate::world::game_hooks::with_world_mut(|w| w.path_requests.get_mut(id).map(f))
@@ -74,12 +70,14 @@ pub(crate) fn record_of(h: u64) -> RequestRecord {
 /// constructor's) -> its handle (one reference, the caller's).
 pub fn new(id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    insert_request(PathRequest { refs: 1, r, path: Vec::new() })
+    let req = PathRequest { refs: 1, r, path: Vec::new() };
+    handle_of(crate::world::game_hooks::with_world_mut(|w| w.path_requests.insert(req)))
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
 pub fn from_record(rr: &RequestRecord) -> u64 {
-    insert_request(PathRequest { refs: 1, r: rr.r, path: rr.path.clone() })
+    let req = PathRequest { refs: 1, r: rr.r, path: rr.path.clone() };
+    handle_of(crate::world::game_hooks::with_world_mut(|w| w.path_requests.insert(req)))
 }
 
 /// The request's saved record (`EERequestRecordOf`).

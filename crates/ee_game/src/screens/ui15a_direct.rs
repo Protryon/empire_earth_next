@@ -1494,7 +1494,8 @@ pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
 
 pub(crate) fn sh_ghost_turns(index: u32) -> bool {
     let fields = ee_sim::app::ghosts::at(index as usize)
-        .and_then(|g| crate::sim_world::with_world(|w| w.ghost(g).map(|o| o.fields)))
+        .and_then(|g| r::ghost(g.to_raw()))
+        .map(|o| o.fields)
         .unwrap_or_default();
     let uc_ptr = fields.class_handle() as usize;
     let unit_type = r::uc(uc_ptr).mUnitType as usize;
@@ -1503,7 +1504,7 @@ pub(crate) fn sh_ghost_turns(index: u32) -> bool {
 
 pub(crate) fn sh_tr_from_ghost(index: u32) {
     let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
-    let Some(t) = crate::sim_world::with_world(|w| w.ghost(g).map(|o| o.transformation)) else { return };
+    let Some(t) = r::ghost(g.to_raw()).map(|o| o.transformation) else { return };
     // SAFETY: plain scratch slot
     unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = t };
 }
@@ -1524,11 +1525,7 @@ pub(crate) fn sh_tr_to_ghost(index: u32) {
     let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
     // SAFETY: plain scratch slot
     let t = unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
-    crate::sim_world::with_world_mut(|w| {
-        if let Some(o) = w.ghost_mut(g) {
-            o.transformation = t;
-        }
-    });
+    ee_sim::units::obj_fields::with_ghost_mut(g.to_raw(), |o| o.transformation = t);
 }
 
 pub(crate) fn sh_editor_selected_count(_control: usize) -> u32 {

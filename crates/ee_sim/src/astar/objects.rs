@@ -668,8 +668,12 @@ pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    crate::world::game_hooks::with_world(|w| w.towns().get(handle).map(|o| core::ptr::from_ref(&o.town).cast_mut()))
-        .unwrap_or(std::ptr::null_mut())
+    if let Some(ptr) =
+        crate::world::game_hooks::with_world(|w| w.towns().get(handle).map(|o| core::ptr::from_ref(&o.town).cast_mut()))
+    {
+        return ptr;
+    }
+    std::ptr::null_mut()
 }
 
 /// Runs `f` on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
