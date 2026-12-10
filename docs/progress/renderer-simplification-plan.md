@@ -1498,3 +1498,84 @@ Verification (Windows; A = an `origin/rust` `ad4e68f74` test-profile build, same
 - `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-labels` 0.0100%, `world2d-placement` 0.0071%);
 - `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5 in both games);
 - an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
+
+### R4 step 5 (part 1): what the 3D world and its glue no longer need (2026-12-10, branch `r4del`)
+
+Audited `dx7/`, `gx/`, `ge/`, `geval/`, the `Raster` trait, the render glue in `ee_game/src/gamecpp` and `rts/` against
+their readers under the wgpu renderer. Almost nothing was dead by name (a one-reference scan found only test helpers):
+what could go was what still had a writer but no reader.
+
+Deleted (one commit each):
+- `dx7/digest2d.rs` and `EE_DRAW2D_DIGEST` (the HUD 2D lane's check; nothing runs it).
+- The classic sky: the sky, star and cloud *models* `ro_terrain` still built and refilled every frame for a
+  `Raster::draw_sky` that drew nothing (the sky pass builds its meshes from the frame's facts, `sky_meshes`);
+  `Raster::draw_sky`, `Raster::rear_clipping` (it bracketed the sky draw alone) and `ee_gamecpp_ro_rear_clipping`;
+  the terrain scene's highlight, grid, grid-run and line hooks (no-ops since `TerrainPass` draws them) and the scene
+  facts only they read. The sky and area-effect textures are loaded and released as before. The sky meshes' test now
+  pins them against the frame's facts (`sky_frame`, `cloud_layer`) instead of the classic models.
+- The scene's lights off DX7 and GX: `renderer::lights::SceneLights` (eight slots: add to the first free, update one
+  in use, clear; the light as the device stored it) replaces DX7's `gLightsInUse` + `AddLight`/`UpdateLight`/
+  `RemoveLight`/`RemoveAllLights` (and their 13 golden cases in `golden_raster.txt`), the `Gx` trait's
+  `device_set_light`/`device_light_enable`, the GX device's light table and switches, and `device_light{,_specular}`.
+  `ge_model_state` and `ee_dx7r_light_terrain` read the renderer's slots. Also deleted: the GX device's material
+  (`SetShadingColorSource`'s white material: written, never read), `GxLight`, `GxMaterial`, `GxColorValue`,
+  `GxVector`. The scene light's record is a `Mutex` (was an `UnsafeCell` with an `unsafe impl Sync`).
+- `RTSGraphics::Render`'s test-only save-under pointer branch (production draws the sprite, `renderer::pointer`) with
+  its `GraphicsCpp` shims (`mouse_begin_frame`, `mouse_save_under`, `mouse_draw`, `mouse_restore_under`,
+  `mouse_end_frame`, `u38`) and `ge_direct`'s three origin-less wrappers.
+- `Raster::model_prepare` (GE's `PrepareTransforms`, a no-op since R4.5b step 1) and its 43 calls.
+- `ee_dx7r_clear` (no caller since the classic 3D clears went).
+
+Left, and who deletes it:
+- **Still live for the 3D world (the next R4 steps, each a port, not a deletion):**
+  - *The 3D draw state.* `ge_model_state` reads GE's per-screen render state (blend, depth, depth range, alpha test,
+    fog, the lighting flag, colour source, culling, specular, colour key) and GE's ambient; the `Raster` setters, the
+    lighting set-ups (`gfx/lighting.rs`) and the render objects write it through `gamecpp/rast.rs` and the DX7 `Set*`
+    filters into the GX device's render states. The old UI's 2D draws use the same records, so moving the 3D state into
+    a renderer-owned draw state (written by the setters, read by the recorders) is its own step; after it, DX7's state
+    filtering and GE's screen records serve 2D only.
+  - *The `Raster` trait* is the effects' and units' draw API (two impls: the production table and the tests'
+    `LogRaster`, which pins every effect's call sequence). It goes when the effects emit typed draw lists.
+  - *The render glue* (`gamecpp/render_object.rs`, `ro_views.rs`, `ro_models.rs`, `ro_lists.rs`, `ro_units.rs`,
+    `ro_raster.rs`, `rast.rs`, `effect_host.rs`, `gfxops_direct.rs`, `render_to.rs`): every function has a caller;
+    they are the render objects' scene bodies that fill the frame description, the recorders, the GE state access
+    and the screenshot / post-game map capture over GX surfaces. They shrink as the two items above land.
+  - *GX as the device owner.* The `Renderer` gets its colour and depth targets from GX (`gx::ffi::draw_into_frame`,
+    `with_renderer`); the swap chain, present, adapter selection and the `EE_WGPU_*` switches are GX's. The renderer
+    can own them once nothing draws through GX surfaces (after iced Phase 3).
+  - `ge/physical.rs` (the volumes' visibility tests), `ge/model_geom.rs` (the built models' bounds and normals),
+    `geval/` (the viewport, the value codecs, `vertarr`'s 2D and effect-batch arrays), `ge/light.rs` (the light's
+    record), the DX7 water clock (`ee_dx7r_transform_to_camera`).
+- **Old UI 2D, deleted by iced Phase 3 with `ee_ui`:** `dx7/` (screens, surfaces, `draw2d`, text, filters, the
+  rasterizer's activation, scene and 2D/3D transforms, `scrobj_replay`, `surfstore`), `gx/` (surfaces, blits, the 2D
+  pipeline and its keys, present, `EE_GX_STATS`, `EE_GX_CHECK_PRESENT`, `EE_GX_RENDER_SCALE`, `EE_GX_LOG`,
+  `EE_GX_STDERR`, `EE_GX_NOVSYNC`), `ge/`'s texture manager, textures, bitmaps, fonts, windows, primitives, `list2d`,
+  `game_hosts`, `cppobj`, the GE rasterizer object, `render_lobby`, the `GraphicsCpp` `cpp_shims!` (RTSGraphics' loop,
+  the lobby's), `screens/cu_direct.rs`, the editor's terrain previews, the epoch backgrounds, and the pointer thread
+  (`rts/mouse_pointer.rs`, `gfx/mouse_frame.rs`: it draws on the primary while the old UI waits; the sprite needs a
+  frame, winit's hardware cursor is MODERNIZATION_PLAN E2).
+- **Found:** `EE_GX_NULL3D` (`--no-render`) only skips GX's draws, which are now the old UI's 2D: the wgpu passes
+  ignore it, so `--no-render` games draw the whole 3D world. A successor (the renderer skipping its passes between
+  key scenes) is a test-speed change for the gates' AI games; not made here.
+
+Census (origin/rust `05b3b3a04` -> `r4del`; ratchet PASS, nothing rose; `[world]` unchanged):
+
+| Crate | `unsafe_blocks` | `unsafe_fn` | `unsafe_impl` | `repr_c` | `unsafe_total` | `raw_ptr_fns` | `c_named_fns` | `ptr_casts` | `c_types` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ee_render` | 432 -> 428 | 500 -> 493 | | 34 -> 30 | 936 -> 925 | 681 -> 670 | 368 -> 366 | 294 -> 293 | 1169 -> 1158 |
+| `ee_game` | 1988 -> 1987 | 399 | 9 -> 8 | 201 | 2401 -> 2399 | 1409 -> 1405 | 1198 -> 1197 | 2747 -> 2746 | 3961 -> 3957 |
+
+Lines: `crates/` +285 / -1,235.
+
+Verification (Windows; A = an `origin/rust` `05b3b3a04` test-profile build, same data: the main checkout's open tree):
+- both builds link (`tools/build_game.py`, release and `--test-profile`); `cargo clippy --workspace --all-targets
+  -D warnings` clean; `rust_build.py gate` PASS; `RETAIL_GLTF_DIFF: PASS (3 models)`;
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `gates.sh` GATES PASS: tour; ai-game PT 10082, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 2962/2965;
+- `core` vs `20261208-022505-A`: r45j's figures exactly (all `<= 0.0072%` but `stone-volcano` 1.4385%, the jitter mode,
+  and `industrial-home-near` 0.0237% unsteady; crater 0% PASS); `core` A/B 0% on every shot but `industrial-home-near`
+  0.0002% (unsteady in both runs);
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-labels` 0.0100%, `world2d-placement` 0.0071%);
+- `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5 in both games, 0 rebuilds);
+- an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
