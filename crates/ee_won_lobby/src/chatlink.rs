@@ -192,7 +192,7 @@ pub(crate) fn ctl_op(ctl: isize, op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize,
         }
         // `inCtl->DeliverEvent(JumpToRoomEvent(aLink->mText, aLink->mGroupId, aLink->mAddress), false)`
         _ => {
-            let e = crate::lobbyevt::new_event(
+            let e = crate::ctlgame::new_event(
                 crate::lobbyids::LobbyEvent_JumpToRoom,
                 crate::lobbyevt::EeWonLobbyEvtKind::JumpToRoom,
                 &[k.text, k.group_id as isize, k.address as isize],

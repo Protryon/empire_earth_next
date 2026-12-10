@@ -248,6 +248,11 @@ fn ev(e: isize) -> Option<EeWonCompEventRec> {
     event_rec(e).map(|r| unsafe { *r })
 }
 
+/// A game event's kind (0 outside the game).
+pub(crate) fn event_kind(e: isize) -> i32 {
+    ev(e).map_or(0, |r| r.kind)
+}
+
 /// `((ComponentEvent*)e)->GetControlId()`: the event's component's control id (compmem.rs, read in place).
 pub(crate) fn event_control_id(e: isize) -> Option<isize> {
     Some(ee_won_gui::compmem::control_id(ev(e)?.comp) as isize)

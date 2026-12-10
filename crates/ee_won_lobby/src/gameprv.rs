@@ -1320,7 +1320,8 @@ pub(crate) fn ee_won_lobby_set_client_ignored(client: *mut c_void, ignored: bool
     // SAFETY: `name_data` is a live `GUIStringData*`
     let units = unsafe { guistrobj::data_units(name_data) };
     persistobj::lobby_call_text1(EeWonPersistCall::SetIgnored, &units, i64::from(ignored));
-    let ev = lobbyevt::new_event(100031, EeWonLobbyEvtKind::ClientChanged, &[client as isize, room_spec as isize, 2]);
+    let ev =
+        crate::ctlgame::new_event(100031, EeWonLobbyEvtKind::ClientChanged, &[client as isize, room_spec as isize, 2]);
     ee_won_lobby_broadcast_event(ev as *mut c_void, true);
 }
 
@@ -1581,7 +1582,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
     Some(match op {
         O::BroadcastWhisper => {
             let name = modelobj::get(a, EeWonModelField::ClientName);
-            let ev = lobbyevt::new_event(
+            let ev = crate::ctlgame::new_event(
                 crate::lobbyids::LobbyEvent_SetChatInput,
                 EeWonLobbyEvtKind::SetChatInput,
                 &[2, name, b as i32 as isize, 0],

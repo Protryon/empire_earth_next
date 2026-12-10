@@ -703,7 +703,7 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
         }),
         // `BroadcastEventDown(SetRoomSpecFlagsEvent(a))`
         Op::BroadcastRoomSpec => {
-            let e = crate::lobbyevt::new_event(
+            let e = crate::ctlgame::new_event(
                 crate::lobbyids::LobbyEvent_SetRoomSpecFlags,
                 crate::lobbyevt::EeWonLobbyEvtKind::SetRoomSpecFlags,
                 &[a as i32 as isize],

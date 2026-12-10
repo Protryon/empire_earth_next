@@ -106,8 +106,7 @@ impl EeWonLogicMgr {
                         return crate::logicshell::made_virtual(l, V::HandleControlEvent, b, 0, 0, 0);
                     }
                     O::HandleComponentEvent => {
-                        // SAFETY: `r` is a live `EeWonCompEventRec`
-                        let kind = ee_won_gui::compobj::event_rec(b).map_or(0, |r| unsafe { (*r).kind });
+                        let kind = crate::lobbytext::event_kind(b);
                         return crate::logicshell::made_virtual(l, V::HandleComponentEvent, b, kind as isize, 0, 0);
                     }
                     O::Reset => return crate::logicshell::made_virtual(l, V::Reset, 0, 0, 0, 0),
