@@ -23,11 +23,6 @@ use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLi
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
 
-/// A class's record, for a store.
-pub(crate) fn class_mut(c: &ClassView<'_>) -> *mut EeUnitsUnitClassFields {
-    c.fields().ptr().cast_mut()
-}
-
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
 pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
     if handle == 0 {
