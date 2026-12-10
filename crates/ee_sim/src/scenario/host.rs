@@ -273,7 +273,15 @@ impl Host for EeScenarioHost<'_> {
         let mut cpp = |op: u32, args: [i64; 6]| self.call_world(op, args);
         // the statement sequences composed in Rust (world_compose.rs, ca_compose.rs, ai_store.rs); the host's the rest
         if let Some(value) =
-            crate::scenario::ca_compose::compose(&mut cpp, crate::scenario::world_views::with_class_fields, op, args)
+            crate::scenario::ca_compose::compose(
+                &mut cpp,
+                crate::scenario::world_views::with_class_fields,
+                |up, f| {
+                    crate::world::unit_class_upgrade::with_upgrade_mut(up as u64, |u| f(&mut u.fields));
+                },
+                op,
+                args,
+            )
         {
             return value;
         }

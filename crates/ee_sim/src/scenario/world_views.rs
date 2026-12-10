@@ -333,7 +333,6 @@ pub fn answer(
     };
     with_read(|t| {
         {
-            use crate::world::unit_arrays::ref_at;
             let by = |handle: u64| UnitView::of(t, handle);
             let unit = |id: i64| by(look.unit(id));
             let complex = |id: i64| unit(id).and_then(|u| u.complex_unit());
@@ -402,9 +401,10 @@ pub fn answer(
                 }
                 // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
                 EE_SCENARIO_WX_GFX_KIND => {
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
                     return Some(
-                        unsafe { ref_at::<ee_data::tables::EeDataGraphicEffectFields>(a[0] as usize) }.mKind as i64,
+                        crate::world::effects::effects()
+                            .graphic_effect_fields_by_handle(a[0] as u64)
+                            .map_or(0, |f| f.mKind as i64),
                     );
                 }
                 _ => {}
