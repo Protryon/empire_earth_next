@@ -1257,8 +1257,5 @@ pub unsafe fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f32, end: f3
 }
 
 pub unsafe fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: u32) -> i32 {
-    if crate::dx7::digest2d::enabled() {
-        crate::dx7::digest2d::frame();
-    }
     EeDx7Rasterizer::show_scene(p, screen)
 }
