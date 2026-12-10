@@ -570,8 +570,10 @@ fn session(comms: *mut c_void, server: bool, what: u32, a: i64, b: i64, c: i64, 
 
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8) -> bool {
-    (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
-        && crate::gamecpp::records::g_player(player as usize) != 0
+    super::with_world_read_lock(|| {
+        (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
+            && crate::gamecpp::records::g_player(player as usize) != 0
+    })
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
@@ -585,11 +587,13 @@ pub const SLOT_SERVER: u8 = 0xfe;
 
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8) -> u8 {
-    if player_present(player) {
-        super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
-    } else {
-        0xff
-    }
+    super::with_world_read_lock(|| {
+        if player_present(player) {
+            super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
+        } else {
+            0xff
+        }
+    })
 }
 
 /// `ExecuteRemovePlayer` on `gCommunications` (the server's or the client's): a player left.
@@ -617,7 +621,7 @@ fn server_game_host(
             0
         }
         // ServerSlot28: the world has no teams
-        S::ServerSlot28 => (teams_ffi::count() == 0) as isize,
+        S::ServerSlot28 => super::with_world_read_lock(|| (teams_ffi::count() == 0) as isize),
         S::IsMigrating => with_server_tail(s as P, |t| t.mIsMigrating) as isize,
         S::BeforeRemovingPlayers => 0,
         S::HandleReconnectWaitTimedOut => {

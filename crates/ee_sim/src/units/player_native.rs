@@ -229,10 +229,31 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 (*player_fields_ptr(p)).mWonderState.counts.clear();
                 (*player_fields_ptr(p)).mWonderState.powers.clear();
             }
-            EE_UNITS_PLAYER_BODY_LISTS_NEW => crate::units::player_lists::alloc_for_player(p),
-            EE_UNITS_PLAYER_BODY_LISTS_FREE => crate::units::player_lists::free_for_player(p),
-            EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW => crate::units::group_obj::alloc_player_groups_for(p),
-            EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => crate::units::group_obj::free_player_groups_for(p),
+            EE_UNITS_PLAYER_BODY_LISTS_NEW
+            | EE_UNITS_PLAYER_BODY_LISTS_FREE
+            | EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW
+            | EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => {
+                let mut old_lists = None;
+                let mut old_groups = None;
+                crate::world::game_hooks::with_world_mut(|w| {
+                    let Some(pl) = w.player_by_handle_mut(p) else { return };
+                    match op {
+                        EE_UNITS_PLAYER_BODY_LISTS_NEW => {
+                            old_lists = crate::units::player_lists::alloc_for_player_in(pl);
+                        }
+                        EE_UNITS_PLAYER_BODY_LISTS_FREE => {
+                            old_lists = crate::units::player_lists::free_for_player_in(pl);
+                        }
+                        EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW => {
+                            old_groups = crate::units::group_obj::alloc_player_groups_for_in(pl);
+                        }
+                        _ => {
+                            old_groups = crate::units::group_obj::free_player_groups_for_in(pl);
+                        }
+                    }
+                });
+                drop((old_lists, old_groups));
+            }
             EE_UNITS_PLAYER_BODY_BB44_CLEAR => (*player_fields_ptr(p)).mBB44 = false,
             EE_UNITS_PLAYER_BODY_POPULATION_BONUS_CLEAR => (*player_fields_ptr(p)).mPopulationLimitBonus = 0,
             EE_UNITS_PLAYER_BODY_TRIBUTE_RESET => {
@@ -251,18 +272,17 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_EDGE => (*town(a)).mNearMapEdge = b != 0,
             EE_UNITS_PLAYER_BODY_TOWN_CONTINENT => return Some(i64::from((*town(a)).mContinent)),
             EE_UNITS_PLAYER_BODY_TOWN_SET_CONTINENT => (*town(a)).mContinent = b as u16,
-            EE_UNITS_PLAYER_BODY_DETACHED => {
-                return Some(i64::from(
-                    crate::units::rec::with_unit(a, |u| u.complex.mIsDetachedFromAI).unwrap_or(false),
-                ));
+            EE_UNITS_PLAYER_BODY_DETACHED | EE_UNITS_PLAYER_BODY_DISABLED | EE_UNITS_PLAYER_BODY_CLOAKED => {
+                return Some(
+                    crate::units::rec::with_unit(a, |u| match op {
+                        EE_UNITS_PLAYER_BODY_DETACHED => i64::from(u.complex.mIsDetachedFromAI),
+                        EE_UNITS_PLAYER_BODY_DISABLED => i64::from(u.complex.mIsDisabled),
+                        _ => u.complex.mCloaked as i64,
+                    })
+                    .unwrap_or(0),
+                );
             }
             EE_UNITS_PLAYER_BODY_SET_DETACHED => edit_unit(a, |u| u.complex.mIsDetachedFromAI = b != 0),
-            EE_UNITS_PLAYER_BODY_DISABLED => {
-                return Some(i64::from(crate::units::rec::with_unit(a, |u| u.complex.mIsDisabled).unwrap_or(false)));
-            }
-            EE_UNITS_PLAYER_BODY_CLOAKED => {
-                return Some(crate::units::rec::with_unit(a, |u| u.complex.mCloaked as i64).unwrap_or(0));
-            }
             EE_UNITS_PLAYER_BODY_SET_CLOAKED => edit_unit(a, |u| u.complex.mCloaked = b as _),
             EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER => edit_unit(a, |u| u.complex.mCamouflageTimer = b as _),
             EE_UNITS_PLAYER_BODY_CLEAR_U32C => edit_unit(a, |u| u.complex.mU32C = 0),
@@ -1002,8 +1022,6 @@ pub fn player(
                 let refs = crate::units::player::EeUnitsPlayerRefs {
                     player: pv,
                     host: host.0,
-                    saved: saved(p),
-                    fields: player_fields_ptr(p),
                     stats: std::ptr::with_exposed_provenance(host.1),
                 };
                 let (object, a, b) = match op {
@@ -1052,10 +1070,10 @@ pub fn player(
             }
             // set a[0] holds type a[1]; the healed units' set (a[1]: set a[0], else none)
             crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => {
-                let set = crate::app::unit_sets::ee_unit_sets_get(a0 as u32 as usize);
-                return Some(i64::from(
-                    !set.is_null() && crate::app::unit_sets::ee_unit_set_contains(&*set, io.i[1] as u32 as u32),
-                ));
+                return Some(i64::from(crate::app::unit_sets::ee_unit_sets_contains(
+                    a0 as u32 as usize,
+                    io.i[1] as u32,
+                )));
             }
             crate::units::player_units::EE_UNITS_PLAYER_HEALED_SET => {
                 let set = if io.i[1] != 0 {
@@ -1076,8 +1094,6 @@ pub fn player(
                 let refs = crate::units::player::EeUnitsPlayerRefs {
                     player: pv,
                     host: host.0,
-                    saved: saved(p),
-                    fields: player_fields_ptr(p),
                     stats: std::ptr::with_exposed_provenance(host.1),
                 };
                 let what = match op {

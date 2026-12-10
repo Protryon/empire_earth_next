@@ -557,7 +557,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
     unsafe {
         use crate::gamecpp::global_objects as gobj;
         use crate::gamecpp::globals::get;
-        use crate::gamecpp::records::{g_rts, lobby_options_ptr, server_fields};
+        use crate::gamecpp::records::{lobby_options_ptr, server_fields};
         use ee_net::net::ffi_server::EeNetSvSet;
         let lobby_lock = || lobby_options_ptr() + gobj::OPT_LOCK;
         let defaults = || gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
@@ -570,8 +570,14 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             Op::OptionsReadUnlock => rw_lock(lobby_lock(), 1),
             Op::OptionsWriteLock => rw_lock(lobby_lock(), 2),
             Op::OptionsEnd => rw_lock(lobby_lock(), 3),
-            Op::WorldWriteLock => rw_lock(&g_rts().mLock as *const _ as usize, 2),
-            Op::WorldWriteUnlock => rw_lock(&g_rts().mLock as *const _ as usize, 3),
+            Op::WorldWriteLock => {
+                crate::gamecpp::world_write_lock(true);
+                0
+            }
+            Op::WorldWriteUnlock => {
+                crate::gamecpp::world_write_lock(false);
+                0
+            }
             // the options and their slots
             Op::DefaultOptions => defaults() as isize,
             Op::OptionsPlayerAt => gobj::opt_slot(p(a), b as u32) as isize,

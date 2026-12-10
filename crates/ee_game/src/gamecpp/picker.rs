@@ -82,7 +82,7 @@ mod rec {
         records::with_unit(u, |unit| unit.unit.mResourceType as u32)
     }
     pub(super) fn scale(u: P) -> f32 {
-        records::ref_of(ee_sim::units::rec::stats(u as u64)).mScale
+        ee_sim::units::rec::with_unit_stats(u as u64, |s| s.mScale).expect("live unit stats for picker scale")
     }
 }
 

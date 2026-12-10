@@ -290,14 +290,9 @@ pub(crate) fn server_migration_action() -> P {
     action_new(crate::screens::game_actions::EE_SCREENS_GA_MIGRATION, |_| ())
 }
 
-/// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()`.
-pub(crate) fn world_write_lock(w: P, lock: bool) {
-    let l = super::ts_lock(rec::world_rts(w).mLock as P);
-    if lock {
-        l.write_lock(&ee_base::ts::PlatHost);
-    } else {
-        l.write_unlock(&ee_base::ts::PlatHost);
-    }
+/// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].
+pub(crate) fn world_write_lock(_w: P, lock: bool) {
+    super::world_write_lock(lock);
 }
 
 /// `world->mGhostUnitsLock->Enter()` (`enter`) or `Leave()`.

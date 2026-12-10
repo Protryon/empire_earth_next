@@ -159,6 +159,7 @@ impl Host for MusicHost {
         let _ = ee_base::plat_sys::thread::last_error();
     }
     fn current_epoch(&mut self) -> Option<i32> {
+        let _world = super::WorldReadGuard::acquire();
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
         let tree = if player != 0 { crate::tech_tree::objects::player_tree(player) } else { 0 };
         if tree == 0 {

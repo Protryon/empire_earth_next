@@ -608,6 +608,9 @@ fn world_remove_all_units(w: P) {
 
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
 pub fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
+    if ee_sim::app::ghosts::count() == 0 {
+        return;
+    }
     let w = w as P;
     crate::gamecpp::app_direct::ghost_lock(w, true);
     loop {

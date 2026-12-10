@@ -191,6 +191,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 }
             }
             Op::Click => {
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 let control = control_of(c.h, i[0]);
                 if control == 0 || i64::from(sim_go(S::ControlTriggerEvent, control, &[TRIGGER_EVENT]) != 0) == 0 {
                     0
@@ -204,6 +205,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 }
             }
             Op::ComboSelect => {
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 let combo = sim_go(S::ComboOf, control_of(c.h, i[0]), &[]) as u64;
                 let box_ = if combo != 0 { sim_go(S::ComboList, combo, &[]) as u64 } else { 0 };
                 if box_ == 0 || (i[1] as u32 as i64) >= sim_go(S::ListLineCount, box_, &[]) {
@@ -214,6 +216,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 }
             }
             Op::CheckSet => {
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 let check = as_kind(control_of(c.h, i[0]), K::CheckBox);
                 if check != 0 {
                     sed_go(E::CheckSetChecked, check, &[i[1]]);
@@ -229,6 +232,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 (edit != 0) as i64
             }
             Op::ListSelect => {
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 let list = as_kind(control_of(c.h, i[0]), K::LBString);
                 if list == 0 || (i[1] as u32 as i64) >= sim_go(S::ListLineCount, list, &[]) {
                     0
@@ -238,6 +242,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 }
             }
             Op::ClickEvent => {
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 // the editor exercise: the main menu's Editors, the editors' Scenario Editor
                 let count = sim_go(S::FormControlCount, c.h, &[]);
                 let mut clicked = 0;
@@ -356,7 +361,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 found
             }
             Op::WorldLock => {
-                if crate::sim_driver::sim_host::world_map_and_lock().1.is_null() {
+                if !crate::sim_driver::sim_host::world_map_and_lock().1 {
                     0
                 } else {
                     // 0 read, 1 read unlock, 2 write, 3 write unlock

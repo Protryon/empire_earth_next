@@ -627,6 +627,7 @@ pub fn ee_gamecpp_startup_threads() {
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let r = register_shutdown(shutdown_threads);
     verify(r == KESE_OK, 2030);
+    crate::sim_world::set_enforce_guard(true);
 }
 
 /// EESetVideoMode: the screen switched to the mode of that size and depth (optionally the lowest refresh above
@@ -864,6 +865,7 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     super::app_direct_ops::music_manager_delete();
     super::app_direct_ops::user_interface_delete();
     crate::gamecpp::sim_calls::picker_reset();
+    crate::sim_world::set_enforce_guard(false);
 }
 
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
