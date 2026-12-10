@@ -531,6 +531,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             #[cfg(not(test))]
             Op::ScreenEvent => {
                 // as a dialog's answer posts it (the editor exercise's "exit without saving")
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 crate::screens::menus_ffi::ee_screens_event(
                     i[0] as u32,
                     core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize),

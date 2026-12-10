@@ -301,12 +301,15 @@ This can run in parallel with Wave 4 when the files are disjoint.
    - `screens/ui_calls.rs:185` (`EE_SCREENS_UG_OP_WORLD_LOCK`): single-player/host game setup, teardown, and load before
      or after active simulation ticks.
    - `screens/ui_calls.rs:81` (minimap / editor camera & flare commands) and `screens/ui_calls.rs:555`
-     (`EE_SCREENS_ACTION_LOCK` for `ProcessActions`): runs queued `EEAction`s; gameplay unit orders route through
+     (`EE_SCREENS_ACTION_LOCK` for `ProcessActions`, acquiring `LOCK_UI -> WorldCell::write_lock` after
+     `UpdateInterface` releases its read guard): runs queued `EEAction`s; gameplay unit orders route through
      `hud_sends` net messages to the tick, while Scenario Editor actions mutate the editor's non-lockstep world.
-   - `screens/ui_thread_ffi.rs` (`EEUserInterface::HandleMessage` when `graphics_paused` is true: `0x40d`, `0x40e`,
-     `0x414`, `0x419`, `0x429`): upgraded from read to write lock while graphics is paused because these handlers
-     clear placement ghosts (`world_clear_ghosts`, guarded by `ghosts::count() == 0` fast-return on read paths) and
-     run Scenario Editor `PROCESS_EVENT`.
+   - Note on `LOCK_UI` vs `WorldCell` ordering: `RTSGraphics` Pass 0 acquires `LOCK_UI -> WorldCell::read_lock` while
+     `UpdateInterface` acquires `WorldCell::read_lock -> LOCK_UI`. Non-UI threads that call into `LOCK_UI` (such as
+     `EEServer::HandleStartGame` → `main_form_set_ui_state`) must never hold `WorldCell::write_lock` across `LOCK_UI`;
+     transitional leaf mutations under shared UI/session read guards (`world_clear_ghosts`, single-player `form 35`
+     `EE_SCREENS_PDCS_OK`, Scenario Editor clicks) exclude Physics via `RwGate` and serialize through `WorldCell`'s
+     inner `Mutex<World>` until Waves 2–5 thread `&mut World` directly.
 2. **Multiplayer lockstep bugs uncovered on UI paths (sim state mutated outside the tick):**
    - **`show_civilization_builder`** (`screens/ui_game.rs:578-595` → `uit_direct.rs:921-934`, `civ_direct.rs:388, 397`):
      directly writes saved & checksummed `mCivilizationChosen` and `mCivilizationLocked` on the local UI thread before

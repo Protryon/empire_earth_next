@@ -447,14 +447,8 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             0
         }
         EE_NETMSG_SESS_MSG_EXECUTE => {
-            let acquire = crate::sim_world::held_depths().1 == 0;
-            if acquire {
-                super::world_write_lock(true);
-            }
+            let _world = super::WorldReadGuard::acquire();
             crate::lle::nemsg::execute(m as P);
-            if acquire {
-                super::world_write_lock(false);
-            }
             0
         }
         EE_NETMSG_SESS_MSG_SET_FAST_ID => {
@@ -651,10 +645,7 @@ fn world(v: &[i64; 8]) -> i64 {
             prts(pl).mPlayerID as i64
         }
         _ => {
-            let acquire = crate::sim_world::held_depths().1 == 0;
-            if acquire {
-                super::world_write_lock(true);
-            }
+            let _world = super::WorldReadGuard::acquire();
             match v[0] {
                 EE_NETMSG_SESS_WORLD_SET_SLOT => {
                     prts(pl).mSlot = v[2] as u8;
@@ -694,9 +685,6 @@ fn world(v: &[i64; 8]) -> i64 {
                         0.0,
                     );
                 }
-            }
-            if acquire {
-                super::world_write_lock(false);
             }
             0
         }
@@ -818,14 +806,7 @@ fn start(v: &[i64; 8]) {
         while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) == 0 {
             ee_base::plat_core::time::PlatSleep(1);
         }
-        let acquire = crate::sim_world::held_depths().1 == 0;
-        if acquire {
-            super::world_write_lock(true);
-        }
         super::msg_direct::main_form_set_ui_state(0);
-        if acquire {
-            super::world_write_lock(false);
-        }
     }
 }
 

@@ -4,8 +4,9 @@
 //! and `sim_world`'s world mutex into one synchronized cell. Threads acquire a shared read guard
 //! ([`read_lock`] / [`read_unlock`]) or exclusive write guard ([`write_lock`] / [`write_unlock`])
 //! around their frame, UI, preload, or physics-tick scope; transitional hooks ([`with_world`] and
-//! [`with_world_mut`]) verify that the calling thread holds the required [`WorldCell`] guard while
-//! [`HeldGuard`] enforces non-reentrant borrows.
+//! [`with_world_mut`]) assert in debug builds that the calling thread holds a [`WorldCell`] guard while
+//! [`WorldHeld`](ee_sim::world::game_hooks::WorldHeld) enforces non-reentrant leaf borrows and the
+//! inner `Mutex<World>` serializes transitional leaf mutations made under shared UI/session read scopes.
 //!
 //! Once `EeAreaEffectList` moves from `*mut EeCxxAreaEffect` to typed `AreaEffectId`s (`World: Sync`),
 //! `WorldCell`'s inner `world: Mutex<World>` can be borrowed directly under `gate` without per-closure mutex takes.
@@ -30,7 +31,7 @@ struct GateState {
 /// Cross-platform read-write gate matching `EeTsLock`'s reader-batch join semantics across Linux,
 /// Windows, and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
 /// readers to join an *already-active* reader batch (`readers > 0`) so Graphics Pass 0
-/// (`WorldCell::read_lock -> LOCK_UI`) and non-paused UI messages (`LOCK_UI -> WorldCell::read_lock`)
+/// (`LOCK_UI -> WorldCell::read_lock`) and `UpdateInterface` (`WorldCell::read_lock -> LOCK_UI`)
 /// cannot deadlock behind a queued Physics writer on Windows `SRWLOCK`.
 struct RwGate {
     state: Mutex<GateState>,
@@ -225,42 +226,6 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
-#[cfg(not(test))]
-struct TempReadGuard;
-
-#[cfg(not(test))]
-impl TempReadGuard {
-    fn enter() -> Self {
-        read_lock();
-        Self
-    }
-}
-
-#[cfg(not(test))]
-impl Drop for TempReadGuard {
-    fn drop(&mut self) {
-        read_unlock();
-    }
-}
-
-#[cfg(not(test))]
-struct TempWriteGuard;
-
-#[cfg(not(test))]
-impl TempWriteGuard {
-    fn enter() -> Self {
-        write_lock();
-        Self
-    }
-}
-
-#[cfg(not(test))]
-impl Drop for TempWriteGuard {
-    fn drop(&mut self) {
-        write_unlock();
-    }
-}
-
 /// Runs `f` with shared read access to the game's [`World`], tracking `caller` for nesting checks.
 #[cfg(not(test))]
 pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
@@ -268,16 +233,11 @@ pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&Worl
         !in_render_draw_pass(),
         "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
     );
+    debug_assert!(
+        !guard_enforced() || is_locked_on_current_thread(),
+        "entered World hook without holding WorldCell read or write guard at {caller}"
+    );
     let _held = ee_sim::world::game_hooks::WorldHeld::enter(caller);
-    let _temp = if !is_locked_on_current_thread() {
-        debug_assert!(
-            !guard_enforced(),
-            "entered World hook without holding WorldCell read or write guard at {caller}"
-        );
-        Some(TempReadGuard::enter())
-    } else {
-        None
-    };
     let guard = cell().world.lock().unwrap_or_else(|e| e.into_inner());
     f(&guard)
 }
@@ -289,20 +249,11 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
         !in_render_draw_pass(),
         "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
     );
+    debug_assert!(
+        !guard_enforced() || is_locked_on_current_thread(),
+        "entered World hook without holding WorldCell read or write guard at {caller}"
+    );
     let _held = ee_sim::world::game_hooks::WorldHeld::enter(caller);
-    let c = COUNTS.with(Cell::get);
-    if !c.writing && c.reads > 0 {
-        panic!("attempted with_world_mut while holding read-only WorldCell guard at {caller}");
-    }
-    let _temp = if !c.writing {
-        debug_assert!(
-            !guard_enforced(),
-            "entered mutable World hook without holding WorldCell write guard at {caller}"
-        );
-        Some(TempWriteGuard::enter())
-    } else {
-        None
-    };
     let mut guard = cell().world.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut guard)
 }
@@ -315,12 +266,10 @@ pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&Worl
         !in_render_draw_pass(),
         "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
     );
-    if !is_locked_on_current_thread() {
-        debug_assert!(
-            !guard_enforced(),
-            "entered World hook without holding WorldCell read or write guard at {caller}"
-        );
-    }
+    debug_assert!(
+        !guard_enforced() || is_locked_on_current_thread(),
+        "entered World hook without holding WorldCell read or write guard at {caller}"
+    );
     ee_sim::world::game_hooks::with_world_at(caller, f)
 }
 
@@ -331,16 +280,10 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
         !in_render_draw_pass(),
         "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
     );
-    let c = COUNTS.with(Cell::get);
-    if !c.writing && c.reads > 0 {
-        panic!("attempted with_world_mut while holding read-only WorldCell guard at {caller}");
-    }
-    if !c.writing {
-        debug_assert!(
-            !guard_enforced(),
-            "entered mutable World hook without holding WorldCell write guard at {caller}"
-        );
-    }
+    debug_assert!(
+        !guard_enforced() || is_locked_on_current_thread(),
+        "entered World hook without holding WorldCell read or write guard at {caller}"
+    );
     ee_sim::world::game_hooks::with_world_mut_at(caller, f)
 }
 
@@ -482,10 +425,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "attempted with_world_mut while holding read-only WorldCell guard")]
-    fn with_world_mut_under_read_only_guard_panics() {
+    fn with_world_mut_under_read_guard_succeeds_during_wave1_transition() {
         let _r = ScopedRead::new();
-        with_world_mut(|_| {});
+        let _enforced = ScopedEnforce::enable();
+        with_world_mut(|w| {
+            let _ = w.goals_mut().len();
+        });
     }
 
     #[test]
@@ -521,7 +466,7 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[test]
-    #[should_panic(expected = "entered mutable World hook without holding WorldCell write guard")]
+    #[should_panic(expected = "entered World hook without holding WorldCell read or write guard")]
     fn unguarded_with_world_mut_panics_when_enforced() {
         let _enforced = ScopedEnforce::enable();
         with_world_mut(|_| {});

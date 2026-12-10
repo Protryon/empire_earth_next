@@ -608,6 +608,7 @@ fn world_remove_all_units(w: P) {
 
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
 pub fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
+    let _world = super::WorldReadGuard::acquire();
     if ee_sim::app::ghosts::count() == 0 {
         return;
     }
