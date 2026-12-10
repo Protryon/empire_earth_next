@@ -301,8 +301,9 @@ mod imp {
                     (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
                 }
                 AppCmd::PlAddPendingUnits(pl, a, b) => {
-                    let lists = &mut *(*ee_sim::units::player_objects::objects_of(pl as u64)).mGroupLists.as_ptr();
-                    crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(ptr(pl), lists, a, b);
+                    let _ = ee_sim::units::group_obj::with_player_groups_mut(pl as u64, |lists| {
+                        crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(ptr(pl), lists, a, b);
+                    });
                     0
                 }
                 AppCmd::MousePointerPostSurface => {

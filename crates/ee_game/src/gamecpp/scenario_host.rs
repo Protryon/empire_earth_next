@@ -862,12 +862,14 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             }
             EE_SCENARIO_READ_TOWN_CONTAINS => {
                 let pl = g_player(a as usize);
-                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
-                let area = ee_sim::units::player_lists::ee_units_lists_at(
-                    &*lists,
-                    ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                    b as u32 as usize,
-                ) as usize;
+                let area = ee_sim::units::player_lists::with_player_lists(pl as u64, |l| {
+                    ee_sim::units::player_lists::ee_units_lists_at(
+                        l,
+                        ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                        b as u32 as usize,
+                    )
+                })
+                .unwrap_or(0) as usize;
                 let pt = ee_sim::astar::hull::EeHullPoint { x: c as i32, y: d as i32 };
                 ee_sim::astar::area_ops::ee_astar_area_hull_contains(
                     &*(area as *const ee_sim::astar::area::EeAStarAreaRecord),
@@ -1315,23 +1317,14 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
                 let animal =
                     crate::gamecpp::records::at_head_mut::<ee_data::tables::EeDataAnimalFields>(found as usize, 0)
                         .mAnimalID;
-                let lists = crate::gamecpp::records::ref_of(
-                    crate::gamecpp::records::ref_of(ee_sim::units::player_objects::objects_of(pl as u64))
-                        .mLists
-                        .as_ptr(),
-                );
-                let n = ee_sim::units::player_lists::ee_units_lists_len(
-                    lists,
-                    ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
-                );
+                let herd_handles = ee_sim::units::player_lists::with_player_lists(pl as u64, |lists| {
+                    lists.lists[ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS as usize].clone()
+                })
+                .unwrap_or_default();
                 WK_HERDS.with(|h| {
                     let mut herds = h.borrow_mut();
-                    for i in (0..n).rev() {
-                        let herd = ee_sim::units::player_lists::ee_units_lists_at(
-                            lists,
-                            ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
-                            i,
-                        ) as usize;
+                    for &herd_raw in herd_handles.iter().rev() {
+                        let herd = herd_raw as usize;
                         if crate::gamecpp::records::at_head_mut::<ee_sim::cp::herd::EeHerdFields>(herd, 0).mAnimalID
                             == animal as u32
                         {
@@ -1650,12 +1643,14 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
             }
             EE_SCENARIO_WZ_TOWN_CENTER => {
                 let pl = g_player(a[0] as usize);
-                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
-                let town = ee_sim::units::player_lists::ee_units_lists_at(
-                    &*lists,
-                    ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                    a[1] as u32 as usize,
-                ) as *const ee_sim::astar::area::EeAStarAreaRecord;
+                let town = ee_sim::units::player_lists::with_player_lists(pl as u64, |l| {
+                    ee_sim::units::player_lists::ee_units_lists_at(
+                        l,
+                        ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                        a[1] as u32 as usize,
+                    )
+                })
+                .unwrap_or(0) as *const ee_sim::astar::area::EeAStarAreaRecord;
                 let pt = (*town).hull_center;
                 WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
                 0
@@ -1675,12 +1670,14 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
                 #[cfg(not(test))]
                 {
                     let pl = g_player(a[0] as usize);
-                    let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
-                    let town = ee_sim::units::player_lists::ee_units_lists_at(
-                        &*lists,
-                        ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                        a[1] as u32 as usize,
-                    ) as *const ee_sim::astar::area::EeAStarAreaRecord;
+                    let town = ee_sim::units::player_lists::with_player_lists(pl as u64, |l| {
+                        ee_sim::units::player_lists::ee_units_lists_at(
+                            l,
+                            ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                            a[1] as u32 as usize,
+                        )
+                    })
+                    .unwrap_or(0) as *const ee_sim::astar::area::EeAStarAreaRecord;
                     let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
                     let n = tiles.len();
                     for t in sys::area_get_tiles(&*town, n) {
