@@ -141,6 +141,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_btn_acquire: crate::gamecpp::unit_media::ee_units_btn_acquire,
     ee_gfx_orbital_update: ee_render::gfx::effect_orbit::ee_gfx_orbital_update,
     ee_units_gobj_model: crate::gamecpp::unit_gfx::ee_units_gobj_model,
+    ee_units_gobj_fields: crate::preload_media::graphic_object_fields_by_handle,
     ee_units_gobj_main_model: crate::gamecpp::unit_gfx::ee_units_gobj_main_model,
     ee_units_gobj_sound: crate::gamecpp::unit_gfx::ee_units_gobj_sound,
     ee_units_gobj_tag_points: crate::gamecpp::unit_gfx::ee_units_gobj_tag_points,

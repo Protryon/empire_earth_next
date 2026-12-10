@@ -1892,7 +1892,28 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_UPGRADE_RELOAD_TIME => {
             long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mReloadTime).unwrap_or(0))
         }
-        // Remaining raw-pointer ops: EeUnitsAtc, EeDataGraphicObjectFields,
+        EE_UNITS_CU_MODEL_START_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mStartFrames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_MODEL_LAST_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mLastFrames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_MODEL_SOUND1_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mSound1Frames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_MODEL_SOUND2_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mSound2Frames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_GRAPHIC_START_FRAME => {
+            rec::with_graphic_fields(a, |g| ulong(g.mStartFrames[b as usize])).unwrap_or(0)
+        }
+        EE_UNITS_CU_GRAPHIC_FRAME_COUNT => {
+            rec::with_graphic_fields(a, |g| ulong(g.mFrameCounts[b as usize])).unwrap_or(0)
+        }
+        EE_UNITS_CU_GRAPHIC_LAST_FRAME => {
+            rec::with_graphic_fields(a, |g| ulong(g.mLastFrames[b as usize])).unwrap_or(0)
+        }
+        // Remaining raw-pointer ops: EeUnitsAtc,
         // EePhysicsSwapList, and caller-provided out/in pointers (Blocker, GeTransformation, Vec<Tile>,
         // EeTechCivPower, EeUnitsComplexResetIn/CopyIn).
         // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did.
@@ -1936,13 +1957,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     *pm::<crate::tech::civ::EeTechCivPower>(b as u64) = found.unwrap_or_default();
                     i64::from(found.is_some())
                 }
-                EE_UNITS_CU_MODEL_START_FRAME => long((*rec::graphic(a)).mStartFrames[b as usize] as i32),
-                EE_UNITS_CU_MODEL_LAST_FRAME => long((*rec::graphic(a)).mLastFrames[b as usize] as i32),
-                EE_UNITS_CU_MODEL_SOUND1_FRAME => long((*rec::graphic(a)).mSound1Frames[b as usize] as i32),
-                EE_UNITS_CU_MODEL_SOUND2_FRAME => long((*rec::graphic(a)).mSound2Frames[b as usize] as i32),
-                EE_UNITS_CU_GRAPHIC_START_FRAME => ulong((*rec::graphic(a)).mStartFrames[b as usize]),
-                EE_UNITS_CU_GRAPHIC_FRAME_COUNT => ulong((*rec::graphic(a)).mFrameCounts[b as usize]),
-                EE_UNITS_CU_GRAPHIC_LAST_FRAME => ulong((*rec::graphic(a)).mLastFrames[b as usize]),
                 EE_UNITS_CU_COMPLEX_RESET => {
                     crate::units::unit_bulk::ee_units_complex_reset(&mut *u.cx(), &*(a as usize as *const _));
                     0

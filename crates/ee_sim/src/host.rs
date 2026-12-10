@@ -188,6 +188,7 @@ pub struct GameHost {
     pub ee_units_btn_acquire: fn(i32, bool),
     pub ee_gfx_orbital_update: fn(&mut f32, f32, f32),
     pub ee_units_gobj_model: fn(u64, usize) -> u64,
+    pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
     pub ee_units_gobj_main_model: fn(u64) -> u64,
     pub ee_units_gobj_sound: fn(u64, bool, usize) -> u64,
     pub ee_units_gobj_tag_points: fn(u64, usize) -> u64,

@@ -1748,10 +1748,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
 
 /// The answer of the doppelganger hosts' statement `op` (`ee_units_dop_host`'s with `dop`, else
 /// `ee_units_dm_host`'s; None: the C++ host answers it).
-///
-/// # Safety
-/// As the hosts': live objects.
-pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
     Some(match op {
         crate::units::dop_file::EE_UNITS_DOP_MESH_Z => mesh_z_bits(b, c),
@@ -1822,15 +1819,13 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
         crate::units::dop_repair::EE_UNITS_DOP_PAST_LAST_FRAME => {
             let model = unit_stats_model(unit) as u64;
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            let last = unsafe { crate::units::rec::with_graphic(model, |g| g.mLastFrames[anim]) }.unwrap_or(0);
+            let last = crate::units::rec::with_graphic_fields(model, |g| g.mLastFrames[anim]).unwrap_or(0);
             i64::from(last <= unit_frame(unit))
         }
         crate::units::dop_repair::EE_UNITS_DOP_RESTART_ANIMATION => {
             let model = unit_stats_model(unit) as u64;
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            let start = unsafe { crate::units::rec::with_graphic(model, |g| g.mStartFrames[anim]) }.unwrap_or(0);
+            let start = crate::units::rec::with_graphic_fields(model, |g| g.mStartFrames[anim]).unwrap_or(0);
             crate::units::cu_small::game::ee_units_cu_small(
                 crate::units::cu_small::EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME,
                 p(unit),
@@ -1842,8 +1837,7 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
         crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
             let model =
                 crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
-            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            let media_id = unsafe { crate::units::rec::with_graphic(model, |g| g.mMediaIndex as i32) }.unwrap_or(0);
+            let media_id = crate::units::rec::with_graphic_fields(model, |g| g.mMediaIndex as i32).unwrap_or(0);
             let mut io =
                 crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
             i64::from(crate::units::save_prim::game::ee_units_save_primitive(
@@ -2312,7 +2306,8 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 let cal = (crate::host::game().ee_units_g_calamity_class)(
                     crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0) as u32,
                 );
-                crate::units::rec::with_calamity_class(cal as usize as u64, |c| c.mRange as i64).unwrap_or(0)
+                (crate::host::game().ee_units_g_calamity_class_fields)(cal as usize as u64)
+                    .map_or(0, |c| c.mRange as i64)
             }
             EE_UNITS_UB_POSITION => {
                 let pos = unit_position(a);
@@ -2608,10 +2603,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
 
 /// The answer of `ee_units_sr_host`'s statement `op` (None: the C++ host answers it; the target searches'
 /// EEFOFindNewTargetNearOldTarget.cpp): the statements whose callee is Rust (units round 21), each the original's.
-///
-/// # Safety
-/// As the host's: `unit` the searching complex unit, `a` the statement's object, `f` its floats.
-pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_search::*;
     let complex_of = |u: u64| crate::units::rec::complex_handle(u);
     Some(match op {
@@ -3019,10 +3011,7 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
 }
 
 /// The answer of `ee_units_lf_host`'s statement `op` (None: the C++ host answers it).
-///
-/// # Safety
-/// As the host's: the handles live objects of the statement's kinds.
-pub(crate) unsafe fn lf(op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_fill::*;
     use crate::units::uu_line::*;
     Some(match op {
@@ -3078,8 +3067,7 @@ pub(crate) unsafe fn lf(op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 
         }
         EE_UNITS_LF_SOUND_FRAME0 => {
             let model = unit_model(a);
-            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            unsafe { crate::units::rec::with_graphic(model, |g| g.mSound1Frames[0] as i64) }.unwrap_or(0)
+            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)
         }
         _ => return None,
     })
