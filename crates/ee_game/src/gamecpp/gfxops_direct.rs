@@ -146,7 +146,7 @@ mod imp {
         ee_ge_mod_compute_bounding_volumes, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel,
     };
     use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
-    use ee_render::ge::smallobj::{ee_ge_mat_set, ee_ge_mat_set_texture, ee_ge_win_size, EeGeMat, EeGeMatField};
+    use ee_render::ge::smallobj::{ee_ge_mat_set, ee_ge_win_size, EeGeMat, EeGeMatField};
     use ee_render::ge::texobj::ee_ge_texman_load;
     use ee_render::geval::vertarr::{ee_ge_pa_set_index, ee_ge_va_set, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
@@ -520,7 +520,11 @@ mod imp {
                     0
                 }
                 GfxCmd::ModelSetTexture(m, gobj) => {
-                    ee_ge_mat_set_texture(material0(m), Gobj(gobj).texture(0) as *mut c_void, screen_index());
+                    // `GetMaterial(0)->SetTexture(...)` in the draw state (R4.5b step 2)
+                    let texture = super::super::ro_models::material_texture(core::ptr::with_exposed_provenance_mut(
+                        Gobj(gobj).texture(0),
+                    ));
+                    EeGeModel::with_root_draw(model(m), |d, path| d.set_material_texture(path, 0, texture));
                     0
                 }
                 GfxCmd::ScreenInfo(dx7, out) => {

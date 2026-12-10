@@ -38,13 +38,7 @@ fn probe_keys(s: &WonDialogsScreen) -> Vec<&'static str> {
 }
 
 fn sample_direct_connect() -> DirectConnectDialog {
-    DirectConnectDialog::new(
-        DEFAULT_GAME_PORT,
-        vec![
-            DirectConnectEntry { name: "Home LAN Server".into(), address: "192.168.1.42".into(), port: 33334 },
-            DirectConnectEntry { name: "Clan Match Host".into(), address: "play.empire.example".into(), port: 33340 },
-        ],
-    )
+    DirectConnectDialog { name_input: "Home LAN Server".into(), address_input: "192.168.1.42:33334".into() }
 }
 
 fn sample_connect_wait(is_host: bool) -> ConnectWaitDialog {
@@ -79,22 +73,7 @@ fn sample_lobby_options() -> LobbyOptionsDialog {
 }
 
 fn sample_lobby_file() -> LobbyFileDialog {
-    LobbyFileDialog::new(vec![
-        SavedGameEntry {
-            name: "Roman_Conquest_Turn42".into(),
-            map: "Mediterranean".into(),
-            date: "2026-11-15 21:30".into(),
-            players: "4 Players".into(),
-            path: "Users/default/Saved Games/Multi/Roman_Conquest_Turn42.ees".into(),
-        },
-        SavedGameEntry {
-            name: "Epoch_Rush_Final".into(),
-            map: "Continental".into(),
-            date: "2026-11-18 19:05".into(),
-            players: "6 Players".into(),
-            path: "Users/default/Saved Games/Multi/Epoch_Rush_Final.ees".into(),
-        },
-    ])
+    LobbyFileDialog::new(vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()])
 }
 
 // =====================================================================================================================
@@ -153,58 +132,32 @@ fn empty_input_guards_for_lan_name_password_add_friend_and_direct_connect() {
     assert_eq!(af.update(Message::AddFriendOk), vec![Action::AddFriend("Augustus".into())]);
     assert_eq!(af.update(Message::AddFriendCancel), vec![Action::DismissDialog]);
 
-    // Direct Connect empty host & invalid port guards
-    let mut dc = screen(WonDialog::DirectConnect(DirectConnectDialog::default()));
-    assert!(dc.update(Message::DirectConnectSubmit).is_empty());
-    assert!(dc.update(Message::DirectConnectAddHistory).is_empty());
-    dc.update(Message::DirectConnectHostChanged("10.0.0.5".into()));
-    dc.update(Message::DirectConnectPortChanged("0".into()));
-    assert!(dc.update(Message::DirectConnectSubmit).is_empty());
-    dc.update(Message::DirectConnectPortChanged("70000".into()));
-    assert!(dc.update(Message::DirectConnectSubmit).is_empty());
-    // Empty port falls back to default game port
-    dc.update(Message::DirectConnectPortChanged(String::new()));
+    // Direct Connect: Add hands the name and the address to the lobby as typed (its dialog checks nothing: the lobby
+    // refuses an address it cannot resolve); the inputs keep their MaxChars
+    let mut dc = screen(WonDialog::DirectConnect(DirectConnectDialog::new()));
     assert_eq!(
-        dc.update(Message::DirectConnectSubmit),
-        vec![Action::DirectConnect { host: "10.0.0.5".into(), port: DEFAULT_GAME_PORT }]
+        dc.update(Message::DirectConnectAdd),
+        vec![Action::DirectConnect { name: "".into(), address: "".into() }]
     );
+    dc.update(Message::DirectConnectNameChanged("x".repeat(DC_NAME_MAX_CHARS + 5)));
+    dc.update(Message::DirectConnectAddressChanged("y".repeat(DC_ADDRESS_MAX_CHARS + 5)));
+    if let WonDialog::DirectConnect(d) = dc.dialog() {
+        assert_eq!(d.name_input.chars().count(), DC_NAME_MAX_CHARS);
+        assert_eq!(d.address_input.chars().count(), DC_ADDRESS_MAX_CHARS);
+    } else {
+        panic!("expected DirectConnect");
+    }
 }
 
 #[test]
-fn direct_connect_history_add_select_remove_and_connect() {
-    let mut s = screen(WonDialog::DirectConnect(sample_direct_connect()));
-
-    // Select second entry populates fields
-    assert!(s.update(Message::DirectConnectSelectHistory(1)).is_empty());
-    assert_eq!(
-        s.update(Message::DirectConnectSubmit),
-        vec![Action::DirectConnect { host: "play.empire.example".into(), port: 33340 }]
-    );
-
-    // Add new entry
+fn direct_connect_add_sends_the_name_and_address_and_cancel_dismisses() {
+    let mut s = screen(WonDialog::DirectConnect(DirectConnectDialog::new()));
     s.update(Message::DirectConnectNameChanged("Office".into()));
-    s.update(Message::DirectConnectHostChanged("10.20.30.40".into()));
-    s.update(Message::DirectConnectPortChanged("33350".into()));
-    let add_acts = s.update(Message::DirectConnectAddHistory);
-    assert_eq!(add_acts.len(), 1);
-    if let WonDialog::DirectConnect(d) = s.dialog() {
-        assert_eq!(d.history.len(), 3);
-        assert_eq!(d.selected_history, Some(2));
-        assert_eq!(d.history[2].name, "Office");
-    } else {
-        panic!("expected DirectConnect");
-    }
-
-    // Remove selected entry
-    let rem_acts = s.update(Message::DirectConnectRemoveHistory);
-    assert_eq!(rem_acts.len(), 1);
-    if let WonDialog::DirectConnect(d) = s.dialog() {
-        assert_eq!(d.history.len(), 2);
-        assert_eq!(d.selected_history, Some(1));
-    } else {
-        panic!("expected DirectConnect");
-    }
-
+    s.update(Message::DirectConnectAddressChanged("10.20.30.40:33350".into()));
+    assert_eq!(
+        s.update(Message::DirectConnectAdd),
+        vec![Action::DirectConnect { name: "Office".into(), address: "10.20.30.40:33350".into() }]
+    );
     assert_eq!(s.update(Message::DirectConnectCancel), vec![Action::DismissDialog]);
 }
 
@@ -300,62 +253,35 @@ fn connect_wait_state_transitions_progress_and_host_vs_client_actions() {
     assert!(!dlg.has_failure());
     assert!((dlg.progress_fraction() - 1.0).abs() < 0.001);
 
-    // Host can Abort Launch and Leave Game
+    // The one button ends the lobby's dialog cancelled: the host's Abort Launch, a player's Leave Game
     let mut host_screen = screen(WonDialog::ConnectWait(dlg.clone()));
     assert_eq!(host_screen.update(Message::ConnectAbortLaunch), vec![Action::AbortLaunch]);
-    assert_eq!(host_screen.update(Message::ConnectLeaveGame), vec![Action::LeaveGame]);
+    assert!(host_screen.update(Message::ConnectLeaveGame).is_empty());
 
-    // Client cannot Abort Launch, can Leave Game
     dlg.is_host = false;
     let mut client_screen = screen(WonDialog::ConnectWait(dlg));
     assert!(client_screen.update(Message::ConnectAbortLaunch).is_empty());
-    assert_eq!(client_screen.update(Message::ConnectLeaveGame), vec![Action::LeaveGame]);
+    assert_eq!(client_screen.update(Message::ConnectLeaveGame), vec![Action::AbortLaunch]);
 }
 
 #[test]
-fn lobby_file_dialog_load_and_nested_delete_confirmation_flow() {
+fn lobby_file_dialog_load_delete_and_cancel_act_on_the_selected_entry() {
     let mut s = screen(WonDialog::LobbyFile(sample_lobby_file()));
+    // nothing selected (the lobby's list starts so): Load and Delete still go to the lobby, as its buttons do
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: None }]);
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: None }]);
+    assert!(s.update(Message::FileSelect(7)).is_empty());
 
-    // Select second file and Load
     s.update(Message::FileSelect(1));
-    assert_eq!(
-        s.update(Message::FileLoad),
-        vec![Action::LoadSavedGame {
-            name: "Epoch_Rush_Final".into(),
-            path: "Users/default/Saved Games/Multi/Epoch_Rush_Final.ees".into(),
-        }]
-    );
-
-    // Request Delete opens nested confirmation modal; Load is blocked while confirming
-    assert!(s.update(Message::FileRequestDelete).is_empty());
-    assert!(s.update(Message::FileLoad).is_empty());
-    if let WonDialog::LobbyFile(d) = s.dialog() {
-        assert_eq!(d.confirm_delete, Some(1));
-    }
-
-    // No cancels nested modal without deleting
-    assert!(s.update(Message::FileConfirmDeleteNo).is_empty());
-    if let WonDialog::LobbyFile(d) = s.dialog() {
-        assert_eq!(d.confirm_delete, None);
-        assert_eq!(d.files.len(), 2);
-    }
-
-    // Request Delete -> Yes deletes file and emits DeleteSavedGame
-    s.update(Message::FileRequestDelete);
-    assert_eq!(
-        s.update(Message::FileConfirmDeleteYes),
-        vec![Action::DeleteSavedGame {
-            name: "Epoch_Rush_Final".into(),
-            path: "Users/default/Saved Games/Multi/Epoch_Rush_Final.ees".into(),
-        }]
-    );
-    if let WonDialog::LobbyFile(d) = s.dialog() {
-        assert_eq!(d.files.len(), 1);
-        assert_eq!(d.selected, Some(0));
-    }
-
-    // Cancel dismisses dialog
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: Some(1) }]);
+    // Delete goes to the lobby, which asks first (its question is the lobby's YesNo)
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: Some(1) }]);
     assert_eq!(s.update(Message::FileCancel), vec![Action::DismissDialog]);
+
+    // the lobby's own selection and order are kept
+    let d = LobbyFileDialog::from_lobby(vec!["b".into(), "a".into()], Some(1));
+    assert_eq!(d.selected_file(), Some("a"));
+    assert_eq!(LobbyFileDialog::from_lobby(vec!["b".into()], Some(3)).selected, None);
 }
 
 #[test]
@@ -406,7 +332,7 @@ fn snapshot_read_from_host_trait_and_click_sound_classification() {
 
     assert!(Action::SetLanPort(8585).plays_click_sound());
     assert!(Action::DismissDialog.plays_click_sound());
-    assert!(!Action::DirectConnectSaveHistory(Vec::new()).plays_click_sound());
+    assert!(Action::DirectConnect { name: String::new(), address: String::new() }.plays_click_sound());
 }
 
 #[test]
@@ -472,27 +398,19 @@ fn simulator_direct_connect_and_probes() {
     let s = screen(WonDialog::DirectConnect(sample_direct_connect()));
     let mut ui = sim(&s);
     ui.find("Direct Connection Data...").expect("title");
-    ui.find("Direct Connect").expect("the saved hosts' heading");
-    ui.click("Clan Match Host").expect("select history row");
+    ui.find("Name: ").expect("the name's label");
+    ui.find("Address: ").expect("the address' label");
     ui.click("Add").expect("Add button");
-    ui.click("Remove").expect("Remove button");
-    ui.click("Connect").expect("Connect button");
     ui.click("Cancel").expect("Cancel button");
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(
-        msgs,
-        vec![
-            Message::DirectConnectSelectHistory(1),
-            Message::DirectConnectAddHistory,
-            Message::DirectConnectRemoveHistory,
-            Message::DirectConnectSubmit,
-            Message::DirectConnectCancel,
-        ]
-    );
+    assert_eq!(msgs, vec![Message::DirectConnectAdd, Message::DirectConnectCancel]);
     let keys = probe_keys(&s);
-    for expected in ["won_dc_name", "won_dc_host", "won_dc_port", "won_dc_history_0", "won_dc_connect", "won_dc_cancel"]
-    {
+    for expected in ["won_dc_name", "won_dc_address", "won_dc_add", "won_dc_cancel"] {
         assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
+    }
+    // nothing the lobby's dialog does not have: no saved hosts' list, no port input, no Connect
+    for gone in ["won_dc_history_0", "won_dc_port", "won_dc_connect", "won_dc_remove"] {
+        assert!(!keys.contains(&gone), "{gone} is not the lobby's");
     }
 }
 
@@ -655,24 +573,19 @@ fn simulator_lobby_options_all_tabs_and_probes() {
 #[test]
 fn simulator_connect_wait_host_and_client_and_probes() {
     theme::load_test_fonts();
-
     let host = screen(WonDialog::ConnectWait(sample_connect_wait(true)));
     let mut ui = sim(&host);
     ui.find("Connecting to Game...").expect("title");
-    ui.find("2 / 4 (50%)").expect("progress summary");
-    for heading in ["Players", "Ping", "Status"] {
-        ui.find(heading).expect("a heading");
-    }
-    for state in ["Ready", "Please Wait...", "The operation timed out."] {
-        ui.find(state).expect("a player's state");
+    for name in ["Caesar", "Hannibal", "Scipio", "Alexander"] {
+        ui.find(name).expect("a player's line");
     }
     ui.click("Abort Launch").expect("Abort Launch button");
-    ui.click("Leave Game").expect("Leave Game button");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectAbortLaunch, Message::ConnectLeaveGame]);
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectAbortLaunch]);
     let host_keys = probe_keys(&host);
     assert!(host_keys.contains(&"won_connect_abort"));
-    assert!(host_keys.contains(&"won_connect_leave"));
+    assert!(!host_keys.contains(&"won_connect_leave"));
     assert!(host_keys.contains(&"won_connect_row_0"));
+    assert!(host_keys.contains(&"won_connect_row_3"));
 
     let client = screen(WonDialog::ConnectWait(sample_connect_wait(false)));
     let mut ui = sim(&client);
@@ -682,15 +595,15 @@ fn simulator_connect_wait_host_and_client_and_probes() {
 }
 
 #[test]
-fn simulator_lobby_file_and_nested_delete_confirm_and_probes() {
+fn simulator_lobby_file_and_probes() {
     theme::load_test_fonts();
-    let mut s = screen(WonDialog::LobbyFile(sample_lobby_file()));
+    let s = screen(WonDialog::LobbyFile(LobbyFileDialog::from_lobby(
+        vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
+        Some(0),
+    )));
     let mut ui = sim(&s);
     ui.find("Load Saved Game...").expect("title");
-    for heading in ["Name", "Map Type", "Players"] {
-        ui.find(heading).expect("a heading");
-    }
-    ui.click("Epoch_Rush_Final").expect("select second save");
+    ui.click("Roman_Conquest_Turn42").expect("select second save");
     ui.click("Load").expect("Load button");
     ui.click("Delete").expect("Delete button");
     ui.click("Cancel").expect("Cancel button");
@@ -698,21 +611,10 @@ fn simulator_lobby_file_and_nested_delete_confirm_and_probes() {
         ui.into_messages().collect::<Vec<_>>(),
         vec![Message::FileSelect(1), Message::FileLoad, Message::FileRequestDelete, Message::FileCancel]
     );
-
-    // Open nested delete confirmation modal and click Yes/No
-    s.update(Message::FileRequestDelete);
-    let mut ui = sim(&s);
-    ui.find("Delete File?").expect("nested confirm title");
-    ui.find("Are you sure that you want to delete the selected file?").expect("the question");
-    ui.click("Yes").expect("Yes button");
-    ui.click("No").expect("No button");
-    assert_eq!(
-        ui.into_messages().collect::<Vec<_>>(),
-        vec![Message::FileConfirmDeleteYes, Message::FileConfirmDeleteNo]
-    );
     let keys = probe_keys(&s);
-    assert!(keys.contains(&"won_file_confirm_yes"));
-    assert!(keys.contains(&"won_file_confirm_no"));
+    for key in ["won_file_row_0", "won_file_row_1", "won_file_load", "won_file_delete", "won_file_cancel"] {
+        assert!(keys.contains(&key), "{key}");
+    }
 }
 
 #[test]
@@ -796,9 +698,28 @@ fn pixels_800x600_golden_hashes() {
         check_golden(&mut ui, "won_dialog_lobby_options_friends")
     };
     let lobby_file = {
-        let s = screen(WonDialog::LobbyFile(sample_lobby_file()));
+        let s = screen(WonDialog::LobbyFile(LobbyFileDialog::from_lobby(
+            vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
+            Some(1),
+        )));
         let mut ui = sim(&s);
         check_golden(&mut ui, "won_dialog_lobby_file")
+    };
+    let choose_adapter = {
+        let s = screen(WonDialog::ChooseNetworkAdapter(ChooseNetworkAdapterDialog::from_lobby(
+            vec![
+                NetworkAdapterEntry { host: 0, name: String::new(), ip_text: String::new() },
+                NetworkAdapterEntry { host: 0xC0A8_0105, name: "Ethernet".into(), ip_text: "192.168.1.5".into() },
+                NetworkAdapterEntry {
+                    host: 0x0A0B_0C0D,
+                    name: "Fixture Adapter".into(),
+                    ip_text: "10.11.12.13".into(),
+                },
+            ],
+            Some(1),
+        )));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "won_dialog_choose_adapter")
     };
     let add_friend = {
         let mut dlg = AddFriendDialog::new();
@@ -819,6 +740,8 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(lobby_options_chat, lobby_options_friends);
     assert_ne!(add_friend, direct_connect);
     assert_ne!(add_friend, lobby_file);
+    assert_ne!(choose_adapter, lobby_file);
+    assert_ne!(choose_adapter, connect_wait);
 }
 
 /// The lobby's message boxes and prompts the live LAN gate shows (the wrong password's message, the dissolve

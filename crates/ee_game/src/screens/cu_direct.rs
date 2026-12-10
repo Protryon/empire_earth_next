@@ -159,7 +159,7 @@ pub(crate) fn cu_model_draw(ctl: usize, screen: u32) {
     let ortho = cu_ortho();
     let draw =
         ee_render::renderer::model_store::ModelDrawState { world_transform: Some(t.m), scale, ..Default::default() };
-    crate::gamecpp::ro_models::draw_model_with_state(m, draw, tex as usize, 1.0, screen, ortho);
+    crate::gamecpp::ro_models::draw_model_with_state(m, draw, tex, 1.0, screen, ortho);
 }
 
 // ---- the ground point under the mouse
@@ -362,10 +362,4 @@ pub(crate) fn cu_vertex_start(cu: usize) {
 }
 pub(crate) fn cu_vertex_length(cu: usize) {
     material_set(cu, ee_render::ge::smallobj::EeGeMatField::VertexLength, 4)
-}
-/// `GetMaterial(0)->SetTexture(mTexture, gScreenIndex)`.
-pub(crate) fn cu_material_texture(cu: usize) {
-    let t = with_rec!(cu, CommandUnits, CuO, |r| r.mTexture);
-    // SAFETY: the model's live material and the control's texture
-    unsafe { ee_render::ge::smallobj::ee_ge_mat_set_texture(material(cu), t, rast::screen_index()) }
 }
