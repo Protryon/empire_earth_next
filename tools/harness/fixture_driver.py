@@ -49,6 +49,11 @@ def parse_telemetry(text):
                          local=int(p[12]))
             elif p[:2] == ['comm', 'ct'] and len(p) >= 9:
                 t.update(ct=int(p[2]), last_tick=int(p[4]), paused=int(p[6]), multiplayer=int(p[8]))
+            elif p[:2] == ['pace', 'tick_ms'] and len(p) >= 9:
+                # the pace: the physics' average tick work (ms, the server's CPU tuning input), the PTs a second it
+                # runs at, the local server's physics tick (how far its communications ticks let the physics run;
+                # -1 on a client) and its PTs a communications tick
+                t.update(tick_ms=int(p[2]), pt_rate=int(p[4]), server_pt=int(p[6]), per_ct=int(p[8]))
             elif p[:1] == ['player'] and len(p) >= 10:
                 row = dict(index=int(p[1]), observer=int(p[3]), result=int(p[5]), population=int(p[7]),
                            victory_units=int(p[9]))

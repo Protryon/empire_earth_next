@@ -337,7 +337,9 @@ def fixture(arch, d):
             fixture_driver.hold_key = held
         if not failed or not failed.startswith("SCROLL CHECK FAIL key: the camera did not move right 0.0, left 0.0"):
             problems.append(f"scroll check failure {failed!r}")
-        if tel.get("clock") != [1, 1] or tel.get("paused") != 0 or tel["players"][2].get("stock") != [1, 2, 3, 4, 5]:
+        if tel.get("clock") != [1, 1] or tel.get("paused") != 0 or tel["players"][2].get("stock") != [1, 2, 3, 4, 5] \
+                or (tel.get("tick_ms"), tel.get("pt_rate"), tel.get("per_ct")) != (1, 44, 15) \
+                or tel.get("server_pt", 0) - tel.get("ticks", 0) != 400:
             problems.append(f"telemetry {tel}")
         played = fixture_driver.play(g, types.SimpleNamespace(max_game_seconds=40, play_seconds=None, capture_every=0),
                                      ai_game=True)
