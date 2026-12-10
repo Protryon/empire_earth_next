@@ -545,9 +545,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
         }
         EE_CP_CENTER_WORLD_COMPLEX => crate::world::game_hooks::world_complex(v[0] as u32) as i64,
         EE_CP_CENTER_EFFECT_DIRTY => {
-            crate::tech::area_effect::with_effect_mut(b_, |f, _| {
-                crate::tech::area_effect::ee_area_effect_mark_dirty(f);
-            });
+            (crate::host::game().ee_screens_ae_mark_dirty)(b_ as usize);
             0
         }
         EE_CP_CENTER_UPGRADE => crate::units::player_upgrades::at(me, v0 as usize) as usize as i64,
