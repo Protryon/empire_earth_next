@@ -644,10 +644,16 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
     let set_unit_pm_model = |unit: u64, model: *mut c_void| {
+        let Some(cur_addr) = with_unit(unit, |u| u.physical_model.model) else {
+            return;
+        };
+        let mut cur = p(cur_addr as u64);
+        // SAFETY: `cur` is the unit's current `GEModel*` (or NULL) and `model` is NULL or a live `GEModel*`.
+        // Run outside `with_unit_mut` because dereferencing the old model may destroy it and remove its
+        // collision entry from `World::collision_mut()`.
+        let collision_id = unsafe { (crate::host::game().ee_ge_pm_set_model)(&mut cur, model) };
         with_unit_mut(unit, |u| {
-            let slot = std::ptr::from_mut(&mut u.physical_model.model).cast::<*mut c_void>();
-            // SAFETY: `slot` is the unit's live model field and `model` is NULL or a live `GEModel*`.
-            let collision_id = unsafe { (crate::host::game().ee_ge_pm_set_model)(slot, model) };
+            u.physical_model.model = cur as usize;
             u.physical_model.collision_model = collision_id;
         });
     };
