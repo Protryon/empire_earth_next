@@ -168,6 +168,22 @@ pub fn with_upgrade_mut<R>(handle: u64, f: impl FnOnce(&mut UnitClassUpgrade) ->
     crate::world::game_hooks::with_world_mut(|w| w.upgrade_mut(handle).map(f))
 }
 
+/// Mutable checked access to a live [`UnitClassUpgrade`] by handle, with the handles of its class and of that
+/// class's projectile class (0: none) read first in the same borrow: a level change needs both, and must not take
+/// the World again inside the upgrade's borrow.
+pub fn with_upgrade_and_classes_mut<R>(
+    handle: u64,
+    f: impl FnOnce(&mut UnitClassUpgrade, (u64, u64)) -> R,
+) -> Option<R> {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let class = w.upgrade(handle)?.links.mUnitClass.and_then(|id| w.class(id));
+        let classes = class.map_or((0, 0), |c| {
+            (c.as_handle(), c.links.mProjectileClass.and_then(|id| w.class(id)).map_or(0, |p| p.as_handle()))
+        });
+        w.upgrade_mut(handle).map(|u| f(u, classes))
+    })
+}
+
 /// Removes a live [`UnitClassUpgrade`] from [`World`](crate::world::World) and returns ownership to the caller for
 /// dropping outside the world borrow.
 pub fn remove_upgrade(handle: u64) -> Option<Box<UnitClassUpgrade>> {
