@@ -241,11 +241,6 @@ pub struct EeGfxRaster {
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
     pub screen_line: fn(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32,
 
-    /// the main viewport's rear clipping distance set to `distance` (`gU4E8F08.SetRearClippingDistance`; not set on the
-    /// rasterizer); the old one
-    pub rear_clipping: fn(distance: f32) -> f32,
-    /// `DrawSky(model, screen, 1.0f, sorted)`
-    pub draw_sky: fn(model: EeGfxModel, sorted: bool) -> i32,
     /// the screen's `Get32BitTextureSupport`
     pub texture_32bit: fn() -> bool,
     /// the bar rhombus `which` (0 the fill, 1 its back): its rectangle (null: kept) and four vertex colours
@@ -419,8 +414,6 @@ pub trait Raster {
     fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32;
 
     fn get_alpha_testing(&mut self) -> u32;
-    fn rear_clipping(&mut self, distance: f32) -> f32;
-    fn draw_sky(&mut self, model: EeGfxModel, sorted: bool) -> i32;
     fn texture_32bit(&mut self) -> bool;
     fn can_modulate_alpha(&mut self) -> bool;
     fn set_ambient_intensity(&mut self, value: f32);
@@ -691,12 +684,6 @@ impl Raster for &EeGfxRaster {
     fn get_alpha_testing(&mut self) -> u32 {
         self.rast().alpha_testing()
     }
-    fn rear_clipping(&mut self, distance: f32) -> f32 {
-        (self.rear_clipping)(distance)
-    }
-    fn draw_sky(&mut self, model: EeGfxModel, sorted: bool) -> i32 {
-        (self.draw_sky)(model, sorted)
-    }
     fn texture_32bit(&mut self) -> bool {
         (self.texture_32bit)()
     }
@@ -796,8 +783,6 @@ pub struct LogRaster {
     pub texture_32bit: bool,
     pub can_modulate: bool,
     pub fog_attributes: EeGfxFogAttributes,
-    /// the rear clipping distance `rear_clipping` sets
-    pub rear: f32,
 }
 
 #[cfg(test)]
@@ -1112,14 +1097,6 @@ impl Raster for LogRaster {
 
     fn get_alpha_testing(&mut self) -> u32 {
         self.alpha_testing
-    }
-    fn rear_clipping(&mut self, distance: f32) -> f32 {
-        self.calls.push(format!("rear {distance}"));
-        std::mem::replace(&mut self.rear, distance)
-    }
-    fn draw_sky(&mut self, model: EeGfxModel, sorted: bool) -> i32 {
-        self.calls.push(format!("sky {} {sorted}", log_id(model)));
-        0
     }
     fn texture_32bit(&mut self) -> bool {
         self.texture_32bit
