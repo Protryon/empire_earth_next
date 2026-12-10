@@ -228,18 +228,18 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
     thread_post(records::g_graphics_rts().mThread.cast(), 0x40a, flag as usize, 0);
 }
 
-/// `gDataPreLoading->PostUnloadUnitClass(player, class)` (0x409) or `PostLoadUnitClass` (0x404); the object's
-/// `mThread` is at its address.
-pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
+/// `gDataPreLoading->Post*(player, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
+/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`; the object's `mThread` is at its address.
+pub(crate) fn preload_post(message: u32, player: i32, value: i32) {
     let preloading = get!(gDataPreLoading) as *const *mut EeTsThread;
     // SAFETY: the live preloading object's first member
     let thread = *super::records::at_head_mut(preloading as usize, 0);
-    thread_post(
-        thread,
-        if load { 0x404 } else { 0x409 },
-        player as i32 as isize as usize,
-        class as i32 as isize as usize,
-    );
+    thread_post(thread, message, player as isize as usize, value as isize as usize);
+}
+
+/// `gDataPreLoading->PostUnloadUnitClass(player, class)` (0x409) or `PostLoadUnitClass` (0x404).
+pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
+    preload_post(if load { 0x404 } else { 0x409 }, player as i32, class as i32);
 }
 
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).

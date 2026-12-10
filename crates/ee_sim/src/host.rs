@@ -257,19 +257,19 @@ pub struct GameHost {
     /// the class host (EEUnitClass.cpp)
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
-    // the game's globals (ee_game gamecpp globals.rs, global_objects.rs): their addresses
+    // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
     /// `gFreeCamera`
-    pub g_free_camera: fn() -> *mut bool,
+    pub g_free_camera: fn() -> bool,
     /// `gSightUpdatesEnabled`
-    pub g_sight_updates_enabled: fn() -> *mut bool,
-    /// `gGhostUnitsChanged`
-    pub g_ghost_units_changed: fn() -> *mut bool,
+    pub g_sight_updates_enabled: fn() -> bool,
+    /// `gGhostUnitsChanged = v`
+    pub g_set_ghost_units_changed: fn(bool),
     /// `gCameraFollowing`
     pub g_camera_following: fn() -> *mut bool,
     /// `gMiniMap`
-    pub g_mini_map: fn() -> *mut *mut c_void,
-    /// `gDataPreLoading`
-    pub g_data_preloading: fn() -> *mut *mut c_void,
+    pub g_mini_map: fn() -> *mut c_void,
+    /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
+    pub preload_post: fn(u32, i32, i32),
     /// `gUserInterface`
     pub g_user_interface: fn() -> *mut *mut c_void,
     /// `gAEManager` (the object)

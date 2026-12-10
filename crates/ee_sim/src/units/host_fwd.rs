@@ -221,20 +221,15 @@ fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn read_global<T: Copy>(f: fn() -> *mut T) -> T {
-    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-    *unsafe { crate::world::unit_arrays::ref_at::<T>(f() as usize) }
-}
-
 /// `gFreeCamera`, `gSightUpdatesEnabled`, `gMiniMap` (the game's globals)
 pub(crate) fn free_camera() -> i64 {
-    i64::from(read_global(crate::host::game().g_free_camera))
+    i64::from((crate::host::game().g_free_camera)())
 }
 fn sight_updates() -> i64 {
-    i64::from(read_global(crate::host::game().g_sight_updates_enabled))
+    i64::from((crate::host::game().g_sight_updates_enabled)())
 }
 pub(crate) fn minimap() -> *mut c_void {
-    read_global(crate::host::game().g_mini_map)
+    (crate::host::game().g_mini_map)()
 }
 
 /// A goal's `Call(op, a, b)` (goal_obj.rs)
@@ -460,13 +455,17 @@ fn write_effect_handle(out: u64, handle: crate::world::effects::EffectHandle) {
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)`.
-pub(crate) fn create_unit_effect(unit: u64, effect: u64, out: u64, keeps_unit: bool) -> i64 {
+pub(crate) fn create_unit_effect(unit: u64, effect: u64, out: Option<&mut u32>, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
     let c = effects().create(&EffectRequest {
         graphic_effect: effect,
         place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
     });
-    write_effect_handle(out, c.handle);
+    if let Some(slot) = out {
+        if !c.handle.is_none() {
+            *slot = c.handle.0;
+        }
+    }
     i64::from(c.result)
 }
 
@@ -565,23 +564,10 @@ pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
 use crate::astar::cm_unit::PATH_NON_SPACE;
 
 /// `gDataPreLoading->Post*(player->mPlayerID, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
-/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology` (ee/EEDataPreLoading.h; its thread is its first member)
-///
-/// # Safety
-/// `player` a live player, the preloading object live.
-pub(crate) unsafe fn preload_post(message: u32, player: u64, value: i32) {
+/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`.
+pub(crate) fn preload_post(message: u32, player: u64, value: i32) {
     let id = player_id_of(player) as i32;
-    // SAFETY: the caller's contract
-    unsafe {
-        let thread = *((crate::host::game().g_data_preloading)().read() as *const *const ee_base::ts::EeTsThread);
-        ee_base::ts::ee_ts_thread_post(
-            thread,
-            message,
-            id as isize as *mut c_void,
-            value as isize as *mut c_void,
-            true,
-        );
-    }
+    (crate::host::game().preload_post)(message, id, value);
 }
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
@@ -1581,7 +1567,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             let cls = crate::units::rec::unit_class_handle(unit);
             let fx = cls_damage_effect(cls);
             let target = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
-            create_unit_effect(target, fx, 0, false);
+            create_unit_effect(target, fx, None, false);
             0
         }
         crate::units::eu_hit::EE_UNITS_EU_GATE_EFFECT_CARRIER => {
@@ -1591,7 +1577,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             let target = crate::units::rec::with_units(|units| {
                 units.get_by_handle(gate).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
             });
-            create_unit_effect(target, fx, 0, false);
+            create_unit_effect(target, fx, None, false);
             0
         }
         crate::units::eu_hit::EE_UNITS_EU_MINIMAP_PING => {
@@ -1771,12 +1757,10 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             let player = crate::units::rec::unit_player_handle(unit);
             let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
             let (tx, ty) = tile_xy(unit);
-            let lists = with_player(player, |pl| pl.objects.mLists.as_ptr()).unwrap_or(null_mut());
-            if !lists.is_null() {
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                unsafe { mut_at::<crate::units::player_lists::EeUnitsPlayerLists>(lists as usize) }
-                    .off_map(crate::units::player_lists::OffMapOp::Add { unit, x: tx, y: ty, time: time as u32 });
-            }
+            crate::units::player_lists::player_off_map(
+                player,
+                crate::units::player_lists::OffMapOp::Add { unit, x: tx, y: ty, time: time as u32 },
+            );
             0
         }
         EE_UNITS_EU_CONTINENT_BY_ID => continent_by_id(b as u16),
@@ -2225,7 +2209,6 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
 
 /// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
 pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::world::unit_arrays::mut_at;
     let class_type_of = |cls: u64| class_fields_opt(cls).map_or(0, |k| k.mUnitType);
     match op {
         // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
@@ -2284,8 +2267,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             ))
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_POST_LOAD => {
-            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            unsafe { preload_post(0x404, a, b as i32) };
+            preload_post(0x404, a, b as i32);
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_POST_UNLOAD => {
@@ -2293,8 +2275,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 crate::units::obj_fields::with_ghost(ghost, |g| (g.fields.mPlayer.raw() as u64, g.fields.mUnitClass))
                     .unwrap_or((0, None));
             let class = class_type_of(crate::units::rec::class_handle(cls_id)) as i32;
-            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            unsafe { preload_post(0x409, player, class) };
+            preload_post(0x409, player, class);
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
@@ -2311,8 +2292,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         crate::units::ghost_body::EE_UNITS_GHOST_IS_EDGE_TILE => Some(i64::from(is_edge_tile(b as i32, c as i32))),
         // gGhostUnitsChanged = b != 0 (its storage: ee_game gamecpp globals.rs)
         crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            *unsafe { mut_at::<bool>((crate::host::game().g_ghost_units_changed)() as usize) } = b != 0;
+            (crate::host::game().g_set_ghost_units_changed)(b != 0);
             Some(0)
         }
         _ => None,
@@ -2365,7 +2345,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 ))
                 .mDamageEffect
                 .raw() as u64;
-                create_unit_effect(a, fx, 0, false);
+                create_unit_effect(a, fx, None, false);
                 0
             }
             EE_UNITS_UB_ENERGY_WALL => {
@@ -2374,8 +2354,11 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 } else {
                     crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
                 } as u32;
-                let out = std::ptr::addr_of_mut!((*cx(a)).mFireEffect) as u64;
-                create_unit_effect(a, graphic_effect(id), out, false);
+                let mut handle = 0u32;
+                create_unit_effect(a, graphic_effect(id), Some(&mut handle), false);
+                if handle != 0 {
+                    with_unit_mut(a, |u| u.complex.mFireEffect.mValue = handle);
+                }
                 0
             }
             EE_UNITS_UB_TILE_VISIBILITY => i64::from(tile_visibility(crate::units::rec::unit_tile_handle(a), b)),
@@ -2898,7 +2881,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             create_unit_effect(
                 a,
                 graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter as u32),
-                std::ptr::addr_of_mut!(handle) as u64,
+                Some(&mut handle),
                 true,
             );
             0
