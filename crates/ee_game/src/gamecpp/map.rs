@@ -628,8 +628,7 @@ fn map_register_terrain_sets(m: P) {
         let terrain = db_media::terrain_get(i as i32);
         let textures = (terrain != 0).then(|| {
             let tf = crate::gamecpp::records::terrain(terrain);
-            let refs = ee_render::ge::game_hosts::GE_TEXTURE_REFS;
-            TerrainTextureSet::new(tf.mColumns as u32, tf.mRows as u32, tf.mTextureTileCoverage as u32, refs)
+            TerrainTextureSet::new(tf.mColumns as u32, tf.mRows as u32, tf.mTextureTileCoverage as u32)
         });
         let id = render.register_texture_set(textures);
         if let Some(set) = render.texture_set_mut(id) {

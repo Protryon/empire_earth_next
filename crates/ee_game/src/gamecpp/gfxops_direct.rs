@@ -79,9 +79,6 @@ mod stubs {
     pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
         0
     }
-    pub(crate) fn load_texture(_: *const c_char, _: *const c_void) -> P {
-        0
-    }
     pub(crate) fn weapon_point(_: P, _: i32, _: P, _: P, _: bool) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -133,7 +130,6 @@ mod imp {
     use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
     use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
     use ee_render::ge::smallobj::ee_ge_win_size;
-    use ee_render::ge::texobj::ee_ge_texman_load;
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
     use ee_render::gfx::effect_reads::Gobj;
     use ee_render::gfx::scene::EeGfxSceneFade;
@@ -328,7 +324,6 @@ mod imp {
         SurfaceLock(P, bool),
         SurfaceLoadPng(P, P),
         GobjFrameCount(P, usize),
-        LoadTexture(*const c_char, *const c_void),
         ScreenInfo(
             *mut ee_render::dx7::scrobj::EeDx7Screen,
             &'a mut (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>),
@@ -401,9 +396,6 @@ mod imp {
                 ) as i64,
                 GfxCmd::GobjFrameCount(gobj, idx) => {
                     ee_ge_mod_get(model(Gobj(gobj).model(idx)), EeGeModVal::FrameCount) as i64
-                }
-                GfxCmd::LoadTexture(name, desc) => {
-                    ee_ge_texman_load(plain(texture_manager()), name, desc.cast()) as i64
                 }
                 GfxCmd::ScreenInfo(dx7, out) => {
                     use ee_render::dx7::scrobj::{ee_dx7sc_flag, ee_dx7sc_mode, ee_dx7sc_mode_count, ee_dx7sc_name};
@@ -488,9 +480,6 @@ mod imp {
     }
     pub(crate) fn gobj_frame_count(gobj: P, idx: usize) -> u32 {
         exec(GfxCmd::GobjFrameCount(gobj, idx)) as u32
-    }
-    pub(crate) fn load_texture(name: *const c_char, desc: *const c_void) -> P {
-        exec(GfxCmd::LoadTexture(name, desc)) as P
     }
     pub(crate) fn dx7_screen_info(
         dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,

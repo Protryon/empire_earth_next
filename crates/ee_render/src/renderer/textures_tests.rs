@@ -56,3 +56,28 @@ fn a_refill_keeps_the_id_and_a_stale_id_finds_nothing() {
     assert_eq!(other.frame_count(gone), 0);
     assert_eq!(animated.len(), 1);
 }
+
+/// A texture the renderer loaded is found again by its cache name while one of its loads is not released (GE's
+/// cache: the first load decides); after the last release the next load makes a new one. Its name and load stay
+/// known for the session.
+#[test]
+fn a_loaded_texture_is_found_by_name_until_its_last_release() {
+    let mut animated = AnimatedTextures::default();
+    let load = TextureLoad { drop_levels: 1, mip_maps: true, opaque: false };
+    assert_eq!(animated.use_loaded("t"), None);
+    let id = animated.insert_loaded("t", load, vec![None], TextureStage::default());
+    assert_eq!(animated.use_loaded("t"), Some(id), "a second use");
+    animated.release_loaded(id);
+    assert_eq!(animated.use_loaded("t"), Some(id), "one use left, then a third");
+    animated.release_loaded(id);
+    animated.release_loaded(id);
+    assert_eq!(animated.use_loaded("t"), None, "every use released");
+    assert_eq!(animated.loaded_as(id), Some(("t", load)));
+    let again = animated.insert_loaded("t", TextureLoad::default(), vec![None], TextureStage::default());
+    assert_ne!(again, id);
+    animated.release_loaded(id);
+    assert_eq!(animated.use_loaded("t"), Some(again), "a released id's release leaves the new load alone");
+    let other = animated.insert(vec![None], 0, TextureStage::default());
+    assert_eq!(animated.loaded_as(other), None);
+    animated.release_loaded(other);
+}

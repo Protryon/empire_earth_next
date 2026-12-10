@@ -24,9 +24,11 @@ use ee_render::gfx::fill::{
     EeGfxFillUnit, FillHost,
 };
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
+use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
+use ee_render::renderer::textures::AnimatedTextureId;
 
 use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::{
@@ -35,8 +37,7 @@ use ee_render::geval::viewport_ffi::{
 
 use super::music_io::EeGamecppMusicMembers;
 use super::rast::{
-    game_viewport, rast, rear_clipping, tex_reference, tex_stage, view_rectangle, world_render_terrain,
-    world_render_terrain_mut, world_terrain, TexStage,
+    game_viewport, rast, rear_clipping, view_rectangle, world_render_terrain, world_render_terrain_mut, world_terrain,
 };
 use super::records::dop;
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
@@ -143,9 +144,9 @@ static FRAME_COUNTER: Mutex<u32> = Mutex::new(0);
 /// Fn10C036's and Fn10E8D1's `static unsigned long sLastTime = TMGetTime()`
 static SCENE_LAST: Mutex<Option<u32>> = Mutex::new(None);
 static TERRAIN_LAST: Mutex<Option<u32>> = Mutex::new(None);
-/// The space-cliff textures (was gU4E8EF0, 0x4e8ef0; loaded once by LoadCliffTextures, referenced, handed to the
-/// terrain mesh; dereferenced at the graphics shutdown).
-pub(crate) static CLIFF_TEXTURES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// The space-cliff textures (was gU4E8EF0, 0x4e8ef0; the renderer's, loaded once by LoadCliffTextures and kept for
+/// the session, handed to the terrain mesh).
+pub(crate) static CLIFF_TEXTURES: Mutex<Vec<Option<AnimatedTextureId>>> = Mutex::new(Vec::new());
 /// `sSceneInitialised` (0x529064) and the scene's bitmap `sU529060`
 static SCENE_INITIALISED: AtomicBool = AtomicBool::new(false);
 static SCENE_BITMAP: AtomicUsize = AtomicUsize::new(0);
@@ -182,20 +183,6 @@ struct FrameInfo {
     fighting: f32,
     frame: u32,
     ambient: bool,
-}
-
-/// `GETextureDescription` (lle/GETextureManager.h), member for member.
-#[repr(C)]
-struct TextureDescription {
-    surface_volatility: u32,
-    frame_format: u32,
-    pixel_depth: u32,
-    mip_levels_to_drop: i32,
-    is_3d_renderable: bool,
-    transparency: bool,
-    has_alpha: bool,
-    mip_maps: bool,
-    use_texture_pack: bool,
 }
 
 fn now() -> u32 {
@@ -641,8 +628,7 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             && world_render_terrain().space_cliff_texture_count() < 1;
         let render = world_render_terrain_mut();
         if need_cliffs {
-            // SAFETY: the loaded space-cliff textures, live GE textures held for the game (`CLIFF_TEXTURES`)
-            unsafe { render.set_space_cliff_textures(&CLIFF_TEXTURES.lock().unwrap()) };
+            render.set_space_cliff_textures(&CLIFF_TEXTURES.lock().unwrap());
         }
         render.update_visible_terrain(world_terrain(), super::records::ref_of(viewport), orthographic());
         apply_lighting(EeGfxLighting::Terrain);
@@ -658,26 +644,27 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
     super::globals::set!(gCameraFollowing, true);
 }
 
-/// LoadCliffTextures: the space-cliff and cliff-edge textures loaded into gU4E8EF0 (modulated, referenced).
+/// LoadCliffTextures: the space-cliff and cliff-edge textures loaded into gU4E8EF0 (16 bits with alpha and MIP
+/// levels, modulated; the renderer's: R4.5b step 5 part 2).
 fn load_cliff_textures() {
-    let description = TextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
+    let load = EeGfxTextureLoad {
         pixel_depth: 16,
         mip_levels_to_drop: 0,
-        is_3d_renderable: false,
-        transparency: false,
+        frame_format: 0,
+        volatility: 1,
         has_alpha: true,
         mip_maps: true,
-        use_texture_pack: true,
+        alpha_mode: RO_STAGE_MODULATE as u32,
+        color_mode: RO_STAGE_MODULATE as u32,
+        min_filter: 0,
+        mag_filter: 0,
+        mip_filter: 1,
+        mip_bias: 0.0,
+        addressing: 0,
     };
+    let mut textures = CLIFF_TEXTURES.lock().unwrap();
     for name in RO_CLIFF_TEXTURES {
-        let texture =
-            super::gfxops_direct::load_texture(name.as_ptr().cast(), core::ptr::from_ref(&description).cast());
-        tex_stage(texture, TexStage::AlphaMode, RO_STAGE_MODULATE);
-        tex_stage(texture, TexStage::ColorMode, RO_STAGE_MODULATE);
-        tex_reference(texture);
-        CLIFF_TEXTURES.lock().unwrap().push(texture);
+        textures.push(super::ro_models::load_animated(&name.to_string_lossy(), &load));
     }
 }
 
@@ -1787,12 +1774,10 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_info_and_texture_description_mirror_the_cpp() {
+    fn the_frame_info_mirrors_the_cpp() {
         assert_eq!(offset_of!(FrameInfo, yaw), size_of::<usize>());
         assert_eq!(offset_of!(FrameInfo, frame), size_of::<usize>() + 8);
         assert_eq!(offset_of!(FrameInfo, ambient), size_of::<usize>() + 8 + size_of::<u32>());
-        assert_eq!(offset_of!(TextureDescription, is_3d_renderable), 4 * size_of::<i32>());
-        assert_eq!(offset_of!(TextureDescription, use_texture_pack), 4 * size_of::<i32>() + 4);
     }
 
     #[test]
