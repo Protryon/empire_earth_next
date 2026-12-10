@@ -204,26 +204,22 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
     main_form_io(file, major, minor, false)
 }
 
+#[cfg(not(test))]
 enum PwCmd {
-    #[cfg(not(test))]
     ChatLogIo(Pf, bool),
-    WorldRestore(P),
 }
 
+#[cfg(not(test))]
 fn exec_pw(cmd: PwCmd) {
-    // SAFETY: live chat log file or world restore pending handle
+    // SAFETY: live chat log file handle
     unsafe {
         match cmd {
-            #[cfg(not(test))]
             PwCmd::ChatLogIo(file, save) => {
                 if save {
                     crate::screens::chat_log_ffi::ee_screens_chat_log_save(file.0 as *mut c_void);
                 } else {
                     crate::screens::chat_log_ffi::ee_screens_chat_log_load(file.0 as *mut c_void);
                 }
-            }
-            PwCmd::WorldRestore(pending) => {
-                ee_units_world_restore(pending as *mut c_void, std::ptr::null_mut(), ee_gamecpp_pworld_host);
             }
         }
     }
@@ -506,14 +502,6 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         }
         EE_UNITS_WORLD_PART_LOAD => part(super::records::at_head_mut::<PwCtx>(ctx, 0), true, io.a, io.b != 0),
         EE_UNITS_WORLD_PART_SAVE => part(super::records::at_head_mut::<PwCtx>(ctx, 0), false, io.a, false),
-        EE_UNITS_WORLD_AFTER_LOAD => {
-            let pending = io.a as usize;
-            crate::physics::after_load_rust(Box::new(move || {
-                // SAFETY: the record world_save.rs handed over; the host takes no context at the first tick
-                exec_pw(PwCmd::WorldRestore(pending));
-            }));
-            0
-        }
         EE_UNITS_WORLD_DEBUG => {
             super::debug_out_cstr(io.list as usize as i64);
             0

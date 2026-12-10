@@ -344,8 +344,7 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
         }
     }
     if r == 0 {
-        let p = Box::into_raw(Box::new(s));
-        set(h, EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER, p as usize as i64);
+        h.register_live_state(s);
     }
     r
 }

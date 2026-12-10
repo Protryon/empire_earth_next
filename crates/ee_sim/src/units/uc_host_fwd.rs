@@ -2084,8 +2084,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
             0
         }
         EE_COMBAT_SHOT_X_UNIT_SET => {
-            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
-            let set = unsafe { crate::units::rec::with_calamity_class(a, |c| c.mUnitSet as usize) }.unwrap_or(0);
+            let set = (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mUnitSet as usize);
             crate::app::unit_sets::ee_unit_sets_get(set) as usize as i64
         }
         EE_COMBAT_SHOT_X_PLAY => {

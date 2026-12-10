@@ -514,17 +514,15 @@ pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
     invoke_io(goal, action, targets, &mut local)
 }
 
-/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo` (clearing any raw list
-/// pointer so safe callers cannot supply an invalid pointer).
+/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo`.
 pub(crate) fn invoke_io(goal: u64, action: i32, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
-    io.list = std::ptr::null();
-    io.list_len = 0;
+    io.list.clear();
     dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
 /// Runs one body of `goal` with the registered host and a slice-backed `EeUnitsGoalIo::list`.
 pub(crate) fn invoke_list(goal: u64, action: i32, targets: (u64, u64), list: &[u64]) -> i64 {
-    let mut io = EeUnitsGoalIo { list: list.as_ptr(), list_len: list.len(), ..Default::default() };
+    let mut io = EeUnitsGoalIo { list: list.to_vec(), ..Default::default() };
     dispatch_goal(action, goal, targets, &mut io, EeUnitsGoalContext::default())
 }
 

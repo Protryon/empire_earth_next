@@ -46,7 +46,7 @@ mod sys {
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager_save;
     pub(crate) use ee_sim::scenario::sm_capture_game::ee_scenario_cap_players;
-    pub(crate) use ee_sim::units::goal_calls::ee_units_goal_new_load;
+    pub(crate) use ee_sim::units::goal_calls::new_load as goal_new_load;
     pub(crate) use ee_sim::units::goals::ee_units_unit_queue_goal;
     pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
@@ -653,12 +653,16 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
             EE_SCENARIO_CAP_SAVE_GROUPS => {
                 #[cfg(not(test))]
                 {
-                    let sg = ee_sim::units::player_objects::statistics_of(p as u64);
-                    sys::ee_units_statistics_file(
-                        &mut *sg.cast(),
-                        ee_sim::units::player_save::SaveCtx(a as usize),
-                        true,
-                    ) as i64
+                    crate::sim_world::with_world_mut(|w| {
+                        w.player_by_handle_mut(p as u64).map_or(0, |pl| {
+                            sys::ee_units_statistics_file(
+                                &mut pl.statistics,
+                                &mut pl.stats_store,
+                                ee_sim::units::player_save::SaveCtx(a as usize),
+                                true,
+                            )
+                        })
+                    }) as i64
                 }
                 #[cfg(test)]
                 0
@@ -1515,13 +1519,8 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 #[cfg(not(test))]
                 if let EeScenarioYCtx::Unit(unit) = ctx {
                     let cx = crate::gamecpp::records::complex_of(unit as usize) as u64;
-                    let empty: [*const c_void; 3] = [core::ptr::null(); 3];
-                    let goal = sys::ee_units_goal_new_load(
-                        ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
-                        false,
-                        cx,
-                        empty.as_ptr().cast_mut().cast(),
-                    );
+                    let goal =
+                        sys::goal_new_load(ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &[]);
                     sys::ee_units_unit_queue_goal(cx, goal as u64, 0);
                 }
                 0
