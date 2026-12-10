@@ -39,16 +39,16 @@ fn cp_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
 pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
         EE_AI_UNITS_HOST_STATE => {
-            let cur = crate::cp::objects::with_objects(me as u64, |o| o.mUnitsState.raw());
-            if cur != 0 {
-                cur as i64
-            } else {
-                let state = ee_ai_units_state_new();
-                crate::cp::objects::with_objects(me as u64, |o| {
-                    o.mUnitsState = crate::cp::objects::CpUnitsStateHandle::from_ptr(state);
-                    o.mUnitsState.raw() as i64
-                })
-            }
+            // the state's id crosses the host's integer answer (`units_bind::state_of` decodes it)
+            let state = match crate::cp::objects::with_objects(me as u64, |o| o.mUnitsState) {
+                Some(id) => id,
+                None => {
+                    let id = ee_ai_units_state_new();
+                    crate::cp::objects::with_objects(me as u64, |o| o.mUnitsState = Some(id));
+                    id
+                }
+            };
+            state.to_raw() as i64
         }
         // the computer player's DetachUnitFromAI (EEComputerPlayer's)
         EE_AI_UNITS_HOST_DETACH => {

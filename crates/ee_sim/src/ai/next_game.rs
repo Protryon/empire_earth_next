@@ -128,9 +128,9 @@ pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
 /// shared random seed, the inputs processed
 pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
-/// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
-pub(crate) fn units_state_of(me: CpHandle) -> *mut c_void {
-    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState.as_ptr())
+/// Computer player `me`'s per-unit state (`mUnitsState`; None: none).
+pub(crate) fn units_state_of(me: CpHandle) -> Option<crate::ai::units_state::UnitsStateId> {
+    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState)
 }
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.

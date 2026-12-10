@@ -132,8 +132,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // the player's own
     unsafe {
         use crate::units::player_objects::{
-            AtcHandle, ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle,
-            TechTreeHandle, UnitSetHandle,
+            ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle, UnitSetHandle,
         };
         let o = objects(p);
         let atc = |i: i64| &mut (*o).mAirTraffic[i as usize];
@@ -145,15 +144,24 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED => (*o).mSelectedViewedUnit = RtsUnitHandle::from_raw(a as usize),
             EE_UNITS_PLAYER_BODY_SET_VIEWED => (*o).mViewedUnit = RtsUnitHandle::from_raw(a as usize),
             EE_UNITS_PLAYER_BODY_LAST_UNIT => return Some((*o).mLastUnit.raw() as i64),
-            EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = AtcHandle::from_raw(a as usize),
-            EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete((*atc(b)).as_ptr()),
-            EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
-                return Some(crate::units::atc::host_repair_pointers((*atc(b)).as_ptr()) as i64)
+            // the control's id crosses the body's integer argument (`EE_UNITS_PLAYER_BODY_ATC_NEW`'s `to_raw`)
+            EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = crate::ids::AtcId::from_raw(a as u64),
+            EE_UNITS_PLAYER_BODY_ATC_DELETE => {
+                if let Some(id) = *atc(b) {
+                    crate::units::atc::delete(id);
+                }
             }
-            EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::host_update((*atc(b)).as_ptr()),
+            EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
+                return Some((*atc(b)).map_or(0, |id| crate::units::atc::host_repair_pointers(id) as i64))
+            }
+            EE_UNITS_PLAYER_BODY_ATC_UPDATE => {
+                if let Some(id) = *atc(b) {
+                    crate::units::atc::host_update(id);
+                }
+            }
             EE_UNITS_PLAYER_BODY_STORE_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
             EE_UNITS_PLAYER_BODY_HEALED_CLEAR => (*o).mHealedUnitSet = UnitSetHandle::NONE,
-            EE_UNITS_PLAYER_BODY_TECH_NULL => (*o).mTechnologies = TechTreeHandle::NONE,
+            EE_UNITS_PLAYER_BODY_TECH_NULL => (*o).mTechnologies = None,
             EE_UNITS_PLAYER_BODY_TECH_NEW
             | EE_UNITS_PLAYER_BODY_TECH_COPY
             | EE_UNITS_PLAYER_BODY_TECH_DELETE
@@ -168,12 +176,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 use crate::tech::nodes::EeTechTreeOp;
                 use crate::tech::tree_objects as to;
                 let tb = to::tree_bodies()?;
-                let slot = std::ptr::addr_of_mut!((*o).mTechnologies).cast::<u64>();
-                let tree = *slot as usize;
+                let tree = to::tree_raw((*o).mTechnologies);
                 // the statements' nodes are the tree's
                 let node = |id: i64| to::tree_get(tree, id as i32).expect("the tree's tech node");
                 match op {
-                    EE_UNITS_PLAYER_BODY_TECH_NEW => *slot = (tb.new)() as u64,
+                    // the new tree's id crosses the bodies' integer answer (`to_raw`)
+                    EE_UNITS_PLAYER_BODY_TECH_NEW => {
+                        (*o).mTechnologies = crate::ids::TechTreeId::from_raw((tb.new)() as u64)
+                    }
                     EE_UNITS_PLAYER_BODY_TECH_COPY => (tb.copy_global)(tree),
                     EE_UNITS_PLAYER_BODY_TECH_DELETE => (tb.delete)(tree),
                     EE_UNITS_PLAYER_BODY_TECH_OBSOLETE => return Some(i64::from(to::is_obsolete(node(b)))),
@@ -326,7 +336,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return Some(i64::from(crate::app::teams_ffi::ee_app_teams_contains(b as usize, c as u32)))
             }
             EE_UNITS_PLAYER_BODY_PATROL_NEAREST => {
-                return Some(crate::units::patrol_group::ee_units_pg_nearest(ptr(a), b as i32, c as i32) as usize as i64)
+                return Some(crate::units::patrol_group::ee_units_pg_nearest(a, (b as i32, c as i32)) as i64)
             }
             // an upgrade's (EEUnitStats') terrain mask, button loads, class's unit type
             EE_UNITS_PLAYER_BODY_TERRAIN_MASK
@@ -1241,7 +1251,7 @@ pub fn player(
                 EE_UNITS_PLAYER_TECH_OBSOLETE, EE_UNITS_PLAYER_UNIT_NODE,
             };
             let a = io.i;
-            let tree = (*objects(p)).mTechnologies.raw();
+            let tree = to::tree_raw((*objects(p)).mTechnologies);
             let get = |id: i64| to::tree_get(tree, id as i32);
             // a node statement's node (the callers pass a live one)
             let node = |h: i64| to::from_handle(h).expect("a live tech node");
@@ -1271,7 +1281,7 @@ pub fn player(
                 EE_UNITS_PLAYER_UNIT_NODE => {
                     let t = crate::world::WorldRead::begin();
                     let u = crate::units::rec::unit_view(&t, a[0] as u64)?;
-                    let owner = (*objects(u.player()?.handle())).mTechnologies.raw();
+                    let owner = to::tree_raw((*objects(u.player()?.handle())).mTechnologies);
                     return Some(to::handle(to::tree_get(owner, u.class()?.technology() as i32)));
                 }
                 _ => {}
@@ -1495,12 +1505,14 @@ pub fn save(
         EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
         EE_UNITS_PLAYER_SAVE_X_TECH_NULL => {
             crate::units::player::with_player_mut(p, |pl| {
-                pl.objects.mTechnologies = crate::units::player_objects::TechTreeHandle::NONE;
+                pl.objects.mTechnologies = None;
             });
         }
         EE_UNITS_PLAYER_SAVE_X_TECH_INDEX | EE_UNITS_PLAYER_SAVE_X_TECH_PLAYER => {
             // SetPlayerIndex(mPlayerID), SetPlayer(this) (its index too)
-            let tree_h = crate::units::player::with_player(p, |pl| pl.objects.mTechnologies.raw() as u64)?;
+            let tree_h = crate::units::player::with_player(p, |pl| {
+                crate::tech::tree_objects::tree_raw(pl.objects.mTechnologies) as u64
+            })?;
             let id = {
                 let w = crate::world::WorldRead::begin();
                 crate::world::PlayerView::of(&w, p)?.id() as i32
@@ -1523,12 +1535,14 @@ pub fn save(
                 EE_UNITS_PLAYER_SAVE_X_TECH_NEW => {
                     let new_tree = (tb.new)();
                     crate::units::player::with_player_mut(p, |pl| {
-                        pl.objects.mTechnologies =
-                            crate::units::player_objects::TechTreeHandle::from_ptr(new_tree as *mut _);
+                        // the new tree's id crosses the bodies' integer answer (`to_raw`)
+                        pl.objects.mTechnologies = crate::ids::TechTreeId::from_raw(new_tree as u64);
                     });
                 }
                 _ => {
-                    let tree = crate::units::player::with_player(p, |pl| pl.objects.mTechnologies.raw())?;
+                    let tree = crate::units::player::with_player(p, |pl| {
+                        crate::tech::tree_objects::tree_raw(pl.objects.mTechnologies)
+                    })?;
                     match op {
                         EE_UNITS_PLAYER_SAVE_X_TECH_COPY => (tb.copy_global)(tree),
                         EE_UNITS_PLAYER_SAVE_X_TECH_DELETE => (tb.delete)(tree),
@@ -1543,7 +1557,7 @@ pub fn save(
         }
         EE_UNITS_PLAYER_SAVE_TECH_PRESENT => {
             return Some(i32::from(
-                crate::units::player::with_player(p, |pl| !pl.objects.mTechnologies.is_null()).unwrap_or(false),
+                crate::units::player::with_player(p, |pl| pl.objects.mTechnologies.is_some()).unwrap_or(false),
             ));
         }
         EE_UNITS_PLAYER_SAVE_X_PATROL_NEW => io.i = crate::units::patrol_group::ee_units_pg_new() as i64,

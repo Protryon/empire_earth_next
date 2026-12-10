@@ -7,7 +7,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::ClassId;
+use crate::ids::{ClassId, DoppelgangerId, GhostId};
 use crate::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
@@ -64,11 +64,6 @@ impl EeUnitsGhostFields {
 }
 
 impl EeUnitsDopFields {
-    /// The record of the doppelganger `handle` (an `EEDoppelganger*`).
-    pub fn of(handle: u64) -> *mut EeUnitsDopFields {
-        handle as usize as *mut EeUnitsDopFields
-    }
-
     /// Transitional handle of `mTile` (0 when none).
     pub fn tile_handle(&self) -> u64 {
         let Some(idx) = self.mTile else { return 0 };
@@ -84,16 +79,6 @@ impl EeUnitsDopFields {
         } else {
             crate::world::game_hooks::with_world(|w| w.map().and_then(|m| m.array_index_of_handle(handle)))
         };
-    }
-}
-
-impl EeUnitsComplexDopFields {
-    /// The record of the complex doppelganger `handle` (an `EEDoppelganger*`): the second base, right after
-    /// `EEDoppelganger` (its [`EeUnitsDopFields`]; EEComplexUnit.cpp asserts it).
-    pub fn of(handle: u64) -> *mut EeUnitsComplexDopFields {
-        let at = std::mem::size_of::<EeUnitsDopFields>();
-        (handle as usize + at.next_multiple_of(std::mem::align_of::<EeUnitsComplexDopFields>()))
-            as *mut EeUnitsComplexDopFields
     }
 }
 
@@ -158,58 +143,57 @@ impl Default for EeUnitsDopFields {
     }
 }
 
-/// Rust-owned `EEDoppelganger` / `EEComplexDoppelganger` allocation (`EeUnitsDopFields` at offset 0, followed by
-/// `EeUnitsComplexDopFields` at the C++ second-base alignment).
-#[repr(C)]
+/// Rust-owned `EEDoppelganger` / `EEComplexDoppelganger` (its base record, then the complex one's).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DoppelgangerObj {
     pub base: EeUnitsDopFields,
     pub complex: EeUnitsComplexDopFields,
 }
 
-/// Allocates a Rust-owned [`DoppelgangerObj`] in [`World`](crate::world::World) and returns its stable handle address.
+/// The doppelganger an integer handle names (the doppelganger managers' and units' integer channels carry a
+/// [`DoppelgangerId`] as its `to_raw`): checked, None for 0 or a handle that never named one.
+pub fn doppelganger_id(handle: u64) -> Option<DoppelgangerId> {
+    DoppelgangerId::from_raw(handle)
+}
+
+/// Allocates a Rust-owned [`DoppelgangerObj`] in [`World`](crate::world::World) and returns its integer handle
+/// (the id's `to_raw`).
 pub fn new_doppelganger(is_complex: bool) -> u64 {
-    let mut obj = Box::new(DoppelgangerObj::default());
+    let mut obj = DoppelgangerObj::default();
     obj.base.mIsComplex = is_complex;
-    crate::world::game_hooks::with_world_mut(|w| w.register_doppelganger(obj))
+    crate::world::game_hooks::with_world_mut(|w| w.register_doppelganger(obj)).to_raw()
 }
 
 /// Shared checked access to a live [`DoppelgangerObj`] by handle.
 pub fn with_doppelganger<R>(handle: u64, f: impl FnOnce(&DoppelgangerObj) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.doppelganger(handle).map(f))
+    let id = doppelganger_id(handle)?;
+    crate::world::game_hooks::with_world(|w| w.doppelganger(id).map(f))
 }
 
 /// Mutable checked access to a live [`DoppelgangerObj`] by handle.
 pub fn with_doppelganger_mut<R>(handle: u64, f: impl FnOnce(&mut DoppelgangerObj) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.doppelganger_mut(handle).map(f))
+    let id = doppelganger_id(handle)?;
+    crate::world::game_hooks::with_world_mut(|w| w.doppelganger_mut(id).map(f))
 }
 
-/// Returns the stable raw pointer of a live [`DoppelgangerObj`] for transitional FFI callbacks.
-pub fn doppelganger_ptr(handle: u64) -> *mut std::ffi::c_void {
-    if handle == 0 {
-        return std::ptr::null_mut();
-    }
-    crate::world::game_hooks::with_world(|w| {
-        w.doppelganger(handle).map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(obj).cast_mut().cast())
-    })
+/// Sets the doppelganger `handle`'s tile (`mTile`) from a tile handle (0, or a tile off the map, clears it).
+pub fn set_doppelganger_tile(handle: u64, tile: u64) {
+    let Some(id) = doppelganger_id(handle) else { return };
+    crate::world::game_hooks::with_world_mut(|w| {
+        let index = if tile == 0 { None } else { w.map().and_then(|m| m.array_index_of_handle(tile)) };
+        if let Some(d) = w.doppelganger_mut(id) {
+            d.base.mTile = index;
+        }
+    });
 }
 
 /// Removes and returns a live [`DoppelgangerObj`] by handle.
-pub fn remove_doppelganger(handle: u64) -> Option<Box<DoppelgangerObj>> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.remove_doppelganger(handle))
+pub fn remove_doppelganger(handle: u64) -> Option<DoppelgangerObj> {
+    let id = doppelganger_id(handle)?;
+    crate::world::game_hooks::with_world_mut(|w| w.remove_doppelganger(id))
 }
 
-/// Rust-owned `EEGhostUnit` allocation (`EeUnitsGhostFields` at offset 0, followed by `GeTransformation`).
-#[repr(C)]
+/// Rust-owned `EEGhostUnit` (its record, then its transformation).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GhostObj {
     pub fields: EeUnitsGhostFields,
@@ -222,44 +206,34 @@ impl Default for GhostObj {
     }
 }
 
-/// Allocates a Rust-owned [`GhostObj`] in [`World`](crate::world::World) and returns its stable handle address.
+/// The ghost an integer handle names (the ghost hosts' integer channels carry a [`GhostId`] as its `to_raw`):
+/// checked, None for 0 or a handle that never named one.
+pub fn ghost_id(handle: u64) -> Option<GhostId> {
+    GhostId::from_raw(handle)
+}
+
+/// Allocates a Rust-owned [`GhostObj`] in [`World`](crate::world::World) and returns its integer handle (the id's
+/// `to_raw`).
 pub fn new_ghost() -> u64 {
-    let obj = Box::new(GhostObj::default());
-    crate::world::game_hooks::with_world_mut(|w| w.register_ghost(obj))
+    crate::world::game_hooks::with_world_mut(|w| w.register_ghost(GhostObj::default())).to_raw()
 }
 
 /// Shared checked access to a live [`GhostObj`] by handle.
 pub fn with_ghost<R>(handle: u64, f: impl FnOnce(&GhostObj) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| w.ghost(handle).map(f))
+    let id = ghost_id(handle)?;
+    crate::world::game_hooks::with_world(|w| w.ghost(id).map(f))
 }
 
 /// Mutable checked access to a live [`GhostObj`] by handle.
 pub fn with_ghost_mut<R>(handle: u64, f: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.ghost_mut(handle).map(f))
-}
-
-/// Returns the stable raw pointer of a live [`GhostObj`] for transitional FFI callbacks.
-pub fn ghost_ptr(handle: u64) -> *mut std::ffi::c_void {
-    if handle == 0 {
-        return std::ptr::null_mut();
-    }
-    crate::world::game_hooks::with_world(|w| {
-        w.ghost(handle).map_or(std::ptr::null_mut(), |obj| std::ptr::from_ref(obj).cast_mut().cast())
-    })
+    let id = ghost_id(handle)?;
+    crate::world::game_hooks::with_world_mut(|w| w.ghost_mut(id).map(f))
 }
 
 /// Removes and returns a live [`GhostObj`] by handle.
-pub fn remove_ghost(handle: u64) -> Option<Box<GhostObj>> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| w.remove_ghost(handle))
+pub fn remove_ghost(handle: u64) -> Option<GhostObj> {
+    let id = ghost_id(handle)?;
+    crate::world::game_hooks::with_world_mut(|w| w.remove_ghost(id))
 }
 
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
@@ -278,13 +252,6 @@ mod tests {
     #[test]
     fn the_records_have_the_c_layout_of_their_members() {
         let ptr = size_of::<usize>();
-        assert_eq!(offset_of!(GhostObj, fields), 0);
-        assert_eq!(offset_of!(GhostObj, transformation), size_of::<EeUnitsGhostFields>());
-        assert_eq!(offset_of!(DoppelgangerObj, base), 0);
-        assert_eq!(
-            offset_of!(DoppelgangerObj, complex),
-            size_of::<EeUnitsDopFields>().next_multiple_of(std::mem::align_of::<EeUnitsComplexDopFields>())
-        );
         assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), ptr);
         assert!(offset_of!(EeUnitsComplexDopFields, mIsFoundation) > offset_of!(EeUnitsComplexDopFields, mFrame));
     }
@@ -299,21 +266,16 @@ mod tests {
     #[test]
     fn world_owns_doppelgangers_and_ghosts() {
         let mut w = crate::world::World::new();
-        assert!(w.doppelganger(0).is_none());
-        assert!(w.ghost(0).is_none());
-
-        let mut dop = Box::new(DoppelgangerObj::default());
+        let mut dop = DoppelgangerObj::default();
         dop.base.mIsComplex = true;
         let dh = w.register_doppelganger(dop);
-        assert_ne!(dh, 0);
         assert_eq!(w.doppelganger(dh).map(|d| d.base.mIsComplex), Some(true));
         w.doppelganger_mut(dh).unwrap().complex.mTileX = 12;
         assert_eq!(w.doppelganger(dh).map(|d| d.complex.mTileX), Some(12));
         assert!(w.remove_doppelganger(dh).is_some());
         assert!(w.doppelganger(dh).is_none());
 
-        let gh = w.register_ghost(Box::new(GhostObj::default()));
-        assert_ne!(gh, 0);
+        let gh = w.register_ghost(GhostObj::default());
         w.ghost_mut(gh).unwrap().fields.mCanPlace = true;
         assert_eq!(w.ghost(gh).map(|g| g.fields.mCanPlace), Some(true));
         assert!(w.remove_ghost(gh).is_some());

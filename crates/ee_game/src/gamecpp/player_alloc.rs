@@ -18,7 +18,7 @@ pub enum NewKind {
 #[cfg(not(test))]
 mod game {
     use super::{NewKind, P};
-    use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
+    use ee_base::ustring::EeUStringObj;
     use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
     use ee_sim::world::player::Player;
     use std::ffi::c_void;
@@ -31,13 +31,14 @@ mod game {
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
     pub fn new(kind: NewKind, name: P, id: u32) -> P {
         let mut player = Box::new(Player::new());
-        use ee_sim::units::player_objects::{UStringHandle, UWideStringHandle};
-        player.names.mName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
+        use ee_sim::units::player_objects::UStringHandle;
+        use ee_sim::wide_text::WideText;
+        player.names.mName = WideText::new();
         player.names.mCivilizationFile = UStringHandle::from_ptr(EeUStringObj::new().rec);
-        player.names.mHumanName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
-        player.civilization.mName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
+        player.names.mHumanName = WideText::new();
+        player.civilization.mName = WideText::new();
         crate::civilization::ee_gamecpp_civ_init(std::ptr::from_mut(&mut player.civilization).cast());
-        player.statistics.mName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
+        player.statistics.mName = WideText::new();
         ee_sim::units::player_events::ee_units_events_init(
             &mut player.events,
             crate::gamecpp::player_hosts::ee_plcpp_events_host,
@@ -49,7 +50,7 @@ mod game {
         crate::rts::units::ffi::ee_rts_player_reset(pv);
         if name != 0 {
             let pl = player_mut(p);
-            pl.names.mName.as_obj().assign(crate::gamecpp::wstr::obj(name));
+            pl.names.mName.assign_bytes(&crate::gamecpp::wstr::bytes(name));
             pl.rts.mPlayerID = id as _;
             pl.rts.mSaveVisMap = id != 0;
         }
@@ -65,7 +66,7 @@ mod game {
             NewKind::Human => {
                 let pl = player_mut(p);
                 pl.kind.mKind = EeUnitsPlayerKindTag::Human;
-                pl.names.mHumanName.as_obj().assign_str("");
+                pl.names.mHumanName.assign_str("");
                 pl.objects.mHumanPlayer = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(pv.cast());
             }
             NewKind::Computer => ee_sim::cp::player_game::ee_cp_pl_construct(player_mut(p)),
@@ -98,15 +99,10 @@ mod game {
             &mut pl.events,
             crate::gamecpp::player_hosts::ee_plcpp_events_host,
         );
-        // SAFETY: owned UString/UWideString records allocated in `new`, not used after
-        unsafe {
-            pl.statistics.mName.as_obj().free();
-            pl.civilization.mName.as_obj().free();
-            ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
-            pl.names.mHumanName.as_obj().free();
-            pl.names.mCivilizationFile.as_obj().free();
-            pl.names.mName.as_obj().free();
-        }
+        // the texts are the records' own (dropped with the player); the UString record was allocated in `new`
+        ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
+        // SAFETY: the owned UString record allocated in `new`, not used after
+        unsafe { pl.names.mCivilizationFile.as_obj().free() };
         // Take ownership out of `World` (whether placed in `players` or still in `unplaced_players`) and drop it.
         let _ = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p));
     }

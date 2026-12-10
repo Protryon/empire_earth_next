@@ -94,7 +94,7 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
-            use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
+            use ee_base::ustring::EeUWideStringObj;
             use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
             // SAFETY: the statement's live spec p1
             let file = unsafe { core::ffi::CStr::from_ptr(ee_base::fs::spec::file_name(p[1] as *const c_void)) };
@@ -106,8 +106,7 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
                 if op == EE_SCREENS_SELTX_NAME_CHANGED {
                     (w.bytes() != name.bytes_vec().as_slice()) as i64
                 } else {
-                    // SAFETY: both strings live
-                    unsafe { ee_uwstring_assign(name.as_ptr(), w.rec) };
+                    name.assign_bytes(w.bytes());
                     0
                 }
             })

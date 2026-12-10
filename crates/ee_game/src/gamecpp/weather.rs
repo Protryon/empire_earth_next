@@ -17,7 +17,7 @@ use ee_base::math::um;
 use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
-use ee_sim::astar::request::{ee_path_request_dereference, ee_path_request_done, path_tiles};
+use ee_sim::astar::request::{dereference, is_done, path_tiles};
 use ee_sim::astar::storage::AStarRect;
 
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
@@ -339,8 +339,7 @@ fn cancel_request(s: P) {
     let r = *request(s);
     if r != 0 {
         ee_sim::astar::pm::call(ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: r as u64 });
-        // SAFETY: the storm's own reference to its request (the Rust request, ee_sim astar request.rs)
-        ee_path_request_dereference(r as *mut c_void);
+        dereference(r as u64);
         *request(s) = 0;
     }
 }
@@ -375,7 +374,7 @@ fn take_path(s: P) {
     for &t in tiles.iter().rev() {
         path.push(t);
     }
-    ee_path_request_dereference(r as *mut c_void);
+    dereference(r as u64);
     *request(s) = 0;
 }
 
@@ -495,7 +494,7 @@ impl StormHost for Host {
         if r == 0 {
             None
         } else {
-            Some(ee_path_request_done(r as *const c_void))
+            Some(is_done(r as u64))
         }
     }
     fn take_path(&mut self) {

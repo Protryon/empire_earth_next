@@ -1493,21 +1493,20 @@ pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
 }
 
 pub(crate) fn sh_ghost_turns(index: u32) -> bool {
-    let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
-    let uc_ptr = r::ghost(g).class_handle() as usize;
+    let fields = ee_sim::app::ghosts::at(index as usize)
+        .and_then(|g| r::ghost(g.to_raw()))
+        .map(|o| o.fields)
+        .unwrap_or_default();
+    let uc_ptr = fields.class_handle() as usize;
     let unit_type = r::uc(uc_ptr).mUnitType as usize;
     r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
 }
 
-fn ghost_transform(index: u32) -> *mut ee_base::math::types::GeTransformation {
-    let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
-    (g + core::mem::size_of::<ee_sim::units::obj_fields::EeUnitsGhostFields>())
-        as *mut ee_base::math::types::GeTransformation
-}
-
 pub(crate) fn sh_tr_from_ghost(index: u32) {
-    // SAFETY: live ghost transformation and plain scratch slot
-    unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = *ghost_transform(index) };
+    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
+    let Some(t) = r::ghost(g.to_raw()).map(|o| o.transformation) else { return };
+    // SAFETY: plain scratch slot
+    unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = t };
 }
 
 pub(crate) fn sh_tr_orient(angle: f32) {
@@ -1523,8 +1522,10 @@ pub(crate) fn sh_tr_orient(angle: f32) {
 }
 
 pub(crate) fn sh_tr_to_ghost(index: u32) {
-    // SAFETY: live ghost transformation and plain scratch slot
-    unsafe { *ghost_transform(index) = *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
+    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
+    // SAFETY: plain scratch slot
+    let t = unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
+    ee_sim::units::obj_fields::with_ghost_mut(g.to_raw(), |o| o.transformation = t);
 }
 
 pub(crate) fn sh_editor_selected_count(_control: usize) -> u32 {
@@ -2476,13 +2477,12 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 
 pub(crate) fn mf_wonder_print(call: usize, player: i64, time: i64) {
     let fmt_rec = str_direct::scratch(S::kScratchMFFormat);
-    let name_ptr = crate::gamecpp::player_name(player as usize);
-    // SAFETY: live format string and player name
-    let (fmt, name) = unsafe {
+    let name = crate::gamecpp::player_name(player as usize);
+    // SAFETY: live format string
+    let fmt = unsafe {
         let f = ee_uwstring_text(fmt_rec);
         let fb = if f.is_null() { &[][..] } else { core::ffi::CStr::from_ptr(f).to_bytes() };
-        let nb = wstr::bytes(name_ptr);
-        (fb.to_vec(), nb)
+        fb.to_vec()
     };
     let text = format_str_ulong(&fmt, &name, time as u32);
     // SAFETY: live call text
@@ -2905,18 +2905,14 @@ fn sb_control(call: usize, ctl: i64) -> Cpp {
     unsafe { crate::screens::main_form_fields::ee_screens_status_box_control(box_, ctl) }
 }
 
-fn upgrade_name_rec(upgrade: usize) -> *mut ee_base::ustring::EeUWideString {
-    // SAFETY: live `EEUnitClassUpgrade::mName`
-    unsafe { (*rec::<EeUWideStringObj>(upgrade, Rec::UpgradeName)).rec }
+/// `EEUnitClassUpgrade::mName` (empty for an upgrade that is gone).
+fn upgrade_name(upgrade: usize) -> Vec<u8> {
+    ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.name().bytes_vec()).unwrap_or_default()
 }
 
 pub(crate) fn sb_name_empty_fill(call: usize) -> bool {
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_full(call).head.o.mUnit as usize).mStats);
-    // SAFETY: live stats name
-    unsafe {
-        let s = ee_uwstring_text(upgrade_name_rec(stats));
-        s.is_null() || *s == 0
-    }
+    upgrade_name(stats).is_empty()
 }
 
 pub(crate) fn sb_name_empty(call: usize) -> bool {
@@ -2926,19 +2922,16 @@ pub(crate) fn sb_name_empty(call: usize) -> bool {
 pub(crate) fn sb_text_stats_name(call: usize) {
     let b = box_full(call);
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(b.head.o.mUnit as usize).mStats);
-    // SAFETY: live call text and stats name
-    unsafe { ee_uwstring_assign(b.head.text.rec, upgrade_name_rec(stats)) };
+    b.head.text.assign_bytes(&upgrade_name(stats));
 }
 
 pub(crate) fn sb_text_civ(call: usize) {
     let b = box_full(call);
     let pl = r::unit_player(b.head.o.mUnit as usize);
     let civ_off = core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization);
-    // SAFETY: live `EEPlayer::mCivilization.mName`
-    unsafe {
-        let civ = (pl + civ_off) as *const EeGameCivFields;
-        ee_uwstring_assign(b.head.text.rec, (*civ).mName.as_ptr());
-    }
+    // SAFETY: live `EEPlayer::mCivilization`
+    let name = unsafe { (*((pl + civ_off) as *const EeGameCivFields)).mName.bytes_vec() };
+    b.head.text.assign_bytes(&name);
 }
 
 pub(crate) fn sb_bar_control(call: usize, ctl: i64) -> usize {
@@ -3058,19 +3051,14 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
 pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
     let unit_type = r::uc(class).mUnitType as u32;
     let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
-    // SAFETY: live upgrade name
-    unsafe {
-        let s = ee_uwstring_text(upgrade_name_rec(upgrade));
-        !s.is_null() && *s != 0
-    }
+    !upgrade_name(upgrade).is_empty()
 }
 
 pub(crate) fn sbt_text_upgrade_name(call: usize, class: i64) {
     let uc = r::uc_at(class as usize);
     let unit_type = r::uc(uc).mUnitType as u32;
     let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
-    // SAFETY: live call text and upgrade name
-    unsafe { ee_uwstring_assign(fc(call).text.rec, upgrade_name_rec(upgrade)) };
+    fc(call).text.assign_bytes(&upgrade_name(upgrade));
 }
 
 fn sbt_object_icon(call: usize, face: bool) {
@@ -3889,7 +3877,7 @@ pub(crate) fn uh_intro_media_copy() {
         // SAFETY: live scenario intro form manager (7 UWideStrings)
         unsafe {
             for (dst, src) in (*sci).mMediaStrings.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                ee_base::ustring::ee_uwstring_assign(dst.rec, src.as_ptr());
+                dst.assign_bytes(src.bytes());
             }
         }
     });

@@ -1401,13 +1401,10 @@ impl<'t> WorldView<'t> {
         let base = crate::world::game_hooks::world_lobby_options(self.object as u64) as usize;
         Record::at(base, core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64)
     }
-    /// The ghost units' count and the ghost `i` (an `EEGhostUnit*`, 0 past the end): the list is Rust's
-    /// (ee_sim app ghosts.rs); the ghosts' own lock (`mGhostUnitsLock`) is the caller's to hold
+    /// The ghost units' count: the list is Rust's (ee_sim app ghosts.rs); the ghosts' own lock
+    /// (`mGhostUnitsLock`) is the caller's to hold
     pub fn ghost_units_len(&self) -> usize {
         crate::app::ghosts::count()
-    }
-    pub fn ghost_unit_handle(&self, i: usize) -> u64 {
-        crate::app::ghosts::at(i) as u64
     }
     pub fn victory_enabled(&self) -> bool {
         read_bool_ref(&self.fields().get().mVictoryEnabled)

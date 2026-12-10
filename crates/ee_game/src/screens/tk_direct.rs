@@ -1047,17 +1047,20 @@ pub(crate) fn mf_info_set_text(rec: usize) {
     // SAFETY: the host's live call record
     let m = unsafe { (*(rec as *const FormCallHead)).o.mMessage as usize as u64 };
     let c = direct::control(rec_form(rec), crate::screens::ui_ids::EEMainGameControl::kMainGameDialogMessage as u32);
-    if let Some(obj) = ee_sim::ids::ScenarioMessageId::from_raw(m)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.as_obj()))
+    if let Some(mut obj) = ee_sim::ids::ScenarioMessageId::from_raw(m)
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.to_obj()))
     {
         label_set_wide(c, &obj);
+        // SAFETY: the copy made here, not used after
+        unsafe { obj.free() };
     }
 }
 pub(crate) fn chat_entry_text_from_dialog(entry: usize, dialog: usize) {
     if let Some(t) = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.string()))
+        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
     {
-        crate::screens::chat_log_ffi::ee_screens_chat_entry_set_text(entry, t);
+        let t = std::ffi::CString::new(t).unwrap_or_default();
+        crate::screens::chat_log_ffi::ee_screens_chat_entry_set_text(entry, t.as_ptr());
     }
 }
 /// `ee_scenario_message_free(dialog)` (the message the UI thread was posted).

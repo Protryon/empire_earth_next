@@ -8,7 +8,6 @@ use core::ptr::null_mut;
 
 use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
 use ee_sim::ids::ClassId;
@@ -76,10 +75,10 @@ impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
         )
     }
     fn name_load(&mut self) -> i32 {
-        super::uwide_file_io(self.upgrade.name_rec().cast(), self.file as usize, false)
+        self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file))
     }
     fn name_save(&mut self) -> i32 {
-        super::uwide_file_io(self.upgrade.name_rec().cast(), self.file as usize, true)
+        self.upgrade.name().save(&mut ee_base::fs::CppFile(self.file))
     }
 }
 
@@ -462,7 +461,8 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 {
                     let pl = rec::unit_player(unit_p);
                     let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                    let epoch = crate::tech_tree::objects::current_epoch(tech.raw()) as i32;
+                    let epoch =
+                        crate::tech_tree::objects::current_epoch(ee_sim::tech::tree_objects::tree_raw(tech)) as i32;
                     let rules = ee_data::ffi::game_rules();
                     let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                     let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;
@@ -528,9 +528,8 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
                 0
             }
             2 => {
-                if let Some(name_rec) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.name_rec()) {
-                    ee_uwstring_assign(name_rec, wstr::state(value as P));
-                }
+                let name = wstr::bytes(value as P);
+                ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| u.name_mut().assign_bytes(&name));
                 0
             }
             3 => {

@@ -117,9 +117,6 @@ pub struct EeCpTownObj {
     pub town: EeTownFields,
 }
 
-/// Where a town's record is in its object (the layout's `town_fields`; the area is at 0).
-pub const TOWN_FIELDS: usize = std::mem::offset_of!(EeCpTownObj, town);
-
 /// A building as the town reads it (`EEUnit` and its class; one host call).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTownUnit {

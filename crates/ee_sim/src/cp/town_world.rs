@@ -136,7 +136,7 @@ pub(crate) mod game {
                 0
             }
             town::EE_CP_TOWN_NEW_PATROL => {
-                let g = ee_units_pg_new() as usize as u64;
+                let g = ee_units_pg_new();
                 f.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(g);
                 set_town_patrol(g, true);
                 let player = f.mPlayer.raw() as u64;

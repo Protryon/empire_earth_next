@@ -1592,9 +1592,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         // gWorld.mPlayers[b] != NULL && its mComputerPlayer != NULL && that one's mUnitsState != NULL
         crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => i64::from(
             u8::try_from(b).ok().and_then(crate::ids::PlayerId::new).and_then(|pid| {
-                crate::world::game_hooks::with_world(|w| {
-                    Some(!w.player(pid)?.computer()?.objects.mUnitsState.is_null())
-                })
+                crate::world::game_hooks::with_world(|w| Some(w.player(pid)?.computer()?.objects.mUnitsState.is_some()))
             }) == Some(true),
         ),
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
@@ -1911,27 +1909,37 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
-            (crate::host::game().ee_gamecpp_state_doppelganger_push)(p(a));
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
+                (crate::host::game().ee_gamecpp_state_doppelganger_push)(d);
+            }
             0
         }
         EE_UNITS_DM_TILE_ADD => {
-            crate::units::rec::with_tile_mut(a, |t| t.add_doppelganger(b as usize));
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
+                crate::units::rec::with_tile_mut(a, |t| t.add_doppelganger(d));
+            }
             0
         }
         EE_UNITS_DM_TILE_REMOVE => {
-            (crate::host::game().ee_gamecpp_tile_remove_image)(p(a), p(b as u64));
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
+                (crate::host::game().ee_gamecpp_tile_remove_image)(p(a), d);
+            }
             0
         }
         // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
         EE_UNITS_DM_MINIMAP_ADD => {
             let u = b as u64;
             let (x, y) = with_unit(u, |unit| (unit.rts.mTileX, unit.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), p(a), x, y, c != 0, true);
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
+                (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), d, x, y, c != 0, true);
+            }
             0
         }
         EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
             let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
-            (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), p(a), b as i32, c as i32, wall, false);
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
+                (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), d, b as i32, c as i32, wall, false);
+            }
             0
         }
         // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)
@@ -2012,7 +2020,7 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             let player = crate::units::rec::unit_player_handle(u);
             let idx =
                 class_fields_opt(crate::units::rec::unit_class_handle(u)).map_or(0, |k| k.mAirTrafficType as usize - 1);
-            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx].as_ptr()) {
+            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
                 crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
             }
             0

@@ -248,7 +248,10 @@ mod imp {
                     r
                 }
                 AppCmd::StPlayerIsLocalName(pl, won) => {
-                    let pl_name = (*ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().string();
+                    let pl_name =
+                        std::ffi::CString::new((*ee_sim::units::player_objects::names_of(pl as u64)).mName.bytes_vec())
+                            .unwrap_or_default();
+                    let pl_name = pl_name.as_ptr();
                     let other = if won {
                         wstr::obj(gobj::gWonPlayerName.0 as usize).string()
                     } else {
@@ -892,11 +895,11 @@ mod imp {
             EE_UNITS_GAME_OVER_CAN_TRAIN => {
                 let pl = rec::g_player(a as usize);
                 let tech = super::super::pobj(pl).mTechnologies;
-                let citizen = if tech.is_null() {
+                let citizen = if tech.is_none() {
                     None
                 } else {
                     crate::tech_tree::objects::get(
-                        tech.raw(),
+                        ee_sim::tech::tree_objects::tree_raw(tech),
                         ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
                     )
                 };

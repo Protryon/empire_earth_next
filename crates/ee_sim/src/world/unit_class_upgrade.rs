@@ -4,14 +4,12 @@
 //! Each player owns one `UnitClassUpgrade` per unit class (`mUnitClassUpgrades[class_id]`),
 //! and every unit's `mStats` points to its player's upgrade for its class.
 
-use std::mem::{offset_of, size_of};
+use std::mem::offset_of;
 use std::sync::atomic::AtomicBool;
 
-use ee_base::ustring::{ee_uwstring_delete, EeUWideString, EeUWideStringObj};
-
 use crate::ids::ClassId;
-use crate::units::player_objects::UWideStringHandle;
 use crate::units::stats::{stats_from_fields, EeUnitStatsRecord};
+use crate::wide_text::WideText;
 use crate::world::heads::UnitClassUpgradeHead;
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class::UnitClass;
@@ -27,8 +25,8 @@ pub struct UnitClassUpgrade {
     pub fields: EeUnitsUnitClassUpgradeFields,
     pub levels: [i32; 16],
     pub total_cost: i32,
-    /// Transitional `UWideString` record handle for `mName` (`Send + Sync`, same layout as `EeUWideStringObj`).
-    name_rec: UWideStringHandle,
+    /// `mName`: the upgraded class's name (a civilization's or a scenario's rename).
+    name: WideText,
     pub is_loading_media: AtomicBool,
     pub is_loading_buttons: AtomicBool,
 }
@@ -36,7 +34,6 @@ pub struct UnitClassUpgrade {
 const _: () = {
     assert!(offset_of!(UnitClassUpgrade, links) == offset_of!(UnitClassUpgradeHead, links));
     assert!(offset_of!(UnitClassUpgrade, fields) == offset_of!(UnitClassUpgradeHead, fields));
-    assert!(size_of::<UWideStringHandle>() == size_of::<EeUWideStringObj>());
 };
 
 const _: fn() = || {
@@ -48,9 +45,6 @@ const _: fn() = || {
 };
 
 impl UnitClassUpgrade {
-    /// Byte offset of the transitional `mName` (`EeUWideStringObj`) field for screen/FX code.
-    pub const NAME_REC_OFFSET: usize = offset_of!(UnitClassUpgrade, name_rec);
-
     /// Allocates a fresh `UnitClassUpgrade` for `unit_class` with all improvement levels at 1.
     pub fn new(unit_class: Option<ClassId>) -> Box<Self> {
         let links = EeUnitsUnitClassUpgradeLinks { mUnitClass: unit_class, ..Default::default() };
@@ -59,16 +53,22 @@ impl UnitClassUpgrade {
             fields: EeUnitsUnitClassUpgradeFields::default(),
             levels: [1; 16],
             total_cost: 0,
-            name_rec: UWideStringHandle::new(),
+            name: WideText::new(),
             is_loading_media: AtomicBool::new(false),
             is_loading_buttons: AtomicBool::new(false),
         })
     }
 
-    /// Transitional `EeUWideString` record pointer for `mName`.
+    /// `mName`.
     #[inline]
-    pub fn name_rec(&self) -> *mut EeUWideString {
-        self.name_rec.as_ptr()
+    pub fn name(&self) -> &WideText {
+        &self.name
+    }
+
+    /// `mName`, to write.
+    #[inline]
+    pub fn name_mut(&mut self) -> &mut WideText {
+        &mut self.name
     }
 
     /// Reads the compact [`EeUnitStatsRecord`] snapshot from `self.fields`.
@@ -109,16 +109,6 @@ impl UnitClassUpgrade {
     #[inline]
     pub fn levels_mut(&mut self) -> &mut [i32; 16] {
         &mut self.levels
-    }
-}
-
-impl Drop for UnitClassUpgrade {
-    fn drop(&mut self) {
-        if !self.name_rec.is_null() {
-            // SAFETY: `self.name_rec` was allocated with `UWideStringHandle::new` and is owned by `self`.
-            unsafe { ee_uwstring_delete(self.name_rec.as_ptr()) };
-            self.name_rec = UWideStringHandle::null();
-        }
     }
 }
 
@@ -203,7 +193,7 @@ mod tests {
         let mut upg = UnitClassUpgrade::new(None);
         assert_eq!(upg.levels, [1; 16]);
         assert_eq!(upg.total_cost, 0);
-        assert!(!upg.name_rec().is_null());
+        assert!(!upg.name().is_null());
         upg.fields.mMaxHitPoints = 250;
         upg.fields.mCanFireOverWalls = true;
         let rec = upg.stats_record();

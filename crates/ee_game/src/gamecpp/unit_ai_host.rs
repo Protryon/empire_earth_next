@@ -127,7 +127,7 @@ fn wonder_started_chat(unit: usize, target: usize) {
     let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
     let pl = rec::unit_player(unit);
-    let pl_name = rec::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().bytes().to_vec();
+    let pl_name = rec::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.bytes_vec();
     let out = c_format(fmt.bytes(), &[Arg::Text(&pl_name), Arg::Text(name.bytes())]);
     wstr::add_chat_text(&out);
     wstr::free_wide(&mut fmt);
@@ -264,8 +264,7 @@ pub fn uh_host(op: i32, _a: u64, b: u64, c: i64, _d: i64) -> i64 {
     match op {
         EE_UNITS_UH_TILE_DOPPELGANGERS => crate::gamecpp::map::tile_doppelgangers(b as P).len() as i64,
         EE_UNITS_UH_TILE_DOPPELGANGER_UNIT => {
-            let d = crate::gamecpp::map::tile_doppelgangers(b as P)[c as usize];
-            rec::dop::unit(d) as i64
+            crate::gamecpp::map::tile_doppelgangers(b as P).get(c as usize).map_or(0, |&d| rec::dop::unit(d) as i64)
         }
         _ => 0,
     }
@@ -718,7 +717,7 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 let msg = UB_SCRATCH.with(|s| s.borrow().message.clone());
                 wstr::add_chat_line(
                     crate::gamecpp::pcolor(pl),
-                    &wstr::bytes(crate::gamecpp::player_name(pl)),
+                    &crate::gamecpp::player_name(pl),
                     &msg,
                     wstr::chat_time().wrapping_mul(2),
                     0,
@@ -817,8 +816,8 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     use ee_sim::units::ghost_body::*;
     use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;
     use ee_sim::units::ghost_more::{EE_UNITS_GHOST_M_CLASS_NAME, EE_UNITS_GHOST_M_START_FRAME};
-    let ghost = core::ptr::with_exposed_provenance_mut::<c_void>(ghost as usize);
-    let g_fields = || rec::at_head_mut::<ee_sim::units::obj_fields::EeUnitsGhostFields>(ghost as usize, 0);
+    // the ghost's record by value (`ghost` its id's `to_raw`; a gone one reads as the default)
+    let g_fields = || rec::ghost(ghost).map(|g| g.fields).unwrap_or_default();
     let ghost_model = || -> usize {
         let gf = g_fields();
         let pl = gf.mPlayer.raw() as u64;
@@ -888,10 +887,9 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             {
                 let unit_type = rec::uc(a as usize).mUnitType;
                 let handle = ee_sim::units::obj_fields::new_ghost();
-                let ptr = ee_sim::units::obj_fields::ghost_ptr(handle);
                 ee_sim::units::ghost_more::ee_units_ghost_more(
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
-                    ptr,
+                    handle,
                     core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
                     unit_type as i64,
                     c,

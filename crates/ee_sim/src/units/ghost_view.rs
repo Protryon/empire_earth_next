@@ -59,7 +59,8 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             });
         }
         // units round 19: the world's ghost list and the shutdown flag are Rust's
-        EE_UNITS_GHOST_GHOST_AT => return Some(crate::app::ghosts::ee_app_ghost_at(b as usize) as usize as i64),
+        // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
+        EE_UNITS_GHOST_GHOST_AT => return Some(crate::app::ghosts::at(b as usize).map_or(0, |g| g.to_raw() as i64)),
         EE_UNITS_GHOST_M_SHUTTING_DOWN => {
             return Some(i64::from(ee_base::util::system::ee_util_shutdown_in_progress()))
         }

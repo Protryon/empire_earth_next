@@ -438,8 +438,8 @@ pub(crate) mod game {
 
     /// `EEComplexDoppelganger`'s body `what` (`EE_UNITS_DOP_DO_*`) on `dop` (`a` the file or the unit or other
     /// doppelganger, `b`, `c` the version or the player and tile).
-    pub fn ee_units_dop_body(what: i32, dop: *mut c_void, a: *mut c_void, b: i64, c: i64) -> i64 {
-        let (d, a) = (dop as usize as u64, a as usize as u64);
+    pub fn ee_units_dop_body(what: i32, d: u64, a: *mut c_void, b: i64, c: i64) -> i64 {
+        let a = a as usize as u64;
         match what {
             EE_UNITS_DOP_DO_LOAD => return load(&mut Game, d, a, b, c),
             EE_UNITS_DOP_DO_SAVE => return save(&mut Game, d, a, b, c),

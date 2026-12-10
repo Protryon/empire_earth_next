@@ -58,7 +58,7 @@ impl Default for Series {
     }
 }
 
-use crate::units::player_objects::UWideStringHandle;
+use crate::wide_text::WideText;
 
 crate::units::player_objects::define_player_handle! {
     /// `Send`-safe opaque handle to [`EeUnitsPlayerStats`].
@@ -71,13 +71,13 @@ crate::units::player_objects::define_player_handle! {
 pub struct EeUnitsPlayerStatistics {
     pub mStats: PlayerStatsHandle,
     pub mEndTime: u32,
-    pub mName: UWideStringHandle,
+    pub mName: WideText,
 }
 
 impl Default for EeUnitsPlayerStatistics {
     /// no series, a null name handle (the test fakes' state; the constructor makes them)
     fn default() -> Self {
-        EeUnitsPlayerStatistics { mStats: PlayerStatsHandle::NONE, mEndTime: 0, mName: UWideStringHandle::null() }
+        EeUnitsPlayerStatistics { mStats: PlayerStatsHandle::NONE, mEndTime: 0, mName: WideText::null() }
     }
 }
 
