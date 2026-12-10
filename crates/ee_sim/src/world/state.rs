@@ -66,6 +66,20 @@ pub struct World {
     tech: crate::tech::store::TechStore,
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
+
+    // ---- Wave 4 Lane 2: migrated sim registries ----
+    /// Active unit lists (`mActivateQueue`, `mDeactivateQueue`, `mActiveUnits`; moved from `app::active::LISTS`).
+    pub(crate) active_lists: crate::app::active::ActiveLists,
+    /// Placement ghost unit addresses (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
+    pub(crate) app_ghosts: Vec<usize>,
+    /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
+    pub(crate) teams: crate::app::teams::Teams,
+    /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
+    pub(crate) formations: crate::formations::units::FormationStore,
+    /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
+    pub(crate) rmap_generators: Vec<crate::rmap::object::Generator>,
+    /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
+    pub(crate) update_order: crate::units::order::UpdateOrder,
 }
 
 impl Default for World {
@@ -86,6 +100,12 @@ impl Default for World {
             collision: CollisionStore::new(),
             tech: crate::tech::store::TechStore::default(),
             tick_count: 0,
+            active_lists: crate::app::active::ActiveLists::new(),
+            app_ghosts: Vec::new(),
+            teams: Vec::new(),
+            formations: crate::formations::units::FormationStore::new(),
+            rmap_generators: Vec::new(),
+            update_order: crate::units::order::UpdateOrder::new(),
         }
     }
 }
