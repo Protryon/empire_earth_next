@@ -878,6 +878,11 @@ pub fn fixture_lines() -> String {
             return String::new();
         }
         let mut out = format!("iced_top_form {}\n", m.top_form);
+        out.push_str(&format!("iced_drawn {}", m.drawn_frames));
+        for screen in &m.drawn {
+            out.push_str(&format!(" {screen:?}"));
+        }
+        out.push('\n');
         #[cfg(not(test))]
         if m.top_form != live_form && !m.stack.last().is_some_and(|&s| won::is_lobby_screen(s)) {
             return out;

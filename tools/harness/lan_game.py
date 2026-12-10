@@ -529,6 +529,32 @@ def pause_view(raw):
     return view
 
 
+def iced_drawn(raw):
+    """The fixture's 'iced_drawn <frames> <screens...>' line: the graphics thread's iced frames and the screens its
+    last one drew (None without the line)."""
+    for line in raw.splitlines():
+        part = line.split()
+        if part[:1] == ['iced_drawn'] and len(part) >= 2:
+            return int(part[1]), part[2:]
+    return None
+
+
+def wait_iced_drawn(g, screen, what, frames=3, timeout=60):
+    """Waits until the graphics thread drew `frames` more iced frames, the last with `screen` up."""
+    start = iced_drawn(g.raw())
+    if start is None:
+        raise RuntimeError(f'[{g.label}] {what}: the fixture reports no iced_drawn line')
+    end = time.monotonic() + timeout
+    while True:
+        now = iced_drawn(g.raw())
+        if now and now[0] >= start[0] + frames and screen in now[1]:
+            g.note(f'ICED {what}: frame {now[0]} drew {" ".join(now[1])}')
+            return now
+        if time.monotonic() > end:
+            raise RuntimeError(f'[{g.label}] {what}: iced_drawn {now} (from {start}) within {timeout} s')
+        time.sleep(0.2)
+
+
 def fixture_cmd(g, line, want, what, timeout=15):
     """A fixture command and its verdict."""
     seq = g.command(line)
@@ -597,6 +623,10 @@ def launch_holds(host, joiner, a, launch, summary):
         host.iced_index('return_to_game', 'the iced pause menu drawn', timeout=60)
     time.sleep(5)
     fixture_driver.pointer(host, PAUSE, *fixture_driver.PARK)   # off the menu, at one place in both runs
+    if pause_iced_on(a):
+        # the halted game draws a frame or two a second: the capture waits for frames drawn with the menu after the
+        # pointer moved (the iced_drawn line: the graphics thread's frames and the screens they drew)
+        wait_iced_drawn(host, 'PauseMenu', 'the iced pause menu drawn after the pointer moved')
     host.capture('pause-menu-mp', view=pause_view)
     fixture_game.press(host, a, {}, PAUSE, 'return_to_game', fixture_game.EV['go_return'], (GAME,), 'the pause menu closed')
 

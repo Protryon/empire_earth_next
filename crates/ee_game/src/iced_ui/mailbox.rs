@@ -405,6 +405,10 @@ pub(super) struct Mailbox {
     pub(super) outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
     pub(super) probed: Vec<Probed>,
+    /// from the graphics thread: the screens its last frame drew, bottom first, and how many frames it drew (the
+    /// fixture's `iced_drawn` line: a capture can wait for a frame that drew its screen)
+    pub(super) drawn: Vec<ScreenId>,
+    pub(super) drawn_frames: u64,
     /// from the top screen: a widget (a text input) held the keyboard focus after its last frame, so the keys are
     /// its, not the game's
     pub(super) text_focused: bool,
