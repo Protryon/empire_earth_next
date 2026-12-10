@@ -433,8 +433,7 @@ pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::Un
 /// Runs `f` on the [`UnitClass`](crate::world::UnitClass) for `class_handle`, returning `None` if absent.
 #[inline]
 pub(crate) fn with_class_ref<R>(class_handle: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    let id = crate::world::unit_class::class_id_of_handle(class_handle)?;
-    crate::world::game_hooks::with_world(|w| w.class(id).map(f))
+    crate::world::game_hooks::with_world(|w| w.class(w.unit_classes().id_of_handle(class_handle)?).map(f))
 }
 
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:

@@ -1255,13 +1255,16 @@ pub fn ee_rmap_generator_count() -> u32 {
     crate::world::game_hooks::with_world(|w| w.rmap_generators.len() as u32)
 }
 
-/// A generator's name (`display` false) or display name as a C string ("" past the end); valid until the list
-/// changes.
-pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
-    crate::world::game_hooks::with_world(|w| match w.rmap_generators.get(index as usize) {
-        Some(g) => if display { &g.display } else { &g.name }.as_ptr().cast(),
-        None => c"".as_ptr(),
-    })
+/// A generator's name (`display` false) or display name, copied as a C string ("" past the end): the caller owns it
+/// (no pointer into the list outlives the World borrow).
+pub fn generator_text(index: u32, display: bool) -> std::ffi::CString {
+    let bytes = crate::world::game_hooks::with_world(|w| {
+        w.rmap_generators
+            .get(index as usize)
+            .map(|g| Generator::text(if display { &g.display } else { &g.name }).to_vec())
+            .unwrap_or_default()
+    });
+    std::ffi::CString::new(bytes).unwrap_or_default()
 }
 
 /// Generator `index`'s display name as text (the lobby's map type column), `None` past the end.

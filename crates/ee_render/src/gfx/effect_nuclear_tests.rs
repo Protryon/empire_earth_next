@@ -42,7 +42,7 @@ impl Effect3DHost for Host {
     }
     fn texture(&mut self) -> EeGfxTexture {
         self.calls.push("texture 0".into());
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, index: u32) -> EeGfxModel {
@@ -77,7 +77,7 @@ impl Effect3DHost for Host {
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn unit_hidden(&mut self) -> bool {
         self.hidden

@@ -24,25 +24,19 @@ use crate::units::player_save::{
     EeUnitsPlayerSaveIo, PlayerSaveHost, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
     EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG,
 };
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 
-/// One host operation's values: numbers, a placement, and a list the host fills (up to `cap`, answering the full
-/// count) or reads (`cap` entries).
-#[derive(Clone, Copy, Debug)]
+/// One host operation's values: numbers, a placement, a list the host fills (all of it) or reads, and a debug
+/// line's text.
+#[derive(Clone, Debug, Default)]
 pub struct EeUnitsWorldIo {
     pub a: i64,
     pub b: i64,
     pub f: f32,
     pub v: [i64; 8],
     pub m: [f32; 16],
-    pub list: *mut u64,
-    pub cap: usize,
-}
-
-impl Default for EeUnitsWorldIo {
-    fn default() -> Self {
-        EeUnitsWorldIo { a: 0, b: 0, f: 0.0, v: [0; 8], m: [0.0; 16], list: std::ptr::null_mut(), cap: 0 }
-    }
+    pub list: Vec<u64>,
+    pub text: Vec<u8>,
 }
 
 /// Opaque context handle passed to [`EeUnitsWorldFn`].
@@ -192,31 +186,24 @@ pub trait WorldHost {
     fn ask(&mut self, op: i32, a: i64, b: i64) -> i64 {
         self.call(op, &mut EeUnitsWorldIo { a, b, ..Default::default() })
     }
-    /// A list the host fills: asked with room for 64, again with room for all when longer.
+    /// A list the host fills (all of it, answering its length).
     fn list(&mut self, op: i32, a: i64, b: i64) -> Vec<u64> {
-        let mut out = vec![0u64; 64];
-        let mut io = EeUnitsWorldIo { a, b, list: out.as_mut_ptr(), cap: out.len(), ..Default::default() };
+        let mut io = EeUnitsWorldIo { a, b, ..Default::default() };
         let n = self.call(op, &mut io).max(0) as usize;
-        if n > out.len() {
-            out = vec![0u64; n];
-            let mut io = EeUnitsWorldIo { a, b, list: out.as_mut_ptr(), cap: out.len(), ..Default::default() };
-            self.call(op, &mut io);
-        }
-        out.truncate(n);
+        let mut out = io.list;
+        out.resize(n, 0);
         out
     }
     /// The host reads `items`.
     fn give(&mut self, op: i32, a: i64, b: i64, items: &[u64]) -> i64 {
-        let mut copy = items.to_vec();
-        let mut io = EeUnitsWorldIo { a, b, list: copy.as_mut_ptr(), cap: copy.len(), ..Default::default() };
+        let mut io = EeUnitsWorldIo { a, b, list: items.to_vec(), ..Default::default() };
         self.call(op, &mut io)
     }
     fn has(&mut self, which: i64) -> bool {
         self.ask(EE_UNITS_WORLD_HAS, which, 0) != 0
     }
     fn debug(&mut self, text: &str) {
-        let c = CString::new(text).unwrap_or_default();
-        let mut io = EeUnitsWorldIo { list: c.as_ptr() as *mut u64, ..Default::default() };
+        let mut io = EeUnitsWorldIo { text: text.as_bytes().to_vec(), ..Default::default() };
         self.call(EE_UNITS_WORLD_DEBUG, &mut io);
     }
     fn unit_id(&mut self, unit: u64) -> u32 {
@@ -225,17 +212,9 @@ pub trait WorldHost {
     /// The ghost units and how many at the front are complex (`EE_UNITS_WORLD_GHOSTS`).
     fn ghosts(&mut self) -> (Vec<u64>, usize) {
         let mut io = EeUnitsWorldIo::default();
-        let mut units = vec![0u64; 64];
-        io.list = units.as_mut_ptr();
-        io.cap = units.len();
         let n = self.call(EE_UNITS_WORLD_GHOSTS, &mut io).max(0) as usize;
-        if n > units.len() {
-            units = vec![0u64; n];
-            io.list = units.as_mut_ptr();
-            io.cap = n;
-            self.call(EE_UNITS_WORLD_GHOSTS, &mut io);
-        }
-        units.truncate(n);
+        let mut units = std::mem::take(&mut io.list);
+        units.resize(n, 0);
         (units, io.a.max(0) as usize)
     }
     /// Schedules `pending` for the first tick (`EEAfterLoad`).

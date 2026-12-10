@@ -313,16 +313,13 @@ pub fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
     t.mUsingCarbon = f.mUsingCarbon;
 }
 
-fn fill(io: &mut EeUnitsWorldIo, i: usize, v: u64) {
-    if i < io.cap {
-        *super::records::at_head_mut::<u64>(io.list as P, i * core::mem::size_of::<u64>()) = v;
-    }
+/// A list's next item, in order (the list's length is the answer).
+fn fill(io: &mut EeUnitsWorldIo, v: u64) {
+    io.list.push(v);
 }
 
 fn fill_all(io: &mut EeUnitsWorldIo, items: &[P]) -> i64 {
-    for (i, &u) in items.iter().enumerate() {
-        fill(io, i, u as u64);
-    }
+    io.list = items.iter().map(|&u| u as u64).collect();
     items.len() as i64
 }
 
@@ -503,19 +500,17 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         EE_UNITS_WORLD_PART_LOAD => part(super::records::at_head_mut::<PwCtx>(ctx, 0), true, io.a, io.b != 0),
         EE_UNITS_WORLD_PART_SAVE => part(super::records::at_head_mut::<PwCtx>(ctx, 0), false, io.a, false),
         EE_UNITS_WORLD_DEBUG => {
-            super::debug_out_cstr(io.list as usize as i64);
+            ee_base::error::debug_out(&io.text);
             0
         }
         EE_UNITS_WORLD_UNIT_ID => unit_id(u) as i64,
         EE_UNITS_WORLD_CHAIN => {
-            let mut n = 0;
             let mut c = crate::gamecpp::records::world_units_first();
             while c != 0 {
-                fill(io, n, c as u64);
-                n += 1;
+                fill(io, c as u64);
                 c = crate::gamecpp::records::unit_tile_next(c);
             }
-            n as i64
+            io.list.len() as i64
         }
         EE_UNITS_WORLD_UNIT => world_unit(io.a as u32) as i64,
         EE_UNITS_WORLD_IN_CHAIN => {
@@ -544,8 +539,8 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         EE_UNITS_WORLD_FOREST_RENEWAL => cm_io::forest_next_renewal(u as u64) as i64,
         EE_UNITS_WORLD_FOREST_TILES => {
             let points = cm_io::area_tile_points(u as u64);
-            for (t, p) in points.iter().enumerate() {
-                fill(io, t, (p.x as i32 as u32 as u64) | ((p.y as i32 as u32 as u64) << 32));
+            for p in &points {
+                fill(io, (p.x as i32 as u32 as u64) | ((p.y as i32 as u32 as u64) << 32));
             }
             points.len() as i64
         }
@@ -581,26 +576,22 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
             }
             let tile = super::records::at_head_mut::<ee_sim::world::Tile>(tile as P, 0);
             if op == EE_UNITS_WORLD_TILE_UNITS {
-                for (n, &u) in tile.units().iter().enumerate() {
-                    fill(io, n, u);
-                }
+                io.list = tile.units().to_vec();
             } else {
-                tile.set_unit_at(io.b as usize, io_list(io, 1)[0]);
+                tile.set_unit_at(io.b as usize, io.list.first().copied().unwrap_or(0));
             }
             tile.units().len() as i64
         }
         EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
             let map = map();
             if op == EE_UNITS_WORLD_REGION_RESTORE {
-                let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&x| x as u32).collect();
+                let ids: Vec<u32> = io.list.iter().map(|&x| x as u32).collect();
                 let tbl = (map != 0).then(|| crate::rts::map::map_mut(map)).and_then(|m| m.unit_regions_mut());
                 return regions_restore(tbl, io.a as u32, &ids) as i64;
             }
             let tbl = (map != 0).then(|| super::map_more::map_ref(map)).and_then(|m| m.unit_regions_ref());
             let order = regions_order(tbl);
-            for (k, &v) in order.iter().enumerate() {
-                fill(io, k, v as u64);
-            }
+            io.list = order.iter().map(|&v| v as u64).collect();
             order.len() as i64
         }
         EE_UNITS_WORLD_GHOSTS => {
@@ -632,15 +623,15 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let cx = io.b as P;
     if op == EE_UNITS_WORLD_STEP_LIST {
         let ids = active_list(which);
-        for (i, &id) in ids.iter().enumerate() {
+        for &id in &ids {
             let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-            fill(io, i, unit as u64);
+            fill(io, unit as u64);
         }
         return ids.len() as i64;
     }
     if op == EE_UNITS_WORLD_STEP_SET {
         // the references UpdateActiveUnits keeps: the ops below
-        let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&u| super::unit_id(u as P) as u32).collect();
+        let ids: Vec<u32> = io.list.iter().map(|&u| super::unit_id(u as P) as u32).collect();
         active_set_list(which, &ids);
     } else if op == EE_UNITS_WORLD_STEP_DROP {
         crate::gamecpp::unit_dereference(cx);
@@ -658,22 +649,13 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     0
 }
 
-fn io_list<'a>(io: &EeUnitsWorldIo, len: usize) -> &'a [u64] {
-    if len == 0 {
-        &[]
-    } else {
-        // SAFETY: `io.list` holds at least `len` elements for the host call
-        super::slice_from_raw(io.list, len)
-    }
-}
-
 fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let pl = player(io.a as u64);
     if op == EE_UNITS_WORLD_PLAYER_UNIT {
         return if pl != 0 { player_unit(pl, io.b as u32) as i64 } else { 0 };
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_BUCKET {
-        let first = io_list(io, 1)[0] as usize;
+        let first = io.list.first().copied().unwrap_or(0) as usize;
         super::records::at_head_mut::<ee_sim::units::player_objects::EeRtsUnitBucket>(
             ee_sim::units::player_objects::buckets_of(pl) as P,
             (io.b as usize) * core::mem::size_of::<ee_sim::units::player_objects::EeRtsUnitBucket>(),
@@ -682,7 +664,7 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         return 0;
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_LIST {
-        let order: Vec<P> = io_list(io, io.cap).iter().map(|&x| x as P).collect();
+        let order: Vec<P> = io.list.iter().map(|&x| x as P).collect();
         let n = order.len();
         crate::gamecpp::records::with_units_mut(|units| {
             let ids: Vec<Option<ee_sim::ids::UnitId>> = order.iter().map(|&h| units.id_of_handle(h as u64)).collect();
@@ -700,14 +682,12 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         ends.mLastUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] });
         return 0;
     }
-    let mut n = 0;
     let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
     while owned != 0 {
-        fill(io, n, owned as u64);
-        n += 1;
+        fill(io, owned as u64);
         owned = crate::gamecpp::records::unit_next(owned);
     }
-    n as i64
+    io.list.len() as i64
 }
 
 /// 0.272/0.275: a unit a goal holds out of the world, once (simple units too: a gathered tree or mine gone).

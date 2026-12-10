@@ -922,13 +922,17 @@ fn save_operation(
 /// tick.
 pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
     let c = SaveFile { physics: p, file: file as *mut c_void };
+    // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
+    // (it loads RTSPhysics' record, never these members)
+    let mut saved = object(p).saved;
     let result = ee_sim::units::physics_save::ee_units_physics_load(
         &c as *const SaveFile as *mut c_void,
         save_operation,
-        &mut object(p).saved,
+        &mut saved,
         version.0,
         version.1,
     );
+    object(p).saved = saved;
     if result == 0 {
         ee_physics_loaded_seed(random_seed(p));
     }
@@ -938,11 +942,9 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 /// `EEPhysics::Save`: as [`physics_load`].
 pub fn physics_save(p: usize, file: usize) -> i32 {
     let c = SaveFile { physics: p, file: file as *mut c_void };
-    ee_sim::units::physics_save::ee_units_physics_save(
-        &c as *const SaveFile as *mut c_void,
-        save_operation,
-        &object(p).saved,
-    ) as i32
+    let saved = object(p).saved;
+    ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, &saved)
+        as i32
 }
 
 static LOADED_SEED: AtomicU32 = AtomicU32::new(0);

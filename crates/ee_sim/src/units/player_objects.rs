@@ -41,7 +41,7 @@ define_player_handle! {
     HumanPlayerHandle => EeCxxPlayer;
     /// Opaque handle to a `EESelectedGroup`.
     SelectedGroupHandle => EeCxxSelectedGroup;
-    /// Opaque handle to a `EEUnitSet`.
+    /// A unit set's id (`app::unit_sets::set_handle`: its table index + 1; not an address).
     UnitSetHandle => EeCxxUnitSet;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
     RtsUnitHandle => EeCxxRtsUnit;

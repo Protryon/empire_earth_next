@@ -62,7 +62,7 @@ impl Effect2DHost for Host {
         0.0
     }
     fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());
@@ -70,7 +70,7 @@ impl Effect2DHost for Host {
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn tag_count(&mut self, kind: u32) -> i32 {
         self.calls.push(format!("tags {kind}"));

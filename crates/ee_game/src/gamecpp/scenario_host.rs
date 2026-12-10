@@ -793,11 +793,8 @@ pub(crate) fn world_cu(unit: u64, op: u32, a: &[i64; 6]) -> i64 {
 pub(crate) fn world_read(op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::read_compose::{EE_SCENARIO_RX_SET_CONTAINS, EE_SCENARIO_RX_UNIT_SET};
     match op {
-        EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
-        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::ee_unit_set_contains(
-            crate::gamecpp::records::at_head_mut::<ee_sim::app::unit_sets::EeUnitSet>(a[0] as usize, 0),
-            a[1] as u32,
-        ) as i64,
+        EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::set_handle(a[0] as u32 as usize) as i64,
+        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::contains_handle(a[0] as u64, a[1] as u32) as i64,
         _ => 0,
     }
 }
@@ -924,6 +921,12 @@ fn sme_sound_path() -> Vec<u8> {
     }
 }
 
+/// The running effect's `mTechnology` (None for a dead or missing effect): the host context's `effect` is the
+/// effect's [`ScenarioElementId`](ee_sim::ids::ScenarioElementId) (raw), not its record's address.
+fn effect_technology(effect: Option<ee_sim::ids::ScenarioElementId>) -> Option<i32> {
+    ee_sim::scenario::store::with_effect(effect?, |e| e.mFields.mTechnology)
+}
+
 /// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
 pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64 {
@@ -934,8 +937,10 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
         let cx_of = |id: i64| crate::gamecpp::records::complex_of(unit(id));
         let player = |idx: i64| g_player(idx as usize);
         let tech_of = |idx: i64| (*ee_sim::units::player_objects::objects_of(player(idx) as u64)).mTechnologies;
-        let effect_tech =
-            || (*(head.ctx.effect as *const ee_sim::scenario::fields::EeScenarioEffectFields)).mTechnology;
+        let effect_tech = || {
+            effect_technology(ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64))
+                .expect("the running effect")
+        };
         match op {
             EE_SCENARIO_WX_FOUND_CAN_GATHER => {
                 #[cfg(not(test))]
@@ -1697,4 +1702,22 @@ pub(crate) fn host_players(kind: i32, single: bool, result: i32, players: Option
     exec_sc(ScCmd::CapPlayers(kind, single, result, players, seed));
     #[cfg(test)]
     let _ = (kind, single, result, players, seed);
+}
+
+#[cfg(test)]
+mod effect_tech_tests {
+    use super::*;
+
+    /// WX_TECH_NEEDS_MEDIA / WX_TECH_LOAD_MEDIA / WX_TECH_REPLACE_QUEUED read the running effect's technology from
+    /// the scenario store by its element id (the context's `effect`), as the game's runs set it.
+    #[test]
+    fn the_running_effect_s_technology_is_read_by_its_id() {
+        use ee_sim::scenario::{lists::EE_SCENARIO_LIST_EFFECTS, store};
+        let id = store::new_element(EE_SCENARIO_LIST_EFFECTS).expect("an effect");
+        store::with_effect_mut(id, |e| e.mFields.mTechnology = 37).expect("live effect");
+        assert_eq!(effect_technology(Some(id)), Some(37));
+        store::remove_element(id);
+        assert_eq!(effect_technology(Some(id)), None);
+        assert_eq!(effect_technology(None), None);
+    }
 }

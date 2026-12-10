@@ -41,7 +41,7 @@ impl Effect3DHost for Host {
         EeGfxModel::Ge(5 as *mut std::ffi::c_void)
     }
     fn texture(&mut self) -> EeGfxTexture {
-        6 as EeGfxTexture
+        EeGfxTexture::for_test(6)
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {

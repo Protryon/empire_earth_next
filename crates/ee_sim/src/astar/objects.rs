@@ -703,36 +703,6 @@ pub(crate) fn with_herd_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeHerdFie
     })
 }
 
-/// Takes the `EeHerdFields` of a live herd out of [`World::areas`](crate::world::World::areas) for borrow-free mutation.
-#[cfg(not(test))]
-pub(crate) fn take_herd_fields(handle: u64) -> Option<EeHerdFields> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = w.areas_mut();
-        let id = *store.herd_by_handle.get(&handle)?;
-        let obj = store.herds.get_mut(id)?;
-        Some(std::mem::take(&mut obj.herd))
-    })
-}
-
-/// Restores the `EeHerdFields` of a live herd into [`World::areas`](crate::world::World::areas) after mutation.
-#[cfg(not(test))]
-pub(crate) fn put_herd_fields(handle: u64, fields: EeHerdFields) {
-    if handle == 0 {
-        return;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = w.areas_mut();
-        if let Some(&id) = store.herd_by_handle.get(&handle) {
-            if let Some(obj) = store.herds.get_mut(id) {
-                obj.herd = fields;
-            }
-        }
-    });
-}
-
 /// Runs `f` on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
 pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
@@ -748,17 +718,13 @@ pub(crate) fn town_fields_get(handle: u64) -> Option<EeTownFields> {
     with_town_fields(handle, |f| *f)
 }
 
-/// Writes back the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
+/// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
-pub(crate) fn town_fields_set(handle: u64, fields: EeTownFields) {
+pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
     if handle == 0 {
-        return;
+        return None;
     }
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(obj) = w.towns_mut().get_mut(handle) {
-            obj.town = fields;
-        }
-    });
+    crate::world::game_hooks::with_world_mut(|w| w.towns_mut().get_mut(handle).map(|obj| f(&mut obj.town)))
 }
 
 /// Resolves an area handle's `mTiles` sparse-array pointer via [`World::areas`](crate::world::World::areas) /

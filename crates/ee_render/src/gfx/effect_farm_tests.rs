@@ -51,7 +51,7 @@ impl Effect3DHost for Host {
         EeGfxModel::NULL
     }
     fn texture(&mut self) -> EeGfxTexture {
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
@@ -70,7 +70,7 @@ impl Effect3DHost for Host {
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit

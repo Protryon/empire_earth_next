@@ -10,13 +10,17 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ge::texture::texture_set_slot;
-use crate::ge::viewport::GeViewport;
+use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
 use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan};
 use crate::renderer::terrain_water::{self, WATER_GRID};
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
 use ee_sim::terrain::TerrainField;
+
+/// `GETextureSet::GetTexture`'s and `GetTextureIndices`' slot of tile (x, y): the texture column and row.
+pub fn texture_set_slot(x: u32, y: u32, coverage: u32, width: u32, height: u32) -> (u32, u32) {
+    ((x / coverage) % width, (y / coverage) % height)
+}
 
 /// `GETM_VISIBLE_POINTS`: the side of the visible point arrays.
 pub const VISIBLE_SIDE: usize = 257;

@@ -133,14 +133,20 @@ fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     })
 }
 
+/// Runs `body` over the live town `town` (its area `area`). As the herd's (herd_game.rs `with_herd`): the body works
+/// on a copy of the town's record, which the World keeps meanwhile, and only the members the body changed are written
+/// back (the patrol group's holders write `mPatrolGroup` in place, from inside the body's host calls).
 fn with_town<R>(town: u64, area: u64, _f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
-    let mut fields = crate::astar::objects::town_fields_get(town).unwrap_or_default();
+    let before = crate::astar::objects::town_fields_get(town);
+    let mut fields = before.unwrap_or_default();
     let mut game = Game { town, area };
     let result = {
         let mut t = Town::new(&mut game, &mut fields);
         body(&mut t)
     };
-    crate::astar::objects::town_fields_set(town, fields);
+    if let Some(before) = before {
+        crate::astar::objects::with_town_fields_mut(town, |stored| stored.merge_changed(&before, fields));
+    }
     result
 }
 

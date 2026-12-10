@@ -691,9 +691,9 @@ pub fn ee_tech_civ_category_count() -> u32 {
     with_tables(CivTables::category_count)
 }
 
-/// `GetCategory`: the record in place, null past the categories (written only by the loads).
-pub fn ee_tech_civ_category(category: u32) -> *mut EeTechCivCategory {
-    with_tables(|t| t.category(category).map_or(std::ptr::null_mut(), |c| core::ptr::from_ref(c).cast_mut()))
+/// `GetCategory`: a copy of the record, None past the categories.
+pub fn ee_tech_civ_category(category: u32) -> Option<EeTechCivCategory> {
+    with_tables(|t| t.category(category).copied())
 }
 
 /// `GetExtraCost`
@@ -768,9 +768,9 @@ pub fn ee_tech_civ_civilization_count() -> u32 {
     with_tables(|t| t.civilizations.len() as u32)
 }
 
-/// A premade civilization in place (sorted by index); null past them.
-pub fn ee_tech_civ_civilization(index: u32) -> *const EeTechCivEntry {
-    with_tables(|t| t.civilizations.get(index as usize).map_or(std::ptr::null(), core::ptr::from_ref))
+/// A copy of a premade civilization (sorted by index); None past them.
+pub fn ee_tech_civ_civilization(index: u32) -> Option<EeTechCivEntry> {
+    with_tables(|t| t.civilizations.get(index as usize).copied())
 }
 
 /// The number of eras (`mEraNameIDs`).
@@ -783,12 +783,12 @@ pub fn ee_tech_civ_power_count() -> u32 {
     with_tables(|t| t.powers.len() as u32)
 }
 
-/// `GetPowerRecord`: the record of a power id in place (the original indexed without a check; null past the
+/// `GetPowerRecord`: a copy of the record of a power id (the original indexed without a check; None past the
 /// records).
-pub fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
+pub fn ee_tech_civ_power_record(id: i32) -> Option<EeTechCivPower> {
     with_tables(|t| {
         let index = (id as u32).wrapping_sub(POWER_FIRST as u32) as usize;
-        t.powers.get(index).map_or(std::ptr::null_mut(), |p| core::ptr::from_ref(p).cast_mut())
+        t.powers.get(index).copied()
     })
 }
 

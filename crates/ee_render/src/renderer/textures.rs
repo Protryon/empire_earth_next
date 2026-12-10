@@ -348,17 +348,17 @@ impl AnimatedTextures {
         self.table.insert(AnimatedTexture { frames, frame, stage })
     }
 
-    /// `texture`'s frames made again (its file reloaded), its frame and stage as given; false for a stale id.
-    pub fn refill(
-        &mut self,
-        texture: AnimatedTextureId,
-        frames: Vec<Option<TextureId>>,
-        frame: u32,
-        stage: TextureStage,
-    ) -> bool {
+    /// `texture`'s frames made again (its file reloaded), the frame it shows and its stage kept (they are the
+    /// renderer's: the draws set them here); false for a stale id.
+    pub fn refill(&mut self, texture: AnimatedTextureId, frames: Vec<Option<TextureId>>) -> bool {
         let Some(t) = self.table.get_mut(texture) else { return false };
-        *t = AnimatedTexture { frames, frame, stage };
+        t.frames = frames;
         true
+    }
+
+    /// The number of `texture`'s frames (0 for a stale id).
+    pub fn frame_count(&self, texture: AnimatedTextureId) -> u32 {
+        self.table.get(texture).map_or(0, |t| t.frames.len() as u32)
     }
 
     /// The frame `texture` shows from now.
@@ -372,6 +372,13 @@ impl AnimatedTextures {
     pub fn set_stage(&mut self, texture: AnimatedTextureId, stage: TextureStage) {
         if let Some(t) = self.table.get_mut(texture) {
             t.stage = stage;
+        }
+    }
+
+    /// The addressing `texture` is sampled with from now (the rest of its stage kept).
+    pub fn set_address_mode(&mut self, texture: AnimatedTextureId, mode: AddressMode) {
+        if let Some(t) = self.table.get_mut(texture) {
+            t.stage.address_mode = mode;
         }
     }
 

@@ -652,15 +652,14 @@ mod tests {
         .unwrap();
         store::set_element_id(p, 5);
         member(g, q.to_raw() as i64, EE_SCENARIO_TRM_COPY, 0, p.to_raw() as i64, 0, 0);
-        store::with_trigger(q, |c| {
+        let first_effect = store::with_trigger(q, |c| {
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
-            assert_eq!(store::eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, 1);
+            c.mEffects.as_slice()[0]
         })
         .unwrap();
-        store::with_trigger(p, |t| {
-            assert_eq!(store::cond_entry(t.mConditions.as_slice()[0]).unwrap(), EeScenarioTConditionWrapper::default());
-        })
-        .unwrap();
+        assert_eq!(store::eff_entry(first_effect).unwrap().mOperator, 1);
+        let first_condition = store::with_trigger(p, |t| t.mConditions.as_slice()[0]).unwrap();
+        assert_eq!(store::cond_entry(first_condition).unwrap(), EeScenarioTConditionWrapper::default());
         let _ = EeScenarioTEffectWrapper::default();
         store::remove_element(p);
         store::remove_element(q);

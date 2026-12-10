@@ -15,6 +15,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster_direct;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
+use crate::renderer::textures::MaterialTexture;
 pub use ee_sim::world::unit::ModelVolumes;
 
 /// `kZBufferTestOnly`, `kZBufferTestAndWrite` (rust/render/gestate.h).
@@ -100,10 +101,50 @@ impl BuiltSlot {
     }
 }
 
-/// A texture a draw uses (`GETexture*` of the texture manager, null for none), opaque to Rust: the texture handle of
-/// the `Raster` trait, apart from the model handle (R4.5b step 3). It is the GE texture until the textures move
-/// (`texobj`, R4.5b step 5).
-pub type EeGfxTexture = *mut c_void;
+/// A texture a draw uses: one of the renderer's animated textures (`renderer::textures`), at a fixed frame or at the
+/// frame it shows when drawn; none draws untextured. The texture handle of the `Raster` trait (R4.5b step 5): a typed
+/// id into the renderer's table, never an address. Its frame and stage are the renderer's (`texture_frame`,
+/// `texture_wrap`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeGfxTexture(Option<MaterialTexture>);
+
+impl EeGfxTexture {
+    /// No texture.
+    pub const NONE: EeGfxTexture = EeGfxTexture(None);
+
+    /// The renderer's texture `texture` (none: no texture).
+    pub fn new(texture: Option<MaterialTexture>) -> EeGfxTexture {
+        EeGfxTexture(texture)
+    }
+
+    /// What a material holding this texture samples (None: untextured).
+    pub fn material(self) -> Option<MaterialTexture> {
+        self.0
+    }
+
+    /// Whether this is no texture.
+    pub fn is_none(self) -> bool {
+        self.0.is_none()
+    }
+
+    /// A test texture numbered `n` (its id's index; 0 none), as the tests' logs print it ([`EeGfxTexture::log_value`]).
+    #[cfg(test)]
+    pub(crate) fn for_test(n: usize) -> EeGfxTexture {
+        let id = crate::renderer::ids::Id::from_raw(n as u64 + 1).filter(|_| n != 0);
+        EeGfxTexture(id.map(MaterialTexture::current))
+    }
+
+    /// The number the tests' logs print for this texture (0 none).
+    #[cfg(test)]
+    pub(crate) fn log_value(self) -> usize {
+        self.0.map_or(0, |m| m.texture.index() as usize)
+    }
+}
+
+/// A texture of the Graphics Engine's texture manager (`GETexture*`, null for none) as a graphic object's media hold
+/// it (`mTextures`), opaque to Rust: a draw takes the renderer's texture it is (`EeGfxRaster::ge_texture`) until the
+/// graphic objects' media hold renderer textures.
+pub type EeGfxGeTexture = *mut c_void;
 
 /// A graphic object (`EEGraphicObject*`: its tag store's colour groups, `group_color`), opaque to Rust.
 pub type EeGfxObject = *mut c_void;
@@ -138,8 +179,6 @@ pub struct EeGfxTextureLoad {
     pub mip_filter: u32,
     pub mip_bias: f32,
     pub addressing: u32,
-    /// the texture is referenced once loaded (`Reference`)
-    pub reference: bool,
 }
 
 impl EeGfxTextureLoad {
@@ -160,7 +199,6 @@ impl EeGfxTextureLoad {
             mip_filter: MIP_FILTER_POINT,
             mip_bias: -1.0,
             addressing,
-            reference: false,
         }
     }
 }
@@ -185,9 +223,9 @@ pub struct EeGfxRaster {
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
     pub draw_text: fn(x: f32, y: f32, text: *const u8, color: EeGfxColor),
-    /// `gTextureManager->LoadTexture(name, description)` (the name NUL-terminated UTF-8), then the stage settings and
-    /// the reference `load` asks for; the texture (`GETexture*`)
-    pub load_texture: fn(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxTexture,
+    /// `gTextureManager->LoadTexture(name, description)` (the name NUL-terminated UTF-8), then the stage settings
+    /// `load` asks for; the GE texture (no reference is taken: the draws hold the renderer's texture it is)
+    pub load_texture: fn(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxGeTexture,
     /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
     pub screen_line: fn(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32,
@@ -232,10 +270,10 @@ pub struct EeGfxRaster {
     ) -> i32,
     /// `gScreenIndex` (the screen the rasterizer's state is set for: raster_direct.rs)
     pub screen: fn() -> u32,
-    /// what a material holding the texture (`GETexture*`) shows: the renderer's animated texture, at a fixed frame or
-    /// the one it shows when drawn (None: untextured); the draws' material textures are these, set in the draw state
+    /// the renderer's texture a GE texture (`GETexture*`, a graphic object's) is: its animated texture, at a fixed
+    /// frame or the one it shows when drawn (none: untextured)
     /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
-    pub material_texture: unsafe fn(texture: EeGfxTexture) -> Option<crate::renderer::textures::MaterialTexture>,
+    pub ge_texture: unsafe fn(texture: EeGfxGeTexture) -> EeGfxTexture,
     /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (raster_direct.rs makes
     /// the state calls on them)
     pub rasterizer: fn(base: *mut *mut c_void) -> *mut c_void,
@@ -402,10 +440,8 @@ pub trait Raster {
         strip: &GeRectangle,
         bottom: f32,
     );
-    fn texture_dereference(&mut self, texture: EeGfxTexture);
     fn camera_inverse(&mut self) -> GeTransformation;
     fn camera_pitch(&mut self) -> f32;
-    fn texture_reference(&mut self, texture: EeGfxTexture);
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32);
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32;
 }
@@ -460,7 +496,7 @@ impl Raster for &EeGfxRaster {
         (self.model_draw)(model, opacity)
     }
     fn model_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        raster_direct::material_texture(model, texture, self.material_texture)
+        raster_direct::material_texture(model, texture)
     }
     fn model_scroll_v(&mut self, model: EeGfxModel, delta: f32) {
         raster_direct::scroll_v(model, delta)
@@ -472,7 +508,7 @@ impl Raster for &EeGfxRaster {
         raster_direct::color(model, color)
     }
     fn model_own_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        raster_direct::own_texture(model, texture, self.material_texture)
+        raster_direct::own_texture(model, texture)
     }
     fn camera(&mut self) -> GeTransformation {
         (self.camera)()
@@ -642,7 +678,9 @@ impl Raster for &EeGfxRaster {
         let mut bytes = Vec::with_capacity(name.len() + 1);
         bytes.extend_from_slice(name.as_bytes());
         bytes.push(0);
-        (self.load_texture)(bytes.as_ptr(), load)
+        let texture = (self.load_texture)(bytes.as_ptr(), load);
+        // SAFETY: the texture manager's texture just loaded (null when its file was not found)
+        unsafe { (self.ge_texture)(texture) }
     }
     fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32 {
         (self.screen_line)(from.0, from.1, to.0, to.1, opacity0, opacity1)
@@ -679,7 +717,7 @@ impl Raster for &EeGfxRaster {
         self.rast().set_fog_range(start, end)
     }
     fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        raster_direct::frame_textures(model, texture, self.material_texture)
+        raster_direct::frame_textures(model, texture)
     }
     fn group_color(&mut self, object: EeGfxObject, color: EeGfxColor, part: u32) {
         raster_direct::group_color(object, color, part)
@@ -714,17 +752,11 @@ impl Raster for &EeGfxRaster {
         bytes.push(0);
         (self.label)(bytes.as_ptr(), x, y, color, font, view, strip, bottom)
     }
-    fn texture_dereference(&mut self, texture: EeGfxTexture) {
-        raster_direct::texture_dereference(texture)
-    }
     fn camera_inverse(&mut self) -> GeTransformation {
         (self.camera_inverse)()
     }
     fn camera_pitch(&mut self) -> f32 {
         (self.camera_pitch)()
-    }
-    fn texture_reference(&mut self, texture: EeGfxTexture) {
-        raster_direct::texture_reference(texture)
     }
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32) {
         let kind = crate::renderer::effects::EffectBatchKind::from_batch(
@@ -1064,10 +1096,10 @@ impl Raster for LogRaster {
     }
     fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
         self.calls.push(format!(
-            "texture {name} {} {} {} {} {} {}",
-            load.pixel_depth, load.has_alpha, load.min_filter, load.mip_filter, load.addressing, load.reference
+            "texture {name} {} {} {} {} {}",
+            load.pixel_depth, load.has_alpha, load.min_filter, load.mip_filter, load.addressing
         ));
-        0x7700 as EeGfxTexture
+        EeGfxTexture::for_test(0x7700)
     }
     fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32 {
         self.calls.push(format!("line {} {} {} {} {opacity0} {opacity1}", from.0, from.1, to.0, to.1));
@@ -1107,7 +1139,7 @@ impl Raster for LogRaster {
         self.calls.push(format!("fog range {start} {end}"));
     }
     fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
-        self.calls.push(format!("frame textures {} {}", log_id(model), texture as usize));
+        self.calls.push(format!("frame textures {} {}", log_id(model), texture.log_value()));
     }
     fn group_color(&mut self, object: EeGfxObject, c: EeGfxColor, part: u32) {
         self.calls.push(format!("group {} {} {} {} {part}", object as usize, c.red, c.green, c.blue));
@@ -1146,23 +1178,17 @@ impl Raster for LogRaster {
         let t = String::from_utf8_lossy(text);
         self.calls.push(format!("label {t} {x} {y} {} {font} {bottom}", c.red));
     }
-    fn texture_dereference(&mut self, texture: EeGfxTexture) {
-        self.calls.push(format!("texture dereference {}", texture as usize));
-    }
     fn camera_inverse(&mut self) -> GeTransformation {
         GeTransformation::IDENTITY
     }
     fn camera_pitch(&mut self) -> f32 {
         0.0
     }
-    fn texture_reference(&mut self, texture: EeGfxTexture) {
-        self.calls.push(format!("texture reference {}", texture as usize));
-    }
     fn batch_quad(&mut self, which: u32, _quad: &EeGfxEffectQuad, index: u32) {
         self.calls.push(format!("batch quad {which} {index}"));
     }
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32 {
-        self.calls.push(format!("batch draw {which} {count} {}", texture as usize));
+        self.calls.push(format!("batch draw {which} {count} {}", texture.log_value()));
         0
     }
 }
