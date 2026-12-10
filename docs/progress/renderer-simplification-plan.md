@@ -1475,3 +1475,26 @@ Behaviour notes (no pixel or sim change expected; see the checks):
 Still on GE (2D, iced Phase 3): the texture manager (`texobj`, `texobj_tex`), `EeGeWin`/`EeGeText`/`EeGeFont`,
 `GEBitmap` (`bmpobj`) and the 2D bitmaps' and effect batches' vertex arrays (`vertarr`'s vertex arrays), the editor's
 terrain previews and the epoch backgrounds.
+
+Census (origin/rust `ad4e68f74` -> `r45j`; ratchet PASS, nothing rose):
+
+| Crate | `unsafe_blocks` | `unsafe_fn` | `repr_c` | `unsafe_total` | `test_unsafe` | `untyped_fns` | `raw_ptr_fns` | `c_named_fns` | `ptr_casts` | `c_types` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ee_render` | 465 -> 432 | 552 -> 500 | 35 -> 34 | 1021 -> 936 | 322 -> 295 | 202 -> 189 | 710 -> 681 | 390 -> 368 | 319 -> 294 | 1218 -> 1169 |
+| `ee_game` | 1989 -> 1988 | 399 | 202 -> 201 | 2402 -> 2401 | 166 -> 164 | 1016 | 1410 -> 1409 | 1199 -> 1198 | 2758 -> 2747 | 3985 -> 3961 |
+| `ee_sim` | 56 -> 55 | 25 -> 24 | 3 | 93 -> 91 | 9 | 1667 | 413 | 786 | 169 -> 168 | 1283 -> 1278 |
+
+`[world]` unchanged (ee_render 12). Lines: `crates/` +2,758 / -11,794 (`golden_modman.txt` included).
+
+Verification (Windows; A = an `origin/rust` `ad4e68f74` test-profile build, same data: the main checkout's open tree):
+- both builds link (`tools/build_game.py`, release and `--test-profile`); `cargo clippy --workspace --all-targets
+  -D warnings` clean; `rust_build.py gate` PASS; `RETAIL_GLTF_DIFF: PASS (3 models)` (now over the cache's meshes);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `gates.sh` GATES PASS: tour; ai-game PT 9936, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game
+  PT 2913/2914;
+- `core` vs `20261208-022505-A`: r45i's figures exactly (all `<= 0.0072%` but `stone-volcano` 1.4385%, the jitter
+  mode, and `industrial-home-near` 0.0237%; crater 0% PASS); `core` A/B 0% on every shot but `stone-volcano` 1.4337%
+  (the base's own run-to-run mode, r4-step2);
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-labels` 0.0100%, `world2d-placement` 0.0071%);
+- `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5 in both games);
+- an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
