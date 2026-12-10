@@ -19,9 +19,6 @@ use crate::scenario::ca_compose::*;
 use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
-use crate::scenario::entry::{
-    EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
-};
 use crate::scenario::event::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 use crate::scenario::player::*;
@@ -976,10 +973,9 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
 }
 
 /// The answer to the scenario capture's read `op` (`EE_SCENARIO_CAP_*`, sm_capture.rs; `p` an object's address)
-/// that reads the world or an element's record (EEScenarioCapture.cpp's cases), or None for the C++ host's.
-/// `record(op, element)` is entry.rs's `EE_SCENARIO_EN_*_FIELDS` operation `op` on `element`.
-pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Option<i64> {
-    use crate::scenario::entry::{EE_SCENARIO_EN_EFFECT_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS};
+/// that reads the world (EEScenarioCapture.cpp's cases), or None for the C++ host's. (An element's record is no
+/// read: sm_capture.rs reads it in the scenario store by the element's id.)
+pub fn capture(op: u32, p: u64, a: i64) -> Option<i64> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         if matches!(
@@ -1100,11 +1096,6 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
             }
             EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| rec(r, |f| f.mTimeOfDayRuns)) as i64,
             EE_SCENARIO_CAP_UPGRADE_FIELDS => StatsView::of(t, p).map_or(0, |s| s.fields().ptr() as i64),
-            EE_SCENARIO_CAP_MANAGER_FIELDS => record(EE_SCENARIO_EN_MANAGER_FIELDS, p) as i64,
-            EE_SCENARIO_CAP_CONDITION_FIELDS => record(EE_SCENARIO_EN_CONDITION_FIELDS, p) as i64,
-            EE_SCENARIO_CAP_TRIGGER_FIELDS => record(EE_SCENARIO_EN_TRIGGER_FIELDS, p) as i64,
-            EE_SCENARIO_CAP_OBJECT_FIELDS => record(EE_SCENARIO_EN_OBJECT_FIELDS, p) as i64,
-            EE_SCENARIO_CAP_EFFECT_FIELDS => record(EE_SCENARIO_EN_EFFECT_FIELDS, p) as i64,
             EE_SCENARIO_CAP_COMPUTER_LAND => cp_fields().map_or(0, |c| c.fields.mFavoriteLandType as i64),
             EE_SCENARIO_CAP_COMPUTER_SEA => cp_fields().map_or(0, |c| c.fields.mFavoriteSeaType as i64),
             EE_SCENARIO_CAP_COMPUTER_AIR => cp_fields().map_or(0, |c| c.fields.mFavoriteAirType as i64),
@@ -1126,7 +1117,7 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
 }
 
 /// The scenario capture's float read `op` (`ee_scenariocpp_capture_f`'s) the views and records answer, or None.
-pub fn capture_f(op: u32, p: u64, _record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
+pub fn capture_f(op: u32, p: u64) -> Option<f32> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         let area = || {

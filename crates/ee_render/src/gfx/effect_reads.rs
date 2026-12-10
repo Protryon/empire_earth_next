@@ -34,7 +34,7 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
-use crate::gfx::raster::EeGfxModel;
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CppModels, EeGfxGraphicTags, EeGfxTagList};
 
 /// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
@@ -296,7 +296,7 @@ pub unsafe fn orbital_at(o: usize) -> EeGfxOrbital {
     // SAFETY: the caller's contract
     unsafe {
         EeGfxOrbital {
-            model: rd::<usize>(o, l().orbital_model) as EeGfxModel,
+            model: EeGfxModel::ge_at(rd::<usize>(o, l().orbital_model)),
             speed: rd(o, l().orbital_speed),
             angle: rd(o, l().orbital_angle),
         }
@@ -434,15 +434,16 @@ pub struct EeGfxEffectRefs {
     pub record: *mut EeGfxEffectRecord,
     /// `mGraphicEffect` (an `EEGraphicEffect*`)
     pub graphic_effect: u64,
-    /// `&mGraphicObject`, `&mUnitModel` (`EEGraphicObject**`), `&mTarget`, `&mFromUnit`, `&mToUnit` (`EEUnit**`),
-    /// `&mModel` (the 2D kinds' plane model) and `&mVolcanoModel` (`GEModel**`)
+    /// `&mGraphicObject`, `&mUnitModel` (`EEGraphicObject**`), `&mTarget`, `&mFromUnit`, `&mToUnit` (`EEUnit**`) and
+    /// `&mVolcanoModel` (`GEModel**`)
     pub graphic_object: *const u64,
     pub unit_model: *const u64,
     pub target: *const u64,
     pub from_unit: *const u64,
     pub to_unit: *const u64,
-    pub plane_model: *const u64,
     pub volcano_model: *const u64,
+    /// `mModel`: the 2D kinds' plane model (set when the effect begins)
+    pub plane_model: EeGfxModel,
     /// `((EEUnit*)unit)->GetModel()`
     pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
 }
@@ -520,10 +521,10 @@ impl Ask<'_> {
     // ---- the members, the graphic effect, the world
     /// `mModel`, `mVolcanoModel`
     pub fn plane_model(&self) -> EeGfxModel {
-        Self::member(self.refs.plane_model) as EeGfxModel
+        self.refs.plane_model
     }
     pub fn volcano_model(&self) -> EeGfxModel {
-        Self::member(self.refs.volcano_model) as EeGfxModel
+        EeGfxModel::ge_at(Self::member(self.refs.volcano_model) as usize)
     }
     /// `mGraphicEffect->mDuration`
     pub fn effect_duration(&self) -> u32 {
@@ -657,15 +658,15 @@ impl Ask<'_> {
     }
     /// `mGraphicObject->mModel`
     pub fn model(&self) -> EeGfxModel {
-        self.object().shared_model() as EeGfxModel
+        EeGfxModel::ge_at(self.object().shared_model())
     }
     /// `mGraphicObject->mModels[i]`
     pub fn model_at(&self, i: u32) -> EeGfxModel {
-        self.object().model(i as usize) as EeGfxModel
+        EeGfxModel::ge_at(self.object().model(i as usize))
     }
     /// `mGraphicObject->mTextures[i]`
-    pub fn texture_at(&self, i: u32) -> EeGfxModel {
-        self.object().texture(i as usize) as EeGfxModel
+    pub fn texture_at(&self, i: u32) -> EeGfxTexture {
+        self.object().texture(i as usize) as EeGfxTexture
     }
     /// `mGraphicObject`'s animation `i`
     pub fn frames(&self, i: u32) -> EeGfxFrames {
@@ -692,7 +693,7 @@ impl Ask<'_> {
     }
     /// `mUnitModel->mModels[i]`
     pub fn unit_model_at(&self, i: u32) -> EeGfxModel {
-        self.unit_model().model(i as usize) as EeGfxModel
+        EeGfxModel::ge_at(self.unit_model().model(i as usize))
     }
 
     // ---- the unit's reads

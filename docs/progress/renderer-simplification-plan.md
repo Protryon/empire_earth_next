@@ -939,7 +939,7 @@ Still on GE (3D): the base materials are read from the GE materials once (`recor
 GE material texture indices, the texture handles in the `Raster` trait are still `GETexture*` (`EeGfxModel`), and
 `texture_frame`/`texture_wrap` write GE textures that push to the renderer. These go with step 5 (`texobj`).
 
-### R4.5b Step 3 rest (procedural models): inventory, not started
+### R4.5b Step 3 rest (procedural models): inventory (done below, but the farm ground and the volcano)
 
 `EeGfxModel` (`*mut c_void`) is both the model and the texture handle of the `Raster` trait (334 uses in 19 files).
 A typed procedural model needs, in order: (1) a separate texture handle type in the trait (`texture_frame`,
@@ -955,3 +955,68 @@ a loaded model: stays `Ge`), `shadows`' quad, `cu_direct`/`ui15a_direct::cu_mode
 `ee_ge_modman_create`, `cu_point`/`cu_vertex*` vertex and polygon writes); (5) retire `GfxCmd::CreateModel`,
 `ee_ge_modman_create*` callers and the `geval/vertarr` uses they leave. The placement ghost is a unit's loaded model
 (stays `Ge` until step 4/6).
+
+### R4.5b Step 3: procedural models built in Rust (2026-12-09, branch `r45d-procmodels`)
+
+What moved:
+
+- **A texture handle apart from the model handle** (`963aa8aa3`): `EeGfxTexture` (still the GE texture, until step 5)
+  and `EeGfxObject` (a graphic object, `group_color`'s) in the `Raster` trait, the raster table, `raster_direct`, the
+  effects' hosts and the units' records. `ro_units`' and `ro_terrain`'s media arrays are split into textures and
+  models.
+- **A model handle enum**: `EeGfxModel` is `Ge(GEModel*)` or `Built(BuiltModelId)`. `renderer::built_models` is the
+  renderer's table of built models (typed generational ids, owned by `Renderer`): what `CreateModel` made of its counts
+  (one frame, one material, one LOD, a vertex array with or without colours), the mesh operations the draws make
+  (`store_mesh`, `material_ranges`, `set_vertex_point`, `copy_vertices`, normals and bounding volumes through
+  `ge::model_geom`, the uv scrolls), sub-models, outside references (a root goes at its last dereference, its
+  sub-models and store entries with it), and the root's `ModelDrawState` (a sub-model's setters write the root's at
+  its path). Its draw (`Renderer::record_built_for`) rebuilds the model's dynamic `ModelStore` entry only when the
+  model changed since its last draw (a revision, not a key walk). Every raster setter dispatches on the enum.
+- **The callers**: the raster table's `create_model` builds in Rust, so the effects' planes, the selection and
+  area-effect rings, the ground shadows' quad, rain and snow, the earthquake, the farm's draw copies and the sky's
+  (undrawn) models are built models. Their statics are `BuiltSlot`s (an `Option<BuiltModelId>`); the effect head's
+  plane model is an `EeGfxModel` (handed to the answers by value: one pointer read less) and is released by
+  `effect_obj::release_model` (a GE model through the world, a built one in the renderer). The command arrow
+  (`ui15a_direct::cu_model_new`) is built with its quad (`command_units_calls::arrow_mesh`); its record keeps the id
+  as `BuiltModelId::to_raw` (0: none, as the zeroed control has it), and the eleven `cu_point`/`cu_normal`/
+  `cu_coordinate`/`cu_vertex*`/range/`cu_bounds` shims are gone. `draw_model_with_state` draws only built models.
+- **Retired**: the GE-model creation of every procedural model above, `ee_ge_modman_create` in `cu_model_new`, the
+  arrow's GE vertex/polygon/material writes (`cu_direct`'s `model`, `model_part`, `array_rust`, `vertex_set`,
+  `polygon_index`, `material_set`), `obj_direct::model_dereference`, the effects world's `model_reference`, the GE
+  branch of `ro_models::draw_model_with_state`.
+
+Still on GE:
+
+- **The farm's ground** (`effect_farm`'s `ground` and its sub-models, the placeholder and the crops): the farm hands it
+  to its unit's physical model (`set_scaled_model` -> `EE_UNITS_CU_T_PM_SET_MODEL` -> `ee_ge_pm_set_model`, a
+  `GEModel*` slot in `ee_sim`'s `UnitPhysicalModel`), and its bounding radius reaches the effects' saved state (EFST).
+  It is made by `Raster::create_ge_model` (the table's `create_ge_model`/`create_ge_sub_model`/`store_ge_mesh`, which
+  is `GfxCmd::CreateModel` underneath); its draw copies are built and take its vertices (`copy_vertices`, GE into
+  built). It moves when a unit's physical model can hold a built model (an `ee_sim` change; the collision store
+  already ignores procedural models).
+- **The volcano's model** (`effect_host.rs`' `volcano_build`: `gfxops_direct::create_model`, `mat_set`,
+  `volcano_model_prepare`, `ge_model_radius_f`; `effect_volcano`'s vertex edits): its radius also reaches EFST.
+- So `GfxCmd::CreateModel`, `ee_ge_modman_create`/`_create_sub` and `gfxops_direct::store_mesh` keep these two
+  callers; `geval/vertarr` keeps the GE models' (loaded models', the volcano's, the farm ground's) uses.
+- The placement ghost is a unit's loaded model (step 4/6).
+
+Note for EE-SIM: the effects run there (oracle, `effects`, `calamity` captures) and now build their models in the
+renderer's table, so `gx::ffi`'s shared state is made there on first use (no device: `Gx::with_settings` and an empty
+`Renderer`). Nothing the captures read comes from a built model (the farm's radius is the GE ground's).
+
+Census (origin/rust `a864d326e` -> `r45d-procmodels`; ratchet vs origin/rust: PASS): `ee_render` unsafe forms
+unchanged, `crust_c_types` -4, `crust_int_dispatch` -4, `test_unsafe` +1 (the GE-vs-built parity test builds a GE
+model through its arrays); `ee_game` `unsafe_blocks` -10, `unsafe_total` -10 (the arrow's GE shims,
+`obj_direct::model_dereference`), `crust_untyped_fns` -8, `crust_ptr_casts` -3, `crust_raw_ptr_fns` -1,
+`crust_c_types` -2.
+
+Verification (Windows, merged with `origin/rust` 5b3376e66): both builds link; `rust_build.py gate` PASS (`ee_render`
+929, `ee_game` 1,611, `ee_sim` 2,674, no failure); oracle seed 2 PASS (106 digests, 4 without a golden); `effects`
+seed 2 PASS (3 digests: EFST equal); `gates.sh` GATES PASS (ai-game PT 10180, units [5, 30, 29],
+`alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 3121/3125); `core` vs `20261208-022505-A`: all
+`<= 0.0072%` but `stone-volcano` 1.4385% (the jitter mode), crater 0% PASS; `extended` vs `20261208-024233-A`: all
+`<= 0.0100%` (the ring shots `world2d-bars`, `-dragbox`, `-damaged-bldg`, `pointer-3d` 0.0072%, the
+`stone-home-mid` difference every run has); `procmodels` A/B against an `origin/rust` build: `pm-quake` 0%,
+`pm-hurricane` 0%, `pm-overview` 0.0001% (one pixel), `pm-overview-far` 0%; `two-games` PASS (0 dynamic rebuilds in
+steady frames); editor exercise PASS. Not covered by a shot: the command arrow (no right-drag in the fixture), rain
+drops, farms up close; the parity test covers their meshes.

@@ -22,7 +22,9 @@ use crate::gfx::farm::{self, EeGfxFarmField};
 use crate::gfx::ffi_mesh::{CppFarmTerrain, EeGfxFarmTerrain};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
-use crate::gfx::raster::{EeGfxModel, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
+use crate::gfx::raster::{
+    EeGfxModel, ModelCounts, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE,
+};
 use crate::gfx::volcano::EeGfxVolcanoArea;
 
 /// `kEffect3DFarm`
@@ -74,9 +76,9 @@ impl Default for EeGfxEffectFarm {
     fn default() -> EeGfxEffectFarm {
         EeGfxEffectFarm {
             area: EeGfxVolcanoArea::default(),
-            ground: std::ptr::null_mut(),
-            ground_copy: std::ptr::null_mut(),
-            crops_copy: std::ptr::null_mut(),
+            ground: EeGfxModel::NULL,
+            ground_copy: EeGfxModel::NULL,
+            crops_copy: EeGfxModel::NULL,
             phase: 0.0,
             sway_a: 0,
             sway_b: 0,
@@ -260,7 +262,8 @@ fn build_ground<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, h: &mut H
     if !a.ground.is_null() {
         x.model_dereference(a.ground);
     }
-    a.ground = x.create_model(polygons, vertices, 1, "farm ground model", 0);
+    // (a GE model: the farm unit's physical model holds it, `set_scaled_model`)
+    a.ground = x.create_ge_model(ModelCounts { polygons, vertices, sub_models: 1 }, "farm ground model", 0);
     x.model_reference(a.ground);
     let dummy = x.create_sub_model(1, 3, a.ground);
     x.model_reference(dummy);
@@ -383,9 +386,9 @@ pub fn farm_effect<H: Effect3DHost, R: Raster>(
             let u = h.farm_unit();
             let a = f(r);
             place_area(a, &u);
-            a.ground = std::ptr::null_mut();
-            a.ground_copy = std::ptr::null_mut();
-            a.crops_copy = std::ptr::null_mut();
+            a.ground = EeGfxModel::NULL;
+            a.ground_copy = EeGfxModel::NULL;
+            a.crops_copy = EeGfxModel::NULL;
             a.bb4 = false;
             a.rebuild = true;
             a.has_crops = false;

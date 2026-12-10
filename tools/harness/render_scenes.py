@@ -144,6 +144,22 @@ SETS = {
             dict(shot='trilinear-home-far', at=(0, 0), zoom=FAR),
         ]),
     ],
+    # the procedural models (R4.5b step 3, built in Rust since): the earthquake's mesh, the hurricane's rain, and the
+    # computer's base later (its farms' ground and crops); the selection rings are the extended set's
+    'procmodels': [
+        dict(name='procmodels', lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(cast='earthquake', offset=4),
+            dict(halt=140),
+            dict(shot='pm-quake', at=(4, 0), zoom=MID),
+            dict(cast='hurricane', offset=4),
+            dict(halt=220),
+            dict(shot='pm-hurricane', at=(4, 0), zoom=MID),
+            dict(halt=3600),
+            dict(shot='pm-overview', abs=(58, 58), zoom=FARTHEST),
+            dict(shot='pm-overview-far', abs=(30, 60), zoom=FAR),
+        ]),
+    ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
     'survey': [
         dict(name='survey', lobby={}, ai_players=1, steps=[

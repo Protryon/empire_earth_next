@@ -72,9 +72,6 @@ fn ge_by_id(id: u32) -> u64 {
 fn ge_count() -> u32 {
     0
 }
-fn model_reference(m: u64) {
-    log(format!("model+ {m:x}"));
-}
 fn model_release(m: u64) {
     log(format!("model- {m:x}"));
 }
@@ -139,7 +136,6 @@ fn world_once() {
             graphic_effect_media: ge_media,
             graphic_effect_by_id: ge_by_id,
             graphic_effect_count: ge_count,
-            model_reference,
             model_release,
             media_load,
             media_unload,
@@ -259,7 +255,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     head(e).rumble = 0x52;
     head(e).graphic_object = 0x60;
     rec(e).storm.sounds = [1, 2, 3];
-    rec(e).storm.model = 0x90 as *mut c_void;
+    rec(e).storm.model = crate::gfx::raster::EeGfxModel::Ge(0x90 as *mut c_void);
     // SAFETY: the last reference
     unsafe { ee_gfx_effect_release(e) };
     assert_eq!(

@@ -46674,3 +46674,22 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   so not at registration); a dynamic model rebuilt is taken again.
 - **A dead write is a cheap unsafe block to drop.** The command arrow's `cu_material_texture` set a GE material the
   renderer never read (the arrow's draw passes its texture): removed to keep the ee_game ratchet.
+
+## The renderer R4.5b step 3: procedural models built in Rust (r45d-procmodels, 2026-12-09)
+
+- **A procedural model can be sim state.** The inventory listed the farm among the draw-only procedural models, but the
+  farm hands its ground model to its unit's physical model (`set_scaled_model` -> `ee_ge_pm_set_model`, a `GEModel*` in
+  `ee_sim`'s `UnitPhysicalModel`), and its bounding radius is saved in the effect's record (EFST). Before moving a
+  model off GE, grep where its handle goes besides the draws (`set_scaled_model`, `PM_SET_MODEL`, record fields that
+  are saved). The farm keeps a GE ground (`Raster::create_ge_model`) and only its draw copies are built.
+- **The effects run in EE-SIM**: anything their `Create`/`Step` calls on the raster table runs headless. A
+  renderer-owned table reached through `gx::ffi::with_renderer` makes GX's shared state there on first use (no device);
+  that is harmless, but nothing a capture reads may come from it.
+- **`mem::zeroed` records and enums**: a Rust record made zeroed (the UI controls) cannot hold an enum or an
+  `Option<Id>` (no valid all-zero value is guaranteed). Keep a typed id there as `Id::to_raw` (never 0) and decode with
+  the checked `Id::from_raw`.
+- **Python edits on Windows**: `open(p, 'w')` writes CRLF; the repository mixes LF and CRLF files (`* -text`). Read and
+  write with `newline=''` and keep each file's own line endings, or every line of the file shows in the diff.
+- **A type alias split is not checked**: `EeGfxTexture` began as an alias of the same pointer type as the old model
+  handle, so misses compiled until the model handle became an enum (a test host returned `6 as EeGfxModel` from
+  `texture()`). Make the old type distinct first to let the compiler find the split.
