@@ -1291,7 +1291,7 @@ pub mod game {
 
         fn get_insurance(&mut self, _unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
             const KCIV_POWER_INSURANCE: i32 = 45;
-            let found = crate::tech::civ::tables().power(KCIV_POWER_INSURANCE).copied();
+            let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
             *out = found.unwrap_or_default();
             found.is_some()
         }

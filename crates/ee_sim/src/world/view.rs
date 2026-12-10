@@ -116,10 +116,11 @@ impl<'t, T> Record<'t, T> {
     fn at(object: usize, offset: u64) -> Self {
         Record { p: std::ptr::with_exposed_provenance(object + offset as usize), _t: PhantomData }
     }
-    /// The record at `object + offset` (the sibling views': tech_view.rs).
+    /// The record at `object + offset`.
     ///
     /// # Safety
     /// `object + offset` is the exposed address of a live `T` that no one writes while the record is read.
+    #[cfg(not(test))]
     pub(crate) unsafe fn at_offset(object: usize, offset: u64) -> Self {
         Self::at(object, offset)
     }

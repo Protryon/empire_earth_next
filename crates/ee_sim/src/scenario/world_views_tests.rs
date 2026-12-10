@@ -253,6 +253,4 @@ fn the_capture_answers_no_element_record_by_address() {
         assert_eq!(capture(op, oid.to_raw(), 0), None, "op {op}");
     }
     crate::scenario::store::remove_element(oid);
-    // Keeps unit_arrays::ref_at referenced under cfg(test) while units/player_save_members.rs still calls it under cfg(not(test)).
-    let _ = crate::world::unit_arrays::ref_at::<u8>;
 }

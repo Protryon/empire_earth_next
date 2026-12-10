@@ -302,8 +302,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         crate::units::cls_condition::EE_UNITS_COND_FRAME_COUNT => {
             let model = crate::units::host_fwd::unit_model(a);
             let anim = with_unit(a, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            unsafe { crate::units::rec::with_graphic(model, |g| g.mFrameCounts[anim] as i64) }.unwrap_or(0)
+            crate::units::rec::with_graphic_fields(model, |g| g.mFrameCounts[anim] as i64).unwrap_or(0)
         }
         crate::units::cls_condition::EE_UNITS_COND_SUNK_POSITION => {
             let pos = crate::units::host_fwd::unit_position(a);
@@ -408,7 +407,7 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
 ///
 /// # Safety
 /// `ctx` is a sequence's live `EEUpdateContext`; `a` the case's object or value.
-pub(crate) unsafe fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
     Some(match code {
         crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
@@ -447,8 +446,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i
         crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {
             let model = crate::units::host_fwd::unit_stats_model(unit) as u64;
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
-            // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            let hold = unsafe { crate::units::rec::with_graphic(model, |g| g.mHoldTimes[anim] as i32) }.unwrap_or(0);
+            let hold = crate::units::rec::with_graphic_fields(model, |g| g.mHoldTimes[anim] as i32).unwrap_or(0);
             let t = crate::units::uc_view::physics_random_range(0, hold) as u32;
             with_unit_mut(unit, |u| u.complex.mAnimationTime = t);
             0

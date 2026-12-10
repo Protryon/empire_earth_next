@@ -459,28 +459,3 @@ pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicO
     let fields = (crate::host::game().ee_units_gobj_fields)(object)?;
     Some(f(&fields))
 }
-
-/// Runs `f` on an `EEGraphicObject`'s fields record, returning `None` if null or not registered.
-///
-/// # Safety
-/// Kept `unsafe` for transitional callers in untouched lanes; prefer [`with_graphic_fields`].
-#[inline]
-pub(crate) unsafe fn with_graphic<R>(object: u64, f: impl FnOnce(&EeDataGraphicObjectFields) -> R) -> Option<R> {
-    with_graphic_fields(object, f)
-}
-
-/// Runs `f` on an `EECalamityClass`'s fields record, returning `None` if `calamity == 0` or not registered.
-///
-/// # Safety
-/// Kept `unsafe` for transitional callers in untouched lanes; prefer `ee_units_g_calamity_class_fields`.
-#[inline]
-pub(crate) unsafe fn with_calamity_class<R>(
-    calamity: u64,
-    f: impl FnOnce(&crate::tech::calamity_class::EeCalamityClassFields) -> R,
-) -> Option<R> {
-    if calamity == 0 {
-        return None;
-    }
-    let fields = (crate::host::game().ee_units_g_calamity_class_fields)(calamity)?;
-    Some(f(&fields))
-}
