@@ -179,7 +179,7 @@ fn hold_pointer(seq: u64, x: f32, y: f32, ms: u64) {
 
 /// The game's telemetry lines (plain reads: the scroll check compares polls a second apart).
 fn telemetry(out: &mut String) {
-    // SAFETY: the C++ read the world's members with no lock here too (the UI's copy lock is held)
+    let _world = crate::gamecpp::WorldReadGuard::acquire();
     let t = crate::gamecpp::records::world_read();
     let world = WorldView::global(&t);
     let players = world.map_or(0, |w| w.num_players());
@@ -261,6 +261,8 @@ fn poll(dir: &str, last: &mut u64) {
     if host::state() & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
         return;
     }
+    let mut telem = String::new();
+    let _ = host::with_read_lock(|| telemetry(&mut telem));
     let mut selection = super::boxsel::snapshot(); // before the UI lock (the world's read lock inside)
     selection.push_str(&super::orders::snapshot());
     host::with_ui_lock(|| {
@@ -370,7 +372,7 @@ fn poll(dir: &str, last: &mut u64) {
         out.push_str(&super::scene::load_hold_line());
         out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
-        telemetry(&mut out);
+        out.push_str(&telem);
         out.push_str(&selection);
         let lobby = Call::new(Op::LobbySnapshot).run();
         if lobby.result != 0 {

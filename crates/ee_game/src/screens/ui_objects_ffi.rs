@@ -276,6 +276,7 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
         }
         EE_SCREENS_UI_OP_LOBBY => {
             use crate::screens::lobby_form_ffi as lobby;
+            let _world = crate::gamecpp::WorldReadGuard::acquire();
             match a {
                 0 => lobby::ee_screens_lobby_update_player(b as _, c as _),
                 1 => lobby::ee_screens_lobby_update_game_options(),

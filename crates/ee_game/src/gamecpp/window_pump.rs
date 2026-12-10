@@ -54,10 +54,40 @@ pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> St
 /// The pump: one window event handled (true), or none waiting (false).
 #[cfg(not(test))]
 pub fn pump() -> bool {
-    crate::iced_ui::pump_begin();
+    struct Relock<'a>(Option<&'a ee_base::ts::EeTsSection>, u32);
+    impl Drop for Relock<'_> {
+        fn drop(&mut self) {
+            if let Some(section) = self.0 {
+                for _ in 0..self.1 {
+                    section.enter(&ee_base::ts::PlatHost);
+                }
+            }
+        }
+    }
     let mut event = PlatInputEvent::zeroed();
-    // SAFETY: `event` is initialized by `PlatWindowPollEvent`; `gGameWindow` and UI event handling are live
+    // SAFETY: `ee_ts_thread_current` is null or the live calling `EeTsThread` (whose `message_lock`
+    // is temporarily released across `iced_ui::pump_begin` so `WorldCell` is never acquired under
+    // `message_lock`); `event` is initialized by `PlatWindowPollEvent`; `gGameWindow` is live.
     unsafe {
+        let cur = ee_base::ts::ee_ts_thread_current();
+        let section = if cur.is_null() { None } else { ee_base::ts::ee_ts_thread_message_lock(cur).as_ref() };
+        let depth = section.map_or(0, |s| {
+            let (_, owner, count) = s.state();
+            if count > 0 && owner == ee_base::ts::Host::current_thread_id(&ee_base::ts::PlatHost) {
+                count
+            } else {
+                0
+            }
+        });
+        if let Some(s) = section {
+            for _ in 0..depth {
+                s.leave(&ee_base::ts::PlatHost);
+            }
+        }
+        {
+            let _relock = Relock(section, depth);
+            crate::iced_ui::pump_begin();
+        }
         if sys::PlatWindowPollEvent(&mut event) == 0 {
             return false;
         }

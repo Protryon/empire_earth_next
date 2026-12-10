@@ -1747,7 +1747,11 @@ def iced_tour(g, a, summary):
         g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
     # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly. The quit
     # executes at the local server's latest communications tick, which runs on in real time while the simulation is
-    # halted; held at ICED_EXIT_PT (commhold above), the summary ends at the same game time in both runs
+    # halted; held at ICED_EXIT_PT (commhold above), the summary ends at the same game time in both runs. Close the
+    # pause menu first if still open after confirm-dialog: while form 28 is open the server is paused (`pts = 0`) and
+    # cannot advance to ICED_EXIT_PT.
+    if g.state()['form'] == PAUSE and comm_hold_state()[1] < ICED_EXIT_PT:
+        press(g, a, cov, PAUSE, 'return_to_game', EV['go_return'], (GAME,), 'pause menu closed for commhold')
     g.wait(lambda s: comm_hold_state()[1] == ICED_EXIT_PT, f'the server at the held PT {ICED_EXIT_PT}', 120)
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))

@@ -426,34 +426,31 @@ pub fn rules_problems() -> Vec<String> {
     ee_data::rules::override_problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
 }
 
-/// The world's map and read-write lock (`gWorld.mMap`, `gWorld.mLock`; 0 and null before the world is made, and in a
-/// unit test).
-pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
+/// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; `0` and `false` before the
+/// world is made, and in a unit test).
+pub fn world_map_and_lock() -> (usize, bool) {
     #[cfg(not(test))]
     {
         use crate::rts::world::WorldCpp;
         let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr() as usize;
         let r: &ee_sim::records::EeRtsWorldFields =
             crate::gamecpp::records::at_head_mut(ee_base::shim::ShimFfi.fields(world) as usize, 0);
-        (r.mMap as usize, r.mLock as *const ee_base::ts::EeTsLock)
+        (r.mMap as usize, crate::sim_world::is_lock_ready())
     }
     #[cfg(test)]
-    (0, core::ptr::null())
+    (0, false)
 }
 
-/// `gWorld.mLock`'s `EE_SIM_DRIVER_*_LOCK` (was EESim.cpp's HostLock): the world's read-write lock, which the world's
-/// constructor made.
+/// [`crate::sim_world::WorldCell`]'s `EE_SIM_DRIVER_*_LOCK` (was EESim.cpp's HostLock).
 pub fn world_lock(op: i32) {
-    let lock = world_map_and_lock().1;
-    if lock.is_null() {
+    if !crate::sim_world::is_lock_ready() {
         return;
     }
-    let lock = crate::gamecpp::ts_lock(lock as usize);
     match op {
-        EE_SIM_DRIVER_WRITE_LOCK => lock.write_lock(&ee_base::ts::PlatHost),
-        EE_SIM_DRIVER_WRITE_UNLOCK => lock.write_unlock(&ee_base::ts::PlatHost),
-        EE_SIM_DRIVER_READ_LOCK => lock.read_lock(&ee_base::ts::PlatHost),
-        _ => lock.read_unlock(&ee_base::ts::PlatHost),
+        EE_SIM_DRIVER_WRITE_LOCK => crate::sim_world::write_lock(),
+        EE_SIM_DRIVER_WRITE_UNLOCK => crate::sim_world::write_unlock(),
+        EE_SIM_DRIVER_READ_LOCK => crate::sim_world::read_lock(),
+        _ => crate::sim_world::read_unlock(),
     }
 }
 

@@ -73,7 +73,7 @@ impl EeGfxOrbital {
 }
 
 /// The effect's orbitals (`mOrbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeGfxOrbitals {
     pub list: Vec<EeGfxOrbital>,
     pub angles: Vec<f32>,
