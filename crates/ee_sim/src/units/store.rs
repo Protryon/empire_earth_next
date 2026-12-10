@@ -245,13 +245,14 @@ macro_rules! flag {
 /// The addresses are live while the record is in the store: a record leaves the store before its object goes
 /// (`RTSPlayer::RemoveKilledUnits`, `RTSUnit::FreeNode` and `~RTSUnit`, `~RTSPlayer`'s by the player).
 pub fn refresh(r: &mut EeUnitRecord) {
-    refresh_with_ctx(r, None, None);
+    refresh_with_ctx(r, None, None, None);
 }
 
 fn refresh_with_ctx(
     r: &mut EeUnitRecord,
     goals: Option<&crate::world::goal::Goals>,
     classes: Option<&crate::world::unit_class::UnitClassTable>,
+    scripts: Option<&crate::units::script::Scripts>,
 ) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
     if r.rts_fields != 0 {
@@ -290,9 +291,15 @@ fn refresh_with_ctx(
         r.cloaked = flag!(p, mIsCloaked);
     }
     if crate::world::game_hooks::is_installed() {
-        refresh_pointers(r, Some(std::mem::offset_of!(crate::units::script::Action, kind) as u64), goals, classes);
+        refresh_pointers(
+            r,
+            Some(std::mem::offset_of!(crate::units::script::Action, kind) as u64),
+            goals,
+            classes,
+            scripts,
+        );
     } else {
-        refresh_pointers(r, None, goals, classes);
+        refresh_pointers(r, None, goals, classes, scripts);
     }
 }
 
@@ -352,6 +359,7 @@ fn refresh_pointers(
     action_type_offset: Option<u64>,
     goals: Option<&crate::world::goal::Goals>,
     classes: Option<&crate::world::unit_class::UnitClassTable>,
+    scripts: Option<&crate::units::script::Scripts>,
 ) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     if r.unit_fields != 0 {
@@ -384,7 +392,11 @@ fn refresh_pointers(
         r.command = if command == 0 || action_type_offset.is_none() {
             0
         } else {
-            i64::from(crate::units::script::action_kind(command as u64).unwrap_or(0))
+            let kind = match scripts {
+                Some(s) => crate::units::script::action_kind_in(s, command as u64),
+                None => crate::units::script::action_kind(command as u64),
+            };
+            i64::from(kind.unwrap_or(0))
         };
         r.active_group = u8::from(member!(p, mActiveGroup).is_some());
         r.herd = u8::from(member!(p, mHerd).is_some());
@@ -394,16 +406,17 @@ fn refresh_pointers(
 
 /// `r` with its mirrored values read again ([`refresh`]).
 pub fn fresh(r: &EeUnitRecord) -> EeUnitRecord {
-    fresh_with_ctx(r, None, None)
+    fresh_with_ctx(r, None, None, None)
 }
 
 fn fresh_with_ctx(
     r: &EeUnitRecord,
     goals: Option<&crate::world::goal::Goals>,
     classes: Option<&crate::world::unit_class::UnitClassTable>,
+    scripts: Option<&crate::units::script::Scripts>,
 ) -> EeUnitRecord {
     let mut copy = *r;
-    refresh_with_ctx(&mut copy, goals, classes);
+    refresh_with_ctx(&mut copy, goals, classes, scripts);
     copy
 }
 
@@ -971,6 +984,7 @@ pub struct StoreCtx<'a> {
     goals: &'a crate::world::goal::Goals,
     units: &'a mut crate::world::unit::Units,
     classes: &'a crate::world::unit_class::UnitClassTable,
+    scripts: &'a crate::units::script::Scripts,
 }
 
 impl<'a> StoreCtx<'a> {
@@ -979,8 +993,9 @@ impl<'a> StoreCtx<'a> {
         goals: &'a crate::world::goal::Goals,
         units: &'a mut crate::world::unit::Units,
         classes: &'a crate::world::unit_class::UnitClassTable,
+        scripts: &'a crate::units::script::Scripts,
     ) -> Self {
-        Self { store, goals, units, classes }
+        Self { store, goals, units, classes, scripts }
     }
 
     pub fn insert(&mut self, record: EeUnitRecord) {
@@ -1025,13 +1040,13 @@ impl<'a> StoreCtx<'a> {
             Some(id) => self.store.records.get_mut(id).filter(|r| r.object == object),
             None => self.store.unlisted.get_mut(&object),
         }?;
-        refresh_with_ctx(r, Some(self.goals), Some(self.classes));
+        refresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts));
         Some(r)
     }
 
     pub fn get(&mut self, id: u32) -> Option<&EeUnitRecord> {
         let r = self.store.records.get_mut(&id)?;
-        refresh_with_ctx(r, Some(self.goals), Some(self.classes));
+        refresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts));
         Some(r)
     }
 
@@ -1057,7 +1072,7 @@ impl<'a> StoreCtx<'a> {
             .values()
             .chain(self.store.unlisted.values())
             .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes)))
+            .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)))
             .fold(0u64, |sum, r| sum.wrapping_add(r.hit_points.wrapping_add(r.tile_y).wrapping_add(r.tile_x) as u64))
     }
 
@@ -1067,7 +1082,7 @@ impl<'a> StoreCtx<'a> {
             .values()
             .chain(self.store.unlisted.values())
             .filter(|r| r.on_map != 0 && r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes)))
+            .map(|r| fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)))
             .fold(0u64, |sum, r| sum.wrapping_add(r.flag2() as u64))
     }
 
@@ -1078,12 +1093,11 @@ impl<'a> StoreCtx<'a> {
     pub fn check_unlisted(&self, unlisted: &[EeUnitRecord], out: &mut EeUnitStoreCheck) -> u32 {
         let mut bad = 0u32;
         for o in unlisted {
-            let differs =
-                match self.store.unlisted.get(&o.object) {
-                    Some(r) => fresh_with_ctx(r, Some(self.goals), Some(self.classes))
-                        .first_difference(&fresh_with_ctx(o, Some(self.goals), Some(self.classes))),
-                    None => Some(0xfd),
-                };
+            let differs = match self.store.unlisted.get(&o.object) {
+                Some(r) => fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts))
+                    .first_difference(&fresh_with_ctx(o, Some(self.goals), Some(self.classes), Some(self.scripts))),
+                None => Some(0xfd),
+            };
             if let Some(f) = differs {
                 if out.mismatches == 0 && bad == 0 {
                     out.first_id = o.id;
@@ -1108,19 +1122,17 @@ impl<'a> StoreCtx<'a> {
         for o in objects {
             let field = if o.id == EE_UNIT_ID_UNLISTED {
                 match self.store.unlisted.get(&o.object) {
-                    Some(r) => fresh_with_ctx(r, Some(self.goals), Some(self.classes))
-                        .first_difference(&fresh_with_ctx(o, Some(self.goals), Some(self.classes))),
+                    Some(r) => fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts))
+                        .first_difference(&fresh_with_ctx(o, Some(self.goals), Some(self.classes), Some(self.scripts))),
                     None => Some(0xff),
                 }
             } else {
                 match self.store.records.get(&o.id) {
                     Some(r) => {
                         named += 1;
-                        fresh_with_ctx(r, Some(self.goals), Some(self.classes)).first_difference(&fresh_with_ctx(
-                            o,
-                            Some(self.goals),
-                            Some(self.classes),
-                        ))
+                        fresh_with_ctx(r, Some(self.goals), Some(self.classes), Some(self.scripts)).first_difference(
+                            &fresh_with_ctx(o, Some(self.goals), Some(self.classes), Some(self.scripts)),
+                        )
                     }
                     None => Some(0xff),
                 }
@@ -1631,7 +1643,7 @@ mod tests {
             complex_fields: std::ptr::addr_of!(*cx) as usize as u64,
             ..Default::default()
         };
-        refresh_pointers(&mut r, Some(0), None, None);
+        refresh_pointers(&mut r, Some(0), None, None, None);
         assert_eq!((r.category, r.unit_type, r.domains, r.land_building, r.can_attack_ground), (6, 0x2e7, 2, 1, 1));
         assert_eq!((r.family, r.cloak_radius, r.crusader, r.paratrooper_bomber), (9, -3, 1, 1));
         assert_eq!(r.heal_threshold, 0.5f32.to_bits());
@@ -1645,7 +1657,7 @@ mod tests {
         unit.mComplexUnit = None;
         cx.mCommand = None;
         cx.mGoalState = None;
-        refresh_pointers(&mut r, Some(0), None, None);
+        refresh_pointers(&mut r, Some(0), None, None, None);
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);

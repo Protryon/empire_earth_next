@@ -780,8 +780,13 @@ impl World {
     /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
     /// refreshes and saved-id syncs never re-enter `with_world`.
     pub(crate) fn with_unit_store_ctx<R>(&mut self, f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>) -> R) -> R {
-        let mut ctx =
-            crate::units::store::StoreCtx::new(&mut self.unit_store, &self.goals, &mut self.units, &self.unit_classes);
+        let mut ctx = crate::units::store::StoreCtx::new(
+            &mut self.unit_store,
+            &self.goals,
+            &mut self.units,
+            &self.unit_classes,
+            &self.scripts,
+        );
         f(&mut ctx)
     }
 }

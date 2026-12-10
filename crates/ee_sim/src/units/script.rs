@@ -356,12 +356,20 @@ pub fn find_action(script: u64, id: i32) -> u64 {
     })
 }
 
+/// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
+pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
+    if action == 0 {
+        return None;
+    }
+    scripts.by_action.get(&action).map(|(_, id)| *id as u32)
+}
+
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown).
 pub fn action_kind(action: u64) -> Option<u32> {
     if action == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| w.scripts.by_action.get(&action).map(|(_, id)| *id as u32))
+    crate::world::game_hooks::with_world(|w| action_kind_in(&w.scripts, action))
 }
 
 /// The trigger `index` of an action as the AI step reads it.
