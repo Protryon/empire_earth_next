@@ -63,8 +63,9 @@ const C_TRIGGER_ATTRIBUTE: u32 = 4;
 const C_PLAYER_DIPLOMACY: u32 = 5;
 const C_CHAT_MESSAGE: u32 = 7;
 
-/// An entry: its pointer and its numbers' (the host's `EE_SCREENS_SEET_OP_ENTRY`).
-type Entry = Option<(usize, usize)>;
+/// An entry: its packed scenario store id (the host's `EE_SCREENS_SEET_OP_ENTRY`); its record is read and written in
+/// the store by that id (`with_cx`, `with_fx`), never through an address.
+type Entry = Option<usize>;
 
 /// The title label and the type combo box of a condition or effect screen (control group `g`, ids `ids`): the title
 /// at (329, 504), the combo box 4 pixels below it with the six strings from `first`, its selection-changed event
@@ -103,10 +104,10 @@ fn make_title_and_combo<S: SeplHost + ?Sized>(
     (t, c)
 }
 
-/// One call's context of a screen over the types' host: the controls and the entry, the types' handle.
+/// One call's context of a screen over the types' host: the controls and the entry, the types' handle. It carries no
+/// record: the entry's numbers are only reached through `with_cx` / `with_fx`.
 fn at<H: SeplHost + ?Sized, F>(h: &mut H, controls: usize, entry: Entry, me: usize) -> Fx<'_, H, F> {
-    let (effect, fields) = entry.unwrap_or((0, 0));
-    Fx { h, controls, effect, fields: fields as *mut F, me }
+    Fx { h, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut(), me }
 }
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
@@ -193,21 +194,19 @@ impl ConditionScreen {
         write_back: bool,
         f: impl FnOnce(&mut Cx<'_, H>) -> R,
     ) -> R {
-        if let Some((e, _)) = entry {
-            if let Some(id) = ee_sim::ids::ScenarioElementId::from_raw(e as u64) {
-                let mut local = ee_sim::scenario::store::with_condition(id, |c| c.mFields).unwrap_or_default();
-                let r = {
-                    let mut c = Fx { h, controls: self.controls, effect: e, fields: &mut local, me: 0 };
-                    f(&mut c)
-                };
-                if write_back {
-                    ee_sim::scenario::store::with_condition_mut(id, |c| c.mFields = local);
-                }
-                return r;
-            }
+        // the entry's record: a copy out of the scenario store by the entry's id (the default for none or one gone),
+        // written back when asked
+        let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
+        let mut local =
+            id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
+        let r = {
+            let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me: 0 };
+            f(&mut c)
+        };
+        if let (true, Some(id)) = (write_back, id) {
+            ee_sim::scenario::store::with_condition_mut(id, |c| c.mFields = local);
         }
-        let mut c = at(h, self.controls, entry, 0);
-        f(&mut c)
+        r
     }
 
     fn cx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
@@ -405,21 +404,17 @@ impl EffectScreen {
         write_back: bool,
         f: impl FnOnce(&mut Fx<'_, H>) -> R,
     ) -> R {
-        if let Some((e, _)) = entry {
-            if let Some(id) = ee_sim::ids::ScenarioElementId::from_raw(e as u64) {
-                let mut local = ee_sim::scenario::store::with_effect(id, |ef| ef.mFields).unwrap_or_default();
-                let r = {
-                    let mut c = Fx { h, controls: self.controls, effect: e, fields: &mut local, me };
-                    f(&mut c)
-                };
-                if write_back {
-                    ee_sim::scenario::store::with_effect_mut(id, |ef| ef.mFields = local);
-                }
-                return r;
-            }
+        // as the condition screen's: the entry's record a copy out of the scenario store by id
+        let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
+        let mut local = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
+        let r = {
+            let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me };
+            f(&mut c)
+        };
+        if let (true, Some(id)) = (write_back, id) {
+            ee_sim::scenario::store::with_effect_mut(id, |ef| ef.mFields = local);
         }
-        let mut c = at(h, self.controls, entry, me);
-        f(&mut c)
+        r
     }
 
     fn fx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry, me: usize) -> Fx<'a, H> {
@@ -551,11 +546,17 @@ mod tests {
 
     use super::*;
 
-    /// A host logging each op, answering an entry of type `ty` and a combo box selection.
+    /// A host logging each op, answering an entry (a scenario store effect of type `ty`) and a combo box selection.
     struct Log {
         ops: Vec<(u32, [usize; 3], [i32; 4])>,
-        fields: EeScenarioEffectFields,
+        effect: ee_sim::ids::ScenarioElementId,
         selection: i32,
+    }
+
+    impl Drop for Log {
+        fn drop(&mut self) {
+            ee_sim::scenario::store::remove_element(self.effect);
+        }
     }
 
     impl SeplHost for Log {
@@ -563,12 +564,8 @@ mod tests {
             self.ops.push((op, p, *i));
             match op {
                 EE_SCREENS_SEET_OP_ENTRY => {
-                    let out = p[2] as *mut usize;
-                    // SAFETY: the out words are two usizes
-                    unsafe {
-                        *out = 0x1000;
-                        *out.add(1) = &mut self.fields as *mut EeScenarioEffectFields as usize;
-                    }
+                    // SAFETY: the out word
+                    unsafe { *(p[2] as *mut usize) = self.effect.to_raw() as usize };
                     0
                 }
                 EE_SCREENS_SEET_OP_HANDLE_SELECTION => self.selection,
@@ -582,7 +579,15 @@ mod tests {
     }
 
     fn log(ty: u32, selection: i32) -> Log {
-        Log { ops: Vec::new(), fields: EeScenarioEffectFields { mType: ty as u32, ..Default::default() }, selection }
+        let effect = ee_sim::scenario::store::new_element(ee_sim::scenario::lists::EE_SCENARIO_LIST_EFFECTS).unwrap();
+        ee_sim::scenario::store::with_effect_mut(effect, |e| {
+            e.mFields = EeScenarioEffectFields { mType: ty as u32, ..Default::default() };
+        });
+        Log { ops: Vec::new(), effect, selection }
+    }
+
+    fn effect_type(h: &Log) -> u32 {
+        ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields.mType).unwrap()
     }
 
     #[test]
@@ -604,7 +609,8 @@ mod tests {
         let screen = EffectScreen { ty: Cell::new(0), ..Default::default() };
         let (mut s, mut h) = (log(0, 0), log(4, 0));
         screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_STORE, 0);
-        assert_eq!(h.fields.mType, 0);
+        // the type written back to the effect in the scenario store, by its id
+        assert_eq!(effect_type(&h), 0);
         let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
         assert_eq!(
             ops,

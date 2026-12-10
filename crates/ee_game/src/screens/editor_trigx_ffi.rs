@@ -231,8 +231,6 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEETX_EFFECT_ENTRY => found(p, scenario_entry(EE_SCENARIO_LIST_EFFECTS, index(i[0]))),
             EE_SCREENS_SEETX_CONDITION_ENTRY => found(p, scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0]))),
-            EE_SCREENS_SEETX_EFFECT_FIELDS => found(p, p[0]),
-            EE_SCREENS_SEETX_CONDITION_FIELDS => found(p, p[0]),
             EE_SCREENS_SEETX_EFFECT_TEXT..=EFFECT_TEXT_END => {
                 let mut b = Vec::new();
                 with_effect_text(op - EE_SCREENS_SEETX_EFFECT_TEXT, &mut |s| b.extend_from_slice(&s.bytes_vec()));
@@ -502,10 +500,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 Some(t) => out(p, i, t),
                 None => -1,
             },
-            EE_SCREENS_SEOBX_RECORD => {
-                use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_OBJECT_FIELDS};
-                found(p, element_record(EE_SCENARIO_EN_OBJECT_FIELDS, p[0] as u64) as usize)
-            }
             EE_SCREENS_TRGX_R_SLOT => {
                 let s = crate::screens::editor_direct::slot(p[0], i[0] != 0, i[1] as u32, i[2] as u32);
                 found(p, if s.is_null() { 0 } else { *s })
