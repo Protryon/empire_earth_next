@@ -236,11 +236,11 @@ pub fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 
 /// `mStats`' record.
 pub fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
-    let st = with_unit(u, |unit| crate::ids::StatsHandle::opt_raw(unit.unit.mStats)).unwrap_or(0);
-    if st == 0 {
-        return std::ptr::null_mut();
-    }
-    at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
+    crate::world::game_hooks::with_world_mut(|w| {
+        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, u)?.unit.mStats);
+        w.upgrade_mut(st).map(|upg| std::ptr::addr_of_mut!(upg.fields))
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 
 pub(crate) fn read_token() -> WorldRead {
@@ -419,8 +419,19 @@ pub(crate) fn tick_random() -> i64 {
 /// Runs `f` on `handle`'s `mStats` (`EeUnitsUnitClassUpgradeFields`), returning `None` if absent.
 #[inline]
 pub(crate) fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFields) -> R) -> Option<R> {
-    let st = with_unit(handle, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-    with_stats(st, |sv| f(sv.fields().get()))
+    crate::world::game_hooks::with_world(|w| {
+        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, handle)?.unit.mStats);
+        Some(f(&w.upgrade(st)?.fields))
+    })
+}
+
+/// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
+#[inline]
+pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClassUpgrade) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| {
+        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, handle)?.unit.mStats);
+        Some(f(w.upgrade(st)?))
+    })
 }
 
 /// Runs `f` on the [`UnitClass`](crate::world::UnitClass) for `class_handle`, returning `None` if absent.

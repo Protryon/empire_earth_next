@@ -20,7 +20,6 @@ use crate::units::rec;
 use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 use crate::world::player_fields::EeUnitsPlayerFields;
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_fields::{
     EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsWheel,
 };
@@ -33,11 +32,6 @@ const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
 const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
-
-/// The record at `object + offset`.
-fn at<T>(object: u64, offset: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(object as usize + offset as usize)
-}
 
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -138,10 +132,6 @@ impl U {
     }
     fn cx(self) -> *mut EeUnitsComplexUnitFields {
         with_unit_mut(self.0, |u| std::ptr::addr_of_mut!(u.complex)).unwrap_or(std::ptr::null_mut())
-    }
-    fn stats(self) -> *mut EeUnitsUnitClassUpgradeFields {
-        let st = with_unit(self.0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-        at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
     }
     /// `mPlayer` (an `EEPlayer*`)
     fn player(self) -> u64 {
@@ -755,14 +745,11 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 EE_UNITS_CU_CARGO_REMOVED => (EE_UNITS_BODY_CARGO_REMOVED, 0),
                 _ => (EE_UNITS_BODY_CARGO_UNLOADED, 0),
             };
-            crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+            crate::units::uck_dispatch::game::run_dispatch(
                 row,
-                pm(rec::unit_class_handle(unit)),
-                pm(unit),
-                a,
-                flag,
-                0,
-                std::ptr::null_mut(),
+                (rec::unit_class_handle(unit), unit),
+                (a, flag, 0),
+                None,
             );
             0
         }
@@ -1875,7 +1862,37 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_HERO_LIMIT => long(P(u.player()).with_fields(|f| f.mHeroLimit)),
         EE_UNITS_CU_JIT_MANUFACTURING => i64::from(P(u.player()).with_fields(|f| f.mJITManufacturing)),
         EE_UNITS_CU_INSTANT_BUILD => i64::from(P(u.player()).with_fields(|f| f.mInstantBuild)),
-        // Remaining raw-pointer ops: UnitClassUpgrade (mStats), EeUnitsAtc, EeDataGraphicObjectFields,
+        // UnitClassUpgrade (mStats) reads via World::upgrades.
+        EE_UNITS_CU_STATS_RANGE => bits(rec::with_unit_stats(unit, |s| s.mRange).unwrap_or(0.0)),
+        EE_UNITS_CU_STATS_SCALE => bits(rec::with_unit_stats(unit, |s| s.mScale).unwrap_or(0.0)),
+        EE_UNITS_CUM_STATS_SCALE => {
+            f[0] = rec::with_unit_stats(unit, |s| s.mScale).unwrap_or(0.0);
+            0
+        }
+        EE_UNITS_CU_FIRES_OVER_WALLS => i64::from(rec::with_unit_stats(unit, |s| s.mCanFireOverWalls).unwrap_or(false)),
+        EE_UNITS_CU_STATS_AREA_TEMPLATE => {
+            long(rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(b as usize).copied()).flatten()?)
+        }
+        EE_UNITS_CU_STATS_RELOAD_TIME => long(rec::with_unit_stats(unit, |s| s.mReloadTime).unwrap_or(0)),
+        EE_UNITS_CU_STATS_POWER_REGENERATION => long(rec::with_unit_stats(unit, |s| s.mPowerRegeneration).unwrap_or(0)),
+        EE_UNITS_CU_STATS_ATTACK => bits(rec::with_unit_stats(unit, |s| s.mAttack).unwrap_or(0.0)),
+        EE_UNITS_CU_STATS_MAX_VELOCITY => bits(rec::with_unit_stats(unit, |s| s.mMaxVelocity).unwrap_or(0.0)),
+        EE_UNITS_CUM_MAX_HIT_POINTS => long(rec::with_unit_stats(unit, |s| s.mMaxHitPoints).unwrap_or(0)),
+        EE_UNITS_CU_AREA_EFFECT_OF => bits(rec::with_unit_stats(a, |s| s.mAreaEffect).unwrap_or(0.0)),
+        // the class upgrade `a`'s
+        EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS => {
+            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mMaxHitPoints).unwrap_or(0))
+        }
+        EE_UNITS_CU_UPGRADE_POWER => {
+            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mPower).unwrap_or(0))
+        }
+        EE_UNITS_CU_UPGRADE_FLIGHT_TIME => {
+            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mFlightTime).unwrap_or(0))
+        }
+        EE_UNITS_CU_UPGRADE_RELOAD_TIME => {
+            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mReloadTime).unwrap_or(0))
+        }
+        // Remaining raw-pointer ops: EeUnitsAtc, EeDataGraphicObjectFields,
         // EePhysicsSwapList, and caller-provided out/in pointers (Blocker, GeTransformation, Vec<Tile>,
         // EeTechCivPower, EeUnitsComplexResetIn/CopyIn).
         // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did.
@@ -1939,35 +1956,10 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     );
                     0
                 }
-                EE_UNITS_CU_STATS_RANGE => bits((*u.stats()).mRange),
-                EE_UNITS_CU_STATS_SCALE => bits((*u.stats()).mScale),
-                EE_UNITS_CUM_STATS_SCALE => {
-                    f[0] = (*u.stats()).mScale;
-                    0
-                }
-                EE_UNITS_CU_FIRES_OVER_WALLS => i64::from((*u.stats()).mCanFireOverWalls),
-                EE_UNITS_CU_STATS_AREA_TEMPLATE => long(*(*u.stats()).mAreaEffectTemplates.get(b as usize)?),
-                EE_UNITS_CU_STATS_RELOAD_TIME => long((*u.stats()).mReloadTime),
-                EE_UNITS_CU_STATS_POWER_REGENERATION => long((*u.stats()).mPowerRegeneration),
-                EE_UNITS_CU_STATS_ATTACK => bits((*u.stats()).mAttack),
-                EE_UNITS_CU_STATS_MAX_VELOCITY => bits((*u.stats()).mMaxVelocity),
-                EE_UNITS_CUM_MAX_HIT_POINTS => long((*u.stats()).mMaxHitPoints),
-                EE_UNITS_CU_AREA_EFFECT_OF => bits((*o.stats()).mAreaEffect),
                 // the physics' swaps (ee_game physics.rs EePhysicsSwapList, game core round 27: the (old, new) pairs'
                 // data and their count; was a std::vector<EEPUnitSwap>)
                 EE_UNITS_CU_PAIRS_SIZE => *pc::<usize>(a).add(1) as i64,
                 EE_UNITS_CU_PAIR_UNIT => *(*pc::<*const u64>(a)).add(2 * b as usize + (c != 0) as usize) as i64,
-                // the class upgrade `a`'s
-                EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS => {
-                    long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mMaxHitPoints)
-                }
-                EE_UNITS_CU_UPGRADE_POWER => long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mPower),
-                EE_UNITS_CU_UPGRADE_FLIGHT_TIME => {
-                    long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mFlightTime)
-                }
-                EE_UNITS_CU_UPGRADE_RELOAD_TIME => {
-                    long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mReloadTime)
-                }
                 _ => return None,
             }
         },
@@ -1992,10 +1984,7 @@ fn world_player(index: u64) -> u64 {
 
 /// The answer of `ee_units_eu_host`'s statement `op` (EEUnit.cpp; the statements of eu_hit.rs and eu_body.rs) when
 /// it is a plain record read or store (None: the game's host answers it).
-///
-/// # Safety
-/// As the host's: `unit` a live `EEUnit`, `a` the statement's object (the other unit: the unit itself for 0).
-pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::eu_body::*;
     use crate::units::eu_hit::*;
     let u = U(unit);
@@ -2021,14 +2010,11 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
         EE_UNITS_EU_TILE_DISTANCE_SQUARED => i64::from(atc::unit_tile_distance_squared(p(unit), p(o_handle)).to_bits()),
         // units round 15 (fork D): the class's badly-hurt body
         EE_UNITS_EU_BADLY_HURT => {
-            crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+            crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_BADLY_HURT,
-                pm(rec::unit_class_handle(unit)),
-                std::ptr::null_mut(),
-                unit,
-                0,
-                0,
-                std::ptr::null_mut(),
+                (rec::unit_class_handle(unit), 0),
+                (unit, 0, 0),
+                None,
             );
             0
         }
@@ -2290,33 +2276,32 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
                 .is_some_and(|x| x.complex.mIsBuilt)
         })),
         EE_UNITS_EU_HIT_POINTS_OF => with_unit(o_handle, |x| long(x.unit.mHitPoints)).unwrap_or(0),
-        // Remaining raw-pointer ops: UnitClassUpgrade (mStats) and EeCombatUnitRegions (unowned in World).
-        // SAFETY: the host's contract: each statement reads a member of live objects, as its C++ did.
-        _ => unsafe {
-            match op {
-                EE_UNITS_EU_HIT_FORMULA => {
-                    let input = crate::combat::EeCombatHitPointsIn {
-                        hit_points: b as i32,
-                        damage: c as i32,
-                        max_hit_points: long((*u.stats()).mMaxHitPoints) as i32,
-                    };
-                    let out = crate::combat::captured::ee_combat_hit_points_captured(&input);
-                    CU_VIEW_HIT_OUT.with(|h| h.set(out));
-                    0
-                }
-                EE_UNITS_EU_REGIONS_SIZE => i64::from((*pc::<crate::combat::regions::EeCombatUnitRegions>(a)).size()),
-                EE_UNITS_EU_HAS_DEATH_SOUND => {
-                    let st = with_unit(unit, |x| crate::ids::StatsHandle::opt_u64(x.unit.mStats)).unwrap_or(0);
-                    i64::from(!(*at::<crate::world::UnitClassUpgrade>(st, 0)).links.mDeathSound.is_null())
-                }
-                EE_UNITS_EU_CARRIES => i64::from((*u.stats()).mCarryAmount > 0),
-                EE_UNITS_EU_FULL_HEALTH_OF => {
-                    let hp = with_unit(o_handle, |x| x.unit.mHitPoints).unwrap_or(0);
-                    i64::from(hp == (*o.stats()).mMaxHitPoints)
-                }
-                _ => return None,
-            }
-        },
+        EE_UNITS_EU_HIT_FORMULA => {
+            let input = crate::combat::EeCombatHitPointsIn {
+                hit_points: b as i32,
+                damage: c as i32,
+                max_hit_points: rec::with_unit_stats(unit, |s| s.mMaxHitPoints).unwrap_or(0),
+            };
+            let out = crate::combat::captured::ee_combat_hit_points_captured(&input);
+            CU_VIEW_HIT_OUT.with(|h| h.set(out));
+            0
+        }
+        EE_UNITS_EU_REGIONS_SIZE => rec::with_read(|t| {
+            let map = crate::world::WorldView::global(t)?.map()?;
+            (map.unit_regions() as usize == a as usize)
+                .then(|| map.unit_regions_ref().map(|r| i64::from(r.size())))
+                .flatten()
+        })
+        .unwrap_or(0),
+        EE_UNITS_EU_HAS_DEATH_SOUND => {
+            i64::from(rec::with_unit_upgrade(unit, |upg| !upg.links.mDeathSound.is_null()).unwrap_or(false))
+        }
+        EE_UNITS_EU_CARRIES => i64::from(rec::with_unit_stats(unit, |s| s.mCarryAmount > 0).unwrap_or(false)),
+        EE_UNITS_EU_FULL_HEALTH_OF => {
+            let hp = with_unit(o_handle, |x| x.unit.mHitPoints).unwrap_or(0);
+            i64::from(rec::with_unit_stats(o_handle, |s| hp == s.mMaxHitPoints).unwrap_or(false))
+        }
+        _ => return None,
     };
     Some(v)
 }
@@ -2791,10 +2776,7 @@ pub(crate) fn upd_read_view((unit, class): (u64, u64), code: i32) -> Option<i64>
 
 /// The answer of `EEUpdateAct`'s operation `code` (EEUnitUpdate.cpp) when it is a record read or store or one Rust
 /// call (None: the game's host does it); the C++ statement's answer (0 for a statement).
-///
-/// # Safety
-/// As [`upd_read_view`]; `a` and `b` the operation's arguments (objects and buffers live for the call).
-pub(crate) unsafe fn upd_act_view(
+pub(crate) fn upd_act_view(
     ctx_ref: &mut crate::units::upd_entry::EeUnitsUpdateContext,
     code: i32,
     a: i64,
@@ -2803,7 +2785,6 @@ pub(crate) unsafe fn upd_act_view(
     use crate::units::actions::*;
     use crate::units::upd_split::*;
     use crate::units::update::*;
-    use crate::world::unit_arrays::ref_at;
     {
         let u = U(ctx_ref.mUnit as u64);
         let unit = u.0;
@@ -2876,9 +2857,7 @@ pub(crate) unsafe fn upd_act_view(
                 0
             }
             EE_UNITS_UPD_X_DEATH_SOUND => {
-                let st = with_unit(unit, |x| crate::ids::StatsHandle::opt_u64(x.unit.mStats)).unwrap_or(0);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<crate::world::UnitClassUpgrade>(st as usize) }.links.mDeathSound.raw() as i64
+                rec::with_unit_upgrade(unit, |upg| upg.links.mDeathSound.raw() as i64).unwrap_or(0)
             }
             _ => return None,
         })
