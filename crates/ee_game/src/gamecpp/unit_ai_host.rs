@@ -428,7 +428,7 @@ pub fn dop_host(op: i32, unit: u64, _a: u64, b: i64, _c: i64) -> i64 {
     0
 }
 
-/// `ee_rtsucpp_dummy_head`, `_head_first_slot`, `_link_new`, `_link_delete` (was `EEComplexUnit.cpp`).
+/// `ee_rtsucpp_dummy_head`, `_head_first_slot` (was `EEComplexUnit.cpp`).
 /// The world's unit list head when `link` is it, else 0.
 pub fn rtsucpp_dummy_head(link: usize) -> usize {
     let head = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mUnits);
@@ -442,27 +442,6 @@ pub fn rtsucpp_dummy_head(link: usize) -> usize {
 /// The head's first slot (its first member).
 pub fn rtsucpp_head_first_slot(head: usize) -> *mut usize {
     head as *mut usize
-}
-
-#[repr(C)]
-struct RtsUnitLink {
-    unit: *mut c_void,
-    next: *mut c_void,
-}
-
-/// A new unit list link (unlinked).
-pub fn rtsucpp_link_new() -> usize {
-    Box::into_raw(Box::new(RtsUnitLink { unit: null_mut(), next: null_mut() })) as usize
-}
-
-/// Frees a link [`rtsucpp_link_new`] made (0: nothing).
-///
-/// # Safety
-/// `link` is 0 or a link `rtsucpp_link_new` made, freed once.
-pub fn rtsucpp_link_delete(link: usize) {
-    if link != 0 {
-        drop(crate::gamecpp::take_boxed::<RtsUnitLink>(link));
-    }
 }
 
 /// Scratch state for `ee_units_ub_host` (was `EEFOFindNewTargetNearOldTarget.cpp`).

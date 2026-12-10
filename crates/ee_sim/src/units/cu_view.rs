@@ -2631,8 +2631,7 @@ pub(crate) unsafe fn us_view(
         }
         EE_UNITS_US_CHAIN_FIRST => crate::world::game_hooks::world_units_first() as i64,
         // `mTileNode->mNext` (an `RTSUnitLink`: `mNext`, then `mPrev`)
-        // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
-        EE_UNITS_US_CHAIN_NEXT => unsafe { rec::tile_node_links(o.tile_node()) }.0 as i64,
+        EE_UNITS_US_CHAIN_NEXT => rec::tile_node_links(o.tile_node()).0 as i64,
         EE_UNITS_US_CHECKSUM => {
             // the virtual `GetChecksum`: `EEUnit`'s returns 0, `EEComplexUnit`'s is the cu body's
             if o.object_kind() >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -2656,8 +2655,7 @@ pub(crate) unsafe fn us_view(
         EE_UNITS_US_EXIT => std::process::exit(3),
         EE_UNITS_US_F_ON_MAP => {
             let node = o.tile_node();
-            // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
-            i64::from(node != 0 && unsafe { rec::tile_node_links(node) }.1 != 0)
+            i64::from(node != 0 && rec::tile_node_links(node).1 != 0)
         }
         EE_UNITS_US_B_IN_STORE => i64::from(o.in_store()),
         EE_UNITS_US_B_SET_IN_STORE => {

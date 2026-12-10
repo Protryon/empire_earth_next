@@ -601,10 +601,7 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                 let list = (g_world() + core::mem::offset_of!(gobj::WorldM, mUnits)) as *const usize;
                 *list as i64
             }
-            EE_SCENARIO_CAP_NEXT_UNIT => {
-                let node = ee_sim::ids::TileNodeHandle::opt_raw(rts(p).mTileNode) as *const usize;
-                *node as i64
-            }
+            EE_SCENARIO_CAP_NEXT_UNIT => crate::gamecpp::records::unit_tile_next(p) as i64,
             EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE => {
                 let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
                 civ.mAvailablePoints as i64

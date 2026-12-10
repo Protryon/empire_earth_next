@@ -2861,13 +2861,11 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
         EE_UNITS_SR_CAN_ATTACK_CLASS => i64::from(can_attack_class(unit, a)),
         EE_UNITS_SR_LIST_NEXT => {
             let node = with_unit(a, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
-            unsafe { crate::units::rec::tile_node_links(node) }.0 as i64
+            crate::units::rec::tile_node_links(node).0 as i64
         }
         EE_UNITS_SR_LIST_PREV => {
             let node = with_unit(a, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
-            unsafe { crate::units::rec::tile_node_links(node) }.1 as i64
+            crate::units::rec::tile_node_links(node).1 as i64
         }
         EE_UNITS_SR_DUMMY_HEAD => i64::from(is_dummy_head(a)),
         EE_UNITS_SR_ATTACK_FACTOR => {
