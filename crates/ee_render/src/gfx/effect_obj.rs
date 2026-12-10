@@ -77,8 +77,8 @@ pub struct EeGfxEffectHead {
     pub unit_id: Option<UnitId>,
     /// `mGraphicEffect` (an `EEGraphicEffect*`, referenced and loaded)
     pub graphic_effect: u64,
-    /// the 2D kinds' shared plane model (a `GEModel*`, referenced)
-    pub model: u64,
+    /// the 2D kinds' shared plane model (built in Rust, referenced)
+    pub model: EeGfxModel,
     /// the kept graphic object (an `EEGraphicObject*`, its media loaded) and the additive pass's unit model
     pub graphic_object: u64,
     pub unit_model: u64,
@@ -173,8 +173,7 @@ pub struct EeGfxEffectWorld {
     /// `EEGraphicEffect::Get(index)` and `GetCount()`
     pub graphic_effect_by_id: fn(id: u32) -> u64,
     pub graphic_effect_count: fn() -> u32,
-    /// a `GEModel`'s `Reference` / `Dereference`
-    pub model_reference: fn(model: u64),
+    /// a `GEModel`'s `Dereference`
     pub model_release: fn(model: u64),
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
@@ -315,7 +314,7 @@ pub fn ee_gfx_effect_new() -> EffectPtr {
             unit: 0,
             unit_id: None,
             graphic_effect: 0,
-            model: 0,
+            model: EeGfxModel::NULL,
             graphic_object: 0,
             unit_model: 0,
             sound: 0,
@@ -349,13 +348,23 @@ pub fn ee_gfx_effect_begin(e: EffectPtr, kind: i32) {
         kind,
         kind::SHOCKWAVE | kind::CONFIRMATION | kind::PULSE_WAVE | kind::WATER_RIPPLE | kind::VORTEX | kind::DECAL
     );
-    let model = crate::gfx::effect_batch::plane_model(!ground) as u64;
+    let model = crate::gfx::effect_batch::plane_model(!ground);
     head(e).model = model;
-    if model != 0 {
-        (world().model_reference)(model);
+    if !model.is_null() {
+        crate::gfx::raster_direct::reference(model);
     }
     if kind == kind::PARTICLE_2D {
         effect_state::particle_clear(rec(e));
+    }
+}
+
+/// A model's `Dereference` (none: nothing): a GE model through the world (its C++ call), a built one in the
+/// renderer.
+fn release_model(m: EeGfxModel) {
+    match m {
+        EeGfxModel::Ge(p) if !p.is_null() => (world().model_release)(p as u64),
+        EeGfxModel::Built(id) => crate::gfx::raster_direct::dereference_built(id),
+        EeGfxModel::Ge(_) => {}
     }
 }
 
@@ -418,21 +427,21 @@ unsafe fn destroy(e: EffectPtr) {
             (w.sound_object_unload)(rec(e).storm.sounds[i]);
         }
     }
-    let mut models = [0u64; 5];
+    let mut models = [EeGfxModel::NULL; 5];
     if k == kind::RAIN || k == kind::SNOW {
-        models[0] = rec(e).storm.model as u64;
+        models[0] = rec(e).storm.model;
     }
     if k == kind::FARM {
-        models[1] = rec(e).farm.ground as u64;
-        models[2] = rec(e).farm.ground_copy as u64;
-        models[3] = rec(e).farm.crops_copy as u64;
+        models[1] = rec(e).farm.ground;
+        models[2] = rec(e).farm.ground_copy;
+        models[3] = rec(e).farm.crops_copy;
     }
     if k == kind::EARTHQUAKE {
-        models[4] = rec(e).quake.model as u64;
+        models[4] = rec(e).quake.model;
     }
     for i in 0..2 {
-        if models[0] != 0 && i == 0 {
-            (w.model_release)(models[0]);
+        if i == 0 {
+            release_model(models[0]);
         }
         let object = if i == 0 { &mut head(e).graphic_object } else { &mut head(e).unit_model };
         if *object != 0 {
@@ -456,18 +465,13 @@ unsafe fn destroy(e: EffectPtr) {
         (w.model_release)(h.volcano_model);
     }
     for &m in &models[1..] {
-        if m != 0 {
-            (w.model_release)(m);
-        }
+        release_model(m);
     }
     let parts: Vec<u64> = obj(e).parts.iter().map(|p| p.object).collect();
     for object in parts {
         (w.media_unload)(object);
     }
-    if head(e).model != 0 {
-        (w.model_release)(head(e).model);
-        head(e).model = 0;
-    }
+    release_model(std::mem::take(&mut head(e).model));
     release_base(e);
     // SAFETY: the effect's own record and box, not used again
     unsafe {
@@ -518,10 +522,7 @@ pub fn ee_gfx_effect_release_resources(e: EffectPtr) {
             (w.media_unload)(object);
         }
         obj(e).parts.clear();
-        if head(e).model != 0 {
-            (w.model_release)(head(e).model);
-            head(e).model = 0;
-        }
+        release_model(std::mem::take(&mut head(e).model));
     }
     release_base(e);
     rec(e).tile_x = -1;
@@ -1155,7 +1156,7 @@ fn refs(e: EffectPtr) -> EeGfxEffectRefs {
         target: &h.target,
         from_unit: &h.from_unit,
         to_unit: &h.to_unit,
-        plane_model: &h.model,
+        plane_model: h.model,
         volcano_model: &h.volcano_model,
         unit_graphic: world().unit_graphic,
     }

@@ -193,13 +193,13 @@ pub trait Effect2DHost {
         Ge3DPoint::default()
     }
     fn object_model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn orbital_count(&mut self) -> u32 {
         0
     }
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: std::ptr::null_mut(), speed: 0.0, angle: 0.0 }
+        EeGfxOrbital { model: EeGfxModel::NULL, speed: 0.0, angle: 0.0 }
     }
     /// the marching icons' (the tests' other hosts answer no unit)
     fn icon_unit(&mut self) -> EeGfxIconUnit {

@@ -63,7 +63,7 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
         object: object as EeGfxObject,
-        model: model as EeGfxModel,
+        model: EeGfxModel::ge_at(model),
         texture: object_word(object, g.gobj_textures, animation) as EeGfxTexture,
         center,
         bar: rd(object, g.gobj_bar as usize),
@@ -71,7 +71,7 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
         alpha_ref: fields.mAlphaReference,
         object_opacity: fields.mOpacity,
         object2: std::ptr::null_mut(),
-        model2: std::ptr::null_mut(),
+        model2: EeGfxModel::NULL,
         texture2: std::ptr::null_mut(),
         drawn2: false,
         health_bars: &unit.health_bars,
@@ -106,7 +106,7 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit) -> EeGfxRende
     let object2 = u.source2 as usize;
     if object2 != 0 {
         r.object2 = object2 as EeGfxObject;
-        r.model2 = object_word(object2, g.gobj_model, 0) as EeGfxModel;
+        r.model2 = EeGfxModel::ge_at(object_word(object2, g.gobj_model, 0));
         r.texture2 = object_word(object2, g.gobj_texture, 0) as EeGfxTexture;
         r.drawn2 = object_fields(object2).mIsDrawn;
     }
@@ -125,7 +125,7 @@ fn object_record(s: &EeGfxFillObject) -> EeGfxRenderObject {
     let fields = object_fields(object);
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-        model: object_word(object, g.gobj_models, index) as EeGfxModel,
+        model: EeGfxModel::ge_at(object_word(object, g.gobj_models, index)),
         texture: object_word(object, g.gobj_textures, index) as EeGfxTexture,
         bar: rd(object, g.gobj_bar as usize),
         alpha_ref: fields.mAlphaReference,

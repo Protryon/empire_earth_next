@@ -51,7 +51,7 @@ impl Effect2DHost for Host {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn selection_size(&mut self) -> f32 {
         0.0

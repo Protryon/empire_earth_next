@@ -12,7 +12,9 @@ use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::EeGfxOpacityHost;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
+use ee_render::gfx::raster::{
+    EeGfxGeModel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, ModelCounts,
+};
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
@@ -47,24 +49,15 @@ fn screen_point(point: *const Ge3DPoint, x: *mut f32, y: *mut f32) {
 fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
     ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
 }
-fn create_model(polygons: u32, vertices: u32, sub_models: u32, name: *const u8, flags: u32) -> EeGfxModel {
-    super::gfxops_direct::create_model(polygons, vertices, sub_models, name.cast(), flags, None) as EeGfxModel
+fn create_ge_model(counts: ModelCounts, name: *const u8, flags: u32) -> EeGfxGeModel {
+    let ModelCounts { polygons, vertices, sub_models } = counts;
+    super::gfxops_direct::create_model(polygons, vertices, sub_models, name.cast(), flags, None) as EeGfxGeModel
 }
-fn create_sub_model(polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
-    super::gfxops_direct::create_model(polygons, vertices, 0, core::ptr::null(), 0, Some(parent as P)) as EeGfxModel
+fn create_ge_sub_model(polygons: u32, vertices: u32, parent: EeGfxGeModel) -> EeGfxGeModel {
+    super::gfxops_direct::create_model(polygons, vertices, 0, core::ptr::null(), 0, Some(parent as P)) as EeGfxGeModel
 }
-fn store_mesh(
-    model: EeGfxModel,
-    vertices: *const EeGfxMeshVertex,
-    vertex_count: usize,
-    triangles: *const EeGfxMeshTriangle,
-    triangle_count: usize,
-) {
-    super::gfxops_direct::store_mesh(
-        model as P,
-        super::slice_from_raw(vertices, vertex_count),
-        super::slice_from_raw(triangles, triangle_count),
-    );
+fn store_ge_mesh(model: EeGfxGeModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    super::gfxops_direct::store_mesh(model as P, vertices, triangles);
 }
 fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxTexture {
     ee_gamecpp_ro_load_texture(name, super::records::ref_of(load))
@@ -137,9 +130,9 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_yaw,
     screen_point,
     draw_text,
-    create_model,
-    create_sub_model,
-    store_mesh,
+    create_ge_model,
+    create_ge_sub_model,
+    store_ge_mesh,
     load_texture,
     screen_line: ee_gamecpp_ro_screen_line,
     rear_clipping: ee_gamecpp_ro_rear_clipping,

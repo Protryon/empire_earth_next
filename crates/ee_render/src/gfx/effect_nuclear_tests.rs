@@ -38,7 +38,7 @@ impl Effect3DHost for Host {
         3
     }
     fn model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn texture(&mut self) -> EeGfxTexture {
         self.calls.push("texture 0".into());
@@ -47,7 +47,7 @@ impl Effect3DHost for Host {
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.calls.push(format!("model {index}"));
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {

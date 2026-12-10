@@ -9,8 +9,6 @@
 //!
 //! Drawn only (the renderer's thread): nothing here is simulation state.
 
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -19,7 +17,7 @@ use crate::geval::vertarr::{float_to_long, rgba};
 use crate::gfx::effects::{self, EeGfxColor, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW,
+    BuiltSlot, EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW,
     EE_GFX_SPRITE_GROUND, ZBUFFER_TEST_ONLY,
 };
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
@@ -283,11 +281,11 @@ pub fn ground_strip<R: Raster + ?Sized>(
 
 /// The shared plane models: [0] on the ground facing up (0x4e8df4), [1] standing facing -y (0x4e8df8, the 2D
 /// effects' quad), each referenced.
-static PLANES: [AtomicPtr<c_void>; 2] = [AtomicPtr::new(std::ptr::null_mut()), AtomicPtr::new(std::ptr::null_mut())];
+static PLANES: [BuiltSlot; 2] = [BuiltSlot::new(), BuiltSlot::new()];
 
-/// A shared plane model (null before `create_planes`).
+/// A shared plane model (none before `create_planes`).
 pub fn plane_model(standing: bool) -> EeGfxModel {
-    PLANES[standing as usize].load(Ordering::Acquire)
+    PLANES[standing as usize].get()
 }
 
 /// `CreatePlaneModels` (0x1030ab): the horizontal plane, then the standing one, each replacing (dereferencing) the
@@ -295,7 +293,7 @@ pub fn plane_model(standing: bool) -> EeGfxModel {
 /// bounding volumes.
 pub fn create_planes<R: Raster + ?Sized>(x: &mut R) {
     for standing in [false, true] {
-        let old = PLANES[standing as usize].swap(std::ptr::null_mut(), Ordering::AcqRel);
+        let old = PLANES[standing as usize].take();
         if !old.is_null() {
             x.model_dereference(old);
         }
@@ -305,14 +303,14 @@ pub fn create_planes<R: Raster + ?Sized>(x: &mut R) {
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
         x.model_bounds(model);
-        PLANES[standing as usize].store(model, Ordering::Release);
+        PLANES[standing as usize].set(model);
     }
 }
 
 /// `ReleasePlaneModels` (0x104275): the horizontal plane, then the standing one, dereferenced.
 pub fn release_planes<R: Raster + ?Sized>(x: &mut R) {
     for standing in [false, true] {
-        let old = PLANES[standing as usize].swap(std::ptr::null_mut(), Ordering::AcqRel);
+        let old = PLANES[standing as usize].take();
         if !old.is_null() {
             x.model_dereference(old);
         }
@@ -322,7 +320,7 @@ pub fn release_planes<R: Raster + ?Sized>(x: &mut R) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::raster::{LogRaster, EE_GFX_SPRITE_BLENDED};
+    use crate::gfx::raster::{log_id, LogRaster, EE_GFX_SPRITE_BLENDED};
 
     /// The batches and planes are the process's: one test at a time.
     static LOCK: Mutex<()> = Mutex::new(());
@@ -400,7 +398,7 @@ mod tests {
         let mut x = LogRaster::default();
         create_planes(&mut x);
         let (ground, standing) = (plane_model(false), plane_model(true));
-        assert_eq!((ground as usize, standing as usize), (1, 2));
+        assert_eq!((log_id(ground), log_id(standing)), (1, 2));
         assert_eq!(x.model(ground).points[0], Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 });
         assert_eq!(x.model(standing).triangles[1], [2, 1, 3]);
         create_planes(&mut x);

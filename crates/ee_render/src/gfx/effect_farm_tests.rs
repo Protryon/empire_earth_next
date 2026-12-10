@@ -4,7 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use crate::gfx::raster::{log_id, EeGfxTexture, LogRaster};
 
 struct Host {
     calls: Vec<String>,
@@ -48,14 +48,14 @@ impl Effect3DHost for Host {
         0
     }
     fn model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn texture(&mut self) -> EeGfxTexture {
         std::ptr::null_mut()
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
@@ -98,7 +98,7 @@ impl Effect3DHost for Host {
         opacity * 0.5
     }
     fn set_scaled_model(&mut self, model: EeGfxModel) {
-        self.calls.push(format!("scaled {}", model as usize));
+        self.calls.push(format!("scaled {}", log_id(model)));
     }
 }
 
@@ -180,7 +180,7 @@ fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
 
 #[test]
 fn the_field_covers_the_units_tiles() {
-    let (r, _, mut x) = made();
+    let (r, _, x) = made();
     let a = r.farm;
     assert_eq!((a.area.left, a.area.top, a.area.right, a.area.bottom), (10.0, 20.0, 11.0, 21.0));
     assert_eq!((a.area.center.x, a.area.center.y), (11.0, 21.0));
@@ -190,7 +190,7 @@ fn the_field_covers_the_units_tiles() {
     assert_eq!(x.model(a.ground_copy).name, "graphics farm ground model");
     assert_eq!(x.model(a.crops_copy).name, "graphics farm stalk model");
     assert_eq!(x.model(a.ground).name, "farm ground model");
-    assert_eq!(x.models.len(), 4);
+    assert_eq!(x.made.len(), 4);
     // the copy's placeholders: polygon 0 is the last triple; the 9 vertices invisible
     assert_eq!(x.model(a.crops_copy).triangles[0], [21, 22, 23]);
     // the ground copy's vertices were overwritten by the mesh
@@ -224,7 +224,7 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x), 0);
     assert!(!r.farm.rebuild);
     assert!(r.farm.has_crops);
-    let crops = x.model(r.farm.ground).subs[0];
+    let crops = x.sub(r.farm.ground, 0);
     // 2 tiles x 3 vertices x 2 rows x 2
     assert_eq!(x.model(crops).points.len(), 24);
     let before = x.model(crops).points.clone();
@@ -238,7 +238,7 @@ fn a_built_farm_grows_and_sways_its_crops() {
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
-    assert_eq!(h.calls.last().unwrap(), &format!("scaled {}", r.farm.ground as usize));
+    assert_eq!(h.calls.last().unwrap(), &format!("scaled {}", log_id(r.farm.ground)));
 }
 
 #[test]

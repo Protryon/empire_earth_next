@@ -21,9 +21,9 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE,
-    BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE,
-    ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA,
+    BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
+    ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -215,7 +215,7 @@ const SELECTION0: usize = 1;
 #[allow(clippy::declare_interior_mutable_const)]
 const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static TEXTURES: [AtomicPtr<c_void>; 6] = [NONE; 6];
-static MODELS: [AtomicPtr<c_void>; 4] = [NONE; 4];
+static MODELS: [BuiltSlot; 4] = [BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new()];
 
 fn texture(i: usize) -> EeGfxTexture {
     TEXTURES[i].load(Ordering::Relaxed)
@@ -224,10 +224,10 @@ fn set_texture(i: usize, t: EeGfxTexture) {
     TEXTURES[i].store(t, Ordering::Relaxed)
 }
 fn get(i: usize) -> EeGfxModel {
-    MODELS[i].load(Ordering::Relaxed)
+    MODELS[i].get()
 }
 fn set(i: usize, m: EeGfxModel) {
-    MODELS[i].store(m, Ordering::Relaxed)
+    MODELS[i].set(m)
 }
 
 /// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`).
@@ -320,7 +320,7 @@ pub fn release_media<R: Raster>(x: &mut R) {
         }
     }
     for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
-        let m = MODELS[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+        let m = MODELS[i].take();
         if !m.is_null() {
             x.model_dereference(m);
         }
@@ -557,7 +557,7 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
     for (angles, models, pitch) in parts {
         for (&angle, &part) in angles.iter().zip(models) {
             let r = if pitch { turned(0.0, angle) } else { turned(angle, 0.0) };
-            x.model_pre_transform(std::ptr::with_exposed_provenance_mut(part), &r);
+            x.model_pre_transform(EeGfxModel::Ge(std::ptr::with_exposed_provenance_mut(part)), &r);
         }
     }
     let mut second = GeTransformation::IDENTITY;

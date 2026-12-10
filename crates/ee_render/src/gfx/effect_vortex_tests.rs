@@ -29,7 +29,7 @@ impl Effect2DHost for Host {
         self.calls.push("move".into());
     }
     fn model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn selection_size(&mut self) -> f32 {
         0.0
@@ -60,7 +60,7 @@ impl Effect2DHost for Host {
         2
     }
     fn orbital(&mut self, i: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: std::ptr::null_mut(), speed: 1.0 + i as f32, angle: 0.5 }
+        EeGfxOrbital { model: EeGfxModel::NULL, speed: 1.0 + i as f32, angle: 0.5 }
     }
 }
 

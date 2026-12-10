@@ -18,8 +18,8 @@ use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_OPACITY, EE_GFX_MESH_POINT,
 };
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO,
-    COMPARE_LESS, COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxModel, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA,
+    BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
@@ -91,14 +91,14 @@ const AREA_EFFECT: usize = 2;
 const CIRCLE_AREA_EFFECT: usize = 3;
 #[allow(clippy::declare_interior_mutable_const)]
 const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static MODELS: [AtomicPtr<c_void>; 4] = [NONE; 4];
+static MODELS: [BuiltSlot; 4] = [BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new()];
 static TEXTURES: [AtomicPtr<c_void>; 4] = [NONE; 4];
 
 fn get(i: usize) -> EeGfxModel {
-    MODELS[i].load(Ordering::Relaxed)
+    MODELS[i].get()
 }
 fn set(i: usize, m: EeGfxModel) {
-    MODELS[i].store(m, Ordering::Relaxed)
+    MODELS[i].set(m)
 }
 #[cfg(test)]
 fn texture(i: usize) -> EeGfxTexture {
@@ -257,15 +257,16 @@ pub fn create_sky_model<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) -> EeGfxTer
 /// `ReleaseSkyModels` (0x5138d2): every model and texture dereferenced and forgotten.
 pub fn release_sky_models<R: Raster>(x: &mut R) {
     // (the original's order: the sky, the cloud and its texture, the stars and theirs, the area-effect textures)
-    let models = |i: usize| MODELS[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+    let models = |i: usize| MODELS[i].take();
     let textures = |i: usize| TEXTURES[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
+    let none = std::ptr::null_mut();
     let release = [
-        (models(SKY), std::ptr::null_mut()),
+        (models(SKY), none),
         (models(CLOUD), textures(CLOUD_TEXTURE)),
-        (models(OUTER_STAR), std::ptr::null_mut()),
+        (models(OUTER_STAR), none),
         (models(INNER_STAR), textures(STAR_TEXTURE)),
-        (std::ptr::null_mut(), textures(AREA_EFFECT)),
-        (std::ptr::null_mut(), textures(CIRCLE_AREA_EFFECT)),
+        (EeGfxModel::NULL, textures(AREA_EFFECT)),
+        (EeGfxModel::NULL, textures(CIRCLE_AREA_EFFECT)),
     ];
     for (model, texture) in release {
         if !model.is_null() {
@@ -649,7 +650,7 @@ mod tests {
         let mut x = LogRaster { texture_32bit: true, ..LogRaster::default() };
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
         create_sky_model(&mut x, &m);
-        let made: Vec<_> = x.models.iter().map(|m| m.name.clone()).collect();
+        let made = x.made_names();
         assert_eq!(made, ["sky model", "outer star model", "inner star model", "cloud layer model"]);
         assert_eq!(x.model(get(SKY)).triangles[35], [0, 2, 1]);
         assert_eq!(x.model(get(OUTER_STAR)).triangles[1], [0, 2, 3]);
@@ -739,7 +740,7 @@ mod tests {
         mesh.vertices.iter().map(|v| Ge3DPoint { x: v.position[0], y: v.position[1], z: v.position[2] }).collect()
     }
 
-    fn indices(model: &crate::gfx::raster::LogModel) -> Vec<u16> {
+    fn indices(model: &crate::renderer::built_models::BuiltView) -> Vec<u16> {
         model.triangles.iter().flatten().map(|&i| i as u16).collect()
     }
 
@@ -764,7 +765,7 @@ mod tests {
         assert_eq!(meshes.len(), 2, "the dome, then the clouds");
         let (dome, clouds) = (&meshes[0], &meshes[1]);
         assert_eq!(points(dome), x.model(get(SKY)).points);
-        assert_eq!(dome.indices, indices(x.model(get(SKY))));
+        assert_eq!(dome.indices, indices(&x.model(get(SKY))));
         assert_eq!((dome.blend, dome.light, dome.texture), (SkyBlend::Opaque, SkyLight::White, None));
         let sky = sky_frame(0.3, &SKY_COLORS, 100, 50);
         let byte = |v: f32| (v * 255.0).round_ties_even() as u8;
@@ -773,7 +774,7 @@ mod tests {
             [byte(sky.sky_colors[9].red), byte(sky.sky_colors[9].green), byte(sky.sky_colors[9].blue)]
         );
         assert_eq!(points(clouds), x.model(get(CLOUD)).points);
-        assert_eq!(clouds.indices, indices(x.model(get(CLOUD))));
+        assert_eq!(clouds.indices, indices(&x.model(get(CLOUD))));
         assert_eq!((clouds.blend, clouds.light, clouds.texture), (SkyBlend::Alpha, SkyLight::Cloud, cloud_texture));
         let layer = cloud_layer(100, 50, 1.25);
         assert_eq!(clouds.vertices[6].uv, [layer.coords[6].u, layer.coords[6].v]);
@@ -789,7 +790,7 @@ mod tests {
         assert_eq!(stars.len(), 2, "the outer star box, then the inner one");
         assert_eq!(points(&stars[0]), x.model(get(OUTER_STAR)).points);
         assert_eq!(points(&stars[1]), x.model(get(INNER_STAR)).points);
-        assert_eq!(stars[0].indices, indices(x.model(get(OUTER_STAR))));
+        assert_eq!(stars[0].indices, indices(&x.model(get(OUTER_STAR))));
         assert_eq!((stars[0].blend, stars[1].blend), (SkyBlend::Opaque, SkyBlend::Alpha));
         assert_eq!((stars[0].vertices[1].uv, stars[1].vertices[1].uv), ([STAR_U, 0.0], [0.0, STAR_U]));
         assert!(stars.iter().all(|s| s.texture == cloud_texture && s.light == SkyLight::White));

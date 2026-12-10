@@ -39,7 +39,7 @@ impl Effect3DHost for Host {
         self.media
     }
     fn model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn texture(&mut self) -> EeGfxTexture {
         std::ptr::null_mut()
@@ -47,7 +47,7 @@ impl Effect3DHost for Host {
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.calls.push(format!("model {index}"));
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
@@ -64,7 +64,7 @@ impl Effect3DHost for Host {
         self.orbitals
     }
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: std::ptr::null_mut(), speed: 1.0 + index as f32, angle: 0.5 }
+        EeGfxOrbital { model: EeGfxModel::NULL, speed: 1.0 + index as f32, angle: 0.5 }
     }
     fn animation(&mut self) -> EeGfxAnimation {
         EeGfxAnimation { start: 2, frame_time: 40, frame_count: 5 }

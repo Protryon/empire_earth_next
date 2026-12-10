@@ -80,9 +80,6 @@ fn graphic_effect_by_id(id: u32) -> u64 {
 fn graphic_effect_count() -> u32 {
     ee_render::gfx::geffect_table::ee_gfx_geffect_count()
 }
-fn model_reference(m: u64) {
-    super::reference_counted(m as P);
-}
 enum FwCmd<'a> {
     ModDeref(u64),
     Init(&'a EeGfxObjectLayout),
@@ -235,8 +232,11 @@ fn farm_doppelganger_any(ask: *mut c_void) -> bool {
         0,
     ) != 0
 }
+/// The farm's ground as its unit's physical model (a GE model: none other is handed to a unit).
 fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
-    crate::gamecpp::sim_calls::cu_set_scaled_model(ask_complex(ask), model as usize);
+    if let EeGfxModel::Ge(model) = model {
+        crate::gamecpp::sim_calls::cu_set_scaled_model(ask_complex(ask), model as usize);
+    }
 }
 fn draw_blood(_: *mut c_void) -> bool {
     super::global_objects::with_pref(|p| p.mShowBlood)
@@ -272,7 +272,6 @@ fn world() -> EeGfxEffectWorld {
         graphic_effect_media,
         graphic_effect_by_id,
         graphic_effect_count,
-        model_reference,
         model_release,
         media_load,
         media_unload,

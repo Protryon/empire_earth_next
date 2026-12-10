@@ -415,6 +415,14 @@ mod live {
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
         let (state, model_id, draw) = unsafe {
             let (state, _) = ge_model_state(dx7, screen, 0);
+            // a model built in Rust is the renderer's: its draw is recorded from its table (R4.5b step 3)
+            let model = match model {
+                EeGfxModel::Built(id) => {
+                    with_renderer(|r| r.record_built_for(target, id, &view, detail, state));
+                    return true;
+                }
+                EeGfxModel::Ge(p) => p,
+            };
             let (plan, draw) = {
                 let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
                 let existing_id = root.render_model_id();
@@ -551,52 +559,21 @@ mod live {
         screen: u32,
         orthographic: bool,
     ) {
-        if model.is_null() {
-            return;
-        }
+        let EeGfxModel::Built(id) = model else { return };
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let sampler = current_sampler();
         let (_, dx7) = rast::rasterizer_objects();
 
-        // SAFETY: live rasterizer, screen, the control's live texture and model handle (only used for procedural mesh
-        // sync).
-        let (state, model_id) = unsafe {
+        // SAFETY: the live rasterizer and its screen, the control's live texture
+        let state = unsafe {
             if draw.materials.is_empty() && !texture.is_null() {
                 draw.materials.push(MaterialDrawOverride {
                     texture: Some(super::material_texture(texture)),
                     ..MaterialDrawOverride::default()
                 });
             }
-            let (state, _) = ge_model_state(dx7, screen, 0);
-            let (existing_id, existing_dyn) = {
-                let root = &mut *cppobj::counted::<EeGeModel>(model.addr());
-                (root.render_model_id(), root.dynamic_render_model_id())
-            };
-            let model_id = if let Some(id) = existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
-            {
-                Some(id)
-            } else {
-                let key = (*cppobj::counted::<EeGeModel>(model.addr())).mesh_key(&[]);
-                let build_root = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
-                    let m = &*cppobj::counted::<EeGeModel>(model.addr());
-                    Some(LoadedModel { root: m.build_loaded_node(&key, meshes) })
-                };
-                // `draw_model_with_state` only builds a root-only `LoadedModel` (`sub_models: Vec::new()`), so never
-                // register it as static here; otherwise a multi-node model preloaded before DirectDraw existed would
-                // get locked to a root-only static `ModelStore` entry.
-                let synced =
-                    with_renderer(|r| r.sync_dynamic_model(existing_dyn, std::slice::from_ref(&key), build_root));
-                if synced != existing_dyn {
-                    (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
-                }
-                synced
-            };
-            (state, model_id)
-        };
-
-        let Some(model_id) = model_id else {
-            return;
+            ge_model_state(dx7, screen, 0).0
         };
         with_renderer(|r| {
             let r_ = viewport.view_rectangle;
@@ -606,7 +583,8 @@ mod live {
                 f.models.viewport = pixels;
                 f.model_sampler = sampler;
             }
-            r.record_model_for(RecordTarget::Models, model_id, &draw, &view, detail, state);
+            r.built_models_mut().set_draw_state(id, draw);
+            r.record_built_for(RecordTarget::Models, id, &view, detail, state);
         });
         if with_renderer(|r| r.frame_mut().is_some_and(|f| !f.models.pieces.is_empty())) {
             crate::rts::frame::run_pass(Pass::Models);

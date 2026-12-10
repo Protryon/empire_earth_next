@@ -38,14 +38,14 @@ impl Effect3DHost for Host {
         0
     }
     fn model(&mut self) -> EeGfxModel {
-        5 as EeGfxModel
+        EeGfxModel::Ge(5 as *mut std::ffi::c_void)
     }
     fn texture(&mut self) -> EeGfxTexture {
-        6 as EeGfxModel
+        6 as EeGfxTexture
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {

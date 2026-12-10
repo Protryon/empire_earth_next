@@ -293,14 +293,14 @@ pub trait Effect3DHost {
         EeGfxUnitFrame::default()
     }
     fn unit_model_at(&mut self, _index: u32) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     /// the tests' hosts that make no orbiting effect have no orbitals
     fn orbital_count(&mut self) -> u32 {
         0
     }
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: std::ptr::null_mut(), speed: 0.0, angle: 0.0 }
+        EeGfxOrbital { model: EeGfxModel::NULL, speed: 0.0, angle: 0.0 }
     }
     fn animation(&mut self) -> EeGfxAnimation {
         EeGfxAnimation::default()
@@ -397,7 +397,7 @@ pub trait Effect3DHost {
         0
     }
     fn volcano_model(&mut self) -> EeGfxModel {
-        std::ptr::null_mut()
+        EeGfxModel::NULL
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         EeGfxFarmUnit::default()
@@ -1089,7 +1089,7 @@ mod tests {
             0
         }
         fn model(&mut self) -> EeGfxModel {
-            std::ptr::null_mut()
+            EeGfxModel::NULL
         }
         fn texture(&mut self) -> EeGfxTexture {
             std::ptr::null_mut()
@@ -1098,7 +1098,7 @@ mod tests {
             self.calls.push("follow".into());
         }
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
-            std::ptr::null_mut()
+            EeGfxModel::NULL
         }
         fn shot_hit(&mut self, _at: Ge3DPoint) {
             self.calls.push("hit".into());
