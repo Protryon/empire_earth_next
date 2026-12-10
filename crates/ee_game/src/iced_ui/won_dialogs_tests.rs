@@ -38,13 +38,7 @@ fn probe_keys(s: &WonDialogsScreen) -> Vec<&'static str> {
 }
 
 fn sample_direct_connect() -> DirectConnectDialog {
-    DirectConnectDialog::new(
-        DEFAULT_GAME_PORT,
-        vec![
-            DirectConnectEntry { name: "Home LAN Server".into(), address: "192.168.1.42".into(), port: 33334 },
-            DirectConnectEntry { name: "Clan Match Host".into(), address: "play.empire.example".into(), port: 33340 },
-        ],
-    )
+    DirectConnectDialog { name_input: "Home LAN Server".into(), address_input: "192.168.1.42:33334".into() }
 }
 
 fn sample_connect_wait(is_host: bool) -> ConnectWaitDialog {
@@ -138,71 +132,33 @@ fn empty_input_guards_for_lan_name_password_add_friend_and_direct_connect() {
     assert_eq!(af.update(Message::AddFriendOk), vec![Action::AddFriend("Augustus".into())]);
     assert_eq!(af.update(Message::AddFriendCancel), vec![Action::DismissDialog]);
 
-    // Direct Connect empty host & invalid port guards
-    let mut dc = screen(WonDialog::DirectConnect(DirectConnectDialog::default()));
-    assert!(dc.update(Message::DirectConnectSubmit).is_empty());
-    assert!(dc.update(Message::DirectConnectAddHistory).is_empty());
-    dc.update(Message::DirectConnectHostChanged("10.0.0.5".into()));
-    dc.update(Message::DirectConnectPortChanged("0".into()));
-    assert!(dc.update(Message::DirectConnectSubmit).is_empty());
-    dc.update(Message::DirectConnectPortChanged("70000".into()));
-    assert!(dc.update(Message::DirectConnectSubmit).is_empty());
-    // Empty port falls back to default game port
-    dc.update(Message::DirectConnectPortChanged(String::new()));
+    // Direct Connect: Add hands the name and the address to the lobby as typed (its dialog checks nothing: the lobby
+    // refuses an address it cannot resolve); the inputs keep their MaxChars
+    let mut dc = screen(WonDialog::DirectConnect(DirectConnectDialog::new()));
     assert_eq!(
-        dc.update(Message::DirectConnectSubmit),
-        vec![Action::DirectConnect { host: "10.0.0.5".into(), port: DEFAULT_GAME_PORT }]
+        dc.update(Message::DirectConnectAdd),
+        vec![Action::DirectConnect { name: "".into(), address: "".into() }]
     );
+    dc.update(Message::DirectConnectNameChanged("x".repeat(DC_NAME_MAX_CHARS + 5)));
+    dc.update(Message::DirectConnectAddressChanged("y".repeat(DC_ADDRESS_MAX_CHARS + 5)));
+    if let WonDialog::DirectConnect(d) = dc.dialog() {
+        assert_eq!(d.name_input.chars().count(), DC_NAME_MAX_CHARS);
+        assert_eq!(d.address_input.chars().count(), DC_ADDRESS_MAX_CHARS);
+    } else {
+        panic!("expected DirectConnect");
+    }
 }
 
 #[test]
-fn direct_connect_history_add_select_remove_and_connect() {
-    let mut s = screen(WonDialog::DirectConnect(sample_direct_connect()));
-
-    // Select second entry populates fields
-    assert!(s.update(Message::DirectConnectSelectHistory(1)).is_empty());
-    assert_eq!(
-        s.update(Message::DirectConnectSubmit),
-        vec![Action::DirectConnect { host: "play.empire.example".into(), port: 33340 }]
-    );
-
-    // Add new entry
+fn direct_connect_add_sends_the_name_and_address_and_cancel_dismisses() {
+    let mut s = screen(WonDialog::DirectConnect(DirectConnectDialog::new()));
     s.update(Message::DirectConnectNameChanged("Office".into()));
-    s.update(Message::DirectConnectHostChanged("10.20.30.40".into()));
-    s.update(Message::DirectConnectPortChanged("33350".into()));
-    let add_acts = s.update(Message::DirectConnectAddHistory);
-    assert_eq!(add_acts.len(), 1);
-    if let WonDialog::DirectConnect(d) = s.dialog() {
-        assert_eq!(d.history.len(), 3);
-        assert_eq!(d.selected_history, Some(2));
-        assert_eq!(d.history[2].name, "Office");
-    } else {
-        panic!("expected DirectConnect");
-    }
-
-    // Remove selected entry
-    let rem_acts = s.update(Message::DirectConnectRemoveHistory);
-    assert_eq!(rem_acts.len(), 1);
-    if let WonDialog::DirectConnect(d) = s.dialog() {
-        assert_eq!(d.history.len(), 2);
-        assert_eq!(d.selected_history, Some(1));
-    } else {
-        panic!("expected DirectConnect");
-    }
-
+    s.update(Message::DirectConnectAddressChanged("10.20.30.40:33350".into()));
+    assert_eq!(
+        s.update(Message::DirectConnectAdd),
+        vec![Action::DirectConnect { name: "Office".into(), address: "10.20.30.40:33350".into() }]
+    );
     assert_eq!(s.update(Message::DirectConnectCancel), vec![Action::DismissDialog]);
-}
-
-#[test]
-fn choose_network_adapter_from_the_lobby_keeps_its_order_and_selection() {
-    let rows = vec![
-        NetworkAdapterEntry { host: 0, name: String::new(), ip_text: String::new() },
-        NetworkAdapterEntry { host: 0x0A0B_0C0D, name: "Fixture Adapter".into(), ip_text: "10.11.12.13".into() },
-    ];
-    let dlg = ChooseNetworkAdapterDialog::from_lobby(rows.clone(), Some(1));
-    assert_eq!(dlg.adapters, rows);
-    assert_eq!(dlg.selected_address(), 0x0A0B_0C0D);
-    assert_eq!(ChooseNetworkAdapterDialog::from_lobby(rows, Some(5)).selected, None);
 }
 
 #[test]
@@ -376,7 +332,7 @@ fn snapshot_read_from_host_trait_and_click_sound_classification() {
 
     assert!(Action::SetLanPort(8585).plays_click_sound());
     assert!(Action::DismissDialog.plays_click_sound());
-    assert!(!Action::DirectConnectSaveHistory(Vec::new()).plays_click_sound());
+    assert!(Action::DirectConnect { name: String::new(), address: String::new() }.plays_click_sound());
 }
 
 #[test]
@@ -442,27 +398,19 @@ fn simulator_direct_connect_and_probes() {
     let s = screen(WonDialog::DirectConnect(sample_direct_connect()));
     let mut ui = sim(&s);
     ui.find("Direct Connection Data...").expect("title");
-    ui.find("Direct Connect").expect("the saved hosts' heading");
-    ui.click("Clan Match Host").expect("select history row");
+    ui.find("Name: ").expect("the name's label");
+    ui.find("Address: ").expect("the address' label");
     ui.click("Add").expect("Add button");
-    ui.click("Remove").expect("Remove button");
-    ui.click("Connect").expect("Connect button");
     ui.click("Cancel").expect("Cancel button");
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(
-        msgs,
-        vec![
-            Message::DirectConnectSelectHistory(1),
-            Message::DirectConnectAddHistory,
-            Message::DirectConnectRemoveHistory,
-            Message::DirectConnectSubmit,
-            Message::DirectConnectCancel,
-        ]
-    );
+    assert_eq!(msgs, vec![Message::DirectConnectAdd, Message::DirectConnectCancel]);
     let keys = probe_keys(&s);
-    for expected in ["won_dc_name", "won_dc_host", "won_dc_port", "won_dc_history_0", "won_dc_connect", "won_dc_cancel"]
-    {
+    for expected in ["won_dc_name", "won_dc_address", "won_dc_add", "won_dc_cancel"] {
         assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
+    }
+    // nothing the lobby's dialog does not have: no saved hosts' list, no port input, no Connect
+    for gone in ["won_dc_history_0", "won_dc_port", "won_dc_connect", "won_dc_remove"] {
+        assert!(!keys.contains(&gone), "{gone} is not the lobby's");
     }
 }
 

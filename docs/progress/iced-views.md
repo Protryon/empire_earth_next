@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 99
-- **Covered by live parity milestone**: 94
+- **Total reachable iced views**: 100
+- **Covered by live parity milestone**: 95
 - **Explicitly excluded (with reason)**: 5
-- **Backed by snapshot golden**: 98/99
+- **Backed by snapshot golden**: 99/100
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -87,7 +87,8 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | `won:joiner-lan-password` | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
-| `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect | `won:host-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
+| `won_direct_connect_tab` | `lan_lobby` | 30 | WON LAN Screen — Direct Connect Tab | `won:host-direct-connect` | `lan_lobby_direct_connect` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
+| `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect (Name / Address) | `won:host-dialog-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
 | `won_dialog_lobby_options` | `won_dialogs` | — | WON Lobby Options — LAN Common & Network Options / General Tab | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
 | `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab |
 | `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab |
