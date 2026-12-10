@@ -1050,10 +1050,30 @@ def iced_check_tick(pt, due, per_ct):
     return max(pt, due + 2 * per_ct)
 
 
+# The game's ui_iced switches (crates/ee_game/src/app/settings.rs), all on by default since Phase 3
+# (docs/progress/iced-phase3-plan.md): a run draws the toolkit's form only where it pins ui_iced.<screen>=false.
+ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campaign', 'load_save', 'scenario_picker',
+                 'pause_menu', 'chat_log', 'post_game', 'civ_builder', 'hud', 'save_game', 'game_tools',
+                 'scenario_intro', 'diplomacy', 'scenario_editor', 'custom_campaign', 'campaign_scenario',
+                 'civ_choice', 'chat_input', 'splash', 'editor_subscreens', 'campaign_editor', 'editor_triggers',
+                 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging', 'modal_dialog')
+
+
 def iced_switches(a):
-    """The ui_iced switches the run turned on (--config ui_iced.<screen>=true)."""
-    return {c.split('=')[0].split('.', 1)[1] for c in a.config
-            if c.startswith('ui_iced.') and c.split('=', 1)[1].lower() in ('true', '1', 'yes')}
+    """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
+    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file."""
+    on = set(ICED_SWITCHES)
+    for c in a.config:
+        c = c.replace(' ', '')
+        if not c.startswith('ui_iced.') or '=' not in c:
+            continue
+        key, value = c.split('=', 1)
+        key = key.split('.', 1)[1]
+        if value.lower() in ('true', '1', 'yes'):
+            on.add(key)
+        else:
+            on.discard(key)
+    return on
 
 
 def iced_listing(g, form, wanted, settle=3.0, keys=None):
