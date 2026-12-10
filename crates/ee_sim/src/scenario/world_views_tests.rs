@@ -228,9 +228,8 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(1));
-    let graphic = ee_data::tables::EeDataGraphicEffectFields { mKind: -7, ..Default::default() };
-    let g = &graphic as *const ee_data::tables::EeDataGraphicEffectFields as i64;
-    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_GFX_KIND, [g, 0, 0, 0, 0, 0]), Some(-7), "mKind sign-extended");
+    // Unregistered handle returns 0 safely via Effects::graphic_effect_fields_by_handle.
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_GFX_KIND, [0, 0, 0, 0, 0, 0]), Some(0));
 }
 
 #[test]

@@ -9,7 +9,8 @@
 //!   view's class) or from a store lookup ([`UnitView::by_id`]), and from other views' pointer members.
 //! - A view never touches a reference count, holds no Rust reference into the object (each read is a copy of
 //!   the member's bytes), and is never kept across ticks.
-//! - `Record::get()` reads a record's members safely.
+//! - `bool` members are read as their byte (any non-zero byte is true, as C++ tests it: a hand-edited save can
+//!   leave other bytes than 0 and 1); `Record::get()` and `read_bool_ref` read a record's members safely.
 //! - Debug builds check a unit's object-kind byte (`RTSUnit::mObjectKind`) when the view is made, and that an
 //!   `EEUnit` or `EEComplexUnit` member is read only from an object of that class.
 
@@ -135,6 +136,13 @@ impl<'t, T> Record<'t, T> {
         // SAFETY: a view's record is a live object's while its token lives (the view's contract)
         unsafe { &*self.p }
     }
+}
+
+/// Reads a `bool` field as its underlying byte (non-zero is true, tolerating non-0/1 save bytes).
+#[inline]
+fn read_bool_ref(field: &bool) -> bool {
+    // SAFETY: reading the single byte of a live `bool` field as `u8`
+    unsafe { std::ptr::read_volatile(std::ptr::from_ref(field).cast::<u8>()) != 0 }
 }
 
 // ---- the views (partitioned by Phase 3 family ownership: WP-A..E)
@@ -337,13 +345,13 @@ impl<'t> UnitView<'t> {
         (rts.mTileX as i64, rts.mTileY as i64)
     }
     pub fn valid(&self) -> bool {
-        self.rts_fields().mIsValid
+        read_bool_ref(&self.rts_fields().mIsValid)
     }
     pub fn queued_for_delete(&self) -> bool {
-        self.rts_fields().mIsQueuedForDelete
+        read_bool_ref(&self.rts_fields().mIsQueuedForDelete)
     }
     pub fn node_freed(&self) -> bool {
-        self.rts_fields().mIsNodeFreed
+        read_bool_ref(&self.rts_fields().mIsNodeFreed)
     }
     /// `mNext`'s [`crate::ids::UnitId`]
     pub fn next_id(&self) -> Option<crate::ids::UnitId> {
@@ -466,16 +474,16 @@ impl<'t> UnitView<'t> {
         self.complex_fields().mFacing as u64
     }
     pub fn is_built(&self) -> bool {
-        self.complex_fields().mIsBuilt
+        read_bool_ref(&self.complex_fields().mIsBuilt)
     }
     pub fn commandable(&self) -> bool {
-        self.complex_fields().mIsCommandable
+        read_bool_ref(&self.complex_fields().mIsCommandable)
     }
     pub fn cloaked(&self) -> bool {
-        self.complex_fields().mIsCloaked
+        read_bool_ref(&self.complex_fields().mIsCloaked)
     }
     pub fn cloakable(&self) -> bool {
-        self.complex_fields().mIsCloakable
+        read_bool_ref(&self.complex_fields().mIsCloakable)
     }
     pub fn experience(&self) -> u16 {
         self.complex_fields().mExperience
@@ -931,22 +939,22 @@ impl<'t> ClassView<'t> {
     }
     /// `IsLandBuilding()` (`mIsLandBuildingClass`)
     pub fn land_building(&self) -> bool {
-        self.unit_class().fields.mIsLandBuildingClass
+        read_bool_ref(&self.unit_class().fields.mIsLandBuildingClass)
     }
     pub fn vital(&self) -> bool {
-        self.unit_class().fields.mIsVital
+        read_bool_ref(&self.unit_class().fields.mIsVital)
     }
     pub fn inactive(&self) -> bool {
-        self.unit_class().fields.mIsInactive
+        read_bool_ref(&self.unit_class().fields.mIsInactive)
     }
     pub fn blocks_tile(&self) -> bool {
-        self.unit_class().fields.mBlocksTile
+        read_bool_ref(&self.unit_class().fields.mBlocksTile)
     }
     pub fn wall(&self) -> bool {
-        self.unit_class().fields.mIsWall
+        read_bool_ref(&self.unit_class().fields.mIsWall)
     }
     pub fn tree(&self) -> bool {
-        self.unit_class().fields.mIsTree
+        read_bool_ref(&self.unit_class().fields.mIsTree)
     }
     /// `mTileSize` (tiles per side)
     pub fn tile_size(&self) -> i64 {
@@ -1401,32 +1409,32 @@ impl<'t> WorldView<'t> {
         crate::app::ghosts::at(i) as u64
     }
     pub fn victory_enabled(&self) -> bool {
-        self.fields().get().mVictoryEnabled
+        read_bool_ref(&self.fields().get().mVictoryEnabled)
     }
     pub fn game_screen_active(&self) -> bool {
-        self.fields().get().mGameScreenActive
+        read_bool_ref(&self.fields().get().mGameScreenActive)
     }
     pub fn loading_saved_game(&self) -> bool {
-        self.fields().get().mLoadingSavedGame
+        read_bool_ref(&self.fields().get().mLoadingSavedGame)
     }
     pub fn cheats_enabled(&self) -> bool {
-        self.fields().get().mCheatsEnabled
+        read_bool_ref(&self.fields().get().mCheatsEnabled)
     }
     pub fn in_cinematic(&self) -> bool {
-        self.fields().get().mInCinematic
+        read_bool_ref(&self.fields().get().mInCinematic)
     }
     pub fn user_paused(&self) -> bool {
-        self.fields().get().mUserPaused
+        read_bool_ref(&self.fields().get().mUserPaused)
     }
     pub fn using_carbon(&self) -> bool {
-        self.fields().get().mUsingCarbon
+        read_bool_ref(&self.fields().get().mUsingCarbon)
     }
     pub fn teams_locked(&self) -> bool {
-        self.fields().get().mTeamsLocked
+        read_bool_ref(&self.fields().get().mTeamsLocked)
     }
     /// `mClearing`
     pub fn clearing(&self) -> bool {
-        self.fields().get().mClearing
+        read_bool_ref(&self.fields().get().mClearing)
     }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
