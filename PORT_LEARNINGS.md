@@ -46732,5 +46732,18 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   the server leads the halted simulation by more than `ICED_MAX_LEAD` (900; healthy 165-450), naming the rate and the
   tick time. The scan put back on rust fails at iced-select-one: lead 1221 at 124 PTs a second, 2 ms. ee_net's
   `the_pt_rate_steps_up_when_the_physics_tick_reaches_two_ms` pins the tuning's steps.
-- Still open: today's rust ticks the units in about 1.4-1.75 ms against 1.2-1.3 before Wave 5, so a long random game
-  still crosses into 2 ms windows (125 PTs a second) now and then.
+- The iced exercise now pins the rate at 43 (`ICED_PT_RATE`, unless `--pt-rate` is given): today's rust on a machine
+  running two other games averaged 2 ms by iced-select-one (lead 903 at 124 PTs a second, the check failed); pinned,
+  a run passed with the tick at 4 ms. Not 44: a pin at the 1 ms rate itself takes the tuning's `<= min` branch, which
+  counts a slow CPU and reports the player as lagging. With the pin the lead check guards the halt and the server's
+  ticks, no longer the tick's cost.
+- Still open: today's rust ticks the units in about 1.4-1.75 ms against 1.2-1.3 before Wave 5, so a long unpinned
+  random game still crosses into 2 ms windows (125 PTs a second) now and then.
+- Not this: the render scene ui-world2d's world2d-placement is bimodal (0.0071% or 0.4640% against the 2026-12-08
+  run A) with the PT rate pinned and on any build, e911f0453 included. In a bad shot the house button's tool tip
+  ("House: Stone: 40 Wood: 50 (E)") is still up: the scene's `pointer` command moves the game's pointer, but the top
+  form takes the move only on a later UI pass (a trace of `set_mouse_over_control`: the mouse-over left the button 9 s
+  after the pointer command, 3 s after the capture; in a good run 2 s before it). A harness wait on the form's own
+  mouse location showed the form can keep its point for over 60 s after a `pointer` command (the parked pointer after
+  the box selection), so the fix belongs in the fixture's pointer path (the UI pass that takes the held point), not
+  in a longer sleep.
