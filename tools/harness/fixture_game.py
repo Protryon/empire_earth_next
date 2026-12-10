@@ -1683,11 +1683,12 @@ def iced_tour(g, a, summary):
         win_w, win_h = g.state().get('window') or (1024, 768)
         seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * 575 / 1024)} {int(win_h * 478 / 768)}')
         g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
-    # the clock unfrozen before exiting to the post-game summary (form 25); the simulation stays halted at
-    # ICED_HALT_TRAINING_PT, so the game ends at the same game time in both runs (released here, it ran on for as
-    # long as each run took to reach the exit: one run's timeline ended at 2:43, the other's at 3:28)
+    # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly (the quit
+    # executes at the local server's latest communications tick, which ran on in real time while the simulation was
+    # halted: the summary ends at a game time that depends on each run's pace, so the timeline's samples differ)
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
+    cmd(f'halt {cur_form} 0 0', ('halted',))
     if cur_form != PAUSE:
         press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
     seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
@@ -1709,7 +1710,6 @@ def iced_tour(g, a, summary):
         ms(name, POST_GAME, differ=prev_pgs)
         prev_pgs = name
     press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
-    cmd(f'halt {g.state()["form"]} 0 0', ('halted',))
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
     if missing:
