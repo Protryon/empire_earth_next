@@ -1183,7 +1183,10 @@ fn dump_out_of_synch(p: P, flags: u32) {
                 ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k].as_ptr(), file as *mut c_void);
             }
         }
-        ee_sim::astar::pm::dump_file(ee_sim::astar::pm::PathDump::OutOfSynch, file as *mut c_void);
+        let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
+        if !pm_dump.is_empty() {
+            put(file, &pm_dump);
+        }
         if flags & 4 != 0 {
             crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
         }

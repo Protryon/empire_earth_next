@@ -38,6 +38,7 @@ impl World {
 
     fn run(&mut self, op: u32, a: [i64; 6]) -> i64 {
         let class = self.class;
+        let mut upgrade = self.upgrade;
         let w = self;
         let mut cpp = |op: u32, v: [i64; 6]| -> i64 {
             w.ops.push((op, v.to_vec()));
@@ -105,7 +106,11 @@ impl World {
                 _ => 0,
             }
         };
-        compose(&mut cpp, |_class, f| f(&class), op, a).expect("a class attribute op")
+        let res =
+            compose(&mut cpp, |_class, f| f(&class), |_up, f| f(&mut upgrade), op, a).expect("a class attribute op");
+        drop(cpp);
+        w.upgrade = upgrade;
+        res
     }
 
     fn ops(&self) -> Vec<u32> {
@@ -116,8 +121,8 @@ impl World {
 #[test]
 fn other_ops_are_the_cpps() {
     let mut cpp = |_: u32, _: [i64; 6]| -> i64 { panic!("no statement") };
-    assert_eq!(compose(&mut cpp, |_, _| {}, EE_SCENARIO_WORLD_CA_UPGRADE - 1, [0; 6]), None);
-    assert_eq!(compose(&mut cpp, |_, _| {}, EE_SCENARIO_WORLD_CA_CAPTURE + 1, [0; 6]), None);
+    assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, EE_SCENARIO_WORLD_CA_UPGRADE - 1, [0; 6]), None);
+    assert_eq!(compose(&mut cpp, |_, _| {}, |_, _| {}, EE_SCENARIO_WORLD_CA_CAPTURE + 1, [0; 6]), None);
 }
 
 #[test]
@@ -212,5 +217,5 @@ fn pending_effect_and_capture() {
     w.has_upgrade = false;
     w.run(EE_SCENARIO_WORLD_CA_CAPTURE, [2, -1, ATTACK_PLUS | 1 << 32, 15, 2, 99]);
     assert_eq!(*w.ops().last().unwrap(), EE_SCENARIO_WK_CAPTURE);
-    assert_eq!(w.ops.last().unwrap().1[1..4], [10, 0, 99]);
+    assert_eq!(w.ops.last().unwrap().1[3..6], [10, 0, 99]);
 }

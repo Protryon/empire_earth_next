@@ -1102,11 +1102,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             EE_SCENARIO_WX_GFX_GET => {
                 let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as u32) as usize;
                 head.state.lists().graphic = eff;
-                if eff == 0 {
-                    0
-                } else {
-                    (eff + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, fields)) as i64
-                }
+                eff as i64
             }
             EE_SCENARIO_WX_GFX_LOAD => {
                 crate::preload_media::effect_load(head.state.lists().graphic, false);

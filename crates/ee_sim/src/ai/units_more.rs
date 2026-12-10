@@ -1584,12 +1584,6 @@ fn fill_tiles(s: StateRef, ends: [[i32; 2]; 2], fill: impl FnOnce(&mut EeAiUnits
     n
 }
 
-/// The host reads `tiles` (the op with `a`) -> its answer
-fn read_tiles(op: i32, me: CpHandle, tiles: &[(i32, i32)], a: i64) -> i64 {
-    let mut t = EeAiUnitsTiles { xy: tiles.to_vec(), from: [0; 2], to: [0; 2] };
-    host_out(op, me, a, std::ptr::from_mut(&mut t).cast())
-}
-
 /// `{{x, y}, ...}` of `s.tiles` into the table on top
 fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
     let n = s.with(|st| st.tiles.len());
@@ -1952,7 +1946,8 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>) -> i32 {
         while a + m + 4 <= b && !level {
             let mut five: [(i32, i32); 5] = [(0, 0); 5];
             s.with(|st| five.copy_from_slice(&st.tiles[a + m..a + m + 5]));
-            level = read_tiles(EE_AI_UNITS_HOST_TILES_LEVEL, me_ptr, &five, 0) != 0;
+            let tiles: [[i32; 2]; 5] = five.map(|(x, y)| [x, y]);
+            level = crate::units::ucn_noted::tiles_level(&tiles);
             m += 1;
         }
         let (pa, pb) = s.with(|st| (st.tiles[a], st.tiles[b]));

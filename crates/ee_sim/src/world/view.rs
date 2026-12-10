@@ -1590,12 +1590,11 @@ impl<'t> MapView<'t> {
     }
     /// `mUnitRegions` (the map's unit regions; null before the map has them)
     pub fn unit_regions(&self) -> *const crate::combat::regions::EeCombatUnitRegions {
-        std::ptr::with_exposed_provenance(self.map.unit_regions_handle() as usize)
+        self.map.unit_regions_ref().map_or(std::ptr::null(), std::ptr::from_ref)
     }
     /// Safe shared reference to the map's unit regions for `'t` (`None` before the map has them).
     pub fn unit_regions_ref(&self) -> Option<&'t crate::combat::regions::EeCombatUnitRegions> {
-        let h = self.map.unit_regions_handle();
-        (h != 0).then(|| Record::<'t, crate::combat::regions::EeCombatUnitRegions>::at(h, 0).get())
+        self.map.unit_regions_ref()
     }
     /// The visibility words per tile (two players a word)
     pub fn visibility_words(&self) -> usize {

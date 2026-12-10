@@ -165,10 +165,6 @@ fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
     host_out_abc(op, me, [a, b, c], std::ptr::null_mut())
 }
 
-fn host_out(op: i32, me: CpHandle, a: i64, out: *mut c_void) -> i64 {
-    host_out_abc(op, me, [a, 0, 0], out)
-}
-
 fn now() -> i32 {
     host(EE_AI_UNITS_HOST_NOW, CpHandle::NULL, 0, 0, 0) as i32
 }

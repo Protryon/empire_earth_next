@@ -956,8 +956,7 @@ pub(crate) fn mf_calamity_target_kind(rec: usize) -> i64 {
 /// `ee_netmsg_player_trade_price(gWorld.GetCurrentPlayer(), resource, buy)`.
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
     let player = es_direct::current_player() as *mut c_void;
-    // SAFETY: the world's live current player
-    unsafe { ee_sim::netmsg::execute::ffi::ee_netmsg_player_trade_price(player, resource as i32, buy as u8) as i64 }
+    ee_sim::netmsg::execute::ffi::ee_netmsg_player_trade_price(player, resource as i32, buy as u8) as i64
 }
 
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)
