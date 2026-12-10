@@ -11,7 +11,6 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::{LazyLock, Mutex};
 
 use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
 
@@ -30,18 +29,17 @@ pub struct PathRequest {
     pub path: Vec<[i32; 2]>,
 }
 
-static REQUESTS: LazyLock<Mutex<BTreeMap<u64, Box<PathRequest>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-
 fn insert_request(req: PathRequest) -> u64 {
     let mut b = Box::new(req);
     let handle = core::ptr::from_mut(&mut *b) as usize as u64;
-    REQUESTS.lock().unwrap_or_else(|e| e.into_inner()).insert(handle, b);
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.path_requests.insert(handle, b);
+    });
     handle
 }
 
 pub(crate) fn with_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> R) -> Option<R> {
-    let mut map = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
-    map.get_mut(&h).map(|b| f(b))
+    crate::world::game_hooks::with_world_mut(|w| w.path_requests.get_mut(&h).map(|b| f(b)))
 }
 
 pub(crate) fn add_ref(h: u64) {
@@ -49,16 +47,17 @@ pub(crate) fn add_ref(h: u64) {
 }
 
 pub(crate) fn release(h: u64) {
-    let mut map = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
-    let drop_it = if let Some(q) = map.get_mut(&h) {
-        q.refs = q.refs.wrapping_sub(1);
-        q.refs == 0
-    } else {
-        false
-    };
-    if drop_it {
-        map.remove(&h);
-    }
+    crate::world::game_hooks::with_world_mut(|w| {
+        let drop_it = if let Some(q) = w.path_requests.get_mut(&h) {
+            q.refs = q.refs.wrapping_sub(1);
+            q.refs == 0
+        } else {
+            false
+        };
+        if drop_it {
+            w.path_requests.remove(&h);
+        }
+    });
 }
 
 pub(crate) fn record_of(h: u64) -> RequestRecord {

@@ -5,22 +5,17 @@
 //! to hold around a walk, as before; the list's mutex only keeps each call whole.
 
 use core::ffi::c_void;
-use std::sync::{Mutex, MutexGuard};
 
-static GHOSTS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
-fn ghosts() -> MutexGuard<'static, Vec<usize>> {
-    GHOSTS.lock().unwrap_or_else(|e| e.into_inner())
-}
+use crate::world::game_hooks::{with_world, with_world_mut};
 
 /// The number of ghosts (`EEWorld::GetNumGhostUnits`).
 pub fn count() -> usize {
-    ghosts().len()
+    with_world(|w| w.app_ghosts.len())
 }
 
 /// The ghost `i` (an `EEGhostUnit*`), 0 past the end.
 pub fn at(i: usize) -> usize {
-    ghosts().get(i).copied().unwrap_or(0)
+    with_world(|w| w.app_ghosts.get(i).copied().unwrap_or(0))
 }
 
 /// `mGhostUnits.size()`.
@@ -35,12 +30,12 @@ pub fn ee_app_ghost_at(i: usize) -> *mut c_void {
 
 /// `mGhostUnits.push_back(ghost)` (EEWorld::AddGhostUnit).
 pub fn ee_app_ghost_push(ghost: *mut c_void) {
-    ghosts().push(ghost as usize);
+    with_world_mut(|w| w.app_ghosts.push(ghost as usize));
 }
 
 /// `mGhostUnits.back()` then `pop_back()`: the last ghost taken off the list (NULL when there is none).
 pub fn ee_app_ghost_pop() -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(ghosts().pop().unwrap_or(0))
+    std::ptr::with_exposed_provenance_mut(with_world_mut(|w| w.app_ghosts.pop().unwrap_or(0)))
 }
 
 #[cfg(test)]
