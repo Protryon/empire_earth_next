@@ -14,7 +14,7 @@
 
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
-use crate::astar::objects::{Area, AreaTable};
+use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::collision::CollisionStore;
 use crate::ids::{AreaId, AtcId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
 use crate::units::atc::EeUnitsAtc;
@@ -80,6 +80,8 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
+    towns: TownTable,
 
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
@@ -106,6 +108,7 @@ impl Default for World {
             ghosts: HashMap::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            towns: TownTable::default(),
             tick_count: 0,
         }
     }
@@ -621,6 +624,16 @@ impl World {
     /// Mutable access to the owned AI per-unit state arena.
     pub fn ai_units_states_mut(&mut self) -> &mut Arena<UnitsStateId, UnitsState> {
         &mut self.ai_units_states
+    }
+
+    /// Shared access to the owned CP town table.
+    pub fn towns(&self) -> &TownTable {
+        &self.towns
+    }
+
+    /// Mutable access to the owned CP town table.
+    pub fn towns_mut(&mut self) -> &mut TownTable {
+        &mut self.towns
     }
 }
 
