@@ -17,6 +17,7 @@ use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::collision::CollisionStore;
 use crate::ids::{AreaId, AtcId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
@@ -82,6 +83,8 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
+    /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
+    scenario: ScenarioStore,
 
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
@@ -109,6 +112,7 @@ impl Default for World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             towns: TownTable::default(),
+            scenario: ScenarioStore::new(),
             tick_count: 0,
         }
     }
@@ -634,6 +638,16 @@ impl World {
     /// Mutable access to the owned CP town table.
     pub fn towns_mut(&mut self) -> &mut TownTable {
         &mut self.towns
+    }
+
+    /// Shared access to the owned scenario store.
+    pub fn scenario(&self) -> &ScenarioStore {
+        &self.scenario
+    }
+
+    /// Mutable access to the owned scenario store.
+    pub fn scenario_mut(&mut self) -> &mut ScenarioStore {
+        &mut self.scenario
     }
 }
 
