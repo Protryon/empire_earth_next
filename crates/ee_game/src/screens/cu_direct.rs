@@ -146,6 +146,8 @@ pub(crate) fn cu_model_scale(_ctl: usize, v: f32) {
 }
 pub(crate) fn cu_model_draw(ctl: usize, screen: u32) {
     let (m, tex) = (crate::screens::obj_direct::arrow_model(ctl), with_rec!(ctl, CommandUnits, CuO, |r| r.mTexture));
+    let tex =
+        ee_render::gfx::raster::EeGfxTexture::loaded(ee_render::renderer::textures::AnimatedTextureId::from_raw(tex));
     let (t, scale) = state(|s| (s.transform, s.model_scale));
     let ortho = cu_ortho();
     let draw =

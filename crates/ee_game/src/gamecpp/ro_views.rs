@@ -194,7 +194,11 @@ fn wa_water_frame(mesh: &TerrainRender) {
     ee_render::gx::ffi::with_renderer(|r| {
         let textures: Vec<_> = named
             .iter()
-            .map(|n| n.as_ref().and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name))))
+            .map(|n| {
+                n.as_ref().and_then(|(name, load, packed)| {
+                    r.textures_mut().named(name, *load, || pass_texture_png(name, *packed))
+                })
+            })
             .collect();
         let color = water_color(mesh.water_color(), r.terrain_lights().water_light());
         if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
@@ -240,8 +244,10 @@ pub fn ee_gamecpp_gs_render_scene() {
             // SAFETY: a render shadow of the pool (EERenderShadow is EeGfxFillObject)
             let s = super::records::at_head_mut::<EeGfxFillObject>(pair.value as P, 0);
             shadows.push(EeGfxShadow {
-                // SAFETY: the shadow's graphic object's texture (the map's key), kept while it is listed
-                texture: unsafe { super::ro_models::ge_texture(pair.key as *mut c_void) },
+                // the shadow's graphic object's texture (the map's key)
+                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                    ee_render::renderer::terrain_state::texture_of_key(pair.key),
+                ),
                 location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
                 scale: s.scale,
                 opacity: s.opacity,
@@ -260,12 +266,9 @@ pub fn ee_gamecpp_gs_render_scene() {
                 model: ee_render::gfx::raster::EeGfxModel::Ge(
                     ee_render::gfx::effect_reads::Gobj(source).shadow_model() as *mut c_void,
                 ),
-                // SAFETY: the unit's graphic object's shadow texture, kept by the object while it is drawn
-                texture: unsafe {
-                    super::ro_models::ge_texture(
-                        ee_render::gfx::effect_reads::Gobj(source).shadow_texture() as *mut c_void
-                    )
-                },
+                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                    ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
+                ),
                 category: u.category as i32,
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
@@ -341,8 +344,28 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let _ = mesh;
 }
 
+/// The texture pack's file and load a loaded texture's first frame was decoded from (owner-approved 2026-12-10), for
+/// a pass that decodes the file again; None when it is the original's (the pass's own file and load then).
+#[cfg(not(test))]
+pub(crate) fn decoded_as(
+    r: &mut ee_render::renderer::Renderer,
+    texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
+) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
+    texture.and_then(|t| r.animated_textures_mut().packed_as(t)).map(|(file, load)| (file.to_owned(), load))
+}
+
+/// A texture file's PNG as a pass decodes it: a pack file (`packed`) on the data path, else [`sky_texture_png`].
+#[cfg(not(test))]
+pub(crate) fn pass_texture_png(name: &str, packed: bool) -> Option<ee_base::png::PngTexture> {
+    if packed {
+        super::ro_models::texture_png(name)
+    } else {
+        sky_texture_png(name)
+    }
+}
+
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
-/// file; the sky's loads take no texture pack).
+/// file).
 #[cfg(not(test))]
 pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
@@ -363,10 +386,19 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         let load =
             TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
+        // the sky's own files and load, or the pack's file its load decoded
+        let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
+        let mut sky = |name: &str, texture: ee_render::gfx::raster::EeGfxTexture| match decoded_as(
+            r,
+            texture.material().map(|m| m.texture),
+        ) {
+            Some((file, packed)) => r.textures_mut().named(&file, packed, || pass_texture_png(&file, true)),
+            None => r.textures_mut().named(name, load, || sky_texture_png(name)),
+        };
         if frame.space_map {
-            stars = r.textures_mut().named(STAR_TEXTURE_NAME, load, || sky_texture_png(STAR_TEXTURE_NAME));
+            stars = sky(STAR_TEXTURE_NAME, star_texture);
         } else if frame.media.draw_clouds {
-            cloud = r.textures_mut().named(CLOUD_TEXTURE_NAME, load, || sky_texture_png(CLOUD_TEXTURE_NAME));
+            cloud = sky(CLOUD_TEXTURE_NAME, cloud_texture);
         }
         let meshes = sky_meshes(frame, cloud, stars);
         if let Some(f) = r.frame_mut() {
@@ -391,7 +423,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     }
     let terrain = world_terrain();
     // the materials' textures by name, with their loads (read outside the renderer)
-    let map: Vec<(Option<(String, TextureLoad)>, u32)> =
+    let map: Vec<(Option<PassFile>, u32)> =
         mesh.material_map_in_order().into_iter().map(|(texture, index)| (te_texture_named(texture), index)).collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
     let (highlights, grid_runs) = {
@@ -422,11 +454,11 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
                     .iter()
                     .map(|(named, index)| {
                         let is_cliff = *index >= 1 && *index <= cliff_count;
-                        let texture = named.as_ref().and_then(|(name, load)| {
+                        let texture = named.as_ref().and_then(|(name, load, packed)| {
                             if is_cliff {
-                                r.textures_mut().named_a4r4g4b4(name, *load, || sky_texture_png(name))
+                                r.textures_mut().named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
                             } else {
-                                r.textures_mut().named(name, *load, || sky_texture_png(name))
+                                r.textures_mut().named(name, *load, || pass_texture_png(name, *packed))
                             }
                         });
                         (texture, *index)
@@ -472,9 +504,12 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
                 }
                 if !grid_runs.is_empty() {
                     let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-                    let area_tex = r
-                        .textures_mut()
-                        .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect"));
+                    let area_tex = match decoded_as(r, area_effect_texture().material().map(|m| m.texture)) {
+                        Some((file, packed)) => r.textures_mut().named(&file, packed, || pass_texture_png(&file, true)),
+                        None => r
+                            .textures_mut()
+                            .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
+                    };
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_line_corners(
                         &grid_runs,
@@ -497,14 +532,21 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     });
 }
 
-/// A terrain or water texture's name and load as the new renderer loaded it (None: no texture).
+/// A file a pass decodes: its name, its load and whether it is the texture pack's.
 #[cfg(not(test))]
-pub(crate) fn te_texture_named(
-    texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
-) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
+type PassFile = (String, ee_render::renderer::textures::TextureLoad, bool);
+
+/// A terrain or water texture's file and load as the new renderer decoded it (the pack's when it decoded the pack's
+/// file) and whether it is the pack's (None: no texture).
+#[cfg(not(test))]
+pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::AnimatedTextureId>) -> Option<PassFile> {
     let texture = texture?;
     ee_render::gx::ffi::with_renderer(|r| {
-        r.animated_textures_mut().loaded_as(texture).map(|(name, load)| (name.to_owned(), load))
+        let a = r.animated_textures_mut();
+        match a.packed_as(texture) {
+            Some((file, load)) => Some((file.to_owned(), load, true)),
+            None => a.loaded_as(texture).map(|(name, load)| (name.to_owned(), load, false)),
+        }
     })
 }
 

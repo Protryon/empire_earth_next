@@ -21,8 +21,8 @@ use std::ffi::{c_char, c_void, CStr};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::ge::cppobj;
+use crate::ge::material::{ee_ge_mat_name, EeGeMat};
 use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
-use crate::ge::smallobj::{ee_ge_mat_name, EeGeMat};
 
 /// A graphic's model parts (`EEGraphicObject`'s 14 states).
 const PARTS: usize = 14;

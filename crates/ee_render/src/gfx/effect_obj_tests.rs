@@ -121,20 +121,11 @@ fn terrain() -> &'static ee_sim::terrain::TerrainField {
     EMPTY.get_or_init(ee_sim::terrain::TerrainField::default)
 }
 
-/// The tests' graphic objects' textures: none.
-///
-/// # Safety
-/// Any texture: none is read.
-unsafe fn no_texture(_: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture {
-    crate::gfx::raster::EeGfxTexture::NONE
-}
-
 fn world_once() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         register();
         let w = Box::leak(Box::new(EeGfxEffectWorld {
-            ge_texture: no_texture,
             unit_reference,
             unit_release,
             unit_by_id,

@@ -34,8 +34,9 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CppModels, EeGfxGraphicTags, EeGfxTagList};
+use crate::renderer::textures::AnimatedTextureId;
 
 /// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
 /// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
@@ -193,9 +194,13 @@ impl Gobj {
     pub fn model(self, i: usize) -> usize {
         self.at(l().gobj_models + (i * PTR) as u64)
     }
-    /// `mTextures[i]`
-    pub fn texture(self, i: usize) -> usize {
-        self.at(l().gobj_textures + (i * PTR) as u64)
+    /// `mTextures[i]`: the renderer's texture (none while unloaded or not found)
+    pub fn texture(self, i: usize) -> Option<AnimatedTextureId> {
+        self.at(l().gobj_textures + (i * std::mem::size_of::<Option<AnimatedTextureId>>()) as u64)
+    }
+    /// `mTexture`: the renderer's texture
+    pub fn shared_texture(self) -> Option<AnimatedTextureId> {
+        self.at(l().gobj_texture)
     }
     /// `mModel`
     pub fn shared_model(self) -> usize {
@@ -205,8 +210,8 @@ impl Gobj {
     pub fn shadow_model(self) -> usize {
         self.at(l().gobj_shadow_model)
     }
-    /// `mShadowTexture`
-    pub fn shadow_texture(self) -> usize {
+    /// `mShadowTexture`: the renderer's texture
+    pub fn shadow_texture(self) -> Option<AnimatedTextureId> {
         self.at(l().gobj_shadow_texture)
     }
     pub fn default_point(self) -> Ge3DPoint {
@@ -661,8 +666,8 @@ impl Ask<'_> {
         EeGfxModel::ge_at(self.object().model(i as usize))
     }
     /// `mGraphicObject->mTextures[i]`
-    pub fn texture_at(&self, i: u32) -> EeGfxGeTexture {
-        self.object().texture(i as usize) as EeGfxGeTexture
+    pub fn texture_at(&self, i: u32) -> EeGfxTexture {
+        EeGfxTexture::loaded(self.object().texture(i as usize))
     }
     /// `mGraphicObject`'s animation `i`
     pub fn frames(&self, i: u32) -> EeGfxFrames {

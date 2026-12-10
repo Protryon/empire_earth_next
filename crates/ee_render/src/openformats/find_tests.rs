@@ -874,7 +874,7 @@ impl ee_sim::geom::physical_walk::Models for GeModelReferenceModels {
     }
 
     fn material(&self, h: usize, index: u32, lod: u32) -> ee_sim::geom::physical_walk::GePhysicalMaterial {
-        use crate::ge::smallobj::{ee_ge_mat_get, EeGeMat, EeGeMatField};
+        use crate::ge::material::{ee_ge_mat_get, EeGeMat, EeGeMatField};
         let empty =
             ee_sim::geom::physical_walk::GePhysicalMaterial { polygon_start: 0, polygon_length: 0, vertex_start: 0 };
         if h == 0 {

@@ -36,7 +36,7 @@ use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_views;
 use crate::gfx::effect_vortex::{vortex, vortex_file};
 use crate::gfx::ffi_effect::EeGfxParticleGround;
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxTexture, Raster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, Raster};
 
 /// The C++'s answers for an `EEE2DRust`.
 pub struct EeGfxEffect2DHost {
@@ -80,7 +80,7 @@ pub struct EeGfxEffect2DHost {
     pub part: fn(context: *mut c_void, index: u32) -> EeGfx2DPart,
     pub set_part: fn(context: *mut c_void, index: u32, part: *const EeGfx2DPart),
     pub part_frames: fn(context: *mut c_void, index: u32) -> EeGfxFrames,
-    pub part_texture: fn(context: *mut c_void, index: u32) -> EeGfxGeTexture,
+    pub part_texture: fn(context: *mut c_void, index: u32) -> EeGfxTexture,
     /// every part's frame copied for the draw
     pub parts_snapshot: fn(context: *mut c_void),
     /// part `index` on the unit's current frame: its model's tag point (the unit itself for tag 10000) under the
@@ -312,8 +312,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.object_media)(self.context)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
-        // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
-        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(index)) }
+        self.ask().texture_at(index)
     }
     fn tag_count(&mut self, kind: u32) -> i32 {
         self.ask().tag_count(kind)
@@ -361,8 +360,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
         (self.part_frames)(self.context, index)
     }
     fn part_texture(&mut self, index: u32) -> EeGfxTexture {
-        // SAFETY: a part's graphic object's texture, kept by the object while the part lives
-        unsafe { (crate::gfx::effect_obj::world().ge_texture)((self.part_texture)(self.context, index)) }
+        (self.part_texture)(self.context, index)
     }
     fn parts_snapshot(&mut self) {
         (self.parts_snapshot)(self.context)

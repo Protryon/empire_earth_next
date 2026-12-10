@@ -153,15 +153,9 @@ pub struct EeGeTextureManager {
 }
 
 impl EeGeTextureManager {
-    /// The name a cached texture was loaded by (its stem, as `LoadTexture` keyed it); None for a texture it does not
-    /// hold.
-    pub fn name_of(&self, texture: usize) -> Option<&[u8]> {
-        (texture != 0).then(|| self.textures.iter().find(|(_, &t)| t == texture).map(|(n, _)| n.as_slice())).flatten()
-    }
-
-    /// The cached textures: each name and texture.
-    pub fn entries(&self) -> impl Iterator<Item = (&[u8], usize)> {
-        self.textures.iter().map(|(n, &t)| (n.as_slice(), t))
+    /// Whether the cache holds a texture loaded as `name` (`LoadTexture` would return it, not load it).
+    pub fn holds(&self, name: &[u8]) -> bool {
+        self.textures.contains_key(&name[..texture_stem(name)])
     }
 }
 

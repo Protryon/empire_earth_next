@@ -489,22 +489,6 @@ pub struct ModelStore {
     /// [`Self::clear_dynamic`] remove dynamic slots via [`Table::remove`] so generations advance and stale ids never
     /// alias new models.
     slots: Vec<Option<(ModelId, bool)>>,
-    /// The models whose materials have what their loading model gave them ([`ModelStore::set_loaded_materials`]).
-    loaded_materials: HashSet<ModelId>,
-}
-
-/// A material as the model that loaded it left it: its texture, colour and opacity.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BaseMaterial {
-    pub texture: Option<MaterialTexture>,
-    pub diffuse: [f32; 3],
-    pub opacity: f32,
-}
-
-impl Default for BaseMaterial {
-    fn default() -> Self {
-        BaseMaterial { texture: None, diffuse: [1.0; 3], opacity: 1.0 }
-    }
 }
 
 impl ModelStore {
@@ -537,7 +521,6 @@ impl ModelStore {
             if self.is_dynamic(id) {
                 if let Some(slot) = self.models.get_mut(id) {
                     *slot = model;
-                    self.loaded_materials.remove(&id);
                     return id;
                 }
             }
@@ -579,29 +562,6 @@ impl ModelStore {
         idx == keys.len()
     }
 
-    /// Whether `id` is live and its materials still lack what its loading model gave them (taken once, at its first
-    /// draw: the loader sets the textures after the model is registered).
-    pub fn needs_loaded_materials(&self, id: ModelId) -> bool {
-        self.models.get(id).is_some() && !self.loaded_materials.contains(&id)
-    }
-
-    /// The materials' textures, colours and opacities as the loading model left them, per node path (the walk's
-    /// base under what the draws set). The loader's materials have no specular: it is cleared.
-    pub fn set_loaded_materials(&mut self, id: ModelId, nodes: &[(Vec<u32>, Vec<BaseMaterial>)]) {
-        let Some(model) = self.models.get_mut(id) else { return };
-        for (path, materials) in nodes {
-            let Some(node) = model.root.node_at_mut(path) else { continue };
-            for (loaded, base) in node.materials.iter_mut().zip(materials) {
-                loaded.texture = base.texture;
-                loaded.diffuse = base.diffuse;
-                loaded.opacity = base.opacity;
-                loaded.specular = [0.0; 3];
-                loaded.specular_power = 0.0;
-            }
-        }
-        self.loaded_materials.insert(id);
-    }
-
     /// Borrows a [`LoadedModel`] by its typed [`ModelId`].
     pub fn get(&self, id: ModelId) -> Option<&LoadedModel> {
         self.models.get(id)
@@ -615,7 +575,6 @@ impl ModelStore {
     /// Removes a [`LoadedModel`] by its typed [`ModelId`].
     pub fn remove(&mut self, id: ModelId) -> Option<LoadedModel> {
         let removed = self.models.remove(id)?;
-        self.loaded_materials.remove(&id);
         if let Some(slot) = self.slots.get_mut(id.index() as usize) {
             *slot = None;
         }
@@ -637,7 +596,6 @@ impl ModelStore {
             if let Some((id, true)) = *entry {
                 *entry = None;
                 self.models.remove(id);
-                self.loaded_materials.remove(&id);
             }
         }
     }

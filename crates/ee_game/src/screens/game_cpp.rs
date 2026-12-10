@@ -1680,11 +1680,8 @@ shims! {
     fn cu_always_dirty(cu: usize) = uit_sound::cu_always_dirty;
     fn cu_model_new(cu: usize) = ui15a_direct::cu_model_new;
     fn cu_model_reference(cu: usize) = obj_direct::cu_model_reference;
-    fn cu_set_description() = obj_direct::cu_set_description;
-    fn cu_description() -> usize = obj_direct::cu_description;
-    fn cu_set_texture(cu: usize, texture: usize) = uit_direct::cu_set_texture;
-    fn texture_alpha_texture(texture: usize) = obj_direct::texture_alpha_texture;
-    fn texture_color_texture(texture: usize) = obj_direct::texture_color_texture;
+    fn cu_load_texture() -> u64 = obj_direct::cu_load_texture;
+    fn cu_set_texture(cu: usize, texture: u64) = uit_direct::cu_set_texture;
     fn cu_listener_dereference(cu: usize) = obj_direct::cu_listener_dereference;
     fn cu_model_dereference(cu: usize) = obj_direct::cu_model_dereference;
     fn cu_texture_dereference(cu: usize) = obj_direct::cu_texture_dereference;

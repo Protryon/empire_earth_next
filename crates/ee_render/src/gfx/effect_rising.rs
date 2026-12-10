@@ -515,8 +515,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         self.ask().model()
     }
     fn texture(&mut self) -> EeGfxTexture {
-        // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
-        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(0)) }
+        self.ask().texture_at(0)
     }
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
         let (move_to, context) = (self.move_to, self.context);
@@ -583,8 +582,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
         (self.spawn)(self.context, point)
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        // SAFETY: as `texture`
-        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(index)) }
+        self.ask().texture_at(index)
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
         self.ask().with_views(|w, u, _| effect_views::unit_tile(w, u))

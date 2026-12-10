@@ -31,7 +31,8 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxRaster, EeGfxTexture, ModelVolumes};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, ModelVolumes};
+use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
@@ -209,9 +210,6 @@ pub struct EeGfxEffectWorld {
     pub terrain: fn() -> &'static ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
     pub raster: *const EeGfxRaster,
-    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
-    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
-    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
     pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
     /// the weather storms' map
@@ -1250,7 +1248,7 @@ fn a_queue(context: *mut c_void, index: u32) {
     let ask = ask_of(context);
     let e = ask.effect;
     let object = GraphicEffect(head(e).graphic_effect as usize).object();
-    let texture = object.map_or(0, |o| o.texture((world().screen)(false) as usize)) as u64;
+    let texture = object.and_then(|o| o.texture((world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
     if let Some(pq) = &ask.pending_queues {
         pq.borrow_mut().push((index, texture));
     } else {
@@ -1262,7 +1260,7 @@ fn a_queue_screen(context: *mut c_void, index: u32) {
     let ask = ask_of(context);
     let e = ask.effect;
     let object = Gobj::of(ee_gfx_effect_graphic_object(e) as usize);
-    let texture = object.map_or(0, |o| o.texture((world().screen)(true) as usize)) as u64;
+    let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
     if let Some(pq) = &ask.pending_queues {
         pq.borrow_mut().push((index, texture));
     } else {
@@ -1348,8 +1346,8 @@ fn a_set_part(context: *mut c_void, index: u32, part: *const EeGfx2DPart) {
 fn a_part_frames(context: *mut c_void, index: u32) -> EeGfxFrames {
     Gobj(obj(e_of(context)).parts[index as usize].object as usize).frames(0)
 }
-fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxGeTexture {
-    Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0) as EeGfxGeTexture
+fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxTexture {
+    EeGfxTexture::loaded(Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0))
 }
 fn a_parts_snapshot(context: *mut c_void) {
     for p in &mut obj(e_of(context)).parts {
@@ -2051,7 +2049,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         crate::gfx::ro_units::command_texture(index)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
-        resolve_ge_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
+        resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
     }
     fn object_model(&mut self) -> EeGfxModel {
         EeGfxModel::ge_at(Gobj(self.queued.graphic_object as usize).shared_model())
@@ -2077,7 +2075,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         Gobj(self.queued.parts[index as usize].object as usize).frames(0)
     }
     fn part_texture(&mut self, index: u32) -> EeGfxTexture {
-        resolve_ge_texture(Gobj(self.queued.parts[index as usize].object as usize).texture(0))
+        resolve_texture(Gobj(self.queued.parts[index as usize].object as usize).texture(0))
     }
     fn ground_point(&mut self, _: Ge3DPoint) -> EeGfx2DPoint {
         let idx = self.ground_cursor;
@@ -2116,10 +2114,10 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
         EeGfxModel::ge_at(Gobj(self.queued.graphic_object as usize).shared_model())
     }
     fn texture(&mut self) -> EeGfxTexture {
-        resolve_ge_texture(Gobj(self.queued.graphic_object as usize).texture(0))
+        resolve_texture(Gobj(self.queued.graphic_object as usize).texture(0))
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
-        resolve_ge_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
+        resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
     }
     fn follow_unit(&mut self, _: &mut EeGfxEffectRecord) {
         debug_assert!(false, "DrawPass2..6 invoked 3D follow_unit");
@@ -2153,9 +2151,9 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
     }
 }
 
-fn resolve_ge_texture(raw: usize) -> EeGfxTexture {
-    // SAFETY: `raw` is 0 or a live graphic object's GE texture kept while the effect is queued
-    unsafe { (world().ge_texture)(raw as EeGfxGeTexture) }
+/// A graphic object's texture (the renderer's) as the draws take it.
+fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
+    EeGfxTexture::loaded(texture)
 }
 
 fn draw_queued_effect(queued: &QueuedEffect, op: EeGfxEffect3DOp, mut raster: &EeGfxRaster) {
@@ -2208,7 +2206,7 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
     };
     for (texture, effects) in entries {
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_begin(resolve_ge_texture(texture as usize));
+            crate::gfx::ffi::ee_gfx_effect_batches_begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
         }
         for queued in &effects {
             draw_queued_effect(queued, op, raster);

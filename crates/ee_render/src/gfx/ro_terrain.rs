@@ -101,9 +101,13 @@ fn set(i: usize, m: EeGfxModel) {
 fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 4]> {
     TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
 }
-#[cfg(test)]
 fn texture(i: usize) -> EeGfxTexture {
     textures()[i]
+}
+
+/// The sky's cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
+pub fn sky_textures() -> (EeGfxTexture, EeGfxTexture) {
+    (texture(CLOUD_TEXTURE), texture(STAR_TEXTURE))
 }
 fn set_texture(i: usize, t: EeGfxTexture) {
     textures()[i] = t;
@@ -140,6 +144,7 @@ fn sky_texture<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia, mip_filter: u32) -> 
         mip_levels_to_drop: m.mip_levels_to_drop,
         frame_format: 0,
         volatility: 1,
+        use_pack: true,
         has_alpha: true,
         mip_maps: true,
         alpha_mode: STAGE_OP_MODULATE,
@@ -223,6 +228,7 @@ fn area_texture(op: u32) -> EeGfxTextureLoad {
         mip_levels_to_drop: 0,
         frame_format: 0,
         volatility: 1,
+        use_pack: true,
         has_alpha: false,
         mip_maps: false,
         alpha_mode: op,

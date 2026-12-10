@@ -647,6 +647,7 @@ fn load_cliff_textures() {
         mip_levels_to_drop: 0,
         frame_format: 0,
         volatility: 1,
+        use_pack: true,
         has_alpha: true,
         mip_maps: true,
         alpha_mode: RO_STAGE_MODULATE as u32,
@@ -1078,7 +1079,7 @@ fn unit_opacity(unit: P, opacity: *mut f32) -> bool {
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
-fn insert(objects: bool, k: i64, texture: P, item: P) {
+fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::AnimatedTextureId>, item: P) {
     super::ro_lists::insert(objects, k, texture, item);
 }
 

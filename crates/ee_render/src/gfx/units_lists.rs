@@ -12,10 +12,10 @@ use ee_data::tables::EeDataGraphicObjectFields;
 
 use crate::ge::cppobj;
 use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
-use crate::gfx::effect_reads::layout;
+use crate::gfx::effect_reads::{layout, Gobj};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxTexture};
+use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxTexture};
 use crate::gfx::rfil::{slice, EeGfxListGhost, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
@@ -42,7 +42,7 @@ fn color(c: [f32; 3]) -> EeGfxColor {
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
-fn unit_record<'a>(unit: &'a EeGfxListUnit, raster: &EeGfxRaster) -> EeGfxRenderUnit<'a> {
+fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
     let u = unit.head;
     let g = layout();
     let object = u.source as usize;
@@ -61,8 +61,7 @@ fn unit_record<'a>(unit: &'a EeGfxListUnit, raster: &EeGfxRaster) -> EeGfxRender
         tint_color: color(u.tint_color),
         object: object as EeGfxObject,
         model: EeGfxModel::ge_at(model),
-        // SAFETY: the unit's graphic object's texture, kept by the object while it is drawn
-        texture: unsafe { (raster.ge_texture)(object_word(object, g.gobj_textures, animation) as EeGfxGeTexture) },
+        texture: EeGfxTexture::loaded(Gobj(object).texture(animation)),
         center,
         bar: rd(object, g.gobj_bar as usize),
         drawn: fields.mIsDrawn,
@@ -105,15 +104,14 @@ fn unit_record<'a>(unit: &'a EeGfxListUnit, raster: &EeGfxRaster) -> EeGfxRender
     if object2 != 0 {
         r.object2 = object2 as EeGfxObject;
         r.model2 = EeGfxModel::ge_at(object_word(object2, g.gobj_model, 0));
-        // SAFETY: as the first object's
-        r.texture2 = unsafe { (raster.ge_texture)(object_word(object2, g.gobj_texture, 0) as EeGfxGeTexture) };
+        r.texture2 = EeGfxTexture::loaded(Gobj(object2).shared_texture());
         r.drawn2 = object_fields(object2).mIsDrawn;
     }
     r
 }
 
 /// One placed map object as its passes read it (`ObjectRecord`).
-fn object_record(s: &EeGfxFillObject, raster: &EeGfxRaster) -> EeGfxRenderObject {
+fn object_record(s: &EeGfxFillObject) -> EeGfxRenderObject {
     let g = layout();
     let object = s.object as usize;
     let index = s.model_index as usize;
@@ -121,8 +119,7 @@ fn object_record(s: &EeGfxFillObject, raster: &EeGfxRaster) -> EeGfxRenderObject
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
         model: EeGfxModel::ge_at(object_word(object, g.gobj_models, index)),
-        // SAFETY: the object's graphic object's texture, kept by the object while it is drawn
-        texture: unsafe { (raster.ge_texture)(object_word(object, g.gobj_textures, index) as EeGfxGeTexture) },
+        texture: EeGfxTexture::loaded(Gobj(object).texture(index)),
         bar: rd(object, g.gobj_bar as usize),
         alpha_ref: fields.mAlphaReference,
         object_opacity: fields.mOpacity,
@@ -183,13 +180,13 @@ pub unsafe fn draw_lists(mut raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxU
     let units_src = unsafe { slice(f.units, f.units_used) };
     // SAFETY: the caller's contract
     let ghosts_src = unsafe { slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count) };
-    let units: Vec<EeGfxRenderUnit<'_>> = units_src.iter().map(|u| unit_record(u, raster)).collect();
+    let units: Vec<EeGfxRenderUnit<'_>> = units_src.iter().map(unit_record).collect();
     let ghosts: Vec<EeGfxGhostRecord<'_>> = ghosts_src
         .iter()
         .map(|record| {
             let u = record.unit.head;
             EeGfxGhostRecord {
-                unit: unit_record(&record.unit, raster),
+                unit: unit_record(&record.unit),
                 heights: record.heights,
                 cells: record.cells,
                 tile_x: record.tile_x as i32,
@@ -200,9 +197,8 @@ pub unsafe fn draw_lists(mut raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxU
             }
         })
         .collect();
-    let objects: Vec<EeGfxRenderObject> = (0..f.shadows_used)
-        .map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride), raster))
-        .collect();
+    let objects: Vec<EeGfxRenderObject> =
+        (0..f.shadows_used).map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride))).collect();
     let lists = [
         map_indices(f.maps[0], units_pool, unit_stride),
         map_indices(f.maps[1], units_pool, unit_stride),

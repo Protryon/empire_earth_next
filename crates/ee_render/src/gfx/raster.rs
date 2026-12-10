@@ -15,7 +15,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster_direct;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
-use crate::renderer::textures::MaterialTexture;
+use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
 pub use ee_sim::world::unit::ModelVolumes;
 
 /// `kZBufferTestOnly`, `kZBufferTestAndWrite` (rust/render/gestate.h).
@@ -117,6 +117,12 @@ impl EeGfxTexture {
         EeGfxTexture(texture)
     }
 
+    /// A loaded texture (a graphic object's: none, or the renderer's animated texture) at the frame it shows when
+    /// drawn.
+    pub fn loaded(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
+        EeGfxTexture(texture.map(MaterialTexture::current))
+    }
+
     /// What a material holding this texture samples (None: untextured).
     pub fn material(self) -> Option<MaterialTexture> {
         self.0
@@ -141,11 +147,6 @@ impl EeGfxTexture {
     }
 }
 
-/// A texture of the Graphics Engine's texture manager (`GETexture*`, null for none) as a graphic object's media hold
-/// it (`mTextures`), opaque to Rust: a draw takes the renderer's texture it is (`EeGfxRaster::ge_texture`) until the
-/// graphic objects' media hold renderer textures.
-pub type EeGfxGeTexture = *mut c_void;
-
 /// A graphic object (`EEGraphicObject*`: its tag store's colour groups, `group_color`), opaque to Rust.
 pub type EeGfxObject = *mut c_void;
 
@@ -155,6 +156,8 @@ pub(crate) const STAGE_OP_MODULATE: u32 = 2;
 pub(crate) const MIP_FILTER_POINT: u32 = 1;
 /// `kAddressingClamp`.
 pub(crate) const ADDRESSING_CLAMP: u32 = 0;
+/// `kAddressingWrap` (the graphic objects' textures).
+pub(crate) const ADDRESSING_WRAP: u32 = 2;
 
 /// A texture's load (`GETextureDescription`: not 3D-renderable, no transparency) and the stage settings made on it
 /// after (`SetStageAlphaMode`, `SetStageColorMode`, `SetStageMinFilterMode`, `SetStageMagFilterMode`,
@@ -169,6 +172,8 @@ pub struct EeGfxTextureLoad {
     pub frame_format: u32,
     /// `mSurfaceVolatility`
     pub volatility: u32,
+    /// `mUseTexturePack`: the texture pack's file when the pack is on and has it (`texture_files`)
+    pub use_pack: bool,
     /// `mHasAlpha`, `mCreateMIPMaps`
     pub has_alpha: bool,
     pub mip_maps: bool,
@@ -190,6 +195,7 @@ impl EeGfxTextureLoad {
             mip_levels_to_drop: 0,
             frame_format: 0,
             volatility: 1,
+            use_pack: true,
             has_alpha: true,
             mip_maps: true,
             alpha_mode: STAGE_OP_MODULATE,
@@ -271,10 +277,6 @@ pub struct EeGfxRaster {
     ) -> i32,
     /// `gScreenIndex` (the screen the rasterizer's state is set for: raster_direct.rs)
     pub screen: fn() -> u32,
-    /// the renderer's texture a GE texture (`GETexture*`, a graphic object's) is: its animated texture, at a fixed
-    /// frame or the one it shows when drawn (none: untextured)
-    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
-    pub ge_texture: unsafe fn(texture: EeGfxGeTexture) -> EeGfxTexture,
     /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (raster_direct.rs makes
     /// the state calls on them)
     pub rasterizer: fn(base: *mut *mut c_void) -> *mut c_void,
