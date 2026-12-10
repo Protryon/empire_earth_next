@@ -256,6 +256,9 @@ fn telemetry(out: &mut String) {
     }
 }
 
+/// How long a UI-changing command's poll waits for the UI thread's next pump of the iced screens.
+const PUMP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Every 250 ms: the ui-state file (under the UI's copy lock), the frame request, the newest command.
 fn poll(dir: &str, last: &mut u64) {
     if host::state() & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
@@ -265,7 +268,7 @@ fn poll(dir: &str, last: &mut u64) {
     let _ = host::with_read_lock(|| telemetry(&mut telem));
     let mut selection = super::boxsel::snapshot(); // before the UI lock (the world's read lock inside)
     selection.push_str(&super::orders::snapshot());
-    host::with_ui_lock(|| {
+    let pump = host::with_ui_lock(|| {
         let form = Call::new(Op::TopForm).run();
         let (form_handle, form_id, count) = (form.result as u64, form.i(0), form.i(1));
         let mut out = format!("form {form_id} controls {count}\ncommand {last}\npid {}\nstack", std::process::id());
@@ -383,16 +386,19 @@ fn poll(dir: &str, last: &mut u64) {
         }
         let temporary = format!("{dir}/ui-state.tmp");
         if std::fs::write(&temporary, text::text_mode(&out)).is_err() {
-            return;
+            return false;
         }
         if std::fs::remove_file(format!("{dir}/frame.request")).is_ok() {
             FRAME_WANTED.store(true, Ordering::SeqCst); // the driver asks for the next presented frame
         }
         text::replace_with(&temporary, &format!("{dir}/ui-state.txt"));
-        if form_handle != 0 {
-            execute(dir, form_handle, form_id as u64, count as u64, last);
-        }
+        form_handle != 0 && execute(dir, form_handle, form_id as u64, count as u64, last)
     });
+    // the iced screens synced with the command's effect before the next ui-state: one pump of the UI thread's waited
+    // for, outside the UI's copy lock (the pump's screen actions take it)
+    if pump && !crate::iced_ui::await_pump(PUMP_WAIT) {
+        host::stderr("TEST UI the UI thread did not pump the iced screens in time\n");
+    }
 }
 
 fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u64, top: u64) {
@@ -428,16 +434,16 @@ fn editor_step(seq: u64, line: &[u8]) -> &'static str {
 }
 
 /// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
-/// copy lock).
-fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
-    let Ok(bytes) = std::fs::read(format!("{dir}/test.command")) else { return };
+/// copy lock) -> whether the iced screens should be synced with it (a pump of the UI thread awaited).
+fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bool {
+    let Ok(bytes) = std::fs::read(format!("{dir}/test.command")) else { return false };
     let line = text::first_line(&bytes);
     if line.is_empty() {
-        return;
+        return false;
     }
     let cmd = text::command(line);
     if cmd.fields < 4 || cmd.seq <= *last {
-        return;
+        return false;
     }
     *last = cmd.seq;
     let (seq, op, a, b, c, d) = (cmd.seq, cmd.op.as_str(), cmd.a, cmd.b, cmd.c, cmd.d);
@@ -446,7 +452,7 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
         // a lobby command, run on the lobby's message loop (the verdict comes from there)
         let posted = Call::new(Op::LobbyPost).i(&[seq as i64]).s(&format!("{op} {a} {b}")).go() != 0;
         verdict(if posted { "lobby-posted" } else { "rejected" }, op, a, b, 0, seq, form_id);
-        return;
+        return false;
     }
     let on_form = a == form_id;
     let mouse = host::state() & host::EE_FIXTURE_STATE_MOUSE != 0;
@@ -571,15 +577,13 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {
         result = "edit-set";
     }
-    // (not while an iced screen covers the WON lobby: the lobby's screens are pumped on the UI thread by the lobby's
-    // own wait filter, and the lobby's dialog state is that thread's: pumped from here the stack would read no lobby
-    // dialog, drop the covering screen and clear the click just queued for it)
-    #[cfg(not(test))]
-    if result != "rejected"
+    // The iced screens' stack follows a UI-changing command before the next ui-state: the poll waits for the UI
+    // thread's next pump. Never pumped from this thread: the pump reads the toolkit's forms and the screens' shared
+    // scratch (a campaign's scenario lists, ...) and runs the screens' actions, all the UI thread's, which pumps on
+    // without this thread's lock (a pump from here raced it: heap corruption at the campaign scenario screen). Not
+    // while an iced screen covers the WON lobby: the lobby's own wait filter pumps those.
+    verdict(result, op, b, c, a, seq, form_id);
+    result != "rejected"
         && matches!(op, "click" | "clickevent" | "screenevent" | "iclick" | "itype" | "select" | "check")
         && !crate::iced_ui::lobby_covered()
-    {
-        crate::iced_ui::pump_begin();
-    }
-    verdict(result, op, b, c, a, seq, form_id);
 }

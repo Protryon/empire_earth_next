@@ -46789,3 +46789,41 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   functions hold `Option<ModelHandle>` (8 bytes with a `NonZeroU32` generation, the size of the pointer it replaced).
 - **The tag walk is the record's.** `EE_UNITS_LF_POINT_MODEL` + `EE_UNITS_LF_PARENT` looped over model links in the
   sim; one host call now returns the point's `ModelInfo::chain_at(frame)`, the same transforms in the same order.
+
+
+## The fixture's pump from its own thread: heap corruption at the campaign scenario screen (icedfix1, 2026-12-10)
+
+- Symptom: the Phase 3 entry check's blank-glyph iced run aborted at the campaign scenario screen with "memory
+  allocation of 211106232532992 bytes failed" (0xc0000409); other runs passed the same point. A loop of the campaign
+  / campaign scenario / scenario intro path (all iced switches, `EE_TEST_BLANK_GLYPHS=1`) reproduced it as
+  0xc0000374 (heap corruption) in loop 9. The fault handler's frames, symbolized with `llvm-symbolizer --obj=EE-AOC.exe
+  --pdb=EE-AOC.pdb` at 0x140000000 + each RVA, ended in `ee_uwstring_delete` under `tt_list_clear` ->
+  `ee_campaign_vec_op(2)`, from the campaign scenario `Snapshot::read` (`EE_SCREENS_TEXT_CS_COMPLETED`) in
+  `poll_screen` on the UI thread.
+- Cause: a data race, not the font switch. Since d2a70052a the UI fixture's poll thread called
+  `iced_ui::pump_begin()` after each UI-changing command, while the UI thread runs the same pump before every window
+  event. The pump reads the toolkit's forms through the screens' hosts, and their texts use the shared C-layout
+  scratch: the campaign scenario screen's lists clear and refill the one `kScratchTextList` vector of `UWideString`s.
+  Two pumps freed its strings twice; a later read of a freed string's length gave the garbage allocation. The
+  fixture's pump held the UI's copy lock, the UI thread's held its message lock (until Wave 1 released it around the
+  pump), so they never excluded each other. The blank-glyph runs only changed the timing.
+- Fix: `pump_begin` runs only on the window pump's thread (`ee_base::ts::on_pump_thread`) and counts its passes; the
+  fixture waits for two passes after its command (`iced_ui::await_pump`, outside the copy lock, which the pump's
+  screen actions take) instead of pumping. Lesson: a function documented "the UI thread" needs the check in its
+  body; a test hook that calls UI code from its own thread races everything that code touches, and the global
+  scratch slots (`screens/scratch.rs`) have no lock of their own.
+
+## The iced exercise's training check on the server's schedule (icedfix1, 2026-12-10)
+
+- Symptom: hud-training-queue failed "the simulation was halted too long": the four Citizen clicks were given while
+  the simulation stood halted at PT 3000, the server stood 720 PTs ahead (PT 3720, healthy 435-495) and scheduled
+  them for about PT 3750, past the fixed check tick 3600, though the milestone's own tick (4000) was ahead.
+- Cause: the server runs on in real time while the fixture halts the simulation (about 20 PTs a second at the pinned
+  43). The hud-building halt covers the selection wait, the capture and the four clicks (each waits for the game's
+  verdict, then 1 s): some 10 s in a healthy run, about 20 s more on a machine loaded by two other games (the
+  captures and the clicks' verdicts slow down). The lead stayed inside the 900-PT pace check, so the pace was fine;
+  the fixed 600-PT gap between the halt and the check was the fragile part.
+- Fix: the check's halt is compared by no capture, so it follows the server (`iced_check_tick`: 3600, or the
+  clicks' communications tick and one more), failing only within 100 PTs of 4000; the milestone's hold checks no
+  schedule when nothing was given since the check. Each `hud_pace` record now has `halted_s`, the seconds the
+  simulation stood halted before it.
