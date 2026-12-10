@@ -341,7 +341,6 @@ pub fn damage_vent<H: Effect3DHost, R: Raster>(
                 scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
                 x.model_transform(model, &p.draw_transformation.compose(&scale));
                 x.texture_frame(texture, p.draw_frame);
-                x.model_prepare(model);
                 res = x.model_draw(model, 1.0);
                 i += 1;
             }

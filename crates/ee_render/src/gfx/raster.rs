@@ -324,7 +324,6 @@ pub trait Raster {
     fn model_opacity(&mut self, model: EeGfxModel, opacity: f32);
     fn model_transform(&mut self, model: EeGfxModel, transformation: &GeTransformation);
     fn model_scale(&mut self, model: EeGfxModel, scale: f32);
-    fn model_prepare(&mut self, model: EeGfxModel);
     fn model_draw(&mut self, model: EeGfxModel, opacity: f32) -> i32;
     fn model_texture(&mut self, model: EeGfxModel, texture: EeGfxTexture);
     fn model_scroll_v(&mut self, model: EeGfxModel, delta: f32);
@@ -488,9 +487,6 @@ impl Raster for &EeGfxRaster {
     }
     fn model_scale(&mut self, model: EeGfxModel, scale: f32) {
         raster_direct::scale(model, scale)
-    }
-    fn model_prepare(&mut self, _model: EeGfxModel) {
-        // `PrepareTransforms`: the draw composes the transforms from its draw state (R4.5b step 1)
     }
     fn model_draw(&mut self, model: EeGfxModel, opacity: f32) -> i32 {
         (self.model_draw)(model, opacity)
@@ -859,9 +855,6 @@ impl Raster for LogRaster {
     }
     fn model_scale(&mut self, _model: EeGfxModel, scale: f32) {
         self.calls.push(format!("scale {scale}"));
-    }
-    fn model_prepare(&mut self, _model: EeGfxModel) {
-        self.calls.push("prepare".into());
     }
     fn model_draw(&mut self, _model: EeGfxModel, opacity: f32) -> i32 {
         self.calls.push(format!("draw {opacity}"));

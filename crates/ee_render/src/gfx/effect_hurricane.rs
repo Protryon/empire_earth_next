@@ -188,7 +188,6 @@ fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
     turn_orbitals(r, x);
     let texture = h.texture();
     x.model_own_texture(model, texture);
-    x.model_prepare(model);
     let result = x.model_draw(model, 1.0);
     x.set_culling(culling);
     result

@@ -143,7 +143,6 @@ pub(crate) fn follow<H: Effect3DHost, R: Raster>(
             x.model_scale(model, scale);
             let light = if draw_age >= 0.5 { (1.0 - draw_age) * value * 2.0 } else { value };
             x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-            x.model_prepare(model);
             let result = x.model_draw(model, 1.0);
             x.set_fog(fog);
             result
@@ -163,7 +162,6 @@ pub(crate) fn follow<H: Effect3DHost, R: Raster>(
             x.model_transform(model, &t);
             x.model_scale(model, g.size);
             x.model_scroll_v(model, s.draw_scroll);
-            x.model_prepare(model);
             let texture = h.texture();
             x.model_texture(model, texture);
             x.model_opacity(model, if draw_age >= 0.9 { (1.0 - draw_age) * 10.0 } else { s.draw_opacity });
