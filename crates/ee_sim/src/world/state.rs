@@ -91,6 +91,32 @@ pub struct World {
     pub(crate) cp_deferred_restores: Vec<(u64, i32)>,
     /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
     pub(crate) event_table: crate::scenario::event::EvTable,
+    /// Player diplomacy tables (moved from `units::players::PLAYERS`).
+    pub(crate) unit_players: crate::units::players::Players,
+    /// Unit plain-state store (moved from `units::store::STORE`).
+    pub(crate) unit_store: crate::units::store::Store,
+    /// Shadowed live units during world reload/clear (moved from `units::ffi::SHADOWED`).
+    pub(crate) unit_shadowed: Vec<(u32, usize)>,
+    /// Invalidated but still-referenced units (moved from `units::ffi::DYING`).
+    pub(crate) unit_dying: Vec<(u32, usize)>,
+    /// Test-only unit sweep scratch point (moved from `units::unit_sweep::POINT`).
+    pub(crate) sweep_point: [f32; 4],
+    /// Test-only unit sweep producer unit ids per player (moved from `units::unit_sweep::PRODUCERS`).
+    pub(crate) sweep_producers: Vec<[u32; 5]>,
+    /// Pending saved towns awaiting player `RepairPointers` (moved from `units::town_save::PENDING`).
+    pub(crate) pending_towns: Option<crate::units::town_save::PendingTowns>,
+    /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,
+    /// Unit contact lists currently being restored on first tick (moved from `units::dop_contacts::TAKEN`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) dop_contacts_taken: Vec<(u64, u32, Vec<u32>)>,
+    /// Loaded ghost unit records and made handles (moved from `units::world_save::GHOSTS`).
+    pub(crate) world_save_ghosts: crate::units::world_save::Ghosts,
+    /// Fanaticism pulsing color cache (moved from `units::cu_life::FANATICISM`).
+    pub(crate) fanaticism_colors: crate::units::cu_life::FanaticismColors,
+    /// Cached world-table reload time random range (outlives a game; moved from `units::cu_world::RELOAD_RANGE`).
+    pub(crate) reload_range: Option<(i64, i64)>,
 }
 
 impl Default for World {
@@ -122,6 +148,18 @@ impl Default for World {
             cm_loaded_regions: Vec::new(),
             cp_deferred_restores: Vec::new(),
             event_table: crate::scenario::event::EvTable::default(),
+            unit_players: crate::units::players::Players::new(),
+            unit_store: crate::units::store::Store::new(),
+            unit_shadowed: Vec::new(),
+            unit_dying: Vec::new(),
+            sweep_point: [0.0; 4],
+            sweep_producers: Vec::new(),
+            pending_towns: None,
+            dop_contacts_loaded: Vec::new(),
+            dop_contacts_taken: Vec::new(),
+            world_save_ghosts: crate::units::world_save::Ghosts::default(),
+            fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
+            reload_range: None,
         }
     }
 }
@@ -552,6 +590,13 @@ impl World {
     /// Unregisters `saved` from `BTreeMap<SavedUnitId, UnitId>` if it still maps to `id`.
     pub fn unregister_unit_saved_id(&mut self, saved: SavedUnitId, id: UnitId) {
         self.units.unregister_saved_id(saved, id);
+    }
+
+    /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
+    /// refreshes and saved-id syncs never re-enter `with_world`.
+    pub(crate) fn with_unit_store_ctx<R>(&mut self, f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>) -> R) -> R {
+        let mut ctx = crate::units::store::StoreCtx::new(&mut self.unit_store, &self.goals, &mut self.units);
+        f(&mut ctx)
     }
 }
 

@@ -61,14 +61,16 @@ mod registry {
         crate::gamecpp::map::map_tile(map, i64::from(x), i64::from(y))
     }
     pub(super) fn register(unit: usize) {
-        crate::gamecpp::records::with_unit(unit, |u| {
-            super::ee_rts_unit_registry(&u.rts, unit as *mut core::ffi::c_void, true)
-        });
+        let id = crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID);
+        if id != super::NO_ID {
+            ee_sim::units::ffi::ee_units_register(id, unit as *mut core::ffi::c_void);
+        }
     }
     pub(super) fn unregister(unit: usize) {
-        crate::gamecpp::records::with_unit(unit, |u| {
-            super::ee_rts_unit_registry(&u.rts, unit as *mut core::ffi::c_void, false)
-        });
+        let id = crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID);
+        if id != super::NO_ID {
+            ee_sim::units::ffi::ee_units_unregister(id, unit as *mut core::ffi::c_void);
+        }
     }
 }
 

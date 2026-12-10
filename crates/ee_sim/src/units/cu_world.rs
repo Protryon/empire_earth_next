@@ -1063,9 +1063,6 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
     0
 }
 
-/// `SetRandomReloadTimer`'s function statics: the world table's range, read once.
-static RELOAD_RANGE: std::sync::Mutex<Option<(i64, i64)>> = std::sync::Mutex::new(None);
-
 /// `SetRandomReloadTimer(reload)`: the reload timer set to a reload time scaled by a random factor of the world
 /// table's range (read once per process, as the original's statics).
 pub fn set_random_reload_timer<H: CuHost + ?Sized>(h: &mut H, unit: u64, reload: i64, range: &mut Option<(i64, i64)>) {
@@ -1186,9 +1183,9 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
         EE_UNITS_CU_DO_FIND_PASSENGER => find_passenger(h, unit, a) as i64,
         EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID => unload_cargo_by_id(h, unit, a, ub) as i64,
         EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER => {
-            let mut range = *RELOAD_RANGE.lock().unwrap_or_else(|e| e.into_inner());
+            let mut range = crate::world::game_hooks::with_world(|w| w.reload_range);
             set_random_reload_timer(h, unit, a, &mut range);
-            *RELOAD_RANGE.lock().unwrap_or_else(|e| e.into_inner()) = range;
+            crate::world::game_hooks::with_world_mut(|w| w.reload_range = range);
             0
         }
         _ => return None,
