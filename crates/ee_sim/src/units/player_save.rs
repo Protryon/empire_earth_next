@@ -1089,33 +1089,37 @@ impl PlayerSaveHost for FfiHost<'_> {
     }
 }
 
-/// `EEPlayer::Load`: the player handle `player`, the queue `queued` (answered here)
-/// and its C++ parts through `f`; `file` the saved game's `FSFile` (the tech tree's load).
+/// `EEPlayer::Load`: the player handle `player`, its queued improvements (answered here) and its C++ parts through
+/// `f`; `file` the saved game's `FSFile` (the tech tree's load). The queue is loaded into a copy, the other parts'
+/// bodies taking the World themselves, and stored on the player at the end: nothing else reads or writes a player's
+/// queue during its load.
 pub fn ee_units_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: u64,
-    queued: &mut EeUnitsQueued,
     version: (u32, u32),
     file: *mut c_void,
 ) -> i32 {
     let (major, minor) = version;
     let file = SaveFile { file: file as usize, major, minor };
-    load(&mut FfiHost { ctx, f, queued: Some(queued), player, file }, Rec::Player(player), major, minor)
+    let mut queued = crate::units::player::with_player(player, |pl| pl.fields.mQueued.clone()).unwrap_or_default();
+    let r = load(&mut FfiHost { ctx, f, queued: Some(&mut queued), player, file }, Rec::Player(player), major, minor);
+    crate::units::player::with_player_mut(player, |pl| pl.fields.mQueued = queued);
+    r
 }
 
-/// `EEPlayer::Save`: as [`ee_units_player_load`].
+/// `EEPlayer::Save`: as [`ee_units_player_load`], over a copy of the queue (a save changes nothing).
 pub fn ee_units_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: u64,
-    queued: &mut EeUnitsQueued,
     version: (u32, u32),
     file: *mut c_void,
 ) -> i32 {
     let (major, minor) = version;
     let file = SaveFile { file: file as usize, major, minor };
-    save(&mut FfiHost { ctx, f, queued: Some(queued), player, file }, Rec::Player(player), major, minor)
+    let mut queued = crate::units::player::with_player(player, |pl| pl.fields.mQueued.clone()).unwrap_or_default();
+    save(&mut FfiHost { ctx, f, queued: Some(&mut queued), player, file }, Rec::Player(player), major, minor)
 }
 
 /// `EEPlayer::LoadUnit` (`save` false) or `SaveUnit` (see [`load_unit`], [`save_unit`]) of `player` through `f` on
