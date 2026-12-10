@@ -1096,10 +1096,10 @@ pub fn ee_units_player_load(
     f: EeUnitsPlayerSaveFn,
     player: u64,
     queued: &mut EeUnitsQueued,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: *mut c_void,
 ) -> i32 {
+    let (major, minor) = version;
     let file = SaveFile { file: file as usize, major, minor };
     load(&mut FfiHost { ctx, f, queued: Some(queued), player, file }, Rec::Player(player), major, minor)
 }
@@ -1110,10 +1110,10 @@ pub fn ee_units_player_save(
     f: EeUnitsPlayerSaveFn,
     player: u64,
     queued: &mut EeUnitsQueued,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: *mut c_void,
 ) -> i32 {
+    let (major, minor) = version;
     let file = SaveFile { file: file as usize, major, minor };
     save(&mut FfiHost { ctx, f, queued: Some(queued), player, file }, Rec::Player(player), major, minor)
 }

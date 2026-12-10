@@ -99,9 +99,9 @@ pub fn answer(
     }
     if matches!(op, EE_UNITS_PLAYER_SAVE_RTS_LOAD | EE_UNITS_PLAYER_SAVE_RTS_SAVE) {
         if op == EE_UNITS_PLAYER_SAVE_RTS_LOAD {
-            ee_units_rts_player_load(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, major, minor, f);
+            ee_units_rts_player_load(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, (major, minor), f);
         } else {
-            ee_units_rts_player_save(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, major, minor, f);
+            ee_units_rts_player_save(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, (major, minor), f);
         }
         return Some(0);
     }

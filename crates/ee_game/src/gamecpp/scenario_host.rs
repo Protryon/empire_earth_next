@@ -1519,12 +1519,8 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 #[cfg(not(test))]
                 if let EeScenarioYCtx::Unit(unit) = ctx {
                     let cx = crate::gamecpp::records::complex_of(unit as usize) as u64;
-                    let goal = sys::goal_new_load(
-                        ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
-                        false,
-                        cx,
-                        &[],
-                    );
+                    let goal =
+                        sys::goal_new_load(ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8, false, cx, &[]);
                     sys::ee_units_unit_queue_goal(cx, goal as u64, 0);
                 }
                 0

@@ -202,10 +202,10 @@ pub fn ee_units_rts_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: u64,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: *mut c_void,
 ) -> i32 {
+    let (major, minor) = version;
     let file = crate::units::player_save::SaveFile { file: file as usize, major, minor };
     load(&mut FfiHost { ctx, f, player, file }, Rec::Player(player), major, minor)
 }
@@ -215,10 +215,10 @@ pub fn ee_units_rts_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     player: u64,
-    major: u32,
-    minor: u32,
+    version: (u32, u32),
     file: *mut c_void,
 ) -> i32 {
+    let (major, minor) = version;
     let file = crate::units::player_save::SaveFile { file: file as usize, major, minor };
     let s = crate::units::player::with_player(player, |pl| pl.rts).unwrap_or_default();
     save(&mut FfiHost { ctx, f, player, file }, &s)

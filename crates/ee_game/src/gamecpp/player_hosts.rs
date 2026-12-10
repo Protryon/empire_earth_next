@@ -609,8 +609,7 @@ pub(crate) mod hosts {
             save_op,
             p as u64,
             &mut pl.fields.mQueued,
-            major,
-            minor,
+            (major, minor),
             ptr(file),
         )
     }
@@ -625,8 +624,7 @@ pub(crate) mod hosts {
             save_op,
             p as u64,
             &mut pl.fields.mQueued,
-            major,
-            minor,
+            (major, minor),
             ptr(file),
         )
     }

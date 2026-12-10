@@ -123,14 +123,7 @@ pub struct EeUnitsGoalIo {
 
 impl Default for EeUnitsGoalIo {
     fn default() -> Self {
-        EeUnitsGoalIo {
-            i: [0; 8],
-            f: [0.0; 8],
-            text: std::ptr::null(),
-            len: 0,
-            tiles: Vec::new(),
-            list: Vec::new(),
-        }
+        EeUnitsGoalIo { i: [0; 8], f: [0.0; 8], text: std::ptr::null(), len: 0, tiles: Vec::new(), list: Vec::new() }
     }
 }
 

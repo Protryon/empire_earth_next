@@ -703,9 +703,7 @@ pub fn ee_units_events_file(
     save_it: bool,
 ) -> i32 {
     let prim = move |op, io: &mut EeUnitsPlayerSaveIo| f(crate::units::player_save::SaveCtx::from_ptr(ctx), op, 0, io);
-    list.events
-        .as_deref_mut()
-        .map_or(0, |events| if save_it { save(events, prim) } else { load(events, prim) })
+    list.events.as_deref_mut().map_or(0, |events| if save_it { save(events, prim) } else { load(events, prim) })
 }
 
 /// TEST ONLY: the capture's digest of the list ([`EeUnitsPlayerEvents::digest`]).
