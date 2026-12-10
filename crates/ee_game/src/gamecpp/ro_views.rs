@@ -240,8 +240,10 @@ pub fn ee_gamecpp_gs_render_scene() {
             // SAFETY: a render shadow of the pool (EERenderShadow is EeGfxFillObject)
             let s = super::records::at_head_mut::<EeGfxFillObject>(pair.value as P, 0);
             shadows.push(EeGfxShadow {
-                // SAFETY: the shadow's graphic object's texture (the map's key), kept while it is listed
-                texture: unsafe { super::ro_models::ge_texture(pair.key as *mut c_void) },
+                // the shadow's graphic object's texture (the map's key)
+                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                    ee_render::renderer::terrain_state::texture_of_key(pair.key),
+                ),
                 location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
                 scale: s.scale,
                 opacity: s.opacity,
@@ -259,12 +261,9 @@ pub fn ee_gamecpp_gs_render_scene() {
                 model: ee_render::gfx::raster::EeGfxModel::Ge(
                     ee_render::gfx::effect_reads::Gobj(source).shadow_model() as *mut c_void,
                 ),
-                // SAFETY: the unit's graphic object's shadow texture, kept by the object while it is drawn
-                texture: unsafe {
-                    super::ro_models::ge_texture(
-                        ee_render::gfx::effect_reads::Gobj(source).shadow_texture() as *mut c_void
-                    )
-                },
+                texture: ee_render::gfx::raster::EeGfxTexture::loaded(
+                    ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
+                ),
                 category: u.category as i32,
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,

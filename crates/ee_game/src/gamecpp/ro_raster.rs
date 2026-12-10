@@ -126,7 +126,6 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_pitch,
     batch_draw,
     screen,
-    ge_texture: super::ro_models::ge_texture,
     rasterizer,
 };
 

@@ -2551,9 +2551,8 @@ pub(crate) fn mf_bg_texture(call: usize, background: i64, texture: i64) {
         background as u32 as isize,
         0,
     ) as Cpp;
-    let media = fc(call).o.mMedia as *const crate::preload_media::EeGameGraphicObject;
-    // SAFETY: live `EEGraphicObject::mTextures[texture]`
-    let tex = unsafe { (*media).mTextures[texture as usize] as usize };
+    // the media's texture for the old UI's bitmap (a GE texture of the same file: the media holds the renderer's)
+    let tex = crate::preload_media::ui_texture(fc(call).o.mMedia as usize, texture as usize);
     direct::background_call(bg, ee_ui::bgobj::EeUiBgCall::BitmapSetTexture, tex as isize, 0);
 }
 

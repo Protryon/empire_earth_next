@@ -23,7 +23,7 @@ use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 pub(crate) struct FGobj {
     pub(crate) fields: EeDataGraphicObjectFields,
     pub(crate) models: [usize; 14],
-    pub(crate) textures: [usize; 14],
+    pub(crate) textures: [Option<crate::renderer::textures::AnimatedTextureId>; 14],
     pub(crate) tag_points: [usize; 14],
     pub(crate) tags: usize,
     pub(crate) model: usize,
@@ -39,7 +39,7 @@ impl Default for FGobj {
         FGobj {
             fields: ee_data::tables::graphic_object_default(),
             models: [0; 14],
-            textures: [0; 14],
+            textures: [None; 14],
             tag_points: [0; 14],
             tags: 0,
             model: 0,
@@ -193,7 +193,7 @@ fn world(kind: i32) -> World {
     graphic.fields.mFrameCounts[13] = 6;
     graphic.fields.mLastFrames[2] = 9;
     graphic.fields.mLoops[3] = true;
-    graphic.textures[1] = 0x7100;
+    graphic.textures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
     graphic.models[2] = 0x7200;
     graphic.model = 0x7300;
     stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(addr(&*graphic));
@@ -295,7 +295,7 @@ fn the_kept_objects_members_and_records() {
     let w = world(0x1a);
     let r = refs(&w);
     let a = ask(&w, &r, 0);
-    assert_eq!(a.texture_at(1) as usize, 0x7100);
+    assert_eq!(a.texture_at(1), EeGfxTexture::loaded(crate::renderer::textures::AnimatedTextureId::from_raw(0x7100)));
     assert_eq!(a.model_at(2), ge(0x7200));
     assert_eq!(a.model(), ge(0x7300));
     assert_eq!(a.unit_model_at(2), ge(0x7200));

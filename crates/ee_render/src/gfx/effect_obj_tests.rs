@@ -121,20 +121,11 @@ fn terrain() -> &'static ee_sim::terrain::TerrainField {
     EMPTY.get_or_init(ee_sim::terrain::TerrainField::default)
 }
 
-/// The tests' graphic objects' textures: none.
-///
-/// # Safety
-/// Any texture: none is read.
-unsafe fn no_texture(_: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture {
-    crate::gfx::raster::EeGfxTexture::NONE
-}
-
 fn world_once() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         register();
         let w = Box::leak(Box::new(EeGfxEffectWorld {
-            ge_texture: no_texture,
             unit_reference,
             unit_release,
             unit_by_id,
@@ -520,16 +511,18 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     for x in [e, f] {
         ee_gfx_effect_begin(x, 0x24);
     }
-    queue_push(1, 0x300, e);
-    queue_push(1, 0x100, f);
-    queue_push(1, 0x300, f);
+    // two textures, the first queued the later made (the higher id)
+    let (low, high) = (AnimatedTextureId::from_raw(0x100), AnimatedTextureId::from_raw(0x300));
+    queue_push(1, high, e);
+    queue_push(1, low, f);
+    queue_push(1, high, f);
     ee_gfx_effect_reference(e);
     ee_gfx_effect_reference(f);
     ee_gfx_effect_reference(f);
-    let order: Vec<(u64, Vec<usize>)> =
+    let order: Vec<(Option<AnimatedTextureId>, Vec<usize>)> =
         QUEUES.lock()[1].groups.iter().map(|(t, d)| (*t, d.iter().copied().collect())).collect();
-    // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
-    assert_eq!(order, vec![(0x300, vec![e as usize, f as usize]), (0x100, vec![f as usize])]);
+    // the first-queued texture's group first, though its key is the higher (address order lost the crater glow)
+    assert_eq!(order, vec![(high, vec![e as usize, f as usize]), (low, vec![f as usize])]);
     // SAFETY: the queued effects' references
     unsafe { ee_gfx_effect_queues_clear(true) };
     assert_eq!((head(e).references, head(f).references), (1, 1));

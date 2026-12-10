@@ -50,7 +50,7 @@ pub fn record_batch(
 ///
 /// # Safety
 /// `texture` is null or a live `GETexture` of the texture manager's (or a frame of one).
-pub unsafe fn ge_texture(texture: ee_render::gfx::raster::EeGfxGeTexture) -> ee_render::gfx::raster::EeGfxTexture {
+pub unsafe fn ge_texture(texture: *mut std::ffi::c_void) -> ee_render::gfx::raster::EeGfxTexture {
     #[cfg(test)]
     {
         let _ = texture;
@@ -159,7 +159,7 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
 pub fn draw_model_with_state(
     model: ee_render::gfx::raster::EeGfxModel,
     draw: ee_render::renderer::model_store::ModelDrawState,
-    texture: ee_render::gfx::raster::EeGfxGeTexture,
+    texture: *mut std::ffi::c_void,
     detail: f32,
     screen: u32,
     orthographic: bool,
@@ -294,7 +294,7 @@ mod live {
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat};
-    use ee_render::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
+    use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
     use ee_render::gx::ffi::with_renderer;
     use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
     use ee_render::renderer::model_store::{BaseMaterial, MaterialDrawOverride, ModelDrawState, ModelView};
@@ -634,7 +634,7 @@ mod live {
     pub(super) fn draw_model_with_state(
         model: EeGfxModel,
         mut draw: ModelDrawState,
-        texture: EeGfxGeTexture,
+        texture: *mut std::ffi::c_void,
         detail: f32,
         screen: u32,
         orthographic: bool,

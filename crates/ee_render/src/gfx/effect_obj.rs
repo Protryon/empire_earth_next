@@ -31,7 +31,8 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxRaster, ModelVolumes};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, ModelVolumes};
+use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
@@ -208,9 +209,6 @@ pub struct EeGfxEffectWorld {
     pub terrain: fn() -> &'static ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
     pub raster: *const EeGfxRaster,
-    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
-    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
-    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
     pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
     /// the weather storms' map
@@ -1246,14 +1244,14 @@ fn a_effect_queue(context: *mut c_void) -> i32 {
 fn a_queue(context: *mut c_void, index: u32) {
     let e = e_of(context);
     let object = GraphicEffect(head(e).graphic_effect as usize).object();
-    let texture = object.map_or(0, |o| o.texture((world().screen)(false) as usize)) as u64;
+    let texture = object.and_then(|o| o.texture((world().screen)(false) as usize));
     queue_push(index, texture, e);
 }
 /// likewise under `GetGraphicObject()`'s texture for the preferences' screen
 fn a_queue_screen(context: *mut c_void, index: u32) {
     let e = e_of(context);
     let object = Gobj::of(ee_gfx_effect_graphic_object(e) as usize);
-    let texture = object.map_or(0, |o| o.texture((world().screen)(true) as usize)) as u64;
+    let texture = object.and_then(|o| o.texture((world().screen)(true) as usize));
     queue_push(index, texture, e);
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
@@ -1335,8 +1333,8 @@ fn a_set_part(context: *mut c_void, index: u32, part: *const EeGfx2DPart) {
 fn a_part_frames(context: *mut c_void, index: u32) -> EeGfxFrames {
     Gobj(obj(e_of(context)).parts[index as usize].object as usize).frames(0)
 }
-fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxGeTexture {
-    Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0) as EeGfxGeTexture
+fn a_part_texture(context: *mut c_void, index: u32) -> EeGfxTexture {
+    EeGfxTexture::loaded(Gobj(obj(e_of(context)).parts[index as usize].object as usize).texture(0))
 }
 fn a_parts_snapshot(context: *mut c_void) {
     for p in &mut obj(e_of(context)).parts {
@@ -1782,7 +1780,7 @@ pub fn ee_gfx_effect_set_up(e: EffectPtr) -> i32 {
 /// order) is the scene's, the same on every run and platform.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct RenderQueue {
-    groups: Vec<(u64, VecDeque<usize>)>,
+    groups: Vec<(Option<AnimatedTextureId>, VecDeque<usize>)>,
 }
 
 impl RenderQueue {
@@ -1790,7 +1788,7 @@ impl RenderQueue {
         Self { groups: Vec::new() }
     }
 
-    fn push(&mut self, texture: u64, e: usize) {
+    fn push(&mut self, texture: Option<AnimatedTextureId>, e: usize) {
         match self.groups.iter_mut().find(|(t, _)| *t == texture) {
             Some((_, effects)) => effects.push_back(e),
             None => self.groups.push((texture, VecDeque::from([e]))),
@@ -1815,7 +1813,7 @@ impl RenderQueue {
 /// The effects' render queues, one per pass (the original's `gEffectQueues[5]`), each effect referenced while queued.
 static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
 
-fn queue_push(index: u32, texture: u64, e: EffectPtr) {
+fn queue_push(index: u32, texture: Option<AnimatedTextureId>, e: EffectPtr) {
     QUEUES.lock()[index as usize].push(texture, e as usize);
 }
 
@@ -1889,15 +1887,13 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
         5 => EeGfxEffect3DOp::DrawPass5,
         _ => EeGfxEffect3DOp::DrawPass6,
     };
-    let entries: Vec<(u64, Vec<usize>)> =
+    let entries: Vec<(Option<AnimatedTextureId>, Vec<usize>)> =
         QUEUES.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().copied().collect())).collect();
     // SAFETY: the registered raster table
     let raster = unsafe { &*world().raster };
     for (texture, effects) in entries {
         if pass != 3 {
-            // SAFETY: the queued effects' graphic object's texture (the queue's key), kept while they are queued
-            let texture = unsafe { (world().ge_texture)(texture as EeGfxGeTexture) };
-            crate::gfx::ffi::ee_gfx_effect_batches_begin(texture);
+            crate::gfx::ffi::ee_gfx_effect_batches_begin(EeGfxTexture::loaded(texture));
         }
         for e in effects {
             crate::gfx::effect_obj::ee_gfx_effect_call_arg(e as EffectPtr, op, std::ptr::null_mut());

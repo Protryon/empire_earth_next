@@ -17,6 +17,7 @@ use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
 use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
 use ee_render::gfx::geffect_table as table;
+use ee_render::renderer::textures::AnimatedTextureId;
 
 type P = usize;
 
@@ -125,12 +126,13 @@ pub struct EeGameGraphicObject {
     pub mShadowTextureName: *mut c_void,
     pub mModelNames: [*mut c_void; 14],
     pub mTextureNames: [*mut c_void; 14],
-    pub mTextures: [*mut c_void; 14],
+    /// The renderer's textures (R4.5b step 5; the original's `GETexture*`s)
+    pub mTextures: [Option<AnimatedTextureId>; 14],
     pub mModels: [*mut c_void; 14],
     pub mModel: *mut c_void,
-    pub mTexture: *mut c_void,
+    pub mTexture: Option<AnimatedTextureId>,
     pub mShadowModel: *mut c_void,
-    pub mShadowTexture: *mut c_void,
+    pub mShadowTexture: Option<AnimatedTextureId>,
     pub mSounds1: [*mut c_void; 14],
     pub mSounds2: [*mut c_void; 14],
 }
@@ -188,12 +190,12 @@ fn graphic_new() -> P {
         mShadowTextureName: std::ptr::null_mut(),
         mModelNames: [std::ptr::null_mut(); 14],
         mTextureNames: [std::ptr::null_mut(); 14],
-        mTextures: [std::ptr::null_mut(); 14],
+        mTextures: [None; 14],
         mModels: [std::ptr::null_mut(); 14],
         mModel: std::ptr::null_mut(),
-        mTexture: std::ptr::null_mut(),
+        mTexture: None,
         mShadowModel: std::ptr::null_mut(),
-        mShadowTexture: std::ptr::null_mut(),
+        mShadowTexture: None,
         mSounds1: [std::ptr::null_mut(); 14],
         mSounds2: [std::ptr::null_mut(); 14],
     });
@@ -342,13 +344,14 @@ const GOBJ_HOST: ee_render::gfx::gobj_media::EeGfxGobjHost = ee_render::gfx::gob
     add_orbital: gobj_add_orbital,
     add_wheel: gobj_add_wheel,
     clear_parts,
+    load_texture: crate::gamecpp::ro_models::load_animated,
+    release_texture: crate::gamecpp::ro_models::release_loaded,
 };
 
 fn graphic_load_step(object: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
         let model_manager = crate::gamecpp::globals::get!(gModelManager);
-        let texture_manager = crate::gamecpp::globals::get!(gTextureManager);
         // SAFETY: the game's live managers and preferences
         unsafe {
             let pixel_depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
@@ -356,7 +359,6 @@ fn graphic_load_step(object: *mut c_void) -> i32 {
             let trilinear = *(crate::gamecpp::global_objects::gTrilinearFilter.0 as *const bool);
             let load = ee_render::gfx::gobj_media::EeGfxGobjLoad {
                 model_manager,
-                texture_manager,
                 pixel_depth,
                 mip_levels_to_drop,
                 trilinear,
@@ -376,6 +378,68 @@ fn graphic_unload_step(object: *mut c_void) -> i32 {
     // SAFETY: a live `EeGameGraphicObject`
     unsafe { ee_render::gfx::gobj_media::ee_gfx_gobj_unload(object, &GOBJ_HOST) };
     1
+}
+
+/// The name of a graphic object's texture `index` (`mTextureNames[index]`, else the shared `mTextureName`), as
+/// `LoadMedia` loads it; None without one.
+#[cfg(not(test))]
+fn texture_name(object: P, index: usize) -> Option<Vec<u8>> {
+    let o = graphic_obj(object);
+    let text = |name: *mut c_void| {
+        // SAFETY: a name slot: null or the loader's UString
+        let name = unsafe { (name as *const EeUStringObj).as_ref() }?;
+        (name.length() > 0).then(|| name.bytes().to_vec())
+    };
+    o.mTextureNames.get(index).and_then(|&n| text(n)).or_else(|| text(o.mTextureName))
+}
+
+/// A graphic object's texture `index` (`mTextures[index]`) for the old UI's bitmaps (2D, until iced Phase 3: the
+/// main game form's epoch backgrounds): the same file loaded as a GE texture of the texture manager's with
+/// `LoadMedia`'s description and stage settings (the object holds the renderer's texture). Unreferenced: the bitmap it
+/// is given references it. 0 when the object has no such texture or its file is not found.
+#[cfg(not(test))]
+pub fn ui_texture(object: P, index: usize) -> P {
+    use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription, EeGeTextureManager};
+    use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexStageField, EeGeTexture};
+
+    let Some(name) = texture_name(object, index) else { return 0 };
+    let f = graphic_obj(object).fields;
+    let (depth, drop, trilinear) = crate::gamecpp::global_objects::with_pref(|p| {
+        (p.mTextureBitDepth as u32, p.mMIPLevelsToDrop as u32, p.mTrilinearFilter)
+    });
+    let description = EeGeTextureDescription {
+        surface_volatility: 1,
+        frame_format: 0,
+        pixel_depth: depth,
+        num_mip_levels_to_drop: ee_render::gfx::gobj_media::mip_levels_to_drop(
+            f.mNumMipLevelsToDrop,
+            drop,
+            f.mMaxMipLevelsToDrop,
+        ),
+        is_3d_renderable: false,
+        is_transparency_enabled: false,
+        has_alpha: f.mHasAlpha,
+        create_mipmaps: f.mCreateMipMaps,
+        use_texture_pack: true,
+    };
+    let name: Vec<u8> = name.into_iter().chain([0]).collect();
+    let manager = crate::gamecpp::globals::get!(gTextureManager) as *const *mut EeGeTextureManager;
+    // SAFETY: the live texture manager (its first member is its Rust object); the NUL-terminated name
+    let texture = unsafe { ee_ge_texman_load(*manager, name.as_ptr().cast(), &description) as P };
+    if texture != 0 {
+        // SAFETY: the texture just loaded
+        unsafe {
+            let t = ee_render::ge::cppobj::counted::<EeGeTexture>(texture);
+            ee_ge_tex_set_stage(t, EeGeTexStageField::AlphaMode, 2);
+            ee_ge_tex_set_stage(t, EeGeTexStageField::ColorMode, 2);
+            ee_ge_tex_set_stage(t, EeGeTexStageField::MinFilterMode, 1);
+            ee_ge_tex_set_stage(t, EeGeTexStageField::MagFilterMode, 1);
+            ee_ge_tex_set_stage_bias(t, f.mMipMapBias);
+            ee_ge_tex_set_stage(t, EeGeTexStageField::TextureAddressingMode, 2);
+            ee_ge_tex_set_stage(t, EeGeTexStageField::MipFilterMode, if trilinear { 2 } else { 1 });
+        }
+    }
+    texture
 }
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.

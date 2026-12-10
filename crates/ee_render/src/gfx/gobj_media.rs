@@ -5,8 +5,9 @@
 //! original's order.
 //!
 //! The object is the C++ `EEGraphicObject` (its members read and written in place through the registered layout,
-//! effect_reads.rs); the models and textures are the Graphics Engine's Rust objects (the model manager's load, the
-//! texture manager's load, the stage settings, the references) reached directly. The C++ keeps the media lock
+//! effect_reads.rs); the models are the Graphics Engine's Rust objects (the model manager's load, the references)
+//! reached directly; the textures are the renderer's (R4.5b step 5: the host's load, `texture_files`' decisions and
+//! the stage settings, a use each given back at the unload), held as ids. The C++ keeps the media lock
 //! (`EEMediaAcquire` / `EEMediaRelease` around these calls) and what [`EeGfxGobjHost`] answers: the sounds' virtual
 //! `LoadMedia` / `UnloadMedia` and the part lists (`EETurretPart`, `EEOrbital`, `EEWheel` are C++ objects other
 //! code reads).
@@ -21,13 +22,11 @@ use crate::ge::cppobj;
 use crate::ge::manobj::{ee_ge_modman_load, EeGeModelManager};
 use crate::ge::model_ffi::{EeGeSharedFrame, EeGeSharedFrames};
 use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
-use crate::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription, EeGeTextureManager};
-use crate::ge::texobj_tex::{
-    ee_ge_tex_dereference, ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexStageField, EeGeTexture,
-};
 use crate::gfx::effect_orbit::is_orbital_name;
 use crate::gfx::effect_reads::{layout, EeGfxObjectLayout};
+use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT, STAGE_OP_MODULATE};
 use crate::gfx::tags::{ee_gfx_tags_free, ee_gfx_tags_new, CppModels, EeGfxGraphicTags, EeGfxTagList, ScanPoints};
+use crate::renderer::textures::AnimatedTextureId;
 
 /// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
@@ -48,15 +47,18 @@ pub struct EeGfxGobjHost {
     pub add_wheel: fn(object: *mut c_void, model: *mut c_void) -> bool,
     /// The orbitals, turret parts and wheels deleted and their lists emptied (in that order)
     pub clear_parts: fn(object: *mut c_void),
+    /// The renderer's texture `name` loaded as `load` asks (`gTextureManager->LoadTexture` and the stage settings
+    /// made on it): one use of it; None when its file is not found
+    pub load_texture: fn(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId>,
+    /// One use of a texture `load_texture` loaded given back (`Dereference`)
+    pub release_texture: fn(texture: AnimatedTextureId),
 }
 
-/// One load's world: the managers (`gModelManager`, `gTextureManager`: the C++ shells, their Rust object their
-/// only member), the texture settings (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the
-/// host.
+/// One load's world: the model manager (`gModelManager`: the C++ shell, its Rust object its only member), the
+/// texture settings (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the host.
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad {
     pub model_manager: *mut c_void,
-    pub texture_manager: *mut c_void,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,
@@ -214,16 +216,31 @@ fn c_bytes(text: *const c_char) -> Vec<u8> {
 struct Obj(usize);
 
 impl Obj {
-    fn slot(self, off: u64, i: usize) -> *mut usize {
-        std::ptr::with_exposed_provenance_mut(self.0 + off as usize + i * std::mem::size_of::<usize>())
+    fn slot<T>(self, off: u64, i: usize) -> *mut T {
+        std::ptr::with_exposed_provenance_mut(self.0 + off as usize + i * std::mem::size_of::<T>())
     }
-    fn get(self, off: u64, i: usize) -> usize {
-        // SAFETY: a live object's pointer member (the layout's)
+    /// Member `off`'s element `i` (an array of `T`; 0 for a single member).
+    fn read<T: Copy>(self, off: u64, i: usize) -> T {
+        // SAFETY: a live object's member of type `T` (the layout's)
         unsafe { std::ptr::read_unaligned(self.slot(off, i)) }
     }
-    fn set(self, off: u64, i: usize, value: usize) {
-        // SAFETY: as get
+    fn write<T>(self, off: u64, i: usize, value: T) {
+        // SAFETY: as read
         unsafe { std::ptr::write_unaligned(self.slot(off, i), value) }
+    }
+    /// A pointer member's element.
+    fn get(self, off: u64, i: usize) -> usize {
+        self.read(off, i)
+    }
+    fn set(self, off: u64, i: usize, value: usize) {
+        self.write(off, i, value)
+    }
+    /// A texture member's element (the renderer's texture, none while unloaded).
+    fn texture(self, off: u64, i: usize) -> Option<AnimatedTextureId> {
+        self.read(off, i)
+    }
+    fn set_texture(self, off: u64, i: usize, texture: Option<AnimatedTextureId>) {
+        self.write(off, i, texture)
     }
     fn fields(self, l: &EeGfxObjectLayout) -> EeDataGraphicObjectFields {
         // SAFETY: the object's record base
@@ -253,56 +270,39 @@ fn load_model(load: &EeGfxGobjLoad, name: *const c_char, shared: &[EeGeSharedFra
     unsafe { ee_ge_modman_load(cppobj::plain::<EeGeModelManager>(load.model_manager as usize), name, &frames) as usize }
 }
 
-/// `LoadTexture(name, slot, description, drawn)` (0xd8b09): loaded into an empty slot, referenced, modulated,
-/// filtered, biased, wrapped.
-fn load_texture(
-    load: &EeGfxGobjLoad,
-    obj: Obj,
-    off: u64,
-    i: usize,
-    name: usize,
-    d: &EeGeTextureDescription,
-    bias: f32,
-) {
-    if obj.get(off, i) != 0 {
+/// `LoadTexture(name, slot, description, drawn)` (0xd8b09): the renderer's texture loaded into an empty slot (a use
+/// of it), modulated, filtered, biased, wrapped (`load`).
+fn load_texture(host: &EeGfxGobjHost, obj: Obj, off: u64, i: usize, name: usize, load: &EeGfxTextureLoad) {
+    if obj.texture(off, i).is_some() {
         return;
     }
     let Some(text) = name_text(name) else { return };
-    // SAFETY: the live manager
-    let texture = unsafe {
-        ee_ge_texman_load(cppobj::plain::<EeGeTextureManager>(load.texture_manager as usize), text, d) as usize
-    };
-    obj.set(off, i, texture);
-    if texture == 0 {
-        return;
-    }
-    // SAFETY: the texture just loaded
-    unsafe {
-        cppobj::reference(texture);
-        let t = cppobj::counted::<EeGeTexture>(texture);
-        ee_ge_tex_set_stage(t, EeGeTexStageField::AlphaMode, 2);
-        ee_ge_tex_set_stage(t, EeGeTexStageField::ColorMode, 2);
-        ee_ge_tex_set_stage(t, EeGeTexStageField::MinFilterMode, 1);
-        ee_ge_tex_set_stage(t, EeGeTexStageField::MagFilterMode, 1);
-        ee_ge_tex_set_stage_bias(t, bias);
-        ee_ge_tex_set_stage(t, EeGeTexStageField::TextureAddressingMode, 2);
-        ee_ge_tex_set_stage(t, EeGeTexStageField::MipFilterMode, if load.trilinear { 2 } else { 1 });
+    let name = String::from_utf8_lossy(&c_bytes(text)).into_owned();
+    obj.set_texture(off, i, (host.load_texture)(&name, load));
+}
+
+/// The texture load and stage settings of the object's textures: `has_alpha`, the MIP chain and drop given, modulated,
+/// bilinear (trilinear with the setting), biased by `bias`, wrapped.
+fn texture_load(load: &EeGfxGobjLoad, has_alpha: bool, mip_maps: bool, drop: i32, bias: f32) -> EeGfxTextureLoad {
+    EeGfxTextureLoad {
+        pixel_depth: load.pixel_depth,
+        mip_levels_to_drop: drop as u32,
+        frame_format: 0,
+        volatility: 1,
+        has_alpha,
+        mip_maps,
+        alpha_mode: STAGE_OP_MODULATE,
+        color_mode: STAGE_OP_MODULATE,
+        min_filter: 1,
+        mag_filter: 1,
+        mip_filter: if load.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_POINT },
+        mip_bias: bias,
+        addressing: ADDRESSING_WRAP,
     }
 }
 
-fn description(load: &EeGfxGobjLoad, has_alpha: bool) -> EeGeTextureDescription {
-    EeGeTextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
-        pixel_depth: load.pixel_depth,
-        num_mip_levels_to_drop: 0,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        has_alpha,
-        create_mipmaps: true,
-        use_texture_pack: true,
-    }
-}
+/// `kMipFilterLinear`.
+const MIP_FILTER_LINEAR: u32 = 2;
 
 /// `EEGraphicObject::LoadMedia`'s first load (the C++ runs it under the database lock, `EEMediaAcquire`): 0, or 9
 /// when a model failed.
@@ -365,30 +365,27 @@ pub unsafe fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) 
             }
         }
     }
-    let mut d = description(load, f.mHasAlpha);
-    d.create_mipmaps = f.mCreateMipMaps;
-    d.num_mip_levels_to_drop =
-        mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
-    let shadow = description(load, true);
     let bias = f.mMipMapBias;
+    let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
+    let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
+    let shadow = texture_load(load, true, true, 0, bias);
     let texture_name = obj.get(l.gobj_texture_name, 0);
     if texture_name != 0 {
-        load_texture(load, obj, l.gobj_texture, 0, texture_name, &d, bias);
+        load_texture(host, obj, l.gobj_texture, 0, texture_name, &d);
     }
     let shadow_name = obj.get(l.gobj_shadow_texture_name, 0);
     if shadow_name != 0 {
-        load_texture(load, obj, l.gobj_shadow_texture, 0, shadow_name, &shadow, bias);
+        load_texture(host, obj, l.gobj_shadow_texture, 0, shadow_name, &shadow);
     }
     let identity = GeTransformation::IDENTITY;
     for part in 0..PARTS {
         let texture_name = obj.get(l.gobj_texture_names, part);
-        let shared_texture = obj.get(l.gobj_texture, 0);
+        let shared_texture = obj.texture(l.gobj_texture, 0);
         if name_text(texture_name).is_some() {
-            load_texture(load, obj, l.gobj_textures, part, texture_name, &d, bias);
-        } else if shared_texture != 0 {
-            // SAFETY: the loaded shared texture
-            unsafe { cppobj::reference(shared_texture) };
-            obj.set(l.gobj_textures, part, shared_texture);
+            load_texture(host, obj, l.gobj_textures, part, texture_name, &d);
+        } else if shared_texture.is_some() {
+            // the shared texture (its use is the shared slot's: a part without a name of its own takes none)
+            obj.set_texture(l.gobj_textures, part, shared_texture);
         }
         let shared_model = obj.get(l.gobj_model, 0);
         if let Some(name) = name_text(obj.get(l.gobj_model_names, part)) {
@@ -423,7 +420,7 @@ pub unsafe fn ee_gfx_gobj_load(object: *mut c_void, load: *const EeGfxGobjLoad) 
                 *default_point = out.default_point;
                 *top = out.top;
                 *bar = out.bar;
-                *obj.slot(l.gobj_tag_points, 0).cast::<*mut EeGfxTagList>().add(part) = tags.weapon_ptr(part);
+                *obj.slot::<*mut EeGfxTagList>(l.gobj_tag_points, part) = tags.weapon_ptr(part);
             }
         }
     }
@@ -447,11 +444,6 @@ fn dereference_model(model: usize) {
     unsafe { ee_ge_mod_dereference(cppobj::counted::<EeGeModel>(model)) }
 }
 
-fn dereference_texture(texture: usize) {
-    // SAFETY: a live texture the object references
-    unsafe { ee_ge_tex_dereference(cppobj::counted::<EeGeTexture>(texture)) }
-}
-
 /// `EEGraphicObject::UnloadMedia`'s last unload (the C++ runs it under the database lock, `EEMediaRelease`): the
 /// shadow model, each part's texture, weapon list and model, the tag store, the shared model and texture, the
 /// shadow texture, the sounds, the parts.
@@ -470,10 +462,12 @@ pub unsafe fn ee_gfx_gobj_unload(object: *mut c_void, host: *const EeGfxGobjHost
     }
     let tags: *mut EeGfxGraphicTags = std::ptr::with_exposed_provenance_mut(obj.get(l.gobj_tags, 0));
     for i in 0..PARTS {
-        let texture = obj.get(l.gobj_textures, i);
-        if texture != 0 {
-            dereference_texture(texture);
-            obj.set(l.gobj_textures, i, 0);
+        // a part's own texture's use given back (one sharing the shared texture took none)
+        if let Some(texture) = obj.texture(l.gobj_textures, i) {
+            if name_text(obj.get(l.gobj_texture_names, i)).is_some() {
+                (host.release_texture)(texture);
+            }
+            obj.set_texture(l.gobj_textures, i, None);
         }
         if !tags.is_null() {
             // SAFETY: the store and its live models
@@ -496,10 +490,9 @@ pub unsafe fn ee_gfx_gobj_unload(object: *mut c_void, host: *const EeGfxGobjHost
         obj.set(l.gobj_model, 0, 0);
     }
     for off in [l.gobj_texture, l.gobj_shadow_texture] {
-        let texture = obj.get(off, 0);
-        if texture != 0 {
-            dereference_texture(texture);
-            obj.set(off, 0, 0);
+        if let Some(texture) = obj.texture(off, 0) {
+            (host.release_texture)(texture);
+            obj.set_texture(off, 0, None);
         }
     }
     for part in 0..PARTS {

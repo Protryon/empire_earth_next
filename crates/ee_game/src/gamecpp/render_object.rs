@@ -1083,7 +1083,7 @@ fn unit_opacity(unit: P, opacity: *mut f32) -> bool {
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
-fn insert(objects: bool, k: i64, texture: P, item: P) {
+fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::AnimatedTextureId>, item: P) {
     super::ro_lists::insert(objects, k, texture, item);
 }
 
