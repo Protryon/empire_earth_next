@@ -155,15 +155,21 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
     })
 }
 
-/// Runs `body` over the live herd identified by handle `h`.
+/// Runs `body` over the live herd identified by handle `h`. The body runs host calls that take the World, so it works
+/// on a copy of the herd's record: the World keeps the record meanwhile (a nested reader, another herd's merge or a
+/// unit's herd lookup, sees the herd as it was, never an empty one), and afterwards only the members the body changed
+/// are written back, so a nested write to another member is kept.
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
-    let mut fields = crate::astar::objects::take_herd_fields(h).unwrap_or_default();
+    let before = crate::astar::objects::with_herd_fields(h, EeHerdFields::clone);
+    let mut fields = before.clone().unwrap_or_default();
     let mut game = Game { herd: h };
     let result = {
         let mut herd = Herd::new(&mut game, &mut fields);
         body(&mut herd)
     };
-    crate::astar::objects::put_herd_fields(h, fields);
+    if let Some(before) = before {
+        crate::astar::objects::with_herd_fields_mut(h, |stored| stored.merge_changed(&before, fields));
+    }
     result
 }
 
