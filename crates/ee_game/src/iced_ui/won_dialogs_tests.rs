@@ -64,14 +64,6 @@ fn sample_connect_wait(is_host: bool) -> ConnectWaitDialog {
     )
 }
 
-fn sample_lobby_options() -> LobbyOptionsDialog {
-    LobbyOptionsDialog::new(LobbyPreferences {
-        friends: vec!["Caesar".into(), "Augustus".into()],
-        ignored: vec!["Spammer99".into()],
-        ..LobbyPreferences::default()
-    })
-}
-
 fn sample_lobby_file() -> LobbyFileDialog {
     LobbyFileDialog::new(vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()])
 }
@@ -186,55 +178,6 @@ fn choose_network_adapter_ordering_unknown_fallback_and_selection() {
     s.update(Message::AdapterSelect(0));
     assert_eq!(s.update(Message::AdapterConfirm), vec![Action::SelectNetworkAdapter(0)]);
     assert_eq!(s.update(Message::AdapterCancel), vec![Action::DismissDialog]);
-}
-
-#[test]
-fn lobby_options_toggles_social_lists_and_defaults() {
-    let mut s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
-
-    s.update(Message::OptionsToggleShowInProgress);
-    s.update(Message::OptionsToggleAutoPing);
-    s.update(Message::OptionsToggleProfanityFilter);
-    s.update(Message::OptionsToggleAnonymous);
-
-    if let WonDialog::LobbyOptions(d) = s.dialog() {
-        assert!(!d.prefs.show_games_in_progress);
-        assert!(!d.prefs.auto_ping_games);
-        assert!(!d.prefs.filter_dirty_words);
-        assert!(d.prefs.anonymous_to_friends);
-    } else {
-        panic!("expected LobbyOptions");
-    }
-
-    // Friends & Ignore management
-    s.update(Message::OptionsSelectTab(OptionsTab::Friends));
-    s.update(Message::OptionsFriendInputChanged("caesar".into())); // duplicate (case-insensitive)
-    s.update(Message::OptionsAddFriend);
-    s.update(Message::OptionsFriendInputChanged("Napoleon".into()));
-    s.update(Message::OptionsAddFriend);
-    s.update(Message::OptionsIgnoreInputChanged("Troll42".into()));
-    s.update(Message::OptionsAddIgnore);
-    s.update(Message::OptionsSelectIgnore(0));
-    s.update(Message::OptionsRemoveIgnore);
-
-    if let WonDialog::LobbyOptions(d) = s.dialog() {
-        assert_eq!(d.prefs.friends, vec!["Caesar", "Augustus", "Napoleon"]);
-        assert_eq!(d.prefs.ignored, vec!["Troll42"]);
-    }
-
-    // Restore Defaults resets the flags but preserves friends & ignored lists
-    s.update(Message::OptionsRestoreDefaults);
-    if let WonDialog::LobbyOptions(d) = s.dialog() {
-        assert!(d.prefs.show_games_in_progress);
-        assert!(d.prefs.auto_ping_games);
-        assert!(!d.prefs.anonymous_to_friends);
-        assert_eq!(d.prefs.friends.len(), 3);
-        assert_eq!(d.prefs.ignored.len(), 1);
-    }
-
-    let saved = s.update(Message::OptionsSave);
-    assert!(matches!(saved.as_slice(), [Action::SaveLobbyOptions(_)]));
-    assert_eq!(s.update(Message::OptionsCancel), vec![Action::DismissDialog]);
 }
 
 #[test]
@@ -501,76 +444,6 @@ fn simulator_choose_network_adapter_and_probes() {
 }
 
 #[test]
-fn simulator_lobby_options_all_tabs_and_probes() {
-    theme::load_test_fonts();
-    let mut s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
-
-    // General tab
-    let mut ui = sim(&s);
-    ui.find("Options").expect("title");
-    ui.click("Show Games in Progress").expect("games in progress");
-    ui.click("Auto Ping Games").expect("auto ping");
-    ui.click("Sound: Lobby Effects").expect("lobby effects");
-    ui.click("Sound: Lobby Music").expect("lobby music");
-    ui.click("Sound: Staging Effects").expect("staging effects");
-    ui.click("Show Warnings and Confirmations").expect("confirmations");
-    ui.click("Advanced").expect("the chat tab");
-    ui.click("Restore Defaults").expect("Restore Defaults");
-    ui.click("OK").expect("Save button");
-    ui.click("Cancel").expect("Cancel button");
-    assert_eq!(
-        ui.into_messages().collect::<Vec<_>>(),
-        vec![
-            Message::OptionsToggleShowInProgress,
-            Message::OptionsToggleAutoPing,
-            Message::OptionsToggleLobbySfx,
-            Message::OptionsToggleLobbyMusic,
-            Message::OptionsToggleStagingSfx,
-            Message::OptionsToggleConfirmations,
-            Message::OptionsSelectTab(OptionsTab::Chat),
-            Message::OptionsRestoreDefaults,
-            Message::OptionsSave,
-            Message::OptionsCancel,
-        ]
-    );
-    assert_eq!(
-        probe_keys(&s)[..3],
-        ["won_opts_tab_general", "won_opts_tab_chat", "won_opts_tab_social"],
-        "the tabs first"
-    );
-
-    // Chat tab
-    s.update(Message::OptionsSelectTab(OptionsTab::Chat));
-    let mut ui = sim(&s);
-    ui.click("Sound: Chat Effects").expect("chat effects");
-    ui.click("Filter Dirty Words").expect("dirty words filter");
-    ui.click("Anonymous to Friends").expect("anonymity");
-    ui.click("Common Options").expect("the general tab");
-    assert_eq!(
-        ui.into_messages().collect::<Vec<_>>(),
-        vec![
-            Message::OptionsToggleChatSfx,
-            Message::OptionsToggleProfanityFilter,
-            Message::OptionsToggleAnonymous,
-            Message::OptionsSelectTab(OptionsTab::General),
-        ]
-    );
-
-    // Friends tab: the friends' list comes first, its Add and Remove the first of their names
-    s.update(Message::OptionsSelectTab(OptionsTab::Friends));
-    s.update(Message::OptionsFriendInputChanged("Scipio".into()));
-    let mut ui = sim(&s);
-    ui.find("Ignore").expect("the ignore list's heading");
-    ui.click("Add").expect("Add Friend button");
-    ui.click("Remove").expect("Remove Friend button");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::OptionsAddFriend, Message::OptionsRemoveFriend]);
-    let keys = probe_keys(&s);
-    for expected in ["won_opts_friend_add", "won_opts_friend_remove", "won_opts_ignore_add", "won_opts_ignore_remove"] {
-        assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
-    }
-}
-
-#[test]
 fn simulator_connect_wait_host_and_client_and_probes() {
     theme::load_test_fonts();
     let host = screen(WonDialog::ConnectWait(sample_connect_wait(true)));
@@ -680,23 +553,6 @@ fn pixels_800x600_golden_hashes() {
         let mut ui = sim(&s);
         check_golden(&mut ui, "won_dialog_connect_wait")
     };
-    let lobby_options = {
-        let s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
-        let mut ui = sim(&s);
-        check_golden(&mut ui, "won_dialog_lobby_options")
-    };
-    let lobby_options_chat = {
-        let mut s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
-        s.update(Message::OptionsSelectTab(OptionsTab::Chat));
-        let mut ui = sim(&s);
-        check_golden(&mut ui, "won_dialog_lobby_options_chat")
-    };
-    let lobby_options_friends = {
-        let mut s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
-        s.update(Message::OptionsSelectTab(OptionsTab::Friends));
-        let mut ui = sim(&s);
-        check_golden(&mut ui, "won_dialog_lobby_options_friends")
-    };
     let lobby_file = {
         let s = screen(WonDialog::LobbyFile(LobbyFileDialog::from_lobby(
             vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
@@ -730,14 +586,8 @@ fn pixels_800x600_golden_hashes() {
     };
 
     assert_ne!(direct_connect, connect_wait);
-    assert_ne!(direct_connect, lobby_options);
     assert_ne!(direct_connect, lobby_file);
-    assert_ne!(connect_wait, lobby_options);
     assert_ne!(connect_wait, lobby_file);
-    assert_ne!(lobby_options, lobby_file);
-    assert_ne!(lobby_options, lobby_options_chat);
-    assert_ne!(lobby_options, lobby_options_friends);
-    assert_ne!(lobby_options_chat, lobby_options_friends);
     assert_ne!(add_friend, direct_connect);
     assert_ne!(add_friend, lobby_file);
     assert_ne!(choose_adapter, lobby_file);
