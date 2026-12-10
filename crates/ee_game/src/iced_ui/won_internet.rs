@@ -2098,6 +2098,7 @@ impl<'a> WonLoginView<'a> {
                     sx,
                     sy,
                 )
+                .lobby_font(&s.fonts, s.assets.fonts.get(LobbyFontId::Default), sy)
                 .on_press_maybe(Some(Message::ToggleRememberPassword))
                 .into(),
             );
@@ -2196,7 +2197,9 @@ impl<'a> WonLoginView<'a> {
                 LobbyFontId::Default,
                 sy,
                 Color::WHITE,
-                (ly.bottom_left[2] - ly.bottom_left[0] - 40.0) * sx,
+                // DescLabel is 40 narrower than the panel (GettingStartedCtrl.cfg); the lobby breaks its lines 15
+                // short of that (measured at 1024 x 768: "...play on the" / "LAN or connect directly...")
+                (ly.bottom_left[2] - ly.bottom_left[0] - 55.0) * sx,
                 false,
             ),
         ));
@@ -2341,6 +2344,7 @@ impl<'a> WonLoginView<'a> {
             "won_create_newsletter",
             t.newsletter.clone(),
             WonCheck::new(won.checkbox.clone(), f.newsletter, t.newsletter.as_str(), body_px, sx, sy)
+                .lobby_font(&self.screen.fonts, self.screen.assets.fonts.get(LobbyFontId::Default), sy)
                 .on_press_maybe(Some(Message::ToggleNewsletter)),
         )
         .into();
@@ -2518,6 +2522,7 @@ impl<'a> WonLoginView<'a> {
                 sx,
                 sy,
             )
+            .lobby_font(&self.screen.fonts, self.screen.assets.fonts.get(LobbyFontId::Default), sy)
             .on_press_maybe(Some(Message::ToggleTouAgreeCheck)),
         )
         .into();
@@ -3555,6 +3560,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 sx,
                 sy,
             )
+            .lobby_font(&s.fonts, s.assets.fonts.get(LobbyFontId::Default), sy)
             .on_press_maybe(Some(Message::ToggleCreateRoomPassword)),
         )
         .into();
