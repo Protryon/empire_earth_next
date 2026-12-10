@@ -1683,10 +1683,11 @@ def iced_tour(g, a, summary):
         win_w, win_h = g.state().get('window') or (1024, 768)
         seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * 575 / 1024)} {int(win_h * 478 / 768)}')
         g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
-    # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly
+    # the clock unfrozen before exiting to the post-game summary (form 25); the simulation stays halted at
+    # ICED_HALT_TRAINING_PT, so the game ends at the same game time in both runs (released here, it ran on for as
+    # long as each run took to reach the exit: one run's timeline ended at 2:43, the other's at 3:28)
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
-    cmd(f'halt {cur_form} 0 0', ('halted',))
     if cur_form != PAUSE:
         press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
     seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
@@ -1703,10 +1704,12 @@ def iced_tour(g, a, summary):
         ('post-game-misc', 'tab_misc', 'pgs_misc'),
     ):
         press(g, a, cov, POST_GAME, key, EV[ev_key], (POST_GAME,), name)
-        time.sleep(0.5)
+        # the pointer off the tabs in both runs (an iced click leaves it on the tab, whose help then shows)
+        fixture_driver.pointer(g, POST_GAME, 0.02, 0.5)
         ms(name, POST_GAME, differ=prev_pgs)
         prev_pgs = name
     press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
+    cmd(f'halt {g.state()["form"]} 0 0', ('halted',))
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
     if missing:
