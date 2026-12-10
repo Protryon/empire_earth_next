@@ -1084,12 +1084,10 @@ pub fn world(
                             );
                         }
                         _ => {
-                            let lists =
-                                &mut *(*crate::world::player_fields::objects_of(player_of(first))).mLists.as_ptr();
-                            crate::units::player_lists::ee_units_lists_add(
-                                lists,
+                            crate::units::player_lists::player_op(
+                                player_of(first),
                                 crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
-                                group as u64,
+                                crate::units::player_lists::ListOp::Add(group as u64),
                             );
                         }
                     }

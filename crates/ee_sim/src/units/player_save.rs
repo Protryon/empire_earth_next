@@ -989,6 +989,13 @@ fn lists_answer(
                 EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE => OffMapFile::Resize,
                 _ => OffMapFile::Load(index),
             };
+            if let OffMapFile::Save(idx) = what {
+                let rec = crate::units::player_lists::with_player_lists(p, |lists| {
+                    lists.off_map.get(idx as usize).map(|b| **b)
+                })
+                .flatten();
+                return Some(rec.map_or(0, |r| crate::units::player_lists::off_map_save_one(&r, file.0, file.1)));
+            }
             return Some(crate::units::player_lists::with_lists_mut(p, |lists| {
                 lists.off_map_file(what, file.0, file.1, io)
             }));

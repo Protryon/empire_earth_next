@@ -679,6 +679,12 @@ impl EeUnitsPlayerLists {
     }
 }
 
+/// Saves a single copied [`EeUnitsOffMapInfo`] record outside any `World` borrow.
+pub fn off_map_save_one(r: &EeUnitsOffMapInfo, ctx: *mut c_void, f: EeUnitsPlayerSaveFn) -> i32 {
+    let mut file = FileHost { ctx, f };
+    off_map_save(r, &mut Ffi::immediate(), &mut file)
+}
+
 #[cfg(test)]
 #[path = "player_lists_tests.rs"]
 mod tests;
