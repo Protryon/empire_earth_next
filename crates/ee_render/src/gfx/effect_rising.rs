@@ -161,9 +161,6 @@ pub struct EeGfxEffect3DHost {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
-    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
-    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
-    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// `MoveToTransformation(mTransformation)` (the region)
     pub move_to: fn(context: *mut c_void, at: Ge3DPoint),
     /// `gEffectManager->CreateLineEffect` from `start` along `direction` with linked effect 1 or 2
@@ -519,7 +516,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     }
     fn texture(&mut self) -> EeGfxTexture {
         // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
-        unsafe { (self.ge_texture)(self.ask().texture_at(0)) }
+        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(0)) }
     }
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
         let (move_to, context) = (self.move_to, self.context);
@@ -587,7 +584,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         // SAFETY: as `texture`
-        unsafe { (self.ge_texture)(self.ask().texture_at(index)) }
+        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(index)) }
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
         self.ask().with_views(|w, u, _| effect_views::unit_tile(w, u))

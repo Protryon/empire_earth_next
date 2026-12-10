@@ -45,10 +45,7 @@ fn color(c: [f32; 3]) -> EeGfxColor {
 }
 
 /// One render unit as its passes read it (`UnitRecord`).
-/// The renderer's texture a graphic object's GE texture is (the table's `ge_texture`).
-type GeTextureOf = unsafe fn(EeGfxGeTexture) -> EeGfxTexture;
-
-fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit, ge: GeTextureOf) -> EeGfxRenderUnit<'a> {
+fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit, raster: &EeGfxRaster) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
     let g = layout();
     let object = u.source as usize;
@@ -68,7 +65,7 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit, ge: GeTexture
         object: object as EeGfxObject,
         model: EeGfxModel::ge_at(model),
         // SAFETY: the unit's graphic object's texture, kept by the object while it is drawn
-        texture: unsafe { ge(object_word(object, g.gobj_textures, animation) as EeGfxGeTexture) },
+        texture: unsafe { (raster.ge_texture)(object_word(object, g.gobj_textures, animation) as EeGfxGeTexture) },
         center,
         bar: rd(object, g.gobj_bar as usize),
         drawn: fields.mIsDrawn,
@@ -112,7 +109,7 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit, ge: GeTexture
         r.object2 = object2 as EeGfxObject;
         r.model2 = EeGfxModel::ge_at(object_word(object2, g.gobj_model, 0));
         // SAFETY: as the first object's
-        r.texture2 = unsafe { ge(object_word(object2, g.gobj_texture, 0) as EeGfxGeTexture) };
+        r.texture2 = unsafe { (raster.ge_texture)(object_word(object2, g.gobj_texture, 0) as EeGfxGeTexture) };
         r.drawn2 = object_fields(object2).mIsDrawn;
     }
     if let Some(class) = ClassView::from_world_handle(world, u.info) {
@@ -123,7 +120,7 @@ fn unit_record<'a>(world: &ee_sim::World, unit: &'a EeGfxListUnit, ge: GeTexture
 }
 
 /// One placed map object as its passes read it (`ObjectRecord`).
-fn object_record(s: &EeGfxFillObject, ge: GeTextureOf) -> EeGfxRenderObject {
+fn object_record(s: &EeGfxFillObject, raster: &EeGfxRaster) -> EeGfxRenderObject {
     let g = layout();
     let object = s.object as usize;
     let index = s.model_index as usize;
@@ -132,7 +129,7 @@ fn object_record(s: &EeGfxFillObject, ge: GeTextureOf) -> EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
         model: EeGfxModel::ge_at(object_word(object, g.gobj_models, index)),
         // SAFETY: the object's graphic object's texture, kept by the object while it is drawn
-        texture: unsafe { ge(object_word(object, g.gobj_textures, index) as EeGfxGeTexture) },
+        texture: unsafe { (raster.ge_texture)(object_word(object, g.gobj_textures, index) as EeGfxGeTexture) },
         bar: rd(object, g.gobj_bar as usize),
         alpha_ref: fields.mAlphaReference,
         object_opacity: fields.mOpacity,
@@ -195,13 +192,13 @@ pub unsafe fn draw_lists(mut raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxU
     let ghosts_src = unsafe { slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count) };
     let (units, ghosts): (Vec<EeGfxRenderUnit<'_>>, Vec<EeGfxGhostRecord<'_>>) =
         ee_sim::world::game_hooks::with_world(|world| {
-            let units = units_src.iter().map(|u| unit_record(world, u, raster.ge_texture)).collect();
+            let units = units_src.iter().map(|u| unit_record(world, u, raster)).collect();
             let ghosts = ghosts_src
                 .iter()
                 .map(|record| {
                     let u = record.unit.head;
                     EeGfxGhostRecord {
-                        unit: unit_record(world, &record.unit, raster.ge_texture),
+                        unit: unit_record(world, &record.unit, raster),
                         heights: record.heights,
                         cells: record.cells,
                         tile_x: record.tile_x as i32,
@@ -215,7 +212,7 @@ pub unsafe fn draw_lists(mut raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxU
             (units, ghosts)
         });
     let objects: Vec<EeGfxRenderObject> = (0..f.shadows_used)
-        .map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride), raster.ge_texture))
+        .map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride), raster))
         .collect();
     let lists = [
         map_indices(f.maps[0], units_pool, unit_stride),

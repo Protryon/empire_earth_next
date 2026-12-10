@@ -48,9 +48,6 @@ pub struct EeGfxEffect2DHost {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
-    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
-    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
-    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// the base's queue: `EEEffect::Queue` for the confirmation (not `EEEffect2D`'s projection), else `EEEffect2D`'s
     pub base_queue: fn(context: *mut c_void) -> i32,
     /// pushes the effect on render queue `index` under its graphic's texture for the current screen
@@ -316,7 +313,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
-        unsafe { (self.ge_texture)(self.ask().texture_at(index)) }
+        unsafe { (crate::gfx::effect_obj::world().ge_texture)(self.ask().texture_at(index)) }
     }
     fn tag_count(&mut self, kind: u32) -> i32 {
         self.ask().tag_count(kind)
@@ -365,7 +362,7 @@ impl Effect2DHost for &EeGfxEffect2DHost {
     }
     fn part_texture(&mut self, index: u32) -> EeGfxTexture {
         // SAFETY: a part's graphic object's texture, kept by the object while the part lives
-        unsafe { (self.ge_texture)((self.part_texture)(self.context, index)) }
+        unsafe { (crate::gfx::effect_obj::world().ge_texture)((self.part_texture)(self.context, index)) }
     }
     fn parts_snapshot(&mut self) {
         (self.parts_snapshot)(self.context)
