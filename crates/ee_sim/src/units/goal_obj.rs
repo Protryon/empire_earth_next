@@ -13,7 +13,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use crate::units::gather::GOAL_GATHER;
 use crate::units::goals;
@@ -315,10 +315,10 @@ pub fn goal_new(kind: u8, arg: bool) -> u64 {
 
 /// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
 type EeUnitsGoalHostOp = fn(&EeUnitsGoalContext, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64;
-static REGISTERED: Mutex<Option<EeUnitsGoalHostOp>> = Mutex::new(None);
+static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
 fn registered() -> Option<EeUnitsGoalHostOp> {
-    *REGISTERED.lock().unwrap_or_else(|e| e.into_inner())
+    REGISTERED.get().copied()
 }
 
 /// The base fields' host operations, then `inner`'s.
@@ -613,7 +613,7 @@ pub fn ee_units_goal_dealloc(goal: *mut EeUnitsGoalBase) {
 
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
 pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
-    *REGISTERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(op);
+    let _ = REGISTERED.set(op);
 }
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host (the goal's accessors and virtuals that write no

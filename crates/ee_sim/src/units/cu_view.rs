@@ -1598,10 +1598,10 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_HAS_REMAINS => {
             rec::with_unit_class(unit, |_, cls| i64::from(cls.links.mRemainsClass.is_some())).unwrap_or(0)
         }
-        EE_UNITS_CU_PROJECTILE_CLASS => rec::with_unit_class(unit, |_, cls| {
-            crate::world::unit_class::class_id_to_handle(cls.links.mProjectileClass) as i64
-        })
-        .unwrap_or(0),
+        EE_UNITS_CU_PROJECTILE_CLASS => {
+            let pid = rec::with_unit_class(unit, |_, cls| cls.links.mProjectileClass).flatten();
+            crate::world::unit_class::class_id_to_handle(pid) as i64
+        }
         EE_UNITS_CU_CLASS_BEHAVIOR => {
             rec::with_unit_class(unit, |_, cls| crate::world::unit_fields::behavior_handle(cls.links.mBehavior) as i64)
                 .unwrap_or(0)

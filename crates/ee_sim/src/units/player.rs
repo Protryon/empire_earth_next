@@ -850,11 +850,11 @@ pub struct PlayerHostCtx(pub usize);
 pub type EeUnitsPlayerFn = fn(PlayerHostCtx, i32, &mut EeUnitsPlayerIo) -> i64;
 
 /// The C++ player host (`EEPlayerHost`, EEPlayer.cpp), registered by the players' constructors: [`refs_of`]'s.
-static PLAYER_HOST: std::sync::Mutex<Option<EeUnitsPlayerFn>> = std::sync::Mutex::new(None);
+static PLAYER_HOST: std::sync::OnceLock<EeUnitsPlayerFn> = std::sync::OnceLock::new();
 
 /// Registers the C++ player host (EEPlayer's constructors).
 pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
-    *PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+    let _ = PLAYER_HOST.set(host);
 }
 
 /// Runs `f` on a live `World`-owned `Player` handle (placed or unplaced).
@@ -876,7 +876,7 @@ pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::
 /// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a
 /// player was made).
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
-    let host = (*PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let host = PLAYER_HOST.get().copied()?;
     let (saved, fields, stats) = with_player_mut(player, |pl| {
         (std::ptr::from_mut(&mut pl.saved), std::ptr::from_mut(&mut pl.fields), pl.statistics.mStats.as_ptr())
     })

@@ -227,13 +227,10 @@ pub mod game {
                 )
             }
             EE_CP_HERD_CAN_MOVE_ON => {
-                let (class_h, stats_h) = with_unit(a, |u| {
-                    (
-                        crate::units::rec::class_handle(u.unit.mUnitClass),
-                        crate::ids::StatsHandle::opt_u64(u.unit.mStats),
-                    )
-                })
-                .unwrap_or((0, 0));
+                let (cls_id, stats_h) =
+                    with_unit(a, |u| (u.unit.mUnitClass, crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                        .unwrap_or((None, 0));
+                let class_h = crate::units::rec::class_handle(cls_id);
                 let t = WorldRead::begin();
                 let Some(class) = ClassView::of(&t, class_h) else { return 0 };
                 let stats = crate::world::StatsView::of(&t, stats_h);

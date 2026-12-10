@@ -9,7 +9,6 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
 
 use crate::scenario::event::*;
 use crate::units::upgrade_media::{
@@ -36,10 +35,6 @@ pub fn set_events_enabled(enabled: bool) {
 const UPGRADE_MEDIA_SET: i32 = 0;
 const UPGRADE_COPY_LEVELS: i32 = 1;
 const UPGRADE_SET_NAME: i32 = 2;
-
-/// `UMFloatToLong(f(bits))`'s string (`EE_SCENARIO_EV_NAME_TEXT`, kept as the original's `sEvText`: a missing string
-/// leaves the last one).
-static EV_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 fn f(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
@@ -316,13 +311,12 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_NAME_TEXT => {
                 let id = ee_base::random::float_to_long(f(a[0])) as i32;
                 if let Some(text) = ee_base::util::strings::resource_string_for_get(id as u16) {
-                    let mut kept = EV_TEXT.lock().unwrap_or_else(|e| e.into_inner());
-                    *kept = text;
+                    crate::world::game_hooks::with_world_mut(|w| w.scenario_ev_text = text);
                 }
                 0
             }
             EE_SCENARIO_EV_SET_NAME_TEXT => {
-                let kept = EV_TEXT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let kept = crate::world::game_hooks::with_world(|w| w.scenario_ev_text.clone());
                 let mut name = ee_base::ustring::EeUWideStringObj::from_bytes(&kept);
                 (crate::host::game().ee_units_upgrade_call)(
                     UPGRADE_SET_NAME,

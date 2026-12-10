@@ -607,7 +607,7 @@ fn shared_sight(player: u64) -> bool {
 /// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
 /// loaded.
 pub fn ee_units_events_init(list: &mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
-    *EVENTS_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    let _ = EVENTS_HOST.set(f);
     *list = EeUnitsPlayerEventList {
         mList: PlayerEventsHandle::from_ptr(Box::into_raw(Box::default())),
         mSound: EventSoundInstHandle::NONE,
@@ -670,10 +670,10 @@ pub fn ee_units_events_add(
 
 /// The lists' host (`EEPPlayerEventList::Host`), kept by [`ee_units_events_init`]: the player's own calls on
 /// its list ([`player_call`]) need no C++ statement (player/tech round 10).
-static EVENTS_HOST: std::sync::Mutex<Option<EeUnitsEventsFn>> = std::sync::Mutex::new(None);
+static EVENTS_HOST: std::sync::OnceLock<EeUnitsEventsFn> = std::sync::OnceLock::new();
 
 fn events_host() -> Option<EeUnitsEventsFn> {
-    *EVENTS_HOST.lock().unwrap_or_else(|e| e.into_inner())
+    EVENTS_HOST.get().copied()
 }
 
 /// `mEvents.Clear(player)` .. `mEvents.TickEvents(elapsed)` of player `p`'s

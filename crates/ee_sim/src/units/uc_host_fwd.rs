@@ -1343,7 +1343,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             // the upgrade's button and range from its class (Init's)
             EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
-                let own = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let own = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let own_links = class_links(own)?;
                 if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
                     crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| u.links.mButton = own_links.mButton)?;
@@ -1473,13 +1473,13 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_UPGRADE_MODEL => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mModel.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mAcknowledgeSounds[b as usize].raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(
                     a,
@@ -1489,19 +1489,19 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_UPGRADE_CREATION => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mCreationSound.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_DEATH => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mDeathSound.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_SELECTION => {
-                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
+                let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
                 let val = class_links(cls)?.mSelectionSounds[b as usize].raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(
                     a,

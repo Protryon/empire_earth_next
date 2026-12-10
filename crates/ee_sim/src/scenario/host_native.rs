@@ -277,8 +277,8 @@ pub fn world(
                     0
                 }
                 EE_SCENARIO_WX_ACTION_CHANGED => {
-                    let (c, cls) =
-                        read_complex(unit(a[0]), |c, u| (c, crate::units::rec::class_handle(u.unit.mUnitClass)));
+                    let (c, cls_id) = read_complex(unit(a[0]), |c, u| (c, u.unit.mUnitClass));
+                    let cls = crate::units::rec::class_handle(cls_id);
                     sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
                     0
                 }
@@ -346,9 +346,8 @@ pub fn world(
                     0
                 }
                 EE_SCENARIO_WY_CU_ACTION_CHANGED => {
-                    let (c, cls) = read_complex(ctx_host.unit as u64, |c, u| {
-                        (c, crate::units::rec::class_handle(u.unit.mUnitClass))
-                    });
+                    let (c, cls_id) = read_complex(ctx_host.unit as u64, |c, u| (c, u.unit.mUnitClass));
+                    let cls = crate::units::rec::class_handle(cls_id);
                     sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
                     0
                 }
@@ -1281,7 +1280,10 @@ pub fn world(
                     let (cls, transport) = read_world(|w| {
                         unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
                             (
-                                crate::units::rec::class_handle(unit.unit.mUnitClass),
+                                unit.unit
+                                    .mUnitClass
+                                    .and_then(|cid| w.class(cid))
+                                    .map_or(0, crate::world::UnitClass::as_handle),
                                 w.units().handle_of_opt(unit.unit.mComplexUnit),
                             )
                         })
@@ -1302,8 +1304,8 @@ pub fn world(
                 }
                 // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)
                 EE_SCENARIO_WX_GATE_SECOND | EE_SCENARIO_WX_GATE_FOURTH => {
-                    let (c, cls) =
-                        read_complex(unit(a[0]), |c, u| (c, crate::units::rec::class_handle(u.unit.mUnitClass)));
+                    let (c, cls_id) = read_complex(unit(a[0]), |c, u| (c, u.unit.mUnitClass));
+                    let cls = crate::units::rec::class_handle(cls_id);
                     let what = if op == EE_SCENARIO_WX_GATE_SECOND {
                         crate::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART
                     } else {

@@ -1465,7 +1465,7 @@ fn trace_sites(g: &G<'_>, v: &View) {
 // ---------------------------------------------------------------------------------------------------------------
 // The citizens' losses (the AI trace only: nothing here is read by the game)
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct LossHit {
     first: i32,
     last: i32,
@@ -1473,7 +1473,7 @@ struct LossHit {
     incident: i32,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Incident {
     id: i32,
     x: i32,
@@ -1492,36 +1492,36 @@ struct Incident {
     guard_at: i32,
 }
 
-#[derive(Default)]
-struct Losses {
+#[derive(Debug, Default)]
+pub(crate) struct Losses {
     hits: BTreeMap<i32, LossHit>,
     incidents: Vec<Incident>,
     next_id: i32,
     time: i32,
 }
 
-static LOSSES: Mutex<Vec<Losses>> = Mutex::new(Vec::new());
-
 fn with_losses<R>(id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
-    let mut all = LOSSES.lock().unwrap_or_else(|e| e.into_inner());
-    if all.len() < 64 {
-        all.resize_with(64, Losses::default);
-    }
-    let l = &mut all[id];
-    if now < l.time {
-        // a new game in the same process
-        l.hits.clear();
-        l.incidents.clear();
-        l.next_id = 0;
-    }
-    l.time = now;
-    f(l)
+    crate::ai::ai_world_mut(|w| {
+        let all = &mut w.ai_losses;
+        if all.len() < 64 {
+            all.resize_with(64, Losses::default);
+        }
+        let l = &mut all[id];
+        if now < l.time {
+            // a new game in the same process
+            l.hits.clear();
+            l.incidents.clear();
+            l.next_id = 0;
+        }
+        l.time = now;
+        f(l)
+    })
 }
 
 /// `EECPNextArmyNewGame` (EECPNewGame, at each new world): every player's loss hits and incidents, next incident id and
 /// last loss time cleared, as at the process's start (`with_losses` makes the 64 defaults again)
 fn new_game_losses() {
-    LOSSES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    crate::ai::ai_world_mut(|w| w.ai_losses.clear());
 }
 
 const DOING: [&str; 14] = [
