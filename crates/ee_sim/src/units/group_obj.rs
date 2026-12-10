@@ -2014,8 +2014,9 @@ pub const EE_UNITS_PLAYER_GROUPS_PENDING: u32 = 1;
 pub(crate) fn alloc_player_groups_for(p: u64) {
     let mut boxed = Box::new(EeUnitsPlayerGroups::default());
     let ptr = std::ptr::from_mut(&mut *boxed);
+    // as the player's lists (player_lists.rs `alloc_for_player`): a player outside the World is a bug
     let _old = crate::world::game_hooks::with_world_mut(|w| {
-        let pl = w.player_by_handle_mut(p)?;
+        let pl = w.player_by_handle_mut(p).expect("the player's group lists made for a player in the World");
         pl.objects.mGroupLists = crate::units::player_objects::PlayerGroupsHandle::from_ptr(ptr);
         pl.group_lists.replace(boxed)
     });

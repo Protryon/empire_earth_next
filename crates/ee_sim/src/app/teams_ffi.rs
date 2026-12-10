@@ -43,25 +43,56 @@ pub struct EeAppTeamsWorld {
     pub enemy: fn(u32, u32) -> bool,
 }
 
+/// The players' stances, read through the world's callbacks before the teams are borrowed from the World: the
+/// callbacks read the players, so they run outside the World borrow, and the teams are then changed in place (no
+/// copy of the teams out of the World that a nested access would miss).
+struct Stances {
+    present: [bool; PLAYERS],
+    enemy: [[bool; PLAYERS]; PLAYERS],
+}
+
+/// `mPlayers[17]`.
+const PLAYERS: usize = 17;
+
+impl Stances {
+    /// The stances of the present players (an absent player has none: the callbacks would read nothing there).
+    fn read(w: &EeAppTeamsWorld) -> Self {
+        let mut s = Stances { present: [false; PLAYERS], enemy: [[false; PLAYERS]; PLAYERS] };
+        for i in 0..PLAYERS as u32 {
+            if !(w.present)(i) {
+                continue;
+            }
+            s.present[i as usize] = true;
+            for j in 0..PLAYERS as u32 {
+                s.enemy[i as usize][j as usize] = (w.enemy)(i, j);
+            }
+        }
+        s
+    }
+    fn present(&self, p: u32) -> bool {
+        self.present.get(p as usize).copied().unwrap_or(false)
+    }
+    fn enemy(&self, a: u32, b: u32) -> bool {
+        self.enemy.get(a as usize).and_then(|r| r.get(b as usize)).copied().unwrap_or(false)
+    }
+}
+
 /// `EEWorld::AddAlliance`.
 pub fn ee_app_teams_ally(a: u32, b: u32, w: &EeAppTeamsWorld) {
-    let mut t = with_teams_mut(std::mem::take);
-    teams::add_alliance(&mut t, a, b, &w.enemy);
-    with_teams_mut(|dst| *dst = t);
+    let s = Stances::read(w);
+    with_teams_mut(|t| teams::add_alliance(t, a, b, &|x, y| s.enemy(x, y)));
 }
 
 /// `EEWorld::BreakAlliance`.
 pub fn ee_app_teams_break(a: u32, b: u32, w: &EeAppTeamsWorld) {
-    let mut t = with_teams_mut(std::mem::take);
-    teams::break_alliance(&mut t, a, b, &w.present, &w.enemy);
-    with_teams_mut(|dst| *dst = t);
+    let s = Stances::read(w);
+    with_teams_mut(|t| teams::break_alliance(t, a, b, &|p| s.present(p), &|x, y| s.enemy(x, y)));
 }
 
 /// `EEWorld::RemovePlayerFromTeams`.
 pub fn ee_app_teams_remove(player: u32, w: &EeAppTeamsWorld) {
-    let mut t = with_teams_mut(std::mem::take);
-    teams::remove_player(&mut t, player, &w.present, &w.enemy);
-    with_teams_mut(|dst| *dst = t);
+    let s = Stances::read(w);
+    with_teams_mut(|t| teams::remove_player(t, player, &|p| s.present(p), &|x, y| s.enemy(x, y)));
 }
 
 /// `EEWorld::RebuildTeams`' teams over `count` players.
@@ -115,5 +146,36 @@ mod tests {
         assert_eq!(all(), vec![vec![1, 3], vec![2]]);
         ee_app_teams_clear();
         assert_eq!(count(), 0);
+    }
+
+    /// The stance callbacks read the world (as the game's read its players) and run outside the teams' World borrow;
+    /// the teams are changed in place.
+    #[test]
+    fn alliances_change_the_teams_in_place_with_the_stances_read_first() {
+        fn present(p: u32) -> bool {
+            // a World read, as a player lookup would make
+            let _ = count();
+            (1..=3).contains(&p)
+        }
+        fn observer(_: u32) -> bool {
+            false
+        }
+        fn enemy(a: u32, b: u32) -> bool {
+            let _ = count();
+            (a == 3) != (b == 3)
+        }
+        let w = EeAppTeamsWorld { present, observer, enemy };
+        ee_app_teams_clear();
+        ee_app_teams_rebuild(4, &w);
+        let together = |a: u32, b: u32| all().iter().any(|t| t.contains(&a) && t.contains(&b));
+        assert!(together(1, 2) && !together(1, 3) && count() == 2);
+        // still allied both ways: the break regroups them on one team
+        ee_app_teams_break(1, 2, &w);
+        assert!(together(1, 2) && !together(1, 3));
+        ee_app_teams_ally(1, 2, &w);
+        assert!(together(1, 2));
+        ee_app_teams_remove(3, &w);
+        assert!(!all().iter().any(|t| t.contains(&3)));
+        ee_app_teams_clear();
     }
 }

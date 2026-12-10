@@ -105,6 +105,25 @@ pub fn answer(
         }
         return Some(0);
     }
+    // the groups' and patrol groups' files: their bodies reach their units and groups through the World, so they run
+    // outside the player's borrow (on the group read from it first)
+    match op {
+        EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
+            let g = crate::units::player::with_player(p, |pl| pl.objects.mActiveGroup.cast())?;
+            return Some(crate::units::group_host::ee_units_group_file(g, save, f, file_primitive));
+        }
+        EE_UNITS_PLAYER_SAVE_GROUP_LOAD | EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
+            let g = crate::units::player::with_player(p, |pl| pl.objects.mGroups[index as usize].cast())?;
+            return Some(crate::units::group_host::ee_units_group_file(g, save, f, file_primitive));
+        }
+        crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
+            return Some(crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64));
+        }
+        EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
+            return Some(crate::units::patrol_group::game_save(io.i as u64, major, minor, f as usize as u64));
+        }
+        _ => {}
+    }
     crate::units::player::with_player_mut(p, |pl| {
         Some(match op {
             // the statistics' result is not checked (the original's `mSavedGroups.Load(...)` statement)
@@ -116,13 +135,6 @@ pub fn answer(
                     save,
                 );
                 0
-            }
-            EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
-                crate::units::group_host::ee_units_group_file(pl.objects.mActiveGroup.cast(), save, f, file_primitive)
-            }
-            EE_UNITS_PLAYER_SAVE_GROUP_LOAD | EE_UNITS_PLAYER_SAVE_GROUP_SAVE => {
-                let g = pl.objects.mGroups[index as usize].cast();
-                crate::units::group_host::ee_units_group_file(g, save, f, file_primitive)
             }
             #[allow(clippy::unnecessary_cast)]
             EE_UNITS_PLAYER_SAVE_CIV_LOAD => (crate::host::game().ee_gamecpp_civ_load)(
@@ -148,12 +160,6 @@ pub fn answer(
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
                 crate::units::player_events::ee_units_events_file(&mut pl.events, f, file_primitive, save)
             }
-            crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
-                crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64)
-            }
-            EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
-                crate::units::patrol_group::game_save(io.i as u64, major, minor, f as usize as u64)
-            }
             _ => return None,
         })
     })
@@ -170,6 +176,29 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
     if op == EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING {
         (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, true, false);
         return Some(0);
+    }
+    // the units' save, a unit's load and the file's primitives outside the player's borrow (the units' save reads
+    // the units through the World)
+    match op {
+        #[allow(clippy::unnecessary_cast)]
+        EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
+            return Some(
+                (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32
+            );
+        }
+        EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return None,
+        EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD
+        | EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE
+        | EE_UNITS_RTS_PLAYER_SAVE_SHADE
+        | EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD
+        | EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => {}
+        _ => {
+            return Some(crate::units::save_prim::game::ee_units_save_primitive(
+                crate::units::player_save::SaveCtx::from_ptr(f),
+                op,
+                io,
+            ))
+        }
     }
     crate::units::player::with_player_mut(p, |pl| {
         Some(match op {
@@ -202,16 +231,7 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
                 .mName
                 .with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut ee_base::fs::CppFile(f)))
                 .unwrap_or(0),
-            #[allow(clippy::unnecessary_cast)]
-            EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
-                (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32
-            }
-            EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return None,
-            _ => crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx::from_ptr(f),
-                op,
-                io,
-            ),
+            _ => return None,
         })
     })
     .flatten()

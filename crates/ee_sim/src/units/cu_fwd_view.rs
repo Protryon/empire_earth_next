@@ -679,7 +679,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_SCENARIO_GAME => scenario_game(),
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
-            EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as u32 as usize) as usize as i64,
+            EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::set_handle(b as u32 as usize) as i64,
             EE_UNITS_CU_SET_HAS_TYPE => i64::from(crate::app::unit_sets::contains_handle(a, unit_type(unit) as u32)),
             EE_UNITS_CU_SET99_HAS_TYPE => {
                 i64::from(crate::app::unit_sets::ee_unit_sets_contains(99, unit_type(unit) as u32))

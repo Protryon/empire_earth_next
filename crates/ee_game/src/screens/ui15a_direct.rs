@@ -4132,9 +4132,7 @@ pub(crate) fn pdcs_civs_get() {
     let mut list = PDCS_CIVS.lock().unwrap();
     list.clear();
     for i in 0..ee_sim::tech::civ::ee_tech_civ_civilization_count() {
-        let entry = ee_sim::tech::civ::ee_tech_civ_civilization(i);
-        // SAFETY: valid premade civilization entry
-        unsafe { list.push(*entry) };
+        list.extend(ee_sim::tech::civ::ee_tech_civ_civilization(i));
     }
 }
 pub(crate) fn pdcs_civs_count() -> u32 {

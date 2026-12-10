@@ -24,8 +24,10 @@ use std::ffi::c_void;
 pub(crate) fn alloc_for_player(p: u64) {
     let mut boxed = Box::new(EeUnitsPlayerLists::default());
     let ptr = std::ptr::from_mut(&mut *boxed);
+    // a player is registered in the World before its constructor makes its lists: one outside it is a bug, not a
+    // player without lists
     let _old = crate::world::game_hooks::with_world_mut(|w| {
-        let pl = w.player_by_handle_mut(p)?;
+        let pl = w.player_by_handle_mut(p).expect("the player's lists made for a player in the World");
         pl.objects.mLists = crate::units::player_objects::PlayerListsHandle::from_ptr(ptr);
         pl.lists.replace(boxed)
     });
@@ -550,7 +552,6 @@ pub fn apply_vec(v: &mut Vec<u64>, list: u32, op: ListOp) -> u64 {
 }
 
 /// Player `p`'s list `list`, copied (the game's readers outside the player).
-#[cfg(not(test))]
 pub fn player_list(p: u64, list: u32) -> Vec<u64> {
     with_player_lists(p, |l| l.lists.get(list as usize).cloned().unwrap_or_default()).unwrap_or_default()
 }

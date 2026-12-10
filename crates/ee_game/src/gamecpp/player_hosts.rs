@@ -413,8 +413,10 @@ pub(crate) mod hosts {
                     }
                 }
                 EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
-                    let power = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE);
-                    return ee_sim::app::unit_sets::ee_unit_sets_get((*power).mUnitSet as u32 as usize) as i64;
+                    let Some(power) = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE) else {
+                        return 0;
+                    };
+                    return ee_sim::app::unit_sets::set_handle(power.mUnitSet as u32 as usize) as i64;
                 }
                 EE_UNITS_PLAYER_BODY_TILE_VISIBILITY => {
                     let t = crate::gamecpp::map::map_tile(crate::gamecpp::map::world_map(), b, c);
@@ -602,13 +604,10 @@ pub(crate) mod hosts {
     /// `EEPlayer::Load` (the mirror of [`player_save`]): the read status.
     pub fn player_load(p: P, major: u32, minor: u32, file: P) -> i32 {
         let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
-        let pl = player_mut(p);
-        // SAFETY: a live player and an open file
         ee_sim::units::player_save::ee_units_player_load(
             std::ptr::from_mut(&mut c).cast(),
             save_op,
             p as u64,
-            &mut pl.fields.mQueued,
             (major, minor),
             ptr(file),
         )
@@ -617,13 +616,10 @@ pub(crate) mod hosts {
     /// `EEPlayer::Save`: the write status.
     pub fn player_save(p: P, major: u32, minor: u32, file: P) -> i32 {
         let mut c = SaveCtx { player: p, file, major: major as u32, minor: minor as u32, unit: 0, dummy: 0 };
-        let pl = player_mut(p);
-        // SAFETY: a live player and an open file
         ee_sim::units::player_save::ee_units_player_save(
             std::ptr::from_mut(&mut c).cast(),
             save_op,
             p as u64,
-            &mut pl.fields.mQueued,
             (major, minor),
             ptr(file),
         )
