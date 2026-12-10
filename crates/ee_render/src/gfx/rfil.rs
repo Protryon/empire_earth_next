@@ -19,7 +19,7 @@ use ee_base::math::types::GeTransformation;
 use ee_sim::world::ClassView;
 
 use crate::ge::cppobj;
-use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
+use crate::ge::modobj::info_of;
 use crate::gfx::effect_reads::layout;
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 
@@ -350,10 +350,8 @@ fn model_name(model: usize) -> u32 {
     if model == 0 {
         return 0;
     }
-    // SAFETY: a live model's name
-    text32(c_text(unsafe {
-        cppobj::str_text(ee_ge_mod_ptr(cppobj::counted::<EeGeModel>(model), EeGeModPtr::Name) as usize)
-    }))
+    // SAFETY: a live model (its record's name)
+    text32(Some(&unsafe { info_of(model) }.name))
 }
 
 fn class_name(world: &ee_sim::World, class: usize) -> u32 {

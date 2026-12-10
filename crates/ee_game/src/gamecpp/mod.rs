@@ -317,8 +317,8 @@ enum HostCmd<'a> {
     TsSectionFree(P),
     #[cfg_attr(test, allow(dead_code))]
     TsEventFree(P),
-    ModGet(usize, ee_render::ge::modobj::EeGeModVal),
-    ModPtr(usize, ee_render::ge::modobj::EeGeModPtr),
+    ModParent(usize),
+    ModInfo(usize, &'a mut Option<std::sync::Arc<ee_render::openformats::model_info::ModelInfo>>),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
@@ -339,7 +339,6 @@ enum HostCmd<'a> {
     UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
     TechSumCosts(P, i32, i32, *mut i32),
     NewFullOptions(*const ee_sim::app::options_fields::EeAppOptionsFields, P),
-    OrbitalSpeed(usize, &'a mut f32),
     TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, *const std::ffi::c_void, i32),
     UwideFileIo(*mut std::ffi::c_void, P, bool),
     #[cfg(not(test))]
@@ -465,8 +464,13 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::ts::ee_ts_event_free(core::ptr::with_exposed_provenance_mut(ev));
                 0
             }
-            HostCmd::ModGet(model, val) => ee_render::ge::modobj::ee_ge_mod_get(cppobj_counted(model), val),
-            HostCmd::ModPtr(model, kind) => ee_render::ge::modobj::ee_ge_mod_ptr(cppobj_counted(model), kind) as isize,
+            HostCmd::ModParent(model) => {
+                (*cppobj_counted::<ee_render::ge::modobj::EeGeModel>(model)).parent_handle() as isize
+            }
+            HostCmd::ModInfo(model, out) => {
+                *out = Some(std::sync::Arc::clone((*cppobj_counted::<ee_render::ge::modobj::EeGeModel>(model)).info()));
+                0
+            }
             HostCmd::EffectQueuesDraw(kind) => {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind);
                 0
@@ -557,12 +561,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             HostCmd::NewFullOptions(opts, map_type) => {
                 mrecord::ee_gamecpp_new_full_options(opts, map_type as *const std::ffi::c_void) as isize
             }
-            HostCmd::OrbitalSpeed(name_ptr, out) => {
-                *out = ee_render::gfx::effect_orbit::ee_gfx_orbital_speed(
-                    ee_render::ge::cppobj::str_text(name_ptr) as *const std::ffi::c_char
-                );
-                0
-            }
             HostCmd::TagsFind(tags, model, tag_type) => {
                 ee_render::gfx::tags::ee_gfx_tags_find(tags, model, tag_type) as isize
             }
@@ -645,11 +643,6 @@ pub(crate) fn tech_sum_costs_captured(tree: P, id: i32, class: i32, costs: *mut 
 }
 pub(crate) fn new_full_options(opts: *const ee_sim::app::options_fields::EeAppOptionsFields, map_type: P) -> P {
     exec_host(HostCmd::NewFullOptions(opts, map_type)) as P
-}
-pub(crate) fn orbital_speed_from_name(name_ptr: usize) -> f32 {
-    let mut out = 0.0;
-    exec_host(HostCmd::OrbitalSpeed(name_ptr, &mut out));
-    out
 }
 pub(crate) fn tags_find(
     tags: *const ee_render::gfx::tags::EeGfxGraphicTags,
@@ -1535,14 +1528,16 @@ pub(crate) fn free_boxed_slice<T>(ptr: *mut T, len: usize) {
     }
 }
 
-/// Queries a scalar property of a live `GEModel` handle (`ee_ge_mod_get`).
-pub(crate) fn mod_get(model: usize, val: ee_render::ge::modobj::EeGeModVal) -> isize {
-    exec_host(HostCmd::ModGet(model, val))
+/// The record of a live `GEModel` handle's model (R4.5b step 4: its facts as loaded).
+pub(crate) fn model_info(model: usize) -> std::sync::Arc<ee_render::openformats::model_info::ModelInfo> {
+    let mut out = None;
+    exec_host(HostCmd::ModInfo(model, &mut out));
+    out.unwrap_or_else(ee_render::openformats::model_info::ModelInfo::constructed)
 }
 
-/// Queries a pointer property of a live `GEModel` handle (`ee_ge_mod_ptr`).
-pub(crate) fn mod_ptr(model: usize, ptr_kind: ee_render::ge::modobj::EeGeModPtr) -> *const std::ffi::c_void {
-    core::ptr::with_exposed_provenance(exec_host(HostCmd::ModPtr(model, ptr_kind)) as usize)
+/// The parent of a live `GEModel` handle (`GetParentModel()`: the handle the simulation walks; 0 for a root).
+pub(crate) fn model_parent(model: usize) -> usize {
+    exec_host(HostCmd::ModParent(model)) as usize
 }
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).

@@ -319,22 +319,16 @@ fn gobj_add_orbital(object: *mut c_void, model: *mut c_void) {
 }
 
 fn gobj_add_wheel(object: *mut c_void, model: *mut c_void) -> bool {
-    // SAFETY: `model` is a live `GEModel*`
-    unsafe {
-        let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model as usize);
-        let name =
-            ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Name) as *const EeUStringObj;
-        let bytes = (*name).bytes();
-        if bytes.len() < 5 || !bytes[..5].eq_ignore_ascii_case(b"wheel") {
-            return false;
-        }
-        let boxes = ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::BoundingBoxes)
-            as *const ee_base::math::types::GeBoundingBox;
-        let radius = (*boxes).height * 0.5;
-        let wheel = Box::into_raw(Box::new(EeWheel { mModel: model, mRadius: radius, mAngle: 0.0 }));
-        graphic_obj(object as P).mWheels.push(wheel.cast());
-        true
+    // the model's record: its name and frame 0's box
+    let info = crate::gamecpp::model_info(model as usize);
+    if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
+        return false;
     }
+    let radius = info.bounding_box(0).unwrap_or_default().height * 0.5;
+    let wheel = Box::into_raw(Box::new(EeWheel { mModel: model, mRadius: radius, mAngle: 0.0 }));
+    // SAFETY: `object` is a live `EeGameGraphicObject`
+    unsafe { graphic_obj(object as P).mWheels.push(wheel.cast()) };
+    true
 }
 
 const GOBJ_HOST: ee_render::gfx::gobj_media::EeGfxGobjHost = ee_render::gfx::gobj_media::EeGfxGobjHost {

@@ -724,9 +724,9 @@ Replaced address-keyed `ModelStore` handles with generational `ModelId`s stored 
 1. **Per-frame setters -> `ModelDrawState`**: switch `ee_render/src/gfx/{ro_units.rs, shadows.rs, effect_*.rs}` (via `gfx/raster_direct.rs`) from mutating `EeGeModel` transforms, frames, opacity, and sub-model offsets (`beam::stretch`/`unstretch`, `sub_model_offset`) to building `ModelDrawState` + sparse `NodeOverride` directly.
 2. **Player colour & remaining `EeGeMat` reads**: resolve player-colour material indices and material overrides from `LoadedNode::materials` + `Textures` (`TextureId`), retiring `gfx/tags.rs::set_material_color`, `ro_models::read_mats`, and 3D `EeGeMat` usage.
 3. **Procedural meshes through `MeshTable` / `ModelStore`**: migrate selection rings, placement ghosts, farm meshes, the command-target arrow (`screens/cu_direct.rs`), and effect quad batches (`gamecpp/{gfxops_direct.rs, effect_host.rs}`) to direct `MeshTable`/`ModelStore` builders, retiring `manobj::ee_ge_modman_create*` and `geval/vertarr`.
-4. **Metadata, tag points & picking off `GEModel`**: serve `Center`, `BoundingBoxes`, `FrameCount`, `FrameTagPoints`, `InternalTransforms`, `Parent`, `Name`, and `PlacedModel` visibility (`ee_game/src/gamecpp/{camera_host.rs, unit_class_host.rs, unit_gfx.rs, render_object.rs, ro_misc.rs, picker.rs, unit_objs.rs}`, `preload_media.rs`, `ee_render/src/gfx/{effect_reads.rs, gobj_media.rs, rfil.rs, units_lists.rs}`) from `LoadedModel` / `CollisionStore`.
+4. **(Done: r45i, below.) Metadata, tag points & picking off `GEModel`**: serve `Center`, `BoundingBoxes`, `FrameCount`, `FrameTagPoints`, `InternalTransforms`, `Parent`, `Name`, and `PlacedModel` visibility (`ee_game/src/gamecpp/{camera_host.rs, unit_class_host.rs, unit_gfx.rs, render_object.rs, ro_misc.rs, picker.rs, unit_objs.rs}`, `preload_media.rs`, `ee_render/src/gfx/{effect_reads.rs, gobj_media.rs, rfil.rs, units_lists.rs}`) from `LoadedModel` / `CollisionStore`.
 5. **Split `smallobj` / `texobj`**: separate the old-UI 2D objects (`EeGeWin`, `EeGeText`, `EeGeFont`, 2D `texobj*` surfaces/sprites, kept until `iced` Phase 3) from the retired 3D material/texture objects (`EeGeMat`, 3D `EeGeTextureManager`).
-6. **Delete `modobj` / `manobj` / `vertarr`**: once steps 1–5 land, delete `ge/modobj*.rs`, `ge/manobj*.rs`, `geval/vertarr*.rs`, and the remaining 3D `ro_models.rs` GE-read bridge.
+6. **(Part: r45i deleted GEModel's metadata and dead members, GEMaterial and vertarr's capture.) Delete `modobj` / `manobj` / `vertarr`**: once steps 1–5 land, delete `ge/modobj*.rs`, `ge/manobj*.rs`, `geval/vertarr*.rs`, and the remaining 3D `ro_models.rs` GE-read bridge.
 
 ### R4 Step 2 (leftover): Retiring `ge/tmobj.rs` (`EeGeTerrainMesh`) — inventory (2026-12-09, branch `r4-step2-tmobj`)
 
@@ -1308,7 +1308,7 @@ Still on GE:
   lazily at its first draw when it was loaded before DirectDraw (`render_model_id` None until `record_for`'s
   `RegisterStatic`), so step 4 first needs every loaded model's `LoadedModel` (or a GE-free metadata record) made at
   load, headless included.
-- Step 4 (model metadata off `GEModel`): not started this round.
+- Step 4 (model metadata off `GEModel`): not started this round (done in r45i, below).
 - 2D: the GE texture manager, `EeGeWin`/`EeGeText`/`EeGeFont`, `GEBitmap` (iced Phase 3).
 
 Census (origin/rust `34236dfc1` -> `r45h` before the merge; the ratchet is run again on the merged tip below):
@@ -1330,3 +1330,93 @@ the same test profile and data):
   only the old UI's 2D frame (HUD, minimap: GE textures); after, `core` shows the pack's files on the terrain, units,
   buildings and trees (`stone-home-mid` 21%, `middle-home-near` 28% of pixels, ...), the HUD and minimap frame
   unchanged, the sky shots 0% (the pack has no sky texture), the crater check PASS.
+
+### R4.5b Step 4: model metadata off GEModel; step 6 (part): GEModel slimmed, GEMaterial deleted (2026-12-10, branch `r45i`)
+
+What moved:
+
+- **The loaded record** (`openformats/model_info.rs`, `ModelInfo`): what `GEModel` kept beside its meshes, as plain
+  immutable data: the name, the centre, the counts, each frame's internal transform, bounding radius, box and tag
+  points (a shared frame reading its source frame's array, as the GE arrays aliased), the tag point names, the
+  materials' names, texture file names, texture indices and ranges, the sub-models (by slot) and the parent (a
+  `Weak` link). `ModelInfo::from_cem` makes it from the decoded model in `store_loaded` for every root, **headless
+  `ee-sim` included** (no renderer, no device); each GE node holds its node (`Arc`). The values are those
+  `AllocateInternalData` + `StoreLoaded` left in the GE arrays, bit for bit: pinned by
+  `the_loaded_record_equals_the_ge_arrays` on the commit that added it (tag points, a shared frame, two levels of
+  detail, short boxes, a refused and a missing sub-model), then by `model_info_tests` and `find_tests`' retail
+  differential after the arrays went.
+- **Every metadata reader reads the record** (no `ee_ge_mod_get` / `ee_ge_mod_ptr` caller is left; both are deleted):
+  the units' and effects' hosts (`unit_gfx`: boxes, internal transforms, frame counts, tag points; `gfxops_direct`:
+  a graphic object's frame count and the weapon tag chain; `unit_class_host`: the launch tag chain, whose parent walk
+  is now `ModelInfo::chain_at`), the camera's unit point, the orbitals' speeds and the wheels (`preload_media`), the
+  tag point scan (`tags::CppModels`: names, points, transforms, frame counts, boxes, **material names**), the part
+  scan (`gobj_media`), the RFIL model names, the units' centres (`units_lists`), the effects' reads
+  (`effect_reads`), the rasterizer's pixel sizes (`rastobj`), the placed models' visibility (`ee_ge_pm_visible`),
+  and the raster table's `frame_textures` (**the materials' texture indices**), `own_texture`, `bounding_radius`,
+  `stretch` and `sub_model_offset`. The two `EeGeMat` readers outside GE are gone; `LoadedNode`s built from GE
+  meshes (`build_loaded_node`, `mesh_key`) take the centre, names, materials and volumes from the record too.
+- **What stays a GE handle:** the C++-shaped records still hold `GEModel*` (the graphic objects' `mModels`, the tag
+  points' `mModel`, the turrets, orbitals and wheels, the units' `GEPhysicalModel`), so a reader turns the handle into
+  the record once (`modobj::info_of`, `gamecpp::model_info`); the parent and sub-model *handles* the simulation's
+  tag-point walk (`EE_UNITS_LF_PARENT`) and the tag scan's lists hold stay the GE model's links
+  (`parent_handle`, `sub_model_handles`).
+
+Step 6 (part), deleted:
+
+- `GEModel`'s metadata arrays and state: the internal transforms, boxes, radii, frame and current tag points, the
+  name and texture file name strings, the centre, the materials, the graphics/pre/post transforms, scale, opacity,
+  fraction, current/next frame, clip flags. The model keeps its meshes (vertex arrays, a shared frame's its source's;
+  the polygon arrays: the effects' UV scrolls and the tracer beam still write them, and the Effects target rebuilds
+  its dynamic entry from them), the sub-models, the parent, the record, the collision and renderer handles and the
+  draw state. `modobj.rs` 2070 -> 1092 lines, `modobj_tests.rs` 1625 -> 686.
+- The members no game code called: `create_with_counts`, `ComputeBoundingVolumes` / `ComputeBoundingBoxes`,
+  `ComputeModelNormals`, `RemoveScale`, `SortTagPoints`, `LoadTexturesForScreen`, `SetTexture`, `PrepareTransforms`,
+  the frame and opacity setters, the header's get/getf/ptr/set accessors, `GEPhysicalModel::operator=`, the host's
+  string, material, texture and screen operations; the C++ class's golden replay (`golden_gmod.txt`,
+  `modobj_cemgen.rs`) and the GE-vs-built procedural parity test went with them (`built_models` keeps its own tests).
+- `GEMaterial` whole (`ge/material.rs`, `ee_ge_game_mat_new`, `cppobj::made::material_make`, `EeRefKind::GeMaterial`
+  / `GeMaterialRust`, `texture::material_size_of`, its test).
+- `vertarr_capture.rs`, the store gate's shadow of every array keyed by the array's address (no switch was left: the
+  C++ store gate does not build since the cargo-only build).
+- The rasterizer's unused `ModelGraphicsRadius` op; ee_game's `HostCmd::{ModGet, ModPtr, OrbitalSpeed}`.
+
+Behaviour notes (no pixel or sim change expected; see the checks):
+- The manager's `SizeOf` estimate (summed into its footprint, which nothing shows) counts what the model still holds
+  and the record's names; `Verify` (the manager's, uncalled in the game) reads the record's material ranges.
+- A reader asked for a frame or tag point past the model's (which read past the GE arrays) gets the arrays' default.
+
+Still on GE:
+- The records' `GEModel*` handles and the model manager (`manobj.rs`: the cache by name, the references); the mesh
+  arrays (`vertarr`): the loaded models' vertex and polygon arrays (UV scrolls, the tracer beam's stretch, the
+  Effects target's dynamic rebuild), the 2D objects' (`bmpobj`), the effect batches' colour array. Deleting
+  `modobj`/`manobj`/`vertarr` needs: the scroll and stretch as draw-state overrides (no mesh writes), then typed
+  handles in place of the GE addresses in the graphic objects, tag points, parts and placed models (the simulation's
+  tag walk included), then the loaded models' cache in Rust.
+- A loaded model's `LoadedModel` is still registered at its first draw when it was loaded before DirectDraw
+  (`RegisterStatic`): nothing reads it for metadata any more (the record does), so registering it at load in headless
+  `ee-sim` would only spend memory on meshes nothing draws.
+- 2D: the GE texture manager, `EeGeWin`/`EeGeText`/`EeGeFont`, `GEBitmap` (iced Phase 3).
+
+Census (origin/rust `b683bbcfd` -> `r45i`; ratchet PASS, nothing rose):
+- `ee_render`: `unsafe_blocks` 483 -> 465, `unsafe_fn` 588 -> 552, `extern_c_fn` 12 -> 11, `repr_c` 36 -> 35,
+  `unsafe_total` 1075 -> 1021, `test_unsafe` 358 -> 322; crust `untyped_fns` 206 -> 202, `int_dispatch` 103 -> 101,
+  `raw_ptr_fns` 735 -> 710, `c_named_fns` 416 -> 390, `ptr_casts` 330 -> 319, `c_types` 1249 -> 1218;
+- `ee_game`: unsafe forms unchanged (1989 / 399 / 2402); `ptr_casts` 2764 -> 2758, `c_types` 3987 -> 3985;
+  `[world]` unchanged.
+
+Verification (Windows, on `origin/rust` `b683bbcfd`; A = an `origin/rust` test-profile build, same data):
+- both builds link (`tools/build_game.py`, release and `--test-profile`); `cargo clippy --workspace --all-targets
+  -D warnings` clean; rustfmt clean; `rust_build.py gate` PASS;
+- `RETAIL_GLTF_DIFF: PASS (3 models)` (the GE-side reference now reads the record);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `gates.sh` GATES PASS: ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT
+  3118/3107;
+- `core` vs `20261208-022505-A`: r45h's figures exactly (all `<= 0.0072%` but `stone-volcano` 1.4385%, the jitter
+  mode; `industrial-home-near` 0.0237% unsteady; crater 0% PASS); `core` A/B 0% on every shot but
+  `industrial-home-near`/`-far` 0.0002%/0.0001% (unsteady in both runs);
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-placement` 0.0071% this run); its first session
+  failed once under load (`halt at PT 1000: the simulation is at PT 1020`, clippy and the captures running) and
+  passed played again;
+- `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5 in both games);
+- an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers growing (49
+  units each at the end).

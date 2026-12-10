@@ -13,8 +13,7 @@ pub fn ee_gamecpp_ov_orbital_init(orbital: *mut c_void, model: *mut c_void) {
     super::records::at_head_mut::<crate::preload_media::EeOrbital>(o, 0).mSpeed = 0.0;
     super::records::at_head_mut::<crate::preload_media::EeOrbital>(o, 0).mModel =
         core::ptr::with_exposed_provenance_mut(m);
-    let name_ptr = super::mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Name) as usize;
-    let speed = super::orbital_speed_from_name(name_ptr);
+    let speed = ee_render::gfx::effect_orbit::orbital_speed(&super::model_info(m).name);
     super::records::at_head_mut::<crate::preload_media::EeOrbital>(o, 0).mSpeed = speed;
 }
 

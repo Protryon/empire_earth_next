@@ -20,8 +20,7 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector}
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::world::{PlayerView, UnitView};
 
-use crate::ge::cppobj;
-use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
+use crate::ge::modobj::info_of;
 use crate::gfx::effect_additive::EeGfxUnitFrame;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_confirm::EeGfxConfirmUnit;
@@ -146,33 +145,30 @@ unsafe fn vector(at: usize) -> Vec<usize> {
 
 // ---- the models
 
-fn model_ptr(model: usize, field: EeGeModPtr) -> *mut c_void {
+/// The model's record (its facts as loaded: R4.5b step 4).
+fn info(model: usize) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
     // SAFETY: a live GEModel (the readers' contract)
-    unsafe { ee_ge_mod_ptr(cppobj::counted::<EeGeModel>(model), field) }
+    unsafe { info_of(model) }
 }
 
 /// `GetBoundingBox(frame)`.
 pub fn model_box(model: usize, frame: usize) -> GeBoundingBox {
-    // SAFETY: the model's per-frame boxes
-    unsafe { *model_ptr(model, EeGeModPtr::BoundingBoxes).cast::<GeBoundingBox>().add(frame) }
+    info(model).bounding_box(frame).unwrap_or_default()
 }
 
 /// `GetBoundingRadius(frame)`.
 pub fn model_radius(model: usize, frame: usize) -> f32 {
-    // SAFETY: the model's per-frame radii
-    unsafe { *model_ptr(model, EeGeModPtr::BoundingRadii).cast::<f32>().add(frame) }
+    info(model).radius(frame).unwrap_or_default()
 }
 
 /// `GetTagPoint(index, frame)`: the tag point `index` of frame `frame`.
 pub fn model_tag_point(model: usize, index: usize, frame: usize) -> Ge3DPoint {
-    // SAFETY: the model's per-frame tag points
-    unsafe { *(*model_ptr(model, EeGeModPtr::FrameTagPoints).cast::<*const Ge3DPoint>().add(frame)).add(index) }
+    info(model).tag_point(index, frame).unwrap_or_default()
 }
 
 /// `GetCenterPoint()`.
 pub fn model_center(model: usize) -> Ge3DPoint {
-    // SAFETY: the model's centre
-    unsafe { *model_ptr(model, EeGeModPtr::Center).cast::<Ge3DPoint>() }
+    info(model).center
 }
 
 // ---- the graphic objects

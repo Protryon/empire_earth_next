@@ -10,8 +10,7 @@ use std::ffi::c_void;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataGraphicObjectFields;
 
-use crate::ge::cppobj;
-use crate::ge::modobj::{ee_ge_mod_ptr, EeGeModPtr, EeGeModel};
+use crate::ge::modobj::info_of;
 use crate::gfx::effect_reads::{layout, Gobj};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
@@ -52,8 +51,8 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
     let center = if model == 0 {
         Ge3DPoint::default()
     } else {
-        // SAFETY: a live model's centre
-        unsafe { *(ee_ge_mod_ptr(cppobj::counted::<EeGeModel>(model), EeGeModPtr::Center) as *const Ge3DPoint) }
+        // SAFETY: a live model (its record's centre)
+        unsafe { info_of(model) }.center
     };
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,

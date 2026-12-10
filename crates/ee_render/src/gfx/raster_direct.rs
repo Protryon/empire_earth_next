@@ -10,7 +10,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -21,8 +20,7 @@ use crate::dx7::rastobj::{
     ee_dx7r_set_fog_range, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
 };
 use crate::ge::cppobj;
-use crate::ge::material::{ee_ge_mat_get, EeGeMat, EeGeMatField};
-use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
+use crate::ge::modobj::{ee_ge_mod_dereference, info_of, EeGeModel};
 use crate::ge::rastobj::{
     ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
@@ -33,6 +31,7 @@ use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxFogAttributes, EeGfxGeModel, EeGfxModel, EeGfxObject, EeGfxTexture, ModelVolumes};
 use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
+use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::models::AddressMode;
@@ -46,37 +45,31 @@ fn model(m: GeModel) -> *mut EeGeModel {
     unsafe { cppobj::counted::<EeGeModel>(m as usize) }
 }
 
-fn ptr(m: GeModel, field: EeGeModPtr) -> *mut c_void {
+/// The model's record (its facts as loaded: R4.5b step 4).
+fn info(m: GeModel) -> std::sync::Arc<ModelInfo> {
     // SAFETY: a live model
-    unsafe { ee_ge_mod_ptr(model(m), field) }
+    unsafe { info_of(m as usize) }
 }
 
-fn val(m: GeModel, field: EeGeModVal) -> usize {
+/// The sub-model slots of a GE model (`mSubModels`: the C++ models the draws hold).
+fn ge_sub_models(m: GeModel) -> Vec<GeModel> {
     // SAFETY: a live model
-    unsafe { ee_ge_mod_get(model(m), field) as usize }
-}
-
-/// `GetMaterial(i)`'s Rust object.
-fn material(m: GeModel, i: usize) -> *mut EeGeMat {
-    // SAFETY: the model's materials (the C++ indexed them alike)
-    unsafe { cppobj::counted::<EeGeMat>(*ptr(m, EeGeModPtr::Materials).cast::<usize>().add(i)) }
+    let subs = unsafe { (*model(m)).sub_model_handles().to_vec() };
+    subs.into_iter().map(|h| h as GeModel).collect()
 }
 
 /// `GetSubModel(i)` of a GE model.
 fn ge_sub_model(m: GeModel, i: u32) -> GeModel {
-    // SAFETY: the model's sub-models
-    unsafe { *ptr(m, EeGeModPtr::SubModels).cast::<GeModel>().add(i as usize) }
+    ge_sub_models(m).get(i as usize).copied().unwrap_or(std::ptr::null_mut())
 }
 
 /// `GetVertexArray(0)`'s Rust object (the game's arrays are the base class: cppobj.rs `CppArray`).
 fn vertices(m: GeModel) -> *mut EeGeVertexArray {
-    // SAFETY: the model's vertex arrays; a live array
-    unsafe { (*(*ptr(m, EeGeModPtr::VertexArrays).cast::<*const cppobj::CppArray>())).rust.cast::<EeGeVertexArray>() }
-}
-
-fn internal0(m: GeModel) -> GeTransformation {
-    // SAFETY: the model's per-frame transformations
-    unsafe { *ptr(m, EeGeModPtr::InternalTransforms).cast::<GeTransformation>() }
+    // SAFETY: a live model; its frame 0 array is a live array
+    unsafe {
+        let handle = (*model(m)).vertex_array_handle(0);
+        (*core::ptr::with_exposed_provenance::<cppobj::CppArray>(handle)).rust.cast::<EeGeVertexArray>()
+    }
 }
 
 /// `f` on the renderer's built models.
@@ -271,8 +264,7 @@ pub(crate) fn sub_model(m: EeGfxModel, i: u32) -> EeGfxModel {
 /// `GetBoundingRadius(0)`.
 pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
     match m {
-        // SAFETY: the model's per-frame radii
-        EeGfxModel::Ge(p) => unsafe { *ptr(p, EeGeModPtr::BoundingRadii).cast::<f32>() },
+        EeGfxModel::Ge(p) => info(p).radius(0).unwrap_or_default(),
         EeGfxModel::Built(id) => with_built(|b| b.bounding_radius(id)),
     }
 }
@@ -298,14 +290,15 @@ pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxTexture) {
     let paths = match m {
         EeGfxModel::Ge(p) => {
             let mut paths = Vec::new();
-            let mut queue = vec![(p, own_path(m))];
-            while let Some((p, path)) = queue.pop() {
-                for j in 0..val(p, EeGeModVal::SubModelCount) as u32 {
-                    let mut sub = path.clone();
-                    sub.push(j);
-                    queue.push((ge_sub_model(p, j), sub));
+            let mut queue = vec![(info(p), own_path(m))];
+            while let Some((node, path)) = queue.pop() {
+                for (j, sub) in node.sub_models.iter().enumerate() {
+                    let mut sub_path = path.clone();
+                    sub_path.push(j as u32);
+                    // (an empty slot: the original called through it)
+                    queue.push((sub.clone().unwrap_or_else(ModelInfo::constructed), sub_path));
                 }
-                paths.push((path, val(p, EeGeModVal::MaterialCount)));
+                paths.push((path, node.materials.len()));
             }
             paths
         }
@@ -437,7 +430,7 @@ fn set_beam_vertices(a: *mut EeGeVertexArray, values: &[EeGfxBeamVertex]) {
 /// The draw-state paths of a GE model's sub-models (its own path, then each sub-model's index).
 fn sub_paths(m: GeModel) -> Vec<Vec<u32>> {
     let own = own_path(EeGfxModel::Ge(m));
-    (0..val(m, EeGeModVal::SubModelCount) as u32)
+    (0..info(m).sub_models.len() as u32)
         .map(|j| {
             let mut path = own.clone();
             path.push(j);
@@ -466,8 +459,9 @@ pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
     beam::stretch(&mut stretched, length, width, scroll);
     set_beam_vertices(a, &stretched);
     drop(kept);
+    let node = info(p);
     for (j, path) in sub_paths(p).into_iter().enumerate() {
-        let mut t = internal0(ge_sub_model(p, j as u32));
+        let mut t = node.sub_model(j).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
         t.m[1][3] = beam::stretch_y(t.y(), length);
         edit_draw(m, |d, _| d.set_internal_frame0(&path, Some(t.m)));
     }
@@ -490,12 +484,11 @@ pub(crate) fn unstretch(m: EeGfxModel) {
 /// unit's loaded (GE) model: the identity for a built one.
 pub(crate) fn sub_model_offset(m: EeGfxModel, scale: f32) -> GeTransformation {
     let EeGfxModel::Ge(p) = m else { return GeTransformation::IDENTITY };
-    let sub = ge_sub_model(p, 0);
     let path = sub_paths(p).swap_remove(0);
     // (a model's post-model transformation is the identity until a draw sets one)
     let mut t =
         edit_draw(m, |d, _| d.post(&path)).flatten().map_or(GeTransformation::IDENTITY, |m| GeTransformation { m });
-    let i = internal0(sub);
+    let i = info(p).sub_model(0).and_then(|sub| sub.internal(0)).unwrap_or(GeTransformation::IDENTITY);
     // (the C++'s `* -1.0f`: a negation, bit for bit)
     t.m[0][3] = -(i.x() * scale);
     t.m[1][3] = -(i.y() * scale);
@@ -520,36 +513,33 @@ fn frame_texture(t: EeGfxTexture, frame: u32) -> Option<MaterialTexture> {
     Some(if frame == 0 { m } else { MaterialTexture { texture: m.texture, frame: Some(frame) } })
 }
 
-fn texture_index(mat: *mut EeGeMat) -> u32 {
-    // SAFETY: a live material
-    unsafe { ee_ge_mat_get(mat, EeGeMatField::TextureIndex, 0) }
-}
-
 /// A unit model's frame textures (EEROUnits::DrawUnitModel 0x515cc7: past the frame count, frame 0): for each
 /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
 /// the draw state. (The original set the sub-models' frames again for each material after the first: the same
 /// frames each time.) A unit's loaded (GE) model: nothing for a built one (one material).
 pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture) {
     let EeGfxModel::Ge(p) = m else { return };
-    let count = val(p, EeGeModVal::MaterialCount);
+    // the materials' texture indices: the model's record's (R4.5b step 4)
+    let node = info(p);
+    let count = node.materials.len();
     if t.is_none() || count <= 1 {
         return;
     }
     let own = own_path(m);
     let frames = frame_count(t);
     let mut sets = Vec::new();
-    for i in 1..count {
-        let index = texture_index(material(p, i));
+    for (i, material) in node.materials.iter().enumerate().skip(1) {
+        let index = material.texture_index;
         // (past the frames, frame 0: none for a fixed frame's texture, which has no frames)
         let frame = if index < frames { frame_texture(t, index) } else { frame_texture(t, 0).filter(|_| frames > 0) };
         sets.push((own.clone(), i, frame));
     }
-    for s in 0..val(p, EeGeModVal::SubModelCount) as u32 {
-        let sub = ge_sub_model(p, s);
+    for (s, sub) in node.sub_models.iter().enumerate() {
+        let Some(sub) = sub else { continue };
         let mut path = own.clone();
-        path.push(s);
-        for j in 0..val(sub, EeGeModVal::MaterialCount) {
-            let index = texture_index(material(sub, j));
+        path.push(s as u32);
+        for (j, material) in sub.materials.iter().enumerate() {
+            let index = material.texture_index;
             if index < frames {
                 sets.push((path.clone(), j, frame_texture(t, index)));
             }

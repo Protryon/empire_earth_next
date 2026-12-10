@@ -760,10 +760,16 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
     )
 }
 
-/// Reference `Models` implementation reading directly from `EeGeModel`'s GE arrays populated by
-/// `EeGeModel::store_loaded` (vertex arrays, polygon arrays, materials, bounding boxes, radii, internal transforms, and
-/// sub-models) to differentially verify `store_loaded` -> `World::collision` against the stored GE arrays.
+/// Reference `Models` implementation reading the loaded `EeGeModel` (its vertex and polygon arrays and sub-models, and
+/// its record's materials, bounding boxes, radii and internal transforms) to differentially verify `store_loaded` ->
+/// `World::collision` against what the load stored.
 struct GeModelReferenceModels;
+
+/// A loaded model's record (R4.5b step 4).
+fn ge_info(h: usize) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
+    // SAFETY: live CppCounted EeGeModel owned by the test fixture for the duration of verification.
+    unsafe { crate::ge::modobj::info_of(h) }
+}
 
 impl ee_sim::geom::physical_walk::Models for GeModelReferenceModels {
     type M = usize;
@@ -784,23 +790,14 @@ impl ee_sim::geom::physical_walk::Models for GeModelReferenceModels {
         if h == 0 {
             return ee_base::math::types::Ge3DPoint::default();
         }
-        // SAFETY: live EeGeModel.
-        let c = unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).center() };
-        ee_base::math::types::Ge3DPoint::new(c[0], c[1], c[2])
+        ge_info(h).center
     }
 
     fn radius(&self, h: usize, frame: u32) -> f32 {
         if h == 0 {
             return 0.0;
         }
-        // SAFETY: live EeGeModel.
-        unsafe {
-            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
-                .frame_radii()
-                .get(frame as usize)
-                .copied()
-                .unwrap_or(0.0)
-        }
+        ge_info(h).radius(frame as usize).unwrap_or(0.0)
     }
 
     fn bbox(&self, h: usize, frame: u32) -> ee_base::math::types::GeBoundingBox {
@@ -814,28 +811,14 @@ impl ee_sim::geom::physical_walk::Models for GeModelReferenceModels {
         if h == 0 {
             return unit();
         }
-        // SAFETY: live EeGeModel.
-        unsafe {
-            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
-                .frame_boxes()
-                .get(frame as usize)
-                .copied()
-                .unwrap_or_else(unit)
-        }
+        ge_info(h).bounding_box(frame as usize).unwrap_or_else(unit)
     }
 
     fn internal_transform(&self, h: usize, frame: u32) -> ee_base::math::types::GeTransformation {
         if h == 0 {
             return ee_base::math::types::GeTransformation::IDENTITY;
         }
-        // SAFETY: live EeGeModel.
-        unsafe {
-            (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h))
-                .internal_transforms()
-                .get(frame as usize)
-                .copied()
-                .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY)
-        }
+        ge_info(h).internal(frame as usize).unwrap_or(ee_base::math::types::GeTransformation::IDENTITY)
     }
 
     fn lod_count(&self, h: usize) -> u32 {
@@ -869,31 +852,19 @@ impl ee_sim::geom::physical_walk::Models for GeModelReferenceModels {
         if h == 0 {
             return 0;
         }
-        // SAFETY: live EeGeModel.
-        unsafe { (*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h)).material_count() }
+        ge_info(h).materials.len() as u32
     }
 
     fn material(&self, h: usize, index: u32, lod: u32) -> ee_sim::geom::physical_walk::GePhysicalMaterial {
-        use crate::ge::material::{ee_ge_mat_get, EeGeMat, EeGeMatField};
         let empty =
             ee_sim::geom::physical_walk::GePhysicalMaterial { polygon_start: 0, polygon_length: 0, vertex_start: 0 };
         if h == 0 {
             return empty;
         }
-        // SAFETY: live EeGeModel and EeGeMat.
-        unsafe {
-            let m = &*crate::ge::cppobj::counted::<crate::ge::modobj::EeGeModel>(h);
-            let Some(&mh) = m.material_handles().get(index as usize) else { return empty };
-            if mh == 0 {
-                return empty;
-            }
-            let mat: *mut EeGeMat = crate::ge::cppobj::counted(mh);
-            ee_sim::geom::physical_walk::GePhysicalMaterial {
-                polygon_start: ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                polygon_length: ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-            }
-        }
+        let info = ge_info(h);
+        let Some(m) = info.materials.get(index as usize) else { return empty };
+        let (polygon_start, polygon_length) = m.lod_ranges.get(lod as usize).copied().unwrap_or_default();
+        ee_sim::geom::physical_walk::GePhysicalMaterial { polygon_start, polygon_length, vertex_start: m.vertex_start }
     }
 
     fn triangle(

@@ -16,13 +16,13 @@
 //! sums in its order): the simulation reads these points (a unit's weapon point, a carrier's deck).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::ge::cppobj;
-use crate::ge::material::{ee_ge_mat_name, EeGeMat};
-use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
+use crate::ge::modobj::{ee_ge_mod_dereference, info_of, EeGeModel};
+use crate::openformats::model_info::ModelInfo;
 
 /// A graphic's model parts (`EEGraphicObject`'s 14 states).
 const PARTS: usize = 14;
@@ -312,71 +312,42 @@ impl CppModels {
         // SAFETY: a live GEModel (the readers' contract)
         unsafe { cppobj::counted::<EeGeModel>(model) }
     }
-    fn val(model: usize, field: EeGeModVal) -> usize {
-        // SAFETY: a live model
-        unsafe { ee_ge_mod_get(Self::rust(model), field) as usize }
+    /// The model's record (its facts as loaded: R4.5b step 4).
+    fn info(model: usize) -> std::sync::Arc<ModelInfo> {
+        // SAFETY: a live GEModel (the readers' contract)
+        unsafe { info_of(model) }
     }
-    fn ptr(model: usize, field: EeGeModPtr) -> *mut c_void {
-        // SAFETY: a live model
-        unsafe { ee_ge_mod_ptr(Self::rust(model), field) }
-    }
-}
-
-fn c_bytes(text: *const c_char) -> Vec<u8> {
-    if text.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: a UString's NUL-terminated text
-    unsafe { CStr::from_ptr(text) }.to_bytes().to_vec()
 }
 
 impl TagModels for CppModels {
     fn tag_count(&self, model: usize) -> usize {
-        Self::val(model, EeGeModVal::TagPointCount)
+        Self::info(model).tag_count()
     }
     fn tag_name(&self, model: usize, i: usize) -> Vec<u8> {
-        let names = Self::ptr(model, EeGeModPtr::TagPointNames) as usize;
-        // SAFETY: the model's `new UString[tag points]`
-        c_bytes(unsafe { cppobj::str_text(cppobj::str_at(names, i)) })
+        Self::info(model).tag_point_names.get(i).cloned().unwrap_or_default()
     }
     fn tag_point(&self, model: usize, i: usize, frame: usize) -> Ge3DPoint {
-        let frames = Self::ptr(model, EeGeModPtr::FrameTagPoints).cast::<*const Ge3DPoint>();
-        // SAFETY: the model's per-frame tag point arrays (the C++ indexed them alike)
-        unsafe { *(*frames.add(frame)).add(i) }
+        Self::info(model).tag_point(i, frame).unwrap_or_default()
     }
     fn internal(&self, model: usize, frame: usize) -> GeTransformation {
-        let transforms = Self::ptr(model, EeGeModPtr::InternalTransforms).cast::<GeTransformation>();
-        // SAFETY: the model's per-frame transformations
-        unsafe { *transforms.add(frame) }
+        Self::info(model).internal(frame).unwrap_or(GeTransformation::IDENTITY)
     }
     fn parent(&self, model: usize) -> usize {
-        Self::val(model, EeGeModVal::Parent)
+        // SAFETY: a live model (its parent: the C++ model the points' walk holds)
+        unsafe { (*Self::rust(model)).parent_handle() }
     }
     fn sub_models(&self, model: usize) -> Vec<usize> {
-        let n = Self::val(model, EeGeModVal::SubModelCount);
-        let subs = Self::ptr(model, EeGeModPtr::SubModels).cast::<usize>();
-        // SAFETY: the model's `mSubModels`
-        (0..n).map(|i| unsafe { *subs.add(i) }).collect()
+        // SAFETY: a live model (its sub-models: the C++ models the points hold)
+        unsafe { (*Self::rust(model)).sub_model_handles().to_vec() }
     }
     fn frame_count(&self, model: usize) -> u32 {
-        Self::val(model, EeGeModVal::FrameCount) as u32
+        Self::info(model).frame_count()
     }
     fn bounding_box(&self, model: usize) -> GeBoundingBox {
-        // SAFETY: the model's per-frame boxes
-        unsafe { *Self::ptr(model, EeGeModPtr::BoundingBoxes).cast::<GeBoundingBox>() }
+        Self::info(model).bounding_box(0).unwrap_or_default()
     }
     fn material_names(&self, model: usize) -> Vec<Vec<u8>> {
-        let n = Self::val(model, EeGeModVal::MaterialCount);
-        let materials = Self::ptr(model, EeGeModPtr::Materials).cast::<usize>();
-        (0..n)
-            .map(|i| {
-                // SAFETY: the model's live materials and their names
-                unsafe {
-                    let m = cppobj::counted::<EeGeMat>(*materials.add(i));
-                    c_bytes(cppobj::str_text(ee_ge_mat_name(&*m) as usize))
-                }
-            })
-            .collect()
+        Self::info(model).materials.iter().map(|m| m.name.clone()).collect()
     }
     /// The player colour in the model's root's draw state (R4.5b step 2: not on the GE material).
     fn set_material_color(&self, model: usize, i: usize, color: [f32; 3]) {
