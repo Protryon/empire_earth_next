@@ -4,7 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::raster::{EeGfxGeTexture, LogRaster, ModelVolumes};
+use crate::gfx::raster::{EeGfxTexture, LogRaster, ModelVolumes};
 
 struct Host {
     calls: Vec<String>,
@@ -50,8 +50,8 @@ impl Effect3DHost for Host {
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn texture(&mut self) -> EeGfxGeTexture {
-        std::ptr::null_mut()
+    fn texture(&mut self) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
@@ -68,9 +68,9 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn texture_at(&mut self, index: u32) -> EeGfxGeTexture {
+    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit

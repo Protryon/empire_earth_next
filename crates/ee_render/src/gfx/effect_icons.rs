@@ -249,7 +249,7 @@ fn draw<H: Effect2DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
     x.set_zbuffer(ZBUFFER_TEST_ONLY);
     x.set_blending(BLEND_ONE, BLEND_ZERO);
     x.lighting(EeGfxLighting::White);
-    let texture = x.ge_texture(h.object_texture(0));
+    let texture = h.object_texture(0);
     x.model_texture(model, texture);
     // SAFETY: the function's contract (the copies are taken before any host call)
     let (location, shown) = (r.marching.location, lists(r).shown.clone());

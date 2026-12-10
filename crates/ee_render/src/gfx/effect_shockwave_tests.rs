@@ -5,7 +5,7 @@ use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_SHOCKWAVE;
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
@@ -63,9 +63,9 @@ impl Effect2DHost for Host {
         self.calls.push("media".into());
         self.media
     }
-    fn object_texture(&mut self, index: u32) -> EeGfxGeTexture {
+    fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
 }
 

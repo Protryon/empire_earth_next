@@ -400,7 +400,8 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
-        let texture = x.ge_texture(texture as EeGfxGeTexture);
+        // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
+        let texture = unsafe { super::ro_models::ge_texture(texture as EeGfxGeTexture) };
         x.model_texture(model, texture);
     }
     result as i32

@@ -12,7 +12,7 @@ use crate::ge::viewport::GeViewport;
 use crate::gfx::effect_batch;
 use crate::gfx::minimap::{self, EeGfxMiniMapView};
 use crate::gfx::mouse::{self};
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxRaster, Raster};
+use crate::gfx::raster::{EeGfxRaster, EeGfxTexture};
 use crate::gfx::terrain::{self};
 use crate::gfx::units::{self};
 use crate::gfx::view;
@@ -76,10 +76,8 @@ pub fn ee_gfx_terrain_grid_mode_step(mode: i32, backwards: bool) -> i32 {
 
 // ---- the effects' quad batches and plane models (effect_batch.rs, EEEffect.cpp)
 
-/// `BeginEffectBatches`: both batches empty with the renderer's texture of `texture` (a graphic object's
-/// `GETexture*`, may be null).
-pub fn ee_gfx_effect_batches_begin(mut raster: &EeGfxRaster, texture: EeGfxGeTexture) {
-    let texture = raster.ge_texture(texture);
+/// `BeginEffectBatches`: both batches empty with `texture`.
+pub fn ee_gfx_effect_batches_begin(texture: EeGfxTexture) {
     effect_batch::begin(texture)
 }
 

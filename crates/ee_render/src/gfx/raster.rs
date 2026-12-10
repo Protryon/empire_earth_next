@@ -142,7 +142,7 @@ impl EeGfxTexture {
 }
 
 /// A texture of the Graphics Engine's texture manager (`GETexture*`, null for none) as a graphic object's media hold
-/// it (`mTextures`), opaque to Rust: a draw takes the renderer's texture it is (`Raster::ge_texture`) until the
+/// it (`mTextures`), opaque to Rust: a draw takes the renderer's texture it is (`EeGfxRaster::ge_texture`) until the
 /// graphic objects' media hold renderer textures.
 pub type EeGfxGeTexture = *mut c_void;
 
@@ -442,8 +442,6 @@ pub trait Raster {
     );
     fn camera_inverse(&mut self) -> GeTransformation;
     fn camera_pitch(&mut self) -> f32;
-    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
-    fn ge_texture(&mut self, texture: EeGfxGeTexture) -> EeGfxTexture;
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32);
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32;
 }
@@ -681,7 +679,8 @@ impl Raster for &EeGfxRaster {
         bytes.extend_from_slice(name.as_bytes());
         bytes.push(0);
         let texture = (self.load_texture)(bytes.as_ptr(), load);
-        self.ge_texture(texture)
+        // SAFETY: the texture manager's texture just loaded (null when its file was not found)
+        unsafe { (self.ge_texture)(texture) }
     }
     fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32 {
         (self.screen_line)(from.0, from.1, to.0, to.1, opacity0, opacity1)
@@ -758,10 +757,6 @@ impl Raster for &EeGfxRaster {
     }
     fn camera_pitch(&mut self) -> f32 {
         (self.camera_pitch)()
-    }
-    fn ge_texture(&mut self, texture: EeGfxGeTexture) -> EeGfxTexture {
-        // SAFETY: a graphic object's live texture (the draws' media, kept by the object while it is drawn), or null
-        unsafe { (self.ge_texture)(texture) }
     }
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32) {
         let kind = crate::renderer::effects::EffectBatchKind::from_batch(
@@ -1188,9 +1183,6 @@ impl Raster for LogRaster {
     }
     fn camera_pitch(&mut self) -> f32 {
         0.0
-    }
-    fn ge_texture(&mut self, texture: EeGfxGeTexture) -> EeGfxTexture {
-        EeGfxTexture::for_test(texture as usize)
     }
     fn batch_quad(&mut self, which: u32, _quad: &EeGfxEffectQuad, index: u32) {
         self.calls.push(format!("batch quad {which} {index}"));

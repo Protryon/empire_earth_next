@@ -72,7 +72,7 @@ pub fn shockwave<H: Effect2DHost, R: Raster>(
             x.set_blending(BLEND_ONE, BLEND_ONE);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
-            let texture = x.ge_texture(h.object_texture(0));
+            let texture = h.object_texture(0);
             x.model_texture(model, texture);
             let mut t = GeTransformation::default();
             t.set_orientation(RotationOrder::Ypr, x.camera_yaw(), 0.0, 0.0);

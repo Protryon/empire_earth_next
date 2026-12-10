@@ -314,7 +314,7 @@ pub fn damage_vent<H: Effect3DHost, R: Raster>(
         }
         EeGfxEffect3DOp::DrawPass6 => {
             let model = h.model();
-            let texture = x.ge_texture(h.texture());
+            let texture = h.texture();
             let mut res = 0;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();

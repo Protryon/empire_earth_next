@@ -4,7 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -41,8 +41,8 @@ impl Effect3DHost for Host {
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn texture(&mut self) -> EeGfxGeTexture {
-        std::ptr::null_mut()
+    fn texture(&mut self) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, index: u32) -> EeGfxModel {
@@ -83,9 +83,9 @@ impl Effect3DHost for Host {
     fn queue_screen(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn texture_at(&mut self, index: u32) -> EeGfxGeTexture {
+    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
 }
 

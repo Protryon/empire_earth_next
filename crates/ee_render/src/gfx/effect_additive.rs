@@ -135,7 +135,7 @@ fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
     let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
     let light = x.fog_factor(&position, fog);
     x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-    let texture = x.ge_texture(h.texture());
+    let texture = h.texture();
     x.model_texture(model, texture);
     x.model_frame(model, p.frame);
     x.model_scale(model, p.draw_scale);

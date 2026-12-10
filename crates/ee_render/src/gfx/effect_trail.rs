@@ -159,7 +159,7 @@ pub fn trail<H: Effect2DHost, R: Raster>(
             x.set_blending(BLEND_ONE, BLEND_ONE);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
-            let texture = x.ge_texture(h.object_texture(0));
+            let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
             x.texture_frame(texture, frame);
             x.model_texture(model, texture);

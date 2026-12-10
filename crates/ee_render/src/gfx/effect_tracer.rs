@@ -147,7 +147,7 @@ pub fn tracer<H: Effect3DHost, R: Raster>(
                 x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
             }
             x.lighting(EeGfxLighting::White);
-            let texture = x.ge_texture(h.texture());
+            let texture = h.texture();
             x.model_own_texture(model, texture);
             let (t, b) = (r.transformation, r.tracer);
             if g.flag2 {

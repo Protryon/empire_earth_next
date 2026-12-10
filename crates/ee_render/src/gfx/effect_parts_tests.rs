@@ -6,7 +6,7 @@ use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::set_random_seed;
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
@@ -93,8 +93,8 @@ impl Effect2DHost for Host {
     fn part_frames(&mut self, _i: u32) -> EeGfxFrames {
         self.frames
     }
-    fn part_texture(&mut self, _i: u32) -> EeGfxGeTexture {
-        std::ptr::null_mut()
+    fn part_texture(&mut self, _i: u32) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
     fn parts_snapshot(&mut self) {
         for p in &mut self.parts {

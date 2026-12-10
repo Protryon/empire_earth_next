@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_rising::effect3d;
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
@@ -37,8 +37,8 @@ impl Effect3DHost for Host {
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn texture(&mut self) -> EeGfxGeTexture {
-        std::ptr::null_mut()
+    fn texture(&mut self) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {

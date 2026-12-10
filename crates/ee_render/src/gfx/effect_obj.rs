@@ -208,6 +208,9 @@ pub struct EeGfxEffectWorld {
     pub terrain: fn() -> &'static ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
     pub raster: *const EeGfxRaster,
+    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
+    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
+    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
     pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
     /// the weather storms' map
@@ -1627,6 +1630,7 @@ fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEf
         unit,
         player,
         refs: refs(e),
+        ge_texture: w.ge_texture,
         move_to: a_move_to,
         create_line: a_line,
         base_queue: a_base_queue_3d,
@@ -1680,6 +1684,7 @@ fn host2d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64, is_confirm
         unit,
         player,
         refs: refs(e),
+        ge_texture: world().ge_texture,
         base_queue: if is_confirm { a_effect_queue } else { a_base_queue_3d },
         queue: a_queue,
         load_media: a_own_media,
@@ -1892,7 +1897,9 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
     let raster = unsafe { &*world().raster };
     for (texture, effects) in entries {
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_begin(raster, texture as *mut c_void);
+            // SAFETY: the queued effects' graphic object's texture (the queue's key), kept while they are queued
+            let texture = unsafe { (world().ge_texture)(texture as EeGfxGeTexture) };
+            crate::gfx::ffi::ee_gfx_effect_batches_begin(texture);
         }
         for e in effects {
             crate::gfx::effect_obj::ee_gfx_effect_call_arg(e as EffectPtr, op, std::ptr::null_mut());

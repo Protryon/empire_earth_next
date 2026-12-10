@@ -109,7 +109,7 @@ fn draw_splash<H: Effect3DHost, R: Raster>(
     x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
-    let texture = x.ge_texture(h.texture());
+    let texture = h.texture();
     x.model_texture(model, texture);
     let left = 1.0 - draw_age;
     let eased = 1.0 - left * left;
@@ -155,7 +155,7 @@ fn draw_flash<H: Effect3DHost, R: Raster>(
     camera.m[2][3] = location.z;
     x.model_transform(model, &camera);
     x.model_scale(model, g.size);
-    let texture = x.ge_texture(h.texture());
+    let texture = h.texture();
     x.model_texture(model, texture);
     x.model_prepare(model);
     let result = x.model_draw(model, 1.0);

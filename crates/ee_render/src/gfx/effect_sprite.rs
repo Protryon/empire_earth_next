@@ -414,7 +414,7 @@ fn impact_draw<H: Effect2DHost, R: Raster>(
     x.set_blending(BLEND_ONE, BLEND_ONE);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::White);
-    let texture = x.ge_texture(h.object_texture(0));
+    let texture = h.object_texture(0);
     // SAFETY: the function's contract
     let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
     x.texture_frame(texture, frame);
@@ -458,7 +458,7 @@ fn blood_draw<H: Effect2DHost, R: Raster>(
     x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
-    let texture = x.ge_texture(h.object_texture(0));
+    let texture = h.object_texture(0);
     // SAFETY: the function's contract
     let (frame, start) = (r.sprite.draw_frame, r.sprite.start);
     x.texture_frame(texture, frame);
@@ -595,7 +595,7 @@ fn lightning<H: Effect2DHost, R: Raster>(
                 x.set_blending(BLEND_ONE, BLEND_ONE);
                 x.set_shading_source(0);
                 x.lighting(EeGfxLighting::White);
-                let texture = x.ge_texture(h.object_texture(0));
+                let texture = h.object_texture(0);
                 x.model_texture(model, texture);
                 let p = r.position;
                 let value = x.fog_factor(&p, fog);
@@ -683,7 +683,7 @@ fn plasma<H: Effect2DHost, R: Raster>(
             x.set_blending(BLEND_ONE, BLEND_ONE);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
-            let texture = x.ge_texture(h.object_texture(0));
+            let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
             x.texture_frame(texture, frame);
             x.model_texture(model, texture);
@@ -780,7 +780,7 @@ fn pulse_wave<H: Effect2DHost, R: Raster>(
             x.set_blending(BLEND_ONE, BLEND_ONE);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
-            let texture = x.ge_texture(h.object_texture(0));
+            let texture = h.object_texture(0);
             x.model_texture(model, texture);
             let (age, radius, p) = (r.sprite.draw_age, r.sprite.draw_radius, r.position);
             let scale = (g.size - g.start_size) * radius + g.start_size;

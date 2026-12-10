@@ -50,7 +50,7 @@ use crate::gfx::ffi_effect::{EeGfxParticleGround, EeGfxStormHost};
 use crate::gfx::ffi_mesh::EeGfxFarmTerrain;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
-    EeGfxGeTexture, EeGfxModel, ModelVolumes, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE,
+    EeGfxModel, EeGfxTexture, ModelVolumes, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE,
 };
 
 /// The time warp starts this far below the unit when it rises.
@@ -161,6 +161,9 @@ pub struct EeGfxEffect3DHost {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
+    /// the renderer's texture a graphic object's GE texture (`GETexture*`, null for none) is
+    /// (unsafe: `texture` is null or a live texture of the texture manager's, or a frame of one)
+    pub ge_texture: unsafe fn(texture: crate::gfx::raster::EeGfxGeTexture) -> crate::gfx::raster::EeGfxTexture,
     /// `MoveToTransformation(mTransformation)` (the region)
     pub move_to: fn(context: *mut c_void, at: Ge3DPoint),
     /// `gEffectManager->CreateLineEffect` from `start` along `direction` with linked effect 1 or 2
@@ -265,7 +268,7 @@ pub trait Effect3DHost {
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
     fn model(&mut self) -> EeGfxModel;
-    fn texture(&mut self) -> EeGfxGeTexture;
+    fn texture(&mut self) -> EeGfxTexture;
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord);
     fn model_at(&mut self, index: u32) -> EeGfxModel;
     fn shot_hit(&mut self, at: Ge3DPoint);
@@ -318,8 +321,8 @@ pub trait Effect3DHost {
         0
     }
     /// the tests' hosts that draw no explosion or wave answer nothing
-    fn texture_at(&mut self, _index: u32) -> EeGfxGeTexture {
-        std::ptr::null_mut()
+    fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
         EeGfxUnitTile::default()
@@ -514,8 +517,9 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn model(&mut self) -> EeGfxModel {
         self.ask().model()
     }
-    fn texture(&mut self) -> EeGfxGeTexture {
-        self.ask().texture_at(0)
+    fn texture(&mut self) -> EeGfxTexture {
+        // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
+        unsafe { (self.ge_texture)(self.ask().texture_at(0)) }
     }
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
         let (move_to, context) = (self.move_to, self.context);
@@ -581,8 +585,9 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn spawn(&mut self, point: &Ge3DPoint) -> i32 {
         (self.spawn)(self.context, point)
     }
-    fn texture_at(&mut self, index: u32) -> EeGfxGeTexture {
-        self.ask().texture_at(index)
+    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
+        // SAFETY: as `texture`
+        unsafe { (self.ge_texture)(self.ask().texture_at(index)) }
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
         self.ask().with_views(|w, u, _| effect_views::unit_tile(w, u))
@@ -1092,8 +1097,8 @@ mod tests {
         fn model(&mut self) -> EeGfxModel {
             EeGfxModel::NULL
         }
-        fn texture(&mut self) -> EeGfxGeTexture {
-            std::ptr::null_mut()
+        fn texture(&mut self) -> EeGfxTexture {
+            EeGfxTexture::NONE
         }
         fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {
             self.calls.push("follow".into());

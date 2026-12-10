@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use crate::gfx::effect_beam::EeGfxBeamUnit;
     use crate::gfx::effect_rising::effect3d;
-    use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, LogRaster};
+    use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
     #[derive(Default)]
     struct Host {
@@ -147,8 +147,8 @@ mod tests {
         fn model(&mut self) -> EeGfxModel {
             EeGfxModel::NULL
         }
-        fn texture(&mut self) -> EeGfxGeTexture {
-            std::ptr::null_mut()
+        fn texture(&mut self) -> EeGfxTexture {
+            EeGfxTexture::NONE
         }
         fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
         fn model_at(&mut self, _index: u32) -> EeGfxModel {

@@ -107,7 +107,7 @@ pub fn vortex<H: Effect2DHost, R: Raster>(
                 x.model_pre_transform(orbital, &turn);
             }
             x.model_prepare(model);
-            let texture = x.ge_texture(h.object_texture(0));
+            let texture = h.object_texture(0);
             x.model_texture(model, texture);
             if s.draw_age >= 0.9 {
                 x.model_opacity(model, (1.0 - s.draw_age) * 10.0);

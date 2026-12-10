@@ -6,7 +6,7 @@ use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::{random_seed, set_random_seed, RANDOM_TESTS};
 use crate::gfx::effect_storm::EeGfxStormDrop;
 use crate::gfx::ffi_effect::{ee_gfx_effect_record_free, ee_gfx_effect_record_new, ee_gfx_storm_new};
-use crate::gfx::raster::{EeGfxGeTexture, EeGfxModel, LogRaster};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 /// A map of land tiles 0..20 square at height x + y (water where x is 7); steps go one tile in x towards the target.
@@ -39,8 +39,8 @@ impl Effect3DHost for Host {
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn texture(&mut self) -> EeGfxGeTexture {
-        std::ptr::null_mut()
+    fn texture(&mut self) -> EeGfxTexture {
+        EeGfxTexture::NONE
     }
     fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {}
     fn model_at(&mut self, _index: u32) -> EeGfxModel {

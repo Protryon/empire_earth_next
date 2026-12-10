@@ -84,7 +84,7 @@ pub(crate) fn beam<H: Effect3DHost, R: Raster>(
             x.set_shading_source(0);
             x.set_blending(BLEND_ONE, BLEND_ONE);
             x.lighting(EeGfxLighting::White);
-            let texture = x.ge_texture(h.texture());
+            let texture = h.texture();
             x.model_own_texture(model, texture);
             let location = s.location;
             let value = x.fog_factor(&location, fog);

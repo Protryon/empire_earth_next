@@ -21,9 +21,9 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxGeTexture, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster,
-    BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW,
-    STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA,
+    BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
+    ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -76,7 +76,7 @@ pub struct EeGfxRenderUnit<'a> {
     /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
     pub object: EeGfxObject,
     pub model: EeGfxModel,
-    pub texture: EeGfxGeTexture,
+    pub texture: EeGfxTexture,
     pub center: Ge3DPoint,
     pub bar: Ge3DPoint,
     pub drawn: bool,
@@ -85,7 +85,7 @@ pub struct EeGfxRenderUnit<'a> {
     /// `mSource2` (null: none), its `mModel`, `mTexture`, `mIsDrawn`
     pub object2: EeGfxObject,
     pub model2: EeGfxModel,
-    pub texture2: EeGfxGeTexture,
+    pub texture2: EeGfxTexture,
     pub drawn2: bool,
     /// `mHealthBars`
     pub health_bars: &'a [f32],
@@ -144,7 +144,7 @@ pub struct EeGfxGhostRecord<'a> {
 pub struct EeGfxRenderObject {
     pub location: Ge3DPoint,
     pub model: EeGfxModel,
-    pub texture: EeGfxGeTexture,
+    pub texture: EeGfxTexture,
     pub bar: Ge3DPoint,
     pub alpha_ref: f32,
     pub object_opacity: f32,
@@ -472,8 +472,7 @@ fn draw_object_model<R: Raster>(x: &mut R, t: &mut GeTransformation, o: &EeGfxRe
     x.set_alpha_ref(if o.alpha_ref > o.opacity { MIN_ALPHA_REF } else { o.alpha_ref });
     x.set_zbuffer(if o.opacity > Z_WRITE_OPACITY { ZBUFFER_TEST_AND_WRITE } else { ZBUFFER_TEST_ONLY });
     x.model_opacity(o.model, o.opacity);
-    let texture = x.ge_texture(o.texture);
-    x.model_own_texture(o.model, texture);
+    x.model_own_texture(o.model, o.texture);
     x.model_frame(o.model, o.current_frame);
     x.model_tween(o.model, o.next_frame, o.fraction);
     x.model_scale(o.model, o.model_scale);
@@ -544,9 +543,8 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
     x.group_color(u.object, u.player_color, u.animation as u32);
     let model = u.model;
     x.model_opacity(model, u.opacity);
-    let texture = x.ge_texture(u.texture);
-    x.model_own_texture(model, texture);
-    x.frame_textures(model, texture);
+    x.model_own_texture(model, u.texture);
+    x.frame_textures(model, u.texture);
     let parts = [
         (u.turret_angles, u.turret_models, false),
         (u.orbital_angles, u.orbital_models, false),
@@ -580,8 +578,7 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
         return;
     }
     let model2 = u.model2;
-    let texture2 = x.ge_texture(u.texture2);
-    x.model_texture(model2, texture2);
+    x.model_texture(model2, u.texture2);
     x.group_color(u.object2, u.player_color, 0);
     let p = position(&u.transformation);
     second.m[0][3] = p.x;

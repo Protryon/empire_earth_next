@@ -136,7 +136,7 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             if ball || !g.flag1 {
-                let texture = x.ge_texture(h.texture());
+                let texture = h.texture();
                 x.model_texture(model, texture);
             } else {
                 x.model_color(model, s.color);
@@ -157,7 +157,7 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
                 glow_t.m[2][3] = location.z;
                 x.model_transform(glow, &glow_t);
                 x.model_scale(glow, scale * s.draw_glow_scale);
-                let texture = x.ge_texture(h.texture());
+                let texture = h.texture();
                 x.model_texture(glow, texture);
                 x.model_prepare(glow);
                 x.model_draw(glow, 1.0)
@@ -179,7 +179,7 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
             x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Unit);
-            let texture = x.ge_texture(h.texture());
+            let texture = h.texture();
             x.model_texture(model, texture);
             t.m[0][3] = s.location.x;
             t.m[1][3] = s.location.y;
