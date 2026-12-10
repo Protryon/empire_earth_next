@@ -249,16 +249,17 @@ pub fn next_in_handle(handle: u64, after: u32) -> u32 {
 
 /// `GetSet(index) != NULL && GetSet(index)->ShowInEditor()`.
 pub fn set_shown(index: usize) -> bool {
-    crate::world::game_hooks::with_world(|w| {
-        w.unit_sets.sets.get(index).and_then(|s| s.as_deref()).is_some_and(|s| s.show_in_editor)
-    })
+    with_set(index, |s| s.show_in_editor).unwrap_or(false)
 }
 
 /// `GetSet(index)->GetName()`: its bytes and a NUL (None for no set at `index`).
 pub fn set_name(index: usize) -> Option<Vec<u8>> {
-    crate::world::game_hooks::with_world(|w| {
-        w.unit_sets.sets.get(index).and_then(|s| s.as_deref()).map(|s| s.name.clone())
-    })
+    with_set(index, |s| s.name.clone())
+}
+
+/// `f` on set `index` (None for no set there).
+fn with_set<R>(index: usize, f: impl FnOnce(&EeUnitSet) -> R) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| w.unit_sets.sets.get(index).and_then(|s| s.as_deref()).map(f))
 }
 
 /// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
@@ -269,9 +270,7 @@ pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
 /// `EEUnitSetManager::GetSet(index)->IsEmpty()` (true when absent).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn is_empty(index: usize) -> bool {
-    crate::world::game_hooks::with_world(|w| {
-        w.unit_sets.sets.get(index).and_then(|s| s.as_deref()).is_none_or(EeUnitSet::is_empty)
-    })
+    with_set(index, EeUnitSet::is_empty).unwrap_or(true)
 }
 
 /// `ForEach`'s walk over set `index`: the first unit type above `after` (1 .. `EEUnitClassCount()` - 1) the set
