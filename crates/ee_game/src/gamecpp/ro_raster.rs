@@ -183,7 +183,11 @@ pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: *mut f32) -> bool
     let viewport = super::rast::game_viewport();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
-    super::gfxops_direct::fill_unit_opacity(unit as u64, show_hidden, cinematic, orthographic, viewport, &host, opacity)
+    let facts = crate::sim_world::with_world(|w| {
+        let u = ee_sim::world::UnitView::from_world_handle(w, unit as u64).expect("a unit");
+        ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(w, u, show_hidden)
+    });
+    super::gfxops_direct::fill_unit_opacity(&facts, show_hidden, cinematic, orthographic, viewport, &host, opacity)
 }
 
 #[cfg(test)]

@@ -91,7 +91,7 @@ mod stubs {
         (Vec::new(), false, Vec::new())
     }
     pub(crate) fn fill_unit_opacity(
-        _: u64,
+        _: &ee_render::gfx::fill::EeGfxUnitOpacityFacts,
         _: i32,
         _: bool,
         _: bool,
@@ -334,7 +334,7 @@ mod imp {
             &'a mut (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>),
         ),
         FillUnitOpacity(
-            u64,
+            &'a ee_render::gfx::fill::EeGfxUnitOpacityFacts,
             i32,
             bool,
             bool,
@@ -416,9 +416,9 @@ mod imp {
                     *out = (name, supports_32, modes);
                     0
                 }
-                GfxCmd::FillUnitOpacity(unit, show_hidden, cinematic, ortho, vp, host, opacity) => {
+                GfxCmd::FillUnitOpacity(facts, show_hidden, cinematic, ortho, vp, host, opacity) => {
                     ee_render::gfx::fill::ee_gfx_fill_unit_opacity(
-                        unit,
+                        facts,
                         show_hidden,
                         cinematic,
                         ortho,
@@ -500,7 +500,7 @@ mod imp {
         out
     }
     pub(crate) fn fill_unit_opacity(
-        unit: u64,
+        facts: &ee_render::gfx::fill::EeGfxUnitOpacityFacts,
         show_hidden: i32,
         cinematic: bool,
         ortho: bool,
@@ -508,7 +508,7 @@ mod imp {
         host: &ee_render::gfx::fill::EeGfxOpacityHost,
         opacity: *mut f32,
     ) -> bool {
-        exec(GfxCmd::FillUnitOpacity(unit, show_hidden, cinematic, ortho, vp, host, opacity)) != 0
+        exec(GfxCmd::FillUnitOpacity(facts, show_hidden, cinematic, ortho, vp, host, opacity)) != 0
     }
     pub(crate) fn draw_unit_lists(
         raster: *const ee_render::gfx::raster::EeGfxRaster,

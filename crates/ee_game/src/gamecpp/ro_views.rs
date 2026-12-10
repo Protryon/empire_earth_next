@@ -248,7 +248,8 @@ pub fn ee_gamecpp_gs_render_scene() {
         }
         for pair in pairs(&frame.maps[2]) {
             // SAFETY: a render unit of the pool
-            let u = &super::records::at_head_mut::<EeGfxListUnit>(pair.value as P, 0).head;
+            let list_u = super::records::at_head_mut::<EeGfxListUnit>(pair.value as P, 0);
+            let u = &list_u.head;
             if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
                 continue;
             }
@@ -263,7 +264,7 @@ pub fn ee_gamecpp_gs_render_scene() {
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
                 scale: u.scale,
-                class_scale: super::records::uc(super::records::uc_at(u.unit_class_index as usize)).mScale,
+                class_scale: list_u.class_scale,
                 opacity: u.opacity,
             });
         }
@@ -787,7 +788,7 @@ pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
 enum RvCmd<'a> {
     #[cfg(not(test))]
     MouseLoad(usize, usize),
-    RfilWrite(&'a rfil::EeGfxRfilFrame),
+    RfilWrite(&'a ee_sim::World, &'a rfil::EeGfxRfilFrame),
     StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
 }
 
@@ -812,8 +813,8 @@ fn exec_rv(cmd: RvCmd<'_>) -> i32 {
                 }
                 result
             }
-            RvCmd::RfilWrite(f) => {
-                rfil::write(f);
+            RvCmd::RfilWrite(w, f) => {
+                rfil::write(w, f);
                 0
             }
             RvCmd::StormMove(effect, x, y, b) => {
@@ -858,7 +859,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.world_key = super::render_object::ee_gamecpp_ro_world_key();
     f.fighting = fighting;
     f.unit_count = unit_count;
-    exec_rv(RvCmd::RfilWrite(&f));
+    crate::sim_world::with_world(|w| exec_rv(RvCmd::RfilWrite(w, &f)));
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)

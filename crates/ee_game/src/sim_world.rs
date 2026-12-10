@@ -22,12 +22,44 @@ static WORLD: OnceLock<SimWorldOwner> = OnceLock::new();
 
 thread_local! {
     static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
+    static IN_RENDER_DRAW_PASS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// RAII guard marking Graphics Passes 1–3 (`scene_starting`, `render_scene`, `frame_done`), during
+/// which the graphics thread holds no [`World`] lock and must never read [`World`].
+pub struct RenderDrawPassGuard {
+    prev: bool,
+}
+
+impl Drop for RenderDrawPassGuard {
+    fn drop(&mut self) {
+        let prev = self.prev;
+        IN_RENDER_DRAW_PASS.with(|c| c.set(prev));
+    }
+}
+
+/// Marks the current thread as executing Graphics Passes 1–3 until the returned guard drops.
+pub fn enter_render_draw_pass() -> RenderDrawPassGuard {
+    let prev = IN_RENDER_DRAW_PASS.with(|c| {
+        let old = c.get();
+        c.set(true);
+        old
+    });
+    RenderDrawPassGuard { prev }
+}
+
+fn in_render_draw_pass() -> bool {
+    IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
 struct HeldGuard;
 
 impl HeldGuard {
     fn enter(caller: &'static Location<'static>) -> Self {
+        debug_assert!(
+            !in_render_draw_pass(),
+            "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+        );
         if let Some(prev) = HELD.with(Cell::get) {
             panic!("nested World access on same thread: inner at {caller}, outer already held at {prev}");
         }

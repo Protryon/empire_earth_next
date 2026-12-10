@@ -143,7 +143,15 @@ pub(crate) fn pick_default_at(at: [f32; 2], prefer_resources: i32, reference: bo
 enum PickCmd<'a> {
     PmSetModel(*mut *mut c_void, *mut c_void, &'a mut CollisionModelId),
     PlacedPixelSize(usize, *const c_void, &'a GeViewport, bool, &'a mut f32),
-    FindUnit(&'a EeGfxPickHost, *mut EeGfxPickEntry, u32, &'a EeGfxPickView, *const Ge2DPoint, bool),
+    FindUnit(
+        &'a ee_sim::geom::collision::CollisionStore,
+        &'a EeGfxPickHost,
+        *mut EeGfxPickEntry,
+        u32,
+        &'a EeGfxPickView,
+        *const Ge2DPoint,
+        bool,
+    ),
 }
 
 fn exec_pick(cmd: PickCmd<'_>) -> P {
@@ -158,8 +166,8 @@ fn exec_pick(cmd: PickCmd<'_>) -> P {
                 *out = ee_ge_rast_placed_pixel_size(ee_render::ge::cppobj::plain(rast_p), entry, vp, ortho);
                 0
             }
-            PickCmd::FindUnit(host, e, n, view, point, prefer) => {
-                ee_gfx_pick_find_unit(host, e, n, view, point, prefer) as P
+            PickCmd::FindUnit(models, host, e, n, view, point, prefer) => {
+                ee_gfx_pick_find_unit(models, host, e, n, view, point, prefer) as P
             }
         }
     }
@@ -407,8 +415,13 @@ fn entries(picker: P) -> (*mut EeGfxPickEntry, u32) {
     (k.entries, k.count)
 }
 
+fn collision_models() -> ee_sim::geom::collision::CollisionStore {
+    crate::sim_world::with_world(|w| w.collision().shared())
+}
+
 /// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
 fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
+    let models = collision_models();
     let host = host(picker);
     let k = picker_mut(picker);
     let view = EeGfxPickView {
@@ -420,7 +433,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
     };
     let (e, n) = entries(picker);
     // SAFETY: the picker's entries under its lock, the caller's point
-    exec_pick(PickCmd::FindUnit(&host, e, n, &view, point, prefer_resources != 0))
+    exec_pick(PickCmd::FindUnit(&models, &host, e, n, &view, point, prefer_resources != 0))
 }
 
 fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
@@ -464,6 +477,7 @@ pub fn unit_picker() -> P {
 pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: i32) -> Vec<u32> {
     let mut ids: Vec<u32> = Vec::new();
     let mut planes = [Ge3DPlane::default(); 6];
+    let models = collision_models();
     let host = host(picker);
     picker_lock(picker, true);
     let (e, n) = entries(picker);
@@ -477,7 +491,7 @@ pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *
     }
     let p = if n > 0 { planes.as_ptr() } else { std::ptr::null() };
     let out = std::ptr::addr_of_mut!(ids) as *mut c_void;
-    ee_gfx_pick_box(&host, e, n, p, all, player, kind as u32, out);
+    ee_gfx_pick_box(&models, &host, e, n, p, all, player, kind as u32, out);
     picker_lock(picker, false);
     ids
 }

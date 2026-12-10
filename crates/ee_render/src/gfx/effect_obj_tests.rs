@@ -517,8 +517,14 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     ee_gfx_effect_reference(e);
     ee_gfx_effect_reference(f);
     ee_gfx_effect_reference(f);
-    let order: Vec<(u64, Vec<usize>)> =
-        QUEUES.lock()[1].groups.iter().map(|(t, d)| (*t, d.iter().copied().collect())).collect();
+    let order: Vec<(u64, Vec<usize>)> = QUEUES.lock()[1]
+        .groups
+        .iter()
+        .map(|(t, d)| {
+            // SAFETY: live boxed snapshots in `QUEUES`
+            (*t, d.iter().map(|&p| unsafe { (*(p as *const QueuedEffect)).effect }).collect())
+        })
+        .collect();
     // the first-queued texture's group first, though its address is the higher (address order lost the crater glow)
     assert_eq!(order, vec![(0x300, vec![e as usize, f as usize]), (0x100, vec![f as usize])]);
     // SAFETY: the queued effects' references
@@ -528,5 +534,40 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     for x in [e, f] {
         // SAFETY: the last reference
         unsafe { ee_gfx_effect_release(x) };
+    }
+}
+
+#[test]
+fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_draw() {
+    let (_l, g, o) = setup();
+    let e = ee_gfx_effect_new();
+    ee_gfx_effect_attach(e, 0, addr(&*g), kind::EXPLOSION, false);
+    rec(e).position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 };
+    obj(e).parts.push(Part {
+        position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
+        object: addr(&*o),
+        tag: 10000,
+        frame: 2,
+        draw_frame: 2,
+        time: 0.25,
+        done: false,
+    });
+    queue_push(4, 0x500, e);
+    ee_gfx_effect_reference(e);
+
+    // Mutate live effect state as physics `Step` does concurrently with Pass 2/3 draw.
+    rec(e).position = Ge3DPoint { x: 99.0, y: 99.0, z: 99.0 };
+    obj(e).parts.clear();
+
+    // SAFETY: live boxed snapshot in `QUEUES`
+    let snap = unsafe { (*(QUEUES.lock()[4].groups[0].1[0] as *const QueuedEffect)).clone() };
+    assert_eq!(snap.record.position, Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
+    assert_eq!(snap.parts.len(), 1);
+    assert_eq!(snap.parts[0].draw_frame, 2);
+
+    // SAFETY: releases the queued reference and the owner's last reference
+    unsafe {
+        ee_gfx_effect_queues_clear(true);
+        ee_gfx_effect_release(e);
     }
 }
