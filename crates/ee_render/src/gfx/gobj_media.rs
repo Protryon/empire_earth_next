@@ -21,7 +21,7 @@ use ee_data::tables::{graphic_frame_maps, EeDataGraphicObjectFields, GraphicFram
 use crate::ge::cppobj;
 use crate::ge::manobj::{ee_ge_modman_load, EeGeModelManager};
 use crate::ge::model_ffi::{EeGeSharedFrame, EeGeSharedFrames};
-use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
+use crate::ge::modobj::{ee_ge_mod_dereference, info_of, EeGeModel};
 use crate::gfx::effect_orbit::is_orbital_name;
 use crate::gfx::effect_reads::{layout, EeGfxObjectLayout};
 use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT, STAGE_OP_MODULATE};
@@ -156,22 +156,22 @@ fn model_rust(model: usize) -> *mut EeGeModel {
     unsafe { cppobj::counted::<EeGeModel>(model) }
 }
 
+/// The model's record (its facts as loaded: R4.5b step 4).
+fn info(model: usize) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
+    // SAFETY: a live GEModel (the scan's)
+    unsafe { info_of(model) }
+}
+
 impl PartModels for CppPartModels {
     fn name(&self, model: usize) -> Vec<u8> {
-        // SAFETY: the model's name (a UString)
-        unsafe { c_bytes(cppobj::str_text(ee_ge_mod_ptr(model_rust(model), EeGeModPtr::Name) as usize)) }
+        info(model).name.clone()
     }
     fn internal0(&self, model: usize) -> GeTransformation {
-        // SAFETY: the model's per-frame transformations
-        unsafe { *ee_ge_mod_ptr(model_rust(model), EeGeModPtr::InternalTransforms).cast::<GeTransformation>() }
+        info(model).internal(0).unwrap_or(GeTransformation::IDENTITY)
     }
     fn sub_models(&self, model: usize) -> Vec<usize> {
-        // SAFETY: the model's sub-models
-        unsafe {
-            let n = ee_ge_mod_get(model_rust(model), EeGeModVal::SubModelCount) as usize;
-            let subs = ee_ge_mod_ptr(model_rust(model), EeGeModPtr::SubModels).cast::<usize>();
-            (0..n).map(|i| *subs.add(i)).collect()
-        }
+        // SAFETY: a live model; its sub-models are the C++ models the parts hold
+        unsafe { (*model_rust(model)).sub_model_handles().to_vec() }
     }
 }
 

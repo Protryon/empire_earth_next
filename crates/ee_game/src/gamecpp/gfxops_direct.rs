@@ -117,7 +117,7 @@ mod imp {
     use super::super::records as rec;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
-    use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+    use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
     use ee_base::math::types::{GeColor, GeRectangle, GeVector};
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::dx7::rastobj::ee_dx7r_add_light;
@@ -127,7 +127,7 @@ mod imp {
     use ee_render::ge::light::{
         ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
     };
-    use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
+    use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
     use ee_render::ge::smallobj::ee_ge_win_size;
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
@@ -394,9 +394,7 @@ mod imp {
                     core::ptr::with_exposed_provenance_mut(file),
                     4,
                 ) as i64,
-                GfxCmd::GobjFrameCount(gobj, idx) => {
-                    ee_ge_mod_get(model(Gobj(gobj).model(idx)), EeGeModVal::FrameCount) as i64
-                }
+                GfxCmd::GobjFrameCount(gobj, idx) => (*model(Gobj(gobj).model(idx))).info().frame_count() as i64,
                 GfxCmd::ScreenInfo(dx7, out) => {
                     use ee_render::dx7::scrobj::{ee_dx7sc_flag, ee_dx7sc_mode, ee_dx7sc_mode_count, ee_dx7sc_name};
                     let name = rast::ustring_bytes(ee_dx7sc_name(dx7));
@@ -424,14 +422,12 @@ mod imp {
                     0
                 }
                 GfxCmd::WeaponTagChain(pt_model, frame, idx, pt_out, chain) => {
-                    let frames = ee_ge_mod_ptr(model(pt_model), EeGeModPtr::FrameTagPoints) as *const *const Ge3DPoint;
-                    let local = *(*frames.add(frame)).add(idx as usize);
+                    // the tag point's model's record: the point at the frame, then the internal transforms at the
+                    // frame up its parents
+                    let info = (*model(pt_model)).info();
+                    let local = info.tag_point(idx as usize, frame).unwrap_or_default();
                     *pt_out = [local.x, local.y, local.z];
-                    let mut link = pt_model;
-                    while link != 0 {
-                        let step = *(ee_ge_mod_ptr(model(link), EeGeModPtr::InternalTransforms)
-                            as *const GeTransformation)
-                            .add(frame);
+                    for step in info.chain_at(frame) {
                         let mut mat = [0.0f32; 16];
                         for r in 0..4 {
                             for c in 0..4 {
@@ -439,7 +435,6 @@ mod imp {
                             }
                         }
                         chain.push(mat);
-                        link = ee_ge_mod_get(model(link), EeGeModVal::Parent) as P;
                     }
                     0
                 }

@@ -1477,6 +1477,15 @@ pub unsafe fn ee_ge_mod_dereference(p: *mut EeGeModel) {
     EeGeModel::dereference(p);
 }
 
+/// The record of the C++ model `model` (R4.5b step 4: the facts its load made), as the readers that hold the model
+/// read it.
+///
+/// # Safety
+/// `model` is a live `GEModel`.
+pub unsafe fn info_of(model: usize) -> std::sync::Arc<ModelInfo> {
+    std::sync::Arc::clone((*cppobj::counted::<EeGeModel>(model)).info())
+}
+
 /// `GEPhysicalModel::SetModel` (and its constructor's, assignment's and destructor's model): the old model in
 /// `slot` released (`Dereference`), the new one stored and referenced; NULL for none. Returns the new model's
 /// [`ee_sim::geom::collision::CollisionModelId`].
@@ -1525,23 +1534,21 @@ pub unsafe fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
 
 /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
 /// (`physical::model_visible`: its bounding sphere against the planes, or its box against the orthographic rectangle),
-/// at its frame's internal transform, bounding radius and box.
+/// at its frame's internal transform, bounding radius and box (the model's record).
 ///
 /// # Safety
 /// `p` is a live `GEPhysicalModel` with a model; `viewport` is valid.
 pub unsafe fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, orthographic: bool) -> bool {
     let p = &*p.cast::<PlacedModel>();
-    let m = &*cppobj::counted::<EeGeModel>(p.model as usize);
-    let f = p.frame as usize;
-    let (internal, boxes, radii) = (m.internal.as_ref(), m.boxes.as_ref(), m.radii.as_ref());
-    let (internal, boxes, radii) = (internal.expect("frames"), boxes.expect("frames"), radii.expect("frames"));
+    let info = (*cppobj::counted::<EeGeModel>(p.model as usize)).info();
+    let frame = &info.frames[p.frame as usize];
     crate::ge::physical::model_visible(
         &p.location,
         p.scale,
-        &internal[f],
-        m.center,
-        radii[f],
-        &boxes[f],
+        &frame.internal,
+        info.center,
+        frame.radius,
+        &frame.bbox,
         &*viewport,
         orthographic,
     )
@@ -1771,6 +1778,11 @@ impl EeGeModel {
     }
     pub fn is_static_loaded(&self) -> bool {
         self.static_loaded
+    }
+
+    /// `GetParentModel()`: the C++ model this one is a sub-model of (0 for a root).
+    pub fn parent_handle(&self) -> usize {
+        self.parent
     }
 
     /// The model's facts as loaded (the readers' record: R4.5b step 4).

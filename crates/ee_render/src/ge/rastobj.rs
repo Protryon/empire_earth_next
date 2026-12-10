@@ -184,8 +184,6 @@ pub enum EeGeRastOp {
     ModelCenter,
     /// `obj->GetBoundingRadius(a)`, as its bits.
     ModelBoundingRadius,
-    /// `obj->GetGraphicsBoundingRadius()`, as its bits.
-    ModelGraphicsRadius,
     /// `*(GETransformation*)b = obj->GetInternalTransform(a)`.
     ModelInternalTransform,
     /// `obj->GetScale()` (a placed model), as its bits.
@@ -369,14 +367,14 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
         return None;
     }
     use crate::ge::cppobj;
-    use crate::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel, PlacedModel};
+    use crate::ge::modobj::{info_of, PlacedModel};
     use crate::ge::smallobj::{
         ee_ge_text_color, ee_ge_text_location, ee_ge_text_set_alignment, ee_ge_text_set_font,
         ee_ge_text_set_transparent, EeGeText,
     };
     let text = || cppobj::plain::<EeGeText>(obj);
-    let model = || cppobj::counted::<EeGeModel>(obj);
-    let ptr = |field: EeGeModPtr| ee_ge_mod_ptr(model(), field);
+    // a model's facts: its record's (R4.5b step 4)
+    let model = || info_of(obj);
     let placed = || &*(obj as *const PlacedModel);
     Some(match op {
         EeGeRastOp::NameNew => cppobj::owned::str_new_copy(a as usize) as isize,
@@ -453,19 +451,12 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
             0
         }
         EeGeRastOp::ModelCenter => {
-            *(a as *mut Ge3DPoint) = *ptr(EeGeModPtr::Center).cast::<Ge3DPoint>();
+            *(a as *mut Ge3DPoint) = model().center;
             0
         }
-        EeGeRastOp::ModelBoundingRadius => {
-            (*ptr(EeGeModPtr::BoundingRadii).cast::<f32>().add(a as usize)).to_bits() as isize
-        }
-        EeGeRastOp::ModelGraphicsRadius => {
-            let frame = ee_ge_mod_get(model(), EeGeModVal::CurrentFrame) as u32 as usize;
-            (*ptr(EeGeModPtr::BoundingRadii).cast::<f32>().add(frame)).to_bits() as isize
-        }
+        EeGeRastOp::ModelBoundingRadius => model().radius(a as usize).unwrap_or_default().to_bits() as isize,
         EeGeRastOp::ModelInternalTransform => {
-            *(b as *mut GeTransformation) =
-                *ptr(EeGeModPtr::InternalTransforms).cast::<GeTransformation>().add(a as usize);
+            *(b as *mut GeTransformation) = model().internal(a as usize).unwrap_or(GeTransformation::IDENTITY);
             0
         }
         EeGeRastOp::PlacedScale => placed().scale.to_bits() as isize,
