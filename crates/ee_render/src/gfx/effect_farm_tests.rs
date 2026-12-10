@@ -4,7 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::raster::{log_id, EeGfxTexture, LogRaster};
+use crate::gfx::raster::{EeGfxTexture, LogRaster, ModelVolumes};
 
 struct Host {
     calls: Vec<String>,
@@ -97,8 +97,8 @@ impl Effect3DHost for Host {
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
         opacity * 0.5
     }
-    fn set_scaled_model(&mut self, model: EeGfxModel) {
-        self.calls.push(format!("scaled {}", log_id(model)));
+    fn set_scaled_volumes(&mut self, volumes: Option<ModelVolumes>) {
+        self.calls.push(format!("scaled {:?}", volumes.map(|v| v.radius)));
     }
 }
 
@@ -238,7 +238,9 @@ fn a_built_farm_grows_and_sways_its_crops() {
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
-    assert_eq!(h.calls.last().unwrap(), &format!("scaled {}", log_id(r.farm.ground)));
+    let volumes = x.bounding_volumes(r.farm.ground);
+    assert!(volumes.is_some());
+    assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", volumes.map(|v| v.radius)));
 }
 
 #[test]

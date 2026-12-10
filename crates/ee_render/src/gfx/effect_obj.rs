@@ -31,7 +31,7 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, ModelVolumes};
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
 pub(crate) mod kind {
@@ -89,8 +89,8 @@ pub struct EeGfxEffectHead {
     pub target: u64,
     /// Typed arena handle for `target` when live and registered in `Units`.
     pub target_id: Option<UnitId>,
-    /// the volcano's model (referenced by its build)
-    pub volcano_model: u64,
+    /// the volcano's model (built in Rust, referenced by its build)
+    pub volcano_model: EeGfxModel,
     /// the marching line's end units (saved as their ids; none in practice)
     pub from_unit: u64,
     pub to_unit: u64,
@@ -229,7 +229,7 @@ pub struct EeGfxEffectAnswers3D {
     pub farm_doppelganger_any: fn(context: *mut c_void) -> bool,
     pub farm_doppelganger: fn(context: *mut c_void) -> i32,
     pub farm_opacity: fn(context: *mut c_void, opacity: f32) -> f32,
-    pub set_scaled_model: fn(context: *mut c_void, model: EeGfxModel),
+    pub set_scaled_volumes: fn(context: *mut c_void, volumes: Option<ModelVolumes>),
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
     pub rain_sounds: fn(context: *mut c_void, start: bool, rumble: i32),
     pub emitter_sound: fn(context: *mut c_void, location: *const Ge3DPoint, first: bool),
@@ -321,7 +321,7 @@ pub fn ee_gfx_effect_new() -> EffectPtr {
             rumble: 0,
             target: 0,
             target_id: None,
-            volcano_model: 0,
+            volcano_model: EeGfxModel::NULL,
             from_unit: 0,
             to_unit: 0,
             references: 1,
@@ -461,9 +461,7 @@ unsafe fn destroy(e: EffectPtr) {
     if h.to_unit != 0 && !h.unit_is_saved_id {
         (w.unit_release)(h.to_unit);
     }
-    if h.volcano_model != 0 {
-        (w.model_release)(h.volcano_model);
-    }
+    release_model(std::mem::take(&mut h.volcano_model));
     for &m in &models[1..] {
         release_model(m);
     }
@@ -1656,7 +1654,7 @@ fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEf
         farm_doppelganger_any: c.farm_doppelganger_any,
         farm_doppelganger: c.farm_doppelganger,
         farm_opacity: c.farm_opacity,
-        set_scaled_model: c.set_scaled_model,
+        set_scaled_volumes: c.set_scaled_volumes,
         ground_point: c.ground_point,
         smoke_place: a_spawn,
         // SAFETY: a bitwise copy of the registered storm host (function pointers)

@@ -13,13 +13,22 @@
 
 use std::collections::BTreeMap;
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::arena::Arena;
 use crate::geom::collision::CollisionModelId;
 use crate::ids::{SavedUnitId, UnitId};
 use crate::records::EeAreaEffectList;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+
+/// The bounding volumes of a model built in the renderer (the farm's ground) that a unit's physical model holds in
+/// place of a GE model: its centre, its radius and its box (one frame; its internal transform is the identity).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelVolumes {
+    pub center: Ge3DPoint,
+    pub radius: f32,
+    pub bbox: GeBoundingBox,
+}
 
 /// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `collision_model`, `scale`, `frame`).
 #[derive(Debug)]
@@ -29,6 +38,9 @@ pub struct UnitPhysicalModel {
     pub collision_model: CollisionModelId,
     pub scale: f32,
     pub frame: u32,
+    /// a built model's bounding volumes instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model
+    /// (or none) clears it
+    pub built_volumes: Option<ModelVolumes>,
 }
 
 impl Default for UnitPhysicalModel {
@@ -46,6 +58,7 @@ impl UnitPhysicalModel {
             collision_model: CollisionModelId::NULL,
             scale: 1.0,
             frame: 0,
+            built_volumes: None,
         }
     }
 }

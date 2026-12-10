@@ -366,11 +366,14 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                     frame: pm.frame,
                 };
                 let ortho = crate::gamecpp::render_object::orthographic();
-                i64::from(ee_ge_pm_visible(
-                    core::ptr::from_ref(&placed).cast(),
-                    crate::gamecpp::rast::game_viewport(),
-                    ortho,
-                ))
+                let viewport = crate::gamecpp::rast::game_viewport();
+                i64::from(match &pm.built_volumes {
+                    // a built model's (the farm's ground)
+                    Some(volumes) => {
+                        ee_render::ge::physical::volumes_visible(&pm.location, pm.scale, volumes, &*viewport, ortho)
+                    }
+                    None => ee_ge_pm_visible(core::ptr::from_ref(&placed).cast(), viewport, ortho),
+                })
             }
             EE_UNITS_UC_SIMPLE_CREATE => {
                 #[cfg(not(test))]

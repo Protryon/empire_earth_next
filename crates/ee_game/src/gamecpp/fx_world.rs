@@ -27,7 +27,7 @@ use ee_render::gfx::ffi_manager::{
     EeGfxEffectManager, EeGfxManagerWorld,
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
-use ee_render::gfx::raster::EeGfxModel;
+use ee_render::gfx::raster::ModelVolumes;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_capture, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick,
@@ -230,10 +230,13 @@ fn farm_doppelganger_any(ask: *mut c_void) -> bool {
         0,
     ) != 0
 }
-/// The farm's ground as its unit's physical model (a GE model: none other is handed to a unit).
-fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
-    if let EeGfxModel::Ge(model) = model {
-        crate::gamecpp::sim_calls::cu_set_scaled_model(ask_complex(ask), model as usize);
+/// The farm's ground as its unit's physical model (`SetScaledModel`): the ground is built in Rust, so the unit keeps
+/// its bounding volumes (the GE model it held released, the tile scale set), or no model.
+fn set_scaled_volumes(ask: *mut c_void, volumes: Option<ModelVolumes>) {
+    let complex = ask_complex(ask);
+    crate::gamecpp::sim_calls::cu_set_scaled_model(complex, 0);
+    if volumes.is_some() {
+        super::records::with_unit_mut(complex, |u| u.physical_model.built_volumes = volumes);
     }
 }
 fn draw_blood(_: *mut c_void) -> bool {
@@ -308,7 +311,7 @@ fn world() -> EeGfxEffectWorld {
             farm_doppelganger_any,
             farm_doppelganger: ee_gamecpp_fx_farm_doppelganger,
             farm_opacity: ee_gamecpp_fx_farm_opacity,
-            set_scaled_model,
+            set_scaled_volumes,
             ground_point: ee_gamecpp_fx_ground_point,
             rain_sounds: ee_gamecpp_fx_rain_sounds,
             emitter_sound: ee_gamecpp_fx_emitter_sound,

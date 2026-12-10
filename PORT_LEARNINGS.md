@@ -46693,3 +46693,19 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **A type alias split is not checked**: `EeGfxTexture` began as an alias of the same pointer type as the old model
   handle, so misses compiled until the model handle became an enum (a test host returned `6 as EeGfxModel` from
   `texture()`). Make the old type distinct first to let the compiler find the split.
+
+## The renderer R4.5b step 3 rest: the farm's ground and the volcano built in Rust (r45e-farm-volcano, 2026-12-09)
+
+- **A unit's model slot is read for its bounds, not its mesh.** The farm handed its GE ground to its unit's physical
+  model each step; every reader of that slot (the camera's unit point, the picker's pixel size, the draw's and the
+  unit class's in-view tests, combat's "has a model") takes only the centre, frame 0's radius and box (the internal
+  transform of a created model is the identity), and the collision store already ignored the procedural model. So
+  the unit keeps a `ModelVolumes` (`UnitPhysicalModel::built_volumes`, cleared whenever a GE model or none is set)
+  and the draw side keeps the `BuiltModelId`. Before moving a model a unit holds, list the slot's readers and what
+  each reads: here none needed the triangles.
+- **"No model" is behaviour too.** The farm's step set the unit's model even when its ground was none (a failed media
+  load): the unit's model was cleared. `set_scaled_volumes(None)` keeps that (the GE model released, no volumes).
+- **Moved fixtures keep the golden.** `GEModelManager::CreateModel` has no caller in the game any more, but 39 of the
+  manager golden's 40 sequences create the models they load, remove and dump. The create calls became the replay's
+  own steps (inside its existing `unsafe` block, the created-name counter a replay field instead of a global), so the
+  manager's production code keeps its coverage without keeping dead production code.

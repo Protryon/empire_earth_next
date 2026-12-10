@@ -32,6 +32,7 @@ use ee_render::gfx::ffi_manager::EeGfxCaptureOp;
 use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
+use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, Raster};
 use ee_sim::app::capture::{
     commit as ee_app_capture_commit, ee_app_capture_active, ee_app_capture_exclusive, ee_app_capture_keeps,
     ee_app_capture_only,
@@ -304,7 +305,7 @@ pub fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -
 /// The volcano's model over the record's mesh lists (EEE3DVolcano::BuildModel, 0xfe79d): each tile of its area split
 /// 3x3, following the terrain, coloured by terrain and lighting and blended into textures\Volcano.png near the centre,
 /// and the cone heights from the image's alpha (ee_gfx volcano.rs); the model made and referenced, placed at its
-/// centre, the bounding radius to the cone's top, the texture.
+/// centre, the bounding radius to the cone's top, the texture. The model is built in Rust (the renderer's table).
 pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, heights: *mut f32, count: u32) -> i32 {
     let e = eff(ask);
     let record = head(e).record;
@@ -352,20 +353,15 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
-    let model = super::gfxops_direct::create_model(
-        sizes.polygons as u32,
-        sizes.vertices as u32,
-        0,
-        c"volcano model".as_ptr(),
-        1,
-        None,
-    );
-    head(e).volcano_model = model as u64;
-    super::reference_counted(model);
-    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::PolygonStart, 0);
-    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::PolygonLength, sizes.polygons as u32);
-    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::VertexStart, 0);
-    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::VertexLength, sizes.vertices as u32);
+    let mut x = super::ro_raster::ee_gamecpp_ro_raster();
+    let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
+    let model = x.create_model(polygons, vertices, 0, "volcano model", 1);
+    // (the model of an earlier build, `Repair`'s: the original's leaked)
+    if let old @ EeGfxModel::Built(_) = std::mem::replace(&mut head(e).volcano_model, model) {
+        x.model_dereference(old);
+    }
+    x.model_reference(model);
+    x.material_ranges(model, polygons, vertices);
     let terrain = EeGfxVolcanoTerrain {
         context: std::ptr::null_mut(),
         z: volcano_z,
@@ -377,7 +373,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
     let built =
         ee_gfx_volcano_build(&area, &colors, terrain, points_slice, heights_slice, &mut vertices, &mut triangles);
-    super::gfxops_direct::store_mesh(model, &vertices, &triangles);
+    x.store_mesh(model, &vertices, &triangles);
     // SAFETY: the effect's record (no C++ call between)
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)
         .volcano
@@ -386,12 +382,15 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         .z = built.center_z;
     let maximum = built.maximum;
     let mut transformation = GeTransformation::IDENTITY;
-    let center = super::gfxops_direct::volcano_model_prepare(model, &transformation);
+    x.model_normals(model);
+    x.model_bounds(model);
+    x.model_transform(model, &transformation);
+    let center = x.bounding_volumes(model).map(|v| v.center).unwrap_or_default();
     set_position(&mut transformation, center.x, center.y, center.z);
     ee_gfx_effect_set_transformation(e, transformation);
     let top = Ge3DPoint::new(center.x, center.y, height_scale + maximum);
     let mut radius = center.distance_to(top);
-    let bound = crate::gamecpp::gameops_direct::ge_model_radius_f(model, &[0], &[]) as f32;
+    let bound = x.bounding_radius(model);
     if radius <= bound {
         radius = bound;
     }
@@ -399,7 +398,9 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).bounding_radius =
         radius;
     if result == 0 {
-        super::gfxops_direct::model_set_texture(model, head(e).graphic_object as P);
+        // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
+        let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
+        x.model_texture(model, texture as EeGfxTexture);
     }
     result as i32
 }

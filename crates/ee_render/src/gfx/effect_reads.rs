@@ -435,13 +435,13 @@ pub struct EeGfxEffectRefs {
     /// `mGraphicEffect` (an `EEGraphicEffect*`)
     pub graphic_effect: u64,
     /// `&mGraphicObject`, `&mUnitModel` (`EEGraphicObject**`), `&mTarget`, `&mFromUnit`, `&mToUnit` (`EEUnit**`) and
-    /// `&mVolcanoModel` (`GEModel**`)
+    /// `&mVolcanoModel` (a built model: `EeGfxModel`)
     pub graphic_object: *const u64,
     pub unit_model: *const u64,
     pub target: *const u64,
     pub from_unit: *const u64,
     pub to_unit: *const u64,
-    pub volcano_model: *const u64,
+    pub volcano_model: *const EeGfxModel,
     /// `mModel`: the 2D kinds' plane model (set when the effect begins)
     pub plane_model: EeGfxModel,
     /// `((EEUnit*)unit)->GetModel()`
@@ -513,7 +513,7 @@ impl Ask<'_> {
         })
     }
 
-    fn member(p: *const u64) -> u64 {
+    fn member<T: Copy>(p: *const T) -> T {
         // SAFETY: the effect's member
         unsafe { *p }
     }
@@ -524,7 +524,7 @@ impl Ask<'_> {
         self.refs.plane_model
     }
     pub fn volcano_model(&self) -> EeGfxModel {
-        EeGfxModel::ge_at(Self::member(self.refs.volcano_model) as usize)
+        Self::member(self.refs.volcano_model)
     }
     /// `mGraphicEffect->mDuration`
     pub fn effect_duration(&self) -> u32 {
@@ -555,11 +555,9 @@ impl Ask<'_> {
         }
         out
     }
-    /// `gWorld.GetNumGhostUnits()`
+    /// `gWorld.GetNumGhostUnits()` (the world's own read: not under another world access, which would nest)
     pub fn ghost_units(&self) -> u32 {
-        ee_sim::world::game_hooks::with_world(|world| {
-            ee_sim::world::WorldView::from_world(world).map_or(0, |w| w.ghost_units_len() as u32)
-        })
+        ee_sim::app::ghosts::count() as u32
     }
     /// `mUnit->GetPosition()` (`EEUnit::GetPosition`, a virtual: a complex unit's location, else its tile's centre on
     /// its tile's height)

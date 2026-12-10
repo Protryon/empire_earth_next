@@ -178,7 +178,7 @@ fn world_once() {
                 farm_doppelganger_any: unused(),
                 farm_doppelganger: unused(),
                 farm_opacity: unused(),
-                set_scaled_model: unused(),
+                set_scaled_volumes: unused(),
                 ground_point: unused(),
                 rain_sounds: unused(),
                 emitter_sound: unused(),

@@ -156,21 +156,11 @@ pub fn remove_decision(count: u32) -> (bool, i32) {
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);
-static MODEL_NUMBER: AtomicU32 = AtomicU32::new(1);
 
 /// `MakeTexture`'s name of the next made texture ("GETextureManager::MakeTexture(N)", `sTextureNumber` from 1).
 pub fn next_made_texture_name() -> Vec<u8> {
     let n = TEXTURE_NUMBER.fetch_add(1, Ordering::Relaxed);
     format!("GETextureManager::MakeTexture({n})").into_bytes()
-}
-
-/// `CreateModel`'s name of the next created model ("GEModelManager::CreateModel(<name>_N)", `sModelNumber` from 1).
-pub fn next_created_model_name(name: &[u8]) -> Vec<u8> {
-    let n = MODEL_NUMBER.fetch_add(1, Ordering::Relaxed);
-    let mut out = b"GEModelManager::CreateModel(".to_vec();
-    out.extend_from_slice(name);
-    out.extend_from_slice(format!("_{n})").as_bytes());
-    out
 }
 
 /// The tests that read or set the process-wide counters and texture pack hold this (cargo runs tests at once).
@@ -180,15 +170,10 @@ pub(crate) fn test_globals() -> std::sync::MutexGuard<'static, ()> {
     GLOBALS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A golden replay's counters at its sequence's start.
+/// A golden replay's made-texture counter at its sequence's start.
 #[cfg(test)]
-pub(crate) fn set_numbers_for_test(texture: Option<u32>, model: Option<u32>) {
-    if let Some(n) = texture {
-        TEXTURE_NUMBER.store(n, Ordering::Relaxed);
-    }
-    if let Some(n) = model {
-        MODEL_NUMBER.store(n, Ordering::Relaxed);
-    }
+pub(crate) fn set_texture_number_for_test(n: u32) {
+    TEXTURE_NUMBER.store(n, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -293,8 +278,6 @@ mod tests {
         let b = next_made_texture_name();
         assert!(a.starts_with(b"GETextureManager::MakeTexture(") && a.ends_with(b")"));
         assert_ne!(a, b);
-        let m = next_created_model_name(b"tree");
-        assert!(m.starts_with(b"GEModelManager::CreateModel(tree_") && m.ends_with(b")"));
     }
 
     #[test]
