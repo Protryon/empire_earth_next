@@ -97,6 +97,9 @@ pub enum EeNetSvOp {
     MsgSetForSpecificSlot = 38,
     /// a message -> GetIsAvailableToSend()
     MsgIsAvailableToSend = 39,
+    /// TEST ONLY: the server's physics tick -> the fixture's `commhold` tick the communications ticks stop at (-1:
+    /// none; always -1 in a production game)
+    TestPhysicsTickHold = 40,
 }
 
 /// The fields the accessors read (`ee_net_sv_get`)
@@ -478,6 +481,9 @@ impl ServerHost for SvFfiHost {
     }
     fn server_slot28(&self) -> bool {
         self.call(EeNetSvOp::ServerSlot28, 0, 0, 0, 0) != 0
+    }
+    fn test_physics_tick_hold(&self, pt: u32) -> Option<u32> {
+        u32::try_from(self.call(EeNetSvOp::TestPhysicsTickHold, pt as usize, 0, 0, 0)).ok()
     }
     fn is_migrating(&self) -> bool {
         self.call(EeNetSvOp::IsMigrating, 0, 0, 0, 0) != 0

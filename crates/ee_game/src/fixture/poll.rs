@@ -357,6 +357,7 @@ fn poll(dir: &str, last: &mut u64) {
             )));
         }
         out.push_str(&super::scene::load_hold_line());
+        out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
         telemetry(&mut out);
         out.push_str(&selection);
@@ -535,6 +536,9 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
         // (any top form: it is set before the start, while the lobby has the screen)
         super::scene::load_hold(c != 0);
         result = "load-held";
+    } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {
+        super::scene::comm_hold(c);
+        result = "comm-held";
     } else if cfg!(feature = "test_profile") && op == "chatobserver" && five && on_form && c <= 1 {
         super::force::force_chat_observer(c != 0);
         result = "chat-observer";

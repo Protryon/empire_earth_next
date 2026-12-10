@@ -999,6 +999,10 @@ ICED_HALT_ONE_UNIT_PT = 2000
 ICED_HALT_BUILDING_PT = 3000
 ICED_HALT_TRAINING_CHECK_PT = 3600   # the Citizen clicks checked (fixture_game iced: hud-training-queue)
 ICED_HALT_TRAINING_PT = 4000
+# the quit to the post-game summary: the communications ticks held at this server tick (the test profile's commhold)
+# from the hud-training-queue milestone on, so the quit given while halted executes here in every run (the summary's
+# end time and timeline); past ICED_HALT_TRAINING_PT and the lag the server has at that milestone (some 400 PTs)
+ICED_EXIT_PT = 5000
 ICED_PT_PER_CT = 8   # PTs per communications tick (7.3 measured: ct 77 -> 141 over PT 30 -> 500), rounded up
 ICED_TRAINED = 4   # citizens queued at the capitol (about 600 PTs each: the queue still trains at the milestone)
 ICED_CITIZEN_BUTTON = (246 / 1024, 674 / 768)   # the capitol's Citizen: the command grid's second button (control 79)
@@ -1492,6 +1496,14 @@ def iced_tour(g, a, summary):
     left, top, right, bottom = bst['view']
     vw, vh = right - left, bottom - top
 
+    def comm_hold_state():
+        """The fixture's `commhold <pt> <server pt>` line -> (pt, server pt); -1 for none."""
+        for line in g.raw().splitlines():
+            p = line.split()
+            if len(p) == 3 and p[0] == 'commhold':
+                return int(p[1]), int(p[2])
+        raise RuntimeError('iced_tour: the fixture reports no commhold line (not a test-profile build?)')
+
     def hold_at(pt, what):
         """Moves the halt on to `pt` and waits for the simulation to stand there; raises, before moving it, when the
         input just given is scheduled past `pt` (its communications tick's PT, from the telemetry)."""
@@ -1599,6 +1611,17 @@ def iced_tour(g, a, summary):
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
     ms('hud-training-queue', GAME)
+    # the communications ticks held at ICED_EXIT_PT from here (the server stands well short of it: it runs some 32 PTs
+    # a second ahead of the halted simulation), so the quit to the post-game summary executes there in both runs
+    cmd(f'commhold {GAME} 0 {ICED_EXIT_PT}', ('comm-held',))
+    end = time.monotonic() + 30
+    while comm_hold_state()[1] < 0 and time.monotonic() < end:
+        time.sleep(0.2)
+    held_at = comm_hold_state()[1]
+    g.note(f'COMM HOLD at PT {ICED_EXIT_PT}: the server at PT {held_at}')
+    if not 0 <= held_at <= ICED_EXIT_PT:
+        raise RuntimeError(f'iced_tour: the communications tick hold at PT {ICED_EXIT_PT}: the server stands at PT '
+                           f'{held_at} (none or past it)')
 
     dialogs = (('pause-menu', 'hud_options', EV['mg_options'], PAUSE, 'return_to_game', EV['go_return']),
                ('chat-input', 'hud_chat', EV['mg_chat'], CHAT_INPUT, None, EV['ch_escape']),
@@ -1683,9 +1706,10 @@ def iced_tour(g, a, summary):
         win_w, win_h = g.state().get('window') or (1024, 768)
         seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * 575 / 1024)} {int(win_h * 478 / 768)}')
         g.wait(lambda s: s['command'] >= seq and s['form'] in (PAUSE, GAME), 'confirm dialog dismissed', 60)
-    # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly (the quit
-    # executes at the local server's latest communications tick, which ran on in real time while the simulation was
-    # halted: the summary ends at a game time that depends on each run's pace, so the timeline's samples differ)
+    # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly. The quit
+    # executes at the local server's latest communications tick, which runs on in real time while the simulation is
+    # halted; held at ICED_EXIT_PT (commhold above), the summary ends at the same game time in both runs
+    g.wait(lambda s: comm_hold_state()[1] == ICED_EXIT_PT, f'the server at the held PT {ICED_EXIT_PT}', 120)
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
     cmd(f'halt {cur_form} 0 0', ('halted',))
@@ -1693,6 +1717,7 @@ def iced_tour(g, a, summary):
         press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
     seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
     g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
+    cmd(f'commhold {POST_GAME} 0 0', ('comm-held',))
     time.sleep(1.0)
     ms('post-game', POST_GAME)
     prev_pgs = 'post-game'
