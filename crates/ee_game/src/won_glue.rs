@@ -644,7 +644,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             // the map type: a generator's name, a name's generator
             Op::OptionMapTypeGenerator => {
                 let name =
-                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_cstr(a as u32, false));
+                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(a as u32, false));
                 crate::gamecpp::preferences::set_text(lobby_options_ptr() + gobj::OPT_MAP_TYPE, true, name.as_bytes());
                 0
             }
@@ -1124,14 +1124,8 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         let game_form = || direct::form_by_id(ui(), 30) as isize;
         let mouse = || get!(gMouse) as usize;
         let map_name = |i: isize| {
-            let count = crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count);
-            if (i as u32) >= count {
-                lobby_game::held_utf8(&[])
-            } else {
-                let text =
-                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_cstr(i as u32, true));
-                lobby_game::held_utf8(text.as_bytes())
-            }
+            let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i as u32, true));
+            lobby_game::held_utf8(text.as_bytes())
         };
         let w = |x: isize| x as *mut c_void;
         Some(match op {

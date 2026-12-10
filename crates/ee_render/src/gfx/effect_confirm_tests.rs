@@ -66,7 +66,7 @@ impl Effect2DHost for Host {
     }
     fn command_texture(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("command texture {index}"));
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
 }
 

@@ -1120,7 +1120,7 @@ fn sempx_objects(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEMPX_PUSH_GENERATOR => {
                 let name =
-                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_cstr(i[0] as u32, true));
+                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i[0] as u32, true));
                 // SAFETY: owned NUL-terminated CString alive across the push
                 crate::screens::editor_shells::ee_screens_sepl_line_push(name.as_ptr());
             }

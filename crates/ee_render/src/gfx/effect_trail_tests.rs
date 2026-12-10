@@ -52,7 +52,7 @@ impl Effect2DHost for Host {
         0.0
     }
     fn command_texture(&mut self, _index: u32) -> EeGfxTexture {
-        std::ptr::null_mut()
+        EeGfxTexture::NONE
     }
     fn object_media(&mut self) -> i32 {
         self.calls.push("media".into());

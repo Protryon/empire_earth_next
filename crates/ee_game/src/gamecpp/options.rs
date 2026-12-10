@@ -245,7 +245,7 @@ pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
 fn first_generator(o: P) {
     let map_type = o + gobj::OPT_MAP_TYPE;
     let first = super::with_world_read_lock(|| {
-        (ee_sim::rmap::object::ee_rmap_generator_count() >= 1).then(|| ee_sim::rmap::object::generator_cstr(0, false))
+        (ee_sim::rmap::object::ee_rmap_generator_count() >= 1).then(|| ee_sim::rmap::object::generator_text(0, false))
     });
     if let Some(name) = first {
         wstr::assign_from(map_type, WStr::from_text(name.as_bytes()).0);

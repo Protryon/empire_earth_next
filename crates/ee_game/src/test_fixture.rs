@@ -1787,26 +1787,22 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                let off = core::mem::size_of_val(rec::ghost(p));
-                // SAFETY: p is a live EEGhostUnit*; mTransformation immediately follows EeUnitsGhostFields
-                {
-                    let t = (p + off) as *mut ee_base::math::types::GeTransformation;
-                    (*t).m[0][3] = f[0];
-                    (*t).m[1][3] = f[1];
-                    (*t).m[2][3] = f[2];
-                }
+                // p is the ghost's id (`to_raw`)
+                ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| {
+                    g.transformation.m[0][3] = f[0];
+                    g.transformation.m[1][3] = f[1];
+                    g.transformation.m[2][3] = f[2];
+                });
                 0
             }
             O::GhostSetTransformation => {
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                let off = core::mem::size_of_val(rec::ghost(p));
-                // SAFETY: p is a live EEGhostUnit*, a[0] is a live GETransformation*
-                {
-                    let t = (p + off) as *mut ee_base::math::types::GeTransformation;
-                    *t = *(a[0] as *const ee_base::math::types::GeTransformation);
-                }
+                // p is the ghost's id (`to_raw`)
+                // SAFETY: a[0] is a live GETransformation*
+                let t = *(a[0] as *const ee_base::math::types::GeTransformation);
+                ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| g.transformation = t);
                 0
             }
             O::SpecNew => ee_base::fs::path_obj::spec_object_new() as usize as i64,
@@ -1951,14 +1947,16 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EEGhostUnit*
-                let g = { &mut *rec::ghost_fields(p) };
+                // p is the ghost's id (`to_raw`): its tile worked out from a copy, then stored
+                let Some(g) = rec::ghost(p as u64) else { return Some(0) };
+                let (mut x, mut y) = (g.fields.mTileX, g.fields.mTileY);
                 ee_sim::units::uck_dispatch::game::location_to_tile(
-                    g.class_handle(),
+                    g.fields.class_handle(),
                     [f[0], f[1], f[2]],
-                    &mut g.mTileX,
-                    &mut g.mTileY,
+                    &mut x,
+                    &mut y,
                 );
+                ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| (g.fields.mTileX, g.fields.mTileY) = (x, y));
                 0
             }
             O::PaintSetArea => {
@@ -1999,7 +1997,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                let uc = rec::ghost(p).class_handle() as usize;
+                let uc = rec::ghost(p as u64).map_or(0, |g| g.fields.class_handle()) as usize;
                 if uc == 0 {
                     0
                 } else {
@@ -2010,7 +2008,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                let uc = rec::ghost(p).class_handle() as usize;
+                let uc = rec::ghost(p as u64).map_or(0, |g| g.fields.class_handle()) as usize;
                 if uc == 0 {
                     0
                 } else {
@@ -2021,11 +2019,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EEGhostUnit*
                 {
                     sys::ee_units_ghost_more(
                         EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE,
-                        ptr(p),
+                        p as u64,
                         null_mut(),
                         i64::from(a[0] as i32),
                         0,

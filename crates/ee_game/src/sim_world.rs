@@ -15,6 +15,9 @@ use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
+#[cfg(not(test))]
+use ee_sim::World;
+#[cfg(test)]
 use ee_sim::World;
 
 #[derive(Default)]
@@ -77,6 +80,7 @@ impl RwGate {
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     gate: RwGate,
+    #[cfg(not(test))]
     world: Mutex<World>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
@@ -86,6 +90,7 @@ impl WorldCell {
     fn new() -> Self {
         Self {
             gate: RwGate::new(),
+            #[cfg(not(test))]
             world: Mutex::new(World::new()),
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
@@ -102,7 +107,6 @@ struct LockCounts {
 }
 
 thread_local! {
-    static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
     static IN_RENDER_DRAW_PASS: Cell<bool> = const { Cell::new(false) };
     static COUNTS: Cell<LockCounts> = const { Cell::new(LockCounts { reads: 0, writing: false }) };
     #[cfg(test)]
@@ -221,30 +225,10 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
-struct HeldGuard;
-
-impl HeldGuard {
-    fn enter(caller: &'static Location<'static>) -> Self {
-        debug_assert!(
-            !in_render_draw_pass(),
-            "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
-        );
-        if let Some(prev) = HELD.with(Cell::get) {
-            panic!("nested World access on same thread: inner at {caller}, outer already held at {prev}");
-        }
-        HELD.with(|c| c.set(Some(caller)));
-        Self
-    }
-}
-
-impl Drop for HeldGuard {
-    fn drop(&mut self) {
-        HELD.with(|c| c.set(None));
-    }
-}
-
+#[cfg(not(test))]
 struct TempReadGuard;
 
+#[cfg(not(test))]
 impl TempReadGuard {
     fn enter() -> Self {
         read_lock();
@@ -252,14 +236,17 @@ impl TempReadGuard {
     }
 }
 
+#[cfg(not(test))]
 impl Drop for TempReadGuard {
     fn drop(&mut self) {
         read_unlock();
     }
 }
 
+#[cfg(not(test))]
 struct TempWriteGuard;
 
+#[cfg(not(test))]
 impl TempWriteGuard {
     fn enter() -> Self {
         write_lock();
@@ -267,6 +254,7 @@ impl TempWriteGuard {
     }
 }
 
+#[cfg(not(test))]
 impl Drop for TempWriteGuard {
     fn drop(&mut self) {
         write_unlock();
@@ -274,8 +262,13 @@ impl Drop for TempWriteGuard {
 }
 
 /// Runs `f` with shared read access to the game's [`World`], tracking `caller` for nesting checks.
+#[cfg(not(test))]
 pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
-    let _held = HeldGuard::enter(caller);
+    debug_assert!(
+        !in_render_draw_pass(),
+        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+    );
+    let _held = ee_sim::world::game_hooks::WorldHeld::enter(caller);
     let _temp = if !is_locked_on_current_thread() {
         debug_assert!(
             !guard_enforced(),
@@ -290,8 +283,13 @@ pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&Worl
 }
 
 /// Runs `f` with exclusive mutable access to the game's [`World`], tracking `caller` for nesting checks.
+#[cfg(not(test))]
 pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-    let _held = HeldGuard::enter(caller);
+    debug_assert!(
+        !in_render_draw_pass(),
+        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+    );
+    let _held = ee_sim::world::game_hooks::WorldHeld::enter(caller);
     let c = COUNTS.with(Cell::get);
     if !c.writing && c.reads > 0 {
         panic!("attempted with_world_mut while holding read-only WorldCell guard at {caller}");
@@ -307,6 +305,43 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
     };
     let mut guard = cell().world.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut guard)
+}
+
+/// The unit tests (no hooks registered): ee_sim's own fallback World, so that ee_game's accesses and ee_sim's reach
+/// one World as in the game, with the same nesting and [`WorldCell`] guard checks.
+#[cfg(test)]
+pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
+    debug_assert!(
+        !in_render_draw_pass(),
+        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+    );
+    if !is_locked_on_current_thread() {
+        debug_assert!(
+            !guard_enforced(),
+            "entered World hook without holding WorldCell read or write guard at {caller}"
+        );
+    }
+    ee_sim::world::game_hooks::with_world_at(caller, f)
+}
+
+/// As [`with_world_at`] (the unit tests).
+#[cfg(test)]
+pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+    debug_assert!(
+        !in_render_draw_pass(),
+        "Graphics Passes 1-3 (unlocked draw) entered World at {caller}; snapshot draw facts in Pass 0 instead"
+    );
+    let c = COUNTS.with(Cell::get);
+    if !c.writing && c.reads > 0 {
+        panic!("attempted with_world_mut while holding read-only WorldCell guard at {caller}");
+    }
+    if !c.writing {
+        debug_assert!(
+            !guard_enforced(),
+            "entered mutable World hook without holding WorldCell write guard at {caller}"
+        );
+    }
+    ee_sim::world::game_hooks::with_world_mut_at(caller, f)
 }
 
 /// Runs `f` with shared read access to the game's [`World`].

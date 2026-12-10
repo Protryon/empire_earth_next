@@ -8,7 +8,7 @@
 //! Callers access the store in short [`with`] / [`with_mut`] windows (no host call back into `ee_game` while the
 //! store is borrowed).
 
-use crate::units::player_objects::UWideStringHandle;
+use crate::wide_text::WideText;
 
 use crate::arena::Arena;
 use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId, ScenarioMessageId};
@@ -30,7 +30,7 @@ pub enum ScenarioElement {
     Condition(EESMCondition),
     Area(EESMArea),
     Object(EESMObject),
-    Effect(EESMEffect),
+    Effect(Box<EESMEffect>),
 }
 
 impl ScenarioElement {
@@ -95,7 +95,7 @@ impl ScenarioElement {
         }
     }
 
-    pub fn name(&self) -> &UWideStringHandle {
+    pub fn name(&self) -> &WideText {
         match self {
             Self::Trigger(t) => &t.mName,
             Self::Condition(c) => &c.mName,
@@ -105,7 +105,7 @@ impl ScenarioElement {
         }
     }
 
-    pub fn name_mut(&mut self) -> &mut UWideStringHandle {
+    pub fn name_mut(&mut self) -> &mut WideText {
         match self {
             Self::Trigger(t) => &mut t.mName,
             Self::Condition(c) => &mut c.mName,
@@ -137,7 +137,7 @@ impl ScenarioElement {
 
     /// String `slot` in the save's order (condition: name/text/chat; area/trigger: name/text; object: name; effect:
     /// the eight saved texts).
-    pub fn string_mut(&mut self, slot: u32) -> Option<&mut UWideStringHandle> {
+    pub fn string_mut(&mut self, slot: u32) -> Option<&mut WideText> {
         match self {
             Self::Condition(c) => match slot {
                 0 => Some(&mut c.mName),
@@ -228,8 +228,8 @@ impl ScenarioManager {
             lists: EeScenarioLists::default(),
             timed: EeScenarioTimedQueue::default(),
             data: EeScenarioManagerData {
-                mExportFileName: UWideStringHandle::new(),
-                mLastChatText: UWideStringHandle::new(),
+                mExportFileName: WideText::new(),
+                mLastChatText: WideText::new(),
                 mUnitClassMedia: EeScenarioMediaList { items: Vec::new() },
                 mImportErrors: EeScenarioStrings { items: Vec::new() },
             },
@@ -298,7 +298,7 @@ impl ScenarioStore {
             EE_SCENARIO_LIST_CONDITIONS => ScenarioElement::Condition(EESMCondition::new()),
             EE_SCENARIO_LIST_AREAS => ScenarioElement::Area(EESMArea::new()),
             EE_SCENARIO_LIST_OBJECTS => ScenarioElement::Object(EESMObject::new()),
-            EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => ScenarioElement::Effect(EESMEffect::new()),
+            EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => ScenarioElement::Effect(Box::default()),
             EE_SCENARIO_LIST_TRIGGERS => {
                 let mut t = EESMTrigger::new_empty();
                 let c = self.cond_entries.insert(EeScenarioTConditionWrapper::default());
@@ -527,7 +527,7 @@ pub fn element_name_bytes(id: ScenarioElementId) -> Vec<u8> {
 /// Sets an element's name from bytes (`mName`).
 pub fn set_element_name_bytes(id: ScenarioElementId, bytes: &[u8]) {
     with_element_mut(id, |e| {
-        let mut s = UWideStringHandle::from_bytes(bytes);
+        let mut s = WideText::from_bytes(bytes);
         e.name_mut().assign(&s);
         crate::scenario::elements::free_wide(&mut s);
     });

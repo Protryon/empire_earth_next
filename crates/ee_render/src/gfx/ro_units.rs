@@ -8,7 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::Mutex;
 
 use crate::ge::viewport::GeViewport;
 use ee_base::math::transform::RotationOrder;
@@ -212,16 +212,17 @@ const SELECTION_TEXTURE: usize = 4;
 const AREA_TEXTURE: usize = 5;
 const RING_MODEL: usize = 0;
 const SELECTION0: usize = 1;
-#[allow(clippy::declare_interior_mutable_const)]
-const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static TEXTURES: [AtomicPtr<c_void>; 6] = [NONE; 6];
+static TEXTURES: Mutex<[EeGfxTexture; 6]> = Mutex::new([EeGfxTexture::NONE; 6]);
 static MODELS: [BuiltSlot; 4] = [BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new()];
 
+fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 6]> {
+    TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
+}
 fn texture(i: usize) -> EeGfxTexture {
-    TEXTURES[i].load(Ordering::Relaxed)
+    textures()[i]
 }
 fn set_texture(i: usize, t: EeGfxTexture) {
-    TEXTURES[i].store(t, Ordering::Relaxed)
+    textures()[i] = t;
 }
 fn get(i: usize) -> EeGfxModel {
     MODELS[i].get()
@@ -254,11 +255,10 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
         mag_filter: 0,
         mip_filter: MIP_FILTER_NONE,
         mip_bias: 0.0,
-        reference: true,
         ..EeGfxTextureLoad::effect(ADDRESSING_WRAP)
     };
     set_texture(LINE_TEXTURE, x.load_texture("textures\\DottedLine", &dotted));
-    let load = EeGfxTextureLoad { reference: true, ..EeGfxTextureLoad::effect(ADDRESSING_WRAP) };
+    let load = EeGfxTextureLoad::effect(ADDRESSING_WRAP);
     set_texture(COMMAND0, x.load_texture("textures\\UnitCommandConfirmation", &load));
     set_texture(COMMAND1, x.load_texture("textures\\PathCommandConfirmation", &load));
     set_texture(COMMAND2, x.load_texture("textures\\ClickCommandConfirmation", &load));
@@ -311,14 +311,10 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
     }
 }
 
-/// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch.
+/// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch. (The textures are the renderer's, kept by it: the
+/// original's texture dereferences have nothing to drop.)
 pub fn release_media<R: Raster>(x: &mut R) {
-    for i in [SELECTION_TEXTURE, LINE_TEXTURE, AREA_TEXTURE, COMMAND0, COMMAND1, COMMAND2] {
-        let t = TEXTURES[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
-        if !t.is_null() {
-            x.texture_dereference(t);
-        }
-    }
+    *textures() = [EeGfxTexture::NONE; 6];
     for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
         let m = MODELS[i].take();
         if !m.is_null() {

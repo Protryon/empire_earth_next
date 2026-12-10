@@ -44,7 +44,7 @@ enum Restorable {
     Effects(P),
     Environment(P),
     Calamities(P),
-    Doppelganger(P),
+    Doppelganger(ee_sim::ids::DoppelgangerId),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -109,8 +109,8 @@ pub fn restorable_push_calamities(helper: P) {
 }
 
 /// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
-pub fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
-    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
+pub fn ee_gamecpp_state_doppelganger_push(doppelganger: ee_sim::ids::DoppelgangerId) {
+    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -224,7 +224,7 @@ fn set_player_name_from_slot(pl: P, slot: P) {
         0,
     );
     let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
-    names.mName.as_obj().assign(wstr::obj(slot + name_off));
+    names.mName.assign_bytes(&wstr::bytes(slot + name_off));
 }
 
 /// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).
@@ -338,7 +338,7 @@ pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
             Restorable::Doppelganger(r) => {
                 ee_sim::units::dop_calls::ee_units_dop_call(
                     ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
-                    r as *mut c_void,
+                    r.to_raw(),
                     std::ptr::null_mut(),
                     major as i64,
                     minor as i64,

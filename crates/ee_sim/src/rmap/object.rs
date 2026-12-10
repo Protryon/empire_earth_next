@@ -1259,7 +1259,7 @@ pub fn ee_rmap_generator_count() -> u32 {
 }
 
 /// Owned C string of generator `index`'s name (`display` false) or display name (`c""` past the end) over `&World`.
-pub fn generator_cstr_in(w: &crate::World, index: u32, display: bool) -> std::ffi::CString {
+pub fn generator_text_in(w: &crate::World, index: u32, display: bool) -> std::ffi::CString {
     match w.rmap_generators.get(index as usize) {
         Some(g) => {
             let bytes = Generator::text(if display { &g.display } else { &g.name });
@@ -1269,9 +1269,10 @@ pub fn generator_cstr_in(w: &crate::World, index: u32, display: bool) -> std::ff
     }
 }
 
-/// Owned C string of generator `index`'s name (`display` false) or display name (`c""` past the end).
-pub fn generator_cstr(index: u32, display: bool) -> std::ffi::CString {
-    crate::world::game_hooks::with_world(|w| generator_cstr_in(w, index, display))
+/// A generator's name (`display` false) or display name, copied as a C string (`c""` past the end): the caller owns it
+/// (no pointer into the list outlives the World borrow).
+pub fn generator_text(index: u32, display: bool) -> std::ffi::CString {
+    crate::world::game_hooks::with_world(|w| generator_text_in(w, index, display))
 }
 
 /// Generator `index`'s display name as text (`None` past the end) over `&World`.
@@ -1439,9 +1440,9 @@ mod generator_tests {
         let mut world = crate::World::new();
         world.rmap_generators.push(Generator::new(b"Continental", b"Continents", b"Default"));
         assert_eq!(generator_count_in(&world), 1);
-        let name = generator_cstr_in(&world, 0, false);
-        let disp = generator_cstr_in(&world, 0, true);
-        let past = generator_cstr_in(&world, 5, true);
+        let name = generator_text_in(&world, 0, false);
+        let disp = generator_text_in(&world, 0, true);
+        let past = generator_text_in(&world, 5, true);
         let by_name = generator_display_by_name_in(&world, b"Continental");
         assert_eq!(find_generator_index_in(&world, b"Continental"), Some(0));
         assert_eq!(generator_display_name_in(&world, 0).as_deref(), Some("Continents"));

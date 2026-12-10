@@ -124,7 +124,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCA_TILE_SIZE_OF => o()?.class()?.tile_size(),
         EE_UNITS_UCA_TILE_X_OF => o()?.tile_xy().0,
         EE_UNITS_UCA_TILE_Y_OF => o()?.tile_xy().1,
-        EE_UNITS_UCA_ATC => air_traffic(&u()?)? as i64,
+        EE_UNITS_UCA_ATC => air_traffic(&u()?).map_or(0, |id| id.to_raw() as i64),
         EE_UNITS_UCA_HOME_BASE => u()?.home_base_handle() as i64,
         EE_UNITS_UCA_CONTAINER => u()?.container_handle() as i64,
         EE_UNITS_UCA_PARATROOPER_BOMBER => i64::from(x.cls()?.unit_class().fields.mIsParatrooperBomber),

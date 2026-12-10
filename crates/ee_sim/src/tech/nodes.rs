@@ -97,7 +97,7 @@ pub struct EeTechNodeFields {
     /// the node data (shared by a tree's copies; made by the load, freed by `Unload`)
     pub mData: Option<TechDataId>,
     /// the tree it belongs to
-    pub mTree: crate::units::player_objects::TechTreeHandle,
+    pub mTree: Option<crate::ids::TechTreeId>,
     /// `EEButtonObject::Get` of the record's button
     pub mButton: crate::world::unit_class_fields::ButtonHandle,
 }
@@ -122,15 +122,10 @@ impl Default for EeTechNodeFields {
             mNextEpoch: 0,
             mTitleID: 0,
             mData: None,
-            mTree: crate::units::player_objects::TechTreeHandle::NONE,
+            mTree: None,
             mButton: crate::world::unit_class_fields::ButtonHandle::NONE,
         }
     }
-}
-
-/// `class EETechTree` (opaque: the tree's record is [`EeTechTreeFields`], at the object's start).
-pub struct EeCxxTechTree {
-    _opaque: [u8; 0],
 }
 
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,

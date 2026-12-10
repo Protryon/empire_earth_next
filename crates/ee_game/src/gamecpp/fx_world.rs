@@ -263,6 +263,7 @@ fn glow_rows(_: *mut c_void) -> u32 {
 
 fn world() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
+        ge_texture: super::ro_models::ge_texture,
         unit_reference,
         unit_release,
         unit_by_id,
@@ -445,7 +446,6 @@ pub(crate) fn register_gfx_layout() {
         gobj_bar: offset_of!(Go, mBar) as u64,
         gobj_media_use: offset_of!(Go, usage) as u64,
         geffect_num_loads: offset_of!(Ge, mNumLoads) as u64,
-        stats_name: Up::NAME_REC_OFFSET as u64,
     };
     exec_fw(FwCmd::Init(&layout));
 }

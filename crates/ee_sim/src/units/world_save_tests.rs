@@ -44,9 +44,10 @@ impl World {
     }
 }
 
-impl WorldHost for World {
-    fn list(&mut self, op: i32, a: i64, _b: i64) -> Vec<u64> {
-        match op {
+impl World {
+    /// The lists the host fills (the trait's default `list` asks them through `call`).
+    fn list_of(&self, op: i32, a: i64) -> Option<Vec<u64>> {
+        Some(match op {
             EE_UNITS_WORLD_CHAIN => self.chain.clone(),
             EE_UNITS_WORLD_STEP_LIST => self.steps[a as usize].clone(),
             EE_UNITS_WORLD_FORESTS => {
@@ -61,41 +62,51 @@ impl WorldHost for World {
             EE_UNITS_WORLD_TILE_UNITS => self.tiles[a as usize].clone(),
             EE_UNITS_WORLD_REGION_ORDER => vec![2, 3, 2, 7, 0xffff_ffff, 5, 0],
             EE_UNITS_WORLD_PLAYER_UNITS => self.players[a as usize].clone(),
-            _ => panic!("list op {op}"),
-        }
+            EE_UNITS_WORLD_GHOSTS => self.ghosts.clone(),
+            _ => return None,
+        })
     }
 
-    fn give(&mut self, op: i32, a: i64, b: i64, items: &[u64]) -> i64 {
+    /// The lists the host reads (the trait's default `give`).
+    fn give_to(&mut self, op: i32, a: i64, b: i64, items: &[u64]) -> Option<i64> {
         match op {
             EE_UNITS_WORLD_STEP_SET => self.steps[a as usize] = items.to_vec(),
             EE_UNITS_WORLD_TILE_SET => self.tiles[a as usize][b as usize] = items[0],
             EE_UNITS_WORLD_REGION_RESTORE => {
                 self.parts.push((op, a));
-                return 1;
+                return Some(1);
             }
             EE_UNITS_WORLD_PLAYER_SET_LIST => self.players[a as usize] = items.to_vec(),
             EE_UNITS_WORLD_PLAYER_SET_BUCKET => {
                 self.buckets.insert((a, b), items[0]);
             }
-            _ => panic!("give op {op}"),
+            _ => return None,
         }
-        0
+        Some(0)
     }
+}
 
-    fn debug(&mut self, text: &str) {
-        self.debug.push(text.to_owned());
-    }
-
+impl WorldHost for World {
     fn after_load(&mut self, pending: Pending) {
         self.after.push(pending);
     }
 
-    fn ghosts(&mut self) -> (Vec<u64>, usize) {
-        (self.ghosts.clone(), 1)
-    }
-
+    // the lists, the ghosts and the debug lines through the trait's own protocol (`list`, `give`, `ghosts`,
+    // `debug` over `call`), as the game's host answers them
     fn call(&mut self, op: i32, io: &mut EeUnitsWorldIo) -> i64 {
+        if op == EE_UNITS_WORLD_GHOSTS {
+            io.a = 1;
+        }
+        if let Some(list) = self.list_of(op, io.a) {
+            io.list = list;
+            return io.list.len() as i64;
+        }
+        let items = std::mem::take(&mut io.list);
+        if let Some(r) = self.give_to(op, io.a, io.b, &items) {
+            return r;
+        }
         match op {
+            EE_UNITS_WORLD_DEBUG => self.debug.push(String::from_utf8_lossy(&io.text).into_owned()),
             EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_LONG => self.file.push_back(io.a),
             EE_UNITS_PLAYER_SAVE_WRITE_FLOAT => self.file.push_back(io.f.to_bits() as i64),
             EE_UNITS_PLAYER_SAVE_WRITE_BOOL => self.file.push_back(io.b),
@@ -350,4 +361,19 @@ fn tiles_forests_schedule_and_players_are_put_back() {
     assert_eq!(w.players[1], vec![unit(5), unit(2), unit(0x82)]);
     assert_eq!(w.buckets.get(&(1, 2)), Some(&unit(2)));
     assert_eq!(w.buckets.get(&(1, 5)), Some(&unit(5)));
+}
+
+/// The protocol's lists hold any length (a list past 64 units comes back whole) and the given lists reach the host
+/// whole; a debug line's text arrives as its bytes.
+#[test]
+fn the_host_protocol_carries_long_lists_whole() {
+    let mut w = World { chain: (0..100).map(unit).collect(), players: vec![Vec::new()], ..Default::default() };
+    assert_eq!(w.list(EE_UNITS_WORLD_CHAIN, 0, 0), w.chain.clone());
+    let order: Vec<u64> = (0..70).map(unit).collect();
+    w.give(EE_UNITS_WORLD_PLAYER_SET_LIST, 0, 0, &order);
+    assert_eq!(w.players[0], order);
+    w.ghosts = (0..65).map(unit).collect();
+    assert_eq!(w.ghosts(), (w.ghosts.clone(), 1));
+    w.debug("EE-WORLD a line");
+    assert_eq!(w.debug, ["EE-WORLD a line"]);
 }

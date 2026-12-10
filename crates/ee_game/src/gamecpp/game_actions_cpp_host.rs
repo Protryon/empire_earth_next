@@ -347,12 +347,11 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[iv(1) as usize];
-            let unit = (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit.raw();
-            rec::unit_player(unit) as i64
+            rec::unit_player(rec::dop::unit(dop)) as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[iv(1) as usize];
-            (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit.raw() as i64
+            rec::dop::unit(dop) as i64
         }
         EE_SCREENS_GAH_FD_CLEAR => {
             GA_FARMERS.with(|v| v.borrow_mut().clear());
@@ -487,21 +486,21 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            (*ga_obj(r)).text.assign(&(*names).mName.as_obj());
+            (*ga_obj(r)).text.assign_bytes((*names).mName.bytes());
             0
         }
         EE_SCREENS_GAH_N_KEEP_HUMAN => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            (*ga_obj(r)).name.assign_bytes((*names).mHumanName.as_obj().bytes());
+            (*ga_obj(r)).name.assign_bytes((*names).mHumanName.bytes());
             0
         }
         EE_SCREENS_GAH_N_KEEP_GAME_NAME => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            (*ga_obj(r)).game_name.assign(&(*names).mName.as_obj());
+            (*ga_obj(r)).game_name.assign_bytes((*names).mName.bytes());
             0
         }
         EE_SCREENS_GAH_E_APPLY_IMPROVEMENT => {
@@ -922,7 +921,10 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let start_epoch = crate::tech_tree::objects::with_tree(tech.raw(), |t| t.mStartEpoch as usize);
+                let start_epoch =
+                    crate::tech_tree::objects::with_tree(ee_sim::tech::tree_objects::tree_raw(tech), |t| {
+                        t.mStartEpoch as usize
+                    });
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,
@@ -959,7 +961,10 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let start_epoch = crate::tech_tree::objects::with_tree(tech.raw(), |t| t.mStartEpoch as usize);
+                let start_epoch =
+                    crate::tech_tree::objects::with_tree(ee_sim::tech::tree_objects::tree_raw(tech), |t| {
+                        t.mStartEpoch as usize
+                    });
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,

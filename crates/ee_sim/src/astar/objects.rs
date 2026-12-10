@@ -19,8 +19,8 @@ use crate::astar::cm_io::EeAStarCmLayout;
 use crate::astar::continent::EeAStarContinentRecord;
 use crate::astar::ffi::EeSparseArray;
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
-use crate::cp::herd::{EeCpHerdObj, EeHerdFields, HERD_FIELDS};
-use crate::cp::town::{EeCpTownObj, EeTownFields, TOWN_FIELDS};
+use crate::cp::herd::{EeCpHerdObj, EeHerdFields};
+use crate::cp::town::{EeCpTownObj, EeTownFields};
 use crate::ids::AreaId;
 
 /// Kind of area stored in [`AreaTable`]: the 8 continent-manager object tables plus CP herds and towns.
@@ -653,18 +653,17 @@ pub fn area_kind_of(handle: u64) -> Option<AreaKind> {
     })
 }
 
-/// Resolves a herd handle's `EeHerdFields` pointer via [`World::areas`](crate::world::World::areas) (falling back to `HERD_FIELDS` for test fakes).
+/// Resolves a herd handle's `EeHerdFields` pointer via [`World::areas`](crate::world::World::areas) (null for 0 or a
+/// handle the world does not hold).
 pub fn herd_fields_ptr(handle: u64) -> *mut EeHerdFields {
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    if let Some(ptr) = crate::world::game_hooks::with_world(|w| w.areas().herd_fields_ptr(handle)) {
-        return ptr;
-    }
-    std::ptr::with_exposed_provenance_mut(handle as usize + HERD_FIELDS)
+    crate::world::game_hooks::with_world(|w| w.areas().herd_fields_ptr(handle)).unwrap_or(std::ptr::null_mut())
 }
 
-/// Resolves a town handle's `EeTownFields` pointer via [`World::towns`](crate::world::World::towns) (falling back to `TOWN_FIELDS` for test fakes).
+/// Resolves a town handle's `EeTownFields` pointer via [`World::towns`](crate::world::World::towns) (null for 0 or a
+/// handle the world does not hold).
 pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
     if handle == 0 {
         return std::ptr::null_mut();
@@ -674,7 +673,7 @@ pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
     {
         return ptr;
     }
-    std::ptr::with_exposed_provenance_mut(handle as usize + TOWN_FIELDS)
+    std::ptr::null_mut()
 }
 
 /// Runs `f` on the `EeHerdFields` of a live herd handle owned by [`World::areas`](crate::world::World::areas).
@@ -704,36 +703,6 @@ pub(crate) fn with_herd_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeHerdFie
     })
 }
 
-/// Takes the `EeHerdFields` of a live herd out of [`World::areas`](crate::world::World::areas) for borrow-free mutation.
-#[cfg(not(test))]
-pub(crate) fn take_herd_fields(handle: u64) -> Option<EeHerdFields> {
-    if handle == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = w.areas_mut();
-        let id = *store.herd_by_handle.get(&handle)?;
-        let obj = store.herds.get_mut(id)?;
-        Some(std::mem::take(&mut obj.herd))
-    })
-}
-
-/// Restores the `EeHerdFields` of a live herd into [`World::areas`](crate::world::World::areas) after mutation.
-#[cfg(not(test))]
-pub(crate) fn put_herd_fields(handle: u64, fields: EeHerdFields) {
-    if handle == 0 {
-        return;
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = w.areas_mut();
-        if let Some(&id) = store.herd_by_handle.get(&handle) {
-            if let Some(obj) = store.herds.get_mut(id) {
-                obj.herd = fields;
-            }
-        }
-    });
-}
-
 /// Runs `f` on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
 pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
@@ -749,33 +718,27 @@ pub(crate) fn town_fields_get(handle: u64) -> Option<EeTownFields> {
     with_town_fields(handle, |f| *f)
 }
 
-/// Writes back the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
+/// Runs `f` mutably on the `EeTownFields` of a live town handle owned by [`World::towns`](crate::world::World::towns).
 #[cfg(not(test))]
-pub(crate) fn town_fields_set(handle: u64, fields: EeTownFields) {
+pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFields) -> R) -> Option<R> {
     if handle == 0 {
-        return;
+        return None;
     }
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(obj) = w.towns_mut().get_mut(handle) {
-            obj.town = fields;
-        }
-    });
+    crate::world::game_hooks::with_world_mut(|w| w.towns_mut().get_mut(handle).map(|obj| f(&mut obj.town)))
 }
 
-/// Resolves an area handle's `mTiles` sparse-array pointer via [`World::areas`](crate::world::World::areas) / [`World::towns`](crate::world::World::towns).
+/// Resolves an area handle's `mTiles` sparse-array pointer via [`World::areas`](crate::world::World::areas) /
+/// [`World::towns`](crate::world::World::towns) (null for 0 or a handle the world does not hold).
 pub fn area_tiles_ptr(handle: u64) -> *mut EeSparseArray {
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    if let Some(ptr) = crate::world::game_hooks::with_world_mut(|w| {
+    crate::world::game_hooks::with_world_mut(|w| {
         w.areas_mut()
             .area_tiles_ptr(handle)
             .or_else(|| w.towns_mut().get_mut(handle).map(|obj| std::ptr::from_mut(&mut obj.area.tiles)))
-    }) {
-        return ptr;
-    }
-    // Fallback for test-constructed stack `EeAStarAreaObj`s not registered in `World`.
-    std::ptr::with_exposed_provenance_mut(handle as usize + std::mem::offset_of!(EeAStarAreaObj, tiles))
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(test)]

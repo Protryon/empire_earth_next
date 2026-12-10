@@ -32,7 +32,7 @@ use ee_render::gfx::ffi_manager::EeGfxCaptureOp;
 use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, Raster};
+use ee_render::gfx::raster::{EeGfxGeTexture, EeGfxModel, Raster};
 use ee_sim::app::capture::{
     commit as ee_app_capture_commit, ee_app_capture_active, ee_app_capture_exclusive, ee_app_capture_keeps,
     ee_app_capture_only,
@@ -400,7 +400,9 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
-        x.model_texture(model, texture as EeGfxTexture);
+        // SAFETY: the effect's graphic object's texture, kept by the object while the effect lives
+        let texture = unsafe { super::ro_models::ge_texture(texture as EeGfxGeTexture) };
+        x.model_texture(model, texture);
     }
     result as i32
 }
@@ -442,8 +444,11 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     }
     // SAFETY: the current player's record
     let sees_all = crate::gamecpp::records::pl_rts_mut(current).mSeesAll;
-    if d != 0 && !super::globals::get!(gFreeCamera) && !sees_all {
-        return if crate::gamecpp::records::dop::is_built(d as P) { 1 } else { 0 };
+    // the doppelganger crosses the manager's integer answer as its id (`to_raw`)
+    if let Some(d) = ee_sim::units::obj_fields::doppelganger_id(d as u64) {
+        if !super::globals::get!(gFreeCamera) && !sees_all {
+            return if crate::gamecpp::records::dop::is_built(d) { 1 } else { 0 };
+        }
     }
     -1
 }

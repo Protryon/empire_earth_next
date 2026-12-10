@@ -166,8 +166,12 @@ pub trait PlayerHost {
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
-    /// Moves patrol goals referencing any group in `old` onto `town`'s patrol group and dereferences `old`.
-    fn town_repatrol(&mut self, _town: i64, _old: &[i64]) {}
+    /// Moves patrol goals referencing any group in `old` onto `town`'s patrol group and dereferences `old` (through
+    /// the host's own operations; the default was an empty body that dropped the move for any host not overriding it).
+    fn town_repatrol(&mut self, town: i64, old: &[i64]) {
+        let mut call = |op: i32, io: &mut EeUnitsPlayerIo| self.call(op, io);
+        crate::units::player_split_more::town_repatrol(town, old, &mut call);
+    }
 }
 
 /// `(long)` of a float: `cvttss2si` (the integer indefinite, `c_long::MIN`, for NaN and out of range).
@@ -874,6 +878,7 @@ pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
 }
 
 /// Runs `f` on a live `World`-owned `Player` handle (placed or unplaced).
+#[track_caller]
 pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::Player) -> R) -> Option<R> {
     if player == 0 {
         return None;
@@ -882,6 +887,7 @@ pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::player::
 }
 
 /// Runs `f` mutably on a live `World`-owned `Player` handle (placed or unplaced).
+#[track_caller]
 pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
     if player == 0 {
         return None;
@@ -925,11 +931,6 @@ impl PlayerHost for FnHost {
         crate::units::rec::with_read(|t| {
             crate::units::rec::unit_view(t, unit).map(|u| crate::units::player_views::unit_info(&u)).unwrap_or_default()
         })
-    }
-
-    fn town_repatrol(&mut self, town: i64, old: &[i64]) {
-        let mut call = |op: i32, io: &mut EeUnitsPlayerIo| self.call(op, io);
-        crate::units::player_split_more::town_repatrol(town, old, &mut call);
     }
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {

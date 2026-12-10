@@ -208,7 +208,7 @@ impl Cp {
         self.with_view(|p| p.units().map(|u| u.handle()).collect()).unwrap_or_default()
     }
     fn has_tree(&self) -> bool {
-        self.with_player(|p| !p.objects.mTechnologies.is_null())
+        self.with_player(|p| p.objects.mTechnologies.is_some())
     }
     fn current_epoch(&self) -> Option<i64> {
         self.with_view(|p| p.tech_tree().map(|tree| tree.current_epoch())).flatten()
@@ -235,8 +235,8 @@ impl Cp {
     fn next_state(&self) -> *mut c_void {
         self.cp_objects().mNextState.cast()
     }
-    fn units_state(&self) -> *mut c_void {
-        self.cp_objects().mUnitsState.as_ptr()
+    fn units_state(&self) -> Option<crate::ai::units_state::UnitsStateId> {
+        self.cp_objects().mUnitsState
     }
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on()
@@ -253,7 +253,7 @@ impl Cp {
     }
     /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
     fn holds(&self, unit: u64) -> bool {
-        if unit == 0 || self.units_state().is_null() {
+        if unit == 0 || self.units_state().is_none() {
             return false;
         }
         self.holds_id(crate::cp::unit_id_of(unit))
@@ -633,7 +633,7 @@ fn tech_id(node: u64) -> i64 {
 /// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
 pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -> bool {
     let (player_id, has_tree) =
-        crate::units::player::with_player(player, |p| (p.raw_id() as u64, !p.objects.mTechnologies.is_null()))
+        crate::units::player::with_player(player, |p| (p.raw_id() as u64, p.objects.mTechnologies.is_some()))
             .expect("ee_sim::cp: null player handle");
     let epoch = node != 0 && {
         let id = tech_id(node);
@@ -769,8 +769,7 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    let units = cp.units_state();
-    if !units.is_null() {
+    if cp.units_state().is_some() {
         let now = cp.now() as i32;
         let resolved: Vec<(crate::ids::UnitId, crate::ids::UnitId)> = crate::cp::cp_world(|world| {
             swaps
@@ -835,7 +834,7 @@ pub fn ee_cp_pl_flare(player: u64, from: u64, x: i32, y: i32) {
     if cp.observer() {
         return;
     }
-    if !cp.units_state().is_null() {
+    if !cp.units_state().is_none() {
         let id = with_player_view(from, |p| p.id()).unwrap_or(0) as i32;
         crate::ai::units_bind::on_flare(cp.cp_handle(), id, (x, y));
     }

@@ -218,3 +218,11 @@ fn space_cliff_textures_are_kept_until_replaced() {
     assert_eq!(r.space_cliff_texture_count(), 2);
     assert!(take_log().is_empty(), "a frame references the ones it draws");
 }
+
+/// A tile's texture slot tiles the set's grid by its coverage.
+#[test]
+fn texture_set_slots_tile_the_grid() {
+    assert_eq!(texture_set_slot(0, 0, 4, 2, 3), (0, 0));
+    assert_eq!(texture_set_slot(5, 13, 4, 2, 3), (1, 0));
+    assert_eq!(texture_set_slot(9, 9, 4, 2, 3), (0, 2));
+}

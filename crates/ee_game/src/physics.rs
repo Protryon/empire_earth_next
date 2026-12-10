@@ -922,13 +922,17 @@ fn save_operation(
 /// tick.
 pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
     let c = SaveFile { physics: p, file: file as *mut c_void };
+    // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
+    // (it loads RTSPhysics' record, never these members)
+    let mut saved = object(p).saved;
     let result = ee_sim::units::physics_save::ee_units_physics_load(
         &c as *const SaveFile as *mut c_void,
         save_operation,
-        &mut object(p).saved,
+        &mut saved,
         version.0,
         version.1,
     );
+    object(p).saved = saved;
     if result == 0 {
         ee_physics_loaded_seed(random_seed(p));
     }
@@ -938,11 +942,9 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 /// `EEPhysics::Save`: as [`physics_load`].
 pub fn physics_save(p: usize, file: usize) -> i32 {
     let c = SaveFile { physics: p, file: file as *mut c_void };
-    ee_sim::units::physics_save::ee_units_physics_save(
-        &c as *const SaveFile as *mut c_void,
-        save_operation,
-        &object(p).saved,
-    ) as i32
+    let saved = object(p).saved;
+    ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, &saved)
+        as i32
 }
 
 static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
@@ -1179,8 +1181,8 @@ fn dump_out_of_synch(p: P, flags: u32) {
                     );
                 }
             }
-            for k in 0..4 {
-                ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k].as_ptr(), file as *mut c_void);
+            for atc in objects(player).mAirTraffic.into_iter().flatten() {
+                ee_sim::units::atc::ee_units_atc_dump(atc, file as *mut c_void);
             }
         }
         let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
@@ -1295,8 +1297,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
             continue;
         }
         for k in 0..4 {
-            // SAFETY: the player's live air traffic control
-            let atc = { ee_sim::units::atc::ee_units_atc_checksum(objects(player).mAirTraffic[k].as_ptr()) };
+            let atc = objects(player).mAirTraffic[k].map_or(0, ee_sim::units::atc::ee_units_atc_checksum);
             add(&mut sum, atc as i64);
         }
     }

@@ -8,7 +8,6 @@ use core::ptr::null_mut;
 
 use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
 use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGeModPtr, EeGeModVal, EeGeModel};
 use ee_sim::ids::ClassId;
@@ -28,6 +27,9 @@ fn with_unit_classes_mut<R>(f: impl FnOnce(&mut ee_sim::world::UnitClassTable) -
 struct UpgradeImpHost<'a> {
     upgrade: &'a mut UnitClassUpgrade,
     file: *mut c_void,
+    /// The upgrade's class and that class's projectile class (0: none), resolved before the upgrade is borrowed
+    /// from the World: `change_level` runs inside that borrow and must not take the World again.
+    classes: (P, P),
 }
 
 #[cfg(not(test))]
@@ -45,7 +47,8 @@ impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
         self.upgrade.total_cost = v;
     }
     fn change_level(&mut self, index: u32, delta: i64) {
-        change_level(self.upgrade, index as i32, delta as i32);
+        let (cls, proj) = self.classes;
+        change_level_with_classes(self.upgrade, cls, proj, index as i32, delta as i32);
     }
     fn read_levels(&mut self, out: &mut [i32; ee_sim::units::improvement::LEVELS]) -> i32 {
         sys::ee_units_save_read_levels(ee_sim::units::player_save::SaveCtx::from_ptr(self.file), out)
@@ -72,10 +75,10 @@ impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
         )
     }
     fn name_load(&mut self) -> i32 {
-        super::uwide_file_io(self.upgrade.name_rec().cast(), self.file as usize, false)
+        self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file))
     }
     fn name_save(&mut self) -> i32 {
-        super::uwide_file_io(self.upgrade.name_rec().cast(), self.file as usize, true)
+        self.upgrade.name().save(&mut ee_base::fs::CppFile(self.file))
     }
 }
 
@@ -84,7 +87,6 @@ impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
 mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
-    pub(crate) use ee_sim::units::improve::ee_units_improve_change_level_records;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
     pub(crate) use ee_sim::units::save_prim::game::{
@@ -104,26 +106,13 @@ fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
     rec::at_head_mut(cls as usize, 0)
 }
 
-fn change_level(upg: &mut UnitClassUpgrade, imp: i32, delta: i32) {
-    #[cfg(not(test))]
-    {
-        let cls = rec::class_handle(upg.links.mUnitClass);
-        let cls_links = rec::uc_links(cls);
-        let proj = rec::class_handle(cls_links.mProjectileClass);
-        change_level_with_classes(upg, cls, proj, imp, delta);
-    }
-    #[cfg(test)]
-    let _ = (upg, imp, delta);
-}
-
-#[cfg(not(test))]
 fn change_level_with_classes(upg: &mut UnitClassUpgrade, cls: P, proj: P, imp: i32, delta: i32) {
     let cls_fields = rec::uc(cls);
     let cls_links = rec::uc_links(cls);
     let proj_fields = if proj == 0 { None } else { Some(rec::uc(proj)) };
     let imps =
         if cls_links.mImprovements.is_null() { None } else { Some(rec::ref_of(cls_links.mImprovements.as_ptr())) };
-    sys::ee_units_improve_change_level_records(
+    ee_sim::units::improve::ee_units_improve_change_level_records(
         cls_fields,
         imps,
         &mut upg.fields,
@@ -333,8 +322,8 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
             EE_UNITS_UC_R_UPGRADE_REAPPLY => {
                 #[cfg(not(test))]
                 {
-                    ee_sim::world::unit_class_upgrade::with_upgrade_mut(a, |upg| {
-                        let mut host = UpgradeImpHost { upgrade: upg, file: null_mut() };
+                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(a, |upg, (c, p)| {
+                        let mut host = UpgradeImpHost { upgrade: upg, file: null_mut(), classes: (c as P, p as P) };
                         ee_sim::units::improvement::reapply(&mut host);
                     });
                 }
@@ -472,7 +461,8 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 {
                     let pl = rec::unit_player(unit_p);
                     let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                    let epoch = crate::tech_tree::objects::current_epoch(tech.raw()) as i32;
+                    let epoch =
+                        crate::tech_tree::objects::current_epoch(ee_sim::tech::tree_objects::tree_raw(tech)) as i32;
                     let rules = ee_data::ffi::game_rules();
                     let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                     let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;
@@ -527,28 +517,33 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
             1 => {
                 #[cfg(not(test))]
                 if let Some(src_levels) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels) {
-                    ee_sim::world::unit_class_upgrade::with_upgrade_mut(value as usize as u64, |dst| {
-                        let mut host = UpgradeImpHost { upgrade: dst, file: null_mut() };
-                        ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
-                    });
+                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(
+                        value as usize as u64,
+                        |dst, (c, p)| {
+                            let mut host = UpgradeImpHost { upgrade: dst, file: null_mut(), classes: (c as P, p as P) };
+                            ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
+                        },
+                    );
                 }
                 0
             }
             2 => {
-                if let Some(name_rec) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.name_rec()) {
-                    ee_uwstring_assign(name_rec, wstr::state(value as P));
-                }
+                let name = wstr::bytes(value as P);
+                ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| u.name_mut().assign_bytes(&name));
                 0
             }
             3 => {
                 #[cfg(not(test))]
                 {
                     let args = core::slice::from_raw_parts(value as *const u64, 3);
-                    let mut host = UpgradeImpHost {
-                        upgrade: &mut *upg,
-                        file: core::ptr::with_exposed_provenance_mut::<c_void>(args[0] as usize),
-                    };
-                    ee_sim::units::improvement::upgrade_load(&mut host, args[1] as u32, args[2] as u32) as u64
+                    let file = core::ptr::with_exposed_provenance_mut::<c_void>(args[0] as usize);
+                    // the load's reads are the file's (no World access) and its level changes take the classes
+                    // read here: the whole load runs on the upgrade borrowed from the World
+                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
+                        let mut host = UpgradeImpHost { upgrade: u, file, classes: (c as P, p as P) };
+                        ee_sim::units::improvement::upgrade_load(&mut host, args[1] as u32, args[2] as u32) as u64
+                    })
+                    .unwrap_or(0)
                 }
                 #[cfg(test)]
                 0
@@ -557,9 +552,11 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
                 #[cfg(not(test))]
                 {
                     let args = core::slice::from_raw_parts(value as *const u64, 3);
+                    // a save changes no level: no classes
                     let mut host = UpgradeImpHost {
                         upgrade: &mut *upg,
                         file: core::ptr::with_exposed_provenance_mut::<c_void>(args[0] as usize),
+                        classes: (0, 0),
                     };
                     ee_sim::units::improvement::upgrade_save(&mut host) as u64
                 }
@@ -583,20 +580,8 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
             7 => {
                 #[cfg(not(test))]
                 {
-                    let (cls, proj) = crate::sim_world::with_world(|w| {
-                        let Some(u) = w.upgrade(upgrade) else {
-                            return (0, 0);
-                        };
-                        let Some(c) = u.links.mUnitClass.and_then(|id| w.class(id)) else {
-                            return (0, 0);
-                        };
-                        let cls = c.as_handle() as P;
-                        let proj =
-                            c.links.mProjectileClass.and_then(|id| w.class(id)).map_or(0, |p| p.as_handle() as P);
-                        (cls, proj)
-                    });
-                    ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
-                        change_level_with_classes(u, cls, proj, arg, value as usize as isize as i32);
+                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
+                        change_level_with_classes(u, c as P, p as P, arg, value as usize as isize as i32);
                     });
                 }
                 0
@@ -610,5 +595,39 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
             ),
             _ => 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod upgrade_level_tests {
+    use super::*;
+
+    /// A level change on an upgrade borrowed from the World (UPGRADE_REAPPLY, COPY_LEVELS, CHANGE_LEVEL): its class
+    /// and projectile class are read before the borrow, so the change takes the World no second time (it panicked
+    /// as a nested World access).
+    #[test]
+    fn a_level_change_runs_inside_the_upgrade_borrow() {
+        use ee_sim::ids::ClassId;
+        let mut table = Box::<ee_data::tables::EeDataUpgradeFields>::default();
+        let (cls, proj) = crate::sim_world::with_world_mut(|w| {
+            let t = w.unit_classes_mut();
+            let mut shooter = UnitClass::new();
+            shooter.links.mProjectileClass = Some(ClassId::new(1));
+            shooter.links.mImprovements =
+                ee_sim::world::unit_class_fields::UpgradeDataHandle::from_ptr(core::ptr::from_mut(&mut *table));
+            (t.insert(ClassId::new(0), shooter), t.insert(ClassId::new(1), UnitClass::new()))
+        });
+        let upgrade = ee_sim::world::unit_class_upgrade::new_upgrade(Some(ClassId::new(0)));
+        let before = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels).unwrap();
+        let seen = ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
+            change_level_with_classes(u, c as P, p as P, 9, 1);
+            (c, p)
+        });
+        assert_eq!(seen, Some((cls, proj)));
+        let after = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels).unwrap();
+        assert_eq!(after[9], before[9] + 1);
+        drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
+        crate::sim_world::with_world_mut(|w| w.unit_classes_mut().clear());
+        drop(table);
     }
 }
