@@ -12,9 +12,11 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
+use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable};
 use crate::geom::collision::CollisionStore;
-use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::ids::{AreaId, AtcId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
@@ -73,6 +75,8 @@ pub struct World {
     /// Owned `EEGhostUnit` objects, keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_ghost`] on destroy.
     ghosts: HashMap<u64, Box<GhostObj>>,
+    /// Owned air traffic controllers (`EEAirTrafficControl`), addressed by generational [`AtcId`].
+    atcs: Arena<AtcId, EeUnitsAtc>,
 
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
@@ -97,6 +101,7 @@ impl Default for World {
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: HashMap::new(),
             ghosts: HashMap::new(),
+            atcs: Arena::new(),
             tick_count: 0,
         }
     }
@@ -592,6 +597,16 @@ impl World {
             return None;
         }
         self.ghosts.remove(&handle)
+    }
+
+    /// Shared access to the owned air-traffic-control arena.
+    pub fn atcs(&self) -> &Arena<AtcId, EeUnitsAtc> {
+        &self.atcs
+    }
+
+    /// Mutable access to the owned air-traffic-control arena.
+    pub fn atcs_mut(&mut self) -> &mut Arena<AtcId, EeUnitsAtc> {
+        &mut self.atcs
     }
 }
 
