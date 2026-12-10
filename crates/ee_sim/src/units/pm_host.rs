@@ -362,8 +362,7 @@ impl PmHost for Game {
         read_unit(obj, |u| u.physical_model.location).unwrap_or_default()
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
-        let m = flat(t);
-        cu_tiny_call(crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION, obj, Some(&m), [m[3], m[7], 0.0])
+        crate::units::u12a_small::game::set_transformation_of(obj, &t.m, true);
     }
     fn refresh_transformation(&mut self, obj: u64) {
         // `SetTransformation(mPhysicalModel.GetLocation(), true)`: the member itself (the body reads it after moving)
@@ -372,8 +371,7 @@ impl PmHost for Game {
     }
     fn set_location(&mut self, obj: u64, t: &GeTransformation) {
         // `mPhysicalModel.SetLocation(transformation)`
-        let m = flat(t);
-        cu_host(crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION, obj, m.as_ptr() as usize as u64);
+        crate::units::host_fwd::set_unit_transform(obj, t.m);
     }
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint) {
         // `SetLocation(GE3DPoint(x, y, z), true)`

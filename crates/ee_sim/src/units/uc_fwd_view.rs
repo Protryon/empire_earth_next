@@ -348,9 +348,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (Kind::Buildings, EE_UNITS_UCB_FIND_PASSENGER) => {
                 ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, u, b as u32 as i64, 0, 0)
             }
-            (Kind::Buildings, EE_UNITS_UCB_UNLOAD_BY_ID) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, u, b as u32 as i64, a as i64, 0)
-            }
             (Kind::Buildings, EE_UNITS_UCB_LOAD_CARGO) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 0, 0))
             }

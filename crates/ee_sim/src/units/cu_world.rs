@@ -610,14 +610,13 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
             s.q(EE_UNITS_CU_APPROACH_ATTACH);
             let mut from = [0.0f32; 4];
             s.h.cu(EE_UNITS_CU_GET_POSITION, unit, 0, 0, 0, &mut from);
-            let points: [[f32; 3]; 2] = [[from[0], from[1], from[2]], [to[0], to[1], to[2]]];
-            if s.h.cu(EE_UNITS_CU_BALLISTIC_PITCH, unit, 0, 0, points.as_ptr() as usize as i64, &mut [0.0; 4]) == 0 {
+            if !s.h.ballistic_pitch(unit, [from[0], from[1], from[2]], [to[0], to[1], to[2]]) {
                 return false;
             }
             if s.yes(EE_UNITS_CU_FIRES_OVER_WALLS) {
                 return true;
             }
-            return s.qabc(EE_UNITS_CU_LINE_BLOCKED, Blocker::out(&mut Blocker::default()), x, y) == 0;
+            return !s.h.line_blocked(unit, x, y);
         }
     }
     let range = f32::from_bits(h.cu(EE_UNITS_CU_STATS_RANGE, unit, 0, 0, 0, &mut [0.0; 4]) as u32);
@@ -1050,14 +1049,14 @@ pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64) -> u64 
     0
 }
 
-/// `UnloadCargoByID(id, location)`: the cargo unit of an id unloaded at the location (a `GETransformation*`);
-/// what `UnloadCargoAt` answers, or 0.
-pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: u64) -> u64 {
+/// `UnloadCargoByID(id, location)`: the cargo unit of an id unloaded at the location; what `UnloadCargoAt` answers,
+/// or 0.
+pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
     let s = &mut S { h, unit };
     let count = s.q(EE_UNITS_CU_NUM_CARGO_UNITS);
     for i in 0..count {
         if id == s.qb(EE_UNITS_CU_CARGO_ID_AT, i) {
-            return s.qab(EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX, location, i) as u64;
+            return s.h.unload_cargo_at_index(unit, i, location) as u64;
         }
     }
     0
@@ -1184,7 +1183,6 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
             0
         }
         EE_UNITS_CU_DO_FIND_PASSENGER => find_passenger(h, unit, a) as i64,
-        EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID => unload_cargo_by_id(h, unit, a, ub) as i64,
         EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER => {
             let mut range = *RELOAD_RANGE.lock().unwrap_or_else(|e| e.into_inner());
             set_random_reload_timer(h, unit, a, &mut range);

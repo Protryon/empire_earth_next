@@ -196,12 +196,7 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             let yaw = GeTransformation { m: *placement }.orientation().yaw;
             adj.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
             *adjusted = adj.m;
-            crate::units::u12a_small::game::call(
-                crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
-                [target, std::ptr::from_mut(adjusted) as usize as u64],
-                [1, 0],
-                [adj.m[0][3], adj.m[1][3], 0.0],
-            );
+            crate::units::u12a_small::game::set_transformation_of(target, adjusted, true);
             0
         }
         UcTypedOp::BaseCreateAt { class, m, player_flag, creator, .. } => crate::units::uc_create::game::call(
@@ -240,6 +235,9 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             let r = crate::units::ucn_noted::turn_gate_part(&mut t, direction as i32, index as i32) as i64;
             *m = t.m;
             r
+        }
+        UcTypedOp::UnloadById { unit, m, cargo_id, .. } => {
+            crate::units::cu_body::game::unload_cargo_by_id_matrix(unit, cargo_id as u32 as i64, m) as i64
         }
     }
 }

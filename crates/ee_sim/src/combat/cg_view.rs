@@ -197,17 +197,7 @@ pub(crate) fn cg_location(unit: u64) -> [[f32; 4]; 4] {
 
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
 pub(crate) fn cg_set_transformation(unit: u64, m: &ee_base::math::types::GeTransformation) {
-    let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
-    crate::units::u12a_small::game::ee_units_cu_tiny(
-        w,
-        p(unit),
-        core::ptr::from_ref(m).cast(),
-        1,
-        0,
-        m.m[0][3],
-        m.m[1][3],
-        0.0,
-    );
+    crate::units::u12a_small::game::set_transformation_of(unit, &m.m, true);
 }
 
 /// `EEQueryRead`'s plain reads of `object`.
