@@ -1623,3 +1623,62 @@ fn a_built_model_draws_as_the_ge_model_the_same_calls_made() {
         assert_eq!(built.materials.len(), ge.materials.len());
     }
 }
+
+/// The record a load makes (R4.5b step 4) holds what the load left in the GE model's arrays, node for node.
+#[test]
+fn the_loaded_record_equals_the_ge_arrays() {
+    unsafe fn check(p: *mut EeGeModel) {
+        let m = &*p;
+        let info = m.info();
+        assert_eq!(cppobj::ustr(m.name).text_bytes(), info.name.as_slice());
+        assert_eq!(m.center, info.center);
+        assert_eq!((m.frame_count, m.lod_count), (info.frame_count(), info.lod_count));
+        assert_eq!((m.polygon_count, m.vertex_count), (info.polygon_count, info.vertex_count));
+        assert_eq!(m.tag_count as usize, info.tag_count());
+        for f in 0..m.frame_count as usize {
+            assert_eq!(m.internal.as_ref().unwrap()[f], info.internal(f).unwrap(), "frame {f}");
+            assert_eq!(m.boxes.as_ref().unwrap()[f], info.bounding_box(f).unwrap(), "frame {f}");
+            assert_eq!(m.radii.as_ref().unwrap()[f], info.radius(f).unwrap(), "frame {f}");
+            let tags = m.frame_tags.as_ref().unwrap()[f];
+            for t in 0..m.tag_count as usize {
+                let ge = (!tags.is_null()).then(|| *tags.add(t));
+                assert_eq!(ge, info.tag_point(t, f), "frame {f} tag {t}");
+            }
+        }
+        for t in 0..m.tag_count as usize {
+            let name = cppobj::ustr(cppobj::str_at(m.tag_point_names, t)).text_bytes();
+            assert_eq!(name, info.tag_point_names[t].as_slice());
+        }
+        assert_eq!(m.material_count as usize, info.materials.len());
+        for (i, mi) in info.materials.iter().enumerate() {
+            let mat = cppobj::counted::<EeGeMat>(m.material_handles()[i]);
+            assert_eq!(cppobj::ustr(ee_ge_mat_name(&*mat) as usize).text_bytes(), mi.name.as_slice());
+            let file = cppobj::ustr(cppobj::str_at(m.texture_filenames, i)).text_bytes();
+            assert_eq!(file, mi.texture_filename.as_slice());
+            assert_eq!(ee_ge_mat_get(mat, EeGeMatField::TextureIndex, 0), mi.texture_index);
+            assert_eq!(ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0), mi.vertex_start);
+            assert_eq!(ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0), mi.vertex_length);
+            for (lod, &(start, length)) in mi.lod_ranges.iter().enumerate() {
+                assert_eq!(ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod as u32), start);
+                assert_eq!(ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod as u32), length);
+            }
+        }
+        assert_eq!(m.sub_count as usize, info.sub_models.len());
+        for (i, &sub) in m.sub_model_handles().iter().enumerate() {
+            assert_eq!(sub != 0, info.sub_model(i).is_some(), "sub-model {i}");
+            if sub != 0 {
+                let s = cppobj::counted::<EeGeModel>(sub);
+                assert!(std::sync::Arc::ptr_eq((*s).info(), info.sub_model(i).unwrap()));
+                assert!(std::sync::Arc::ptr_eq(&(*s).info().parent().unwrap(), info));
+                check(s);
+            }
+        }
+    }
+    let (root, shared) = crate::openformats::model_info::tests::sample();
+    // SAFETY: real_array_host backs every GE array, material and string of the test's model
+    unsafe {
+        let (_, p) = load_real_ge_model(&root, &shared);
+        assert!((*p).info().parent().is_none());
+        check(p);
+    }
+}

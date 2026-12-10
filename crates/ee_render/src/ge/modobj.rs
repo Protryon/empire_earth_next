@@ -29,6 +29,7 @@ use crate::ge::material::{ee_ge_mat_get, ee_ge_mat_name, ee_ge_mat_set, ee_ge_ma
 use crate::ge::model_ffi::EeGeSharedFrames;
 use crate::ge::model_geom;
 use crate::ge::model_store::CemModel;
+use crate::openformats::model_info::ModelInfo;
 use crate::geval::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
@@ -286,6 +287,9 @@ pub struct EeGeModel {
     /// and fraction of it and of its sub-models (sparse `NodeOverride`s), kept until set again as the original's
     /// fields were. The raster table's setters write it ([`Self::with_root_draw`]); the draw reads it whole.
     draw: crate::renderer::model_store::ModelDrawState,
+    /// The model's facts as loaded (R4.5b step 4: the readers' record, GE-free; a constructed model's until
+    /// `store_loaded`, a sub-model's its root's node).
+    info: std::sync::Arc<ModelInfo>,
     #[cfg(test)]
     mesh_key_computes: u32,
 }
@@ -591,6 +595,7 @@ impl EeGeModel {
             static_loaded: false,
             cached_mesh_key: None,
             draw: crate::renderer::model_store::ModelDrawState::default(),
+            info: ModelInfo::constructed(),
             #[cfg(test)]
             mesh_key_computes: 0,
         }
@@ -976,6 +981,7 @@ impl EeGeModel {
         // static via `Renderer::register_static_loaded` (while headless `ee-sim`, which never draws, allocates nothing).
         if self.parent == 0 {
             self.static_loaded = true;
+            self.attach_info(ModelInfo::from_cem(model, shared));
         }
         if self.parent == 0 {
             let old_static = self.render_model_id.take();
@@ -995,6 +1001,20 @@ impl EeGeModel {
             });
         }
         model.result
+    }
+
+    /// The record of this node and of its sub-models (theirs its own sub-models' nodes, by slot).
+    ///
+    /// # Safety
+    /// The model's sub-models are live.
+    unsafe fn attach_info(&mut self, info: std::sync::Arc<ModelInfo>) {
+        for i in 0..self.sub_count {
+            let sub = at(&self.subs, i);
+            if let (true, Some(node)) = (sub != 0, info.sub_model(i as usize)) {
+                (*self.obj(sub)).attach_info(std::sync::Arc::clone(node));
+            }
+        }
+        self.info = info;
     }
 
     /// `LoadTexturesForScreen`: each material's texture for one screen (none first; then the file's, point MIP
@@ -1751,6 +1771,11 @@ impl EeGeModel {
     }
     pub fn is_static_loaded(&self) -> bool {
         self.static_loaded
+    }
+
+    /// The model's facts as loaded (the readers' record: R4.5b step 4).
+    pub fn info(&self) -> &std::sync::Arc<ModelInfo> {
+        &self.info
     }
 
     /// The draw state the draws set on this model as a root ([`Self::with_root_draw`]).
