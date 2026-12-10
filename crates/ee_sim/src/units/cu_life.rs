@@ -559,12 +559,12 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
             && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, other as i64) != 0
             && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, unit as i64) != 0,
     };
-    s.qabc(EE_UNITS_CU_COMPLEX_COPY, &input as *const EeUnitsComplexCopyIn as usize as u64, 0, other as i64);
+    s.h.complex_copy([unit, other], 0, Some(&input));
     s.q(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND);
     s.qa(EE_UNITS_CU_COPY_LAST_MAP_POSITION, other);
     s.qa(EE_UNITS_CU_COPY_U0DC, other);
     s.qa(EE_UNITS_CU_COPY_COMMAND, other);
-    s.qabc(EE_UNITS_CU_COMPLEX_COPY, 0, 1, other as i64);
+    s.h.complex_copy([unit, other], 1, None);
     s.qa(EE_UNITS_CU_MOVE_PASSENGERS, other);
     s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
     let mut i = 0;
@@ -592,7 +592,7 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
     // the original assigns each of the other unit's containers to itself, which clears them
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS, other);
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AFFECTING, other);
-    s.qabc(EE_UNITS_CU_COMPLEX_COPY, 0, 2, other as i64);
+    s.h.complex_copy([unit, other], 2, None);
     s.qa(EE_UNITS_CU_COPY_HOME_BASE, other);
     let base = s.obj(EE_UNITS_CU_HOME_BASE);
     if base != 0 {
@@ -661,7 +661,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
         cloakable: has_class && s.yes(EE_UNITS_CU_CLASS_CLOAKABLE),
         paid_for: has_class && !s.yes(EE_UNITS_CU_IS_LAND_BUILDING),
     };
-    s.qa(EE_UNITS_CU_COMPLEX_RESET, &input as *const EeUnitsComplexResetIn as usize as u64);
+    s.h.complex_reset(unit, &input);
     let behavior = if has_class {
         s.obj(EE_UNITS_CU_CLASS_BEHAVIOR)
     } else {
@@ -954,8 +954,8 @@ pub fn is_next_to_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64)
     }
     // the original's local point vector (units round 14: the body's, was a C++ scratch static)
     let mut points: Vec<crate::units::uu_tiles::Tile> = Vec::new();
-    for ring in [EE_UNITS_CU_SCRATCH_SQUARE_RING, EE_UNITS_CU_SCRATCH_RING_CORNERS] {
-        s.qb(ring, &mut points as *mut Vec<crate::units::uu_tiles::Tile> as usize as i64);
+    for corners in [false, true] {
+        s.h.scratch_ring(unit, corners, &mut points);
         if points.iter().any(|p| x == i64::from(p[0]) && y == i64::from(p[1])) {
             return true;
         }

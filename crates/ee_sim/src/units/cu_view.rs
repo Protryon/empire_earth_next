@@ -25,8 +25,6 @@ use crate::world::unit_fields::{
 };
 use crate::world::WorldRead;
 
-/// `kCivPowerInsurance`
-const KCIV_POWER_INSURANCE: i32 = 45;
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
@@ -1913,61 +1911,18 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_GRAPHIC_LAST_FRAME => {
             rec::with_graphic_fields(a, |g| ulong(g.mLastFrames[b as usize])).unwrap_or(0)
         }
-        // Remaining raw-pointer ops: EeUnitsAtc,
-        // EePhysicsSwapList, and caller-provided out/in pointers (Blocker, GeTransformation, Vec<Tile>,
-        // EeTechCivPower, EeUnitsComplexResetIn/CopyIn).
+        EE_UNITS_CU_ATC_CARGO => {
+            let kind = with_the_class(|cls| long(cls.fields.mAirTrafficType));
+            atc::with_atc(crate::units::uc_view::player_atc(u.player(), kind), |a| a.cargo(b as i32) as i64)
+                .unwrap_or(0)
+        }
+        // Remaining raw-pointer ops: EePhysicsSwapList (from player_body) and GeTransformation copy (from cu_create_init).
         // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did.
         _ => unsafe {
             match op {
-                EE_UNITS_CU_ATC_CARGO => {
-                    let kind = with_the_class(|cls| long(cls.fields.mAirTrafficType));
-                    (*player_atc(u.player(), kind)).cargo(b as i32) as i64
-                }
-                // units round 16 (fork B): `EEIsLineToUnitBlocked(a, unit, &b->unit, &b->x, &b->y)`
-                EE_UNITS_CU_LINE_FROM_BLOCKED => {
-                    let out = pm::<i32>(b as u64);
-                    let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
-                        a,
-                        unit,
-                        &mut *pm::<u64>(b as u64),
-                        &mut *out.byte_add(std::mem::size_of::<usize>()),
-                        &mut *out.byte_add(std::mem::size_of::<usize>()).add(1),
-                    );
-                    i64::from(blocked != 0)
-                }
-                // units round 14: the bodies' own copies of a transformation (Init's placement), IsNextToTile's rings
-                // into the body's tiles, Kill's insurance power record (were C++ scratch statics)
+                // units round 14: the bodies' own copies of a transformation (Init's placement)
                 EE_UNITS_CU_TRANSFORMATION_COPY => {
                     *pm::<[[f32; 4]; 4]>(b as u64) = *pc::<[[f32; 4]; 4]>(a);
-                    0
-                }
-                EE_UNITS_CU_SCRATCH_SQUARE_RING | EE_UNITS_CU_SCRATCH_RING_CORNERS => {
-                    let (x, y, size) =
-                        rec::with_unit_class(unit, |u, cls| (u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
-                            .unwrap_or((0, 0, 0));
-                    *pm::<Vec<crate::units::uu_tiles::Tile>>(b as u64) = if op == EE_UNITS_CU_SCRATCH_SQUARE_RING {
-                        crate::units::uu_ffi::square_ring(x, y, size, size, true)
-                    } else {
-                        crate::units::uu_ffi::ring_corners(0, x, y, size, size, true)
-                    };
-                    0
-                }
-                EE_UNITS_CU_GET_INSURANCE => {
-                    let found = crate::tech::civ::tables().power(KCIV_POWER_INSURANCE).copied();
-                    *pm::<crate::tech::civ::EeTechCivPower>(b as u64) = found.unwrap_or_default();
-                    i64::from(found.is_some())
-                }
-                EE_UNITS_CU_COMPLEX_RESET => {
-                    crate::units::unit_bulk::ee_units_complex_reset(&mut *u.cx(), &*(a as usize as *const _));
-                    0
-                }
-                EE_UNITS_CU_COMPLEX_COPY => {
-                    crate::units::unit_bulk::ee_units_complex_copy(
-                        b as u32,
-                        &mut *u.cx(),
-                        &*U(c as u64).cx(),
-                        (a as usize as *const crate::units::unit_bulk::EeUnitsComplexCopyIn).as_ref(),
-                    );
                     0
                 }
                 // the physics' swaps (ee_game physics.rs EePhysicsSwapList, game core round 27: the (old, new) pairs'

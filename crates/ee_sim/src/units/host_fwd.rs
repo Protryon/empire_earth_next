@@ -597,21 +597,9 @@ fn behavior(i: i64) -> usize {
     ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
 }
 
-/// `gWorld.mGhostUnitsLock->Enter()` / `Leave()` (an ee_base section)
+/// `gWorld.mGhostUnitsLock->Enter()` / `Leave()` (owned by `ee_game`)
 fn ghost_lock(enter: bool) -> i64 {
-    with_world_read(|t| {
-        if let Some(w) = crate::world::WorldView::global(t) {
-            let lock = w.fields().get().mGhostUnitsLock.cast::<ee_base::ts::EeTsSection>().cast_const();
-            // SAFETY: live world fields record and its live lock
-            unsafe {
-                if enter {
-                    ee_base::ts::ee_ts_section_enter(lock)
-                } else {
-                    ee_base::ts::ee_ts_section_leave(lock)
-                }
-            }
-        }
-    });
+    (crate::host::game().g_ghost_lock)(enter);
     0
 }
 
@@ -2197,8 +2185,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
     };
     let unit_call =
         |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
-    let body =
-        |what: i32, u: u64, x: i64, y: i64| crate::units::cu_body::game::ee_units_cu_body(what, p(u), x, y, 0);
+    let body = |what: i32, u: u64, x: i64, y: i64| crate::units::cu_body::game::ee_units_cu_body(what, p(u), x, y, 0);
     Some(match op {
         EE_UNITS_UB_DESELECT => {
             crate::units::group_host::selection_call(player_of(a), 7, (complex_of(a), 0), &[], (false, false));
@@ -2248,20 +2235,13 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
         EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)
             .map_or(0, |n| crate::tech::tree_objects::unit_class(n, c as u32 as usize) as i64),
         EE_UNITS_UB_SET_GATHER_GOAL => {
-            let goal = goal_calls::ee_units_goal_new_io(
-                K::kGoalGather as u8,
-                false,
-                rg::EE_UNITS_GOAL_NEW_GATHER,
-                b,
-                0,
-                None,
-            );
+            let goal =
+                goal_calls::ee_units_goal_new_io(K::kGoalGather as u8, false, rg::EE_UNITS_GOAL_NEW_GATHER, b, 0, None);
             crate::units::goals::ee_units_unit_set_goal(a, goal as usize as u64, false, 0);
             0
         }
         EE_UNITS_UB_SET_REPAIR_GOAL => {
-            let goal =
-                goal_calls::ee_units_goal_new_io(4, false, rg::EE_UNITS_GOAL_NEW_BUILD, player_of(b), b, None);
+            let goal = goal_calls::ee_units_goal_new_io(4, false, rg::EE_UNITS_GOAL_NEW_BUILD, player_of(b), b, None);
             crate::units::goals::ee_units_unit_set_goal(a, goal as usize as u64, false, 0);
             0
         }
@@ -2291,8 +2271,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             let cal = (crate::host::game().ee_units_g_calamity_class)(
                 crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0) as u32,
             );
-            (crate::host::game().ee_units_g_calamity_class_fields)(cal as usize as u64)
-                .map_or(0, |c| c.mRange as i64)
+            (crate::host::game().ee_units_g_calamity_class_fields)(cal as usize as u64).map_or(0, |c| c.mRange as i64)
         }
         EE_UNITS_UB_POSITION => {
             let pos = unit_position(a);
@@ -2319,9 +2298,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             f[2] = v.z * s;
             0
         }
-        EE_UNITS_UB_TRANSFORMATION_POSITION
-        | EE_UNITS_UB_TRANSFORMATION_MATRIX
-        | EE_UNITS_UB_SET_LOCATION => {
+        EE_UNITS_UB_TRANSFORMATION_POSITION | EE_UNITS_UB_TRANSFORMATION_MATRIX | EE_UNITS_UB_SET_LOCATION => {
             // SAFETY: caller's contract: `a`/`b`/`c` are live row-major 4x4 transformation matrix pointers.
             unsafe {
                 match op {
@@ -2373,7 +2350,8 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             crate::units::cu_body::game::unload_cargo_at_matrix(a, c as u32 as i64, &OFF_MAP)
         }
         EE_UNITS_UB_TAKE_GARRISON => {
-            let (count, pop) = with_unit(b, |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation)).unwrap_or((0, 0));
+            let (count, pop) =
+                with_unit(b, |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation)).unwrap_or((0, 0));
             let initial = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mInitialGarrisonCount).unwrap_or(0);
             body(crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON, a, (count - initial) as i64, pop as i64);
             0
@@ -2414,9 +2392,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
         // the hot-key groups (group_host.rs; an EEGroup is its record)
         EE_UNITS_UB_GROUP_AT => group(a, c) as usize as i64,
         EE_UNITS_UB_GROUP_NUM_UNITS => crate::units::group_host::ee_units_group_len(pm(a)) as i64,
-        EE_UNITS_UB_GROUP_UNIT => {
-            crate::units::group_host::ee_units_group_unit(pm(a), c as u32 as i32) as usize as i64
-        }
+        EE_UNITS_UB_GROUP_UNIT => crate::units::group_host::ee_units_group_unit(pm(a), c as u32 as i32) as usize as i64,
         EE_UNITS_UB_GROUP_ADD => {
             crate::units::group_host::ee_units_group_do(pm(a), 0, p(b));
             0
@@ -2435,9 +2411,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
         EE_UNITS_UB_NEXT_PART => crate::units::rec::with_units(|units| {
             units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mNextPart))
         }) as i64,
-        EE_UNITS_UB_TECH_NUM_CLASSES => {
-            crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0)
-        }
+        EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
         EE_UNITS_UB_PART_LEFT_OUT => i64::from(
             crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
@@ -2492,9 +2466,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             })
         })
         .unwrap_or(0) as u32 as i64,
-        EE_UNITS_UB_PENDING_UNIT => {
-            (crate::host::game().ee_rts_player_pending_unit)(p(a), c as u32) as usize as i64
-        }
+        EE_UNITS_UB_PENDING_UNIT => (crate::host::game().ee_rts_player_pending_unit)(p(a), c as u32) as usize as i64,
         EE_UNITS_UB_QUEUE_SWAP => {
             (crate::host::game().ee_physics_queue_unit_swap)(p(physics()), p(a), p(b));
             0

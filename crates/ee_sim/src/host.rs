@@ -269,6 +269,8 @@ pub struct GameHost {
     pub g_sight_updates_enabled: fn() -> bool,
     /// `gGhostUnitsChanged = v`
     pub g_set_ghost_units_changed: fn(bool),
+    /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
+    pub g_ghost_lock: fn(bool),
     /// `gCameraFollowing`
     pub g_camera_following: fn() -> *mut bool,
     /// `gMiniMap`
