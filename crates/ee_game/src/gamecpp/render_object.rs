@@ -652,6 +652,7 @@ fn load_cliff_textures() {
         mip_levels_to_drop: 0,
         frame_format: 0,
         volatility: 1,
+        use_pack: true,
         has_alpha: true,
         mip_maps: true,
         alpha_mode: RO_STAGE_MODULATE as u32,

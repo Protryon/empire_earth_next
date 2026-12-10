@@ -289,6 +289,7 @@ fn texture_load(load: &EeGfxGobjLoad, has_alpha: bool, mip_maps: bool, drop: i32
         mip_levels_to_drop: drop as u32,
         frame_format: 0,
         volatility: 1,
+        use_pack: true,
         has_alpha,
         mip_maps,
         alpha_mode: STAGE_OP_MODULATE,

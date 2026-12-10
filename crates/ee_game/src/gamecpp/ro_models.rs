@@ -154,12 +154,12 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
 }
 
 /// Draws a single standalone model through `Pass::Models` with caller-supplied [`ModelDrawState`] and optional
-/// `GETexture` override (bypassing per-frame `GEModel` transform/frame/material reads). Used by
+/// texture override (the renderer's; bypassing per-frame `GEModel` transform/frame/material reads). Used by
 /// `screens/cu_direct.rs::cu_model_draw` (the right-click command-target arrow).
 pub fn draw_model_with_state(
     model: ee_render::gfx::raster::EeGfxModel,
     draw: ee_render::renderer::model_store::ModelDrawState,
-    texture: *mut std::ffi::c_void,
+    texture: ee_render::gfx::raster::EeGfxTexture,
     detail: f32,
     screen: u32,
     orthographic: bool,
@@ -452,7 +452,7 @@ mod live {
                 mip_maps: load.mip_maps,
                 drop_levels: load.mip_levels_to_drop as i32,
                 frame_format: load.frame_format,
-                use_pack: true,
+                use_pack: load.use_pack,
             };
             let pack = texture_files::with_pack(|p| p.clone());
             let path = crate::gamecpp::globals::get!(gDataPath) as usize;
@@ -634,7 +634,7 @@ mod live {
     pub(super) fn draw_model_with_state(
         model: EeGfxModel,
         mut draw: ModelDrawState,
-        texture: *mut std::ffi::c_void,
+        texture: EeGfxTexture,
         detail: f32,
         screen: u32,
         orthographic: bool,
@@ -645,16 +645,12 @@ mod live {
         let sampler = current_sampler();
         let (_, dx7) = rast::rasterizer_objects();
 
-        // SAFETY: the live rasterizer and its screen, the control's live texture
-        let state = unsafe {
-            if draw.materials.is_empty() && !texture.is_null() {
-                draw.materials.push(MaterialDrawOverride {
-                    texture: Some(super::ge_texture(texture).material()),
-                    ..MaterialDrawOverride::default()
-                });
-            }
-            ge_model_state(dx7, screen, 0).0
-        };
+        if draw.materials.is_empty() && !texture.is_none() {
+            draw.materials
+                .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
+        }
+        // SAFETY: the live rasterizer and its screen
+        let state = unsafe { ge_model_state(dx7, screen, 0).0 };
         with_renderer(|r| {
             let r_ = viewport.view_rectangle;
             let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);

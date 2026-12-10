@@ -725,6 +725,7 @@ pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option
         mip_levels_to_drop: super::records::settings().mTerrainMIPLevelsToDrop as u32,
         frame_format: 0,
         volatility: 1,
+        use_pack: true,
         has_alpha: terrain_fields(terrain as P).mHasAlpha,
         mip_maps: true,
         alpha_mode: DB_STAGE_MODULATE as u32,

@@ -172,6 +172,8 @@ pub struct EeGfxTextureLoad {
     pub frame_format: u32,
     /// `mSurfaceVolatility`
     pub volatility: u32,
+    /// `mUseTexturePack`: the texture pack's file when the pack is on and has it (`texture_files`)
+    pub use_pack: bool,
     /// `mHasAlpha`, `mCreateMIPMaps`
     pub has_alpha: bool,
     pub mip_maps: bool,
@@ -193,6 +195,7 @@ impl EeGfxTextureLoad {
             mip_levels_to_drop: 0,
             frame_format: 0,
             volatility: 1,
+            use_pack: true,
             has_alpha: true,
             mip_maps: true,
             alpha_mode: STAGE_OP_MODULATE,

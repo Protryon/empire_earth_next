@@ -649,8 +649,8 @@ pub(crate) fn quick_save_set_load(action: usize) {
 pub(crate) fn cu_set_listener(cu: usize, listener: usize) {
     with_rec!(cu, CommandUnits, CuO, |r| r.mListener = ui(listener))
 }
-pub(crate) fn cu_set_texture(cu: usize, texture: usize) {
-    with_rec!(cu, CommandUnits, CuO, |r| r.mTexture = ui(texture))
+pub(crate) fn cu_set_texture(cu: usize, texture: u64) {
+    with_rec!(cu, CommandUnits, CuO, |r| r.mTexture = texture)
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     with_rec!(ui, UserInterface, UiF, |r| r.mIconBarUpdatePosted = false)
