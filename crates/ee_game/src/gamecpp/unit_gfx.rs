@@ -67,7 +67,7 @@ pub fn ee_units_tag_op(op: u8, handle: u64, index: usize) -> (u64, usize) {
 }
 
 /// An opaque `EeGfxTagPoint*`'s model and index (`mModel`, `mIndex`; none for none).
-pub fn ee_units_tag_point_model(point: u64) -> Option<(ModelHandle, u32)> {
+pub fn tag_point_model(point: u64) -> Option<(ModelHandle, u32)> {
     if point == 0 {
         return None;
     }
@@ -77,8 +77,8 @@ pub fn ee_units_tag_point_model(point: u64) -> Option<(ModelHandle, u32)> {
 
 /// An opaque `EeGfxTagPoint*`'s chain at `frame`: its model's internal transform, then each parent's up to the root
 /// (the model's record: R4.5b step 6, not the model links).
-pub fn ee_units_tag_chain(point: u64, frame: u32) -> Vec<[[f32; 4]; 4]> {
-    let Some((model, _)) = ee_units_tag_point_model(point) else { return Vec::new() };
+pub fn tag_chain(point: u64, frame: u32) -> Vec<[[f32; 4]; 4]> {
+    let Some((model, _)) = tag_point_model(point) else { return Vec::new() };
     effect_reads::model_info(Some(model)).chain_at(frame as usize).into_iter().map(|t| t.m).collect()
 }
 
