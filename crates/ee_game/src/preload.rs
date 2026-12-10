@@ -199,7 +199,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     crate::screens::ui_objects::ui_set_load_progress(0.0);
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
     if !skip_game_media {
-        crate::gamecpp::startup::ee_gamecpp_startup_load_media();
+        crate::gamecpp::with_world_read_lock(crate::gamecpp::startup::ee_gamecpp_startup_load_media);
     }
     let load_type = crate::gamecpp::records::lobby_options().mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;

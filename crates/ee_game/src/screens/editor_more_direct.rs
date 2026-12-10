@@ -732,6 +732,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCREENS_SELTX_SET_CLASS_MEDIA => {
+                let _world = crate::gamecpp::WorldReadGuard::acquire();
                 crate::preload::set_unit_class_media(p[1], a[0]);
                 0
             }

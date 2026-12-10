@@ -1573,7 +1573,11 @@ pub(crate) fn ustring_load_file(us: *mut ee_base::ustring::EeUString, file: P) -
 
 /// Acquires or releases `gWorld.mLock` for reading.
 pub(crate) fn world_read_lock(lock: bool) {
-    let l = ts_lock(records::g_rts().mLock as P);
+    let p = records::g_rts().mLock as P;
+    if p == 0 {
+        return;
+    }
+    let l = ts_lock(p);
     if lock {
         l.read_lock(&ee_base::ts::PlatHost);
     } else {
@@ -1583,12 +1587,58 @@ pub(crate) fn world_read_lock(lock: bool) {
 
 /// Acquires or releases `gWorld.mLock` for writing.
 pub(crate) fn world_write_lock(lock: bool) {
-    let l = ts_lock(records::g_rts().mLock as P);
+    let p = records::g_rts().mLock as P;
+    if p == 0 {
+        return;
+    }
+    let l = ts_lock(p);
     if lock {
         l.write_lock(&ee_base::ts::PlatHost);
     } else {
         l.write_unlock(&ee_base::ts::PlatHost);
     }
+}
+
+/// RAII shared read guard on `gWorld.mLock` / `WorldCell`: acquires a read lock only when the lock
+/// exists and the calling thread does not already hold a read or write guard on `World`.
+pub(crate) struct WorldReadGuard {
+    acquired: bool,
+}
+
+impl WorldReadGuard {
+    pub(crate) fn acquire() -> Self {
+        #[cfg(test)]
+        {
+            Self { acquired: false }
+        }
+        #[cfg(not(test))]
+        {
+            let lock = records::g_rts().mLock as P;
+            if lock == 0 {
+                return Self { acquired: false };
+            }
+            let (reads, writes) = ee_base::ts::held::held(lock);
+            if reads > 0 || writes > 0 {
+                return Self { acquired: false };
+            }
+            world_read_lock(true);
+            Self { acquired: true }
+        }
+    }
+}
+
+impl Drop for WorldReadGuard {
+    fn drop(&mut self) {
+        if self.acquired {
+            world_read_lock(false);
+        }
+    }
+}
+
+/// Runs `f` while holding a scoped shared read guard on `World`.
+pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
+    let _guard = WorldReadGuard::acquire();
+    f()
 }
 
 /// Enters or leaves `gWorld.mGhostUnitsLock`.

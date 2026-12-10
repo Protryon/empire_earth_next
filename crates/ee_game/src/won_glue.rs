@@ -314,7 +314,9 @@ pub fn ee_app_won_glue_init() {
 fn eegame_layer(op: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
     use ee_won_lobby::eegame::EeWonEeGameOp as G;
     match op {
-        G::NumMapTypes => Some(ee_sim::rmap::object::ee_rmap_generator_count() as isize),
+        G::NumMapTypes => {
+            Some(crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count) as isize)
+        }
         G::VersionChecksum => Some(crate::gamecpp::globals::get!(gBinaryChecksum) as isize),
         // `NewGUIStringData(StringToWString(std::string(gGameVersion), -1))` (no reference; R6 WON round 52)
         G::VersionTextNew => {
@@ -635,10 +637,9 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             }
             // the map type: a generator's name, a name's generator
             Op::OptionMapTypeGenerator => {
-                let name = ee_sim::rmap::object::ee_rmap_generator_text(a as u32, false);
-                // SAFETY: the generator's NUL-ended name ("" past the table)
-                let name = { std::ffi::CStr::from_ptr(name) }.to_bytes();
-                crate::gamecpp::preferences::set_text(lobby_options_ptr() + gobj::OPT_MAP_TYPE, true, name);
+                let name =
+                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_cstr(a as u32, false));
+                crate::gamecpp::preferences::set_text(lobby_options_ptr() + gobj::OPT_MAP_TYPE, true, name.as_bytes());
                 0
             }
             Op::MapIndexClear => {
@@ -648,7 +649,9 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             Op::OptGetMapTypeIndex => {
                 let mut index = MAP_INDEX.load(Ordering::Relaxed) as u32;
                 let name = crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE);
-                if let Some(found) = ee_sim::rmap::object::find_generator_index(&name) {
+                if let Some(found) =
+                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::find_generator_index(&name))
+                {
                     index = found;
                 }
                 MAP_INDEX.store(index as usize, Ordering::Relaxed);
@@ -1115,9 +1118,14 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         let game_form = || direct::form_by_id(ui(), 30) as isize;
         let mouse = || get!(gMouse) as usize;
         let map_name = |i: isize| {
-            let p = ee_sim::rmap::object::ee_rmap_generator_text(i as u32, true);
-            // SAFETY: the generator's live NUL-ended name (NULL past the table)
-            lobby_game::held_utf8(if p.is_null() { &[] } else { { std::ffi::CStr::from_ptr(p) }.to_bytes() })
+            let count = crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count);
+            if (i as u32) >= count {
+                lobby_game::held_utf8(&[])
+            } else {
+                let text =
+                    crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_cstr(i as u32, true));
+                lobby_game::held_utf8(text.as_bytes())
+            }
         };
         let w = |x: isize| x as *mut c_void;
         Some(match op {
@@ -1140,7 +1148,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::PostReturnFromGame => glue(GL::PostAction, return_from_game as *const () as isize),
             Op::PostStartHostedGame => glue(GL::PostAction, start_hosted_game as *const () as isize),
             // the random map types
-            Op::NumMapTypes => ee_sim::rmap::object::ee_rmap_generator_count() as isize,
+            Op::NumMapTypes => {
+                crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count) as isize
+            }
             Op::MapTypeTextHeld => map_name(a),
             Op::ComboAddMapType => {
                 let t = map_name(b);

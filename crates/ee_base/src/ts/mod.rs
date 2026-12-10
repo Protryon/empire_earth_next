@@ -337,9 +337,11 @@ impl EeTsLock {
             self.reading.set(host);
         }
         self.reading.wait(host, EE_TS_WAIT_INFINITE);
+        held::note(std::ptr::from_ref(self) as usize, 1, 0);
     }
     /// The last reader closes reading and lets writers in.
     pub fn read_unlock(&self, host: &impl Host) {
+        held::note(std::ptr::from_ref(self) as usize, -1, 0);
         if self.readers.fetch_sub(1, Relaxed).wrapping_sub(1) == 0 {
             self.reading.clear(host);
             self.no_readers.set(host);
@@ -348,8 +350,10 @@ impl EeTsLock {
     pub fn write_lock(&self, host: &impl Host) {
         self.write.enter(host);
         self.no_readers.wait(host, EE_TS_WAIT_INFINITE);
+        held::note(std::ptr::from_ref(self) as usize, 0, 1);
     }
     pub fn write_unlock(&self, host: &impl Host) {
+        held::note(std::ptr::from_ref(self) as usize, 0, -1);
         self.no_readers.set(host);
         self.write.leave(host);
     }
@@ -919,24 +923,20 @@ pub unsafe fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> i32 {
 /// `lock` is live.
 pub unsafe fn ee_ts_lock_read(lock: *const EeTsLock) {
     (*lock).read_lock(&PlatHost);
-    held::note(lock as usize, 1, 0);
 }
 /// # Safety
 /// `lock` is live.
 pub unsafe fn ee_ts_lock_read_unlock(lock: *const EeTsLock) {
-    held::note(lock as usize, -1, 0);
     (*lock).read_unlock(&PlatHost)
 }
 /// # Safety
 /// `lock` is live.
 pub unsafe fn ee_ts_lock_write(lock: *const EeTsLock) {
     (*lock).write_lock(&PlatHost);
-    held::note(lock as usize, 0, 1);
 }
 /// # Safety
 /// `lock` is live.
 pub unsafe fn ee_ts_lock_write_unlock(lock: *const EeTsLock) {
-    held::note(lock as usize, 0, -1);
     (*lock).write_unlock(&PlatHost)
 }
 

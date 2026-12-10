@@ -117,6 +117,7 @@ pub unsafe fn ee_gamecpp_picker_pick(
     prefer_resources: i32,
     reference: bool,
 ) -> *mut c_void {
+    let _world = super::WorldReadGuard::acquire();
     let picker = picker as P;
     picker_lock(picker, true);
     let unit = find_unit(picker, point as *const Ge2DPoint, prefer_resources);
@@ -130,6 +131,7 @@ pub unsafe fn ee_gamecpp_picker_pick(
 /// Picks a unit from `gUnitPicker` at screen point `at`.
 #[cfg(not(test))]
 pub(crate) fn pick_default_at(at: [f32; 2], prefer_resources: i32, reference: bool) -> P {
+    let _world = super::WorldReadGuard::acquire();
     let picker = unit_picker();
     picker_lock(picker, true);
     let unit = find_unit(picker, at.as_ptr() as *const Ge2DPoint, prefer_resources);
@@ -475,6 +477,7 @@ pub fn unit_picker() -> P {
 /// # Safety
 /// `rectangle` is a readable `GERectangle`, `player` a live player or null.
 pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: i32) -> Vec<u32> {
+    let _world = super::WorldReadGuard::acquire();
     let mut ids: Vec<u32> = Vec::new();
     let mut planes = [Ge3DPlane::default(); 6];
     let models = collision_models();
