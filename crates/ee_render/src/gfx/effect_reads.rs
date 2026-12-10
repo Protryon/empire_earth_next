@@ -555,11 +555,9 @@ impl Ask<'_> {
         }
         out
     }
-    /// `gWorld.GetNumGhostUnits()`
+    /// `gWorld.GetNumGhostUnits()` (the world's own read: not under another world access, which would nest)
     pub fn ghost_units(&self) -> u32 {
-        ee_sim::world::game_hooks::with_world(|world| {
-            ee_sim::world::WorldView::from_world(world).map_or(0, |w| w.ghost_units_len() as u32)
-        })
+        ee_sim::app::ghosts::count() as u32
     }
     /// `mUnit->GetPosition()` (`EEUnit::GetPosition`, a virtual: a complex unit's location, else its tile's centre on
     /// its tile's height)
