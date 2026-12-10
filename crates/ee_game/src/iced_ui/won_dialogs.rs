@@ -1,4 +1,4 @@
-//! WON Multiplayer Modals, Direct Connect, Options, Launch Wait & Saved-Game File Dialogs
+//! WON Multiplayer Modals, Direct Connect, Launch Wait & Saved-Game File Dialogs
 //! (Phase 2.4c, `docs/progress/iced-migration-plan.md`) in iced.
 //!
 //! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views behind
@@ -8,20 +8,18 @@
 //!    `ee_won_lobby::dialogs` validation (`5000..=65535` and not clashing with the active game port).
 //! 3. [`PasswordDialog`] & [`AddFriendDialog`]: Masked password prompt & add-friend username prompt.
 //! 4. [`ChooseNetworkAdapterDialog`]: Selectable adapter list with Default (`0`), local interfaces, and Unknown fallback.
-//! 5. [`LobbyOptionsDialog`]: the lobby's options (`LobbyOptions`: games in progress, auto ping, sounds, music,
-//!    confirmations, the dirty-word filter, anonymity) and the friends & ignore lists.
-//! 6. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): Per-player connection status rows, progress bar, Abort Launch & Leave Game.
-//! 7. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
-//! 8. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
+//! 5. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): Per-player connection status rows, progress bar, Abort Launch & Leave Game.
+//! 6. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
+//! 7. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
 //!
 //! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `ee_won_lobby::lobbystrings`); a dialog's own
 //! title and details (a status wait's, a message box's) come with it from the lobby.
 
-use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, SkinnedToggle, UiRenderer};
+use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
-use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
+use iced_widget::{button, column, container, image, row, text, text_input, Space, Stack};
 
-use super::theme::{self, ControlSkins, DESIGN};
+use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
 use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
 use super::won::skin::{
@@ -60,44 +58,6 @@ const ADAPTER_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
     "won_adapter_row_13",
     "won_adapter_row_14",
     "won_adapter_row_15",
-];
-
-const FRIEND_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
-    "won_opts_friend_0",
-    "won_opts_friend_1",
-    "won_opts_friend_2",
-    "won_opts_friend_3",
-    "won_opts_friend_4",
-    "won_opts_friend_5",
-    "won_opts_friend_6",
-    "won_opts_friend_7",
-    "won_opts_friend_8",
-    "won_opts_friend_9",
-    "won_opts_friend_10",
-    "won_opts_friend_11",
-    "won_opts_friend_12",
-    "won_opts_friend_13",
-    "won_opts_friend_14",
-    "won_opts_friend_15",
-];
-
-const IGNORE_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
-    "won_opts_ignore_0",
-    "won_opts_ignore_1",
-    "won_opts_ignore_2",
-    "won_opts_ignore_3",
-    "won_opts_ignore_4",
-    "won_opts_ignore_5",
-    "won_opts_ignore_6",
-    "won_opts_ignore_7",
-    "won_opts_ignore_8",
-    "won_opts_ignore_9",
-    "won_opts_ignore_10",
-    "won_opts_ignore_11",
-    "won_opts_ignore_12",
-    "won_opts_ignore_13",
-    "won_opts_ignore_14",
-    "won_opts_ignore_15",
 ];
 
 const CONNECT_ROW_KEYS: [&str; MAX_CONNECT_PROBES] = [
@@ -147,9 +107,8 @@ pub struct Texts {
     pub name: String,
     pub password: String,
     pub username_prompt: String,
-    /// `LobbyGlobal.Options`, `.Advanced`, `.DirectConnect`
+    /// `LobbyGlobal.Options`, `.DirectConnect`
     pub options: String,
-    pub advanced: String,
     pub direct_connect: String,
     /// `DirectConnectDialog.Title`, `.Name`, `.Address`; `DirectConnectionOptionsCtrl.Connect`
     pub direct_connect_title: String,
@@ -174,23 +133,6 @@ pub struct Texts {
     pub adapter_ip: String,
     pub adapter_default: String,
     pub adapter_unknown: String,
-    /// `LobbyOptions.CommonOptionsTitle`, `.ShowGamesInProgress`, `.AutoPingGames`, `.LobbySoundEffects`,
-    /// `.LobbyMusic`, `.StagingSoundEffects`, `.ShowConfirmations`, `.ChatSoundEffects`, `.FilterDirtyWords`,
-    /// `.AnonymousToFriends`, `.RestoreDefaults`
-    pub common_options: String,
-    pub show_games_in_progress: String,
-    pub auto_ping_games: String,
-    pub lobby_sound_effects: String,
-    pub lobby_music: String,
-    pub staging_sound_effects: String,
-    pub show_confirmations: String,
-    pub chat_sound_effects: String,
-    pub filter_dirty_words: String,
-    pub anonymous_to_friends: String,
-    pub restore_defaults: String,
-    /// `UserListTabCtrl.Friends`, `UserListCtrl.Ignore`
-    pub friends: String,
-    pub ignore: String,
     /// `EELobbyConnectDialog.Title`, `.LeaveGame`, `.AbortLaunch`
     pub connect_title: String,
     pub leave_game: String,
@@ -236,7 +178,6 @@ impl Texts {
             password: get("LobbyGlobal", "Password"),
             username_prompt: get("LobbyGlobal", "UsernamePrompt"),
             options: get("LobbyGlobal", "Options"),
-            advanced: get("LobbyGlobal", "Advanced"),
             direct_connect: get("LobbyGlobal", "DirectConnect"),
             direct_connect_title: get("DirectConnectDialog", "Title"),
             direct_connect_name: get("DirectConnectDialog", "Name"),
@@ -255,19 +196,6 @@ impl Texts {
             adapter_ip: get("ChooseNetworkAdapterDialog", "AdapterIP"),
             adapter_default: get("ChooseNetworkAdapterDialog", "Default"),
             adapter_unknown: get("ChooseNetworkAdapterDialog", "Unknown"),
-            common_options: get("LobbyOptions", "CommonOptionsTitle"),
-            show_games_in_progress: get("LobbyOptions", "ShowGamesInProgress"),
-            auto_ping_games: get("LobbyOptions", "AutoPingGames"),
-            lobby_sound_effects: get("LobbyOptions", "LobbySoundEffects"),
-            lobby_music: get("LobbyOptions", "LobbyMusic"),
-            staging_sound_effects: get("LobbyOptions", "StagingSoundEffects"),
-            show_confirmations: get("LobbyOptions", "ShowConfirmations"),
-            chat_sound_effects: get("LobbyOptions", "ChatSoundEffects"),
-            filter_dirty_words: get("LobbyOptions", "FilterDirtyWords"),
-            anonymous_to_friends: get("LobbyOptions", "AnonymousToFriends"),
-            restore_defaults: get("LobbyOptions", "RestoreDefaults"),
-            friends: get("UserListTabCtrl", "Friends"),
-            ignore: get("UserListCtrl", "Ignore"),
             connect_title: get("EELobbyConnectDialog", "Title"),
             leave_game: get("EELobbyConnectDialog", "LeaveGame"),
             abort_launch: get("EELobbyConnectDialog", "AbortLaunch"),
@@ -305,7 +233,6 @@ impl Texts {
             &self.password,
             &self.username_prompt,
             &self.options,
-            &self.advanced,
             &self.direct_connect,
             &self.direct_connect_title,
             &self.direct_connect_name,
@@ -324,19 +251,6 @@ impl Texts {
             &self.adapter_ip,
             &self.adapter_default,
             &self.adapter_unknown,
-            &self.common_options,
-            &self.show_games_in_progress,
-            &self.auto_ping_games,
-            &self.lobby_sound_effects,
-            &self.lobby_music,
-            &self.staging_sound_effects,
-            &self.show_confirmations,
-            &self.chat_sound_effects,
-            &self.filter_dirty_words,
-            &self.anonymous_to_friends,
-            &self.restore_defaults,
-            &self.friends,
-            &self.ignore,
             &self.connect_title,
             &self.leave_game,
             &self.abort_launch,
@@ -374,8 +288,6 @@ const STATUS_CONNECTING_COLOR: Color = Color::from_rgb8(240, 205, 90);
 const STATUS_TIMEOUT_COLOR: Color = Color::from_rgb8(238, 154, 64);
 const STATUS_FAILED_COLOR: Color = Color::from_rgb8(230, 88, 88);
 const ROW_SELECTED_BG: Color = Color::from_rgba(0.14, 0.30, 0.56, 0.85);
-const ROW_HOVER_BG: Color = Color::from_rgba(0.18, 0.24, 0.36, 0.65);
-const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.55);
 const INPUT_BG: Color = Color::from_rgba(0.04, 0.05, 0.08, 0.88);
 const MODAL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.68);
 
@@ -453,7 +365,6 @@ struct BoxButton {
     on_press: Message,
     rect: [f32; 4],
 }
-const RECT_LARGE_MODAL: [f32; 4] = [112.0, 72.0, 912.0, 696.0];
 
 // =====================================================================================================================
 // 1. Direct Connect Dialog
@@ -666,83 +577,7 @@ impl ChooseNetworkAdapterDialog {
 }
 
 // =====================================================================================================================
-// 5. Lobby Options / Preferences Dialog
-// =====================================================================================================================
-
-/// Active tab inside [`LobbyOptionsDialog`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OptionsTab {
-    /// `LobbyOptions.CommonOptionsTitle`
-    #[default]
-    General,
-    /// `LobbyGlobal.Advanced`: the chat's options
-    Chat,
-    /// `UserListTabCtrl.Friends`: the friends and ignore lists
-    Friends,
-}
-
-/// Persisted WON Lobby preferences edited in [`LobbyOptionsDialog`] (aligned with `ee_won_lobby::prefsobj`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LobbyPreferences {
-    pub show_games_in_progress: bool,
-    pub lobby_sound_effects: bool,
-    pub lobby_music: bool,
-    pub chat_sound_effects: bool,
-    pub staging_sound_effects: bool,
-    pub show_confirmations: bool,
-    pub auto_ping_games: bool,
-    pub filter_dirty_words: bool,
-    pub anonymous_to_friends: bool,
-    pub friends: Vec<String>,
-    pub ignored: Vec<String>,
-}
-
-impl Default for LobbyPreferences {
-    fn default() -> Self {
-        LobbyPreferences {
-            show_games_in_progress: true,
-            lobby_sound_effects: true,
-            lobby_music: true,
-            chat_sound_effects: true,
-            staging_sound_effects: true,
-            show_confirmations: true,
-            auto_ping_games: true,
-            filter_dirty_words: true,
-            anonymous_to_friends: false,
-            friends: Vec::new(),
-            ignored: Vec::new(),
-        }
-    }
-}
-
-/// Lobby Options / Preferences modal.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LobbyOptionsDialog {
-    pub active_tab: OptionsTab,
-    pub prefs: LobbyPreferences,
-    pub friend_input: String,
-    pub selected_friend: Option<usize>,
-    pub ignore_input: String,
-    pub selected_ignore: Option<usize>,
-}
-
-impl LobbyOptionsDialog {
-    pub fn new(prefs: LobbyPreferences) -> Self {
-        let selected_friend = (!prefs.friends.is_empty()).then_some(0);
-        let selected_ignore = (!prefs.ignored.is_empty()).then_some(0);
-        LobbyOptionsDialog {
-            active_tab: OptionsTab::General,
-            prefs,
-            friend_input: String::new(),
-            selected_friend,
-            ignore_input: String::new(),
-            selected_ignore,
-        }
-    }
-}
-
-// =====================================================================================================================
-// 6. Launch / Connection Wait Dialog (EELobbyConnectDialog)
+// 5. Launch / Connection Wait Dialog (EELobbyConnectDialog)
 // =====================================================================================================================
 
 /// Per-player peer connection state during game launch.
@@ -836,7 +671,7 @@ impl ConnectWaitDialog {
 }
 
 // =====================================================================================================================
-// 7. Lobby Saved-Game File Dialog (EELobbyFileDialog)
+// 6. Lobby Saved-Game File Dialog (EELobbyFileDialog)
 // =====================================================================================================================
 
 /// Lobby Saved-Game File modal (`EELobbyFileDialog`): the saved games' names (the lobby lists each `.ees` file of
@@ -864,7 +699,7 @@ impl LobbyFileDialog {
 }
 
 // =====================================================================================================================
-// 8. Status, OK/Cancel, Yes/No & Error Modals
+// 7. Status, OK/Cancel, Yes/No & Error Modals
 // =====================================================================================================================
 
 /// Blocking status modal (`StatusDialog`), optionally cancellable.
@@ -957,7 +792,6 @@ pub enum WonDialog {
     Password(PasswordDialog),
     AddFriend(AddFriendDialog),
     ChooseNetworkAdapter(ChooseNetworkAdapterDialog),
-    LobbyOptions(LobbyOptionsDialog),
     ConnectWait(ConnectWaitDialog),
     LobbyFile(LobbyFileDialog),
     Status(StatusDialog),
@@ -1020,28 +854,6 @@ pub enum Message {
     AdapterSelect(usize),
     AdapterConfirm,
     AdapterCancel,
-    // Lobby Options
-    OptionsSelectTab(OptionsTab),
-    OptionsToggleShowInProgress,
-    OptionsToggleLobbySfx,
-    OptionsToggleLobbyMusic,
-    OptionsToggleChatSfx,
-    OptionsToggleStagingSfx,
-    OptionsToggleConfirmations,
-    OptionsToggleAutoPing,
-    OptionsToggleProfanityFilter,
-    OptionsToggleAnonymous,
-    OptionsFriendInputChanged(String),
-    OptionsSelectFriend(usize),
-    OptionsAddFriend,
-    OptionsRemoveFriend,
-    OptionsIgnoreInputChanged(String),
-    OptionsSelectIgnore(usize),
-    OptionsAddIgnore,
-    OptionsRemoveIgnore,
-    OptionsRestoreDefaults,
-    OptionsSave,
-    OptionsCancel,
     // Connect Wait
     ConnectAbortLaunch,
     ConnectLeaveGame,
@@ -1071,7 +883,6 @@ pub enum Action {
     SubmitPassword(String),
     AddFriend(String),
     SelectNetworkAdapter(u32),
-    SaveLobbyOptions(LobbyPreferences),
     /// The connect dialog's one button (Abort Launch for the host, Leave Game for a player): the dialog ends
     /// cancelled; the lobby then cancels the launch or leaves the game.
     AbortLaunch,
@@ -1102,7 +913,6 @@ impl Action {
 pub struct Assets {
     pub(super) won: WonSkinAssets,
     button: ButtonSkin,
-    controls: ControlSkins,
     /// The lobby's fonts (`_LobbyResource.cfg`: the option buttons' MediumFont, the lists' DefaultFont, the
     /// dialogs' TitleFont)
     fonts: LobbyFonts,
@@ -1114,7 +924,6 @@ impl Assets {
         Assets {
             won: WonSkinAssets::synthetic(),
             button: theme::synthetic_gold_button_skin(),
-            controls: theme::synthetic_control_skins(),
             fonts: LobbyFonts::for_language("en"),
         }
     }
@@ -1122,8 +931,7 @@ impl Assets {
     pub fn load() -> Result<Assets, String> {
         let won = WonSkinAssets::load()?;
         let button = theme::load_gold_button_skin()?;
-        let controls = theme::load_control_skins()?;
-        Ok(Assets { won, button, controls, fonts: LobbyFonts::installed() })
+        Ok(Assets { won, button, fonts: LobbyFonts::installed() })
     }
 }
 
@@ -1271,114 +1079,6 @@ impl WonDialogsScreen {
             }
             (WonDialog::ChooseNetworkAdapter(_), Message::AdapterCancel) => vec![Action::DismissDialog],
 
-            // ---- Lobby Options
-            (WonDialog::LobbyOptions(d), Message::OptionsSelectTab(tab)) => {
-                d.active_tab = tab;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleShowInProgress) => {
-                d.prefs.show_games_in_progress = !d.prefs.show_games_in_progress;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleLobbySfx) => {
-                d.prefs.lobby_sound_effects = !d.prefs.lobby_sound_effects;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleLobbyMusic) => {
-                d.prefs.lobby_music = !d.prefs.lobby_music;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleChatSfx) => {
-                d.prefs.chat_sound_effects = !d.prefs.chat_sound_effects;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleStagingSfx) => {
-                d.prefs.staging_sound_effects = !d.prefs.staging_sound_effects;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleConfirmations) => {
-                d.prefs.show_confirmations = !d.prefs.show_confirmations;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleAutoPing) => {
-                d.prefs.auto_ping_games = !d.prefs.auto_ping_games;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleProfanityFilter) => {
-                d.prefs.filter_dirty_words = !d.prefs.filter_dirty_words;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsToggleAnonymous) => {
-                d.prefs.anonymous_to_friends = !d.prefs.anonymous_to_friends;
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsFriendInputChanged(v)) => {
-                d.friend_input = v.chars().take(32).collect();
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsSelectFriend(idx)) => {
-                if idx < d.prefs.friends.len() {
-                    d.selected_friend = Some(idx);
-                }
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsAddFriend) => {
-                let name = d.friend_input.trim().to_owned();
-                if !name.is_empty() && !d.prefs.friends.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
-                    d.prefs.friends.push(name);
-                    d.selected_friend = Some(d.prefs.friends.len() - 1);
-                    d.friend_input.clear();
-                }
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsRemoveFriend) => {
-                if let Some(idx) = d.selected_friend {
-                    if idx < d.prefs.friends.len() {
-                        d.prefs.friends.remove(idx);
-                        d.selected_friend =
-                            if d.prefs.friends.is_empty() { None } else { Some(idx.min(d.prefs.friends.len() - 1)) };
-                    }
-                }
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsIgnoreInputChanged(v)) => {
-                d.ignore_input = v.chars().take(32).collect();
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsSelectIgnore(idx)) => {
-                if idx < d.prefs.ignored.len() {
-                    d.selected_ignore = Some(idx);
-                }
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsAddIgnore) => {
-                let name = d.ignore_input.trim().to_owned();
-                if !name.is_empty() && !d.prefs.ignored.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
-                    d.prefs.ignored.push(name);
-                    d.selected_ignore = Some(d.prefs.ignored.len() - 1);
-                    d.ignore_input.clear();
-                }
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsRemoveIgnore) => {
-                if let Some(idx) = d.selected_ignore {
-                    if idx < d.prefs.ignored.len() {
-                        d.prefs.ignored.remove(idx);
-                        d.selected_ignore =
-                            if d.prefs.ignored.is_empty() { None } else { Some(idx.min(d.prefs.ignored.len() - 1)) };
-                    }
-                }
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsRestoreDefaults) => {
-                let friends = d.prefs.friends.clone();
-                let ignored = d.prefs.ignored.clone();
-                d.prefs = LobbyPreferences { friends, ignored, ..LobbyPreferences::default() };
-                Vec::new()
-            }
-            (WonDialog::LobbyOptions(d), Message::OptionsSave) => vec![Action::SaveLobbyOptions(d.prefs.clone())],
-            (WonDialog::LobbyOptions(_), Message::OptionsCancel) => vec![Action::DismissDialog],
-
             // ---- Connect Wait
             (WonDialog::ConnectWait(d), Message::ConnectAbortLaunch) => {
                 if d.is_host {
@@ -1476,7 +1176,6 @@ impl WonDialogsScreen {
             WonDialog::Password(d) => self.push_password(&mut layers, d, size, sx, sy),
             WonDialog::AddFriend(d) => self.push_add_friend(&mut layers, d, size, sx, sy),
             WonDialog::ChooseNetworkAdapter(d) => self.push_choose_adapter(&mut layers, d, size, sx, sy),
-            WonDialog::LobbyOptions(d) => self.push_lobby_options(&mut layers, d, size, sx, sy),
             WonDialog::ConnectWait(d) => self.push_connect_wait(&mut layers, d, size, sx, sy),
             WonDialog::LobbyFile(d) => self.push_lobby_file(&mut layers, d, size, sx, sy),
             WonDialog::Status(d) => self.push_status(&mut layers, d, size, sx, sy),
@@ -1982,294 +1681,6 @@ impl WonDialogsScreen {
         self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32
     }
 
-    fn push_lobby_options<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        d: &'a LobbyOptionsDialog,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_LARGE_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
-        let t = &self.texts;
-        let tab_btn = |tab: OptionsTab, key: &'static str, label: &str| -> Element<'_, Message, R> {
-            let mut skin =
-                theme::flat_button_skin(if d.active_tab == tab { 0.85 } else { 0.50 }, (13.0 * sy).max(10.0));
-            if d.active_tab == tab {
-                skin.border_color = TITLE_GOLD;
-                skin.text_color = TITLE_GOLD;
-            }
-            FlatButton::new(skin, key, label).on_press(Message::OptionsSelectTab(tab)).into()
-        };
-
-        let tabs_row = row![
-            container(tab_btn(OptionsTab::General, "won_opts_tab_general", &t.common_options))
-                .width(Length::FillPortion(1))
-                .height(Length::Fixed(32.0 * sy)),
-            Space::new().width(8.0 * sx),
-            container(tab_btn(OptionsTab::Chat, "won_opts_tab_chat", &t.advanced))
-                .width(Length::FillPortion(1))
-                .height(Length::Fixed(32.0 * sy)),
-            Space::new().width(8.0 * sx),
-            container(tab_btn(OptionsTab::Friends, "won_opts_tab_social", &t.friends))
-                .width(Length::FillPortion(1))
-                .height(Length::Fixed(32.0 * sy)),
-        ];
-
-        let mut check_skin = self.assets.controls.checkbox.clone();
-        check_skin.text_size = (13.0 * sy).max(10.0);
-        check_skin.icon_size = (16.0 * sy).max(12.0);
-
-        let tab_content: Element<'_, Message, R> = match d.active_tab {
-            OptionsTab::General => column![
-                toggle_row(
-                    &check_skin,
-                    "won_opts_show_in_progress",
-                    &t.show_games_in_progress,
-                    d.prefs.show_games_in_progress,
-                    Message::OptionsToggleShowInProgress,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_auto_ping",
-                    &t.auto_ping_games,
-                    d.prefs.auto_ping_games,
-                    Message::OptionsToggleAutoPing,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_lobby_sfx",
-                    &t.lobby_sound_effects,
-                    d.prefs.lobby_sound_effects,
-                    Message::OptionsToggleLobbySfx,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_lobby_music",
-                    &t.lobby_music,
-                    d.prefs.lobby_music,
-                    Message::OptionsToggleLobbyMusic,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_staging_sfx",
-                    &t.staging_sound_effects,
-                    d.prefs.staging_sound_effects,
-                    Message::OptionsToggleStagingSfx,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_confirmations",
-                    &t.show_confirmations,
-                    d.prefs.show_confirmations,
-                    Message::OptionsToggleConfirmations,
-                    sy
-                ),
-            ]
-            .spacing(8.0 * sy)
-            .width(Length::Fill)
-            .into(),
-            OptionsTab::Chat => column![
-                toggle_row(
-                    &check_skin,
-                    "won_opts_chat_sfx",
-                    &t.chat_sound_effects,
-                    d.prefs.chat_sound_effects,
-                    Message::OptionsToggleChatSfx,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_profanity",
-                    &t.filter_dirty_words,
-                    d.prefs.filter_dirty_words,
-                    Message::OptionsToggleProfanityFilter,
-                    sy
-                ),
-                toggle_row(
-                    &check_skin,
-                    "won_opts_anon",
-                    &t.anonymous_to_friends,
-                    d.prefs.anonymous_to_friends,
-                    Message::OptionsToggleAnonymous,
-                    sy
-                ),
-            ]
-            .spacing(8.0 * sy)
-            .width(Length::Fill)
-            .into(),
-            OptionsTab::Friends => {
-                let small_flat = theme::flat_button_skin(0.65, (12.0 * sy).max(9.0));
-                let friend_col = self.view_social_list(
-                    &t.friends,
-                    &d.prefs.friends,
-                    d.selected_friend,
-                    &d.friend_input,
-                    "won_opts_friend_input",
-                    "won_opts_friend_add",
-                    "won_opts_friend_remove",
-                    &FRIEND_ROW_KEYS,
-                    Message::OptionsFriendInputChanged,
-                    Message::OptionsSelectFriend,
-                    Message::OptionsAddFriend,
-                    Message::OptionsRemoveFriend,
-                    &small_flat,
-                    sx,
-                    sy,
-                    font_bold,
-                    font_norm,
-                );
-                let ignore_col = self.view_social_list(
-                    &t.ignore,
-                    &d.prefs.ignored,
-                    d.selected_ignore,
-                    &d.ignore_input,
-                    "won_opts_ignore_input",
-                    "won_opts_ignore_add",
-                    "won_opts_ignore_remove",
-                    &IGNORE_ROW_KEYS,
-                    Message::OptionsIgnoreInputChanged,
-                    Message::OptionsSelectIgnore,
-                    Message::OptionsAddIgnore,
-                    Message::OptionsRemoveIgnore,
-                    &small_flat,
-                    sx,
-                    sy,
-                    font_bold,
-                    font_norm,
-                );
-                row![friend_col, Space::new().width(16.0 * sx), ignore_col]
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into()
-            }
-        };
-
-        let content_panel = container(tab_content)
-            .padding([14.0 * sy, 16.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(list_box_style);
-
-        let flat_skin = theme::flat_button_skin(0.68, (13.0 * sy).max(10.0));
-        let defaults_btn = FlatButton::new(flat_skin, "won_opts_defaults", t.restore_defaults.clone())
-            .on_press(Message::OptionsRestoreDefaults);
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let save_btn =
-            SkinnedButton::new(btn_skin.clone(), "won_opts_save", t.ok.clone()).on_press(Message::OptionsSave);
-        let cancel_btn =
-            SkinnedButton::new(btn_skin, "won_opts_cancel", t.cancel.clone()).on_press(Message::OptionsCancel);
-
-        let body = column![
-            centered_title(&t.options, sy, font_bold),
-            Space::new().height(10.0 * sy),
-            tabs_row,
-            Space::new().height(10.0 * sy),
-            content_panel,
-            Space::new().height(14.0 * sy),
-            row![
-                container(defaults_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(38.0 * sy)),
-                Space::new().width(Length::Fill),
-                container(save_btn).width(Length::Fixed(152.0 * sx)).height(Length::Fixed(38.0 * sy)),
-                Space::new().width(16.0 * sx),
-                container(cancel_btn).width(Length::Fixed(152.0 * sx)).height(Length::Fixed(38.0 * sy)),
-            ]
-            .align_y(alignment::Vertical::Center),
-        ]
-        .padding([20.0 * sy, 26.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn view_social_list<'a, R: UiRenderer + 'static>(
-        &'a self,
-        title: &'a str,
-        entries: &'a [String],
-        selected: Option<usize>,
-        input_val: &'a str,
-        input_key: &'static str,
-        add_key: &'static str,
-        remove_key: &'static str,
-        row_keys: &'static [&'static str; MAX_LIST_PROBES],
-        on_input: fn(String) -> Message,
-        on_select: fn(usize) -> Message,
-        on_add: Message,
-        on_remove: Message,
-        btn_skin: &ee_iced::FlatButtonSkin,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
-        let mut rows_col = column![].spacing(3.0 * sy).width(Length::Fill);
-        for (idx, name) in entries.iter().enumerate() {
-            let is_sel = selected == Some(idx);
-            let row_view = row![text(name.clone())
-                .size((13.0 * sy).max(10.0))
-                .font(if is_sel { font_bold } else { font_norm })
-                .color(Color::WHITE)]
-            .padding([4.0 * sy, 8.0 * sx]);
-            let btn = selectable_row_button(row_view, is_sel, idx % 2 == 1, on_select(idx));
-            let item: Element<'_, Message, R> =
-                if let Some(&key) = row_keys.get(idx) { ProbeWrap::new(key, name.clone(), btn).into() } else { btn };
-            rows_col = rows_col.push(item);
-        }
-
-        let edit = ProbeWrap::new(
-            input_key,
-            input_val.to_owned(),
-            text_input("", input_val)
-                .on_input(on_input)
-                .on_submit(on_add.clone())
-                .size((12.0 * sy).max(10.0))
-                .font(font_norm)
-                .padding([4.0 * sy, 6.0 * sx])
-                .style(input_style),
-        );
-
-        let mut add_btn = FlatButton::new(btn_skin.clone(), add_key, self.texts.add.clone());
-        if !input_val.trim().is_empty() {
-            add_btn = add_btn.on_press(on_add);
-        }
-        let mut remove_btn = FlatButton::new(btn_skin.clone(), remove_key, self.texts.remove.clone());
-        if selected.is_some() {
-            remove_btn = remove_btn.on_press(on_remove);
-        }
-
-        column![
-            text(title.to_owned()).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(4.0 * sy),
-            container(scrollable(rows_col).width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding([4.0 * sy, 4.0 * sx])
-                .style(list_box_style),
-            Space::new().height(6.0 * sy),
-            container(edit).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
-            Space::new().height(6.0 * sy),
-            row![
-                container(add_btn).width(Length::FillPortion(1)).height(Length::Fixed(28.0 * sy)),
-                Space::new().width(6.0 * sx),
-                container(remove_btn).width(Length::FillPortion(1)).height(Length::Fixed(28.0 * sy)),
-            ],
-        ]
-        .width(Length::FillPortion(1))
-        .height(Length::Fill)
-        .into()
-    }
-
     /// The lobby's EELobbyConnectDialog: the seated players' lines (the ready, searching or failed image and the
     /// name) over its one button (the dialog's default), Abort Launch for the host, Leave Game for a player; no
     /// close button (the lobby hides it: the player must press the button). Measured at 1024 x 768.
@@ -2691,61 +2102,6 @@ fn centered_title<'a, R: UiRenderer + 'static>(title: &str, sy: f32, font: Font)
     container(text(title.to_owned()).size((20.0 * sy).max(12.0)).font(font).color(TITLE_GOLD))
         .width(Length::Fill)
         .align_x(alignment::Horizontal::Center)
-        .into()
-}
-
-fn toggle_row<'a, R: UiRenderer + 'static>(
-    skin: &ee_iced::ToggleSkin,
-    key: &'static str,
-    label: &str,
-    checked: bool,
-    on_press: Message,
-    sy: f32,
-) -> Element<'a, Message, R> {
-    container(SkinnedToggle::new(skin.clone(), key, label, checked).on_press(on_press))
-        .height(Length::Fixed(24.0 * sy))
-        .into()
-}
-
-fn list_box_style(_theme: &iced_core::Theme) -> container::Style {
-    container::Style {
-        background: Some(INPUT_BG.into()),
-        border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-        ..Default::default()
-    }
-}
-
-fn selectable_row_button<'a, R: UiRenderer + 'static>(
-    content: impl Into<Element<'a, Message, R>>,
-    selected: bool,
-    alt: bool,
-    on_press: Message,
-) -> Element<'a, Message, R> {
-    button(content)
-        .on_press(on_press)
-        .width(Length::Fill)
-        .padding(0)
-        .style(move |_, status| {
-            let bg = if selected {
-                ROW_SELECTED_BG
-            } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                ROW_HOVER_BG
-            } else if alt {
-                ROW_ALT_BG
-            } else {
-                Color::TRANSPARENT
-            };
-            button::Style {
-                background: Some(bg.into()),
-                text_color: Color::WHITE,
-                border: Border {
-                    color: if selected { TITLE_GOLD } else { Color::TRANSPARENT },
-                    width: if selected { 1.0 } else { 0.0 },
-                    radius: 0.0.into(),
-                },
-                ..Default::default()
-            }
-        })
         .into()
 }
 

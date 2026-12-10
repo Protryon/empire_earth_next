@@ -13,7 +13,14 @@
 //!   every end stands on the loading screen, its bars full and "Waiting for players", until `on` 0 lets it go on.
 //!   The ui-state line `loadhold <set> <reached>`.
 //!
-//! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held` (poll.rs).
+//! - `commhold <form> 0 <pt>` (test profile): the server's communications ticks let the physics run no further than
+//!   the server's physics tick `pt` (the tick that reaches it carries only the PTs up to it, the ticks after it
+//!   none; they still go out, with their inputs); 0 lets them carry ticks again. An input given while the
+//!   simulation is halted is a message for the server's latest communications tick, which runs on in real time:
+//!   under this hold that tick stands at `pt`, so the input executes at `pt` in every run (the iced exercise's quit
+//!   to the post-game summary: the summary's end time and timeline). The ui-state line `commhold <pt> <server pt>`.
+//!
+//! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held`, `comm-held` (poll.rs).
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
@@ -36,6 +43,35 @@ pub fn holds(ticks_done: u64) -> bool {
 #[cfg(not(test))]
 pub fn physics_held() -> bool {
     HALT_AT.load(Ordering::SeqCst) != u64::MAX && crate::physics::ticks_done().is_some_and(holds)
+}
+
+/// `commhold`: the server's physics tick the communications ticks stop at (`u64::MAX`: none).
+static COMM_HOLD_AT: AtomicU64 = AtomicU64::new(u64::MAX);
+/// The server's physics tick at its last communications tick under a hold (`u64::MAX`: none seen).
+static COMM_SERVER_PT: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// `commhold`: the communications ticks let the physics run no further than the server's tick `pt` (0: no hold).
+/// Only the test profile's fixture sets it.
+pub fn comm_hold(pt: u64) {
+    COMM_HOLD_AT.store(if pt == 0 { u64::MAX } else { pt }, Ordering::SeqCst);
+    COMM_SERVER_PT.store(u64::MAX, Ordering::SeqCst);
+}
+
+/// On the server's send thread, before each communications tick, the server standing at physics tick `server_pt`:
+/// the tick the hold stops it at (`None`: no hold, always in a production game).
+pub fn comm_hold_at(server_pt: u32) -> Option<u32> {
+    let at = COMM_HOLD_AT.load(Ordering::SeqCst);
+    if at == u64::MAX {
+        return None;
+    }
+    COMM_SERVER_PT.store(u64::from(server_pt), Ordering::SeqCst);
+    Some(u32::try_from(at).unwrap_or(u32::MAX))
+}
+
+/// The ui-state line: `commhold <pt> <server pt>` (-1: none).
+pub fn comm_hold_line() -> String {
+    let show = |v: u64| if v == u64::MAX { -1 } else { v as i64 };
+    format!("commhold {} {}\n", show(COMM_HOLD_AT.load(Ordering::SeqCst)), show(COMM_SERVER_PT.load(Ordering::SeqCst)))
 }
 
 /// `loadhold`: the load is to stop before it reports itself loaded.
@@ -132,6 +168,19 @@ mod tests {
         assert!(holds(101));
         halt(0);
         assert!(!holds(u64::MAX - 1));
+    }
+
+    #[test]
+    fn a_comm_hold_names_its_tick_and_reports_the_server_tick() {
+        assert_eq!(comm_hold_at(10), None);
+        assert_eq!(comm_hold_line(), "commhold -1 -1\n");
+        comm_hold(4400);
+        assert_eq!(comm_hold_line(), "commhold 4400 -1\n");
+        assert_eq!(comm_hold_at(4392), Some(4400));
+        assert_eq!(comm_hold_line(), "commhold 4400 4392\n");
+        comm_hold(0);
+        assert_eq!(comm_hold_at(4400), None);
+        assert_eq!(comm_hold_line(), "commhold -1 -1\n");
     }
 
     #[test]
