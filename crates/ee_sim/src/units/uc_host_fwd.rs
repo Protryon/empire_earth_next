@@ -474,7 +474,10 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             EE_UNITS_UC_R_RTS_TILE_REMOVE | EE_UNITS_UCG_TILE_REMOVE => {
                 if a != 0 {
-                    with_tile_mut(a, |t| t.remove_unit(b as u64));
+                    let removed = with_tile_mut(a, |t| t.remove_unit_raw(b as u64)).unwrap_or(false);
+                    if removed && b != 0 {
+                        crate::units::unit_calls::shims::dereference(b as usize);
+                    }
                 }
                 0
             }
