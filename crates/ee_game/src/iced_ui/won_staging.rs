@@ -1794,6 +1794,7 @@ impl WonStagingScreen {
                 if is_host && !options.is_empty() { Some(on_select((selected + 1) % options.len())) } else { None };
             let combo: Element<'a, Message, R> =
                 WonCombo::new(won.combo_button.clone(), current.clone(), val_px, sx, sy, is_host)
+                    .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(next_msg)
                     .into();
             let elem: Element<'a, Message, R> =
@@ -2012,6 +2013,7 @@ impl WonStagingScreen {
             let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
             let kind_combo: Element<'a, Message, R> =
                 WonCombo::new(won.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)
+                    .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(kind_msg)
                     .into();
             let kind_elem: Element<'a, Message, R> = if is_host && !slot.kind.is_human() {
@@ -2026,6 +2028,7 @@ impl WonStagingScreen {
                 let team_label = slot.team.label().to_owned();
                 let team_combo: Element<'a, Message, R> =
                     WonCombo::new(won.combo_button.clone(), team_label.clone(), row_px, sx, sy, can_edit)
+                        .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                         .on_press_maybe(can_edit.then_some(Message::CycleSlotTeam(idx)))
                         .into();
                 layers.push(place_design(
@@ -2058,6 +2061,7 @@ impl WonStagingScreen {
                 let citizens_label = slot.citizens.clamp(1, 20).to_string();
                 let citizens_combo: Element<'a, Message, R> =
                     WonCombo::new(won.combo_button.clone(), citizens_label.clone(), row_px, sx, sy, can_edit_citizens)
+                        .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                         .on_press_maybe(can_edit_citizens.then_some(Message::CycleSlotCitizens(idx)))
                         .into();
                 layers.push(place_design(
@@ -2112,6 +2116,7 @@ impl WonStagingScreen {
             let kind_msg = if is_host && !is_human_obs { Some(Message::CycleObserverKind(idx)) } else { None };
             let combo: Element<'a, Message, R> =
                 WonCombo::new(won.combo_button.clone(), label.clone(), row_px, sx, sy, is_host)
+                    .lobby_font(&self.fonts, self.assets.fonts.get(LobbyFontId::Default), sy)
                     .on_press_maybe(kind_msg)
                     .into();
             layers.push(place_design(

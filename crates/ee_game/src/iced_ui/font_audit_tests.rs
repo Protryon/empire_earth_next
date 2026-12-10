@@ -815,7 +815,10 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         }],
         ..Default::default()
     };
-    let s = lan_lobby::LanLobbyScreen::new(lan_lobby::Assets::synthetic(), lan_snap);
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
+    let mut s = lan_lobby::LanLobbyScreen::new(lan_lobby::Assets::synthetic(), lan_snap);
+    s.set_render_scale(2.0);
     a.screen("lan_lobby", s.view::<AuditR>(SIZE), 8);
     a.audited += 1;
 
@@ -827,7 +830,10 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         username: "Augustus".into(),
         ..Default::default()
     };
-    let s = won_internet::WonRootScreen::new(won_internet::Assets::synthetic(), won_snap);
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
+    let mut s = won_internet::WonRootScreen::new(won_internet::Assets::synthetic(), won_snap);
+    s.set_render_scale(2.0);
     a.screen("won_internet", s.view::<AuditR>(SIZE), 8);
     a.audited += 1;
 
@@ -836,7 +842,11 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         name_input: "LAN Host".into(),
         address_input: "192.168.1.10".into(),
     });
-    let s = won_dialogs::WonDialogsScreen::new(won_dialogs::Assets::synthetic(), won_dialogs::Texts::read(lobby), dlg);
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
+    let mut s =
+        won_dialogs::WonDialogsScreen::new(won_dialogs::Assets::synthetic(), won_dialogs::Texts::read(lobby), dlg);
+    s.set_render_scale(2.0);
     a.screen("won_dialogs", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;
 
@@ -862,7 +872,10 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         is_local: true,
         ping_ms: 15,
     };
-    let s = won_staging::WonStagingScreen::new(won_staging::Assets::synthetic(), ws_snap);
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
+    let mut s = won_staging::WonStagingScreen::new(won_staging::Assets::synthetic(), ws_snap);
+    s.set_render_scale(2.0);
     a.screen("won_staging", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
 

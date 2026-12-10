@@ -1820,8 +1820,9 @@ impl WonRootScreen {
         let t = &self.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Left translucent WON panel: active mode heading, connection status, Login action
         layers.push(place_in_tab_bg(
@@ -1902,8 +1903,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         self.push_login_top_left_and_options(layers, size, sx, sy, probed);
 
@@ -1965,8 +1967,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
         // 1. Top-left panel: `InitFailedCtrl` when init failed, else `LoginCtrl`
@@ -2181,8 +2184,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
         // 4. Bottom status bar: `LoginStatusCtrl` ("Status", status message, "Other Multiplayer", "Back")
@@ -2240,8 +2244,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (11.0 * sy).max(8.5);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `LoginScreen.cfg`: left panels (`LoginCtrl` + `GettingStartedCtrl`) and bottom `LoginStatusCtrl`
         // stay visible while `RightPanel` swaps `MOTDCtrl` for `CreateAccountCtrl`.
@@ -2428,8 +2433,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `TOUDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
         self.push_login_layers(layers, size, sx, sy, false);
@@ -2522,8 +2528,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `CreditsDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
         self.push_login_layers(layers, size, sx, sy, false);
@@ -2937,21 +2944,22 @@ impl<'a> WonInternetLobbyView<'a> {
         layers.push(place_in_tab_bg([696.0, 664.0, 756.0, 685.0], tab_bg, size, send_btn));
 
         // 4. Bottom-right `UserListTabCtrl`: `Users` / `Friends` tabs + `tab_border` + user list + `Whisper` / `Ignore`
+        //    (measured at 1024 x 768: the tabs 29 tall, the border and the list under them)
         let friends_tab: Element<'a, Message, R> =
             self.screen.option_button(t.friends.as_str(), sx, sy).translucent(true).single_line(true).into();
         let users_tab: Element<'a, Message, R> =
             self.screen.option_button(t.users.as_str(), sx, sy).translucent(true).single_line(true).into();
-        layers.push(place_in_tab_bg([848.0, 412.0, 929.0, 435.0], tab_bg, size, friends_tab));
+        layers.push(place_in_tab_bg([848.0, 412.0, 929.0, 439.0], tab_bg, size, friends_tab));
         layers.push(place_in_tab_bg(
-            [768.0, 434.0, 1015.0, 687.0],
+            [768.0, 438.0, 1015.0, 687.0],
             tab_bg,
             size,
             NineSlicePanel::new(won.tab_border.clone(), sx, sy),
         ));
-        layers.push(place_in_tab_bg([768.0, 410.0, 847.0, 435.0], tab_bg, size, users_tab));
+        layers.push(place_in_tab_bg([768.0, 410.0, 847.0, 439.0], tab_bg, size, users_tab));
 
         layers.push(place_in_tab_bg(
-            [773.0, 439.0, 1009.0, 648.0],
+            [773.0, 443.0, 1009.0, 648.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -2973,7 +2981,7 @@ impl<'a> WonInternetLobbyView<'a> {
             p_col = p_col.push(btn);
         }
         layers.push(place_in_tab_bg(
-            [775.0, 441.0, 1007.0, 646.0],
+            [775.0, 445.0, 1007.0, 646.0],
             tab_bg,
             size,
             scrollable(p_col).width(Length::Fill).height(Length::Fill),
