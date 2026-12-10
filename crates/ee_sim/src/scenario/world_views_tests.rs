@@ -238,8 +238,20 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let f = fixture();
     let _guard = with_fixture_world(&f);
     let goal = crate::units::goal_obj::goal_new(0x2a, false);
-    let record = |_: u32, _: u64| 0u64;
-    let kind = capture(crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0, &record);
+    let kind = capture(crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0);
     crate::units::goal_obj::dealloc(goal);
     assert_eq!(kind, Some(0x2a));
+}
+
+#[test]
+fn the_capture_answers_no_element_record_by_address() {
+    // the retired record reads (manager 50, condition 60, trigger 62, object 65, effect 68) handed the element's id
+    // back as if it were its record's address; sm_capture.rs reads the records in the scenario store by id now
+    let f = fixture();
+    let _guard = with_fixture_world(&f);
+    let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
+    for op in [50, 60, 62, 65, 68] {
+        assert_eq!(capture(op, oid.to_raw(), 0), None, "op {op}");
+    }
+    crate::scenario::store::remove_element(oid);
 }
