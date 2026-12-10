@@ -2545,13 +2545,8 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 
 /// The answer of the cloaking utilities' statement `op` (uu_cloak.rs's statements) when it is a plain record read or
 /// store (None: a world call, the sight host's: EEComplexUnit.cpp). Units round 14: EECloakingUtilities.cpp is gone.
-///
-/// # Safety
-/// As the host's: `a` the statement's live object (`*mut f32` for `EE_UNITS_CK_SET_FLOAT`, or a unit with a live
-/// `mTileNode` for `EE_UNITS_CK_NEXT_UNIT`).
-pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::uu_cloak::*;
-    use crate::world::unit_arrays::mut_at;
     let o = U(a);
     let v = match op {
         EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
@@ -2574,11 +2569,6 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         EE_UNITS_CK_OBSERVER => {
             let cp = current_player()?;
             rec::with_player_ref(cp, |p| i64::from(p.rts.mObserverMode)).unwrap_or(0)
-        }
-        EE_UNITS_CK_SET_FLOAT => {
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            *unsafe { mut_at::<f32>(a as usize) } = f[0];
-            0
         }
         EE_UNITS_CK_CLOAKED => with_unit(a, |u| long(u.complex.mCloaked as i32)).unwrap_or(0),
         EE_UNITS_CK_CLEAR_CLOAKED => {
@@ -2624,10 +2614,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
 
 /// The answer of the store host's statement `op` (us_check.rs's and us_fill.rs's statements; units round 14: every
 /// statement, the C++ host EEUnitStore.cpp deleted; None: an unknown op, 0).
-///
-/// # Safety
-/// As the host's: `a` the statement's live unit or player.
-pub(crate) unsafe fn us_view(
+pub(crate) fn us_view(
     op: i32,
     a: u64,
     b: i64,
