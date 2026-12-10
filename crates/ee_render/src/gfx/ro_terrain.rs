@@ -101,9 +101,13 @@ fn set(i: usize, m: EeGfxModel) {
 fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 4]> {
     TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
 }
-#[cfg(test)]
 fn texture(i: usize) -> EeGfxTexture {
     textures()[i]
+}
+
+/// The sky's cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
+pub fn sky_textures() -> (EeGfxTexture, EeGfxTexture) {
+    (texture(CLOUD_TEXTURE), texture(STAR_TEXTURE))
 }
 fn set_texture(i: usize, t: EeGfxTexture) {
     textures()[i] = t;

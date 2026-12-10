@@ -359,6 +359,8 @@ pub struct AnimatedTextures {
     loaded: HashMap<String, (AnimatedTextureId, u32)>,
     /// Every loaded texture's cache name and first frame's load (kept for the session, as the textures are).
     files: HashMap<AnimatedTextureId, (String, TextureLoad)>,
+    /// The loaded textures decoded from the texture pack: the pack file and load of their first frame.
+    packed: HashMap<AnimatedTextureId, (String, TextureLoad)>,
 }
 
 impl AnimatedTextures {
@@ -397,6 +399,18 @@ impl AnimatedTextures {
                 }
             }
         }
+    }
+
+    /// A loaded texture's first frame decoded from the texture pack's `file` with `load` (the passes that decode a
+    /// loaded texture's file again, the terrain's and the sky's, read it: [`AnimatedTextures::packed_as`]).
+    pub fn set_packed(&mut self, texture: AnimatedTextureId, file: &str, load: TextureLoad) {
+        self.packed.insert(texture, (file.to_owned(), load));
+    }
+
+    /// The pack file and load a loaded texture's first frame was decoded from (None: the original's, or not loaded
+    /// by the renderer).
+    pub fn packed_as(&self, texture: AnimatedTextureId) -> Option<(&str, TextureLoad)> {
+        self.packed.get(&texture).map(|(file, load)| (file.as_str(), *load))
     }
 
     /// The cache name and first frame's load a texture was loaded as (None: not loaded by the renderer).

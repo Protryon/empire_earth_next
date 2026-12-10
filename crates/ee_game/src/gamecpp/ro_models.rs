@@ -401,12 +401,17 @@ mod live {
             with_renderer(|r| {
                 let (textures, animated) = r.texture_tables();
                 let frames = decode_frames(textures, &files.decode)?;
-                Some(animated.insert_loaded(&files.name, first, frames, stage))
+                let id = animated.insert_loaded(&files.name, first, frames, stage);
+                if files.from_pack {
+                    let (file, load) = &files.decode[0];
+                    animated.set_packed(id, file, *load);
+                }
+                Some(id)
             })
         })
     }
 
-    pub(super) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
         let path = crate::gamecpp::globals::get!(gDataPath) as usize;
         let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
         let found = [name, stem]
@@ -699,3 +704,9 @@ mod live {
 #[cfg(test)]
 #[path = "ro_models_tests.rs"]
 mod tests;
+
+/// A texture file's PNG on the data path (as named, else by its file name alone), as the renderer's loads decode it.
+#[cfg(not(test))]
+pub(crate) fn texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    live::model_texture_png(name)
+}
