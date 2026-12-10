@@ -221,7 +221,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_CONTAINS => {
                 crate::app::unit_sets::ee_unit_sets_contains(a[0] as u32 as usize, a[1] as u32 as u32) as i64
             }
-            EE_SCENARIO_EV_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
+            EE_SCENARIO_EV_UNIT_SET => crate::app::unit_sets::set_handle(a[0] as u32 as usize) as i64,
             EE_SCENARIO_EV_COPY_LEVELS => {
                 (crate::host::game().ee_units_upgrade_call)(UPGRADE_COPY_LEVELS, [a[0] as u64, a[1] as u64], 0);
                 0
@@ -299,12 +299,12 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_PATHFINDING => {
                 // set a0's ForEach of the functor (player a1, terrain a2, enabled a3): every unit type in order
-                let set = &*core::ptr::with_exposed_provenance::<crate::app::unit_sets::EeUnitSet>(a[0] as usize);
-                let mut unit_type = crate::app::unit_sets::ee_unit_set_next(set, 0);
+                let set = a[0] as u64;
+                let mut unit_type = crate::app::unit_sets::next_in_handle(set, 0);
                 while unit_type != 0
                     && pathfinding(&mut EeScenarioEvGame, a[1], a[2] as i32, a[3] != 0, unit_type as i32)
                 {
-                    unit_type = crate::app::unit_sets::ee_unit_set_next(set, unit_type);
+                    unit_type = crate::app::unit_sets::next_in_handle(set, unit_type);
                 }
                 0
             }

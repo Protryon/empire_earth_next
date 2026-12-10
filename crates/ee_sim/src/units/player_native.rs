@@ -368,7 +368,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // the unit sets (ee_sim app unit_sets.rs; EEUnitSetManager.h): set `a` holds type b, set c holds type b
             EE_UNITS_PLAYER_BODY_SET_HAS => {
-                return Some(i64::from(crate::app::unit_sets::ee_unit_set_contains(&*cptr(a), b as u32)))
+                return Some(i64::from(crate::app::unit_sets::contains_handle(a, b as u32)))
             }
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS => {
                 return Some(i64::from(crate::app::unit_sets::ee_unit_sets_contains(c as u32 as usize, b as u32)))
@@ -1052,17 +1052,13 @@ pub fn player(
             }
             // set a[0] holds type a[1]; the healed units' set (a[1]: set a[0], else none)
             crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => {
-                let set = crate::app::unit_sets::ee_unit_sets_get(a0 as u32 as usize);
-                return Some(i64::from(
-                    !set.is_null() && crate::app::unit_sets::ee_unit_set_contains(&*set, io.i[1] as u32 as u32),
-                ));
+                return Some(i64::from(crate::app::unit_sets::ee_unit_sets_contains(
+                    a0 as u32 as usize,
+                    io.i[1] as u32,
+                )));
             }
             crate::units::player_units::EE_UNITS_PLAYER_HEALED_SET => {
-                let set = if io.i[1] != 0 {
-                    crate::app::unit_sets::ee_unit_sets_get(a0 as u32 as usize)
-                } else {
-                    std::ptr::null()
-                };
+                let set = if io.i[1] != 0 { crate::app::unit_sets::set_handle(a0 as u32 as usize) } else { 0 };
                 (*objects(p)).mHealedUnitSet = crate::units::player_objects::UnitSetHandle::from_raw(set as usize);
                 return Some(0);
             }

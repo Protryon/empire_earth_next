@@ -807,11 +807,8 @@ pub(crate) fn world_cu(unit: u64, op: u32, a: &[i64; 6]) -> i64 {
 pub(crate) fn world_read(op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::read_compose::{EE_SCENARIO_RX_SET_CONTAINS, EE_SCENARIO_RX_UNIT_SET};
     match op {
-        EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
-        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::ee_unit_set_contains(
-            crate::gamecpp::records::at_head_mut::<ee_sim::app::unit_sets::EeUnitSet>(a[0] as usize, 0),
-            a[1] as u32,
-        ) as i64,
+        EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::set_handle(a[0] as u32 as usize) as i64,
+        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::contains_handle(a[0] as u64, a[1] as u32) as i64,
         _ => 0,
     }
 }

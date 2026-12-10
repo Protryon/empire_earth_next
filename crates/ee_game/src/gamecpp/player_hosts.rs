@@ -413,8 +413,10 @@ pub(crate) mod hosts {
                     }
                 }
                 EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
-                    let power = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE);
-                    return ee_sim::app::unit_sets::ee_unit_sets_get((*power).mUnitSet as u32 as usize) as i64;
+                    let Some(power) = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE) else {
+                        return 0;
+                    };
+                    return ee_sim::app::unit_sets::set_handle(power.mUnitSet as u32 as usize) as i64;
                 }
                 EE_UNITS_PLAYER_BODY_TILE_VISIBILITY => {
                     let t = crate::gamecpp::map::map_tile(crate::gamecpp::map::world_map(), b, c);
