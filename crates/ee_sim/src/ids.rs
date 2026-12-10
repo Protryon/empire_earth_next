@@ -264,6 +264,8 @@ define_generational_id! {
     ScenarioMessageId;
     /// Generational key for a scenario manager (`ScenarioManager`) in `ScenarioStore`.
     ScenarioManagerId;
+    /// Generational key for a path request (`EEAutoPathRequest`) in the world's path-request arena.
+    PathRequestId;
 }
 
 macro_rules! define_opaque_handle {
