@@ -435,13 +435,13 @@ pub struct EeGfxEffectRefs {
     /// `mGraphicEffect` (an `EEGraphicEffect*`)
     pub graphic_effect: u64,
     /// `&mGraphicObject`, `&mUnitModel` (`EEGraphicObject**`), `&mTarget`, `&mFromUnit`, `&mToUnit` (`EEUnit**`) and
-    /// `&mVolcanoModel` (`GEModel**`)
+    /// `&mVolcanoModel` (a built model: `EeGfxModel`)
     pub graphic_object: *const u64,
     pub unit_model: *const u64,
     pub target: *const u64,
     pub from_unit: *const u64,
     pub to_unit: *const u64,
-    pub volcano_model: *const u64,
+    pub volcano_model: *const EeGfxModel,
     /// `mModel`: the 2D kinds' plane model (set when the effect begins)
     pub plane_model: EeGfxModel,
     /// `((EEUnit*)unit)->GetModel()`
@@ -513,7 +513,7 @@ impl Ask<'_> {
         })
     }
 
-    fn member(p: *const u64) -> u64 {
+    fn member<T: Copy>(p: *const T) -> T {
         // SAFETY: the effect's member
         unsafe { *p }
     }
@@ -524,7 +524,7 @@ impl Ask<'_> {
         self.refs.plane_model
     }
     pub fn volcano_model(&self) -> EeGfxModel {
-        EeGfxModel::ge_at(Self::member(self.refs.volcano_model) as usize)
+        Self::member(self.refs.volcano_model)
     }
     /// `mGraphicEffect->mDuration`
     pub fn effect_duration(&self) -> u32 {

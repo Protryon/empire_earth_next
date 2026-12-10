@@ -149,6 +149,7 @@ struct World {
     unit_model: u64,
     target: u64,
     none: u64,
+    volcano: EeGfxModel,
     plane: u64,
 }
 
@@ -265,6 +266,7 @@ fn world(kind: i32) -> World {
         unit_model: kept,
         target: 0,
         none: 0,
+        volcano: EeGfxModel::NULL,
         plane: 0x7500,
     }
 }
@@ -279,7 +281,7 @@ fn refs(w: &World) -> EeGfxEffectRefs {
         from_unit: &w.none,
         to_unit: &w.none,
         plane_model: ge(w.plane as usize),
-        volcano_model: &w.none,
+        volcano_model: &w.volcano,
         unit_graphic,
     }
 }

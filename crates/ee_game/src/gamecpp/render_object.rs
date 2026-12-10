@@ -299,6 +299,13 @@ fn camera_direction() -> GeVector {
 
 enum RoCmd<'a> {
     PmVisible(*const c_void, *mut ee_render::geval::viewport::GeViewport, bool),
+    VolumesVisible(
+        &'a GeTransformation,
+        f32,
+        &'a ee_sim::world::unit::ModelVolumes,
+        *mut ee_render::geval::viewport::GeViewport,
+        bool,
+    ),
     EffectQueuesClear(bool),
     EffectQueuesFill(*const i64, usize),
     StartupGameView(&'a GeRectangle),
@@ -327,6 +334,9 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
     unsafe {
         match cmd {
             RoCmd::PmVisible(placed, vp, ortho) => ee_render::ge::modobj::ee_ge_pm_visible(placed, vp, ortho) as usize,
+            RoCmd::VolumesVisible(location, scale, volumes, vp, ortho) => {
+                ee_render::ge::physical::volumes_visible(location, scale, volumes, &*vp, ortho) as usize
+            }
             RoCmd::EffectQueuesClear(all) => {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all);
                 0
@@ -1423,16 +1433,25 @@ fn drawn_first(ask: *mut c_void) -> bool {
 
 fn drawn_complex(ask: *mut c_void) -> bool {
     let cx = super::records::complex_of(drawn_ask(ask).unit);
-    let placed = super::records::with_unit(cx, |u| {
+    let (placed, volumes) = super::records::with_unit(cx, |u| {
         let pm = &u.physical_model;
-        ee_render::ge::modobj::PlacedModel {
+        let placed = ee_render::ge::modobj::PlacedModel {
             location: pm.location,
             model: pm.model as *mut _,
             scale: pm.scale,
             frame: pm.frame,
-        }
+        };
+        (placed, pm.built_volumes)
     });
-    placed_visible(&placed)
+    match volumes {
+        // a built model's (the farm's ground)
+        Some(volumes) => {
+            let viewport = super::rast::game_viewport();
+            let cmd = RoCmd::VolumesVisible(&placed.location, placed.scale, &volumes, viewport, orthographic());
+            exec_ro(cmd) != 0
+        }
+        None => placed_visible(&placed),
+    }
 }
 
 fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {

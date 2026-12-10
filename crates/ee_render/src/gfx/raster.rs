@@ -15,6 +15,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster_direct;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
+pub use ee_sim::world::unit::ModelVolumes;
 
 /// `kZBufferTestOnly`, `kZBufferTestAndWrite` (rust/render/gestate.h).
 pub(crate) const ZBUFFER_TEST_ONLY: u32 = 2;
@@ -184,14 +185,6 @@ pub struct EeGfxRaster {
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
     pub draw_text: fn(x: f32, y: f32, text: *const u8, color: EeGfxColor),
-    /// `gModelManager->CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)`, its name NUL-terminated
-    /// UTF-8 (not referenced): a GE model (`GEModel*`), for the one model a unit's physical model holds (the farm's
-    /// ground, `SetScaledModel`; every other procedural model is built in Rust)
-    pub create_ge_model: fn(counts: ModelCounts, name: *const u8, flags: u32) -> EeGfxGeModel,
-    /// `gModelManager->CreateSubModel(polygons, vertices, 1, 0, 1, 0, 0, 0, parent)` of a GE model (not referenced)
-    pub create_ge_sub_model: fn(polygons: u32, vertices: u32, parent: EeGfxGeModel) -> EeGfxGeModel,
-    /// a built mesh's set values into a GE model's vertex array 0 and polygon array 0 (`EEEffectMesh::Store`)
-    pub store_ge_mesh: fn(model: EeGfxGeModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]),
     /// `gTextureManager->LoadTexture(name, description)` (the name NUL-terminated UTF-8), then the stage settings and
     /// the reference `load` asks for; the texture (`GETexture*`)
     pub load_texture: fn(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxTexture,
@@ -365,8 +358,6 @@ pub trait Raster {
     fn get_alpha_ref(&mut self) -> f32;
     fn get_blending(&mut self) -> (u32, u32);
     fn create_model(&mut self, polygons: u32, vertices: u32, sub_models: u32, name: &str, flags: u32) -> EeGfxModel;
-    /// As `create_model`, a GE model (the farm's ground: its unit's physical model holds it)
-    fn create_ge_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel;
     fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel;
     fn model_reference(&mut self, model: EeGfxModel);
     fn model_dereference(&mut self, model: EeGfxModel);
@@ -374,6 +365,9 @@ pub trait Raster {
     fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]);
     fn material_ranges(&mut self, model: EeGfxModel, polygons: u32, vertices: u32);
     fn bounding_radius(&mut self, model: EeGfxModel) -> f32;
+    /// A built model's centre, radius and box (what its unit's physical model keeps of the farm's ground); None for
+    /// a GE model or none
+    fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<ModelVolumes>;
     fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool);
     fn texture_wrap(&mut self, texture: EeGfxTexture);
     fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture;
@@ -614,17 +608,8 @@ impl Raster for &EeGfxRaster {
     fn create_model(&mut self, polygons: u32, vertices: u32, sub_models: u32, name: &str, flags: u32) -> EeGfxModel {
         raster_direct::create_model(ModelCounts { polygons, vertices, sub_models }, name, flags)
     }
-    fn create_ge_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
-        let mut bytes = Vec::with_capacity(name.len() + 1);
-        bytes.extend_from_slice(name.as_bytes());
-        bytes.push(0);
-        EeGfxModel::Ge((self.create_ge_model)(counts, bytes.as_ptr(), flags))
-    }
     fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
-        match parent {
-            EeGfxModel::Ge(p) => EeGfxModel::Ge((self.create_ge_sub_model)(polygons, vertices, p)),
-            EeGfxModel::Built(_) => raster_direct::create_sub_model(polygons, vertices, parent),
-        }
+        raster_direct::create_sub_model(polygons, vertices, parent)
     }
     fn model_reference(&mut self, model: EeGfxModel) {
         raster_direct::reference(model)
@@ -636,16 +621,16 @@ impl Raster for &EeGfxRaster {
         raster_direct::sub_model(model, index)
     }
     fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
-        match model {
-            EeGfxModel::Ge(p) => (self.store_ge_mesh)(p, vertices, triangles),
-            EeGfxModel::Built(_) => raster_direct::store_mesh(model, vertices, triangles),
-        }
+        raster_direct::store_mesh(model, vertices, triangles)
     }
     fn material_ranges(&mut self, model: EeGfxModel, polygons: u32, vertices: u32) {
         raster_direct::material_ranges(model, polygons, vertices)
     }
     fn bounding_radius(&mut self, model: EeGfxModel) -> f32 {
         raster_direct::bounding_radius(model)
+    }
+    fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<ModelVolumes> {
+        raster_direct::bounding_volumes(model)
     }
     fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool) {
         raster_direct::copy_vertices(from, to, normals)
@@ -1030,10 +1015,6 @@ impl Raster for LogRaster {
         self.made.push(model);
         model
     }
-    // (the log's GE model is built too: the farm's tests read it back)
-    fn create_ge_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
-        self.create_model(counts.polygons, counts.vertices, counts.sub_models, name, flags)
-    }
     fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
         self.calls.push(format!("create sub {polygons} {vertices} of {}", log_id(parent)));
         let EeGfxModel::Built(parent) = parent else { return EeGfxModel::NULL };
@@ -1065,6 +1046,12 @@ impl Raster for LogRaster {
     fn bounding_radius(&mut self, model: EeGfxModel) -> f32 {
         self.calls.push(format!("radius {}", log_id(model)));
         2.0
+    }
+    fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<ModelVolumes> {
+        match model {
+            EeGfxModel::Built(id) => self.built.bounding_volumes(id),
+            EeGfxModel::Ge(_) => None,
+        }
     }
     fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool) {
         self.calls.push(format!("copy {} {} {normals}", log_id(from), log_id(to)));

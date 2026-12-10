@@ -21,15 +21,12 @@ use crate::dx7::rastobj::{
     ee_dx7r_set_fog_range, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
 };
 use crate::ge::cppobj;
-use crate::ge::modobj::{
-    ee_ge_mod_compute_bounding_volumes, ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal,
-    EeGeModel,
-};
+use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
 use crate::ge::rastobj::{
     ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
-use crate::ge::smallobj::{ee_ge_mat_get, ee_ge_mat_set, EeGeMat, EeGeMatField};
+use crate::ge::smallobj::{ee_ge_mat_get, EeGeMat, EeGeMatField};
 use crate::ge::texobj_tex::{
     ee_ge_tex_dereference, ee_ge_tex_frame_texture, ee_ge_tex_get, ee_ge_tex_set_frame, ee_ge_tex_set_stage,
     EeGeTexStageField, EeGeTexVal, EeGeTexture,
@@ -38,7 +35,7 @@ use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField,
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use crate::gfx::raster::{EeGfxFogAttributes, EeGfxGeModel, EeGfxModel, EeGfxObject, EeGfxTexture};
+use crate::gfx::raster::{EeGfxFogAttributes, EeGfxGeModel, EeGfxModel, EeGfxObject, EeGfxTexture, ModelVolumes};
 use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::ModelDrawState;
@@ -143,12 +140,14 @@ fn own_path(m: EeGfxModel) -> Vec<u32> {
     edit_draw(m, |_, path| path.to_vec()).unwrap_or_default()
 }
 
+// The mesh operations below (the vertices, the bounding volumes, the normals, material 0's ranges) are the procedural
+// models' (R4.5b step 3): every one is built in Rust, so a GE model (a loaded one) has none of them done (0, nothing).
+
 /// The vertex array's size (`GetSize()`).
 pub(crate) fn vertex_count(m: EeGfxModel) -> u32 {
     match m {
-        // SAFETY: a live array
-        EeGfxModel::Ge(p) => ee_ge_va_size(unsafe { &*vertices(p) }, false),
         EeGfxModel::Built(id) => with_built(|b| b.vertex_count(id)),
+        EeGfxModel::Ge(_) => 0,
     }
 }
 
@@ -167,19 +166,15 @@ fn set<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32, valu
 /// `GetVertexArray(0)->GetPoint(point, index)`.
 pub(crate) fn vertex_point(m: EeGfxModel, index: u32) -> Ge3DPoint {
     match m {
-        EeGfxModel::Ge(p) => {
-            let [x, y, z] = get(vertices(p), EeGeVaField::Point, index);
-            Ge3DPoint { x, y, z }
-        }
         EeGfxModel::Built(id) => with_built(|b| b.vertex_point(id, index)),
+        EeGfxModel::Ge(_) => Ge3DPoint::default(),
     }
 }
 
 /// `GetVertexArray(0)->SetPoint(point, index)`.
 pub(crate) fn set_vertex_point(m: EeGfxModel, index: u32, point: &Ge3DPoint) {
-    match m {
-        EeGfxModel::Ge(p) => set(vertices(p), EeGeVaField::Point, index, [point.x, point.y, point.z]),
-        EeGfxModel::Built(id) => with_built(|b| b.set_vertex_point(id, index, point)),
+    if let EeGfxModel::Built(id) = m {
+        with_built(|b| b.set_vertex_point(id, index, point));
     }
 }
 
@@ -216,18 +211,14 @@ pub(crate) fn tween(m: EeGfxModel, next: u32, fraction: f32) {
 }
 
 pub(crate) fn bounds(m: EeGfxModel) {
-    match m {
-        // SAFETY: a live model
-        EeGfxModel::Ge(p) => unsafe { ee_ge_mod_compute_bounding_volumes(model(p)) },
-        EeGfxModel::Built(id) => with_built(|b| b.compute_bounds(id)),
+    if let EeGfxModel::Built(id) = m {
+        with_built(|b| b.compute_bounds(id));
     }
 }
 
 pub(crate) fn normals(m: EeGfxModel) {
-    match m {
-        // SAFETY: a live model
-        EeGfxModel::Ge(p) => unsafe { crate::ge::modobj::EeGeModel::compute_normals(model(p)) },
-        EeGfxModel::Built(id) => with_built(|b| b.compute_normals(id)),
+    if let EeGfxModel::Built(id) = m {
+        with_built(|b| b.compute_normals(id));
     }
 }
 
@@ -276,6 +267,14 @@ pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
         // SAFETY: the model's per-frame radii
         EeGfxModel::Ge(p) => unsafe { *ptr(p, EeGeModPtr::BoundingRadii).cast::<f32>() },
         EeGfxModel::Built(id) => with_built(|b| b.bounding_radius(id)),
+    }
+}
+
+/// A built model's centre, radius and box (None for a GE model or a stale one).
+pub(crate) fn bounding_volumes(m: EeGfxModel) -> Option<ModelVolumes> {
+    match m {
+        EeGfxModel::Built(id) => with_built(|b| b.bounding_volumes(id)),
+        EeGfxModel::Ge(_) => None,
     }
 }
 
@@ -334,46 +333,16 @@ pub(crate) fn material_opacity(m: EeGfxModel, opacity: f32) {
 
 /// Material 0's ranges: polygons from 0 (LOD 0), vertices from 0.
 pub(crate) fn material_ranges(m: EeGfxModel, polygons: u32, vertices: u32) {
-    match m {
-        EeGfxModel::Ge(p) => {
-            let mat = material(p, 0);
-            // SAFETY: a live material
-            unsafe {
-                ee_ge_mat_set(mat, EeGeMatField::PolygonStart, 0, 0);
-                ee_ge_mat_set(mat, EeGeMatField::PolygonLength, 0, polygons as u32);
-                ee_ge_mat_set(mat, EeGeMatField::VertexStart, 0, 0);
-                ee_ge_mat_set(mat, EeGeMatField::VertexLength, 0, vertices as u32);
-            }
-        }
-        EeGfxModel::Built(id) => with_built(|b| b.material_ranges(id, polygons, vertices)),
+    if let EeGfxModel::Built(id) = m {
+        with_built(|b| b.material_ranges(id, polygons, vertices));
     }
 }
 
-/// Vertex array 0's points (and normals) copied from `from` to `to`, by `from`'s size (a GE model's into a built one:
-/// the farm's ground and crops into their draw copies).
+/// Vertex array 0's points (and normals) copied from `from` to `to`, as many as both have (the farm's ground and
+/// crops into their draw copies).
 pub(crate) fn copy_vertices(from: EeGfxModel, to: EeGfxModel, with_normals: bool) {
-    match (from, to) {
-        (EeGfxModel::Ge(p), EeGfxModel::Built(to)) => {
-            let a = vertices(p);
-            let n = vertex_count(from);
-            let points: Vec<[f32; 3]> = (0..n).map(|i| get(a, EeGeVaField::Point, i)).collect();
-            let normals: Option<Vec<[f32; 3]>> =
-                with_normals.then(|| (0..n).map(|i| get(a, EeGeVaField::Normal, i)).collect());
-            with_built(|b| b.write_vertices(to, &points, normals.as_deref()));
-        }
-        (EeGfxModel::Ge(from), EeGfxModel::Ge(to)) => {
-            let (a, b) = (vertices(from), vertices(to));
-            // SAFETY: a live array
-            let n = ee_ge_va_size(unsafe { &*a }, false);
-            for i in 0..n {
-                set::<3>(b, EeGeVaField::Point, i, get(a, EeGeVaField::Point, i));
-                if with_normals {
-                    set::<3>(b, EeGeVaField::Normal, i, get(a, EeGeVaField::Normal, i));
-                }
-            }
-        }
-        (EeGfxModel::Built(from), EeGfxModel::Built(to)) => with_built(|b| b.copy_vertices(from, to, with_normals)),
-        _ => {}
+    if let (EeGfxModel::Built(from), EeGfxModel::Built(to)) = (from, to) {
+        with_built(|b| b.copy_vertices(from, to, with_normals));
     }
 }
 

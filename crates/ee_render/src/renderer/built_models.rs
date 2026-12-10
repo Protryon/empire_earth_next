@@ -1,7 +1,7 @@
 //! Models built in Rust (R4.5b step 3, docs/progress/renderer-simplification-plan.md): the procedural models the
-//! draws make (the effects' planes, the selection and area-effect rings, the ground shadows' quad, the farm's and
-//! the earthquake's meshes, rain and snow, the sky's) as renderer-owned meshes in a table of typed generational ids,
-//! apart from the Graphics Engine's model manager.
+//! draws make (the effects' planes, the selection and area-effect rings, the ground shadows' quad, the farm's, the
+//! volcano's and the earthquake's meshes, rain and snow, the sky's) as renderer-owned meshes in a table of typed
+//! generational ids, apart from the Graphics Engine's model manager (which now only loads models).
 //!
 //! A built model keeps what `GEModelManager::CreateModel` made of its counts (one frame, one material, one level of
 //! detail, `polygons` triangles over `vertices` vertices, a vertex array with colours or without), the operations the
@@ -10,10 +10,11 @@
 //! models' since R4.5b step 1). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
 //! entry, rebuilt when the model changed since), walked as every other model is.
 //!
-//! The geometry is `GEModel`'s (`crate::ge::model_geom`), in the same `f32` order: the farm's bounding radius reaches
-//! the effects' saved state (EFST), so it must be the GE model's to the bit.
+//! The geometry is `GEModel`'s (`crate::ge::model_geom`), in the same `f32` order: the farm's and the volcano's
+//! bounding radii reach the effects' saved state (EFST), so they must be the GE model's to the bit.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
+use ee_sim::world::unit::ModelVolumes;
 
 use crate::ge::model_geom;
 use crate::geval::vertarr::{float_to_long, rgb_make};
@@ -336,20 +337,6 @@ impl BuiltModels {
         self.changed(to);
     }
 
-    /// The first points (and normals) written (another model's vertices copied in), as many as the model has.
-    pub fn write_vertices(&mut self, id: BuiltModelId, points: &[[f32; 3]], normals: Option<&[[f32; 3]]>) {
-        let Some(m) = self.models.get_mut(id) else { return };
-        for (v, p) in m.vertices.iter_mut().zip(points) {
-            v.point = *p;
-        }
-        if let Some(normals) = normals {
-            for (v, n) in m.vertices.iter_mut().zip(normals) {
-                v.normal = *n;
-            }
-        }
-        self.changed(id);
-    }
-
     /// `ComputeBoundingVolumes`: the box, the centre (the box's) and the radius about it, the sub-models' too.
     pub fn compute_bounds(&mut self, id: BuiltModelId) {
         let mut queue = vec![id];
@@ -383,6 +370,12 @@ impl BuiltModels {
     /// `GetBoundingRadius(0)` (0 for a stale model).
     pub fn bounding_radius(&self, id: BuiltModelId) -> f32 {
         self.models.get(id).map_or(0.0, |m| m.radius)
+    }
+
+    /// `GetCenter()`, `GetBoundingRadius(0)` and `GetBoundingBox(0)` (None for a stale model).
+    pub fn bounding_volumes(&self, id: BuiltModelId) -> Option<ModelVolumes> {
+        let m = self.models.get(id)?;
+        Some(ModelVolumes { center: m.center, radius: m.radius, bbox: m.bounds })
     }
 
     /// Every vertex's texture coordinate `axis` moved by `delta`; the old values.

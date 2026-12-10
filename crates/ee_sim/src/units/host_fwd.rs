@@ -339,6 +339,11 @@ pub(crate) fn unit_pm_model(unit: u64) -> *mut c_void {
     with_unit(unit, |u| u.physical_model.model as *mut c_void).unwrap_or(null_mut())
 }
 
+/// `unit->mPhysicalModel.GetModel() != NULL`: a GE model or a built model's bounds (the farm's ground).
+pub(crate) fn unit_has_model(unit: u64) -> bool {
+    with_unit(unit, |u| u.physical_model.model != 0 || u.physical_model.built_volumes.is_some()).unwrap_or(false)
+}
+
 /// `unit->mPhysicalModel.GetScale()` / `SetScale(s)`.
 pub(crate) fn unit_scale(unit: u64) -> f32 {
     with_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0)
@@ -676,7 +681,10 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             let offset = std::mem::offset_of!(crate::world::unit::Unit, physical_model)
                 + std::mem::offset_of!(crate::world::unit::UnitPhysicalModel, model);
             let collision_id = (crate::host::game().ee_ge_pm_set_model)(at(unit, offset), model);
-            with_unit_mut(unit, |u| u.physical_model.collision_model = collision_id);
+            with_unit_mut(unit, |u| {
+                u.physical_model.collision_model = collision_id;
+                u.physical_model.built_volumes = None;
+            });
         };
         let affecting = std::ptr::addr_of_mut!((*cx(unit)).mAffectingAreaEffects);
         let area = std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects);

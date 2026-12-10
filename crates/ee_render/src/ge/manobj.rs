@@ -46,9 +46,11 @@ pub enum EeGeManOp {
     /// `fprintf(*(FSFileSpec*)obj, "%s", a)`: the dump's heading or one of its lines (`a` a `const char*`).
     DumpText,
     /// `new GEModel(*a, UString(b), this)`: `a` the counts and flags (`EeGeModelCreate*`), `b` the created name
-    /// (`const char*`).
+    /// (`const char*`) (the golden replay's `CreateModel`: the game creates no GE model)
+    #[cfg(test)]
     ModelNew = 20,
-    /// `new GEModel(*a, *(const UString*)b, this)`: a sub-model named `b` (its parent's name, `ModelName`).
+    /// `new GEModel(*a, *(const UString*)b, this)`: a sub-model named `b` (its parent's name, `ModelName`)
+    #[cfg(test)]
     ModelNewSub,
     /// `GEFindModelFile(obj, UString(a), *b, *c)`: `obj` the path, `a` the name (`const char*`), `b` the shared
     /// frames (`const EeGeSharedFrames*`), `c` the file's out pointer (`EeGeCemModel**`); the result.
@@ -64,9 +66,11 @@ pub enum EeGeManOp {
     ModelVerify,
     /// `ee_ge_cem_free(obj)`.
     ModelFreeFile,
-    /// `&obj->GetName()` (a `const UString*`).
+    /// `&obj->GetName()` (a `const UString*`) (the golden replay's `CreateSubModel`)
+    #[cfg(test)]
     ModelName,
-    /// `obj->SetSubModel((GEModel*)a, b)`.
+    /// `obj->SetSubModel((GEModel*)a, b)` (the golden replay's `CreateSubModel`)
+    #[cfg(test)]
     ModelSetSub,
     /// `GEFindTextureFile(obj, UString(a), *c)`: `obj` the path, `a` the name (`const char*`), `c` the file's out
     /// pointer (`EeOfTexture**`); the result.
@@ -145,25 +149,6 @@ pub(crate) unsafe fn direct_op(
                 fputs(a as *const std::ffi::c_char, stream);
             }
         }
-        EeGeManOp::ModelNew => {
-            let args = &*(a as *const EeGeModelCreate);
-            let bytes = std::ffi::CStr::from_ptr(b as *const std::ffi::c_char).to_bytes();
-            let mut name = cppobj::CppUString::from_bytes(bytes);
-            let m = cppobj::made::model_make_counts(
-                args.counts.as_ptr(),
-                std::ptr::from_ref(&name).cast(),
-                args.flags,
-                owner,
-            );
-            name.free();
-            return Some(m as isize);
-        }
-        EeGeManOp::ModelNewSub => {
-            let args = &*(a as *const EeGeModelCreate);
-            return Some(
-                cppobj::made::model_make_counts(args.counts.as_ptr(), b as *const c_void, args.flags, owner) as isize
-            );
-        }
         EeGeManOp::ModelNewEmpty => return Some(cppobj::made::model_make_empty(owner) as isize),
         EeGeManOp::ModelFindFile => {
             let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
@@ -191,14 +176,7 @@ pub(crate) unsafe fn direct_op(
         EeGeManOp::RefCount => return Some(cppobj::reference_count(obj) as isize),
         EeGeManOp::TexFreeFile => crate::openformats::ffi::ee_of_texture_free(obj as *mut ee_base::png::PngTexture),
         EeGeManOp::ModelFreeFile => crate::ge::model_ffi::ee_ge_cem_free(obj as *mut crate::ge::model_store::CemModel),
-        // a model's own Rust calls (GEModel's one-statement members: GetName, SetSubModel, SizeOf, Verify)
-        EeGeManOp::ModelName => {
-            let model = cppobj::counted(obj);
-            return Some(crate::ge::modobj::ee_ge_mod_ptr(model, crate::ge::modobj::EeGeModPtr::Name) as isize);
-        }
-        EeGeManOp::ModelSetSub => {
-            crate::ge::modobj::ee_ge_mod_set_sub_model(cppobj::counted(obj), a as *mut c_void, b as u32)
-        }
+        // a model's own Rust calls (GEModel's one-statement members: SizeOf, Verify)
         EeGeManOp::ModelSizeOf => {
             return Some((*cppobj::counted::<crate::ge::modobj::EeGeModel>(obj)).size_of() as isize)
         }
@@ -221,14 +199,6 @@ pub(crate) unsafe fn direct_op(
 pub type EeGeManHostFn =
     unsafe fn(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
-/// `CreateModel`'s and `CreateSubModel`'s counts (polygons, vertices, materials, tag points, frames, sub-models) and
-/// flags: `EeGeManOp::ModelNew`'s `a`, which the C++ constructor takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGeModelCreate {
-    pub counts: [u32; 6],
-    pub flags: u32,
-}
-
 /// The dump's line of a cached model or texture (`kind`) named `name` with reference count `count`, NUL-terminated
 /// (the original's `"The %s %s file is loaded in memory with a reference count of %ld.\n"`).
 pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
@@ -238,9 +208,6 @@ pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
     line.push(0);
     line
 }
-
-/// The original's buffer for a created model's name (`char theBuffer[1024]`): the name is cut to 1,023 bytes.
-const CREATED_NAME_CAPACITY: usize = 1024;
 
 /// The C string at `s` as bytes (empty for NULL).
 ///
@@ -360,63 +327,6 @@ pub unsafe fn ee_ge_modman_free(p: *mut EeGeModelManager) {
         mgr.op(EeGeManOp::PathDereference, mgr.path, 0, 0, 0);
     }
     mgr.op(EeGeManOp::LockDestroy, mgr.lock, 0, 0, 0);
-}
-
-/// `CreateModel(polygons, vertices, materials, tag points, frames, sub-models, name, flags)`.
-///
-/// # Safety
-/// `p` is live; `name` is NUL-terminated.
-#[allow(clippy::too_many_arguments)] // the C++ member's arguments
-pub unsafe fn ee_ge_modman_create(
-    p: *mut EeGeModelManager,
-    polygons: u32,
-    vertices: u32,
-    materials: u32,
-    tag_points: u32,
-    frames: u32,
-    sub_models: u32,
-    name: *const c_char,
-    flags: u32,
-) -> *mut c_void {
-    let args = EeGeModelCreate { counts: [polygons, vertices, materials, tag_points, frames, sub_models], flags };
-    let mgr = &mut *p;
-    mgr.op(EeGeManOp::LockEnter, mgr.lock, 0, 0, 0);
-    let mut created = managers::next_created_model_name(c_bytes(name));
-    created.truncate(CREATED_NAME_CAPACITY - 1);
-    let key = c_string(&created);
-    let model = mgr.op(EeGeManOp::ModelNew, 0, std::ptr::from_ref(&args) as isize, key.as_ptr() as isize, 0) as usize;
-    mgr.models.insert(key[..key.len() - 1].to_vec(), model);
-    mgr.op(EeGeManOp::LockLeave, mgr.lock, 0, 0, 0);
-    model as *mut c_void
-}
-
-/// `CreateSubModel(polygons, vertices, materials, tag points, frames, sub-models, flags, index, parent)`.
-///
-/// # Safety
-/// `p` is live; `parent` a model.
-#[allow(clippy::too_many_arguments)] // the C++ member's arguments
-pub unsafe fn ee_ge_modman_create_sub(
-    p: *mut EeGeModelManager,
-    polygons: u32,
-    vertices: u32,
-    materials: u32,
-    tag_points: u32,
-    frames: u32,
-    sub_models: u32,
-    flags: u32,
-    index: u32,
-    parent: *mut c_void,
-) -> *mut c_void {
-    let args = EeGeModelCreate { counts: [polygons, vertices, materials, tag_points, frames, sub_models], flags };
-    let mgr = &*p;
-    let parent = parent as usize;
-    mgr.op(EeGeManOp::LockEnter, mgr.lock, 0, 0, 0);
-    let name = mgr.op(EeGeManOp::ModelName, parent, 0, 0, 0);
-    let model = mgr.op(EeGeManOp::ModelNewSub, 0, std::ptr::from_ref(&args) as isize, name, 0) as usize;
-    mgr.op(EeGeManOp::ModelSetSub, parent, model as isize, index as isize, 0);
-    mgr.op(EeGeManOp::BaseDereference, model, 0, 0, 0);
-    mgr.op(EeGeManOp::LockLeave, mgr.lock, 0, 0, 0);
-    model as *mut c_void
 }
 
 /// `DumpAllLoadedMedia(file)`.

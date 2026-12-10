@@ -76,6 +76,7 @@ mod runtime {
                     u.waypoints = None;
                     ee_ge_pm_set_model(addr_of_mut!(u.physical_model.model).cast(), null_mut());
                     u.physical_model.collision_model = ee_sim::geom::collision::CollisionModelId::NULL;
+                    u.physical_model.built_volumes = None;
                     0
                 }
             }
