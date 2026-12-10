@@ -997,7 +997,11 @@ ICED_HALT_HUD_PT = 30
 ICED_HALT_SELECTED_PT = 1000
 ICED_HALT_ONE_UNIT_PT = 2000
 ICED_HALT_BUILDING_PT = 3000
-ICED_HALT_TRAINING_CHECK_PT = 3600   # the Citizen clicks checked (fixture_game iced: hud-training-queue)
+# the Citizen clicks checked (hud-training-queue), or later when the server has scheduled them past it (the server runs
+# on while halted: a loaded machine's slow clicks and captures leave it further ahead); short of the milestone's tick by
+# ICED_HALT_CHECK_ROOM at most
+ICED_HALT_TRAINING_CHECK_PT = 3600
+ICED_HALT_CHECK_ROOM = 100
 ICED_HALT_TRAINING_PT = 4000
 # the quit to the post-game summary: the communications ticks held at this server tick (the test profile's commhold)
 # from the hud-training-queue milestone on, so the quit given while halted executes here in every run (the summary's
@@ -1037,6 +1041,13 @@ def check_iced_pace(pace):
         f'{pace["per_ct"]} a communications tick, the physics tick averaging {pace["tick_ms"]} ms: a slower physics '
         f'tick (2 ms or more on average) almost triples the PT rate (tune_for_slow_cpu), and the inputs given while '
         f'halted then land past their milestones')
+
+
+def iced_check_tick(pt, due, per_ct):
+    """The halt of a check no capture compares (hud-training-queue's clicks landed): `pt`, or, when the server has
+    scheduled the input (`due`, its PT) at or past it, the next communications tick after the input's and one more
+    (the server stands further ahead of a simulation halted longer: a loaded machine's slower clicks and captures)."""
+    return max(pt, due + 2 * per_ct)
 
 
 def iced_switches(a):
@@ -1532,9 +1543,14 @@ def iced_tour(g, a, summary):
                 return int(p[1]), int(p[2])
         raise RuntimeError('iced_tour: the fixture reports no commhold line (not a test-profile build?)')
 
-    def hold_at(pt, what):
-        """Moves the halt on to `pt` and waits for the simulation to stand there; raises, before moving it, when the
-        input just given is scheduled past `pt` (its communications tick's PT, from the telemetry)."""
+    halted_since = [time.monotonic()]
+
+    def hold_at(pt, what, latest=None, given=True):
+        """Moves the halt on to `pt` and waits for the simulation to stand there -> the PT it stands at. Raises, before
+        moving it, when the input just given is scheduled past `pt` (its communications tick's PT, from the
+        telemetry). With `latest` (a halt no capture compares: its PT need not match between runs) the halt is the
+        server's own schedule instead when that is later: the input's PT and a margin (iced_check_tick), raising only
+        from `latest` on. `given=False`: no input since the last halt (nothing to schedule; the pace is still checked)."""
         tel = g.state()['telemetry']
         ticks, ct, last = tel.get('ticks', 0), tel.get('ct', 0), tel.get('last_tick', 0)
         server_pt, per_ct = tel.get('server_pt', -1), tel.get('per_ct', -1)
@@ -1543,23 +1559,31 @@ def iced_tour(g, a, summary):
             due = server_pt + 2 * per_ct
         else:
             due = ticks + (max(last - ct, 0) + 2) * ICED_PT_PER_CT
+        halted_s = round(time.monotonic() - halted_since[0], 1)
         pace = dict(milestone=what, pt=ticks, server_pt=server_pt, lead=server_pt - ticks if server_pt >= 0 else None,
-                    pt_rate=tel.get('pt_rate'), per_ct=per_ct, tick_ms=tel.get('tick_ms'))
+                    pt_rate=tel.get('pt_rate'), per_ct=per_ct, tick_ms=tel.get('tick_ms'), halted_s=halted_s)
+        if latest is not None:
+            pt = iced_check_tick(pt, due, per_ct if per_ct > 0 else ICED_PT_PER_CT)
+            pace['halt'] = pt
         summary.setdefault('hud_pace', []).append(pace)
         g.note(f'HUD {what}: PT {ticks} ct {ct} last {last} server PT {server_pt} ({per_ct} a communications tick, '
-               f'{pace["pt_rate"]} PTs a second, average physics tick {pace["tick_ms"]} ms): the input executes by '
-               f'about PT {due}; halt at {pt}')
+               f'{pace["pt_rate"]} PTs a second, average physics tick {pace["tick_ms"]} ms, halted {halted_s} s): the '
+               f'input executes by about PT {due}; halt at {pt}')
         check_iced_pace(pace)
-        if due >= pt:
+        late = pt >= latest if latest is not None else given and due >= pt
+        if late:
+            limit = pt if latest is None else latest
             raise RuntimeError(f'iced_tour: {what}: the input is scheduled for about PT {due} (comm ct {ct}, last '
-                               f'{last}, server PT {server_pt}), past the milestone tick {pt}: the simulation was halted '
-                               f'too long')
+                               f'{last}, server PT {server_pt}), past the milestone tick {limit}: the simulation was '
+                               f'halted too long ({halted_s} s)')
         cmd(f'halt {GAME} 0 {pt}', ('halted',))
         g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt} ({what})', 120)
         time.sleep(0.5)
         ticks_now = g.state()['telemetry'].get('ticks')
         if ticks_now != pt:
             raise RuntimeError(f'iced_tour: {what}: the halt at PT {pt} landed on PT {ticks_now}')
+        halted_since[0] = time.monotonic()
+        return pt
 
     def selected_kinds(what, want, timeout=30):
         """Waits for the selection to hold `want(selection, kinds)` -> (selection, kinds); raises with both."""
@@ -1634,14 +1658,16 @@ def iced_tour(g, a, summary):
             lclick(g, GAME, ICED_CITIZEN_BUTTON[0] * win_w, ICED_CITIZEN_BUTTON[1] * win_h, 'the Citizen button', 1.0)
 
     citizen_clicks()
-    hold_at(ICED_HALT_TRAINING_CHECK_PT, 'hud-training-queue (the clicks landed)')
+    check_pt = hold_at(ICED_HALT_TRAINING_CHECK_PT, 'hud-training-queue (the clicks landed)',
+                       latest=ICED_HALT_TRAINING_PT - ICED_HALT_CHECK_ROOM)
     queue_now = fixture_driver.box_state(g.raw())['kinds'].get(bldg_sel[0], {}).get('queue', 0)
-    if queue_now <= queue_before:
-        g.note(f'HUD hud-training-queue: no Citizen click landed by PT {ICED_HALT_TRAINING_CHECK_PT} (queue '
+    requeued = queue_now <= queue_before
+    if requeued:
+        g.note(f'HUD hud-training-queue: no Citizen click landed by PT {check_pt} (queue '
                f'{queue_now}): the clicks again')
         summary['hud_training_requeued'] = True
         citizen_clicks()
-    hold_at(ICED_HALT_TRAINING_PT, 'hud-training-queue')
+    hold_at(ICED_HALT_TRAINING_PT, 'hud-training-queue', given=requeued)
     _, kinds = selected_kinds(
         'hud-training-queue',
         lambda sel, k: sel == bldg_sel and k[sel[0]]['queue'] > queue_before)
