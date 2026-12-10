@@ -490,3 +490,22 @@ Six disjoint `ee_sim` lanes (zero laundering, zero new `unsafe impl`, all 4 `#[a
 | Workspace TOTAL | 8397 | **8201** | **-196** | **-508** |
 
 Verified: `unsafe_census.py --ratchet 06dcf2598` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,674 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Remaining `ee_sim` focus for Wave 3: `UnitClassUpgrade` ownership, `Player::lists`/`group_lists` ownership, remaining `DoppelgangerObj`/`GhostObj` callers (`dop_calls`, `dm_body`, `cu_view`, `host_fwd`), `tile_node_links` → `tile_cursor`, and typed `uc_kind_view`/`host_fwd` matrix/point ops.
+
+### Wave 3 (2026-12-10, base `1e46a0d70`)
+
+Six disjoint `ee_sim` lanes — zero laundering, zero new `unsafe impl`, **zero new global mutable state or locks** (all three newly owned stores folded directly into lockless `Player` and `World` fields):
+
+1. **Doppelganger & Ghost callers (`sim-w3-doppel-ghost`)**: Eliminated all `unsafe` in `dop_calls.rs`, `dm_body.rs`, `dop_file.rs`, `cu_view::dop_view`, `host_fwd::dm`, and `host_fwd::ghost` / `ghost_scratch_view.rs` via checked `with_doppelganger(_mut)` and `with_ghost(_mut)`. (`ee_sim` -21, `ee_game` -4)
+2. **Owned `Player::lists` & `Player::group_lists` (`sim-w3-player-lists` + lockless `Player` fold)**: Owned `EeUnitsPlayerLists` and `EeUnitsPlayerGroups` directly as plain lockless `Option<Box<...>>` fields on `Player` inside `World`; eliminated all `unsafe` in `player_lists.rs` and `group_host.rs`, halved `cu_fwd_view.rs` (10 → 5), dropped the `groups` parameter from `ee_rts_eeplayer_{add,release}_pending_units`, and deferred `player_lists` ref/deref/unit-id callbacks outside `World` borrows. (`ee_sim` -7, `ee_game` -2)
+3. **`units/uc_kind_view.rs` & `uc_host_fwd.rs` (`sim-w3-uc-kind-host`)**: Typed `create_unit_at` & `location_to_tile` dispatch (`uc_kind_view.rs` 9 → 2); replaced ~65 raw derefs in `uc_host_fwd.rs` with `World`/`ee_data`/`goals` lookups. (`ee_sim` -7)
+4. **Owned `Unit::goals` & small `units/` files (`sim-w3-units-small`)**: Owned `EeUnitsGoalQueue` directly on `Unit` (`goals.rs` → 0); eliminated `unsafe` in `unit_file.rs`, `eu_hit.rs`, `eu_describe.rs`, `pm_host.rs`, `player.rs`, `player_views.rs`, and `world_save_tests.rs`; released `World` borrows around `player_events.rs` callbacks. (`ee_sim` -17, `test_unsafe` -10, `ee_game` -3)
+5. **Owned `World::upgrades` (`sim-w3-upgrade-stats` + lockless `World` fold)**: Owned `UnitClassUpgrade` (`mStats`) directly in `World::upgrades` (`HashMap<u64, Box<UnitClassUpgrade>>`, zero locks/globals) with `UWideStringHandle`; `scenario/event.rs` 3 → 1. (`ee_sim` -2)
+6. **Non-`units/` remaining files (`sim-w3-non-units`)**: Pure-Rust `ee_base::plat_sys::file::safe`; eliminated all `unsafe` in `rmap/object.rs`, `scenario/sm_capture.rs`, `cp/town_game.rs`, `cp/herd_game.rs`, `ai/next_host.rs`, `ai/units_cases.rs`, `scenario/world_compose.rs`, `scenario/ai_store.rs`; owned posted dialog messages in `ScenarioStore`. (`ee_sim` -17, `ee_game` -4)
+
+| crate | base (`1e46a0d70`) | after Wave 3 | Wave 3 delta | cumulative vs `3c5f1b664` |
+|---|---:|---:|---:|---:|
+| `ee_sim` | 284 (`blocks` 207, `fn` 64, `impl` 2, `test` 23) | **213** (`blocks` 147, `fn` 53, `impl` 2, `test` 13) | **-71 (-25.0%)** | **-527 (-71.2%)** |
+| `ee_game` | 2446 (`repr_c` 204) | **2433** (`repr_c` 204) | **-13** | **-65** |
+| Workspace TOTAL | 8201 | **8117** | **-84** | **-592** |
+
+Verified: `unsafe_census.py --ratchet 1e46a0d70` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,675 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Next (Wave 4): burn down both remaining `ee_sim` `unsafe` (213 → ~100: `UnitClassUpgrade` callers, `RtsUnitLink`/`mTileNode`, `host_fwd`, `AreaEffect`/`Calamity`, `unit_arrays`/`view`) and `ee_sim` global locks (move the 7 Wave 1–2 global stores + pre-existing sim-state `static Mutex/RwLock` registries into plain lockless fields on `World`).
