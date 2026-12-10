@@ -7,7 +7,7 @@
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
 use std::ffi::{c_void, CStr};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
@@ -530,17 +530,13 @@ pub fn te_place_terrain() {
     let viewport = *super::rast::frame_viewport_mut();
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog();
-    let lines: Vec<_> = super::ro_lists::lines_snapshot()
-        .into_iter()
-        .map(|(pts, tex, width)| (pts, te_texture_named(tex), width))
-        .collect();
+    let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
     ee_render::gx::ffi::with_renderer(|r| {
+        // (the lines' texture at the frame it shows: the area-effect texture's one)
         let resolved: Vec<_> = lines
             .iter()
-            .map(|(pts, named, width)| {
-                let tex = named
-                    .as_ref()
-                    .and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name)));
+            .map(|(pts, texture, width)| {
+                let tex = texture.material().and_then(|m| r.animated_textures_mut().resolve(m)).and_then(|(t, _)| t);
                 (pts, tex, *width)
             })
             .collect();
@@ -577,26 +573,27 @@ pub fn ee_gamecpp_te_create_sky_model() {
     let media = te_media();
     // SAFETY: the raster table and the media live through the call
     let textures = ee_gfx_ro_terrain_create(raster(), &media);
-    AREA_EFFECT_TEXTURE.store(textures.area_effect as usize, Ordering::Relaxed);
-    CIRCLE_AREA_EFFECT_TEXTURE.store(textures.circle_area_effect as usize, Ordering::Relaxed);
+    *area_textures() = Some(textures);
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
 pub fn ee_gamecpp_te_release_sky_models() {
     // SAFETY: the raster table
     ee_gfx_ro_terrain_release(raster());
-    AREA_EFFECT_TEXTURE.store(0, Ordering::Relaxed);
-    CIRCLE_AREA_EFFECT_TEXTURE.store(0, Ordering::Relaxed);
+    *area_textures() = None;
 }
 
-/// `gAreaEffectTexture` (0x5293f4): the area effects' ring texture (the ground circles' 3D lines, the grid lines).
-static AREA_EFFECT_TEXTURE: AtomicUsize = AtomicUsize::new(0);
-/// `gCircleAreaEffectTexture` (0x5293f8).
-static CIRCLE_AREA_EFFECT_TEXTURE: AtomicUsize = AtomicUsize::new(0);
+/// `gAreaEffectTexture` (0x5293f4: the area effects' ring texture, the ground circles' 3D lines, the grid lines) and
+/// `gCircleAreaEffectTexture` (0x5293f8), the renderer's, from the sky model's creation to its release.
+static AREA_TEXTURES: Mutex<Option<ee_render::gfx::ro_terrain::EeGfxTerrainTextures>> = Mutex::new(None);
+
+fn area_textures() -> MutexGuard<'static, Option<ee_render::gfx::ro_terrain::EeGfxTerrainTextures>> {
+    AREA_TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// `gAreaEffectTexture`.
-pub(crate) fn area_effect_texture() -> usize {
-    AREA_EFFECT_TEXTURE.load(Ordering::Relaxed)
+pub(crate) fn area_effect_texture() -> ee_render::gfx::raster::EeGfxTexture {
+    area_textures().map_or(ee_render::gfx::raster::EeGfxTexture::NONE, |t| t.area_effect)
 }
 
 /// The brush highlight's colour (`gBrushHighlightColor` 0x5293e8: GEColor's default white).

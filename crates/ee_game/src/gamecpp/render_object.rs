@@ -24,7 +24,7 @@ use ee_render::gfx::fill::{
     EeGfxFillUnit, FillHost,
 };
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
-use ee_render::gfx::raster::EeGfxTextureLoad;
+use ee_render::gfx::raster::{EeGfxGeTexture, EeGfxTextureLoad};
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
@@ -682,11 +682,11 @@ fn load_cliff_textures() {
     }
 }
 
-/// The raster table's load_texture (ee_gfx raster.rs): a texture loaded with its stage settings.
+/// The raster table's load_texture (ee_gfx raster.rs): a texture loaded with its stage settings (no GE reference is
+/// taken: the draws hold the renderer's texture it is, R4.5b step 5).
 ///
-/// # Safety
-/// `name` is a NUL-terminated path, `load` a readable `EeGfxTextureLoad`.
-pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> *mut c_void {
+/// `name` is a NUL-terminated path.
+pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> EeGfxGeTexture {
     let description = TextureDescription {
         surface_volatility: l.volatility as u32,
         frame_format: l.frame_format as u32,
@@ -699,9 +699,6 @@ pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> *mut
         use_texture_pack: true,
     };
     let texture = super::gfxops_direct::load_texture(name.cast(), core::ptr::from_ref(&description).cast());
-    if l.reference {
-        tex_reference(texture);
-    }
     tex_stage(texture, TexStage::AlphaMode, l.alpha_mode as i64);
     tex_stage(texture, TexStage::ColorMode, l.color_mode as i64);
     tex_stage(texture, TexStage::MinFilterMode, l.min_filter as i64);
@@ -709,7 +706,7 @@ pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> *mut
     tex_stage(texture, TexStage::MipFilterMode, l.mip_filter as i64);
     tex_mip_bias(texture, l.mip_bias);
     tex_stage(texture, TexStage::TextureAddressingMode, l.addressing as i64);
-    texture as *mut c_void
+    texture as EeGfxGeTexture
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
@@ -1512,10 +1509,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     ee_gamecpp_ro_fn10e8d1(ro);
     unload_render_objects();
     unload_render_units();
-    for line in with_pools(|p| std::mem::take(&mut p.lines)) {
-        // SAFETY: the line's referenced texture
-        super::release_counted(line.texture as P);
-    }
+    with_pools(|p| p.lines.clear());
     clear_lists();
     unload_ghost_records();
     with_pools(|p| p.label_unit = 0);
@@ -1709,7 +1703,6 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
         return;
     }
     let texture = super::ro_views::area_effect_texture();
-    super::rast::tex_reference(texture);
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
     let mut points = [Ge3DPoint::default(); RO_RING_POINTS];
     let ground = ee_render::gfx::effect_obj::ee_gfx_particle_ground();

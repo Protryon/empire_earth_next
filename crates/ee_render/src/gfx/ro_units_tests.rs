@@ -23,7 +23,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         tint_color: c(0.0, 0.5, 1.0),
         object: 0x10 as EeGfxObject,
         model: EeGfxModel::Ge(0x20 as *mut std::ffi::c_void),
-        texture: 0x30 as EeGfxTexture,
+        texture: 0x30 as EeGfxGeTexture,
         center: Ge3DPoint::default(),
         bar: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 },
         drawn: true,
@@ -119,16 +119,15 @@ fn the_media_are_loaded_and_released() {
     let made = x.made_names();
     assert_eq!(made, ["area effect", "unit selection", "unit selection", "unit selection"]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
-    assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2 true");
-    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true 1 1 2 true");
+    assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2");
+    assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true 1 1 2");
     assert_eq!(textures.len(), 6);
     assert_eq!(x.model(get(RING_MODEL)).triangles.len(), 10);
     assert_eq!(x.model(get(SELECTION0 + 2)).opacities, vec![1.0; 20]);
-    assert!(!command_texture(1).is_null() && !line_texture().is_null());
+    assert!(!command_texture(1).is_none() && !line_texture().is_none());
     release_media(&mut x);
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
-    assert_eq!(x.calls.iter().filter(|c| c.starts_with("texture dereference")).count(), 6);
-    assert!(command_texture(0).is_null());
+    assert!(command_texture(0).is_none());
 }
 
 #[test]

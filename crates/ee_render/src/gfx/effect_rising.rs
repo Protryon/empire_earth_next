@@ -50,7 +50,7 @@ use crate::gfx::ffi_effect::{EeGfxParticleGround, EeGfxStormHost};
 use crate::gfx::ffi_mesh::EeGfxFarmTerrain;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxTexture, ModelVolumes, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE,
+    EeGfxGeTexture, EeGfxModel, ModelVolumes, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE,
 };
 
 /// The time warp starts this far below the unit when it rises.
@@ -265,7 +265,7 @@ pub trait Effect3DHost {
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
     fn model(&mut self) -> EeGfxModel;
-    fn texture(&mut self) -> EeGfxTexture;
+    fn texture(&mut self) -> EeGfxGeTexture;
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord);
     fn model_at(&mut self, index: u32) -> EeGfxModel;
     fn shot_hit(&mut self, at: Ge3DPoint);
@@ -318,7 +318,7 @@ pub trait Effect3DHost {
         0
     }
     /// the tests' hosts that draw no explosion or wave answer nothing
-    fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
+    fn texture_at(&mut self, _index: u32) -> EeGfxGeTexture {
         std::ptr::null_mut()
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
@@ -514,7 +514,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn model(&mut self) -> EeGfxModel {
         self.ask().model()
     }
-    fn texture(&mut self) -> EeGfxTexture {
+    fn texture(&mut self) -> EeGfxGeTexture {
         self.ask().texture_at(0)
     }
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord) {
@@ -581,7 +581,7 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn spawn(&mut self, point: &Ge3DPoint) -> i32 {
         (self.spawn)(self.context, point)
     }
-    fn texture_at(&mut self, index: u32) -> EeGfxTexture {
+    fn texture_at(&mut self, index: u32) -> EeGfxGeTexture {
         self.ask().texture_at(index)
     }
     fn unit_tile(&mut self) -> EeGfxUnitTile {
@@ -1092,7 +1092,7 @@ mod tests {
         fn model(&mut self) -> EeGfxModel {
             EeGfxModel::NULL
         }
-        fn texture(&mut self) -> EeGfxTexture {
+        fn texture(&mut self) -> EeGfxGeTexture {
             std::ptr::null_mut()
         }
         fn follow_unit(&mut self, _r: &mut EeGfxEffectRecord) {

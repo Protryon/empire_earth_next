@@ -178,7 +178,7 @@ fn draw_explosion<H: Effect3DHost, R: Raster>(
     x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
-    let texture = h.texture_at(STEM);
+    let texture = x.ge_texture(h.texture_at(STEM));
     x.model_texture(cloud, texture);
     x.model_texture(stem, texture);
     let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
@@ -222,7 +222,7 @@ fn draw_explosion<H: Effect3DHost, R: Raster>(
     f.m[2][3] = position.z;
     x.model_transform(flash, &f);
     x.model_scale(flash, flash_scale);
-    let texture = h.texture();
+    let texture = x.ge_texture(h.texture());
     x.model_texture(flash, texture);
     x.model_prepare(flash);
     let result = x.model_draw(flash, 1.0);

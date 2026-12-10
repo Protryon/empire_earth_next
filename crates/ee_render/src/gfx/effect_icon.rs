@@ -404,7 +404,7 @@ fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         x.set_zbuffer(ZBUFFER_TEST_ONLY);
     }
-    let texture = h.texture_at(0);
+    let texture = x.ge_texture(h.texture_at(0));
     x.model_texture(model, texture);
     x.model_frame(model, i.draw_frame);
     // the original divides by the frame count (no animation: it would fault; frame 0)

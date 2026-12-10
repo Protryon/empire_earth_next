@@ -10,7 +10,9 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::EeGfxOpacityHost;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
+use ee_render::gfx::raster::{
+    EeGfxGeTexture, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
+};
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
@@ -45,7 +47,7 @@ fn screen_point(point: *const Ge3DPoint, x: *mut f32, y: *mut f32) {
 fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
     ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
 }
-fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxTexture {
+fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxGeTexture {
     ee_gamecpp_ro_load_texture(name, super::records::ref_of(load))
 }
 fn draw_sky(_model: EeGfxModel, _sorted: bool) -> i32 {
@@ -129,7 +131,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_pitch,
     batch_draw,
     screen,
-    material_texture: super::ro_models::material_texture,
+    ge_texture: super::ro_models::ge_texture,
     rasterizer,
 };
 

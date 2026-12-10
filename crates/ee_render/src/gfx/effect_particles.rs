@@ -215,7 +215,7 @@ fn particle_draw<H: Effect3DHost, R: Raster>(
         x.set_ambient(EeGfxColor { red: v, green: v, blue: v });
     }
     x.model_color(model, color);
-    let texture = h.texture();
+    let texture = x.ge_texture(h.texture());
     x.model_texture(model, texture);
     let mut t = identity();
     t.set_orientation(RotationOrder::Ypr, p.yaw, p.pitch, p.roll);

@@ -17,7 +17,7 @@ use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxGeTexture, EeGfxModel, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
 };
 
 /// `kShadowHeight`: the shadows' lift over the ground (.rdata 0x4413e4).
@@ -32,7 +32,8 @@ const CULL_NONE: u32 = 0;
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxShadow {
-    pub texture: EeGfxTexture,
+    /// a graphic object's `GETexture*`
+    pub texture: EeGfxGeTexture,
     /// `mLocation`
     pub location: Ge3DPoint,
     /// `mScale` (drawn when positive)
@@ -49,8 +50,8 @@ pub struct EeGfxUnitShadow {
     pub transformation: GeTransformation,
     /// `mSource->mShadowModel` (null: the shared quad)
     pub model: EeGfxModel,
-    /// `mSource->mShadowTexture`
-    pub texture: EeGfxTexture,
+    /// `mSource->mShadowTexture` (`GETexture*`)
+    pub texture: EeGfxGeTexture,
     /// `mCategory`
     pub category: i32,
     /// `mShadowScale` (drawn when positive)
@@ -149,7 +150,8 @@ pub fn draw_shadows<R: Raster>(x: &mut R, quad: EeGfxModel, shadows: &[EeGfxShad
             x.model_transform(quad, &t);
             x.model_scale(quad, s.scale);
             x.model_prepare(quad);
-            x.model_texture(quad, s.texture);
+            let texture = x.ge_texture(s.texture);
+            x.model_texture(quad, texture);
             x.model_opacity(quad, s.opacity);
             x.model_draw(quad, 1.0);
         }
@@ -190,7 +192,8 @@ pub fn draw_unit_shadows<R: Raster>(
             let scale = u.scale / u.class_scale * u.shadow_scale;
             x.model_scale(model, scale * fade);
             x.model_opacity(model, u.opacity);
-            x.model_texture(model, u.texture);
+            let texture = x.ge_texture(u.texture);
+            x.model_texture(model, texture);
             x.model_prepare(model);
             x.model_draw(model, 1.0);
         }

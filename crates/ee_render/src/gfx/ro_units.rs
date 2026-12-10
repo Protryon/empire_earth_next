@@ -8,7 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::Mutex;
 
 use crate::ge::viewport::GeViewport;
 use ee_base::math::transform::RotationOrder;
@@ -21,9 +21,9 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA,
-    BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
-    ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxGeTexture, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster,
+    BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW,
+    STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -76,7 +76,7 @@ pub struct EeGfxRenderUnit<'a> {
     /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
     pub object: EeGfxObject,
     pub model: EeGfxModel,
-    pub texture: EeGfxTexture,
+    pub texture: EeGfxGeTexture,
     pub center: Ge3DPoint,
     pub bar: Ge3DPoint,
     pub drawn: bool,
@@ -85,7 +85,7 @@ pub struct EeGfxRenderUnit<'a> {
     /// `mSource2` (null: none), its `mModel`, `mTexture`, `mIsDrawn`
     pub object2: EeGfxObject,
     pub model2: EeGfxModel,
-    pub texture2: EeGfxTexture,
+    pub texture2: EeGfxGeTexture,
     pub drawn2: bool,
     /// `mHealthBars`
     pub health_bars: &'a [f32],
@@ -144,7 +144,7 @@ pub struct EeGfxGhostRecord<'a> {
 pub struct EeGfxRenderObject {
     pub location: Ge3DPoint,
     pub model: EeGfxModel,
-    pub texture: EeGfxTexture,
+    pub texture: EeGfxGeTexture,
     pub bar: Ge3DPoint,
     pub alpha_ref: f32,
     pub object_opacity: f32,
@@ -212,16 +212,17 @@ const SELECTION_TEXTURE: usize = 4;
 const AREA_TEXTURE: usize = 5;
 const RING_MODEL: usize = 0;
 const SELECTION0: usize = 1;
-#[allow(clippy::declare_interior_mutable_const)]
-const NONE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static TEXTURES: [AtomicPtr<c_void>; 6] = [NONE; 6];
+static TEXTURES: Mutex<[EeGfxTexture; 6]> = Mutex::new([EeGfxTexture::NONE; 6]);
 static MODELS: [BuiltSlot; 4] = [BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new()];
 
+fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 6]> {
+    TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
+}
 fn texture(i: usize) -> EeGfxTexture {
-    TEXTURES[i].load(Ordering::Relaxed)
+    textures()[i]
 }
 fn set_texture(i: usize, t: EeGfxTexture) {
-    TEXTURES[i].store(t, Ordering::Relaxed)
+    textures()[i] = t;
 }
 fn get(i: usize) -> EeGfxModel {
     MODELS[i].get()
@@ -254,11 +255,10 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
         mag_filter: 0,
         mip_filter: MIP_FILTER_NONE,
         mip_bias: 0.0,
-        reference: true,
         ..EeGfxTextureLoad::effect(ADDRESSING_WRAP)
     };
     set_texture(LINE_TEXTURE, x.load_texture("textures\\DottedLine", &dotted));
-    let load = EeGfxTextureLoad { reference: true, ..EeGfxTextureLoad::effect(ADDRESSING_WRAP) };
+    let load = EeGfxTextureLoad::effect(ADDRESSING_WRAP);
     set_texture(COMMAND0, x.load_texture("textures\\UnitCommandConfirmation", &load));
     set_texture(COMMAND1, x.load_texture("textures\\PathCommandConfirmation", &load));
     set_texture(COMMAND2, x.load_texture("textures\\ClickCommandConfirmation", &load));
@@ -311,14 +311,10 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
     }
 }
 
-/// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch.
+/// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch. (The textures are the renderer's, kept by it: the
+/// original's texture dereferences have nothing to drop.)
 pub fn release_media<R: Raster>(x: &mut R) {
-    for i in [SELECTION_TEXTURE, LINE_TEXTURE, AREA_TEXTURE, COMMAND0, COMMAND1, COMMAND2] {
-        let t = TEXTURES[i].swap(std::ptr::null_mut(), Ordering::Relaxed);
-        if !t.is_null() {
-            x.texture_dereference(t);
-        }
-    }
+    *textures() = [EeGfxTexture::NONE; 6];
     for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
         let m = MODELS[i].take();
         if !m.is_null() {
@@ -476,7 +472,8 @@ fn draw_object_model<R: Raster>(x: &mut R, t: &mut GeTransformation, o: &EeGfxRe
     x.set_alpha_ref(if o.alpha_ref > o.opacity { MIN_ALPHA_REF } else { o.alpha_ref });
     x.set_zbuffer(if o.opacity > Z_WRITE_OPACITY { ZBUFFER_TEST_AND_WRITE } else { ZBUFFER_TEST_ONLY });
     x.model_opacity(o.model, o.opacity);
-    x.model_own_texture(o.model, o.texture);
+    let texture = x.ge_texture(o.texture);
+    x.model_own_texture(o.model, texture);
     x.model_frame(o.model, o.current_frame);
     x.model_tween(o.model, o.next_frame, o.fraction);
     x.model_scale(o.model, o.model_scale);
@@ -547,8 +544,9 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
     x.group_color(u.object, u.player_color, u.animation as u32);
     let model = u.model;
     x.model_opacity(model, u.opacity);
-    x.model_own_texture(model, u.texture);
-    x.frame_textures(model, u.texture);
+    let texture = x.ge_texture(u.texture);
+    x.model_own_texture(model, texture);
+    x.frame_textures(model, texture);
     let parts = [
         (u.turret_angles, u.turret_models, false),
         (u.orbital_angles, u.orbital_models, false),
@@ -582,7 +580,8 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
         return;
     }
     let model2 = u.model2;
-    x.model_texture(model2, u.texture2);
+    let texture2 = x.ge_texture(u.texture2);
+    x.model_texture(model2, texture2);
     x.group_color(u.object2, u.player_color, 0);
     let p = position(&u.transformation);
     second.m[0][3] = p.x;

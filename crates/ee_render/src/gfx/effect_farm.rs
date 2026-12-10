@@ -296,7 +296,7 @@ fn build_ground<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, h: &mut H
         0
     };
     h.farm_set_variant(kind);
-    let texture = h.texture_at(CROP_KIND[kind as usize]);
+    let texture = x.ge_texture(h.texture_at(CROP_KIND[kind as usize]));
     // SAFETY: as above
     let a = f(r);
     x.model_texture(a.ground, texture);
@@ -332,7 +332,7 @@ fn build_crops<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxG
     x.model_prepare(a.crops_copy);
     let crops_copy = a.crops_copy;
     let frame = crop_frame(&h.farm_unit());
-    let texture = h.texture_at(frame);
+    let texture = x.ge_texture(h.texture_at(frame));
     x.texture_wrap(texture);
     x.model_texture(model, texture);
     x.model_texture(crops_copy, texture);

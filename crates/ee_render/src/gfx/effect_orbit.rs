@@ -317,7 +317,7 @@ fn draw_projectile<H: Effect3DHost, R: Raster>(
     x.set_shading_source(0);
     x.model_scale(model, g.size);
     turn_orbitals(r, x);
-    let texture = h.texture();
+    let texture = x.ge_texture(h.texture());
     x.model_own_texture(model, texture);
     x.model_prepare(model);
     draw_faded(x, model, if draw_position >= 0.8 { Some((1.0 - draw_position) * 5.0) } else { None })
@@ -510,7 +510,7 @@ fn draw_sick<H: Effect3DHost, R: Raster>(
     }
     turn_orbitals(r, x);
     x.model_prepare(model);
-    let texture = h.texture();
+    let texture = x.ge_texture(h.texture());
     x.model_own_texture(model, texture);
     let result = draw_faded(x, model, if draw_age >= 0.9 { Some((1.0 - draw_age) * 10.0) } else { None });
     if virus {

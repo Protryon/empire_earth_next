@@ -175,7 +175,7 @@ pub fn parts<H: Effect2DHost, R: Raster>(
             let mut res = 0;
             let mut i = 0;
             while i < count && res == 0 {
-                let texture = h.part_texture(i);
+                let texture = x.ge_texture(h.part_texture(i));
                 let part = h.part(i);
                 x.texture_frame(texture, part.draw_frame);
                 x.model_texture(model, texture);
@@ -213,7 +213,7 @@ pub fn parts<H: Effect2DHost, R: Raster>(
             let mut res = 0;
             let mut i = 0;
             while i < count && res == 0 {
-                let texture = h.part_texture(i);
+                let texture = x.ge_texture(h.part_texture(i));
                 let part = h.part(i);
                 x.texture_frame(texture, part.draw_frame);
                 x.model_texture(model, texture);
