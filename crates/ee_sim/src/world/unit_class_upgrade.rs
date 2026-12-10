@@ -4,10 +4,8 @@
 //! Each player owns one `UnitClassUpgrade` per unit class (`mUnitClassUpgrades[class_id]`),
 //! and every unit's `mStats` points to its player's upgrade for its class.
 
-use std::collections::HashMap;
 use std::mem::{offset_of, size_of};
 use std::sync::atomic::AtomicBool;
-use std::sync::{LazyLock, RwLock};
 
 use ee_base::ustring::{ee_uwstring_delete, EeUWideString, EeUWideStringObj};
 
@@ -23,6 +21,7 @@ use crate::world::unit_class::UnitClass;
 /// The leading fields preserve the prefix offsets expected by transitional screen/UI code
 /// (`UnitClassUpgradeHead`, `levels`, `total_cost`, `name`).
 #[repr(C)]
+#[derive(Debug)]
 pub struct UnitClassUpgrade {
     pub links: EeUnitsUnitClassUpgradeLinks,
     pub fields: EeUnitsUnitClassUpgradeFields,
@@ -123,67 +122,54 @@ impl Drop for UnitClassUpgrade {
     }
 }
 
-/// Global Rust-owned store of live [`UnitClassUpgrade`] allocations (`mStats`).
-///
-/// Separate from `World` so preload, physics, UI, and render threads never contend with the world lock.
-/// Each entry is heap-pinned in a `Box<UnitClassUpgrade>` so its address stays stable as a transitional `u64`
-/// handle across `ee_sim`, `ee_game`, and `ee_render` while checked access goes through [`with_upgrade`] /
-/// [`with_upgrade_mut`].
-static UPGRADES: LazyLock<RwLock<HashMap<u64, Box<UnitClassUpgrade>>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
-
-/// Registers an owned [`UnitClassUpgrade`] in the global store and returns its stable handle address.
+/// Registers an owned [`UnitClassUpgrade`] in [`World`](crate::world::World) and returns its stable handle address.
 pub fn register_upgrade(obj: Box<UnitClassUpgrade>) -> u64 {
-    let handle = std::ptr::from_ref(&*obj) as usize as u64;
-    UPGRADES.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(handle, obj);
-    handle
+    crate::world::game_hooks::with_world_mut(|w| w.register_upgrade(obj))
 }
 
-/// Allocates a fresh Rust-owned [`UnitClassUpgrade`] for `unit_class` in the global store and returns its stable
-/// handle address.
+/// Allocates a fresh Rust-owned [`UnitClassUpgrade`] for `unit_class` in [`World`](crate::world::World) and returns
+/// its stable handle address.
 pub fn new_upgrade(unit_class: Option<ClassId>) -> u64 {
     register_upgrade(UnitClassUpgrade::new(unit_class))
 }
 
-/// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by the global store.
+/// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by [`World`](crate::world::World).
 pub fn is_live_upgrade(handle: u64) -> bool {
     if handle == 0 {
         return false;
     }
-    UPGRADES.read().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&handle)
+    crate::world::game_hooks::with_world(|w| w.is_live_upgrade(handle))
 }
 
 /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
-///
-/// Callers must not invoke host callbacks that re-enter the upgrade store while inside `f`.
 pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade) -> R) -> Option<R> {
     if handle == 0 {
         return None;
     }
-    UPGRADES.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&handle).map(|obj| f(obj))
+    crate::world::game_hooks::with_world(|w| w.upgrade(handle).map(f))
 }
 
 /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
-///
-/// Callers must not invoke host callbacks that re-enter the upgrade store while inside `f`.
 pub fn with_upgrade_mut<R>(handle: u64, f: impl FnOnce(&mut UnitClassUpgrade) -> R) -> Option<R> {
     if handle == 0 {
         return None;
     }
-    UPGRADES.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(&handle).map(|obj| f(obj))
+    crate::world::game_hooks::with_world_mut(|w| w.upgrade_mut(handle).map(f))
 }
 
-/// Removes a live [`UnitClassUpgrade`] from the global store and returns ownership to the caller for dropping
-/// outside the store lock.
+/// Removes a live [`UnitClassUpgrade`] from [`World`](crate::world::World) and returns ownership to the caller for
+/// dropping outside the world borrow.
 pub fn remove_upgrade(handle: u64) -> Option<Box<UnitClassUpgrade>> {
     if handle == 0 {
         return None;
     }
-    UPGRADES.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&handle)
+    crate::world::game_hooks::with_world_mut(|w| w.remove_upgrade(handle))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
 
     #[test]
     fn upgrade_allocates_initializes_levels_and_drops_cleanly() {
@@ -200,30 +186,27 @@ mod tests {
 
     #[test]
     fn upgrade_store_allocates_accesses_and_removes_handles() {
-        assert!(!is_live_upgrade(0));
-        assert!(with_upgrade(0, |u| u.total_cost).is_none());
-        assert!(with_upgrade_mut(0, |u| u.total_cost = 1).is_none());
-        assert!(remove_upgrade(0).is_none());
+        let mut w = World::new();
+        assert!(!w.is_live_upgrade(0));
+        assert!(w.upgrade(0).is_none());
+        assert!(w.upgrade_mut(0).is_none());
+        assert!(w.remove_upgrade(0).is_none());
 
-        let h = new_upgrade(Some(ClassId::new(7)));
+        let h = w.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(7))));
         assert_ne!(h, 0);
-        assert!(is_live_upgrade(h));
-        assert_eq!(with_upgrade(h, |u| u.class_id()), Some(Some(ClassId::new(7))));
-        assert_eq!(
-            with_upgrade_mut(h, |u| {
-                u.fields.mAttack = 42.5;
-                u.total_cost = 120;
-                u.levels[0] = 3;
-                u.fields.mAttack
-            }),
-            Some(42.5)
-        );
-        assert_eq!(with_upgrade(h, |u| (u.fields.mAttack, u.total_cost, u.levels[0])), Some((42.5, 120, 3)));
+        assert!(w.is_live_upgrade(h));
+        assert_eq!(w.upgrade(h).map(|u| u.class_id()), Some(Some(ClassId::new(7))));
+        if let Some(u) = w.upgrade_mut(h) {
+            u.fields.mAttack = 42.5;
+            u.total_cost = 120;
+            u.levels[0] = 3;
+        }
+        assert_eq!(w.upgrade(h).map(|u| (u.fields.mAttack, u.total_cost, u.levels[0])), Some((42.5, 120, 3)));
 
-        let removed = remove_upgrade(h);
+        let removed = w.remove_upgrade(h);
         assert!(removed.is_some());
-        assert!(!is_live_upgrade(h));
-        assert!(with_upgrade(h, |u| u.total_cost).is_none());
-        assert!(remove_upgrade(h).is_none());
+        assert!(!w.is_live_upgrade(h));
+        assert!(w.upgrade(h).is_none());
+        assert!(w.remove_upgrade(h).is_none());
     }
 }

@@ -17,8 +17,6 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::arena::Arena;
-use crate::ids::ArenaKey;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;
 use crate::units::player_save::PlayerSaveHost;
@@ -26,7 +24,6 @@ use crate::world::group::Groups;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, RwLock};
 
 /// A group's kind (`mGroupKind`): the class the original made.
 pub const EE_UNITS_GROUP_KIND_SAVED: u8 = 0;
@@ -2012,80 +2009,36 @@ pub const EE_UNITS_PLAYER_GROUPS_RUNNING: u32 = 0;
 /// The pending list (the commands' new groups, started by `AddPendingUnits`)
 pub const EE_UNITS_PLAYER_GROUPS_PENDING: u32 = 1;
 
-/// Generational arena key for an owned [`EeUnitsPlayerGroups`].
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct PlayerGroupsId {
-    index: u32,
-    gen: u32,
-}
-
-impl ArenaKey for PlayerGroupsId {
-    fn from_parts(index: u32, gen: u32) -> Self {
-        Self { index, gen }
-    }
-    fn index(self) -> u32 {
-        self.index
-    }
-    fn gen(self) -> u32 {
-        self.gen
-    }
-}
-
-/// Owned per-player group lists, addressed by generational [`PlayerGroupsId`].
-///
-/// Stored as `Box<EeUnitsPlayerGroups>` so transitional raw readers of `Player::objects.mGroupLists` keep a stable
-/// heap address while `World` and `PLAYER_GROUPS` remain independently lockable.
-static PLAYER_GROUPS: LazyLock<RwLock<Arena<PlayerGroupsId, Box<EeUnitsPlayerGroups>>>> =
-    LazyLock::new(|| RwLock::new(Arena::new()));
-
-/// Allocates owned [`EeUnitsPlayerGroups`] for player `p`, installing its id and transitional pointer on `Player`.
+/// Allocates owned [`EeUnitsPlayerGroups`] directly on `Player`, installing its transitional pointer.
 #[cfg(not(test))]
 pub(crate) fn alloc_player_groups_for(p: u64) {
     let mut boxed = Box::new(EeUnitsPlayerGroups::default());
     let ptr = std::ptr::from_mut(&mut *boxed);
-    let id = PLAYER_GROUPS.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(boxed);
-    let old = crate::world::game_hooks::with_world_mut(|w| {
+    let _old = crate::world::game_hooks::with_world_mut(|w| {
         let pl = w.player_by_handle_mut(p)?;
         pl.objects.mGroupLists = crate::units::player_objects::PlayerGroupsHandle::from_ptr(ptr);
-        pl.group_lists_id.replace(id)
+        pl.group_lists.replace(boxed)
     });
-    if let Some(old_id) = old {
-        free_player_groups_id(old_id);
-    }
 }
 
-/// Frees the owned [`EeUnitsPlayerGroups`] of player `p` and clears its id and transitional pointer.
+/// Frees the owned [`EeUnitsPlayerGroups`] on `Player` and clears its transitional pointer.
 #[cfg(not(test))]
 pub(crate) fn free_player_groups_for(p: u64) {
-    let old = crate::world::game_hooks::with_world_mut(|w| {
+    let _old = crate::world::game_hooks::with_world_mut(|w| {
         let pl = w.player_by_handle_mut(p)?;
         pl.objects.mGroupLists = crate::units::player_objects::PlayerGroupsHandle::NONE;
-        pl.group_lists_id.take()
+        pl.group_lists.take()
     });
-    if let Some(id) = old {
-        free_player_groups_id(id);
-    }
-}
-
-/// Frees a [`PlayerGroupsId`] directly (used by `Drop for Player`).
-pub(crate) fn free_player_groups_id(id: PlayerGroupsId) {
-    let _ = PLAYER_GROUPS.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
-}
-
-fn group_lists_id_of(p: u64) -> Option<PlayerGroupsId> {
-    crate::world::game_hooks::with_world(|w| w.player_by_handle(p)?.group_lists_id)
 }
 
 /// Runs `f` on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerGroups) -> R) -> Option<R> {
-    let id = group_lists_id_of(p)?;
-    PLAYER_GROUPS.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).map(|b| f(b))
+    crate::world::game_hooks::with_world(|w| w.player_by_handle(p)?.group_lists.as_deref().map(f))
 }
 
 /// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> Option<R> {
-    let id = group_lists_id_of(p)?;
-    PLAYER_GROUPS.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(id).map(|b| f(b))
+    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(p)?.group_lists.as_deref_mut().map(f))
 }
 
 /// A player's three group lists (EEPlayer's `mGroupLists`): the groups by address, in the vectors' order; the lists

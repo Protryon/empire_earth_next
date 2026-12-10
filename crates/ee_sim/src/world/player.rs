@@ -44,23 +44,12 @@ pub struct Player {
     /// Owned player statistics series (pointed to by `statistics.mStats` for transitional FFI readers).
     pub stats_store: Box<crate::units::player_stats::EeUnitsPlayerStats>,
     pub events: EeUnitsPlayerEventList,
-    /// Owned player lists arena id (`objects.mLists` points to the heap `Box` for transitional FFI readers).
-    pub lists_id: Option<crate::units::player_lists::PlayerListsId>,
-    /// Owned player group-lists arena id (`objects.mGroupLists` points to the heap `Box` for transitional FFI readers).
-    pub group_lists_id: Option<crate::units::group_obj::PlayerGroupsId>,
+    /// Owned player lists (`objects.mLists` points to the heap `Box` for transitional FFI readers).
+    pub lists: Option<Box<crate::units::player_lists::EeUnitsPlayerLists>>,
+    /// Owned player group-lists (`objects.mGroupLists` points to the heap `Box` for transitional FFI readers).
+    pub group_lists: Option<Box<crate::units::group_obj::EeUnitsPlayerGroups>>,
     /// Present for computer players (`kind.mKind == EeUnitsPlayerKindTag::Computer`).
     pub computer: Option<Box<ComputerPlayer>>,
-}
-
-impl Drop for Player {
-    fn drop(&mut self) {
-        if let Some(id) = self.lists_id.take() {
-            crate::units::player_lists::free_id(id);
-        }
-        if let Some(id) = self.group_lists_id.take() {
-            crate::units::group_obj::free_player_groups_id(id);
-        }
-    }
 }
 
 impl Default for Player {
@@ -82,8 +71,8 @@ impl Default for Player {
             statistics,
             stats_store,
             events: EeUnitsPlayerEventList::default(),
-            lists_id: None,
-            group_lists_id: None,
+            lists: None,
+            group_lists: None,
             computer: None,
         }
     }
@@ -97,9 +86,7 @@ impl Player {
 
     /// Creates a fresh player with computer-player state attached.
     pub fn new_computer() -> Self {
-        let mut p = Self::default();
-        p.computer = Some(Box::new(ComputerPlayer::new()));
-        p
+        Self { computer: Some(Box::new(ComputerPlayer::new())), ..Self::default() }
     }
 
     /// The player's slot id (`mPlayerID`), if within the valid `0..17` range.

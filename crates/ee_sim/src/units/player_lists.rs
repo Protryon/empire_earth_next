@@ -15,71 +15,30 @@
 
 #![allow(non_snake_case)]
 
-use crate::arena::Arena;
-use crate::ids::ArenaKey;
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
 use std::ffi::c_void;
-use std::sync::{LazyLock, RwLock};
 
-/// Generational arena key for an owned [`EeUnitsPlayerLists`].
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-pub struct PlayerListsId {
-    index: u32,
-    gen: u32,
-}
-
-impl ArenaKey for PlayerListsId {
-    fn from_parts(index: u32, gen: u32) -> Self {
-        Self { index, gen }
-    }
-    fn index(self) -> u32 {
-        self.index
-    }
-    fn gen(self) -> u32 {
-        self.gen
-    }
-}
-
-/// Owned per-player lists, addressed by generational [`PlayerListsId`].
-///
-/// Stored as `Box<EeUnitsPlayerLists>` so transitional raw readers of `Player::objects.mLists` keep a stable heap
-/// address while `World` and `PLAYER_LISTS` remain independently lockable.
-static PLAYER_LISTS: LazyLock<RwLock<Arena<PlayerListsId, Box<EeUnitsPlayerLists>>>> =
-    LazyLock::new(|| RwLock::new(Arena::new()));
-
-/// Allocates owned [`EeUnitsPlayerLists`] for player `p`, installing its id and transitional pointer on `Player`.
+/// Allocates owned [`EeUnitsPlayerLists`] directly on `Player`, installing its transitional pointer.
 #[cfg(not(test))]
 pub(crate) fn alloc_for_player(p: u64) {
     let mut boxed = Box::new(EeUnitsPlayerLists::default());
     let ptr = std::ptr::from_mut(&mut *boxed);
-    let id = PLAYER_LISTS.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(boxed);
-    let old = crate::world::game_hooks::with_world_mut(|w| {
+    let _old = crate::world::game_hooks::with_world_mut(|w| {
         let pl = w.player_by_handle_mut(p)?;
         pl.objects.mLists = crate::units::player_objects::PlayerListsHandle::from_ptr(ptr);
-        pl.lists_id.replace(id)
+        pl.lists.replace(boxed)
     });
-    if let Some(old_id) = old {
-        free_id(old_id);
-    }
 }
 
-/// Frees the owned [`EeUnitsPlayerLists`] of player `p` and clears its id and transitional pointer.
+/// Frees the owned [`EeUnitsPlayerLists`] on `Player` and clears its transitional pointer.
 #[cfg(not(test))]
 pub(crate) fn free_for_player(p: u64) {
-    let old = crate::world::game_hooks::with_world_mut(|w| {
+    let _old = crate::world::game_hooks::with_world_mut(|w| {
         let pl = w.player_by_handle_mut(p)?;
         pl.objects.mLists = crate::units::player_objects::PlayerListsHandle::NONE;
-        pl.lists_id.take()
+        pl.lists.take()
     });
-    if let Some(id) = old {
-        free_id(id);
-    }
-}
-
-/// Frees a [`PlayerListsId`] directly (used by `Drop for Player`).
-pub(crate) fn free_id(id: PlayerListsId) {
-    let _ = PLAYER_LISTS.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
 }
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
@@ -467,10 +426,6 @@ impl PlayerSaveHost for FileHost {
     }
 }
 
-fn lists_id_of(p: u64) -> Option<PlayerListsId> {
-    crate::world::game_hooks::with_world(|w| w.player_by_handle(p)?.lists_id)
-}
-
 /// Player `p`'s lists (its `mLists`).
 #[cfg(not(test))]
 pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
@@ -479,14 +434,12 @@ pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
 
 /// Runs `f` on player `p`'s owned lists (`None` if `p` has no live lists).
 pub fn with_player_lists<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerLists) -> R) -> Option<R> {
-    let id = lists_id_of(p)?;
-    PLAYER_LISTS.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).map(|b| f(b))
+    crate::world::game_hooks::with_world(|w| w.player_by_handle(p)?.lists.as_deref().map(f))
 }
 
 /// Runs `f` mutably on player `p`'s owned lists (`None` if `p` has no live lists).
 pub fn with_player_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) -> R) -> Option<R> {
-    let id = lists_id_of(p)?;
-    PLAYER_LISTS.write().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(id).map(|b| f(b))
+    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(p)?.lists.as_deref_mut().map(f))
 }
 
 /// Runs `f` mutably on player `p`'s lists (`mLists`).
@@ -495,14 +448,40 @@ pub(crate) fn with_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) 
     with_player_lists_mut(p, f).expect("live player for mLists")
 }
 
-/// Runs an off-map operation on player `p`'s lists, deferring reference/dereference calls outside the lock.
+/// Runs an off-map operation on player `p`'s lists, deferring reference/dereference calls outside the `World` borrow.
 pub fn player_off_map(p: u64, op: OffMapOp) {
+    if matches!(op, OffMapOp::Repair) {
+        let Some(ids): Option<Vec<u32>> =
+            with_player_lists(p, |l| l.off_map.iter().map(|r| r.mUnit.raw() as u32).collect())
+        else {
+            return;
+        };
+        let mut host = Ffi::immediate();
+        let mut resolved = vec![0u64; ids.len()];
+        for i in (0..ids.len()).rev() {
+            let unit = host.call(EE_UNITS_LISTS_HOST_UNIT_BY_ID, u64::from(ids[i]));
+            if unit != 0 {
+                host.call(EE_UNITS_LISTS_HOST_REFERENCE, unit);
+            }
+            resolved[i] = unit;
+        }
+        let _ = with_player_lists_mut(p, |l| {
+            for i in (0..resolved.len().min(l.off_map.len())).rev() {
+                let unit = resolved[i];
+                l.off_map[i].mUnit = RtsUnitHandle::from_raw(unit as usize);
+                if unit == 0 {
+                    l.off_map.remove(i);
+                }
+            }
+        });
+        return;
+    }
     let mut host = Ffi::deferred();
     let _ = with_player_lists_mut(p, |l| match op {
         OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
         OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
         OffMapOp::Clear => l.off_map_clear(&mut host),
-        OffMapOp::Repair => l.off_map_repair(&mut Ffi::immediate()),
+        OffMapOp::Repair => unreachable!(),
     });
     host.flush();
 }
