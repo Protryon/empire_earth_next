@@ -395,8 +395,10 @@ fn texture_name(object: P, index: usize) -> Option<Vec<u8>> {
 
 /// A graphic object's texture `index` (`mTextures[index]`) for the old UI's bitmaps (2D, until iced Phase 3: the
 /// main game form's epoch backgrounds): the same file loaded as a GE texture of the texture manager's with
-/// `LoadMedia`'s description and stage settings (the object holds the renderer's texture). Unreferenced: the bitmap it
-/// is given references it. 0 when the object has no such texture or its file is not found.
+/// `LoadMedia`'s description and stage settings (the object holds the renderer's texture). A texture the cache already
+/// holds keeps its stage: the UI's own load of that file (`UIManager::LoadTexture`: clamped, biased -0.75) came after
+/// the object's `LoadMedia` when the two shared the GE texture. Unreferenced: the bitmap it is given references it. 0
+/// when the object has no such texture or its file is not found.
 #[cfg(not(test))]
 pub fn ui_texture(object: P, index: usize) -> P {
     use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription, EeGeTextureManager};
@@ -425,8 +427,11 @@ pub fn ui_texture(object: P, index: usize) -> P {
     let name: Vec<u8> = name.into_iter().chain([0]).collect();
     let manager = crate::gamecpp::globals::get!(gTextureManager) as *const *mut EeGeTextureManager;
     // SAFETY: the live texture manager (its first member is its Rust object); the NUL-terminated name
-    let texture = unsafe { ee_ge_texman_load(*manager, name.as_ptr().cast(), &description) as P };
-    if texture != 0 {
+    let (cached, texture) = unsafe {
+        let cached = (**manager).holds(&name[..name.len() - 1]);
+        (cached, ee_ge_texman_load(*manager, name.as_ptr().cast(), &description) as P)
+    };
+    if texture != 0 && !cached {
         // SAFETY: the texture just loaded
         unsafe {
             let t = ee_render::ge::cppobj::counted::<EeGeTexture>(texture);

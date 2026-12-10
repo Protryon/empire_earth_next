@@ -152,6 +152,13 @@ pub struct EeGeTextureManager {
     direct: bool,
 }
 
+impl EeGeTextureManager {
+    /// Whether the cache holds a texture loaded as `name` (`LoadTexture` would return it, not load it).
+    pub fn holds(&self, name: &[u8]) -> bool {
+        self.textures.contains_key(&name[..texture_stem(name)])
+    }
+}
+
 /// The `EeGeTexField` of a host operation's `a` (the manager passes only its own values).
 fn tex_field(a: isize) -> Option<EeGeTexField> {
     use EeGeTexField as F;
