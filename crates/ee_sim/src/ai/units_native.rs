@@ -38,12 +38,18 @@ fn cp_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
 /// The operation `op` when its body is Rust's (None: ee_game ai_host.rs's).
 pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
-        EE_AI_UNITS_HOST_STATE => crate::cp::objects::with_objects(me as u64, |o| {
-            if o.mUnitsState.is_null() {
-                o.mUnitsState = crate::cp::objects::CpUnitsStateHandle::from_ptr(ee_ai_units_state_new());
+        EE_AI_UNITS_HOST_STATE => {
+            let cur = crate::cp::objects::with_objects(me as u64, |o| o.mUnitsState.raw());
+            if cur != 0 {
+                cur as i64
+            } else {
+                let state = ee_ai_units_state_new();
+                crate::cp::objects::with_objects(me as u64, |o| {
+                    o.mUnitsState = crate::cp::objects::CpUnitsStateHandle::from_ptr(state);
+                    o.mUnitsState.raw() as i64
+                })
             }
-            o.mUnitsState.raw() as i64
-        }),
+        }
         // the computer player's DetachUnitFromAI (EEComputerPlayer's)
         EE_AI_UNITS_HOST_DETACH => {
             crate::cp::player_game::ee_cp_pl_detach_unit(a as u64);
