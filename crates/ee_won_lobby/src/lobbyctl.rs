@@ -22,7 +22,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use ee_won_gui::handles::SyncCell as Cell;
+use ee_won_core::handles::SyncCell as Cell;
 
 /// The control kinds (the original classes; LobbyOptionsCtrl's LAN and Internet tabs are two kinds).
 #[repr(u32)]
@@ -1949,7 +1949,7 @@ impl EeWonLobbyCtl {
     fn game_find(&self, op: Op, config: isize, slot: isize) -> Option<isize> {
         use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
         use EeWonLobbyCtlType as T;
-        let real = ee_won_gui::compobj::is_real_game();
+        let real = ee_won_core::game::is_game();
         if real && (op == Op::ReportMissing || op == Op::ReportInvalidType) {
             // (the slot is the op's first argument)
             let s = SLOTS.get(usize::try_from(config).ok()?)?;
@@ -2025,7 +2025,7 @@ impl EeWonLobbyCtl {
     /// the browser sent home, the colour button's colour, the default fonts.
     fn game_small(&self, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         use crate::eecolor::{ee_won_eecolor_of, EeWonEeColorCall as CC, EeWonEeColorKind};
-        if !ee_won_gui::compobj::is_real_game() {
+        if !ee_won_core::game::is_game() {
             return None;
         }
         let color = |call: CC, v: isize| {

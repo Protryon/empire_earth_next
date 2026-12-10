@@ -533,7 +533,7 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
         O::UpdateAccountNew => {
             let pw_units = lobbytext::units(ev_field(c, EF::NewPassword));
             let email_units = lobbytext::units(ev_field(c, EF::Email));
-            let email = ee_won_gui::guistring::narrow(&email_units, EE_WON_GSTR_WCHAR as u32);
+            let email = ee_won_core::guistring::narrow(&email_units, EE_WON_GSTR_WCHAR as u32);
             // SAFETY: slices are valid; `a` is `ServerContext*`, `b` is `AuthContext*`
             let op_ptr = unsafe {
                 let req = ee_won_reqmake_update_account(

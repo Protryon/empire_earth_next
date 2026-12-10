@@ -78,14 +78,14 @@ fn call(call: EeWonRunCall, a: isize, op: &dyn Fn(Op, isize) -> isize) -> isize 
     // the lobby music and the logon sound are soundobj.rs's in the game (R6 WON GUI round 41)
     let on = |o: Op| {
         use crate::resource::EeWonLobbyRes as R;
-        use ee_won_gui::soundobj::EeWonSoundCall as SC;
+        use ee_won_core::sound::SoundCall as SC;
         let (row, call) = match o {
             Op::MusicStop => (R::LobbyGlobal_LobbyMusic_Sound, SC::Stop),
             Op::MusicResume => (R::LobbyGlobal_LobbyMusic_Sound, SC::Resume),
             Op::LogonSoundStop => (R::LobbyGlobal_SierraLogon_Sound, SC::Stop),
             _ => return op(o, 0),
         };
-        if !ee_won_gui::compobj::is_game() {
+        if !ee_won_core::game::is_game() {
             return op(o, 0);
         }
         crate::eesound::res_sound(row, call, 0)
@@ -183,7 +183,7 @@ fn game_run_op(o: Op, a: isize) -> Option<isize> {
 fn game_window_op(o: Op, a: isize) -> Option<isize> {
     use ee_won_gui::gamewin::made;
     use ee_won_gui::wmobj::EeWonWmCall as W;
-    if !ee_won_gui::compobj::is_real_game() {
+    if !ee_won_core::game::is_game() {
         return None;
     }
     Some(match o {

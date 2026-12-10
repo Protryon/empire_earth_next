@@ -11,7 +11,7 @@
 //! forward each into [`EeWonLobbyCtl::row_call`]. Every call on a game or a game list is the model's (`MGet`,
 //! `MSet`, `MCall`: answered by modelobj.rs in the game, by the host in the drivers).
 
-use ee_won_gui::handles::{StateCell as RefCell, SyncCell as Cell};
+use ee_won_core::handles::{StateCell as RefCell, SyncCell as Cell};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 

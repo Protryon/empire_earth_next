@@ -166,7 +166,7 @@ fn wide_bytes(data: isize) -> Vec<u8> {
 
 /// `(std::string)GUIString(data)`.
 fn narrow_bytes(data: isize) -> Vec<u8> {
-    ee_won_gui::guistring::narrow(&lt::units(data), ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)
+    ee_won_core::guistring::narrow(&lt::units(data), ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)
 }
 
 /// `*(SmartPtr<T>*)(obj + at) = p`: the new pointer referenced, then the old one released.

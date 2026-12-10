@@ -16,7 +16,8 @@ use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use ee_won_gui::guistrobj::{data_units, gstr_ref, gstr_release, EeWonGstr, EE_WON_GSTR_WCHAR};
+use ee_won_core::guistring::WCHAR as EE_WON_GSTR_WCHAR;
+use ee_won_gui::guistrobj::{data_units, gstr_ref, gstr_release, EeWonGstr};
 use ee_won_net::status::{WS_FAILED_TO_OPEN_FILE, WS_SUCCESS, WS_TIMED_OUT};
 
 /// The saved games' directory (EELobbyFn2988E9's `sEELobbySavedGames`).
@@ -234,7 +235,7 @@ fn game_xfer_op(
         // R6 WON lobby and network round 45 (EELobbyGlueHost.cpp's cases, in the game only: the drivers' hosts log
         // them): the saved game's size and checksum are the glue's, the clock and the game's progress row Rust, the
         // file the C library's
-        _ if !ee_won_gui::compobj::is_real_game() => None,
+        _ if !ee_won_core::game::is_game() => None,
         // R6 WON round 53 (EELobbyGlueHost.cpp's transfer host, gone): the sockets, their completions and ops on
         // their Rust objects, the host's address the transfer's
         Op::Bind => Some(ee_won_net::cppnet::socket_bind_local(a as *mut c_void, b as u16) as isize),
@@ -409,7 +410,7 @@ impl EeWonEeXfer {
         if !p.is_null() {
             // SAFETY: the text this holds
             let units = unsafe { data_units(p.cast()) };
-            path.extend(ee_won_gui::guistring::narrow(&units, EE_WON_GSTR_WCHAR as u32));
+            path.extend(ee_won_core::guistring::narrow(&units, EE_WON_GSTR_WCHAR as u32));
         }
         self.set_path(&path);
     }

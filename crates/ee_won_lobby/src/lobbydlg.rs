@@ -23,7 +23,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use ee_won_gui::handles::{StateCell, SyncCell};
+use ee_won_core::handles::{StateCell, SyncCell};
 
 use crate::dialogs;
 use crate::eegame::{game_call, EeWonEeGameCall as GC};
@@ -952,7 +952,7 @@ impl EeWonLobbyDlg {
             if let Some(r) = comp_op(op, a, b, c) {
                 return r;
             }
-            if op == Op::Find && ee_won_gui::compobj::is_real_game() {
+            if op == Op::Find && ee_won_core::game::is_game() {
                 return game_find(a, b);
             }
             if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
