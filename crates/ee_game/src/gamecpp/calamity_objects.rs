@@ -497,7 +497,7 @@ pub fn ee_gamecpp_calamity_class_of(m: *mut c_void, class_enum: u32) -> *mut c_v
 }
 
 /// Validated snapshot of a live `EECalamityClass`'s fields (`None` if not registered on `EECalamityManager`).
-pub fn ee_units_g_calamity_class_fields(kl: u64) -> Option<EeCalamityClassFields> {
+pub fn calamity_class_fields(kl: u64) -> Option<EeCalamityClassFields> {
     let m = calamity_manager();
     if m == 0 || kl == 0 {
         return None;
