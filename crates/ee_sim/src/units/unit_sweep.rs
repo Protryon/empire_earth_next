@@ -356,6 +356,9 @@ pub fn sweep(h: &mut dyn SweepHost, call: i64) -> (i64, i64) {
     let t = crate::units::rec::read_token();
     let Some(world) = WorldView::global(&t) else { return (0, 0) };
     let n = world.num_players() as usize;
+    // the producers out of the World for the sweep (its host calls make and order units through the World): no
+    // nested access can miss them, as `World::sweep_producers` has no reader or writer but this function, and the
+    // sweep (EESim's, every five game minutes) never runs inside itself
     let mut producers = crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.sweep_producers));
     if producers.len() < n {
         producers.resize(n, [0; 5]);

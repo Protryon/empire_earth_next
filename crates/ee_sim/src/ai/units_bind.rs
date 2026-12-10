@@ -229,6 +229,10 @@ impl StateRef {
 
     /// Runs `f` with temporary ownership of the `UnitsState` outside any `World` borrow.
     /// Must NOT be called across a Lua call that may `longjmp`.
+    ///
+    /// No nested access can miss the state while it is out: its bodies (the memory query, `danger_build`,
+    /// `cell_route`) compute on `f`'s state and read the world through views only, and the state is reached only
+    /// through its own computer player's Lua calls and hooks, which those bodies never make.
     fn with_taken<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
         let mut st = self.with_mut(std::mem::take);
         let out = f(&mut st);
@@ -705,6 +709,8 @@ fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -
     crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().get_mut(id).map(f))
 }
 
+/// `me`'s state out of the World for `f` (it reads the world, which takes the World): as [`StateRef::with_taken`], no
+/// nested access can miss it (its one body, the periodic memory and danger rebuild, makes no call on `me`'s state).
 fn with_units_state_taken<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
     let id = UnitsStateId::from_raw(crate::ai::next_game::units_state_of(me) as usize as u64)?;
     let mut st = crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().get_mut(id).map(std::mem::take))?;
