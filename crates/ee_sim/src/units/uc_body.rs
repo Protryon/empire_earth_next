@@ -174,6 +174,7 @@ pub enum UcTypedOp<'a> {
     LocationMatrix { op: i32, class: u64, unit: u64, target: u64, out: &'a mut [[f32; 4]; 4] },
     AlignYaw { class: u64, unit: u64, target: u64, placement: &'a [[f32; 4]; 4], adjusted: &'a mut [[f32; 4]; 4] },
     BaseCreateAt { class: u64, unit: u64, m: [[f32; 4]; 4], player_flag: i64, creator: u64 },
+    CreateUnitAt { op: i32, class: u64, unit: u64, target_class: u64, m: [[f32; 4]; 4], player: i64 },
     TurnGatePart { class: u64, unit: u64, m: &'a mut [[f32; 4]; 4], direction: i64, index: i64 },
 }
 
@@ -205,6 +206,9 @@ pub trait UcHost {
                 creator as i64,
                 &mut [0.0; 4],
             ),
+            UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
+                self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
+            }
             UcTypedOp::TurnGatePart { class, unit, direction, index, .. } => self.uc(
                 crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART,
                 class,

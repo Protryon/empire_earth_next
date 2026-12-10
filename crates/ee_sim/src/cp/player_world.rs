@@ -338,13 +338,11 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             b(a == me || PlayerView::of(&t, me).is_some_and(|m| m.enemy(id as usize) == 0))
         }
         EE_CP_PLAYER_ADD_STRANDED => {
-            crate::units::player_lists::with_lists_mut(me, |lists| {
-                crate::units::player_lists::ee_units_lists_add(
-                    lists,
-                    crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
-                    a,
-                );
-            });
+            crate::units::player_lists::player_op(
+                me,
+                crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
+                crate::units::player_lists::ListOp::Add(a),
+            );
             0
         }
         EE_CP_PLAYER_QUEUE_LOCATION => {

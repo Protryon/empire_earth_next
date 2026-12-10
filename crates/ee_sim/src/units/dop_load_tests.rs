@@ -183,12 +183,6 @@ struct Dop {
 impl DopHost for Dop {
     fn dop(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
         assert_eq!(unit, 9);
-        if op == EE_UNITS_DOP_IGNORED_TARGETS_PUSH {
-            // SAFETY: the six values the apply hands over
-            let v = unsafe { std::slice::from_raw_parts(a as usize as *const i64, 6) };
-            self.log.push((op, 0, v[0], v[5]));
-            return 0;
-        }
         self.log.push((op, a, b, c));
         match op {
             EE_UNITS_DOP_IS_WORLD_UNIT => i64::from(!self.stale),
@@ -196,6 +190,11 @@ impl DopHost for Dop {
             EE_UNITS_DOP_HAS_TURRET_ANGLES => 1,
             _ => 0,
         }
+    }
+
+    fn push_ignored_target(&mut self, unit: u64, entry: [i64; 6]) {
+        assert_eq!(unit, 9);
+        self.log.push((EE_UNITS_DOP_IGNORED_TARGETS_PUSH, 0, entry[0], entry[5]));
     }
 }
 

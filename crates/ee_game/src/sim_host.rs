@@ -7,6 +7,7 @@ use ee_sim::host::GameHost;
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_next_host: crate::ai_host::ee_ai_next_host,
+    ee_ai_next_catalog: crate::ai_host::next_catalog,
     ee_ai_units_host_cpp: crate::ai_host::ee_ai_units_host_cpp,
     ee_astar_cm_unit_host: crate::continent_host::ee_astar_cm_unit_host,
     ee_path_after_load: crate::path_host::ee_path_after_load,
@@ -49,6 +50,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screens_ui_post: ui_post,
     ee_units_upgrade_call: crate::gamecpp::unit_class_host::upgrade_call,
     ee_scenariocpp_capture: crate::gamecpp::scenario_host::capture,
+    ee_scenario_cap_unit_name: crate::gamecpp::scenario_host::cap_unit_name,
     ee_scenariocpp_capture_f: crate::gamecpp::scenario_host::capture_f,
     ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
     ee_units_cls_cond_host: crate::gamecpp::unit_ai_host::cls_cond_host,

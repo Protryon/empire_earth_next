@@ -690,7 +690,14 @@ pub fn carrier_aircraft<H: UcHost + ?Sized>(h: &mut H, unit: u64, player: i32) {
     t.m[1][3] = -10000.0;
     let mut i = s.s(EE_UNITS_UCA_CARGO_COUNT) as i32;
     while i < s.s(EE_UNITS_UCA_CAPACITY) as i32 {
-        let aircraft = s.abc(EE_UNITS_UCA_CREATE_CARRIED, class, addr(&mut t.m) as i64, i64::from(id)) as u64;
+        let aircraft = s.h.uc_typed(crate::units::uc_body::UcTypedOp::CreateUnitAt {
+            op: EE_UNITS_UCA_CREATE_CARRIED,
+            class: s.class,
+            unit: s.unit,
+            target_class: class,
+            m: t.m,
+            player: i64::from(id),
+        }) as u64;
         s.a(EE_UNITS_UCA_LOAD_CARGO, aircraft);
         i = i.wrapping_add(1);
     }

@@ -3062,17 +3062,11 @@ fn saved_id<T>(p: *mut T) -> i64 {
 /// dop_load.rs's and dop_more.rs's statements) when it is a plain record read or store or one Rust call (None: the
 /// game's host answers it). `fields` is a doppelganger's record (`EeUnitsComplexDopFields::of`).
 ///
-/// # Safety
-/// As the host's: `unit` the body's live complex unit or doppelganger, `a` the statement's object.
+/// The answer of `ee_units_dop_host`'s statement `op` (dop_repair.rs's, dop_load.rs's, dop_file.rs's and
+/// dop_more.rs's statements on the complex unit or doppelganger `unit`) when it is a plain record read or store or one
+/// Rust call (None: the game's host answers it).
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
-pub(crate) unsafe fn dop_view(
-    op: i32,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    fields: &mut dyn FnMut() -> *mut crate::units::obj_fields::EeUnitsComplexDopFields,
-) -> Option<i64> {
+pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dop_file::*;
     use crate::units::dop_load::*;
     use crate::units::dop_more::*;
@@ -3604,178 +3598,179 @@ pub(crate) unsafe fn dop_view(
             rec::with_unit_class(a, |_, cls| bits(cls.fields.mTileSize as f32 * 0.5)).unwrap_or(0)
         }
         EE_UNITS_DOP_SEEN_TILE => with_unit(a, |x| long(if b == 0 { x.rts.mTileX } else { x.rts.mTileY })).unwrap_or(0),
-        // Remaining raw-pointer ops: EeUnitsComplexDopFields / EeUnitsDopFields (boxed in ee_game),
-        // UnitClassUpgrade (mStats), EeUnitsPlayerLists, and caller out/in pointers.
-        // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did.
-        _ => unsafe {
-            match op {
-                EE_UNITS_DOP_ADD_STRANDED => {
-                    crate::units::player_lists::ee_units_lists_add(
-                        &mut *crate::units::player_lists::player_lists(u.player()),
-                        crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
-                        unit,
-                    );
-                    0
-                }
-                EE_UNITS_DOP_READ_MODEL_ID => {
-                    let at = b as usize as *mut i32;
-                    let mut v = *at as i32;
-                    #[allow(unused_imports)]
-                    use ee_base::fs::FsFile;
-                    let r = ee_base::fs::CppFile(p(a)).read_i32(&mut v);
-                    *at = v as i32;
-                    i64::from(r)
-                }
-                EE_UNITS_DOPX_FINISH_FRACTIONS => {
-                    let (stats, class) = (crate::units::rec::stats(unit), crate::units::rec::class(unit));
-                    let input = crate::units::unit_load::EeUnitsFinishLoadIn {
-                        max_hit_points: (*stats).mMaxHitPoints,
-                        flight_time: (*stats).mFlightTime,
-                        garrison_capacity: (*class).mGarrisonCapacity,
-                        power: (*stats).mPower,
-                    };
-                    with_unit_mut(unit, |x| crate::units::unit_load::finish_fractions(&mut x.complex, &input));
-                    0
-                }
-                EE_UNITS_DOP_FOUNDATION_OF => {
-                    (*fields()).mIsFoundation = crate::units::cu_fwd_view::is_foundation(a) != 0;
-                    0
-                }
-                EE_UNITS_DOPX_ADD_TO_TILES => {
-                    let seen = (*crate::units::obj_fields::EeUnitsDopFields::of(unit)).mUnit.raw() as u64;
-                    let airport = rec::with_unit_class(seen, |_, cls| cls.fields.mUnitType == 66).unwrap_or(false); // kUnitTypeAirport
-                    crate::units::dm_body::game::ee_units_dm_body(
-                        crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
-                        p(unit),
-                        (*fields()).mTileX as i64,
-                        (*fields()).mTileY as i64,
-                        i64::from(airport),
-                    );
-                    0
-                }
-                // units round 18 (fork B): the complex doppelganger's transformation, a record member now
-                EE_UNITS_DOP_LOAD_TRANSFORMATION => {
-                    ee_data::value_codecs::transform_load(&mut (*fields()).mTransformation, ee_base::fs::CppFile(p(a)));
-                    0
-                }
-                EE_UNITS_DOP_SAVE_TRANSFORMATION => {
-                    ee_data::value_codecs::transform_save(&(*fields()).mTransformation, ee_base::fs::CppFile(p(a)));
-                    0
-                }
-                EE_UNITS_DOP_TRANSFORMATION_OF => {
-                    (*fields()).mTransformation = o.transform();
-                    0
-                }
-                EE_UNITS_DOP_IDENTITY => {
-                    (*fields()).mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
-                    0
-                }
-                EE_UNITS_DOP_SET_POSITION => {
-                    let m = &mut (*fields()).mTransformation.m;
-                    m[0][3] = f32::from_bits(b as u32);
-                    m[1][3] = f32::from_bits(c as u32);
-                    m[2][3] = f32::from_bits(a as i64 as u32);
-                    0
-                }
-                EE_UNITS_DOP_COPY_TRANSFORMATION => {
-                    (*fields()).mTransformation =
-                        (*crate::units::obj_fields::EeUnitsComplexDopFields::of(a)).mTransformation;
-                    0
-                }
-                EE_UNITS_DOP_IGNORED_TARGETS_PUSH => {
-                    let v = std::slice::from_raw_parts(a as usize as *const i64, 6);
-                    let entry = crate::world::unit_fields::EeUnitsIgnoredTarget {
-                        mTileX: v[0] as i32,
-                        mTileY: v[1] as i32,
-                        mFromX: v[2] as i32,
-                        mFromY: v[3] as i32,
-                        mUnitID: v[4] as u32,
-                        mTime: v[5] as u32,
-                    };
-                    with_unit_mut(unit, |x| x.complex.mIgnoredTargets.push(entry));
-                    0
-                }
-                // the doppelganger's record
-                EE_UNITS_DOP_PACK_RESOURCE => {
-                    let amt = with_unit(a, |x| x.unit.mResourceAmount).unwrap_or(0);
-                    (*fields()).mPackedHitPoints = amt | 0x8000_0000u32 as i32;
-                    0
-                }
-                EE_UNITS_DOP_PACK_HIT_POINTS => {
-                    let hp = with_unit(a, |x| x.unit.mHitPoints).unwrap_or(0);
-                    (*fields()).mPackedHitPoints = hp;
-                    0
-                }
-                EE_UNITS_DOP_MARK_BUILT => {
-                    let f = fields();
-                    (*f).mPackedHitPoints |= 0x8000_0000u32 as i32;
-                    0
-                }
-                EE_UNITS_DOP_FRAME_OF => {
-                    (*fields()).mFrame = o.frame();
-                    0
-                }
-                EE_UNITS_DOP_ANIMATION_OF => {
-                    (*fields()).mAnimation = with_unit(a, |x| x.complex.mAnimation).unwrap_or(0);
-                    0
-                }
-                EE_UNITS_DOP_SCALE_OF => {
-                    (*fields()).mScale = o.scale();
-                    0
-                }
-                EE_UNITS_DOP_SCALE_OF_CLASS => {
-                    (*fields()).mScale = rec::with_unit_class(a, |_, cls| cls.fields.mScale).unwrap_or(0.0);
-                    0
-                }
-                EE_UNITS_DOP_FRAME_ZERO | EE_UNITS_DOPX_ZERO_FRAME => {
-                    (*fields()).mFrame = 0;
-                    0
-                }
-                EE_UNITS_DOP_ANIMATION_ZERO | EE_UNITS_DOPX_ZERO_ANIMATION => {
-                    (*fields()).mAnimation = 0;
-                    0
-                }
-                EE_UNITS_DOP_NOT_FOUNDATION | EE_UNITS_DOPX_NOT_FOUNDATION => {
-                    (*fields()).mIsFoundation = false;
-                    0
-                }
-                EE_UNITS_DOP_SET_TILE_X => {
-                    (*fields()).mTileX = b as i32;
-                    0
-                }
-                EE_UNITS_DOP_SET_TILE_Y => {
-                    (*fields()).mTileY = b as i32;
-                    0
-                }
-                EE_UNITS_DOPX_TILE_X_OFF => {
-                    (*fields()).mTileX = -10000;
-                    0
-                }
-                EE_UNITS_DOPX_TILE_Y_OFF => {
-                    (*fields()).mTileY = -10000;
-                    0
-                }
-                EE_UNITS_DOPX_ZERO_SCALE => {
-                    (*fields()).mScale = 0.0;
-                    0
-                }
-                EE_UNITS_DOPX_CLEAR_MODEL => {
-                    (*fields()).mModel = crate::world::unit_class_fields::GraphicObjectHandle::NONE;
-                    0
-                }
-                EE_UNITS_DOPX_ZERO_HIT_POINTS => {
-                    (*fields()).mPackedHitPoints = 0;
-                    0
-                }
-                EE_UNITS_DOPX_HAS_MODEL => i64::from(!(*fields()).mModel.is_null()),
-                EE_UNITS_DOPX_SET_MODEL => {
-                    (*fields()).mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(a as usize);
-                    0
-                }
-                EE_UNITS_DOPX_MODEL_SAVED_ID => saved_id((*fields()).mModel.as_ptr().cast::<std::ffi::c_void>()),
-                _ => return None,
+        EE_UNITS_DOP_ADD_STRANDED => {
+            crate::units::player_lists::player_op(
+                u.player(),
+                crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
+                crate::units::player_lists::ListOp::Add(unit),
+            );
+            0
+        }
+        EE_UNITS_DOPX_FINISH_FRACTIONS => {
+            let (max_hit_points, flight_time, power) =
+                rec::with_unit_stats(unit, |s| (s.mMaxHitPoints, s.mFlightTime, s.mPower)).unwrap_or((0, 0, 0));
+            let garrison_capacity = rec::with_unit_class(unit, |_, cls| cls.fields.mGarrisonCapacity).unwrap_or(0);
+            let input =
+                crate::units::unit_load::EeUnitsFinishLoadIn { max_hit_points, flight_time, garrison_capacity, power };
+            with_unit_mut(unit, |x| crate::units::unit_load::finish_fractions(&mut x.complex, &input));
+            0
+        }
+        EE_UNITS_DOP_FOUNDATION_OF => {
+            let is_f = crate::units::cu_fwd_view::is_foundation(a) != 0;
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mIsFoundation = is_f);
+            0
+        }
+        EE_UNITS_DOPX_ADD_TO_TILES => {
+            let (seen, tx, ty) = crate::units::obj_fields::with_doppelganger(unit, |d| {
+                (d.base.mUnit.raw() as u64, d.complex.mTileX as i64, d.complex.mTileY as i64)
+            })
+            .unwrap_or((0, 0, 0));
+            let airport = rec::with_unit_class(seen, |_, cls| cls.fields.mUnitType == 66).unwrap_or(false); // kUnitTypeAirport
+            crate::units::dm_body::game::ee_units_dm_body(
+                crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
+                p(unit),
+                tx,
+                ty,
+                i64::from(airport),
+            );
+            0
+        }
+        // units round 18 (fork B): the complex doppelganger's transformation, a record member now
+        EE_UNITS_DOP_LOAD_TRANSFORMATION => {
+            let mut xform =
+                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mTransformation).unwrap_or_default();
+            ee_data::value_codecs::transform_load(&mut xform, ee_base::fs::CppFile(p(a)));
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTransformation = xform);
+            0
+        }
+        EE_UNITS_DOP_SAVE_TRANSFORMATION => {
+            let xform =
+                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mTransformation).unwrap_or_default();
+            ee_data::value_codecs::transform_save(&xform, ee_base::fs::CppFile(p(a)));
+            0
+        }
+        EE_UNITS_DOP_TRANSFORMATION_OF => {
+            let xform = o.transform();
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTransformation = xform);
+            0
+        }
+        EE_UNITS_DOP_IDENTITY => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                d.complex.mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
+            });
+            0
+        }
+        EE_UNITS_DOP_SET_POSITION => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                let m = &mut d.complex.mTransformation.m;
+                m[0][3] = f32::from_bits(b as u32);
+                m[1][3] = f32::from_bits(c as u32);
+                m[2][3] = f32::from_bits(a as i64 as u32);
+            });
+            0
+        }
+        EE_UNITS_DOP_COPY_TRANSFORMATION => {
+            if let Some(xform) = crate::units::obj_fields::with_doppelganger(a, |d| d.complex.mTransformation) {
+                crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTransformation = xform);
             }
-        },
+            0
+        }
+        // the doppelganger's record
+        EE_UNITS_DOP_PACK_RESOURCE => {
+            let amt = with_unit(a, |x| x.unit.mResourceAmount).unwrap_or(0);
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                d.complex.mPackedHitPoints = amt | 0x8000_0000u32 as i32;
+            });
+            0
+        }
+        EE_UNITS_DOP_PACK_HIT_POINTS => {
+            let hp = with_unit(a, |x| x.unit.mHitPoints).unwrap_or(0);
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mPackedHitPoints = hp);
+            0
+        }
+        EE_UNITS_DOP_MARK_BUILT => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                d.complex.mPackedHitPoints |= 0x8000_0000u32 as i32;
+            });
+            0
+        }
+        EE_UNITS_DOP_FRAME_OF => {
+            let frame = o.frame();
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mFrame = frame);
+            0
+        }
+        EE_UNITS_DOP_ANIMATION_OF => {
+            let anim = with_unit(a, |x| x.complex.mAnimation).unwrap_or(0);
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mAnimation = anim);
+            0
+        }
+        EE_UNITS_DOP_SCALE_OF => {
+            let scale = o.scale();
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mScale = scale);
+            0
+        }
+        EE_UNITS_DOP_SCALE_OF_CLASS => {
+            let scale = rec::with_unit_class(a, |_, cls| cls.fields.mScale).unwrap_or(0.0);
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mScale = scale);
+            0
+        }
+        EE_UNITS_DOP_FRAME_ZERO | EE_UNITS_DOPX_ZERO_FRAME => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mFrame = 0);
+            0
+        }
+        EE_UNITS_DOP_ANIMATION_ZERO | EE_UNITS_DOPX_ZERO_ANIMATION => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mAnimation = 0);
+            0
+        }
+        EE_UNITS_DOP_NOT_FOUNDATION | EE_UNITS_DOPX_NOT_FOUNDATION => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mIsFoundation = false);
+            0
+        }
+        EE_UNITS_DOP_SET_TILE_X => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTileX = b as i32);
+            0
+        }
+        EE_UNITS_DOP_SET_TILE_Y => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTileY = b as i32);
+            0
+        }
+        EE_UNITS_DOPX_TILE_X_OFF => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTileX = -10000);
+            0
+        }
+        EE_UNITS_DOPX_TILE_Y_OFF => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mTileY = -10000);
+            0
+        }
+        EE_UNITS_DOPX_ZERO_SCALE => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mScale = 0.0);
+            0
+        }
+        EE_UNITS_DOPX_CLEAR_MODEL => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                d.complex.mModel = crate::world::unit_class_fields::GraphicObjectHandle::NONE;
+            });
+            0
+        }
+        EE_UNITS_DOPX_ZERO_HIT_POINTS => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mPackedHitPoints = 0);
+            0
+        }
+        EE_UNITS_DOPX_HAS_MODEL => i64::from(
+            crate::units::obj_fields::with_doppelganger(unit, |d| !d.complex.mModel.is_null()).unwrap_or(false),
+        ),
+        EE_UNITS_DOPX_SET_MODEL => {
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                d.complex.mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(a as usize);
+            });
+            0
+        }
+        EE_UNITS_DOPX_MODEL_SAVED_ID => {
+            let ptr = crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.as_ptr())
+                .unwrap_or(std::ptr::null_mut());
+            saved_id(ptr.cast::<std::ffi::c_void>())
+        }
+        _ => return None,
     };
     Some(v)
 }

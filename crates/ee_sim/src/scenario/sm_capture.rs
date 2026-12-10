@@ -13,7 +13,6 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use std::cell::Cell;
-use std::ffi::c_char;
 
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::scenario::fields::{
@@ -179,12 +178,27 @@ pub const EE_SCENARIO_CAP_LONGS_AT: u32 = 171;
 /// `_SAVE_*` reads take it: the C++ forwards pass it in.
 pub type EeScenarioCapVersion = i64;
 
+/// Typed text query for [`CaptureWorld::text_bytes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureText {
+    ConditionChat(u64),
+    LastChat(u64),
+    UnitName(u64),
+    MediaSection(u64, i64),
+}
+
 /// The world as the records read it.
 pub trait CaptureWorld {
     /// One read (`EE_SCENARIO_CAP_*`).
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64;
     /// One float read (the area's rectangle, the time of day, the game speed, the model's scale).
     fn readf(&mut self, op: u32, p: u64) -> f32;
+    /// A UTF-8 / ANSI text read.
+    fn text_bytes(&mut self, query: CaptureText) -> Option<Vec<u8>>;
+    /// A complex unit's 4x4 location transform in row-major order (`EE_SCENARIO_CAP_LOCATION`).
+    fn location(&mut self, complex: u64) -> [f32; 16];
+    /// A unit class upgrade's plain fields (`EE_SCENARIO_CAP_UPGRADE_FIELDS`).
+    fn upgrade_fields(&mut self, upgrade: u64) -> EeUnitsUnitClassUpgradeFields;
 }
 
 /// SMOB's units before (`EESMCaptureObjectState`): their count and FNV-1a, the seed.
@@ -215,11 +229,6 @@ const fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
 }
 
-fn read_copy<T: Copy>(addr: u64) -> T {
-    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-    *unsafe { crate::world::view::Record::<T>::at_offset(addr as usize, 0) }.get()
-}
-
 fn b(v: bool) -> u32 {
     v as u32
 }
@@ -240,13 +249,11 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn ptr(&mut self, op: u32, p: u64, a: i64) -> u64 {
         self.w.read(op, p, a, 0) as u64
     }
-    fn text(&mut self, op: u32, p: u64, a: i64) -> u64 {
-        let t = core::ptr::with_exposed_provenance::<c_char>(self.ptr(op, p, a) as usize);
-        if t.is_null() {
-            return fnv(FNV_BASIS, &[]);
+    fn text(&mut self, query: CaptureText) -> u64 {
+        match self.w.text_bytes(query) {
+            Some(bytes) => fnv(FNV_BASIS, &bytes),
+            None => fnv(FNV_BASIS, &[]),
         }
-        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
-        fnv(FNV_BASIS, &unsafe { crate::world::unit_arrays::cstr_bytes_at(t as usize) })
     }
     fn seed(&mut self) -> u32 {
         self.rd(EE_SCENARIO_CAP_SEED, 0, 0) as u32
@@ -357,10 +364,10 @@ pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed:
             | (b(c.mUsesHour) << 4)
             | (b(c.mUsesPlayerAttribute) << 5),
     );
-    let chat = r.text(EE_SCENARIO_CAP_CONDITION_CHAT, condition, 0);
+    let chat = r.text(CaptureText::ConditionChat(condition));
     r.u64(chat);
     let m = r.manager();
-    let last = if m != 0 { r.text(EE_SCENARIO_CAP_LAST_CHAT, m, 0) } else { 0 };
+    let last = if m != 0 { r.text(CaptureText::LastChat(m)) } else { 0 };
     r.u64(last);
     let time = if m != 0 { r.manager_fields(m).mTime } else { 0.0 };
     r.f32(time);
@@ -606,7 +613,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     }
     let node = r.rd(EE_SCENARIO_CAP_UNIT_TILE_NODE, u, 0);
     r.u32((node != 0) as u32);
-    let name = r.text(EE_SCENARIO_CAP_UNIT_NAME, u, 0);
+    let name = r.text(CaptureText::UnitName(u));
     r.u64(name);
     let c = r.ptr(EE_SCENARIO_CAP_UNIT_COMPLEX, u, 0);
     r.u32((c != 0) as u32);
@@ -661,9 +668,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     }
     let cargo = r.rd(EE_SCENARIO_CAP_CARGO, c, 0);
     r.u32(cargo as u32);
-    let m = r.ptr(EE_SCENARIO_CAP_LOCATION, c, 0) as usize;
-    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-    for &v in unsafe { crate::world::unit_arrays::slice_at::<f32>(m, 16) } {
+    for v in r.w.location(c) {
         r.f32(v);
     }
 }
@@ -753,7 +758,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     }
     // the manager, the world and the camera
     for slot in [0, 3, 2] {
-        let h = r.text(EE_SCENARIO_CAP_MEDIA_SECTION, m, slot);
+        let h = r.text(CaptureText::MediaSection(m, slot));
         r.u64(h);
     }
     let messages = r.rd(EE_SCENARIO_CAP_MESSAGES, m, 0);
@@ -1003,7 +1008,7 @@ pub fn unit_change<W: CaptureWorld>(
         r.i32(pid);
         r.u32((upgrade != 0) as u32);
         if upgrade != 0 {
-            let u: EeUnitsUnitClassUpgradeFields = read_copy(r.ptr(EE_SCENARIO_CAP_UPGRADE_FIELDS, upgrade, 0));
+            let u = r.w.upgrade_fields(upgrade);
             for a in u.mArmor {
                 r.f32(a);
             }

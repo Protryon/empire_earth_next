@@ -450,6 +450,15 @@ fn screen_width() -> u32 {
 
 // ---- the terrains
 
+/// Owned `mAmbientUnitChance` per terrain index, mirroring `terrains()`.
+static TERRAIN_AMBIENT: std::sync::LazyLock<std::sync::RwLock<Vec<i32>>> =
+    std::sync::LazyLock::new(|| std::sync::RwLock::new(Vec::new()));
+
+/// `EETerrainTable::Get(i)->mAmbientUnitChance` (0 if out of range).
+pub(super) fn terrain_ambient_chance(i: i32) -> i32 {
+    TERRAIN_AMBIENT.read().unwrap().get(i as u32 as usize).copied().unwrap_or(0)
+}
+
 fn terrain_obj<'a>(t: P) -> &'a mut EeGameTerrain {
     super::records::at_head_mut(t, 0)
 }
@@ -593,6 +602,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
         ee_data_terrain_record_size(),
         &mut |count| {
             terrains().resize(count as usize);
+            TERRAIN_AMBIENT.write().unwrap().resize(count as usize, 0);
             true
         },
         &mut |_| {
@@ -630,6 +640,9 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
                 super::globals::set!(gDefaultTerrain, fields.mID);
             }
             terrains().set(i as usize, t as *mut c_void);
+            if let Some(slot) = TERRAIN_AMBIENT.write().unwrap().get_mut(i as usize) {
+                *slot = fields.mAmbientUnitChance;
+            }
             base.set(base.get().wrapping_add(fields.mNumTextures));
         },
         false,
@@ -655,6 +668,7 @@ pub fn ee_gamecpp_db_terrain_unload() {
         terrain_delete(t);
     }
     terrains().resize(0);
+    TERRAIN_AMBIENT.write().unwrap().clear();
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.

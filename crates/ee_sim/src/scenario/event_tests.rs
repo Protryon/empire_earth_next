@@ -130,6 +130,9 @@ impl EvHost for Fake {
     fn with_player_fields(&mut self, _player: i64, f: &mut dyn FnMut(&mut EeUnitsPlayerFields)) {
         f(&mut self.player);
     }
+    fn with_upgrade_fields(&mut self, _upgrade: i64, f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields)) {
+        f(&mut self.upgrade);
+    }
 }
 
 fn effect(kind: i32, attribute: i32) -> EeScenarioEvEffect {
@@ -140,6 +143,20 @@ fn effect(kind: i32, attribute: i32) -> EeScenarioEvEffect {
 fn the_effect_record_is_the_dbeffects_row() {
     assert_eq!(std::mem::size_of::<EeScenarioEvEffect>(), 88);
     assert_eq!(std::mem::offset_of!(EeScenarioEvEffect, mRunOnLoad), 0x44);
+    let mut raw = [0u8; 88];
+    raw[8..12].copy_from_slice(&1.5f32.to_le_bytes());
+    raw[20..24].copy_from_slice(&42i32.to_le_bytes());
+    raw[32..36].copy_from_slice(&2i32.to_le_bytes());
+    raw[68] = 1;
+    raw[70..72].copy_from_slice(&0x1234u16.to_le_bytes());
+    raw[84..88].copy_from_slice(&(-7i32).to_le_bytes());
+    let decoded = EeScenarioEvEffect::from_le_bytes(&raw);
+    assert_eq!(decoded.mValue, 1.5);
+    assert_eq!(decoded.mUnitClass, 42);
+    assert_eq!(decoded.mKind, 2);
+    assert_eq!(decoded.mRunOnLoad, 1);
+    assert_eq!(decoded.mUnused4, 0x1234);
+    assert_eq!(decoded.mUnused8, -7);
 }
 
 #[test]

@@ -24,6 +24,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_ai_next_host: fn(i32, u64, [i64; 3], u64) -> i64,
+    /// Looks up the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
+    pub ee_ai_next_catalog: fn(Option<&[u8]>) -> Option<Vec<u8>>,
     /// The operations on the game's objects (EECPNextUnits.cpp).
     pub ee_ai_units_host_cpp: fn(i32, u64, [i64; 3], u64) -> i64,
     /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
@@ -76,6 +78,8 @@ pub struct GameHost {
     pub ee_units_upgrade_call: fn(i32, [u64; 2], i32) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,
+    /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
+    pub ee_scenario_cap_unit_name: fn(u64) -> Vec<u8>,
     /// One float read.
     pub ee_scenariocpp_capture_f: fn(u32) -> f64,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
@@ -162,8 +166,7 @@ pub struct GameHost {
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
     pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_rts_world_unit: fn(u32) -> *mut c_void,
-    pub ee_rts_eeplayer_add_pending_units:
-        fn(*mut c_void, &mut crate::units::group_obj::EeUnitsPlayerGroups, bool, bool),
+    pub ee_rts_eeplayer_add_pending_units: fn(*mut c_void, bool, bool),
     pub ee_ge_pm_set_model: unsafe fn(*mut *mut c_void, *mut c_void) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_screens_aem_find: fn(*mut c_void, i32, f32, f32, u32, bool, *mut c_void) -> *mut c_void,
@@ -217,7 +220,7 @@ pub struct GameHost {
     pub ee_units_pm_host_ground_point: fn(f32, f32, f32) -> [f32; 3],
     pub ee_units_pm_host_terrain_tilt: fn(&[f32; 16], u8) -> f32,
     pub ee_units_pm_host_carrier: fn(i32, u64, i32, Option<&mut [f32; 16]>, Option<&mut [f32; 3]>) -> u64,
-    pub ee_units_pm_host_edge_plane: fn(i32) -> *const f32,
+    pub ee_units_pm_host_edge_plane: fn(i32) -> ee_base::math::types::Ge3DPlane,
     pub ee_units_pm_host_mesh: fn(i32, f32, f32) -> f32,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub ee_gamecpp_map_place_on_ground: fn(*mut c_void),

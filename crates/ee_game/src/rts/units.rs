@@ -162,9 +162,8 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
         player_objects_mut(player).mLastUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(unit);
     }
     fn with_unit_list<R>(&mut self, player: usize, list: u32, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-        let lists: &mut ee_sim::units::player_lists::EeUnitsPlayerLists =
-            crate::gamecpp::records::at_head_mut(player_objects_mut(player).mLists.as_ptr() as usize, 0);
-        f(&mut lists.lists[list as usize])
+        ee_sim::units::player_lists::with_player_lists_mut(player as u64, |lists| f(&mut lists.lists[list as usize]))
+            .expect("live player for mLists")
     }
 }
 
@@ -789,11 +788,9 @@ pub(crate) mod ffi {
             }
         }
 
-        /// `ee_rts_eeplayer_release_pending_units(player, mGroupLists)`.
+        /// `ee_rts_eeplayer_release_pending_units(player)`.
         pub fn release_pending(player: usize) {
-            let groups =
-                crate::gamecpp::records::at_head_mut(crate::gamecpp::pobj(player).mGroupLists.as_ptr() as usize, 0);
-            super::ee_rts_eeplayer_release_pending_units(pv(player), groups);
+            super::ee_rts_eeplayer_release_pending_units(pv(player));
         }
 
         pub fn removing_unit(player: usize, unit: usize) {
@@ -868,27 +865,23 @@ pub(crate) mod ffi {
         player_reset(&mut Ffi, player as usize)
     }
 
-    /// `EEPlayer::AddPendingUnits`: the pending groups appended to the running ones (`groups`, the player's
+    /// `EEPlayer::AddPendingUnits`: the pending groups appended to the running ones (the player's
     /// `mGroupLists`: ee_sim group_obj.rs), then `RTSPlayer`'s.
     ///
-    /// # Safety
-    /// `groups` is the player's live group lists.
-    pub fn ee_rts_eeplayer_add_pending_units(
-        player: *mut c_void,
-        groups: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
-        keep_id: bool,
-        release: bool,
-    ) {
-        ee_sim::units::group_obj::ee_units_player_groups_do(groups, 0);
+    /// Note: drops the `PLAYER_GROUPS` write lock before calling `add_pending_units`, because
+    /// `add_pending_units` may re-enter `release_pending` on the same player.
+    pub fn ee_rts_eeplayer_add_pending_units(player: *mut c_void, keep_id: bool, release: bool) {
+        let _ = ee_sim::units::group_obj::with_player_groups_mut(player as u64, |groups| {
+            ee_sim::units::group_obj::ee_units_player_groups_do(groups, 0);
+        });
         add_pending_units(&mut Ffi, player as usize, keep_id, release)
     }
 
     /// `EEPlayer::ReleasePendingUnits`: the pending groups cleared, then `RTSPlayer`'s.
-    pub fn ee_rts_eeplayer_release_pending_units(
-        player: *mut c_void,
-        groups: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
-    ) {
-        ee_sim::units::group_obj::ee_units_player_groups_do(groups, 1);
+    pub fn ee_rts_eeplayer_release_pending_units(player: *mut c_void) {
+        let _ = ee_sim::units::group_obj::with_player_groups_mut(player as u64, |groups| {
+            ee_sim::units::group_obj::ee_units_player_groups_do(groups, 1);
+        });
         release_pending_units(&mut Ffi, player as usize)
     }
 

@@ -60,7 +60,8 @@ pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
     Some(match op {
         // `theUnit->mGoalQueues[1].AddTime(1)`
         EE_UNITS_AG_ADD_TIME => {
-            crate::units::goals::with_queue(a, 1, |q| q.add_time_now(1))?;
+            let now = crate::units::goals::game_time_now();
+            crate::units::goals::with_queue(a, 1, |q| q.add_time(1, now))?;
             0
         }
         // SAFETY: the caller's contract (`a` is a live unit)
@@ -185,13 +186,11 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
                 .unwrap_or(0) as i64
         }
         EE_UNITS_UH_ADD_PATROL_GROUP => {
-            crate::units::player_lists::with_lists_mut(a, |lists| {
-                crate::units::player_lists::ee_units_lists_add(
-                    lists,
-                    crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
-                    b,
-                );
-            });
+            crate::units::player_lists::player_op(
+                a,
+                crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                crate::units::player_lists::ListOp::Add(b),
+            );
             0
         }
         // `EEPatrolGoalCast(ComplexOf(a)->GetGoal())`, `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`: the goal when

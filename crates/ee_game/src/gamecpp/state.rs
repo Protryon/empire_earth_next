@@ -336,16 +336,13 @@ pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
                 super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
-                // SAFETY: a loaded doppelganger (its RepairPointers by kind)
-                unsafe {
-                    ee_sim::units::dop_calls::ee_units_dop_call(
-                        ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
-                        r as *mut c_void,
-                        std::ptr::null_mut(),
-                        major as i64,
-                        minor as i64,
-                    )
-                };
+                ee_sim::units::dop_calls::ee_units_dop_call(
+                    ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
+                    r as *mut c_void,
+                    std::ptr::null_mut(),
+                    major as i64,
+                    minor as i64,
+                );
             }
         }
         i += 1;
@@ -679,7 +676,15 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         let gen = super::wstr::obj(opt + super::global_objects::OPT_MAP_TYPE).string();
-        super::rmap_host::create_random_map(opt, &rmap_players, local_index as u32, gen, seed as u32, map, &mut place);
+        super::rmap_host::create_random_map(
+            opts(opt).mEpochStart,
+            &rmap_players,
+            local_index as u32,
+            gen,
+            seed as u32,
+            map,
+            &mut place,
+        );
         *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
     }
     if opts(opt).mLoadType == 3 {

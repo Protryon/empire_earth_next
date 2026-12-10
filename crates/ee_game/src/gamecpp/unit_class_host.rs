@@ -327,9 +327,10 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
             EE_UNITS_UC_R_UPGRADE_REAPPLY => {
                 #[cfg(not(test))]
                 {
-                    let upg = core::ptr::with_exposed_provenance_mut::<UnitClassUpgrade>(a as usize);
-                    let mut host = UpgradeImpHost { upgrade: &mut *upg, file: null_mut() };
-                    ee_sim::units::improvement::reapply(&mut host);
+                    ee_sim::world::unit_class_upgrade::with_upgrade_mut(a, |upg| {
+                        let mut host = UpgradeImpHost { upgrade: upg, file: null_mut() };
+                        ee_sim::units::improvement::reapply(&mut host);
+                    });
                 }
                 0
             }
@@ -516,16 +517,18 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
             0 => upgrade_media(upg, EE_UNITS_UPGRADE_MEDIA_SET, arg, null_mut(), value),
             1 => {
                 #[cfg(not(test))]
-                {
-                    let src_levels = (*upg).levels;
-                    let dst = value as *mut UnitClassUpgrade;
-                    let mut host = UpgradeImpHost { upgrade: &mut *dst, file: null_mut() };
-                    ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
+                if let Some(src_levels) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels) {
+                    ee_sim::world::unit_class_upgrade::with_upgrade_mut(value as usize as u64, |dst| {
+                        let mut host = UpgradeImpHost { upgrade: dst, file: null_mut() };
+                        ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
+                    });
                 }
                 0
             }
             2 => {
-                ee_uwstring_assign((*upg).name_rec(), wstr::state(value as P));
+                if let Some(name_rec) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.name_rec()) {
+                    ee_uwstring_assign(name_rec, wstr::state(value as P));
+                }
                 0
             }
             3 => {
@@ -556,24 +559,22 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
             }
             5 => {
                 let cls_id = ee_sim::world::unit_class::class_id_of_handle(value as usize as u64);
-                let raw = Box::into_raw(UnitClassUpgrade::new(cls_id));
+                let handle = ee_sim::world::unit_class_upgrade::new_upgrade(cls_id);
                 #[cfg(not(test))]
-                sys::uc_rest_call(
-                    ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
-                    (0, 0),
-                    (raw as usize as u64, 0, 0),
-                );
-                raw as usize as u64
+                sys::uc_rest_call(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
+                handle
             }
             6 => {
                 if !upg.is_null() {
                     upgrade_media(upg, EE_UNITS_UPGRADE_MEDIA_DESTROY, 0, null_mut(), null_mut());
-                    drop(Box::from_raw(upg));
+                    drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
                 }
                 0
             }
             7 => {
-                change_level(&mut *upg, arg, value as usize as isize as i32);
+                ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
+                    change_level(u, arg, value as usize as isize as i32);
+                });
                 0
             }
             8 => upgrade_media(

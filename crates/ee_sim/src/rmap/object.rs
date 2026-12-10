@@ -24,7 +24,6 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
-use crate::app::options_fields::EeAppOptionsFields;
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
@@ -43,9 +42,6 @@ use crate::rmap::rmv::{
 use crate::rmap::views;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
-use crate::world::heads::{GameOptionsHead, TerrainTableHead};
-use core::mem::offset_of;
-use ee_data::tables::EeDataTerrainFields;
 
 /// The world's calls (p: the C++ context, `EERMWorld`: the `EEMap`, the game's players and options; or the object a
 /// call names). Each is one statement of `ee_rmap_cpp` (`_f`: a float answer), see `EERandomMap.cpp`.
@@ -99,6 +95,7 @@ pub enum EeRmapCpp {
     TerrainName,
     TerrainUnitCount,
     TerrainUnitClass,
+    TerrainAmbientChance,
     CliffCount,
     Cliff,
     CliffName,
@@ -133,24 +130,8 @@ pub use EeRmapCpp as O;
 #[cfg(not(test))]
 pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
     debug_assert_eq!(path.last(), Some(&0));
-    // SAFETY: a NUL-terminated path and mode; the stream is read to its end, then closed
-    unsafe {
-        let stream = ee_base::plat_sys::file::imp::PlatFOpen(path.as_ptr().cast(), c"r".as_ptr()).cast::<libc::FILE>();
-        if stream.is_null() {
-            return None;
-        }
-        let mut text = Vec::new();
-        let mut buffer = [0u8; 0x1000];
-        loop {
-            let count = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream);
-            if count == 0 {
-                break;
-            }
-            text.extend_from_slice(&buffer[..count]);
-        }
-        libc::fclose(stream);
-        Some(text)
-    }
+    let bytes = path.strip_suffix(&[0]).unwrap_or(path);
+    ee_base::plat_sys::file::safe::read_text(bytes)
 }
 
 /// The test binary's file read (the test scripts have LF line ends).
@@ -434,8 +415,8 @@ pub struct World {
     pub context: usize,
     /// the `EEMap*` (for the unit utilities' handles)
     pub map: usize,
-    /// the game's `EEGameOptions*`
-    pub options: usize,
+    /// `EEGameOptions::mEpochStart`
+    pub start_epoch: i32,
 }
 
 impl World {
@@ -468,15 +449,7 @@ impl GameHost for PassHost<'_> {
         let table = h(O::Terrain, 0, &[texture as i64]) as usize;
         (table != 0).then(|| EeRmapGameTerrainInfo {
             unit_count: h(O::TerrainUnitCount, table, &[]) as u32,
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            ambient_chance: unsafe {
-                crate::world::view::Record::<EeDataTerrainFields>::at_offset(
-                    table + offset_of!(TerrainTableHead, fields),
-                    0,
-                )
-            }
-            .get()
-            .mAmbientUnitChance as i32,
+            ambient_chance: h(O::TerrainAmbientChance, 0, &[texture as i64]) as i32,
         })
     }
     fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32 {
@@ -723,15 +696,7 @@ impl RandomMap {
         self.sc.tile_count = h(O::MapTileCount, c, &[]) as u32;
         self.clump_circles.clear();
         self.sc.player_count = (h(O::PlayerCount, c, &[]) as i32).wrapping_sub(1);
-        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-        self.sc.start_epoch = unsafe {
-            crate::world::view::Record::<EeAppOptionsFields>::at_offset(
-                world.options + offset_of!(GameOptionsHead, fields),
-                0,
-            )
-        }
-        .get()
-        .mEpochStart;
+        self.sc.start_epoch = world.start_epoch;
         // the scripts' size class: that of the smallest map size (gameoptions.yaml) at least this high
         let height = height as u32 as u32;
         let mut best: Option<(i64, i64)> = None;

@@ -236,7 +236,7 @@ mod game {
                 0
             }
             EE_UNITS_WP_INSERT_GOAL => {
-                crate::units::goals::with_queue(unit, 0, |q| q.add_goal(1, arg));
+                crate::units::goals::add_goal(unit, 0, 1, arg);
                 0
             }
             EE_UNITS_WP_GOAL_POINT => {

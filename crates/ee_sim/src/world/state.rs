@@ -22,11 +22,16 @@ use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
+use crate::world::unit_class_upgrade::UnitClassUpgrade;
+use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
+    /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
+    /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
+    upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
@@ -67,6 +72,7 @@ impl Default for World {
     fn default() -> Self {
         Self {
             unit_classes: UnitClassTable::default(),
+            upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [0; PlayerId::MAX_SLOTS],
@@ -124,6 +130,42 @@ impl World {
     /// Shared access to the world-owned [`CollisionStore`].
     pub fn collision(&self) -> &CollisionStore {
         &self.collision
+    }
+
+    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its stable handle address.
+    pub fn register_upgrade(&mut self, obj: Box<UnitClassUpgrade>) -> u64 {
+        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+        self.upgrades.insert(handle, obj);
+        handle
+    }
+
+    /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
+    pub fn is_live_upgrade(&self, handle: u64) -> bool {
+        handle != 0 && self.upgrades.contains_key(&handle)
+    }
+
+    /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
+    pub fn upgrade(&self, handle: u64) -> Option<&UnitClassUpgrade> {
+        if handle == 0 {
+            return None;
+        }
+        self.upgrades.get(&handle).map(Box::as_ref)
+    }
+
+    /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
+    pub fn upgrade_mut(&mut self, handle: u64) -> Option<&mut UnitClassUpgrade> {
+        if handle == 0 {
+            return None;
+        }
+        self.upgrades.get_mut(&handle).map(Box::as_mut)
+    }
+
+    /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
+    pub fn remove_upgrade(&mut self, handle: u64) -> Option<Box<UnitClassUpgrade>> {
+        if handle == 0 {
+            return None;
+        }
+        self.upgrades.remove(&handle)
     }
 
     /// Mutable access to the world-owned [`CollisionStore`].

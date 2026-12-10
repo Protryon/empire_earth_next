@@ -294,7 +294,6 @@ fn f6(v: f32) -> Option<String> {
 /// object.
 pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     {
-        use crate::world::unit_arrays::mut_at;
         Some(match op {
             // units round 20 (fork C): the owner's members (player_kind.rs) and records
             EE_UNITS_EU_UNIT_TAKEN => {
@@ -320,10 +319,10 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 i64::from(crate::units::group_host::ee_units_group_contains(selected_group, p(complex)))
             }
             EE_UNITS_EU_REMOVE_OFF_MAP => {
-                let lists = with_player_objects(owner(unit), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                unsafe { mut_at::<crate::units::player_lists::EeUnitsPlayerLists>(lists as usize) }
-                    .off_map(crate::units::player_lists::OffMapOp::Remove { unit });
+                crate::units::player_lists::player_off_map(
+                    owner(unit),
+                    crate::units::player_lists::OffMapOp::Remove { unit },
+                );
                 0
             }
             EE_UNITS_EUM_CLEARING => world_clearing(),
@@ -509,7 +508,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
         use crate::units::player_kind as pk;
-        use crate::world::unit_arrays::{mut_at, ref_at};
+        use crate::world::unit_arrays::ref_at;
         // the host's `theClass`: the class `a`, else the unit's
         let the_class = || if a != 0 { a } else { class(unit) };
         Some(match op {
@@ -605,13 +604,23 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
             // the player's objects record
             EE_UNITS_CU_OFF_MAP_INFO => {
-                let lists = with_player_objects(owner(a), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                crate::units::player_lists::ee_units_off_map_info(unsafe { mut_at(lists as usize) }, a) as usize as i64
+                let found = a != 0
+                    && crate::units::player_lists::with_player_lists(owner(a), |l| {
+                        l.off_map.iter().rev().any(|r| r.mUnit.raw() as u64 == a)
+                    })
+                    .unwrap_or(false);
+                if found {
+                    a as i64
+                } else {
+                    0
+                }
             }
             EE_UNITS_CU_SET_OFF_MAP_REASON => {
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                unsafe { mut_at::<crate::units::player_lists::EeUnitsOffMapInfo>(a as usize) }.mReason = b as i32;
+                let _ = crate::units::player_lists::with_player_lists_mut(owner(a), |l| {
+                    if let Some(info) = l.off_map_find(a) {
+                        info.mReason = b as i32;
+                    }
+                });
                 0
             }
             EE_UNITS_CU_ACTIVE_GROUP_HAS => {
@@ -643,23 +652,18 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 );
                 0
             }
-            EE_UNITS_CU_NUM_TOWNS => {
-                let lists = with_player_objects(owner(unit), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
-                crate::units::player_lists::ee_units_lists_len(
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    unsafe { ref_at(lists as usize) },
-                    crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                ) as u32 as i64
-            }
-            EE_UNITS_CU_TOWN_AT => {
-                let lists = with_player_objects(owner(unit), |o| o.mLists.as_ptr()).unwrap_or(null_mut());
+            EE_UNITS_CU_NUM_TOWNS => crate::units::player_lists::with_player_lists(owner(unit), |l| {
+                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::EE_UNITS_LISTS_TOWNS)
+            })
+            .unwrap_or(0) as u32 as i64,
+            EE_UNITS_CU_TOWN_AT => crate::units::player_lists::with_player_lists(owner(unit), |l| {
                 crate::units::player_lists::ee_units_lists_at(
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    unsafe { ref_at(lists as usize) },
+                    l,
                     crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
                     b as u32 as usize,
-                ) as i64
-            }
+                )
+            })
+            .unwrap_or(0) as i64,
             // the class's members (uck_dispatch.rs)
             EE_UNITS_CU_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(unit)),
             EE_UNITS_CU_PART_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(a)),

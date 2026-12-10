@@ -426,12 +426,7 @@ mod sys {
     ) -> i64 {
         panic!("no world in the tests")
     }
-    pub fn ee_rts_eeplayer_add_pending_units(
-        _: *mut core::ffi::c_void,
-        _: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
-        _: bool,
-        _: bool,
-    ) {
+    pub fn ee_rts_eeplayer_add_pending_units(_: *mut core::ffi::c_void, _: bool, _: bool) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: usize, _: f32) {
@@ -1061,9 +1056,7 @@ fn flush_world(p: P) {
         let player = player_at(i);
         if player != 0 {
             // `AddPendingUnits(false, true)`
-            // SAFETY: the live player's group lists
-            let groups = crate::gamecpp::records::at_head_mut(objects(player).mGroupLists.as_ptr() as usize, 0);
-            sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, groups, false, true);
+            sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, false, true);
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();
@@ -1159,14 +1152,16 @@ fn dump_out_of_synch(p: P, flags: u32) {
                 }
             }
             put(file, "\n");
-            let groups = &*objects(player).mGroupLists.as_ptr();
-            let running = ee_sim::units::group_obj::ee_units_player_groups_len(groups, RUNNING_GROUPS);
+            let running_groups: Vec<P> = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
+                groups.get(RUNNING_GROUPS).iter().map(|&g| g as usize).collect()
+            })
+            .unwrap_or_default();
+            let running = running_groups.len() as u32;
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),
             );
-            for j in 0..running {
-                let group = ee_sim::units::group_obj::ee_units_player_groups_at(groups, RUNNING_GROUPS, j as u32) as P;
+            for (j, group) in running_groups.into_iter().enumerate() {
                 put(file, "\n");
                 let count = group_len(group);
                 put(

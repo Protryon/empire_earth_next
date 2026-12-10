@@ -92,9 +92,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             )
         }
         EE_UNITS_SWEEP_OP_ADD_PENDING => {
-            crate::units::group_host::with_lists(a, |groups| {
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), groups, false, true);
-            });
+            (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
             0
         }
         EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {

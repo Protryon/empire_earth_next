@@ -1084,12 +1084,10 @@ pub fn world(
                             );
                         }
                         _ => {
-                            let lists =
-                                &mut *(*crate::world::player_fields::objects_of(player_of(first))).mLists.as_ptr();
-                            crate::units::player_lists::ee_units_lists_add(
-                                lists,
+                            crate::units::player_lists::player_op(
+                                player_of(first),
                                 crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
-                                group as u64,
+                                crate::units::player_lists::ListOp::Add(group as u64),
                             );
                         }
                     }
@@ -1217,13 +1215,14 @@ pub fn world(
                     crate::scenario::entry::ee_scenario_en_area_contains_unit(p(a[0] as u64), p(a[1] as u64)) as i64
                 }
                 crate::scenario::object_reads::EE_SCENARIO_WZ_NEAREST_TILE => {
+                    let (mut tx, mut ty) = (0i32, 0i32);
                     crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
                         a[0] as u64,
                         a[1] as u64,
-                        &mut *core::ptr::with_exposed_provenance_mut(a[2] as usize),
-                        &mut *core::ptr::with_exposed_provenance_mut(a[3] as usize),
+                        &mut tx,
+                        &mut ty,
                     );
-                    0
+                    crate::scenario::object_reads::pack(tx, ty)
                 }
                 crate::scenario::ca_compose::EE_SCENARIO_WK_HERD_ACTIVE => {
                     (*crate::cp::herd_game::ee_cp_herd_record(a[0] as u64)).mIsActive = a[1] != 0;

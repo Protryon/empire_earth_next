@@ -183,29 +183,9 @@ fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
     host_raw(op, me, [a, b, c], std::ptr::null_mut())
 }
 
-fn host_out<T>(op: i32, me: CpHandle, a: i64, b: i64, c: i64, out: &mut T) -> i64 {
-    host_raw(op, me, [a, b, c], std::ptr::from_mut(out).cast())
-}
-
 // the host's operations whose bodies are Rust (AI Thread cluster round 7; were EECPNext.cpp's)
 #[path = "next_host.rs"]
 pub mod next_host;
-
-/// Appends bytes to a `Vec<u8>` the host was given (`out` of the byte ops).
-///
-/// # Safety
-/// `out` is a live `Vec<u8>`, `data` holds `len` bytes.
-pub unsafe fn ee_ai_next_append(out: *mut c_void, data: *const u8, len: usize) {
-    if len > 0 {
-        (*out.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, len));
-    }
-}
-
-fn host_bytes(op: i32, me: CpHandle, a: i64) -> (i64, Vec<u8>) {
-    let mut v: Vec<u8> = Vec::new();
-    let r = host_out(op, me, a, 0, 0, &mut v);
-    (r, v)
-}
 
 /// A C string for the host (cut at an interior NUL, as `c_str()` reads it).
 fn cstr(b: &[u8]) -> CString {
@@ -1962,12 +1942,10 @@ fn choose_script(id: u32, s: &mut NextState) -> Vec<u8> {
     let mut script = script_override(id);
     if script.is_empty() {
         if s.ai.is_empty() {
-            let (found, classic) = host_bytes(EE_AI_NEXT_HOST_CLASSIC_AI, CpHandle::NULL, 0);
-            s.ai = if found != 0 { classic } else { b"none".to_vec() };
+            s.ai = (crate::host::game().ee_ai_next_catalog)(None).unwrap_or_else(|| b"none".to_vec());
         }
-        let c = cstr(&s.ai);
-        let (found, v) = host_bytes(EE_AI_NEXT_HOST_AI_SCRIPT, CpHandle::NULL, c.as_ptr() as i64);
-        if found != 0 {
+        let end = s.ai.iter().position(|&c| c == 0).unwrap_or(s.ai.len());
+        if let Some(v) = (crate::host::game().ee_ai_next_catalog)(Some(&s.ai[..end])) {
             script = v;
         }
     }

@@ -117,20 +117,14 @@ pub fn tile_save(t: P, file: P, players: u32) -> i32 {
         if result == 0 {
             let mut j = 0;
             while j < kept.len() && result == 0 {
-                // SAFETY: a live doppelganger and the open file
                 let dop = kept[j] as *mut c_void;
-                result = {
-                    // SAFETY: the statement on the objects its body handed in (host contract, unverified: census-laundering.md)
-                    unsafe {
-                        ee_units_dop_call(
-                            EE_UNITS_DC_SAVE,
-                            dop,
-                            core::ptr::with_exposed_provenance_mut::<c_void>(file),
-                            0,
-                            0,
-                        )
-                    }
-                } as i32;
+                result = ee_units_dop_call(
+                    EE_UNITS_DC_SAVE,
+                    dop,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(file),
+                    0,
+                    0,
+                ) as i32;
                 j += 1;
             }
         }
