@@ -166,8 +166,7 @@ pub struct GameHost {
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
     pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_rts_world_unit: fn(u32) -> *mut c_void,
-    pub ee_rts_eeplayer_add_pending_units:
-        fn(*mut c_void, &mut crate::units::group_obj::EeUnitsPlayerGroups, bool, bool),
+    pub ee_rts_eeplayer_add_pending_units: fn(*mut c_void, bool, bool),
     pub ee_ge_pm_set_model: unsafe fn(*mut *mut c_void, *mut c_void) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_screens_aem_find: fn(*mut c_void, i32, f32, f32, u32, bool, *mut c_void) -> *mut c_void,

@@ -2413,8 +2413,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 0
             }
             EE_UNITS_UB_ADD_PENDING_UNITS => {
-                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists.as_ptr();
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
                 0
             }
             EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)

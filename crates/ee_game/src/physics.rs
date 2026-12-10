@@ -426,12 +426,7 @@ mod sys {
     ) -> i64 {
         panic!("no world in the tests")
     }
-    pub fn ee_rts_eeplayer_add_pending_units(
-        _: *mut core::ffi::c_void,
-        _: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
-        _: bool,
-        _: bool,
-    ) {
+    pub fn ee_rts_eeplayer_add_pending_units(_: *mut core::ffi::c_void, _: bool, _: bool) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: usize, _: f32) {
@@ -1061,9 +1056,7 @@ fn flush_world(p: P) {
         let player = player_at(i);
         if player != 0 {
             // `AddPendingUnits(false, true)`
-            let _ = ee_sim::units::group_obj::with_player_groups_mut(player as u64, |groups| {
-                sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, groups, false, true);
-            });
+            sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, false, true);
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();

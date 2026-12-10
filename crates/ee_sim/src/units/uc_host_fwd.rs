@@ -607,8 +607,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UCB_ADD_PENDING => {
-                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists.as_ptr();
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
                 0
             }
             EE_UNITS_UCB_ENERGY_WALL => {

@@ -200,9 +200,7 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_FLUSH_PLACEMENTS => sys::ee_rts_world_flush_queued_placements(records::g_world() as _),
             EE_SCREENS_SELTX_REMOVE_KILLED => sys::ee_rts_player_remove_killed_units(player),
             EE_SCREENS_SELTX_RELEASE_PENDING => {
-                let _ = ee_sim::units::group_obj::with_player_groups_mut(p[1] as u64, |groups| {
-                    sys::ee_rts_eeplayer_release_pending_units(player, groups);
-                });
+                sys::ee_rts_eeplayer_release_pending_units(player);
             }
             EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
                 let manager = records::g_fields().mScenarioManager as *mut c_void;
