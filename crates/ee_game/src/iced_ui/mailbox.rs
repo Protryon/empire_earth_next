@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use ee_iced::Probed;
 use iced_core::{Event, Point, Rectangle};
 
+pub(super) use super::actions::ScreenAction;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
@@ -116,124 +117,6 @@ pub(super) enum ScreenMessage {
     WonDialogs(won_dialogs::Message),
     WonStaging(won_staging::Message),
     ModalDialog(modal_dialog::Message),
-}
-
-/// Actions sent from the graphics thread back to the UI thread.
-#[cfg_attr(test, allow(dead_code))]
-#[derive(Debug, PartialEq)]
-pub(super) enum ScreenAction {
-    Event(u32),
-    SetEditText {
-        control: u32,
-        text: String,
-    },
-    Settings(settings::Action),
-    LobbyEvent {
-        control: u32,
-        event: u32,
-    },
-    LobbyCombo {
-        control: u32,
-        selection: u32,
-        event: u32,
-    },
-    LobbyCheckbox {
-        control: u32,
-        checked: bool,
-        event: u32,
-    },
-    SaveLoadEvent(u32),
-    TriggerFormControl(u32),
-    ListSelect {
-        form: u32,
-        control: u32,
-        line: u32,
-    },
-    PauseMenuEvent(u32),
-    ChatEvent(u32),
-    PostGameEvent(u32),
-    CivBuilder(civ_builder::Action),
-    Hud(hud::Action),
-    ScenarioIntroEvent(u32),
-    Diplomacy(diplomacy::Action),
-    ScenarioEditor(scenario_editor::Action),
-    CustomCampaign(custom_campaign::Action),
-    CampaignScenario(campaign_scenario::Action),
-    CivChoice(civ_choice::Action),
-    ChatInput(chat_input::Action),
-    EditorSubscreens(editor_subscreens::Action),
-    CampaignEditor(campaign_editor::Action),
-    EditorTriggers(editor_triggers::Action),
-    LanLobby(lan_lobby::Action),
-    WonInternet(won_internet::Action),
-    WonDialogs(won_dialogs::Action),
-    WonStaging(won_staging::Action),
-    ModalDialog(modal_dialog::Action),
-    /// Plays an explicit UI sound effect on the UI thread (non-blocking for the graphics thread).
-    #[allow(dead_code)]
-    PlaySound(&'static str),
-}
-
-impl ScreenAction {
-    /// Whether this dispatched action represents a UI button click that should play `mButtonDownSound`
-    /// (`sounds\button3.wav`).
-    pub(super) fn plays_click_sound(&self) -> bool {
-        matches!(
-            self,
-            ScreenAction::Event(_)
-                | ScreenAction::Hud(
-                    hud::Action::MainGameEvent(_) | hud::Action::OptionsEvent(_) | hud::Action::TriggerControl { .. },
-                )
-                | ScreenAction::Settings(settings::Action::Event(_))
-                | ScreenAction::LobbyEvent { .. }
-                | ScreenAction::SaveLoadEvent(_)
-                | ScreenAction::TriggerFormControl(_)
-                | ScreenAction::PauseMenuEvent(_)
-                | ScreenAction::ChatEvent(_)
-                | ScreenAction::PostGameEvent(_)
-                | ScreenAction::ScenarioIntroEvent(_)
-                | ScreenAction::Diplomacy(diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. })
-                | ScreenAction::CustomCampaign(custom_campaign::Action::Event(_))
-                | ScreenAction::CampaignScenario(campaign_scenario::Action::Event(_))
-                | ScreenAction::CivChoice(civ_choice::Action::Event(_))
-                | ScreenAction::ChatInput(chat_input::Action::Event(_))
-                | ScreenAction::WonInternet(
-                    won_internet::Action::SelectRootTab(_)
-                        | won_internet::Action::OpenOptions
-                        | won_internet::Action::BackToMainMenu
-                        | won_internet::Action::Login { .. }
-                        | won_internet::Action::CreateAccount { .. }
-                        | won_internet::Action::AcceptTou
-                        | won_internet::Action::DeclineTou
-                        | won_internet::Action::CreateRoom { .. }
-                        | won_internet::Action::JoinGame { .. }
-                        | won_internet::Action::HostGame
-                        | won_internet::Action::RefreshGames
-                        | won_internet::Action::Logout
-                )
-                | ScreenAction::WonDialogs(won_dialogs::Action::DirectConnect { .. })
-                | ScreenAction::WonDialogs(won_dialogs::Action::SetLanName(_))
-                | ScreenAction::WonDialogs(won_dialogs::Action::SetLanPort(_))
-                | ScreenAction::WonDialogs(won_dialogs::Action::SubmitPassword(_))
-                | ScreenAction::WonDialogs(won_dialogs::Action::AddFriend(_))
-                | ScreenAction::WonDialogs(won_dialogs::Action::SelectNetworkAdapter(_))
-                | ScreenAction::WonDialogs(won_dialogs::Action::AbortLaunch)
-                | ScreenAction::WonDialogs(won_dialogs::Action::LeaveGame)
-                | ScreenAction::WonDialogs(won_dialogs::Action::LoadSavedGame { .. })
-                | ScreenAction::WonDialogs(won_dialogs::Action::DeleteSavedGame { .. })
-                | ScreenAction::WonDialogs(won_dialogs::Action::CancelStatus)
-                | ScreenAction::WonDialogs(won_dialogs::Action::ConfirmAccepted)
-                | ScreenAction::WonDialogs(won_dialogs::Action::RetryLobby)
-                | ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog)
-                | ScreenAction::WonStaging(
-                    won_staging::Action::LaunchGame
-                        | won_staging::Action::LeaveGame
-                        | won_staging::Action::SetReady(_)
-                        | won_staging::Action::KickPlayer { .. }
-                )
-                | ScreenAction::ModalDialog(modal_dialog::Action::TriggerButton(_))
-        )
-    }
 }
 
 /// Live visual metadata recorded by `EEUIFMGStatusBox` for the iced HUD (stored on [`Mailbox`],

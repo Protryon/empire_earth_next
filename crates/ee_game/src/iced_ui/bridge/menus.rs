@@ -1,16 +1,21 @@
-//! Screen open readers, per-frame pollers, and Splash host adapter.
+//! Screen open readers, per-frame pollers, the Splash host adapter, and the front-end menus' executor
+//! (`run_menu_action`, lane P3-1).
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
 
 #[cfg(not(test))]
+use super::super::actions::MenuAction;
+#[cfg(not(test))]
 use super::super::mailbox::{mailbox, OpenedTexts};
 #[cfg(not(test))]
 use super::super::{
     campaign, campaign_scenario, chat_input, chat_log, civ_builder, custom_campaign, diplomacy, file_picker,
-    form_id_of, game_tools, main_menu, pause_menu, post_game, save_game, scenario_intro, settings, single_player,
-    splash, ui_manager, won, ScreenId,
+    form_id_of, game_tools, main_menu, modal_dialog, pause_menu, post_game, save_game, scenario_intro, settings,
+    single_player, splash, ui_manager, won, ScreenId,
 };
+#[cfg(not(test))]
+use super::campaign_editor::read_campaign_editor_snapshot;
 #[cfg(not(test))]
 use super::dialogs::read_modal_dialog_snapshot;
 #[cfg(not(test))]
@@ -18,9 +23,7 @@ use super::editor::{read_editor_subscreens_snapshot, read_editor_triggers_snapsh
 #[cfg(not(test))]
 use super::hud::read_hud_snapshot;
 #[cfg(not(test))]
-use super::setup::{
-    read_campaign_editor_snapshot, read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot,
-};
+use super::setup::{read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot};
 
 /// The texts (or snapshot) of `screen` as it opens, read from its toolkit form `form`.
 #[cfg(not(test))]
@@ -415,4 +418,111 @@ fn read_civ_builder_scroll_offsets(snap: &mut civ_builder::Snapshot) {
 #[cfg(not(test))]
 fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
     won::read_won_internet_snapshot()
+}
+
+/// One front-end action on `form` (the UI's lock held; a null `form` for a model-backed screen: the host reaches the
+/// manager without one).
+#[cfg(not(test))]
+pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
+    use super::super::{FORM_CAMPAIGN_SCENARIO, FORM_CUSTOM_CAMPAIGN};
+    match action {
+        MenuAction::Event(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
+        }
+        MenuAction::SetEditText { control, text } => {
+            use crate::screens::menus::MenuHost;
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            host.set_edit_text(control, text.as_bytes());
+        }
+        MenuAction::Settings(act) => {
+            use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_MASTER_VOLUME};
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            match act {
+                settings::Action::Event(event) => {
+                    crate::screens::settings_form_ffi::dispatch(&mut host, event);
+                }
+                settings::Action::SetCheckbox { control, checked } => host.set_checkbox(control, checked),
+                settings::Action::CheckRadio { control } => host.check_radio(control),
+                settings::Action::SetRange { control, value } => host.set_range(control, value),
+                settings::Action::ComboSelect { control, line } => host.combo_select(control, line),
+                settings::Action::SetSoundVolume(v) => {
+                    let vol = v as u32 as f32 * 0.01f32;
+                    host.call_with(EE_SCREENS_GAME_MASTER_VOLUME, vol.to_bits(), 0);
+                }
+            }
+        }
+        MenuAction::SaveLoadEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::save_load_ffi::dispatch(&mut host, event);
+        }
+        MenuAction::TriggerFormControl(control) => {
+            const TRIGGER_BUTTON_UP: isize = 0x3f0; // kControlTriggerButtonUp
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::FireTrigger, TRIGGER_BUTTON_UP, 0);
+            }
+        }
+        MenuAction::ListSelect { form: form_id, control, line } => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);
+        }
+        MenuAction::ScenarioIntroEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
+        }
+        MenuAction::CustomCampaign(act) => match act {
+            custom_campaign::Action::SelectCampaign(line) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.op(
+                    file_picker::OP_FORM_LIST_SELECT,
+                    FORM_CUSTOM_CAMPAIGN,
+                    custom_campaign::CTL_CAMPAIGN_LIST,
+                    line,
+                    0,
+                );
+                crate::screens::custom_campaign::dispatch(&mut host, custom_campaign::EVENT_SELECT);
+            }
+            custom_campaign::Action::Event(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::custom_campaign::dispatch(&mut host, event);
+            }
+        },
+        MenuAction::CampaignScenario(act) => match act {
+            campaign_scenario::Action::SelectScenario(line) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.op(
+                    file_picker::OP_FORM_LIST_SELECT,
+                    FORM_CAMPAIGN_SCENARIO,
+                    campaign_scenario::CTL_SCENARIO_LIST,
+                    line,
+                    0,
+                );
+                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
+            }
+            campaign_scenario::Action::SelectDifficulty(level) => {
+                use crate::screens::settings_form::SettingsHost;
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.combo_select(campaign_scenario::CTL_DIFFICULTY_COMBO, level);
+                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
+            }
+            campaign_scenario::Action::Event(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
+            }
+        },
+        MenuAction::ModalDialog(act) => match act {
+            modal_dialog::Action::SetEditText(text) => {
+                use crate::screens::menus::MenuHost;
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.set_edit_text(modal_dialog::CTL_EDIT, text.as_bytes());
+            }
+            modal_dialog::Action::TriggerButton(control) => {
+                let ctl = direct::control(form, control);
+                if !ctl.is_null() {
+                    direct::button_virtual_up(ctl);
+                }
+            }
+        },
+    }
 }

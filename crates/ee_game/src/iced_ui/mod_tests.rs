@@ -383,18 +383,22 @@ fn every_screen_with_a_full_screen_background_preloads_it() {
 
 #[test]
 fn screen_action_click_sound_classification() {
-    assert!(ScreenAction::Event(1).plays_click_sound());
-    assert!(ScreenAction::Settings(settings::Action::Event(1)).plays_click_sound());
-    assert!(ScreenAction::PauseMenuEvent(1).plays_click_sound());
-    assert!(ScreenAction::SaveLoadEvent(1).plays_click_sound());
-    assert!(!ScreenAction::SetEditText { control: 1, text: "hi".into() }.plays_click_sound());
-    assert!(!ScreenAction::Settings(settings::Action::SetRange { control: 1, value: 50 }).plays_click_sound());
-    assert!(!ScreenAction::ListSelect { form: 1, control: 1, line: 0 }.plays_click_sound());
+    use super::actions::{InGameAction, LobbyAction, MenuAction};
+    assert!(ScreenAction::Menu(MenuAction::Event(1)).plays_click_sound());
+    assert!(ScreenAction::Menu(MenuAction::Settings(settings::Action::Event(1))).plays_click_sound());
+    assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
+    assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
+    assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
+    assert!(!ScreenAction::Menu(MenuAction::Settings(settings::Action::SetRange { control: 1, value: 50 }))
+        .plays_click_sound());
+    assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
-    assert!(ScreenAction::WonInternet(won_internet::Action::RefreshGames).plays_click_sound());
-    assert!(ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog).plays_click_sound());
-    assert!(ScreenAction::WonStaging(won_staging::Action::LaunchGame).plays_click_sound());
-    assert!(!ScreenAction::WonStaging(won_staging::Action::SendChat("hi".into())).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::WonInternet(won_internet::Action::RefreshGames)).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog)).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::WonStaging(won_staging::Action::LaunchGame)).plays_click_sound());
+    assert!(
+        !ScreenAction::Lobby(LobbyAction::WonStaging(won_staging::Action::SendChat("hi".into()))).plays_click_sound()
+    );
 }
 
 #[test]

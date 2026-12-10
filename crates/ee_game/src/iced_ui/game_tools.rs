@@ -156,6 +156,11 @@ impl GameTools {
         }
     }
 
+    /// The runtime's glue: a message's actions (the buttons are menu events, `screens::menus::dispatch`).
+    pub(super) fn actions(&mut self, message: Message) -> Vec<super::actions::ScreenAction> {
+        super::actions::sent(self.update(message).map(super::actions::MenuAction::Event))
+    }
+
     /// Lays out form 9 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);

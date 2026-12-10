@@ -55,6 +55,7 @@ pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;
 
+mod actions;
 mod bridge;
 mod mailbox;
 #[cfg(test)]
