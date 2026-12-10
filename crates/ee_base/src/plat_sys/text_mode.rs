@@ -41,6 +41,22 @@ impl CrLfFilter {
     }
 }
 
+/// Filters CR LF to LF across an entire byte buffer (matching Win32 CRT text-mode reads).
+pub fn filter_crlf(raw: &[u8]) -> Vec<u8> {
+    let mut iter = raw.iter().copied();
+    let mut filter = CrLfFilter::default();
+    let mut data = Vec::with_capacity(raw.len());
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = filter.read(&mut buf, || iter.next());
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+    data
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

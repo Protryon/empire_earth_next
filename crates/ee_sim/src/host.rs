@@ -24,6 +24,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_ai_next_host: fn(i32, u64, [i64; 3], u64) -> i64,
+    /// Looks up the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
+    pub ee_ai_next_catalog: fn(Option<&[u8]>) -> Option<Vec<u8>>,
     /// The operations on the game's objects (EECPNextUnits.cpp).
     pub ee_ai_units_host_cpp: fn(i32, u64, [i64; 3], u64) -> i64,
     /// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
@@ -76,6 +78,8 @@ pub struct GameHost {
     pub ee_units_upgrade_call: fn(i32, [u64; 2], i32) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,
+    /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
+    pub ee_scenario_cap_unit_name: fn(u64) -> Vec<u8>,
     /// One float read.
     pub ee_scenariocpp_capture_f: fn(u32) -> f64,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,

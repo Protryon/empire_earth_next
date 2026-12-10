@@ -37,10 +37,9 @@ impl World {
     }
 
     fn run(&mut self, op: u32, a: [i64; 6]) -> i64 {
-        let me = self as *mut World;
+        let class = self.class;
+        let w = self;
         let mut cpp = |op: u32, v: [i64; 6]| -> i64 {
-            // SAFETY: the test's own world, alive through the call
-            let w = unsafe { &mut *me };
             w.ops.push((op, v.to_vec()));
             match op {
                 EE_SCENARIO_WK_PLAYER => 10,
@@ -51,9 +50,9 @@ impl World {
                         0
                     }
                 }
-                EE_SCENARIO_WK_UPGRADE_FIELDS => &mut w.upgrade as *mut _ as usize as i64,
+                EE_SCENARIO_WK_UPGRADE_FIELDS => core::ptr::from_mut(&mut w.upgrade) as usize as i64,
                 EE_SCENARIO_WK_CLASS => 30,
-                EE_SCENARIO_WK_CLASS_FIELDS => &mut w.class as *mut _ as usize as i64,
+                EE_SCENARIO_WK_CLASS_FIELDS => core::ptr::from_mut(&mut w.class) as usize as i64,
                 EE_SCENARIO_WK_PLAYER_ID => 3,
                 EE_SCENARIO_WK_EFFECT_NEW => {
                     let id =
@@ -106,7 +105,7 @@ impl World {
                 _ => 0,
             }
         };
-        compose(&mut cpp, op, a).expect("a class attribute op")
+        compose(&mut cpp, |_class, f| f(&class), op, a).expect("a class attribute op")
     }
 
     fn ops(&self) -> Vec<u32> {
@@ -117,8 +116,8 @@ impl World {
 #[test]
 fn other_ops_are_the_cpps() {
     let mut cpp = |_: u32, _: [i64; 6]| -> i64 { panic!("no statement") };
-    assert_eq!(compose(&mut cpp, EE_SCENARIO_WORLD_CA_UPGRADE - 1, [0; 6]), None);
-    assert_eq!(compose(&mut cpp, EE_SCENARIO_WORLD_CA_CAPTURE + 1, [0; 6]), None);
+    assert_eq!(compose(&mut cpp, |_, _| {}, EE_SCENARIO_WORLD_CA_UPGRADE - 1, [0; 6]), None);
+    assert_eq!(compose(&mut cpp, |_, _| {}, EE_SCENARIO_WORLD_CA_CAPTURE + 1, [0; 6]), None);
 }
 
 #[test]

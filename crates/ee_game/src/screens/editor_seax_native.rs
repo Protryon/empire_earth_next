@@ -452,7 +452,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 let gen = ee_sim::rmap::object::ee_rmap_generator_text(i(1) as u32 as u32, false);
                 let mut point = SEAX_RMAP.lock().unwrap().1;
                 crate::gamecpp::rmap_host::create_random_map(
-                    p,
+                    crate::gamecpp::records::opt_mut(p).mEpochStart,
                     &players,
                     i(0) as u32,
                     gen,

@@ -151,8 +151,13 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
             }
             #[cfg(not(test))]
             ScCmd::PostDialog(msg) => {
-                let cloned = ee_scenario_message_clone(msg);
-                sys::ee_screens_ui_post(g::get!(gUserInterface).cast(), 0x422, cloned.cast(), null_mut());
+                let cloned = ee_scenario_message_clone(msg) as usize;
+                sys::ee_screens_ui_post(
+                    g::get!(gUserInterface).cast(),
+                    0x422,
+                    core::ptr::without_provenance_mut(cloned),
+                    null_mut(),
+                );
                 0
             }
             #[cfg(not(test))]
@@ -704,6 +709,12 @@ pub(crate) fn capture_f(op: u32) -> f64 {
         EE_SCENARIO_CAP_TIME_OF_DAY => g_fields().mTimeOfDay as f64,
         _ => 0.0,
     }
+}
+
+/// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
+pub(crate) fn cap_unit_name(p: u64) -> Vec<u8> {
+    let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p as P).mStats);
+    wstr::bytes(stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET)
 }
 
 thread_local! {
