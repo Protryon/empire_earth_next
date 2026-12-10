@@ -1268,12 +1268,16 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                     if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
                         if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone()) {
                             let mut msg = msg.to_obj();
+                            // the run's text through a UWideString record (the expansion writes one), then back
+                            let mut out = head.text.to_obj();
                             sys::ee_scenario_en_effect_expand_tokens(
                                 head.ctx.effect,
                                 core::ptr::from_mut(&mut msg).cast(),
-                                core::ptr::addr_of_mut!(head.text).cast(),
+                                core::ptr::from_mut(&mut out).cast(),
                             );
+                            head.text.assign_bytes(out.bytes());
                             msg.free();
+                            out.free();
                         }
                     }
                 }
@@ -1456,7 +1460,7 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
             EE_SCENARIO_WY_MSG_TEXT => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
                 if let Some(mid) = ScenarioMessageId::from_raw(a[0] as u64) {
-                    let head_text = wstr::bytes(&head.text as *const _ as P);
+                    let head_text = head.text.bytes_vec();
                     store::with_message_mut(mid, |msg| {
                         let mut text = msg.mText.bytes_vec();
                         text.extend_from_slice(&head_text);
@@ -1482,13 +1486,13 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
             EE_SCENARIO_WY_CHAT_LOG => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
                 let a = args(1);
-                let text = wstr::bytes(&head.text as *const _ as P);
+                let text = head.text.bytes_vec();
                 wstr::add_chat_line([0.0, 0.0, 0.0], b"", &text, a[0] as u32, 1);
                 0
             }
             EE_SCENARIO_WY_CHAT_TEXT => {
                 let EeScenarioYCtx::Run(head) = ctx else { return 0 };
-                let text = wstr::bytes(&head.text as *const _ as P);
+                let text = head.text.bytes_vec();
                 SME_CHAT.with(|c| *c.borrow_mut() = text);
                 0
             }

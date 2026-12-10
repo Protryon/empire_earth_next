@@ -149,10 +149,8 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
         } else {
             pl_name.bytes() == cmp_name_obj.bytes()
         };
-        let stats_ptr = *super::records::at_head_mut::<*mut ee_sim::units::player_stats::EeUnitsPlayerStats>(
-            pl,
-            core::mem::offset_of!(ee_sim::world::heads::PlayerHead, statistics),
-        );
+        // the player's statistics record's series (`mStats`), read as its field (the record is not laid out in C)
+        let stats_ptr = super::records::ref_of(ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
         let prts = super::records::ref_of(super::records::pl_rts(pl));
         let psaved = super::records::ref_of(super::records::pl_saved(pl));
         *player = EeAppStatsPlayer {
