@@ -92,6 +92,7 @@ while True:
     lines.append(f'game ms {game_ms} ticks {ticks} over 0 players {4 if form in (11, 7) else 0} map '
                  f'{int(form in (11, 7))} local 1')
     lines.append(f'comm ct {ct} last {ct} paused {int(form == 7)} multiplayer 0')
+    lines.append(f'pace tick_ms 1 rate 44 server_pt {ticks + 400} per_ct 15')
     for i in range(4):
         lines.append(f'player {i} observer 0 result 0 population {5 * i} victory {i} civ 0 {int(i == 1 and civ)} '
                      f'stock 1/2/3/4/5')
