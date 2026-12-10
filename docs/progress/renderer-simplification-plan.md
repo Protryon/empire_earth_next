@@ -1250,3 +1250,83 @@ builds, clippy, the ratchet, the gates (PT 9936, lan 2930/2925), `core` and the 
 - the 4x pack present (a test pack of the 109 textures this lane moved, upscaled 4x, `texture_resolution: 4`): `core`
   A/B against an `origin/rust` build 0% on every shot but `industrial-home-near` 0.0222% (unsteady in both);
 - `two-games` PASS (static share 0.5, 0 dynamic rebuilds); the editor exercise PASS.
+
+### R4.5b Step 5 (part 3): graphic objects' media and loader materials off GE; GEMaterial split (2026-12-10, branch `r45h`)
+
+What moved:
+
+- **Graphic objects' textures are renderer ids.** `EEGraphicObject`'s `mTextures[14]`, `mTexture` and `mShadowTexture`
+  (`preload_media::EeGameGraphicObject`) are `Option<AnimatedTextureId>`. `gobj_media::ee_gfx_gobj_load` loads them
+  through the host's `load_texture` (`ro_models::load_animated`: `texture_files`' decisions, the stage the load asks for:
+  modulated, the record's MIP bias, wrapped) and `ee_gfx_gobj_unload` gives each use back (`release_loaded`; a part
+  without a texture name of its own shares `mTexture` and takes no use). Every reader takes the id: the units' and
+  objects' records (`units_lists`, through `Gobj::texture` / `shared_texture` / `shadow_texture`), the ground shadows
+  (`ro_views`), the effects' object and part textures (`texture_at`, `part_texture`), the effect model texture
+  (`effect_host`), the effect queues' keys (`Option<AnimatedTextureId>`) and the RFIL maps' keys (the raw id,
+  `terrain_state::texture_key`). `EeGfxGeTexture`, the raster table's and the effects world's `ge_texture`,
+  `ro_models::ge_texture` and `db_media::texture_animation` are gone.
+- **The facing arrow's texture** ("Unit Facing Arrow", `EEUICCommandUnits`) is loaded by the renderer
+  (`obj_direct::cu_load_texture`, no texture pack as its description asked) and held as a raw id in the control's zeroed
+  record. `EeGfxTextureLoad` gained `use_pack` (the description's `mUseTexturePack`); every other load keeps `true`.
+- **The old UI's epoch backgrounds** (the main game form's bitmaps 0x64..0x7c, `mf_bg_texture`) took the graphic
+  object's GE texture: they now load a GE texture of the same file with `LoadMedia`'s description and stage
+  (`preload_media::ui_texture`, unreferenced: the bitmap references it). Old UI only, until iced Phase 3.
+- **Loader materials.** GE's materials never get a texture in the game (`LoadTexturesForScreen` and
+  `GEModel::SetTexture` have no caller) and keep the constructor's white colour and opacity 1: exactly
+  `LoadedMaterial`'s defaults, which the glTF loader (`parse_materials`) and `build_loaded_node` give. So
+  `set_loaded_materials` (record_for's walk of the GE materials at a model's first draw) wrote back what was already
+  there: it is deleted with `ModelStore::{loaded_materials, needs_loaded_materials, set_loaded_materials}`,
+  `BaseMaterial` and `Renderer::set_loaded_materials`; `build_loaded_node` no longer reads GE's colour and opacity.
+- **GE textures no longer reach the renderer**: `EeGeTexture`'s `render_texture` link (`push_render_texture`, the
+  invalidations), `EeGeTStage::render_stage`, `AnimatedTextures::refill`, the texture manager's `name_of`/`entries` are
+  gone, with the GE-link test.
+- **The split.** `GEMaterial` (3D) moved from `ge/smallobj.rs` to `ge/material.rs`; `smallobj.rs` keeps the old UI's
+  `GEFont`, `GEText`, `GEWindow`. The GE texture manager (`texobj*.rs`) now serves only 2D (the old UI's bitmaps,
+  buttons, the editor's terrain-list previews, the epoch backgrounds).
+
+Behaviour notes:
+- Unit/object draw order within a pass follows the RFIL maps' keys, now the renderer's texture ids (allocation order)
+  where they were GE heap addresses (already run-dependent); the RFIL digest is order-independent (unchanged).
+- A graphic object's texture now shares one renderer texture with any other renderer load of the same name (the raster
+  table's, the terrain's), as GE's cache shared them before r45g; the last load's stage applies, as GE's setters did.
+- The epoch backgrounds' GE texture: when the GE cache already holds the file (the UI's own `UIManager::LoadTexture`,
+  clamped, biased -0.75), `ui_texture` keeps its stage, as the shared GE texture had it (a first version set
+  `LoadMedia`'s wrap again and showed one wrapped column at x=690 of the bottom bar: fixed, 0% against `origin/rust`).
+
+**The 4x pack in 3D (owner approval, 2026-12-10).** The owner approved the 3D drawing the texture pack's files (the
+one visible change of this round, its own commit after the no-visible-change work). `texture_files` gives, beside
+GE's facts (`frames`: the original's name and size, which `loaded_as` keeps), the files the renderer decodes
+(`decode`: `<packed>`, `<packed>@k` with every level GE's load dropped from the pack file, `pack_decode_loads`) when
+the pack is on, the request takes it and the pack has the texture; else the original's. Every 3D texture the renderer
+loads goes through `load_animated`: terrain, the raster table, graphic objects' media (the loader materials have no
+texture); the arrow (`use_pack` false, as its description) and data pictures never take the pack.
+
+Still on GE:
+- `EeGeMat` readers outside GE: `raster_direct::frame_textures` (the materials' texture index) and
+  `tags::CppModels::material_names`; plus GE's own (`store_loaded`, `build_loaded_node`, picking's polygon ranges).
+  They go with step 4: the same facts are in `LoadedNode::materials`, but a GE model's `LoadedModel` is registered
+  lazily at its first draw when it was loaded before DirectDraw (`render_model_id` None until `record_for`'s
+  `RegisterStatic`), so step 4 first needs every loaded model's `LoadedModel` (or a GE-free metadata record) made at
+  load, headless included.
+- Step 4 (model metadata off `GEModel`): not started this round.
+- 2D: the GE texture manager, `EeGeWin`/`EeGeText`/`EeGeFont`, `GEBitmap` (iced Phase 3).
+
+Census (origin/rust `34236dfc1` -> `r45h` before the merge; the ratchet is run again on the merged tip below):
+- `ee_render`: `unsafe_blocks` 495 -> 483, `unsafe_fn` 591 -> 589, `unsafe_total` 1092 -> 1076, `test_unsafe` 357 -> 355,
+  `c_types` 1250 -> 1249;
+- `ee_game`: `unsafe_blocks` 1992 -> 1991, `unsafe_fn` 401 -> 399, `unsafe_total` 2407 -> 2404, `c_types` 3997 -> 3992,
+  `ptr_casts` 2773 -> 2771, `untyped_fns` 1017 -> 1016; nothing rose.
+
+Verification (Windows; the no-visible-change work on `origin/rust` `34236dfc1`, A/B against an `origin/rust` build of
+the same test profile and data):
+- `core` vs `20261208-022505-A`: the same figures as r45g (all `<= 0.0072%` but `stone-volcano` 1.4385%, the jitter
+  mode; `industrial-home-near` 0.0237% unsteady; `middle-home-near` 0.0068%; crater PASS); `core` stone A/B 0% on
+  every shot (the 4x commits included, without the pack);
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%` but `world2d-placement` 0.4640% (the iced placement text, the base
+  shows it too); `extended` A/B (incl. `ui-world2d`) 0% on every shot;
+- `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5, 0 dynamic rebuilds);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- the 4x pack (`open-textures-4x-cb74e27`, `graphics.texture_resolution: 4`): before the pack commits the pack changed
+  only the old UI's 2D frame (HUD, minimap: GE textures); after, `core` shows the pack's files on the terrain, units,
+  buildings and trees (`stone-home-mid` 21%, `middle-home-near` 28% of pixels, ...), the HUD and minimap frame
+  unchanged, the sky shots 0% (the pack has no sky texture), the crater check PASS.
