@@ -223,7 +223,14 @@ pub fn world(
                         (a[2] >> 32) as i32,
                         0,
                     ];
-                    ee_scenario_en_cap_unit_change(1, &args, std::ptr::null(), p(a[3] as u64), p(a[4] as u64), a[5] as u32);
+                    ee_scenario_en_cap_unit_change(
+                        1,
+                        &args,
+                        std::ptr::null(),
+                        p(a[3] as u64),
+                        p(a[4] as u64),
+                        a[5] as u32,
+                    );
                     0
                 }
                 EE_SCENARIO_WK_SIGHT_OFF => {

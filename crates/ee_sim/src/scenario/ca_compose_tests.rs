@@ -106,7 +106,8 @@ impl World {
                 _ => 0,
             }
         };
-        let res = compose(&mut cpp, |_class, f| f(&class), |_up, f| f(&mut upgrade), op, a).expect("a class attribute op");
+        let res =
+            compose(&mut cpp, |_class, f| f(&class), |_up, f| f(&mut upgrade), op, a).expect("a class attribute op");
         drop(cpp);
         w.upgrade = upgrade;
         res

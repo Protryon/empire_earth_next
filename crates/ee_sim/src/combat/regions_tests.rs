@@ -113,10 +113,7 @@ fn the_c_interface_answers_off_the_grid_and_without_a_table() {
     assert_eq!(r.size(), 3);
     assert_eq!(r.region(1, 0).map(Vec::as_slice), Some(&[11][..]));
     assert_eq!(r.region(2, 0), None);
-    assert_eq!(
-        (r.region(0, 0).map_or(-1, |v| v.len() as i32), r.region(0, 5).map_or(-1, |v| v.len() as i32)),
-        (1, -1)
-    );
+    assert_eq!((r.region(0, 0).map_or(-1, |v| v.len() as i32), r.region(0, 5).map_or(-1, |v| v.len() as i32)), (1, -1));
     assert_eq!(r.collect(0, 0, 5, 5), [11, 12]);
     // no region of two units: the order is its count 0
     assert_eq!(regions_order(Some(&r)), vec![0]);

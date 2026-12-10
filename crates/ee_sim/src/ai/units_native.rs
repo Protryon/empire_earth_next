@@ -102,9 +102,9 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
         // the player's mActiveGroup's Clear(), Add(a)
         EE_AI_UNITS_HOST_GROUP_CLEAR | EE_AI_UNITS_HOST_SELECT_ADD => {
             let group = crate::ai::ai_world(|w| {
-                w.player_id_of_addr(me as usize)
-                    .and_then(|id| w.player(id))
-                    .map_or(std::ptr::null_mut(), |p| p.objects.mActiveGroup.cast::<crate::units::group_obj::EeUnitsGroup>())
+                w.player_id_of_addr(me as usize).and_then(|id| w.player(id)).map_or(std::ptr::null_mut(), |p| {
+                    p.objects.mActiveGroup.cast::<crate::units::group_obj::EeUnitsGroup>()
+                })
             });
             let (what, unit) = if op == EE_AI_UNITS_HOST_GROUP_CLEAR {
                 (2, std::ptr::null_mut())
@@ -163,15 +163,15 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
             0.0,
         ) as u32 as i64,
         EE_AI_UNITS_HOST_WONDER_COUNT => crate::ai::ai_world(|w| {
-            w.player_id_of_addr(a as usize)
-                .and_then(|id| w.player(id))
-                .and_then(|p| p.lists.as_deref())
-                .map_or(0, |l| {
+            w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).and_then(|p| p.lists.as_deref()).map_or(
+                0,
+                |l| {
                     crate::units::player_lists::ee_units_lists_len(
                         l,
                         crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
                     ) as u32 as i64
-                })
+                },
+            )
         }),
         // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
         EE_AI_UNITS_HOST_SCALE_COST => crate::ai::ai_world(|w| {
