@@ -1,0 +1,598 @@
+# iced Phase 3: census and lane plan
+
+Phase 3 of [iced-migration-plan.md](iced-migration-plan.md) ("deletion"), started 2026-12-10 by lane `p3a` after the
+entry check passed on rust b5111357e ([iced-followup.md](iced-followup.md) 5h: the full `iced_compare --text-mask` on
+iced, tour and won; every screen over 2% was text-only, with matching style and non-text under 0.6%).
+
+Phase 3 has three parts:
+1. **iced is the only UI.** Every `ui_iced.*` switch is on by default. This is done in `p3a`: see "Part 1".
+2. **Screen models.** Each screen's state and logic moves off the hidden toolkit form into a Rust screen model.
+   The toolkit form (or WON window) is then no longer created.
+3. **Deletion.** `ee_ui`, `ee_won_gui`, the GUI half of `ee_won_lobby`, the UI-only 2D paths of `ee_render/dx7`
+   and the per-screen switches go. `plat_ui/ttf.rs` stays; see "Owner decisions".
+
+winit (MODERNIZATION_PLAN E1/E2) comes after part 3.
+
+The owner's rules all hold, and every lane copies them into its brief:
+- Near-exact parity in art, layout and function. "A different design" is a failure, and the gate is never
+  loosened.
+- Text needs only matching style.
+- Fixtures may force state if A and B do the same.
+- Layouts are Rust constants, never read from the WON `.cfg` files.
+- Every screen and widget ships logic, Simulator and snapshot tests in the same merge.
+- Test drivers die with their class, and a golden moves into Rust first.
+- No addresses as handles, no new global mutable state, no `repr(C)`, no new unsafe, no census laundering.
+
+## Part 1: the switches default on (`p3a`)
+
+- `crates/ee_game/src/app/settings.rs`: all 30 `mIced*` fields default to `true`. There are 30 switches for 29
+  screens, because `load_save` and `scenario_picker` are both the file picker. The settings test
+  (`app/settings_tests.rs`) pins the written `true`s.
+- The off path still works. `ui_iced.<screen>=false` draws the toolkit's form again. Only `iced_compare.py`'s run A
+  needs it, and it pins every switch explicitly (`run(..)` writes `=true` / `=false` for each switch it is given).
+  A `--switch` subset compare now has the other screens iced in both runs, which is still equal on both sides.
+- The harness reads the defaults:
+  - `fixture_game.iced_switches(a)` is every switch (`ICED_SWITCHES`) less those the run pins off. Its `--config`
+    pins are applied in order, so the last pin wins.
+  - `lan_game.py`'s `iced_on` / `pause_iced_on` / `dialogs_iced_on` / `staging_iced_on` go through it.
+  - So `gates.sh` (tour, ai-game, LAN game) runs the iced screens.
+- Documented in README.md ("UI"), `tools/harness/README.md` and the field's doc comment.
+- **Old config files.** The game writes every row back, so a `config.yaml` written by an older build keeps
+  `ui_iced: ... false`, and that player still sees the toolkit. The harness is unaffected because it writes a fresh
+  `config.yaml` per run. README tells players to delete the block. The switches go in part 3, and the stale values
+  go with them. Whether to force a one-time migration is in "Owner decisions".
+
+## The census (rust b5111357e)
+
+### How an iced screen works today
+
+The iced screens are skins over live, hidden toolkit forms:
+
+- **The forms exist from startup.** `ee_ui/src/lle_form.rs:102 create_forms` builds every `dbuiforms` row.
+  - Navigation is the toolkit manager's form stack: `screens/toolkit.rs:591` push / pop, and
+    `ui_objects_ffi.rs:354/358` SWITCH / OPEN_FORM.
+  - Open and close events come from `dbuiformevents.csv` (`factories.rs:128`).
+  - Each form row names its music (`formobj.rs:2030`).
+- **The toolkit stops drawing them.** `ee_ui::iced_forms` is a global set of form ids, read only by
+  `formobj.rs:765 draw_polygons` and `:818 draw_text`. iced fills it each pass (`iced_ui/mod.rs:509-521` via
+  `iced_drawn_forms`, mapping each `ScreenId::toolkit_form`).
+  - Everything else of the form still runs: open/close events, controls, hotkeys and music.
+- **Which screen is showing** comes from walking the manager's visible forms: `iced_ui/mod.rs:601 iced_stack`,
+  `screen_for`, `split_stack`.
+  - The WON lobby is the exception. `won::lobby_screens()` returns its screens without any toolkit form, and
+    WonDialogs and WonStaging have `toolkit_form() == None`. This is the precedent for formless screens.
+- **Reads:**
+  - `bridge/menus.rs:27 read_opened` once when a screen opens.
+  - `bridge/menus.rs:135 poll_screen` every pump, for the screens that change while open.
+  - Both go through a `screens::menus_ffi::Form(form, ..)` host. Its `op` / `get` / `put` reach the controls
+    through `ui_objects_ffi`, `toolkit::op`, `game_view`, `game_calls` and `texts_calls`.
+- **Writes:**
+  - A screen's `update` returns `ScreenAction`s (`iced_ui/mailbox.rs:124`).
+  - `bridge/mod.rs:23 dispatch_actions` runs them under the UI lock through `bridge/dialogs.rs:24 run_action(form,
+    action)`. Every executor takes the live form pointer.
+  - Lobby actions run outside the lock (`bridge/mod.rs:57-62`), because they may enter the lobby's modal loops.
+- **The fixture:**
+  - `ui-state.txt`'s `form` / `stack` / `control` / `combo` / `list` / `check` lines, and the `click` / `select` /
+    `check` / `lselect` / `editnum` / `clickevent` / `screenevent` commands, act on toolkit controls
+    (`fixture/poll.rs:263-340`, `test_fixture.rs`).
+  - `iclick`, `itype`, the `iced` lines, the splash / chat-input / modal lines and the telemetry are already
+    toolkit-free.
+
+The executors fall into two kinds. Where the logic stays, the action is an event code handed to the screen's
+dispatcher:
+- `Event`: `menus::dispatch`;
+- `SaveLoadEvent`, `PauseMenuEvent`, `ChatEvent`, `PostGameEvent`, `ScenarioIntroEvent`, `Settings(Event)`;
+- the lobby logic calls.
+
+Where **the state lives in the toolkit**, the action pokes a control's value, and the screen's logic later reads it
+back from the control:
+- `SetEditText`;
+- `Settings::{SetCheckbox, CheckRadio, SetRange, ComboSelect}`;
+- `LobbyCombo`, `LobbyCheckbox`, `ListSelect`, `TriggerFormControl`, `SelectCiv` (`ChangeSelectionIndex`),
+  `SelectRecipient`;
+- the modal dialog's `button_virtual_up`;
+- the HUD's synthesized mouse slots;
+- the editor's `list_call` / `RadioCheck` / `button_virtual_up`;
+- the WON dialogs' `set_dialog_input` and `EndDialog`.
+
+Part 2 is about this second kind.
+
+### Per screen: front end and in game
+
+| screen (form) | logic (`screens/`) | iced reads from the toolkit | state in the toolkit | size |
+|---|---|---|---|---|
+| main_menu (12) | `menus.rs` dispatch; open event `:330` (labels, Ctrl+D hotkeys, delete editor / WON); pushed by `gamecpp/entry.rs:414` | strings only | none (the open event's side effects) | S |
+| single_player (6) | `menus.rs` SP_* | strings, player name (game) | the player name edit box (8): `save_player_name` and `random_map` read it back | S |
+| game_tools (9) | `menus.rs` EDITORS_* `:355-368` | strings only (`read_opened`) | none; no form event | **S, the smallest** |
+| campaign (8) | `menus.rs` PC_* (`PC_OPEN` fills `MENUS`) | strings, `campaign_info` (game) | `MENUS` is filled by the toolkit's open event | S-M |
+| custom_campaign (34) | `custom_campaign.rs` | list 2 count / data / selection | the campaign list | S-M |
+| campaign_scenario (33) | `scenario_screens.rs` CS_* | list 2, difficulty combo 6, backdrop from the form's background object (`bridge/menus.rs:365`) | list, combo, backdrop | M |
+| scenario_intro (19) | `scenario_screens.rs` SI_* | intro manager (game), backdrop (toolkit) | backdrop; page | M |
+| civ_choice (35) | `civ_choice.rs` | lists 3 and 4, label 5, visibility (`bridge/setup.rs:197-248`) | the civ list box | M |
+| file_picker (13, 4, 20) | `save_load.rs` (`fill` `:204` fills the list) | file list count / data / selection | the file list and selection | M, with save_game |
+| save_game (3) | `save_load.rs` SL_* | name edit, file list | name edit, list | M, with file_picker |
+| splash (23) | `splash.rs` (`SS_OPEN`) | labels 0-3, name labels, status bars from 20 (`bridge/menus.rs:313-359`) | labels and bars written by the load progress | S-M |
+| modal_dialog (`u32::MAX-1`) | `dialog.rs`, `shells_dialog`, `ui_make.rs`; callbacks from every `Display*` caller | label 0, buttons 1-3, edit 4 (`bridge/dialogs.rs:221-305`) | edit text; the button press fires the callback | M (wide fan-in) |
+| settings (5) | `settings_form.rs` (1,051 lines), `settings_form_ffi` | some 30 controls (radios, checks, ranges, combos; `settings.rs:374`) | every option until Apply | L |
+| random_map (26) | `lobby_form.rs` (2,003 lines) | lobby options and players (game state, under the lobby lock) | combo and check values the handlers read back | L |
+| civ_builder (7, 15, 16, 17) | `civ_whole.rs` (1,209), `civ_list.rs`, `civ_builder*.rs` | CBW ops: labels, edits, upgrade lists, files 420/425, scroll offsets | upgrade list box, file lists, edits, scroll | L |
+| pause_menu (28) | `main_game_options.rs` (open event toggles controls, hotkeys) | strings, game calls | none; `save_load` checks `OP_CURRENT_FORM_IS 28` and SWAP_FORM | S-M |
+| chat_log (29) | `chat.rs` CL, `chat_log.rs` (a Rust record) | game state only | none | S |
+| chat_input (18) | `chat.rs` CH_* | edit 1, radios 2-5 | text and recipient | S-M |
+| diplomacy (27) | `diplomacy.rs` | player records (game); checks, labels 14-18, tribute buttons | **pending tributes are kept in the tribute buttons' texts** | M |
+| post_game (25) | `post_game.rs` (1,024), `post_game_calls`, `_ffi` | history and records (game); series and points from the toolkit graph objects (`toolkit.rs:521`) | the graphs | L |
+| hud (11) | `main_game*.rs`, `hud*.rs`, `uit_direct`, `status_button`, `status_box_calls`, `shells_icon_bar`, `mm_direct`, `main_form_fields`, `hot_keys` | `bridge/hud.rs:15-247 LiveHudHost`: labels, visibility, rects, pressed, bars, icons, queues, help, covering rects, minimap; side channels pushed by toolkit draw code (`status_box_calls.rs:56-205`, `shells_icon_bar.rs:58`) | all HUD views; clicks are synthesized mouse slots on controls | XL |
+
+### Per screen: editors and the lobby
+
+| screen | shadows | reads | state in the GUI | size |
+|---|---|---|---|---|
+| scenario_editor | the editor form (`u32::MAX`, `ui_make.rs:1513`); `editor_form.rs` (63 atomic slots, `EDITOR_TABS`) | `bridge/editor.rs:195` over `LiveScenarioEditorHost`: generic label / list / check / visible / slider readers; terrain lists; the minimap via `LiveHudHost` | brush, map, terrain, elevation, unit and player controls; tabs switched by toolkit button checks | L |
+| editor_subscreens | same form, Players / Instructions tabs | `bridge/editor.rs:328`; diplomacy and colour controls (`uit_direct`) | player rows, diplomacy matrix, instruction texts, map-creation fields | L |
+| editor_triggers | same form, Triggers tab | `bridge/editor.rs:455-569 read_detail_controls`: hard-coded control id ranges, **their rects too** (the layout comes from the toolkit) | every condition / effect / trigger / object field; the trigger tree | L (largest) |
+| campaign_editor (24) | `campaign_editor.rs` ("keeps no state of its own"), `campaign_model.rs` | `bridge/setup.rs:251-319`: edits, lists, combos | field texts, lists and selections | M |
+| lan_lobby | the WON LanScreen (RootScreen tabs) and staging; "form 30" is only iced's id | `won/lan.rs` over `lanview`: mostly logic objects; the tab (`rootscreen::cur_tab_id`) and the help browser (`browserobj`) are GUI | the tab, the help page, the options checkbox mirror | M |
+| won_internet | LoginScreen, CreateAccount, InternetScreen | `won/live.rs:111-209`: the current screen from `LobbyContainer` / `compmem::is_visible`; motd, news, rooms, games and chat are **not wired** (empty) | login fields, page, lists, chat; Login / CreateAccount / JoinRoom / ... are no-ops (`live.rs:314-326`) | L; needs the WON servers |
+| won_dialogs | GUI modal dialogs (`dlglogic` RunDialog, `lobbyops`, `logicshell`, `lobbydlg`, `hostops`) | `lanview::active_dialog()` (a Rust stack) and rows from the live dialog objects | inputs (`set_dialog_input`), selections, `EndDialog`: **every caller blocks in a nested WM loop** | L (the linchpin) |
+| won_staging | GameStagingCtrl | `won/staging.rs:13-138`: logic (eegame, modelobj, stagingobj); the bottom tab from `tabobj` | the bottom tab; the game type combo read back by `change_game_type` | M |
+
+**The lobby's nested loop.**
+- `won_glue.rs:1164` (`Op::LobbyRun`) calls `lobbyrun::game_run`. That runs `wmobj::message_loop` (`wmobj.rs:921`)
+  until the lobby closes, and modal dialogs nest more loops (`wmobj DoDialog`, `dlglogic RunDialog`).
+- iced runs inside these loops through a wait filter (`won/live.rs:29 install_lobby_filter`,
+  `ModalPumpState`).
+- Removing `ee_won_gui` therefore needs a **lobby driver**: the lobby logic ticked from the game's own pump, and
+  dialogs turned into requests with continuations instead of blocking calls.
+
+**Production code that the census calls "TEST ONLY".** The editor bridge calls `crate::sim_driver::sed_host::{slot,
+shell_op, trigger_tab, trigger_sub, ee_screens_sets_control, ee_screens_sear_state}`, whose module doc says "TEST
+ONLY". This is the editor model's de facto API today, and the editor lane gives it a production home.
+
+### The crates slated for deletion: uses outside the UI
+
+**`ee_ui`** (52,259 lines, 859 "unsafe", 57 goldens, 268 tests) is a dependency of `ee_game` only. No other crate
+calls it. Inside `ee_game` (`ee_ui::` lines: screens 626, gamecpp 92, test_fixture 75, iced_ui 72, sim_driver 34,
+won_front 16, fixture 12, lib 8, won_glue 6, rts 5), non-UI code uses it for:
+- **The frame:**
+  - The manager's `LockForCopy` / `RedrawAll`: `gamecpp/graphics.rs:90-202`, `persist_save.rs:492`,
+    `render_object.rs:538`, `rts/graphics.rs:279`, `sim_driver/sim_ops.rs:406`, `fixture/comms.rs:95`.
+  - The world view is drawn through the UI: `gamecpp/ro_views.rs:62-134 EEROUserInterface` calls `CopyData` and
+    `DrawPolygons` on the game-view and minimap controls.
+  - `render_object.rs:1463-1515` reads the SelectUnits control (28).
+- **Game flow:**
+  - Form push, swap and open: `entry.rs:206/416-445`, `msg_direct.rs:67/101`, `server_direct.rs:318-339`,
+    `game_actions_cpp_host.rs:609-1048` (some 20 calls), `campaign_host.rs:293`, `won_glue.rs:1115-1490`,
+    `won_front.rs`.
+  - `editor_actions_host.rs:92-596` reads the editor's combo, edit and radio controls: editor logic that reads its
+    state from controls.
+- **Hotkeys:** `db_media.rs:1052` (`hotkeyobj` count / at) and `player_hosts.rs:384-403` (form hotkeys).
+- **Mouse:** left-handed mode (`startup.rs:1517`).
+- **Fonts and colours:** `ee_ui_font_table_host`, `FindOrCreateFont`, `ee_ui_set_border_colors`
+  (`app_direct_ops.rs`, `won_front.rs`).
+- **Registration:** `lib.rs:339-357` (list, bg, form, control, slot and event kinds), `sim_calls.rs:12`.
+- **Pure helpers iced uses:** `wrap::split_lines`, `font::closest_size`, `label_fit::*`,
+  `list::SCROLL_BAR_WIDTH`, `graph::draw_grid*`, `draw::TEXT_LABEL_MARGIN`, `layout::Layout`,
+  `manager::wheel_scroll_amount`, `ids::UIDbControlType`. These move to `ee_iced` or `iced_ui` with their goldens
+  (`golden_font`, `golden_label_fit`, the wrap goldens).
+- **Test drivers:** `sim_driver/sed_host.rs:565-959`, `sed_digest.rs`, `fixture/compound.rs`, `test_fixture.rs`.
+
+**`ee_won_gui`** (84,574 lines, 1,372 "unsafe", 42 goldens, 398 tests) is a dependency of `ee_won_lobby` and
+`ee_game` only. `iced_ui` makes one real call, `gamewin::modal_open` (`won/live.rs:35`). The rest is `won_glue.rs`
+(window, WM, graphics registration) and `test_fixture.rs:11-24`. Pieces the lobby **logic** needs, which must move
+down (into `ee_won_net` or a small `won_core`) before the crate can go:
+- `handles` (`StateCell` / `SyncCell`), used by routelogic, logics, lanobj, netctl, eegame, modelobj;
+- `guistring` / `guistrobj` (the lobby's UTF-16 strings);
+- `compobj` / `compmem` event and listener plumbing and `is_game`;
+- `soundobj` (`eesound`, `persistobj`);
+- `localize`;
+- `records::EE_WON_COMBO_PARTS_AT` (`won_glue.rs:303`).
+
+`imgdec` only wraps `ee_base::jpeg` / png. Its `golden_jpeg.txt` moves to `ee_base`.
+
+**`ee_won_lobby`** (69,259 lines, 788 "unsafe", 26 goldens, 309 tests). The modules fall into three groups.
+- **Logic to keep:**
+  - lan, lanlogic, lanobj, lanown;
+  - stagingobj, staging, flow;
+  - routelogic, routing, logics;
+  - the host tables (dlgsplit, logicsplit, lobbyhost, netops, netlogicops, netdisp, eesplit, evmap, lobbyevt);
+  - model, modelobj, modelbuf, lobbymap;
+  - persist, persistobj, prefsobj;
+  - chatobj, eegame, eegamefn, eexfer, statusstr;
+  - lobbyconf, lobbyids, records, dirread, dialogs, lobbystrings, lobbyprv, logicmgr;
+  - wonnet, which the game calls from `gamecpp` / `server` / `window_pump` / `world`.
+  - The goldens to keep, moving with their code: routelogic, routeconn, routerec, logics, lanobj, modelobj,
+    netctl, srvlist, stagingobj, eegame, eeglue, eexfer, dlglogic, chat.
+- **The GUI half:**
+  - widgets, lobbycfgrd, lobbyalloc, lobbyctl;
+  - chatctl, chatlink, netctl, srvlistctl, rows;
+  - lobbydlg, lobbypopup, eecolor, imgtext, scrolltext;
+  - rootscreen, lobbyscreens, errscreen, ctlgame, lobbytext, hostops, eewindow, eesound;
+  - wonfront, which is the EE1 Sierra `ee_ui` forms 30/31/32/36, unused by iced.
+- **Mixed, to split:**
+  - lanview, the iced lobby's facade (tab, help browser, staging tab, `end_dialog`, `set_dialog_input`, the
+    dialog row readers);
+  - gameprv, logicshell, dlglogic, gamelogic, eeglue / gluesplit, lobbyops;
+  - resource / eeresource, lobbyrun (run state plus the WM loop);
+  - persistobj (sound muting);
+  - lanobj / stagingobj, whose shells hold dialog pointers.
+- The import line is not the cut. Logic files import `ee_won_gui` for the primitives above.
+
+**`ee_render/dx7` 2D.**
+- UI-only: `draw2d.rs` text and rhombus layout, `ee_dx7r_draw_rhombus`, `list2d`'s toolkit commands,
+  `digest2d.rs` (test), `ee_ui/draw2d.rs`, and `golden_draw.txt`.
+- Not UI-only: `scrobj` / `surfobj` / `rastobj` (display modes, capture, surfaces, scene), the minimap's surface
+  (`gamecpp/minimap.rs:30`), and `dx7::filter` / `FormatOps`, which feed the wgpu textures.
+- Unclear, for the deletion lane to settle: `gfxops_direct.rs:122` draw_lines (selection and debug lines?) and
+  `rast.rs:162`'s bitmap.
+
+**`ee_base/src/plat_ui/ttf.rs` is not UI-only.**
+- It is PlatFont's rasterizer. That serves the in-game world text (`ee_render/renderer/world2d_pass.rs`), `ge`
+  fonts, the iced built-in faces (`ee_iced/src/lib.rs:304`), and iced's toolkit-exact glyph metrics
+  (`iced_ui/toolkit_text.rs`, `theme.rs`), which give the text its matching style.
+- It cannot go with the toolkit. See "Owner decisions".
+
+**`crates/ee_game/src/screens`** (151,024 lines, about 330 files, 2,205 "unsafe", 884 tests). It has three parts.
+- **Toolkit glue** dies with `ee_ui`:
+  - ui15a_direct, ui_make, editor_sefmx_direct, scr_direct, tk_direct, editor_more_direct, list_kinds, ctl_slots;
+  - editor_setlb_direct, editor_shells, editor_direct, toolkit, editor_hosts, editor_tabsx;
+  - shells_ffi, shells_dialog, ui_direct, hud_views, hud_ctl_ffi, hud_draw, input_direct;
+  - uit_sound, uit_dialog, uit_lobby, game_view_ffi, ui_game_ffi;
+  - probably the toolkit HUD layout modules: command_panel, icon_bar, portrait, mini_map, frame, panel_groups,
+    status_bar_calls, backgrounds_calls, lobby*, chat_line, ui_manager_calls, shells_icon_bar.
+- **Logic kept**, called by iced or by non-UI code:
+  - menus / menus_ffi (99 iced refs), save_load, settings_form, settings, lobby_form, post_game, civ_whole, chat;
+  - scenario_screens, campaign_editor, custom_campaign, main_game_options, editor_form, scenario_editor, diplomacy;
+  - civ_*, main_game, status_button, hud_direct;
+  - area_effect_*, game_cpp, game_actions, obj_direct, ui_objects, main_form_fields, fs_direct, dialog;
+  - the in-game input: mouse_modes, camera, select_units, hot_keys, cursor, ui_thread.
+- **Mixed:** obj_direct, civ_direct(2), hud_direct, hud_ctl, editor_terrain, editor_events, editor_form_ffi,
+  game_actions_ffi, uit_direct, status_button, mini_map_calls, cpp_events, main_form.
+- The screens goldens pin the logic (menus, save_load, settings, post_game, lobby, hot_keys, mouse_modes, camera,
+  names, scenario, game_actions, game_view). They stay with it. The toolkit-only ones (ui_manager, ui_members,
+  buttons, box, panel, icon_bar, portrait, frame, hud_ctl, status_box) go with their classes.
+  - Unclear: `golden_ui_thread` and `golden_hud`, which may pin input logic still needed. The HUD lane decides.
+
+## The pattern: a screen model (the pilot is `game_tools`)
+
+A screen leaves its toolkit form in four steps. Every lane copies them.
+
+1. **The model.** The screen's state lives in a Rust struct in `iced_ui/<screen>.rs` (or `iced_ui/model/` for
+   state shared by two screens, such as save_load's file list).
+   - It holds what the toolkit's controls held: edit texts, selections, list contents, page, checks.
+   - It is filled by the screen's open logic, which moves from the form's open event into a plain function over
+     the screen's host, and is updated by `update`.
+   - It is owned by the UI thread's screen state, not by a global. Like the mailbox's screens today, it is reached
+     only through the runtime.
+2. **The logic reads the model, not controls.** Each `screens::*` handler that reads a control back gets the
+   value from its host. The host is a trait the screen already has (`MenuHost`, `SettingsHost`, the save_load
+   host, ...), with `edit_text`, `list_selected` and so on. Its iced implementation answers from the model, and the
+   toolkit's `Form(..)` implementation keeps answering from the control while the off path exists.
+   - The handlers' goldens stay unchanged: they pin the decisions, not where the values came from.
+   - A `ScreenAction` that poked a control (`SetEditText`, `ListSelect`, ...) becomes a model update plus the same
+     event.
+3. **Navigation without the form.** The screen is a `ScreenId` on a Rust **screen stack** (`iced_ui::nav`, part of
+   the foundation lane below). `push` / `pop` / `swap` / `open` of the form id go to it when the screen is
+   model-backed.
+   - `iced_stack()` merges this stack with the toolkit's, as `won::lobby_screens()` does already.
+   - The screen keeps its form id as its fixture identity: the `form <id>` line, `iclick <id> <n>`. The harness
+     needs no change.
+   - The music, hotkeys and Escape handling that the form's row and open event gave move into the screen's
+     `on_open` / `on_close`.
+4. **The form is no longer created**: `create_forms` skips the model-backed forms.
+   - Before the parity references are frozen (Gate, below), the off path keeps the form, and run A compares.
+   - After the freeze, the merge that moves the screen deletes its off path and its toolkit code. Its goldens move
+     into the model's tests first.
+
+The tests:
+- the model's logic (`update` per message, open fills it, every handler's read);
+- the Simulator (every widget, the probe in form-control order);
+- the snapshot goldens, unchanged: the view does not change, so a changed golden is a bug;
+- the fixture exercise with the switch on;
+- the frozen-reference gate.
+
+**The pilot.** `game_tools` (form 9) is the smallest screen.
+- It reads only resource strings (`game_tools.rs:79` via `read_opened`, never polled).
+- It writes only `Event(EDITORS_*)` into `menus::dispatch` (`menus.rs:355-368`: the campaign editor push, the
+  scenario editor start, the civ builder, back), and it has no form event.
+- Its music (`EEIntro.mp3`) is the main menu's.
+- What changes:
+  1. `EDITORS_OPEN` pushes the iced entry instead of form 9, and `EDITORS_MAIN_MENU` pops it.
+  2. `iced_stack` lists the nav entries.
+  3. `run_action` accepts no form, because `menus_ffi::Form(null, ..)` already reaches the manager through
+     `manager_of(null)`.
+  4. Forms pushed from it (24, 7, the editor) cover it: the nav entry is hidden while a toolkit form is above it,
+     and shown again on their pop.
+  5. `key_route`'s Escape.
+  6. The fixture's `form` line is reported from the nav stack's top.
+- Its order is the foundation lane's first step, below. Its status is at the end.
+
+## The parity gate after the toolkit
+
+Run A (the toolkit, switches off) can only run while the toolkit exists, and part 2 removes the toolkit screen by
+screen. The gate therefore moves to **frozen references** before the first screen loses its off path.
+
+**The freeze.**
+- One run of `iced_compare --text-mask` on tour, iced and won, at the foundation lane's start. It uses the same
+  flags as the entry check: Windows, 1024 x 768, tolerance 8.
+- It keeps, per milestone, four PNGs: run A's capture and its blank-glyph capture (the toolkit), and run B's capture
+  and blank-glyph capture (iced, as approved).
+- The PNGs show retail art, so they stay out of git (the data rules). They ship as a release part,
+  `iced-reference-<sha>`, fetched by `fetch_data.py` like the media.
+- In git: `docs/progress/iced-reference.json`.
+  - For each milestone, the SHA-256 of each PNG and that milestone's measured total / text / non-text against A.
+  - The limits.
+  - The release tag.
+
+**The gate.** `iced_compare --reference` replaces run A with the frozen A. It runs B, and the blank-glyph B for the
+text mask, live, and checks each milestone in two ways.
+1. **Parity, against frozen A, with the limits unchanged.**
+   - Total at most 2.00%, or the text-only exception: non-text at most 0.60%, and the text's style approved. The
+     approval is recorded in the manifest at the freeze for the 8 + 2 screens over 2%, and is not a new judgment at
+     each run.
+   - A milestone's non-text may not exceed its frozen value + 0.10 (the measured noise between two runs of one
+     build). The 0.60 cap holds for the text-only exceptions. Milestones that pass on their total keep their frozen
+     non-text as the ceiling: some editor milestones pass at 1.0-1.9% total with 0.6-1.4% non-text (p3a's run,
+     e.g. editor-players-page2 1.93 / 1.37).
+   - The region limits (`iced_compare.py`'s workbench regions) and the wrong-view check stay.
+2. **Drift, against frozen B, tight.**
+   - Non-text at most 0.10%, and text at most 0.20% (machine noise, measured at the freeze as the spread of three
+     runs of one build).
+   - This is what keeps "matching style" checked automatically after the freeze: any change in iced's look, text
+     included, fails until it is re-baselined.
+   - A re-baseline replaces only frozen B. Its commit says why, and the PNGs of the old and new B and of A go in
+     the merge notes, as for a changed snapshot golden. Frozen A is never replaced, because there is nothing to
+     make it from.
+
+**In-game milestones** (HUD, post-game) show the 3D world and the simulation's state.
+- A sim lane that changes behaviour moves the world pixels and would fail both checks for reasons that are not the
+  UI.
+- These milestones are compared on their UI regions only: the HUD's panels (the region list already exists for the
+  HUD's 1024 x 768 layout), and the post-game screen entire, since it covers the world.
+- The same frozen-B drift check covers the world-free regions. A world-only difference is reported, not failed.
+- When the sim changes the post-game numbers, the post-game milestones are re-frozen (B only), with the old and new
+  PNGs and the sim change's name in the commit.
+
+**It cannot be loosened silently.**
+- The limits live in `iced-reference.json` beside the hashes.
+- `iced_compare_tests.py` has a ratchet test (like the census ratchet) that compares them with `origin/main`'s
+  copy. It fails when any limit is larger, an override is added, a milestone is removed, a region limit grows,
+  or `DEFAULT_OVERRIDES` is not empty.
+- A reference PNG whose hash differs from the manifest fails.
+- Only the owner raises a limit: the commit must carry an `Owner-approved:` line, which the test checks, and the
+  owner's decision goes into this file's log.
+- Snapshot goldens keep failing when missing (`EE_ICED_NEW_GOLDENS`), and the unit, Simulator and snapshot tests
+  stay in `rust_build.py gate`.
+
+**What gets deleted with the toolkit:**
+- `iced_compare.py`'s run A path, `--switch`, `--all-switches`, `ALL_ICED_SWITCHES`;
+- `gates.sh --iced`'s A runs, which become `--reference`;
+- `fixture_game.iced_switches`, which with no switches is always all of them;
+- `lan_game.py`'s `*_iced_on`;
+- the toolkit branches of `fixture_game.py` (`click` where `iclick` exists).
+
+## The lanes
+
+Split by file ownership so lanes merge without conflicts. The shared files are the conflict risk:
+- `iced_ui/mod.rs`, `mailbox.rs` (`ScreenAction`), `runtime.rs`;
+- `bridge/mod.rs`, `bridge/dialogs.rs` (`run_action`);
+- `fixture/poll.rs`, `fixture_game.py`, `iced_compare.py`.
+
+The foundation lane splits them first, so each later lane edits only its own files.
+
+### P3-0: foundation (one lane; blocks the rest)
+
+1. **Freeze the parity references**, and add `iced_compare --reference` with the manifest, the release part and
+   the ratchet test (the section above). After this, `gates.sh --iced` runs against the references.
+2. **Split the shared files by lane:**
+   - `ScreenAction` into per-domain enums (`MenuAction`, `SetupAction`, `InGameAction`, `PostGameAction`,
+     `EditorAction`, `LobbyAction`) in per-domain files;
+   - `bridge/dialogs.rs run_action` into per-domain executors;
+   - `bridge/setup.rs` into `setup.rs` (random map, civ builder, civ choice) and `campaign_editor.rs`;
+   - `runtime.rs`'s per-screen `update` glue into the screens' files.
+3. **The screen stack** (`iced_ui::nav`):
+   - the formless screen, `iced_stack` merging nav and toolkit;
+   - `run_action` without a form;
+   - the fixture's `form` / `stack` lines from the merged stack;
+   - Escape routing;
+   - the screen's `on_open` / `on_close` for music and hotkeys.
+4. **The pilot**, `game_tools` (the pattern above), with its tests, the iced exercise, and the frozen-reference
+   gate at 0 drift.
+
+- Owns: `iced_ui/{mod,mailbox,runtime,nav}.rs`, `iced_ui/bridge/{mod,dialogs}.rs`, `iced_ui/game_tools*.rs`,
+  `fixture/poll.rs`, `tools/iced_compare*.py`, `tools/gates.sh`.
+- Checks: the lane checks below plus the frozen gate's first run.
+
+### P3-1: front-end menus and shells
+
+- Order, simplest first:
+  1. main_menu (the nav root: `entry.rs:414` pushes the nav entry; the open event's work moves to `on_open`);
+  2. single_player (the name);
+  3. campaign;
+  4. custom_campaign;
+  5. campaign_scenario + scenario_intro (the backdrop loader leaves the form's background object);
+  6. file_picker + save_game;
+  7. splash (the load progress writes the model; find the bars' writers);
+  8. modal_dialog (callbacks go with the dialog request; wide fan-in, last);
+  9. settings (L).
+- Owns:
+  - `screens/{menus,menus_ffi,single_player,custom_campaign,scenario_screens,save_load,splash,dialog,shells_dialog,
+    settings_form,settings_form_ffi}.rs`;
+  - `iced_ui/` for these screens;
+  - `bridge/menus.rs`.
+- Depends on: P3-0.
+
+### P3-2: game setup
+
+- Order:
+  1. civ_choice;
+  2. civ_builder (the four forms and the scroll sync);
+  3. random_map (`lobby_form.rs`: the combos and checks into the model).
+- Owns:
+  - `screens/{civ_whole,civ_whole_ffi,civ_list,civ_list_state,civ_builder,civ_builder_ffi,civ_edit,civ_choice,
+    lobby_form,lobby_form_ffi}.rs`;
+  - `iced_ui/{civ_builder,civ_choice,random_map}*`;
+  - `bridge/setup.rs`.
+- Depends on: P3-0. It can run beside P3-1.
+
+### P3-3: the in-game HUD and its overlays
+
+- Order:
+  1. chat_log;
+  2. pause_menu (the `CURRENT_FORM_IS 28` / SWAP_FORM checks move to the nav stack);
+  3. chat_input;
+  4. diplomacy (the tribute ledger leaves the button texts);
+  5. the HUD (XL).
+- The HUD's own order:
+  - views: labels, bars, icons, queues;
+  - clicks as model events, not synthesized mouse slots;
+  - the side channels (`status_box_calls`, `shells_icon_bar`) as model writes;
+  - the minimap;
+  - last, the world view: `ro_views.rs EEROUserInterface` stops going through the manager's `CopyData` /
+    `DrawPolygons`, and `render_object.rs` stops reading SelectUnits from control 28.
+- Measure the frame with `EE_GX_STATS` before and after.
+- Owns:
+  - `screens/{main_game*,main_game_options*,hud*,uit_direct,status_button,status_box_calls,shells_icon_bar,
+    mm_direct,main_form_fields,hot_keys,chat,chat_log,diplomacy*}.rs`;
+  - `gamecpp/{ro_views,render_object}.rs`;
+  - `iced_ui/{hud,pause_menu,chat_*,diplomacy}*`;
+  - `bridge/hud.rs`.
+- Depends on: P3-0. The world-view step coordinates with any renderer lane (r45j) on `render_object.rs`.
+
+### P3-4: post-game
+
+- post_game: the graphs' series and points come from the model, built by `post_game.rs` from the history, not
+  from toolkit graph objects. Then the post-game opens campaign_scenario through nav.
+- Owns: `screens/{post_game,post_game_calls,post_game_ffi}.rs`, `iced_ui/post_game*`.
+- Depends on: P3-0. The step that opens form 33 depends on P3-1's campaign_scenario.
+
+### P3-5: the scenario editor and the campaign editor
+
+- Order:
+  0. **First, the function gap found by `p3a`.** The editor sub-dialogs' Players tab is display-only in iced:
+     - `editor_subscreens.rs`'s `dark_combo` / `dark_cell` draw 14 controls with no message: the max-players
+       combo, the resources cells, the start / end epoch, civilization and AI-engine combos, and the names;
+     - the Instructions tab's map / movie / sound combos are display-only too;
+     - the toolkit's controls open and edit.
+     `fixture_game.py --exercise editor` fails on it with every switch on ("the players tab: no epoch list
+     opened"). Make them work as `editor_triggers` does for its detail combos (`open_combo`, a dropdown, then
+     `SelectListLine` plus the toolkit's event; editable cells), with Simulator tests, goldens for the open states,
+     and a compare milestone for an open epoch list. Also check the editor's bottom tab bar on a wide window: iced
+     scales its x (the Players tab at x 263 on a 1226-pixel window), while the toolkit keeps 1024-pixel positions,
+     and the exercise clicks at `44 * tab + 15`.
+  1. campaign_editor (M; `campaign_model.rs` already holds the data);
+  2. one editor model for the three editor screens: tabs, brush, map, terrain, elevation, units, players. It takes
+     over `editor_form.rs`'s slots and `editor_actions_host.rs`'s control reads, and moves `sim_driver/sed_host`'s
+     accessors to a production home;
+  3. editor_subscreens;
+  4. editor_triggers, whose detail-control rects become Rust layout constants measured from the toolkit;
+  5. delete the three dead full-view sub-dialogs (Map, Areas, Groups; 5g).
+- Owns:
+  - `screens/{editor_*,scenario_editor*,campaign_editor*,campaign_model*,shells_editor,shells_unit}.rs`;
+  - `gamecpp/editor_actions_host.rs`, `sim_driver/sed_*`;
+  - `iced_ui/{scenario_editor,editor_*,campaign_editor}*`;
+  - `bridge/editor.rs`.
+- Depends on: P3-0. `sim_driver/sed_digest` and the EE-SIM editor drivers move their goldens into the model's
+  tests first.
+
+### P3-6: the WON / LAN lobby
+
+- Order:
+  1. Move `ee_won_gui`'s primitives that the logic uses (`handles`, `guistring`, the comp events, `soundobj`,
+     `localize`) down into `ee_won_net` or a new `won_core`, with their goldens.
+  2. Non-blocking dialogs: the lobby logic issues dialog requests with continuations, and WonDialogs answers them
+     from its model (inputs, selections). `EndDialog` and `set_dialog_input` go.
+  3. The lobby driver: the lobby logic is ticked from the game's pump, not `wmobj::message_loop`. The wait filter
+     and `ModalPumpState` go.
+  4. lan_lobby: the tab, the help page and the options in the model.
+  5. won_staging: the bottom tab and the game type.
+  6. won_internet: the login, account and Internet screens on RoutingLogic. Its unwired views need the owner's
+     call, below.
+  7. Split the mixed modules, so the GUI half is left alone for P3-7.
+- Owns: `crates/ee_won_lobby/**`, `crates/ee_won_net` (the new primitives), `gamecpp/won_glue.rs`,
+  `iced_ui/{won/**,lan_lobby*,won_*}`, `fixture/lobby.rs`, `tools/harness/lan_game.py`.
+- Depends on: P3-0 for the split action enums. Otherwise it is independent of the other lanes.
+- Its check adds the LAN gate and `iced_compare --exercise won` against the references.
+
+### P3-7: deletion (last)
+
+Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no off path.
+- Delete `ee_ui` and the toolkit glue in `screens/`. Before that:
+  - move the pure helpers iced uses (wrap, label_fit, font size, graph grid, list and draw constants, `Layout`) into
+    `ee_iced` / `iced_ui` with their goldens;
+  - move the hotkey table (`hotkeyobj` and its goldens) to `ee_game`;
+  - give the frame lock and redraw (`LockForCopy` / `RedrawAll`) a non-toolkit home, or remove them where only the
+    toolkit needed them;
+  - the fonts, border colours and left-handed mouse;
+  - the fixture's toolkit lines and commands go, and fixture_game's toolkit branches with them.
+- Delete `ee_won_gui` and the GUI half of `ee_won_lobby`.
+- Delete the UI-only `dx7` 2D paths (`draw2d` text / rhombus, `list2d`'s toolkit commands, `digest2d`,
+  `golden_draw.txt`), after settling the two unclear callers.
+- Delete the switches (`mIced*`, `ui_iced` rows, `ScreenId::is_enabled`, `ee_ui::iced_forms`), the
+  compare's A path and the harness switch helpers.
+- Update the census and `port_metrics`.
+
+### Checks for every lane merge
+
+- Both builds link (`tools/build_game.py -j 10` and `--test-profile`).
+- `rust_build.py gate` with workspace clippy `-D warnings` (`--target-dir build/rust`).
+- The census ratchet against `origin/rust`.
+- `gates.sh` (tour, ai-game, LAN).
+- `gates.sh --iced`, against the frozen references once P3-0 lands; its result goes in the merge message.
+- The lane's exercises, with every changed PNG looked at.
+- The harness selftest (fixture and slot parts) when `tools/harness/` changed.
+- The Mac: `posix_game.py --exercise menu` (and `ai-game` under ASan for the HUD lane) when platform code changed.
+
+## Owner decisions
+
+1. **`plat_ui/ttf.rs` stays.** It is PlatFont's rasterizer, used by the in-game world text
+   (`world2d_pass.rs`), the `ge` fonts and iced's toolkit-exact text metrics. The brief listed it for deletion.
+   Proposed: keep it, and drop it from the Phase 3 list. Replacing it means a font-raster swap, which changes
+   goldens and waits until the port is done (the deferred dependency swaps).
+2. **The frozen references live in a GitHub release** (`iced-reference-<sha>`), because the captures show retail
+   art and the data rules keep that out of git. This needs the owner's OK, as with the media parts.
+3. **won_internet.** Its Internet views (rooms, games, chat, login, account) are mostly unwired, and the WON
+   servers are gone. Choose one:
+   - (a) keep the iced views with test-profile data, and port the logic on RoutingLogic (the "port, not delete"
+     rule);
+   - (b) keep only the screens the game reaches without servers (the root's Init Failed, LAN) until the protocol
+     is modernized.
+   Proposed: (a) for the logic, with the views fed by the test profile's fixtures, as now.
+4. **Old `config.yaml` files** keep `ui_iced: ... false`. Choose one:
+   - leave them, since the switches go in part 3 (proposed);
+   - a one-time migration that drops the block when it is read.
+5. **The in-game milestones against frozen references** compare UI regions only, and re-freeze B when the sim
+   changes the post-game numbers. The owner approves this narrowing of the in-game milestones' scope; it is not a
+   loosening of their limits.
+6. **`editor_subscreens` defaults on with a function gap.** Its Players tab cannot edit, which is the editor
+   exercise's failure. Choose one:
+   - keep it on, and fix it first in P3-5 (what `p3a` did, as the brief asked: all switches on);
+   - turn this one switch off until P3-5 step 0 lands, so players keep a working Players tab meanwhile.
+   Either way the parity gate never saw the gap, because it compares pixels. The function checks (the fixture
+   exercises with the defaults) belong in every Phase 3 lane's merge check.
+
+## Log
+
+- 2026-12-10, `p3a`:
+  - Part 1: the switches default on.
+  - This census and plan.
+  - layout_gen's dead `clang_build` import removed. The selftest's probe part still fails: with no C++ unit
+    left, `layout.json` is empty and the probe's `EEPhysics` / `EEWorld` offsets have no source. The debugger
+    harness it serves is retired from the gates.
+  - The pilot (part C) was not started: it needs the screen stack, so it is P3-0's step 4.
+  - Checks with the new defaults (Windows):
+    - both builds link;
+    - workspace clippy `-D warnings` and `rust_build.py gate` pass;
+    - the census ratchet passes;
+    - `gates.sh`: GATES PASS. The tour, the ai-game (`alive_computers [2, 3]`, classic_lua for both) and the LAN
+      game all drove the iced screens (`iced form ...` clicks, the lobby's `ICED` dialogs).
+  - The selftest's fixture and slot parts pass.
+  - `iced_compare --all-switches --text-mask` (tolerance 8, 1024 x 768) is unchanged from the entry check
+    (b5111357e):
+    - tour: 8/8 pass (gameplay 0.51, main-menu 1.94);
+    - iced: 66/66 compared, 58 pass, with the same 8 over 2% at the same values (campaign-scenario 2.32,
+      civ-builder 2.69, civ-load 2.17, civ-save 2.12, editor-tech-tab 2.06, scenario-intro 5.10 / hints 2.75 /
+      history 9.21), all text-only with non-text at most 0.52;
+    - won: 33/33 compared, 31 pass (host-lobby-help 2.35, host-staging-ready 2.13, text-only).
+  - **`fixture_game.py --exercise editor` fails with the defaults** on the Players tab's display-only epoch combo
+    (P3-5 step 0). With that step stubbed out locally (not committed), the rest of the exercise passes: the
+    editor, the placements, the test play and the return, and the campaign editor and its reload.

@@ -563,6 +563,9 @@ moves each screen's state and logic off the hidden toolkit forms into Rust scree
 `ee_won_gui`, the GUI half of `ee_won_lobby`, the dx7 2D paths, `ttf.rs` and the switches. After that, winit
 (MODERNIZATION_PLAN E1/E2).
 
+Started 2026-12-10 (`p3a`): the switches default on; the census and the lanes are in
+[iced-phase3-plan.md](iced-phase3-plan.md).
+
 ## Checks before each merge
 
 Both builds (`tools/build_game.py`, normal and `--test-profile`); `tools/rust_build.py gate` with Windows clippy and

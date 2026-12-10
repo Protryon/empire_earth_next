@@ -9,9 +9,9 @@ discovery broadcasts), selects it, Join, Ready; the host presses Start; both go 
 game, and the game must run (physics ticks advancing in both, the same player count) for --play-seconds.
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
-                                     [--config ui_iced.lan_lobby=true]
+                                     [--config ui_iced.lan_lobby=false]
 
-Iced: with --config ui_iced.lan_lobby=true the LAN screen and its game room are the iced screens
+Iced: the ui_iced switches are on by default (--config ui_iced.<screen>=false draws the toolkit's screen): the LAN screen and its game room are the iced screens
 (crates/ee_game/src/iced_ui/lan_lobby.rs) standing in for the lobby's windows: both ends set their name, host,
 join, ready and start through them ("iclick 30 <n>" on their probed widgets, "itype 30 <char>" into their inputs);
 the lobby's own windows still open the lobby and its LAN screen. The lobby lines (game, host, clients, ready) come
@@ -91,23 +91,23 @@ LAN_FORM = 30                # the iced LAN lobby's form (iced_ui/lan_lobby.rs F
 
 
 def iced_on(a):
-    """The run drives the iced LAN lobby (--config ui_iced.lan_lobby=true)."""
-    return any(c.replace(' ', '').lower() in ('ui_iced.lan_lobby=true', 'ui_iced.lan_lobby=1') for c in a.config)
+    """The run drives the iced LAN lobby (ui_iced.lan_lobby: on unless the run pins it off; fixture_game.iced_switches)."""
+    return 'lan_lobby' in fixture_game.iced_switches(a)
 
 
 def pause_iced_on(a):
-    """The run draws the iced pause menu (--config ui_iced.pause_menu=true)."""
-    return any(c.replace(' ', '').lower() in ('ui_iced.pause_menu=true', 'ui_iced.pause_menu=1') for c in a.config)
+    """The run draws the iced pause menu (ui_iced.pause_menu: on unless the run pins it off; fixture_game.iced_switches)."""
+    return 'pause_menu' in fixture_game.iced_switches(a)
 
 
 def dialogs_iced_on(a):
-    """The run draws the lobby's dialogs with iced WonDialogs (--config ui_iced.won_dialogs=true)."""
-    return any(c.replace(' ', '').lower() in ('ui_iced.won_dialogs=true', 'ui_iced.won_dialogs=1') for c in a.config)
+    """The run draws the lobby's dialogs with iced WonDialogs (ui_iced.won_dialogs: on unless the run pins it off; fixture_game.iced_switches)."""
+    return 'won_dialogs' in fixture_game.iced_switches(a)
 
 
 def staging_iced_on(a):
-    """The run drives the iced staging room (--config ui_iced.won_staging=true)."""
-    return any(c.replace(' ', '').lower() in ('ui_iced.won_staging=true', 'ui_iced.won_staging=1') for c in a.config)
+    """The run drives the iced staging room (ui_iced.won_staging: on unless the run pins it off; fixture_game.iced_switches)."""
+    return 'won_staging' in fixture_game.iced_switches(a)
 
 
 class End(fixture_game.Game):
