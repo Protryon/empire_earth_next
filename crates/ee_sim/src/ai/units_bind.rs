@@ -1417,7 +1417,7 @@ fn lua_memory(l: LuaCtx<'_>) -> i32 {
         }
         l.pop(1);
     }
-    let (n, mem_len) = s.with_mut(|st| {
+    let (n, mem_len) = s.with_taken(|st| {
         st.sorted.clear();
         for (&id, r) in &st.memory {
             if (f.player >= 0 && r.player != f.player)
