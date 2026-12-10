@@ -15,6 +15,7 @@
 use crate::astar::objects::{Area, AreaTable};
 use crate::geom::collision::CollisionStore;
 use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
@@ -64,6 +65,15 @@ pub struct World {
     // ---- the tech trees' nodes, epochs and node data (Arena<TechNodeId, _>, Arena<TechDataId, _>) ----
     /// Outlives a game ([`World::clear`] keeps it): the database's tree is loaded once.
     tech: crate::tech::store::TechStore,
+
+    // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
+    /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, keyed by their stable `Box` address.
+    /// Freed individually via [`World::remove_doppelganger`] on destroy.
+    doppelgangers: HashMap<u64, Box<DoppelgangerObj>>,
+    /// Owned `EEGhostUnit` objects, keyed by their stable `Box` address.
+    /// Freed individually via [`World::remove_ghost`] on destroy.
+    ghosts: HashMap<u64, Box<GhostObj>>,
+
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
 }
@@ -85,6 +95,8 @@ impl Default for World {
             units: Units::new(),
             collision: CollisionStore::new(),
             tech: crate::tech::store::TechStore::default(),
+            doppelgangers: HashMap::new(),
+            ghosts: HashMap::new(),
             tick_count: 0,
         }
     }
@@ -516,6 +528,70 @@ impl World {
     /// Unregisters `saved` from `BTreeMap<SavedUnitId, UnitId>` if it still maps to `id`.
     pub fn unregister_unit_saved_id(&mut self, saved: SavedUnitId, id: UnitId) {
         self.units.unregister_saved_id(saved, id);
+    }
+
+    // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
+
+    /// Registers an owned [`DoppelgangerObj`] in this world and returns its stable handle address.
+    pub fn register_doppelganger(&mut self, obj: Box<DoppelgangerObj>) -> u64 {
+        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+        self.doppelgangers.insert(handle, obj);
+        handle
+    }
+
+    /// Shared checked access to a live [`DoppelgangerObj`] by handle.
+    pub fn doppelganger(&self, handle: u64) -> Option<&DoppelgangerObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.doppelgangers.get(&handle).map(Box::as_ref)
+    }
+
+    /// Mutable checked access to a live [`DoppelgangerObj`] by handle.
+    pub fn doppelganger_mut(&mut self, handle: u64) -> Option<&mut DoppelgangerObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.doppelgangers.get_mut(&handle).map(Box::as_mut)
+    }
+
+    /// Removes a live [`DoppelgangerObj`] from this world and returns ownership to the caller.
+    pub fn remove_doppelganger(&mut self, handle: u64) -> Option<Box<DoppelgangerObj>> {
+        if handle == 0 {
+            return None;
+        }
+        self.doppelgangers.remove(&handle)
+    }
+
+    /// Registers an owned [`GhostObj`] in this world and returns its stable handle address.
+    pub fn register_ghost(&mut self, obj: Box<GhostObj>) -> u64 {
+        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+        self.ghosts.insert(handle, obj);
+        handle
+    }
+
+    /// Shared checked access to a live [`GhostObj`] by handle.
+    pub fn ghost(&self, handle: u64) -> Option<&GhostObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.ghosts.get(&handle).map(Box::as_ref)
+    }
+
+    /// Mutable checked access to a live [`GhostObj`] by handle.
+    pub fn ghost_mut(&mut self, handle: u64) -> Option<&mut GhostObj> {
+        if handle == 0 {
+            return None;
+        }
+        self.ghosts.get_mut(&handle).map(Box::as_mut)
+    }
+
+    /// Removes a live [`GhostObj`] from this world and returns ownership to the caller.
+    pub fn remove_ghost(&mut self, handle: u64) -> Option<Box<GhostObj>> {
+        if handle == 0 {
+            return None;
+        }
+        self.ghosts.remove(&handle)
     }
 }
 
