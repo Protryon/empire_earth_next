@@ -170,8 +170,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)
             EE_SCENARIO_EV_MEDIA => (crate::host::game().ee_screenscpp_aec_media_at)(a[0] as u32 as u64) as i64,
             EE_SCENARIO_EV_UPGRADE_MODEL => {
-                (*core::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(a[0] as usize)).model_handle()
-                    as i64
+                crate::world::unit_class_upgrade::with_upgrade(a[0] as u64, |u| u.model_handle() as i64).unwrap_or(0)
             }
             EE_SCENARIO_EV_SWAP_GRAPHIC => {
                 use crate::units::cu_life::EE_UNITS_CU_DO_SWAP_GRAPHIC;
@@ -360,34 +359,31 @@ fn read(file: i64, out: &mut [u8]) -> i64 {
     ee_base::fs::cppfile::CppFile(ptr(file)).read_text(out).0 as i64
 }
 
-fn with_stats_mut(
-    upgrade: u64,
-    f: impl FnOnce(
-        &crate::world::view::WorldRead,
-        &mut crate::world::stats_fields::EeUnitsUnitClassUpgradeFields,
-        crate::world::view::ClassView<'_>,
-    ),
-) {
-    let t = crate::world::view::WorldRead::begin();
-    let Some(s) = crate::world::view::StatsView::of(&t, upgrade) else { return };
-    let Some(class) = s.class() else { return };
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    f(&t, unsafe { crate::world::unit_arrays::mut_at(s.fields().ptr() as usize) }, class);
-}
-
 /// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,
 /// upgrade->mUnitClass->mProjectileClass, value)` on the records (the class attribute's and the event's statement).
 pub fn set_range(upgrade: u64, value: f32) {
-    with_stats_mut(upgrade, |t, fields, class| {
-        let own = class.fields().get();
-        let projectile = crate::world::view::ClassView::of(t, class.projectile_class_handle());
-        crate::units::improve::ee_units_upgrade_set_range(fields, own, projectile.map(|k| k.fields().get()), value);
+    let Some((own, projectile)) = crate::world::game_hooks::with_world(|w| {
+        let cid = w.upgrade(upgrade)?.class_id()?;
+        let cls = w.class(cid)?;
+        let proj = cls.links.mProjectileClass.and_then(|pid| w.class(pid)).map(|k| k.fields);
+        Some((cls.fields, proj))
+    }) else {
+        return;
+    };
+    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
+        crate::units::improve::ee_units_upgrade_set_range(&mut u.fields, &own, projectile.as_ref(), value);
     });
 }
 
 /// `upgrade->SetMaxVelocity(value)`: `ee_units_upgrade_set_max_velocity(upgrade, upgrade->mUnitClass, value)`.
 pub fn set_max_velocity(upgrade: u64, value: f32) {
-    with_stats_mut(upgrade, |_t, fields, class| {
-        crate::units::stats::ee_units_upgrade_set_max_velocity(fields, class.fields().get(), value);
+    let Some(own) = crate::world::game_hooks::with_world(|w| {
+        let cid = w.upgrade(upgrade)?.class_id()?;
+        Some(w.class(cid)?.fields)
+    }) else {
+        return;
+    };
+    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
+        crate::units::stats::ee_units_upgrade_set_max_velocity(&mut u.fields, &own, value);
     });
 }
