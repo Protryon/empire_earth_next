@@ -423,7 +423,7 @@ pub fn graphic_object_fields_by_handle(object: u64) -> Option<ee_data::tables::E
     if target == 0 {
         return None;
     }
-    media().contains(target as *mut c_void).then(|| graphic_obj(target).fields)
+    media().contains(object).then(|| graphic_obj(target).fields)
 }
 
 /// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.

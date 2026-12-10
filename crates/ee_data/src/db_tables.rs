@@ -2,8 +2,8 @@
 //! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`, and
 //! `EEButtonObject::sTable`; and EEDataPreLoading.cpp's `gMediaTable` and `gSoundObjects`).
 
-use std::ffi::c_void;
 use std::collections::BTreeMap;
+use std::ffi::c_void;
 use std::sync::RwLock;
 
 /// A table of object pointers owned by Rust (stored as opaque addresses so `ee_data` stays 100% safe), with an index
@@ -60,9 +60,9 @@ impl EeDbPtrTable {
         self.0.read().unwrap().items.get(i).copied().unwrap_or(0) as *mut c_void
     }
 
-    /// Whether some element is `p` (never for null).
-    pub fn contains(&self, p: *mut c_void) -> bool {
-        p as usize != 0 && self.0.read().unwrap().held.contains_key(&(p as usize))
+    /// Whether some element is the object whose handle (address) is `handle` (never for 0).
+    pub fn contains(&self, handle: u64) -> bool {
+        handle != 0 && self.0.read().unwrap().held.contains_key(&(handle as usize))
     }
 
     /// Sets the element `i` (a no-op past the table).
@@ -176,15 +176,15 @@ mod tests {
     #[test]
     fn the_index_follows_sets_and_shrinks() {
         let t = EeDbPtrTable::new();
-        let (mut x, mut y) = (1u8, 2u8);
-        let (px, py) = (&mut x as *mut u8 as *mut c_void, &mut y as *mut u8 as *mut c_void);
+        let (x, y) = (0x10u64, 0x20u64);
+        let at = |h: u64| std::ptr::without_provenance_mut::<u8>(h as usize).cast();
         t.resize(3);
-        t.set(0, px);
-        t.set(2, px);
-        assert!(t.contains(px) && !t.contains(py) && !t.contains(std::ptr::null_mut()));
-        t.set(0, py);
-        assert!(t.contains(px) && t.contains(py), "slot 2 still holds x");
+        t.set(0, at(x));
+        t.set(2, at(x));
+        assert!(t.contains(x) && !t.contains(y) && !t.contains(0));
+        t.set(0, at(y));
+        assert!(t.contains(x) && t.contains(y), "slot 2 still holds x");
         t.resize(1);
-        assert!(!t.contains(px) && t.contains(py));
+        assert!(!t.contains(x) && t.contains(y));
     }
 }
