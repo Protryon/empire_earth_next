@@ -79,9 +79,23 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             crate::app::ghosts::ee_app_ghost_push(ghost as usize as *mut c_void);
             0
         }
-        // Rust's answer first (host_fwd.rs; its C++ case went in sim round 1, fork B), with the cell's address
-        EE_UNITS_GHOST_CAN_PLACE_AT => crate::units::host_fwd::ghost(op, ghost, addr(&FILL), b, c)
-            .unwrap_or_else(|| host(op, ghost, addr(&FILL), b, c)),
+        // Rust's answer directly with the scratch position by value (no raw cell pointer).
+        EE_UNITS_GHOST_CAN_PLACE_AT => {
+            let (player, cls_id) =
+                with_ghost(ghost, |g| (g.fields.mPlayer.raw() as u64, g.fields.mUnitClass)).unwrap_or((0, None));
+            let class = crate::units::host_fwd::class_fields_opt(crate::units::rec::class_handle(cls_id))
+                .map_or(0, |k| k.mUnitType) as i32;
+            i64::from(crate::units::uu_adapt::ee_units_uu_can_place_at(
+                crate::units::host_fwd::free_camera() != 0,
+                player,
+                class,
+                FILL.get(),
+                b as i32,
+                c as i32,
+                false,
+                0,
+            ))
+        }
         EE_UNITS_GHOST_POSITION_RESET => {
             POSITION.set([0.0; 3]);
             0
@@ -127,7 +141,16 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             FILE.set(a);
             0
         }
-        EE_UNITS_GHOST_M_READ_ULONG => host(op, ghost, FILE.get(), addr(&VALUE) as i64, c),
+        EE_UNITS_GHOST_M_READ_ULONG => {
+            let mut io = crate::units::player_save::EeUnitsPlayerSaveIo::default();
+            let r = crate::units::save_prim::game::ee_units_save_primitive(
+                crate::units::player_save::SaveCtx(FILE.get() as usize),
+                crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_ULONG,
+                &mut io,
+            );
+            VALUE.set(io.i as u32);
+            i64::from(r)
+        }
         EE_UNITS_GHOST_M_VALUE => VALUE.get() as i64,
         EE_UNITS_GHOST_M_WRITE_ULONG | EE_UNITS_GHOST_M_WRITE_PLAYER_ID => host(op, ghost, FILE.get(), b, c),
         EE_UNITS_GHOST_POSITION_FROM_TRANSFORM => {

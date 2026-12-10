@@ -1874,24 +1874,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
 /// # Safety
 /// As the hosts': live objects.
 pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::world::unit_arrays::{mut_at, ref_at};
     let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
-    let dop_mut = |u: u64| {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        unsafe {
-            mut_at::<crate::units::obj_fields::EeUnitsComplexDopFields>(
-                crate::units::obj_fields::EeUnitsComplexDopFields::of(u) as usize,
-            )
-        }
-    };
-    let dop_ref = |u: u64| {
-        // SAFETY: a live record (host contract, unverified: census-laundering.md)
-        unsafe {
-            ref_at::<crate::units::obj_fields::EeUnitsComplexDopFields>(
-                crate::units::obj_fields::EeUnitsComplexDopFields::of(u) as usize,
-            )
-        }
-    };
     Some(match op {
         crate::units::dop_file::EE_UNITS_DOP_MESH_Z => mesh_z_bits(b, c),
         crate::units::dop_repair::EE_UNITS_DOP_OWN_TECH_NODE => {
@@ -1906,12 +1889,14 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
                 0,
                 0,
             ) as usize;
-            dop_mut(unit).mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
+            let handle = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mModel = handle);
             0
         }
         crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
             let model = unit_model(a) as usize;
-            dop_mut(unit).mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
+            let handle = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mModel = handle);
             0
         }
         crate::units::dop_more::EE_UNITS_DOPX_OLD_FOUNDATION => {
@@ -1977,11 +1962,10 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
             0
         }
         crate::units::dop_file::EE_UNITS_DOP_WRITE_MODEL_ID => {
-            let dop = dop_ref(unit);
+            let model =
+                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
             // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
-            let media_id =
-                unsafe { crate::units::rec::with_graphic(dop.mModel.raw() as u64, |g| g.mMediaIndex as i32) }
-                    .unwrap_or(0);
+            let media_id = unsafe { crate::units::rec::with_graphic(model, |g| g.mMediaIndex as i32) }.unwrap_or(0);
             let mut io =
                 crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(media_id), ..Default::default() };
             i64::from(crate::units::save_prim::game::ee_units_save_primitive(
@@ -1991,13 +1975,15 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
             ))
         }
         crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA => {
-            let dop = dop_ref(unit);
-            (crate::host::game().ee_units_media_load)(dop.mModel.raw() as u64, true);
+            let model =
+                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
+            (crate::host::game().ee_units_media_load)(model, true);
             0
         }
         crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL => {
-            let dop = dop_ref(unit);
-            (crate::host::game().ee_units_media_load)(dop.mModel.raw() as u64, false);
+            let model =
+                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
+            (crate::host::game().ee_units_media_load)(model, false);
             0
         }
         crate::units::dop_more::EE_UNITS_DOPX_MEDIA => (crate::host::game().ee_units_media_get)(b as u32) as u64 as i64,
@@ -2032,12 +2018,13 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i
             }
         }
         crate::units::dop_more::EE_UNITS_DOPX_CLAMP_FRAME => {
-            let dop = dop_mut(unit);
             let gm = (crate::host::game().ee_units_gobj_main_model)(a);
             let last = (crate::host::game().ee_units_gemod_frame_count)(gm).wrapping_sub(1);
-            if dop.mFrame > last {
-                dop.mFrame = last;
-            }
+            crate::units::obj_fields::with_doppelganger_mut(unit, |d| {
+                if d.complex.mFrame > last {
+                    d.complex.mFrame = last;
+                }
+            });
             0
         }
         _ => return None,
@@ -2060,10 +2047,7 @@ pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
 }
 
 /// The answer of `ee_units_dm_host`'s statement `op` (None: the C++ host answers it).
-///
-/// # Safety
-/// As the host's: live objects.
-pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
@@ -2094,12 +2078,8 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         EE_UNITS_DM_IS_WONDER => i64::from(node_kind(a) == 4),
         EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
         crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA | crate::units::dm_dop::EE_UNITS_DM_DG_UNLOAD_MEDIA => {
-            let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
-            let dop =
-                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                unsafe { crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(ptr as usize, 0) }
-                    .get();
-            let model = unit_stats_model(dop.mUnit.raw() as u64) as usize as u64;
+            let unit = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
+            let model = unit_stats_model(unit) as usize as u64;
             (crate::host::game().ee_units_media_load)(model, op == crate::units::dm_dop::EE_UNITS_DM_DG_LOAD_MEDIA);
             0
         }
@@ -2250,43 +2230,31 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
 
 /// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
 pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::world::unit_arrays::{mut_at, ref_at};
+    use crate::world::unit_arrays::mut_at;
     let class_type_of = |cls: u64| class_fields_opt(cls).map_or(0, |k| k.mUnitType);
-    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-    let g_ref = || unsafe { ref_at::<crate::units::obj_fields::EeUnitsGhostFields>(ghost as usize) };
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    let g_mut = || unsafe { mut_at::<crate::units::obj_fields::EeUnitsGhostFields>(ghost as usize) };
     match op {
         // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
         crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
         crate::units::ghost_body::EE_UNITS_GHOST_LOCATION_TO_TILE => {
-            let g = g_mut();
-            let cls = g.class_handle();
+            let (cls_id, mut tx, mut ty) = crate::units::obj_fields::with_ghost(ghost, |g| {
+                (g.fields.mUnitClass, g.fields.mTileX, g.fields.mTileY)
+            })
+            .unwrap_or((None, 0, 0));
+            let cls = crate::units::rec::class_handle(cls_id);
             crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_LOCATION_TO_TILE,
                 (cls, 0),
-                (
-                    a,
-                    std::ptr::from_mut(&mut g.mTileX) as usize as i64,
-                    std::ptr::from_mut(&mut g.mTileY) as usize as i64,
-                ),
+                (a, std::ptr::from_mut(&mut tx) as usize as i64, std::ptr::from_mut(&mut ty) as usize as i64),
                 None,
             );
+            crate::units::obj_fields::with_ghost_mut(ghost, |g| {
+                g.fields.mTileX = tx;
+                g.fields.mTileY = ty;
+            });
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
             Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
-        }
-        crate::units::ghost_more::EE_UNITS_GHOST_M_READ_ULONG => {
-            let mut io = crate::units::player_save::EeUnitsPlayerSaveIo::default();
-            let r = crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx(a as usize),
-                crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_ULONG,
-                &mut io,
-            );
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            *unsafe { mut_at::<u32>(b as usize) } = io.i as u32;
-            Some(i64::from(r))
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_WRITE_ULONG => {
             let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: b as u32 as i64, ..Default::default() };
@@ -2298,30 +2266,22 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             Some(i64::from(r))
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_SET_CLASS_MEDIA => {
-            let g = g_ref();
-            player_class_media(
-                g.mPlayer.raw() as u64,
-                b as i32,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-            );
+            let player = crate::units::obj_fields::with_ghost(ghost, |g| g.fields.mPlayer.raw() as u64).unwrap_or(0);
+            player_class_media(player, b as i32, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA => {
-            let g = g_ref();
-            let unit_type = class_type_of(g.class_handle()) as i32;
-            player_class_media(
-                g.mPlayer.raw() as u64,
-                unit_type,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
+            let (player, cls_id) =
+                crate::units::obj_fields::with_ghost(ghost, |g| (g.fields.mPlayer.raw() as u64, g.fields.mUnitClass))
+                    .unwrap_or((0, None));
+            let unit_type = class_type_of(crate::units::rec::class_handle(cls_id)) as i32;
+            player_class_media(player, unit_type, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_WRITE_PLAYER_ID => {
-            let g = g_ref();
-            let mut io = crate::units::player_save::EeUnitsPlayerSaveIo {
-                i: player_id_of(g.mPlayer.raw() as u64) as i64,
-                ..Default::default()
-            };
+            let player = crate::units::obj_fields::with_ghost(ghost, |g| g.fields.mPlayer.raw() as u64).unwrap_or(0);
+            let mut io =
+                crate::units::player_save::EeUnitsPlayerSaveIo { i: player_id_of(player) as i64, ..Default::default() };
             let r = crate::units::save_prim::game::ee_units_save_primitive(
                 crate::units::player_save::SaveCtx(a as usize),
                 crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
@@ -2338,7 +2298,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         // the tile node a's mUnit != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
         crate::units::ghost_body::EE_UNITS_GHOST_NODE_IN_SET => {
             let u = crate::world::map::tile_cursor::unit(a);
-            let set = g_ref().mUnitSet;
+            let set = crate::units::obj_fields::with_ghost(ghost, |g| g.fields.mUnitSet).unwrap_or(0);
             let unit_type = with_unit_and_class(u, |_, _, cls| cls.map(|c| c.fields.mUnitType)).flatten();
             Some(i64::from(
                 u != 0
@@ -2352,10 +2312,12 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_POST_UNLOAD => {
-            let g = g_ref();
-            let class = class_type_of(g.class_handle()) as i32;
+            let (player, cls_id) =
+                crate::units::obj_fields::with_ghost(ghost, |g| (g.fields.mPlayer.raw() as u64, g.fields.mUnitClass))
+                    .unwrap_or((0, None));
+            let class = class_type_of(crate::units::rec::class_handle(cls_id)) as i32;
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            unsafe { preload_post(0x409, g.mPlayer.raw() as u64, class) };
+            unsafe { preload_post(0x409, player, class) };
             Some(0)
         }
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
@@ -2364,22 +2326,6 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
         // the world's mesh: GetZ(b, c), GetMeshZ(b, c as floats) as bits; the map's raised corners and edge test
-        // `EECanPlace(the ghost's player, its class's type, the point a, b, c, 0, 0)` (uu_adapt.rs)
-        crate::units::ghost_body::EE_UNITS_GHOST_CAN_PLACE_AT => {
-            let g = g_ref();
-            let class = class_type_of(g.class_handle()) as i32;
-            Some(i64::from(crate::units::uu_adapt::ee_units_uu_can_place_at(
-                free_camera() != 0,
-                g.mPlayer.raw() as u64,
-                class,
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                *unsafe { ref_at::<[f32; 3]>(a as usize) },
-                b as i32,
-                c as i32,
-                false,
-                0,
-            )))
-        }
         crate::units::ghost_body::EE_UNITS_GHOST_TERRAIN_Z => Some(world_mesh_q(MAP_Q_Z_BITS, b, c)),
         crate::units::ghost_body::EE_UNITS_GHOST_MESH_Z => Some(mesh_z_bits(b, c)),
         crate::units::ghost_make::EE_UNITS_GHOST_RAISED_CORNERS => Some(i64::from({
