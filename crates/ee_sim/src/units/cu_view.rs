@@ -25,8 +25,6 @@ use crate::world::unit_fields::{
 };
 use crate::world::WorldRead;
 
-/// `kCivPowerInsurance`
-const KCIV_POWER_INSURANCE: i32 = 45;
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
@@ -1892,68 +1890,39 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_UPGRADE_RELOAD_TIME => {
             long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mReloadTime).unwrap_or(0))
         }
-        // Remaining raw-pointer ops: EeUnitsAtc, EeDataGraphicObjectFields,
-        // EePhysicsSwapList, and caller-provided out/in pointers (Blocker, GeTransformation, Vec<Tile>,
-        // EeTechCivPower, EeUnitsComplexResetIn/CopyIn).
+        EE_UNITS_CU_MODEL_START_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mStartFrames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_MODEL_LAST_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mLastFrames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_MODEL_SOUND1_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mSound1Frames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_MODEL_SOUND2_FRAME => {
+            rec::with_graphic_fields(a, |g| long(g.mSound2Frames[b as usize] as i32)).unwrap_or(0)
+        }
+        EE_UNITS_CU_GRAPHIC_START_FRAME => {
+            rec::with_graphic_fields(a, |g| ulong(g.mStartFrames[b as usize])).unwrap_or(0)
+        }
+        EE_UNITS_CU_GRAPHIC_FRAME_COUNT => {
+            rec::with_graphic_fields(a, |g| ulong(g.mFrameCounts[b as usize])).unwrap_or(0)
+        }
+        EE_UNITS_CU_GRAPHIC_LAST_FRAME => {
+            rec::with_graphic_fields(a, |g| ulong(g.mLastFrames[b as usize])).unwrap_or(0)
+        }
+        EE_UNITS_CU_ATC_CARGO => {
+            let kind = with_the_class(|cls| long(cls.fields.mAirTrafficType));
+            atc::with_atc(crate::units::uc_view::player_atc(u.player(), kind), |a| a.cargo(b as i32) as i64)
+                .unwrap_or(0)
+        }
+        // Remaining raw-pointer ops: EePhysicsSwapList (from player_body) and GeTransformation copy (from cu_create_init).
         // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did.
         _ => unsafe {
             match op {
-                EE_UNITS_CU_ATC_CARGO => {
-                    let kind = with_the_class(|cls| long(cls.fields.mAirTrafficType));
-                    (*player_atc(u.player(), kind)).cargo(b as i32) as i64
-                }
-                // units round 16 (fork B): `EEIsLineToUnitBlocked(a, unit, &b->unit, &b->x, &b->y)`
-                EE_UNITS_CU_LINE_FROM_BLOCKED => {
-                    let out = pm::<i32>(b as u64);
-                    let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
-                        a,
-                        unit,
-                        &mut *pm::<u64>(b as u64),
-                        &mut *out.byte_add(std::mem::size_of::<usize>()),
-                        &mut *out.byte_add(std::mem::size_of::<usize>()).add(1),
-                    );
-                    i64::from(blocked != 0)
-                }
-                // units round 14: the bodies' own copies of a transformation (Init's placement), IsNextToTile's rings
-                // into the body's tiles, Kill's insurance power record (were C++ scratch statics)
+                // units round 14: the bodies' own copies of a transformation (Init's placement)
                 EE_UNITS_CU_TRANSFORMATION_COPY => {
                     *pm::<[[f32; 4]; 4]>(b as u64) = *pc::<[[f32; 4]; 4]>(a);
-                    0
-                }
-                EE_UNITS_CU_SCRATCH_SQUARE_RING | EE_UNITS_CU_SCRATCH_RING_CORNERS => {
-                    let (x, y, size) =
-                        rec::with_unit_class(unit, |u, cls| (u.rts.mTileX, u.rts.mTileY, cls.fields.mTileSize))
-                            .unwrap_or((0, 0, 0));
-                    *pm::<Vec<crate::units::uu_tiles::Tile>>(b as u64) = if op == EE_UNITS_CU_SCRATCH_SQUARE_RING {
-                        crate::units::uu_ffi::square_ring(x, y, size, size, true)
-                    } else {
-                        crate::units::uu_ffi::ring_corners(0, x, y, size, size, true)
-                    };
-                    0
-                }
-                EE_UNITS_CU_GET_INSURANCE => {
-                    let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
-                    *pm::<crate::tech::civ::EeTechCivPower>(b as u64) = found.unwrap_or_default();
-                    i64::from(found.is_some())
-                }
-                EE_UNITS_CU_MODEL_START_FRAME => long((*rec::graphic(a)).mStartFrames[b as usize] as i32),
-                EE_UNITS_CU_MODEL_LAST_FRAME => long((*rec::graphic(a)).mLastFrames[b as usize] as i32),
-                EE_UNITS_CU_MODEL_SOUND1_FRAME => long((*rec::graphic(a)).mSound1Frames[b as usize] as i32),
-                EE_UNITS_CU_MODEL_SOUND2_FRAME => long((*rec::graphic(a)).mSound2Frames[b as usize] as i32),
-                EE_UNITS_CU_GRAPHIC_START_FRAME => ulong((*rec::graphic(a)).mStartFrames[b as usize]),
-                EE_UNITS_CU_GRAPHIC_FRAME_COUNT => ulong((*rec::graphic(a)).mFrameCounts[b as usize]),
-                EE_UNITS_CU_GRAPHIC_LAST_FRAME => ulong((*rec::graphic(a)).mLastFrames[b as usize]),
-                EE_UNITS_CU_COMPLEX_RESET => {
-                    crate::units::unit_bulk::ee_units_complex_reset(&mut *u.cx(), &*(a as usize as *const _));
-                    0
-                }
-                EE_UNITS_CU_COMPLEX_COPY => {
-                    crate::units::unit_bulk::ee_units_complex_copy(
-                        b as u32,
-                        &mut *u.cx(),
-                        &*U(c as u64).cx(),
-                        (a as usize as *const crate::units::unit_bulk::EeUnitsComplexCopyIn).as_ref(),
-                    );
                     0
                 }
                 // the physics' swaps (ee_game physics.rs EePhysicsSwapList, game core round 27: the (old, new) pairs'
@@ -2531,13 +2500,8 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 
 /// The answer of the cloaking utilities' statement `op` (uu_cloak.rs's statements) when it is a plain record read or
 /// store (None: a world call, the sight host's: EEComplexUnit.cpp). Units round 14: EECloakingUtilities.cpp is gone.
-///
-/// # Safety
-/// As the host's: `a` the statement's live object (`*mut f32` for `EE_UNITS_CK_SET_FLOAT`, or a unit with a live
-/// `mTileNode` for `EE_UNITS_CK_NEXT_UNIT`).
-pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::uu_cloak::*;
-    use crate::world::unit_arrays::mut_at;
     let o = U(a);
     let v = match op {
         EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
@@ -2560,11 +2524,6 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         EE_UNITS_CK_OBSERVER => {
             let cp = current_player()?;
             rec::with_player_ref(cp, |p| i64::from(p.rts.mObserverMode)).unwrap_or(0)
-        }
-        EE_UNITS_CK_SET_FLOAT => {
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            *unsafe { mut_at::<f32>(a as usize) } = f[0];
-            0
         }
         EE_UNITS_CK_CLOAKED => with_unit(a, |u| long(u.complex.mCloaked as i32)).unwrap_or(0),
         EE_UNITS_CK_CLEAR_CLOAKED => {
@@ -2610,10 +2569,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
 
 /// The answer of the store host's statement `op` (us_check.rs's and us_fill.rs's statements; units round 14: every
 /// statement, the C++ host EEUnitStore.cpp deleted; None: an unknown op, 0).
-///
-/// # Safety
-/// As the host's: `a` the statement's live unit or player.
-pub(crate) unsafe fn us_view(
+pub(crate) fn us_view(
     op: i32,
     a: u64,
     b: i64,

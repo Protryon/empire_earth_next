@@ -105,7 +105,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                     crate::units::host_fwd::graphic_effect(
                         crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32,
                     ),
-                    io.i[7] as u64,
+                    None,
                     0,
                 );
                 0

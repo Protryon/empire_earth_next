@@ -666,6 +666,15 @@ impl Units {
         self.get_mut(id)
     }
 
+    /// Returns disjoint mutable references to two distinct units by transitional `u64` handle.
+    #[inline]
+    pub fn get2_by_handle_mut(&mut self, handles: [u64; 2]) -> Option<(&mut Unit, &mut Unit)> {
+        let id_a = self.id_of_handle(handles[0])?;
+        let id_b = self.id_of_handle(handles[1])?;
+        let (ea, eb) = self.arena.get2_mut(id_a, id_b)?;
+        Some((&mut *ea.unit, &mut *eb.unit))
+    }
+
     /// Removes and returns the entry for a transitional `u64` handle, if present.
     pub fn remove_by_handle(&mut self, handle: u64) -> Option<UnitEntry> {
         let id = self.id_of_handle(handle)?;

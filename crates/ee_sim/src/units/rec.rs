@@ -450,31 +450,29 @@ pub(crate) fn with_node_data<R>(n: u64, f: impl FnOnce(&crate::tech::store::Tech
     crate::tech::tree_objects::with_node_data(crate::tech::tree_objects::from_handle(n as i64)?, f)
 }
 
-/// An `EEGraphicObject`'s (an `EEModel`'s) record (units round 16).
-pub(crate) fn graphic(object: u64) -> *mut EeDataGraphicObjectFields {
-    crate::world::game_hooks::graphic_object_fields(object)
-}
-
-/// Runs `f` on an `EEGraphicObject`'s fields record, returning `None` if null.
-///
-/// # Safety
-/// `object` is 0 or a live `EEGraphicObject` handle (the host adds its record's offset to it unchecked).
+/// Runs `f` on a validated `EEGraphicObject`'s fields snapshot, returning `None` if `object` is 0 or not registered.
 #[inline]
-pub(crate) unsafe fn with_graphic<R>(object: u64, f: impl FnOnce(&EeDataGraphicObjectFields) -> R) -> Option<R> {
-    let ptr = graphic(object);
-    if ptr.is_null() {
+pub(crate) fn with_graphic_fields<R>(object: u64, f: impl FnOnce(&EeDataGraphicObjectFields) -> R) -> Option<R> {
+    if object == 0 {
         return None;
     }
-    // SAFETY: the caller's contract: the host's record of a live graphic object
-    with_read(|_| {
-        Some(f(unsafe { crate::world::view::Record::<EeDataGraphicObjectFields>::at_offset(ptr as usize, 0) }.get()))
-    })
+    let fields = (crate::host::game().ee_units_gobj_fields)(object)?;
+    Some(f(&fields))
 }
 
-/// Runs `f` on an `EECalamityClass`'s fields record, returning `None` if `calamity == 0`.
+/// Runs `f` on an `EEGraphicObject`'s fields record, returning `None` if null or not registered.
 ///
 /// # Safety
-/// `calamity` is 0 or the address of a live `EECalamityClass` record.
+/// Kept `unsafe` for transitional callers in untouched lanes; prefer [`with_graphic_fields`].
+#[inline]
+pub(crate) unsafe fn with_graphic<R>(object: u64, f: impl FnOnce(&EeDataGraphicObjectFields) -> R) -> Option<R> {
+    with_graphic_fields(object, f)
+}
+
+/// Runs `f` on an `EECalamityClass`'s fields record, returning `None` if `calamity == 0` or not registered.
+///
+/// # Safety
+/// Kept `unsafe` for transitional callers in untouched lanes; prefer `ee_units_g_calamity_class_fields`.
 #[inline]
 pub(crate) unsafe fn with_calamity_class<R>(
     calamity: u64,
@@ -483,14 +481,6 @@ pub(crate) unsafe fn with_calamity_class<R>(
     if calamity == 0 {
         return None;
     }
-    with_read(|_| {
-        // SAFETY: the caller's contract
-        Some(f(unsafe {
-            crate::world::view::Record::<crate::tech::calamity_class::EeCalamityClassFields>::at_offset(
-                calamity as usize,
-                0,
-            )
-        }
-        .get()))
-    })
+    let fields = (crate::host::game().ee_units_g_calamity_class_fields)(calamity)?;
+    Some(f(&fields))
 }

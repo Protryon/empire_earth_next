@@ -451,7 +451,7 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
 pub fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
     let mut o = opacity;
     let cx = unit_complex(head(eff(ask)).unit as P);
-    crate::gamecpp::sim_calls::ck_translucent(cx, ptr(&mut o) as u64, false);
+    crate::gamecpp::sim_calls::ck_translucent(cx, &mut o, false);
     o
 }
 
