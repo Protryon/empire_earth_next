@@ -197,18 +197,12 @@ impl ConditionScreen {
         self.types.destroy(&mut at(h, self.controls, None, 0));
     }
 
-    fn with_cx<H: SeplHost + ?Sized, R>(
-        &self,
-        h: &mut H,
-        entry: Entry,
-        f: impl FnOnce(&mut Cx<'_, H>) -> R,
-    ) -> R {
+    fn with_cx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Cx<'_, H>) -> R) -> R {
         // the entry's numbers: a copy out of the scenario store by the entry's id (the default for none or one gone),
         // as the body runs host calls that take the World (the store) themselves; what the body changed is written
         // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before =
-            id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
+        let before = id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
         let mut local = before;
         let r = {
             let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me: 0 };
@@ -563,6 +557,8 @@ mod tests {
         ops: Vec<(u32, [usize; 3], [i32; 4])>,
         effect: ee_sim::ids::ScenarioElementId,
         selection: i32,
+        /// a combo box's selection (`EE_SCREENS_SEET_OP_SELECTION`; none: 0)
+        picks: Option<i32>,
     }
 
     impl Drop for Log {
@@ -581,6 +577,7 @@ mod tests {
                     0
                 }
                 EE_SCREENS_SEET_OP_HANDLE_SELECTION => self.selection,
+                EE_SCREENS_SEET_OP_SELECTION => self.picks.unwrap_or(0),
                 EE_SCREENS_SEET_OP_RECT => {
                     *f = [0.0; 4];
                     0
@@ -595,7 +592,7 @@ mod tests {
         ee_sim::scenario::store::with_effect_mut(effect, |e| {
             e.mFields = EeScenarioEffectFields { mType: ty as u32, ..Default::default() };
         });
-        Log { ops: Vec::new(), effect, selection }
+        Log { ops: Vec::new(), effect, selection, picks: None }
     }
 
     fn effect_type(h: &Log) -> u32 {
@@ -641,19 +638,11 @@ mod tests {
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
-        let mut s = log(0, 0);
-        struct Picks(Log);
-        impl SeplHost for Picks {
-            fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-                if op == EE_SCREENS_SEET_OP_SELECTION {
-                    return 5;
-                }
-                self.0.op(op, p, i, f)
-            }
-        }
-        let mut picks = Picks(log(3, 0));
-        screen.call(&mut s, &mut picks, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
-        let numbers = ee_sim::scenario::store::with_effect(picks.0.effect, |e| e.mFields).unwrap();
+        let (mut s, mut h) = (log(0, 0), log(3, 0));
+        // the trigger and state combo boxes' picks
+        h.picks = Some(5);
+        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
+        let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 5, 3));
     }
 

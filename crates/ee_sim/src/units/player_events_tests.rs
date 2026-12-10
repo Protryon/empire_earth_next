@@ -262,7 +262,10 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     player_add_from(p, (1, 1), NONE, 3, -1).unwrap();
     let tiles = || {
         crate::units::player::with_player(p, |pl| {
-            pl.events.events.as_ref().map(|l| l.events.iter().map(|(_, e)| (e.source_x, e.source_y)).collect::<Vec<_>>())
+            pl.events
+                .events
+                .as_ref()
+                .map(|l| l.events.iter().map(|(_, e)| (e.source_x, e.source_y)).collect::<Vec<_>>())
         })
         .flatten()
         .unwrap_or_default()
@@ -276,5 +279,5 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     player_call(p, p, EE_UNITS_EVENTS_CLEAR, 0.0).unwrap();
     assert_eq!(tiles(), []);
     assert!(crate::units::player::with_player(p, |pl| pl.events.deferred.is_none()).unwrap());
-    crate::world::game_hooks::with_world_mut(|w| drop(w.take_player_by_addr(p as usize)));
+    // (the player stays in this test thread's World, dropped with the thread)
 }

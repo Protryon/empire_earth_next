@@ -940,11 +940,10 @@ fn sme_sound_path() -> Vec<u8> {
     }
 }
 
-/// The running effect's `mTechnology`: the host context's `effect` is the effect's [`ScenarioElementId`] (raw), not
-/// its record's address (None for a dead or missing effect).
-fn effect_technology(effect: *mut c_void) -> Option<i32> {
-    let id = ee_sim::ids::ScenarioElementId::from_raw(effect as usize as u64)?;
-    ee_sim::scenario::store::with_effect(id, |e| e.mFields.mTechnology)
+/// The running effect's `mTechnology` (None for a dead or missing effect): the host context's `effect` is the
+/// effect's [`ScenarioElementId`](ee_sim::ids::ScenarioElementId) (raw), not its record's address.
+fn effect_technology(effect: Option<ee_sim::ids::ScenarioElementId>) -> Option<i32> {
+    ee_sim::scenario::store::with_effect(effect?, |e| e.mFields.mTechnology)
 }
 
 /// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
@@ -957,7 +956,10 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
         let cx_of = |id: i64| crate::gamecpp::records::complex_of(unit(id));
         let player = |idx: i64| g_player(idx as usize);
         let tech_of = |idx: i64| (*ee_sim::units::player_objects::objects_of(player(idx) as u64)).mTechnologies;
-        let effect_tech = || effect_technology(head.ctx.effect).expect("the running effect");
+        let effect_tech = || {
+            effect_technology(ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64))
+                .expect("the running effect")
+        };
         match op {
             EE_SCENARIO_WX_FOUND_CAN_GATHER => {
                 #[cfg(not(test))]
@@ -1718,10 +1720,9 @@ mod effect_tech_tests {
         use ee_sim::scenario::{lists::EE_SCENARIO_LIST_EFFECTS, store};
         let id = store::new_element(EE_SCENARIO_LIST_EFFECTS).expect("an effect");
         store::with_effect_mut(id, |e| e.mFields.mTechnology = 37).expect("live effect");
-        let ctx_effect = id.to_raw() as usize as *mut c_void;
-        assert_eq!(effect_technology(ctx_effect), Some(37));
+        assert_eq!(effect_technology(Some(id)), Some(37));
         store::remove_element(id);
-        assert_eq!(effect_technology(ctx_effect), None);
-        assert_eq!(effect_technology(core::ptr::null_mut()), None);
+        assert_eq!(effect_technology(Some(id)), None);
+        assert_eq!(effect_technology(None), None);
     }
 }

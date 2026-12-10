@@ -476,16 +476,17 @@ pub fn class_id_of_handle(handle: u64) -> Option<ClassId> {
 /// each slot's handle (0 for an empty slot).
 #[cfg(test)]
 pub fn install_test_classes(classes: Vec<Option<Box<UnitClass>>>) -> (TestClassTable, Vec<u64>) {
-    let handles = crate::world::game_hooks::with_world_mut(|w| {
+    (TestClassTable(()), set_test_classes(classes))
+}
+
+/// The World's unit-class table set to `classes` (each slot's handle back).
+#[cfg(test)]
+fn set_test_classes(classes: Vec<Option<Box<UnitClass>>>) -> Vec<u64> {
+    crate::world::game_hooks::with_world_mut(|w| {
         let table = w.unit_classes_mut();
         table.clear();
-        classes
-            .into_iter()
-            .enumerate()
-            .map(|(i, c)| c.map_or(0, |c| table.insert(ClassId::new(i as u16), c)))
-            .collect()
-    });
-    (TestClassTable(()), handles)
+        classes.into_iter().enumerate().map(|(i, c)| c.map_or(0, |c| table.insert(ClassId::new(i as u16), c))).collect()
+    })
 }
 
 /// Clears the World's unit-class table on drop (see [`install_test_classes`]).
@@ -495,7 +496,7 @@ pub struct TestClassTable(());
 #[cfg(test)]
 impl Drop for TestClassTable {
     fn drop(&mut self) {
-        crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().clear());
+        set_test_classes(Vec::new());
     }
 }
 
