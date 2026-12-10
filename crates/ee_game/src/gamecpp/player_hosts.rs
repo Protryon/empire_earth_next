@@ -225,7 +225,7 @@ pub(crate) mod hosts {
             game_time,
             pl.statistics.mStats.as_ptr().cast(),
             pl.statistics.mEndTime,
-            pl.events.mList.as_ptr().cast(),
+            pl.events.events.as_deref().map_or(std::ptr::null(), std::ptr::from_ref).cast(),
         );
         ee_sim::units::player_tick::ee_units_player_update(&mut pl.saved, &mut pl.fields);
     }

@@ -142,7 +142,7 @@ pub fn answer(
                 .with_record(|rec| ee_base::ustring::ustring_save(rec, &mut ee_base::fs::CppFile(f)))
                 .unwrap_or(0),
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
-                crate::units::player_events::ee_units_events_file(&pl.events, f, file_primitive, save)
+                crate::units::player_events::ee_units_events_file(&mut pl.events, f, file_primitive, save)
             }
             crate::units::player_save_split::EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD => {
                 crate::units::patrol_group::game_load(io.i as u64, major, minor, f as usize as u64)
