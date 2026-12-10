@@ -2197,9 +2197,10 @@ impl<'a> WonLoginView<'a> {
                 LobbyFontId::Default,
                 sy,
                 Color::WHITE,
-                // DescLabel is 40 narrower than the panel (GettingStartedCtrl.cfg); the lobby breaks its lines 15
-                // short of that (measured at 1024 x 768: "...play on the" / "LAN or connect directly...")
-                (ly.bottom_left[2] - ly.bottom_left[0] - 55.0) * sx,
+                // DescLabel is 40 narrower than the panel (GettingStartedCtrl.cfg); the lobby breaks its lines a little
+                // short of that (measured at 1024 x 768: "...play on the" / "LAN or connect directly..."; at 305 the
+                // word wrap kept "LAN" on the first line, at 290 it moved "the" to the second)
+                (ly.bottom_left[2] - ly.bottom_left[0] - 48.0) * sx,
                 false,
             ),
         ));
