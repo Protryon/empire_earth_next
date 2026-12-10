@@ -200,6 +200,17 @@ fn telemetry(out: &mut String) {
             comms.i(3)
         ));
     }
+    // the pace (the harness's PT milestones depend on it): the physics' average tick work (ms) and PTs a second, the
+    // local server's physics tick and PTs a communications tick (-1 on a client)
+    if physics.result != 0 && comms.result != 0 {
+        out.push_str(&format!(
+            "pace tick_ms {} rate {} server_pt {} per_ct {}\n",
+            physics.i(3),
+            physics.i(4),
+            comms.i(4),
+            comms.i(5)
+        ));
+    }
     for i in 0..players.min(17) as usize {
         let Some(p) = world.and_then(|w| w.player(i)) else { continue };
         let saved = &p.player().saved;

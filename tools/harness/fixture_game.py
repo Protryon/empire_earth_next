@@ -1003,12 +1003,40 @@ ICED_HALT_TRAINING_PT = 4000
 # from the hud-training-queue milestone on, so the quit given while halted executes here in every run (the summary's
 # end time and timeline); past ICED_HALT_TRAINING_PT and the lag the server has at that milestone (some 400 PTs)
 ICED_EXIT_PT = 5000
-ICED_PT_PER_CT = 8   # PTs per communications tick (7.3 measured: ct 77 -> 141 over PT 30 -> 500), rounded up
+ICED_PT_PER_CT = 8   # PTs per communications tick when the telemetry has no local server pace (a 44 PT/s run has 15)
 ICED_TRAINED = 4   # citizens queued at the capitol (about 600 PTs each: the queue still trains at the milestone)
 ICED_CITIZEN_BUTTON = (246 / 1024, 674 / 768)   # the capitol's Citizen: the command grid's second button (control 79)
 ICED_CAPITOL_TYPE = 0x29   # kUnitTypeCapitol (ee/EEUnitClassIDs.h)
 ICED_FROZEN_MS = 10000
 DIK_C = 46
+# The pace the HUD milestones assume. Left to itself, the server's CPU tuning (ee_net tune.rs tune_for_slow_cpu) sets
+# the PTs a second from the physics' average tick work in whole ms, 1000 / (ms * 3.33) narrowed to a byte as the
+# original did: 1 ms -> 300 -> 44 PT/s, 2 ms -> 150 -> 125 (the maximum). A physics tick that averages 2 ms or more
+# (a slower build, or a machine busy with other games) almost triples the rate, and the server, which runs on in real
+# time while the simulation is halted, then stands thousands of PTs ahead: the inputs given while halted land past
+# their milestone ticks (Wave 5's media table scan, 8a38841b3: the second HUD selection missed its tick, the server
+# at PT 23282 by hud-training-queue against some 4400). So the exercise pins the rate (--pt-rate, unless given) at
+# ICED_PT_RATE, the healthy 44's pace (15 PTs a communications tick) just under it: a 1 ms tick's 44 is then cut to
+# the maximum, not counted as a slow CPU (a pin at 44 would count it, and report the local player as lagging). The
+# server's lead over the halted simulation at each HUD milestone is checked against ICED_MAX_LEAD (a healthy run:
+# some 150 to 450 PTs).
+ICED_PT_RATE = 43
+ICED_MAX_LEAD = 900
+
+
+def check_iced_pace(pace):
+    """A HUD milestone's pace (hold_at's `pace`: the PT, the server's PT and lead, the PT rate, the PTs a communications
+    tick, the average physics tick) -> raises when the server runs further ahead of the halted simulation than a
+    healthy run does, naming the pace that put it there."""
+    lead = pace.get('lead')
+    if lead is None or lead <= ICED_MAX_LEAD:
+        return
+    raise RuntimeError(
+        f'iced_tour: {pace["milestone"]}: the server stands {lead} PTs ahead of the halted simulation (PT {pace["pt"]}, '
+        f'server PT {pace["server_pt"]}; at most {ICED_MAX_LEAD} in a healthy run) at {pace["pt_rate"]} PTs a second, '
+        f'{pace["per_ct"]} a communications tick, the physics tick averaging {pace["tick_ms"]} ms: a slower physics '
+        f'tick (2 ms or more on average) almost triples the PT rate (tune_for_slow_cpu), and the inputs given while '
+        f'halted then land past their milestones')
 
 
 def iced_switches(a):
@@ -1509,12 +1537,23 @@ def iced_tour(g, a, summary):
         input just given is scheduled past `pt` (its communications tick's PT, from the telemetry)."""
         tel = g.state()['telemetry']
         ticks, ct, last = tel.get('ticks', 0), tel.get('ct', 0), tel.get('last_tick', 0)
-        per_ct = ICED_PT_PER_CT
-        due = ticks + (max(last - ct, 0) + 2) * per_ct
-        g.note(f'HUD {what}: PT {ticks} ct {ct} last {last}: the input executes by about PT {due}; halt at {pt}')
+        server_pt, per_ct = tel.get('server_pt', -1), tel.get('per_ct', -1)
+        if server_pt >= 0 and per_ct >= 0:
+            # the local server's own tick: the input goes out with its next communications tick or the one after
+            due = server_pt + 2 * per_ct
+        else:
+            due = ticks + (max(last - ct, 0) + 2) * ICED_PT_PER_CT
+        pace = dict(milestone=what, pt=ticks, server_pt=server_pt, lead=server_pt - ticks if server_pt >= 0 else None,
+                    pt_rate=tel.get('pt_rate'), per_ct=per_ct, tick_ms=tel.get('tick_ms'))
+        summary.setdefault('hud_pace', []).append(pace)
+        g.note(f'HUD {what}: PT {ticks} ct {ct} last {last} server PT {server_pt} ({per_ct} a communications tick, '
+               f'{pace["pt_rate"]} PTs a second, average physics tick {pace["tick_ms"]} ms): the input executes by '
+               f'about PT {due}; halt at {pt}')
+        check_iced_pace(pace)
         if due >= pt:
             raise RuntimeError(f'iced_tour: {what}: the input is scheduled for about PT {due} (comm ct {ct}, last '
-                               f'{last}), past the milestone tick {pt}: the simulation was halted too long')
+                               f'{last}, server PT {server_pt}), past the milestone tick {pt}: the simulation was halted '
+                               f'too long')
         cmd(f'halt {GAME} 0 {pt}', ('halted',))
         g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt} ({what})', 120)
         time.sleep(0.5)
@@ -2182,8 +2221,11 @@ def main():
     ap.add_argument('--no-render', action='store_true', help="GX's null 3D device (EE_GX_NULL3D)")
     ap.add_argument('--render-key-ms', type=int, default=1000, help='with --no-render: one drawn scene every MS real ms')
     ap.add_argument('--seed', type=lambda v: int(v, 0), help='the start seed (EE_TEST_SEED)')
-    ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
+    ap.add_argument('--pt-rate', type=int,
+                    help=f'pin the PT rate (network.pt_rate.min = max = N; iced: {ICED_PT_RATE} unless given)')
     a = ap.parse_args()
+    if a.exercise == 'iced' and not a.pt_rate:
+        a.pt_rate = ICED_PT_RATE
     if not 1 <= a.ai_players < VISIBLE_SLOTS:
         ap.error('--ai-players must be 1..7')
     if a.seed is not None and not 0 <= a.seed <= 0xffffffff:

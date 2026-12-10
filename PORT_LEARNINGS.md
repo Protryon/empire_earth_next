@@ -46709,3 +46709,41 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   manager golden's 40 sequences create the models they load, remove and dump. The create calls became the replay's
   own steps (inside its existing `unsafe` block, the created-name counter a replay field instead of a global), so the
   manager's production code keeps its coverage without keeping dead production code.
+
+## A slower physics tick triples the PT rate: the iced exercise's lost inputs (simfix2, 2026-12-10)
+
+- Symptom: after the Wave 5 merge (2c554f222) the iced exercise's toolkit run lost its second HUD selection; with
+  iced10's `commhold` the local server stood at PT 23282 by hud-training-queue against some 4400.
+- Not moved state: the culprit is 8a38841b3 (Wave 5, host-fwd-cu lane). `graphic_object_fields_by_handle` validated
+  a handle by scanning the whole media table, an `RwLock` read per entry, on every graphic lookup in the units' hot
+  paths. The units' update went from about 1.2 ms a tick to 2.0-2.5 (measured per section, a 60 s random game,
+  seed 2). simfix1's cf577a773 (the media table's address index) took most of it back.
+- The amplifier: the server's CPU tuning (`tune_for_slow_cpu`) sets the PTs a second from the physics' average tick
+  work in whole ms, `1000 / (ms * 3.33)` narrowed to a byte as the original did: 1 ms is 300, whose low byte is 44
+  PTs a second; 2 ms is 150, clamped to the maximum 125. A tick average that crosses 2 ms almost triples the PT rate,
+  and the server, which runs on in real time while the fixture halts the simulation, then stands thousands of PTs
+  ahead: inputs given while halted land past their milestones. The render scenes, the ai-game gate and the oracle
+  pin the rate (`--pt-rate`); the iced exercise and the tour do not.
+- Bisect lesson: the whole-exercise symptom is intermittent (a run whose average stays at 1 ms passes), and the Wave
+  5 lane tips alone (70a308fb7) crash on nested World access; measuring the tick per section (a temporary
+  `Instant` around update_units, the AI, the flush) on each lane's tip found the lane in two builds.
+- The check: the fixture's telemetry has a `pace` line (the average tick ms, the PT rate, the local server's PT and
+  PTs a communications tick). The iced exercise computes when an input executes from the server's PT and fails when
+  the server leads the halted simulation by more than `ICED_MAX_LEAD` (900; healthy 165-450), naming the rate and the
+  tick time. The scan put back on rust fails at iced-select-one: lead 1221 at 124 PTs a second, 2 ms. ee_net's
+  `the_pt_rate_steps_up_when_the_physics_tick_reaches_two_ms` pins the tuning's steps.
+- The iced exercise now pins the rate at 43 (`ICED_PT_RATE`, unless `--pt-rate` is given): today's rust on a machine
+  running two other games averaged 2 ms by iced-select-one (lead 903 at 124 PTs a second, the check failed); pinned,
+  a run passed with the tick at 4 ms. Not 44: a pin at the 1 ms rate itself takes the tuning's `<= min` branch, which
+  counts a slow CPU and reports the player as lagging. With the pin the lead check guards the halt and the server's
+  ticks, no longer the tick's cost.
+- Still open: today's rust ticks the units in about 1.4-1.75 ms against 1.2-1.3 before Wave 5, so a long unpinned
+  random game still crosses into 2 ms windows (125 PTs a second) now and then.
+- Not this: the render scene ui-world2d's world2d-placement is bimodal (0.0071% or 0.4640% against the 2026-12-08
+  run A) with the PT rate pinned and on any build, e911f0453 included. In a bad shot the house button's tool tip
+  ("House: Stone: 40 Wood: 50 (E)") is still up: the scene's `pointer` command moves the game's pointer, but the top
+  form takes the move only on a later UI pass (a trace of `set_mouse_over_control`: the mouse-over left the button 9 s
+  after the pointer command, 3 s after the capture; in a good run 2 s before it). A harness wait on the form's own
+  mouse location showed the form can keep its point for over 60 s after a `pointer` command (the parked pointer after
+  the box selection), so the fix belongs in the fixture's pointer path (the UI pass that takes the held point), not
+  in a longer sleep.

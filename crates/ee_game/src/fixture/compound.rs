@@ -380,7 +380,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 if !crate::gamecpp::globals::have!(gPhysics) {
                     0
                 } else {
-                    for k in 0..3 {
+                    for k in 0..5 {
                         c.i[k] = go(Op::FxPhysicsValue, 0, &[k as i64]);
                     }
                     1
@@ -390,7 +390,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 if go(Op::FxCommsPresent, 0, &[]) == 0 {
                     0
                 } else {
-                    for k in 0..4 {
+                    for k in 0..6 {
                         c.i[k] = go(Op::FxCommsValue, 0, &[k as i64]);
                     }
                     1
@@ -590,17 +590,27 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 match i[0] {
                     0 => i64::from((*r).mGameTime),
                     1 => (*r).mNumTicksDone as i64,
-                    _ => i64::from((*r).mGameOver),
+                    2 => i64::from((*r).mGameOver),
+                    // the pace: the average physics tick's work in ms (what the server's CPU tuning reads) and the
+                    // PTs a second the server's ticks run the physics at (its timer)
+                    3 => i64::from((*r).mAveragePhysicsUpdateTime),
+                    _ => i64::from(gc::records::physics_rts(physics).mTicksPerSecond),
                 }
             }
             Op::FxCommsValue => {
                 use ee_net::net::ffi_comms::EeNetCommsField as N;
+                use ee_net::net::ffi_server::EeNetSvGet as S;
                 let net = gc::net::global();
                 match i[0] {
                     0 => i64::from(net.get(N::CtsProcessed)),
                     1 => i64::from(net.get(N::LastTickReceived) as i32),
                     2 => i64::from(net.get(N::IsGamePaused) != 0),
-                    _ => i64::from(net.get(N::IsMultiplayerSession) != 0),
+                    3 => i64::from(net.get(N::IsMultiplayerSession) != 0),
+                    // the local server's physics tick (the PT its latest communications tick lets the physics run
+                    // to) and its PTs a communications tick; -1 without a local server (a client)
+                    4 if net.server != 0 => i64::from(net.sv_get(S::CurrentPhysicsTick)),
+                    _ if net.server != 0 => i64::from(net.sv_get(S::PTsPerCt)),
+                    _ => -1,
                 }
             }
             Op::FxMyGame | Op::FxMyClient => {
