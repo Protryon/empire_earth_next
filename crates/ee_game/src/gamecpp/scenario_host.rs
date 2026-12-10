@@ -46,7 +46,7 @@ mod sys {
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager_save;
     pub(crate) use ee_sim::scenario::sm_capture_game::ee_scenario_cap_players;
-    pub(crate) use ee_sim::units::goal_calls::ee_units_goal_new_load;
+    pub(crate) use ee_sim::units::goal_calls::new_load as goal_new_load;
     pub(crate) use ee_sim::units::goals::ee_units_unit_queue_goal;
     pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
@@ -1519,12 +1519,11 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 #[cfg(not(test))]
                 if let EeScenarioYCtx::Unit(unit) = ctx {
                     let cx = crate::gamecpp::records::complex_of(unit as usize) as u64;
-                    let empty: [*const c_void; 3] = [core::ptr::null(); 3];
-                    let goal = sys::ee_units_goal_new_load(
+                    let goal = sys::goal_new_load(
                         ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
                         false,
                         cx,
-                        empty.as_ptr().cast_mut().cast(),
+                        &[],
                     );
                     sys::ee_units_unit_queue_goal(cx, goal as u64, 0);
                 }

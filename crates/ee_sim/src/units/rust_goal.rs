@@ -109,18 +109,16 @@ pub fn base_condition(event: i64) -> bool {
 }
 
 // ---- the C++ host: one operation callback
-/// The argument block of one operation (ints, floats, text, a list sink, a list of handles).
-#[repr(C)]
+/// The argument block of one operation (ints, floats, text, a tile sink, a list of handles).
 pub struct EeUnitsGoalIo {
     pub i: [i64; 8],
     pub f: [f32; 8],
     pub text: *const u8,
     pub len: usize,
-    /// a `Vec<(i32, i32)>` the host pushes tiles onto (`ee_units_goal_push_tile`)
-    pub sink: *mut c_void,
-    /// handles (units) handed with the operation: the load goals' units
-    pub list: *const u64,
-    pub list_len: usize,
+    /// Tiles collected by `EE_UNITS_GOAL_HOST_SURROUNDING_TILES`.
+    pub tiles: Vec<(i32, i32)>,
+    /// Handles (units) handed with the operation: the load goals' units.
+    pub list: Vec<u64>,
 }
 
 impl Default for EeUnitsGoalIo {
@@ -130,9 +128,8 @@ impl Default for EeUnitsGoalIo {
             f: [0.0; 8],
             text: std::ptr::null(),
             len: 0,
-            sink: std::ptr::null_mut(),
-            list: std::ptr::null(),
-            list_len: 0,
+            tiles: Vec::new(),
+            list: Vec::new(),
         }
     }
 }
@@ -1267,7 +1264,7 @@ impl LoadHost for OpHost<'_> {
         crate::units::uu_direct::pick_tile_near(&tiles, unit, container, false, out)
     }
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [(i32, i32); 2]) {
-        let mut io = EeUnitsGoalIo { list: units.as_ptr(), list_len: units.len(), ..Default::default() };
+        let mut io = EeUnitsGoalIo { list: units.to_vec(), ..Default::default() };
         tiles_in(&mut io, tiles);
         io.i[4] = i64::from(base);
         self.call(EE_UNITS_GOAL_HOST_RENDEZVOUS, container, 0, &mut io);
@@ -1395,10 +1392,9 @@ impl BuildHost for OpHost<'_> {
         self.op(EE_UNITS_GOAL_HOST_IN_WORK_REACH, unit, target) != 0
     }
     fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)> {
-        let mut tiles: Vec<(i32, i32)> = Vec::new();
-        let mut io = EeUnitsGoalIo { sink: std::ptr::from_mut(&mut tiles).cast(), ..Default::default() };
+        let mut io = EeUnitsGoalIo::default();
         self.call(EE_UNITS_GOAL_HOST_SURROUNDING_TILES, target, 0, &mut io);
-        tiles
+        io.tiles
     }
     fn complete_building(&mut self, worker: u64, outer: u64, target_type: i32) {
         self.op_ints(EE_UNITS_GOAL_HOST_COMPLETE_BUILDING, worker, outer, &[i64::from(target_type)]);
@@ -1581,7 +1577,7 @@ impl GatherHost for OpHost<'_> {
         crate::units::uu_direct::spot(1, unit, resource, out)
     }
     fn next_resource(&mut self, unit: u64, resource: u64, kind: i32, passed: &[u64]) -> u64 {
-        let mut io = EeUnitsGoalIo { list: passed.as_ptr(), list_len: passed.len(), ..Default::default() };
+        let mut io = EeUnitsGoalIo { list: passed.to_vec(), ..Default::default() };
         io.i[0] = i64::from(kind);
         self.call(EE_UNITS_GOAL_HOST_NEXT_RESOURCE, unit, resource, &mut io) as u64
     }
@@ -1887,9 +1883,6 @@ pub fn run_goal(
     }
 }
 
-/// No-op compatibility shim: combat goal kinds are now dispatched directly in [`run_goal`].
-pub fn register_other_goal_kinds(_f: unsafe fn(i32, u8, u64, u64, u64, *mut c_void, *const c_void) -> i64) {}
-
 /// `%08lx` of an `unsigned long`
 pub fn hex8(value: u32) -> String {
     format!("{value:08x}")
@@ -1916,7 +1909,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         taken: &[u64],
         farms: bool,
     ) -> u64 {
-        let mut io = EeUnitsGoalIo { list: taken.as_ptr(), list_len: taken.len(), ..Default::default() };
+        let mut io = EeUnitsGoalIo { list: taken.to_vec(), ..Default::default() };
         io.i[0] = i64::from(range);
         io.i[1] = i64::from(kind);
         io.i[2] = i64::from(farms);
