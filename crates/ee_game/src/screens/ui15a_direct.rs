@@ -1493,21 +1493,19 @@ pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
 }
 
 pub(crate) fn sh_ghost_turns(index: u32) -> bool {
-    let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
-    let uc_ptr = r::ghost(g).class_handle() as usize;
+    let fields = ee_sim::app::ghosts::at(index as usize)
+        .and_then(|g| crate::sim_world::with_world(|w| w.ghost(g).map(|o| o.fields)))
+        .unwrap_or_default();
+    let uc_ptr = fields.class_handle() as usize;
     let unit_type = r::uc(uc_ptr).mUnitType as usize;
     r::uc(r::uc_at(unit_type)).mAngularAcceleration > 0.0
 }
 
-fn ghost_transform(index: u32) -> *mut ee_base::math::types::GeTransformation {
-    let g = ee_sim::app::ghosts::ee_app_ghost_at(index as usize) as usize;
-    (g + core::mem::size_of::<ee_sim::units::obj_fields::EeUnitsGhostFields>())
-        as *mut ee_base::math::types::GeTransformation
-}
-
 pub(crate) fn sh_tr_from_ghost(index: u32) {
-    // SAFETY: live ghost transformation and plain scratch slot
-    unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = *ghost_transform(index) };
+    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
+    let Some(t) = crate::sim_world::with_world(|w| w.ghost(g).map(|o| o.transformation)) else { return };
+    // SAFETY: plain scratch slot
+    unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = t };
 }
 
 pub(crate) fn sh_tr_orient(angle: f32) {
@@ -1523,8 +1521,14 @@ pub(crate) fn sh_tr_orient(angle: f32) {
 }
 
 pub(crate) fn sh_tr_to_ghost(index: u32) {
-    // SAFETY: live ghost transformation and plain scratch slot
-    unsafe { *ghost_transform(index) = *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
+    let Some(g) = ee_sim::app::ghosts::at(index as usize) else { return };
+    // SAFETY: plain scratch slot
+    let t = unsafe { *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) };
+    crate::sim_world::with_world_mut(|w| {
+        if let Some(o) = w.ghost_mut(g) {
+            o.transformation = t;
+        }
+    });
 }
 
 pub(crate) fn sh_editor_selected_count(_control: usize) -> u32 {

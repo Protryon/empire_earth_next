@@ -26,8 +26,8 @@ pub struct Tile {
     units: Vec<u64>,
     /// Per-tile visibility words (two players per `u32`, low byte of each 16-bit half).
     visibility: Vec<u32>,
-    /// Building doppelganger handles visible on this tile.
-    doppelgangers: Vec<usize>,
+    /// Building doppelgangers visible on this tile.
+    doppelgangers: Vec<crate::ids::DoppelgangerId>,
 }
 
 impl Tile {
@@ -206,20 +206,20 @@ impl Tile {
 
     // ---- Doppelgangers ----
 
-    /// Building doppelganger handles on this tile.
+    /// Building doppelgangers on this tile.
     #[inline]
-    pub fn doppelgangers(&self) -> &[usize] {
+    pub fn doppelgangers(&self) -> &[crate::ids::DoppelgangerId] {
         &self.doppelgangers
     }
 
-    /// Appends a doppelganger handle to this tile.
+    /// Appends a doppelganger to this tile.
     #[inline]
-    pub fn add_doppelganger(&mut self, dop: usize) {
+    pub fn add_doppelganger(&mut self, dop: crate::ids::DoppelgangerId) {
         self.doppelgangers.push(dop);
     }
 
-    /// Removes the first matching doppelganger handle, if present.
-    pub fn remove_doppelganger(&mut self, dop: usize) {
+    /// Removes the first matching doppelganger, if present.
+    pub fn remove_doppelganger(&mut self, dop: crate::ids::DoppelgangerId) {
         if let Some(pos) = self.doppelgangers.iter().position(|&d| d == dop) {
             self.doppelgangers.remove(pos);
         }
@@ -663,15 +663,17 @@ mod tests {
 
     #[test]
     fn tile_doppelgangers_add_and_remove() {
+        use crate::ids::DoppelgangerId as D;
+        let (a, b, c) = (D::from_parts(0, 1), D::from_parts(1, 1), D::from_parts(2, 1));
         let mut t = Tile::default();
-        t.add_doppelganger(101);
-        t.add_doppelganger(202);
-        t.add_doppelganger(303);
-        assert_eq!(t.doppelgangers(), &[101, 202, 303]);
-        t.remove_doppelganger(202);
-        assert_eq!(t.doppelgangers(), &[101, 303]);
+        t.add_doppelganger(a);
+        t.add_doppelganger(b);
+        t.add_doppelganger(c);
+        assert_eq!(t.doppelgangers(), &[a, b, c]);
+        t.remove_doppelganger(b);
+        assert_eq!(t.doppelgangers(), &[a, c]);
         t.remove_doppelganger_at(0);
-        assert_eq!(t.doppelgangers(), &[303]);
+        assert_eq!(t.doppelgangers(), &[c]);
     }
 
     #[test]

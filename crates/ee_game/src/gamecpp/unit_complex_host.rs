@@ -376,8 +376,9 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
             dops.len() as i64
         }
         EE_UNITS_DM_DOPPELGANGER_AT => {
+            // the doppelganger crosses the manager's integer answer as its id (`to_raw`)
             let dops = crate::gamecpp::map::tile_doppelgangers(a as usize);
-            dops[b as usize] as i64
+            dops[b as usize].to_raw() as i64
         }
         EE_UNITS_DM_NEW => {
             #[cfg(not(test))]
@@ -385,11 +386,10 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
                 let null = core::ptr::null_mut();
                 let is_complex = b != 0;
                 let handle = ee_sim::units::obj_fields::new_doppelganger(is_complex);
-                let ptr = ee_sim::units::obj_fields::doppelganger_ptr(handle);
-                sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, ptr, null, null, null);
+                sys::ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, handle, null, null, null);
                 if is_complex {
                     ee_sim::units::obj_fields::with_doppelganger_mut(handle, |d| d.base.mIsComplex = true);
-                    sys::ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, ptr, 0, 0);
+                    sys::ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, handle, 0, 0);
                 }
                 handle as i64
             }
@@ -399,8 +399,7 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
         EE_UNITS_DM_COMPLEX_POOL_DELETE => {
             #[cfg(not(test))]
             if a != 0 {
-                let ptr = ee_sim::units::obj_fields::doppelganger_ptr(a);
-                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0);
+                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, a, core::ptr::null_mut(), 0, 0);
                 ee_sim::units::obj_fields::with_doppelganger_mut(a, |d| d.base.mIsComplex = false);
                 let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
             }
@@ -409,8 +408,7 @@ pub fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
         EE_UNITS_DM_POOL_DELETE => {
             #[cfg(not(test))]
             if a != 0 {
-                let ptr = ee_sim::units::obj_fields::doppelganger_ptr(a);
-                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr, core::ptr::null_mut(), 0, 0);
+                ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, a, core::ptr::null_mut(), 0, 0);
                 let _ = ee_sim::units::obj_fields::remove_doppelganger(a);
             }
             0

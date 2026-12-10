@@ -138,8 +138,8 @@ pub struct GameHost {
     pub ee_gamecpp_world_deactivate: fn(*mut c_void),
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_world_clear_ghosts: fn(*mut c_void),
-    pub ee_gamecpp_state_doppelganger_push: fn(*mut c_void),
-    pub ee_gamecpp_tile_remove_image: fn(*mut c_void, *mut c_void),
+    pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
+    pub ee_gamecpp_tile_remove_image: fn(*mut c_void, crate::ids::DoppelgangerId),
     pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
     /// `EEPhysics`' unit kind swap (physics.rs)
     pub ee_physics_unit_swap_kind: fn(*mut c_void, *mut c_void) -> i32,
@@ -158,7 +158,7 @@ pub struct GameHost {
     /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_screenscpp_camera_clear_unit_a: fn(),
     pub ee_screenscpp_camera_clear_unit_b: fn(),
-    pub ee_gamecpp_minimap_doppelganger: fn(*mut c_void, *mut c_void, i32, i32, bool, bool),
+    pub ee_gamecpp_minimap_doppelganger: fn(*mut c_void, crate::ids::DoppelgangerId, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
     /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit

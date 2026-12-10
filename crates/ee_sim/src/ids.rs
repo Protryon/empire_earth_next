@@ -266,6 +266,10 @@ define_generational_id! {
     ScenarioManagerId;
     /// Generational key for a path request (`EEAutoPathRequest`) in the world's path-request arena.
     PathRequestId;
+    /// Generational key for a doppelganger (`EEDoppelganger` / `EEComplexDoppelganger`) in the world's arena.
+    DoppelgangerId;
+    /// Generational key for a placement ghost (`EEGhostUnit`) in the world's arena.
+    GhostId;
 }
 
 macro_rules! define_opaque_handle {

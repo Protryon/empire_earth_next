@@ -3093,14 +3093,14 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
         // goal queues, the fractions) or a plain store
         EE_UNITS_DOP_BASE_LOAD => crate::units::dm_dop::game::ee_units_dm_dop(
             crate::units::dm_dop::EE_UNITS_DM_DG_DO_LOAD,
-            p(unit),
+            unit,
             p(a),
             std::ptr::null_mut(),
             std::ptr::null_mut(),
         ) as i32 as i64,
         EE_UNITS_DOP_BASE_SAVE => crate::units::dm_dop::game::ee_units_dm_dop(
             crate::units::dm_dop::EE_UNITS_DM_DG_DO_SAVE,
-            p(unit),
+            unit,
             p(a),
             std::ptr::null_mut(),
             std::ptr::null_mut(),
@@ -3108,7 +3108,7 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
         EE_UNITS_DOP_BASE_INITIALIZE => {
             crate::units::dm_dop::game::ee_units_dm_dop(
                 crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE,
-                p(unit),
+                unit,
                 p(a),
                 p(b as u64),
                 p(c as u64),
@@ -3118,7 +3118,7 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
         EE_UNITS_DOP_BASE_INITIALIZE_COPY => {
             crate::units::dm_dop::game::ee_units_dm_dop(
                 crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE_COPY,
-                p(unit),
+                unit,
                 p(a),
                 p(b as u64),
                 p(c as u64),
@@ -3128,7 +3128,7 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
         EE_UNITS_DOPX_BASE_CLEAR => {
             crate::units::dm_dop::game::ee_units_dm_dop(
                 crate::units::dm_dop::EE_UNITS_DM_DG_DO_CLEAR,
-                p(unit),
+                unit,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
@@ -3137,7 +3137,7 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
         }
         EE_UNITS_DOPX_BASE_REPAIR => crate::units::dm_dop::game::ee_units_dm_dop(
             crate::units::dm_dop::EE_UNITS_DM_DG_DO_REPAIR_POINTERS,
-            p(unit),
+            unit,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             std::ptr::null_mut(),

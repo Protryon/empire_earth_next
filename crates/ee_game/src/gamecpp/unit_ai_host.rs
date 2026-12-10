@@ -264,8 +264,7 @@ pub fn uh_host(op: i32, _a: u64, b: u64, c: i64, _d: i64) -> i64 {
     match op {
         EE_UNITS_UH_TILE_DOPPELGANGERS => crate::gamecpp::map::tile_doppelgangers(b as P).len() as i64,
         EE_UNITS_UH_TILE_DOPPELGANGER_UNIT => {
-            let d = crate::gamecpp::map::tile_doppelgangers(b as P)[c as usize];
-            rec::dop::unit(d) as i64
+            crate::gamecpp::map::tile_doppelgangers(b as P).get(c as usize).map_or(0, |&d| rec::dop::unit(d) as i64)
         }
         _ => 0,
     }
@@ -888,10 +887,9 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             {
                 let unit_type = rec::uc(a as usize).mUnitType;
                 let handle = ee_sim::units::obj_fields::new_ghost();
-                let ptr = ee_sim::units::obj_fields::ghost_ptr(handle);
                 ee_sim::units::ghost_more::ee_units_ghost_more(
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
-                    ptr,
+                    handle,
                     core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
                     unit_type as i64,
                     c,

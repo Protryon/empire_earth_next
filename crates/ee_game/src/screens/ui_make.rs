@@ -285,7 +285,7 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::MainFormStrings => offset_of!(RustMainGameForm, strings) as isize,
         Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
-        Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup | Rec::Ghost => 0,
+        Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup => 0,
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,

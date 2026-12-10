@@ -170,7 +170,7 @@ pub(crate) enum Rec {
     UserInterface = 13,
     ButtonObject = 14,
     SelectedGroup = 16,
-    Ghost = 17,
+    // 17: a ghost unit's record (ghosts are the world's, read by id since the simids lane)
     // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
     /// `EEUIShellControl`'s slots, from its `UIControl*`
     ShellSlots = 19,
@@ -1011,12 +1011,10 @@ pub(crate) fn cur_t_disabled(ctx: usize) -> bool {
     with_complex(target, false, |c| c.complex_fields().mIsDisabled)
 }
 
-/// `gWorld.GetGhostUnit(ghost)`'s record over `f` (`default` past the end: the C++ would have crashed).
-fn with_ghost<R>(ghost: u32, default: R, f: impl FnOnce(&mut GhostF) -> R) -> R {
-    match ee_sim::app::ghosts::at(ghost as usize) {
-        0 => default,
-        g => with_rec!(g, Ghost, GhostF, |r| f(r)),
-    }
+/// `gWorld.GetGhostUnit(ghost)`'s record read by `f` (`default` past the end: the C++ would have crashed).
+fn with_ghost<R>(ghost: u32, default: R, f: impl FnOnce(&GhostF) -> R) -> R {
+    let Some(g) = ee_sim::app::ghosts::at(ghost as usize) else { return default };
+    crate::sim_world::with_world(|w| w.ghost(g).map(|o| f(&o.fields))).unwrap_or(default)
 }
 pub(crate) fn ghost_can_place(ghost: u32) -> bool {
     with_ghost(ghost, false, |g| g.mCanPlace)

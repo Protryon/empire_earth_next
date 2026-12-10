@@ -188,7 +188,7 @@ pub mod game {
                 ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, unit, a, 0, 0);
             }
             (EE_UNITS_VC_LOAD_MEDIA, false) => ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, unit, null_mut(), a, 0),
-            (EE_UNITS_VC_FINISH_LOAD, true) => return ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, unit, a, b),
+            (EE_UNITS_VC_FINISH_LOAD, true) => return ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, unit as usize as u64, a, b),
             (EE_UNITS_VC_FINISH_LOAD, false) => return unit_finish_load(u),
             // EEUnit's empty bodies (SightOnHere, SightOffHere, SightOn, SightOff, SightMoved, OutOfSynchDump),
             // its 0 answers (RepairPointers, GetChecksum) and EEComplexUnit's empty DescribeLong

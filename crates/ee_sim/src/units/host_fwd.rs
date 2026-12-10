@@ -1911,27 +1911,37 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
-            (crate::host::game().ee_gamecpp_state_doppelganger_push)(p(a));
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
+                (crate::host::game().ee_gamecpp_state_doppelganger_push)(d);
+            }
             0
         }
         EE_UNITS_DM_TILE_ADD => {
-            crate::units::rec::with_tile_mut(a, |t| t.add_doppelganger(b as usize));
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
+                crate::units::rec::with_tile_mut(a, |t| t.add_doppelganger(d));
+            }
             0
         }
         EE_UNITS_DM_TILE_REMOVE => {
-            (crate::host::game().ee_gamecpp_tile_remove_image)(p(a), p(b as u64));
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(b as u64) {
+                (crate::host::game().ee_gamecpp_tile_remove_image)(p(a), d);
+            }
             0
         }
         // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
         EE_UNITS_DM_MINIMAP_ADD => {
             let u = b as u64;
             let (x, y) = with_unit(u, |unit| (unit.rts.mTileX, unit.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), p(a), x, y, c != 0, true);
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
+                (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), d, x, y, c != 0, true);
+            }
             0
         }
         EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
             let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
-            (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), p(a), b as i32, c as i32, wall, false);
+            if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
+                (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), d, b as i32, c as i32, wall, false);
+            }
             0
         }
         // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)

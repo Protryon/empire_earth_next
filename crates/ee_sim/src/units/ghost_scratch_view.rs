@@ -76,7 +76,9 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_IS_LAND_TERRAIN => i64::from(!matches!(b as i32, 1 | 10 | 9 | 12)),
         EE_UNITS_GHOST_NUM_GHOSTS => crate::app::ghosts::ee_app_ghost_count() as u32 as i64,
         EE_UNITS_GHOST_ADD => {
-            crate::app::ghosts::ee_app_ghost_push(ghost as usize as *mut c_void);
+            if let Some(g) = crate::units::obj_fields::ghost_id(ghost) {
+                crate::app::ghosts::push(g);
+            }
             0
         }
         // Rust's answer directly with the scratch position by value (no raw cell pointer).
