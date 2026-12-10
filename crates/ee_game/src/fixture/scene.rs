@@ -71,8 +71,7 @@ pub fn comm_hold_at(server_pt: u32) -> Option<u32> {
 /// The ui-state line: `commhold <pt> <server pt>` (-1: none).
 pub fn comm_hold_line() -> String {
     let show = |v: u64| if v == u64::MAX { -1 } else { v as i64 };
-    format!("commhold {} {}
-", show(COMM_HOLD_AT.load(Ordering::SeqCst)), show(COMM_SERVER_PT.load(Ordering::SeqCst)))
+    format!("commhold {} {}\n", show(COMM_HOLD_AT.load(Ordering::SeqCst)), show(COMM_SERVER_PT.load(Ordering::SeqCst)))
 }
 
 /// `loadhold`: the load is to stop before it reports itself loaded.
@@ -174,18 +173,14 @@ mod tests {
     #[test]
     fn a_comm_hold_names_its_tick_and_reports_the_server_tick() {
         assert_eq!(comm_hold_at(10), None);
-        assert_eq!(comm_hold_line(), "commhold -1 -1
-");
+        assert_eq!(comm_hold_line(), "commhold -1 -1\n");
         comm_hold(4400);
-        assert_eq!(comm_hold_line(), "commhold 4400 -1
-");
+        assert_eq!(comm_hold_line(), "commhold 4400 -1\n");
         assert_eq!(comm_hold_at(4392), Some(4400));
-        assert_eq!(comm_hold_line(), "commhold 4400 4392
-");
+        assert_eq!(comm_hold_line(), "commhold 4400 4392\n");
         comm_hold(0);
         assert_eq!(comm_hold_at(4400), None);
-        assert_eq!(comm_hold_line(), "commhold -1 -1
-");
+        assert_eq!(comm_hold_line(), "commhold -1 -1\n");
     }
 
     #[test]
