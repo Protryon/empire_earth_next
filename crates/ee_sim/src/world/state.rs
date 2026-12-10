@@ -80,6 +80,17 @@ pub struct World {
     pub(crate) rmap_generators: Vec<crate::rmap::object::Generator>,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
+    /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
+    pub(crate) path_requests: std::collections::BTreeMap<u64, Box<crate::astar::request::PathRequest>>,
+    /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
+    pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
+    /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
+    pub(crate) cm_loaded_regions: Vec<u8>,
+    /// Deferred computer-player restores during save loading (moved from `cp::player_game::DEFERRED`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) cp_deferred_restores: Vec<(u64, i32)>,
+    /// Data-driven event/effect tables (`gEventEffects`, `EEEvent::sEvents`; outlives a game; moved from `scenario::event::TABLE`).
+    pub(crate) event_table: crate::scenario::event::EvTable,
 }
 
 impl Default for World {
@@ -106,6 +117,11 @@ impl Default for World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Vec::new(),
             update_order: crate::units::order::UpdateOrder::new(),
+            path_requests: std::collections::BTreeMap::new(),
+            choke_grids: None,
+            cm_loaded_regions: Vec::new(),
+            cp_deferred_restores: Vec::new(),
+            event_table: crate::scenario::event::EvTable::default(),
         }
     }
 }
