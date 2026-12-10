@@ -412,7 +412,6 @@ fn draw<H: Effect3DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
     x.model_transform(model, &t);
     x.model_scale(model, i.scale);
     x.model_opacity(model, i.opacity);
-    x.model_prepare(model);
     unsafe {
         let count = r.orbit.count;
         if count > 0 {

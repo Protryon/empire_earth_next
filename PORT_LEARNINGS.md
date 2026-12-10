@@ -31074,7 +31074,26 @@ Asked: 2,000 net C++ lines; done: -1,992. The round's commits are listed in docs
   --ours FILE` takes the whole file and drops the other side's clean hunks too (it lost rust's deletions in
   `EEAIContinent.h` and `EEAIContinentManager.h` here, and `--theirs` lost this branch's accessor edits in two .cpp
   files, which the compiler caught). Resolve the hunks only: `git checkout -m FILE` recreates the conflict, then
-  keep one side of each `<<<<<<< ours` hunk. This merge also brings rust-lle-rest2's `tools/eemodel/storegate.py`,
+  keep one side of each `
+## R4 step 5, part 1: what the 3D world no longer needed (r4del, 2026-12-10)
+
+- **Audit by reader, not by layer.** Almost nothing in `dx7/`, `gx/` or `ge/` was dead by name (a scan for functions
+  with one reference found only test helpers): the 3D world still reads GE's screen state through `ge_model_state`
+  (blend, depth, alpha test, fog, lighting flag, culling, specular, colour key, the viewport's depth range), and the
+  old UI's 2D draws share those very records. What could go was what had a *writer but no reader*: the classic sky
+  models (meshes stored every frame, drawn by a no-op), the terrain scene's no-op hooks, `Raster::model_prepare`
+  (a no-op since R4.5b step 1), the frame's test-only save-under pointer, the GX device's material (written by
+  `SetShadingColorSource`, read by nothing) and the device's lights (read back only by the passes).
+- **A device used as storage moves as storage.** The lights went DX7 `AddLight` -> GX `SetLight` -> GX's light table
+  -> `device_get_light` -> the model and terrain passes; GX's uniform no longer read them. `renderer::lights` keeps the
+  eight slots with the light *as the device stored it* (type, diffuse, the negated direction; specular black), so the
+  passes compute the same values bit for bit, and the DX7 slots, their golden cases and the GX table could go.
+- **Editing CRLF files from Python:** `Path.read_text`/`write_text` turn CRLF into LF (universal newlines), which
+  rewrote 18 whole files on the first try. Use `open(p, newline='')` for both read and write (as the PORTING.md
+  advice for LF files implies for CRLF ones), and check `git diff --numstat` for whole-file counts before a commit.
+- **Shifted indices in log tests:** removing one logged call shifts `calls[N..]` and `calls.len()` assertions;
+  rerun the module's tests rather than only grepping the removed entry.
+
   so the converter hash is the shared tree's again (d8c64c3598c0216f).
 - **Gates on the final merge.** Both builds 0/0 (EE-AOC 630 inputs, EE-SIM 631) and the test profile 0/0; the Rust
   gate PASS (4,569 tests); the oracle seeds 2-7 identical to the new ref; the twelve capture profiles at seeds 2-3
@@ -46827,6 +46846,7 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   clicks' communications tick and one more), failing only within 100 PTs of 4000; the milestone's hold checks no
   schedule when nothing was given since the check. Each `hud_pace` record now has `halted_s`, the seconds the
   simulation stood halted before it.
+<<<<<<< HEAD
 
 ## ee_won_core: moving the lobby's primitives under the per-crate ratchet (p3-6a, 2026-12-10)
 
@@ -46843,3 +46863,4 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - Not moved: `guistrobj`, the GUIString objects (88 unsafe, two `#[repr(C)]` blocks). Its free is also every GUI
   RefCount kind's free (window events, sounds, wrapped texts, listeners, text items). The lobby's model, chat parser,
   transfers, prefs and directory reads still hold texts as `GUIStringData*`; that needs a safe text type, not a move.
+||||||| 371d5a075

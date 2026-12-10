@@ -148,7 +148,6 @@ pub fn draw_shadows<R: Raster>(x: &mut R, quad: EeGfxModel, shadows: &[EeGfxShad
             t.m[2][3] = s.location.z + SHADOW_HEIGHT;
             x.model_transform(quad, &t);
             x.model_scale(quad, s.scale);
-            x.model_prepare(quad);
             x.model_texture(quad, s.texture);
             x.model_opacity(quad, s.opacity);
             x.model_draw(quad, 1.0);
@@ -191,7 +190,6 @@ pub fn draw_unit_shadows<R: Raster>(
             x.model_scale(model, scale * fade);
             x.model_opacity(model, u.opacity);
             x.model_texture(model, u.texture);
-            x.model_prepare(model);
             x.model_draw(model, 1.0);
         }
     }
@@ -291,6 +289,6 @@ mod tests {
             opacity: 0.5,
         };
         draw_shadows(&mut x, EeGfxModel::NULL, &[s(0.0), s(2.0)]);
-        assert_eq!(x.calls, vec!["transform 1 2 3.01", "scale 2", "prepare", "texture", "opacity 0.5", "draw 1"]);
+        assert_eq!(x.calls, vec!["transform 1 2 3.01", "scale 2", "texture", "opacity 0.5", "draw 1"]);
     }
 }

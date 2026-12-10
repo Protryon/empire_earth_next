@@ -269,7 +269,6 @@ fn draw<H: Effect2DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
             t.m[2][3] = p.z;
             x.model_transform(model, &t);
             x.model_scale(model, scale);
-            x.model_prepare(model);
             res = x.model_draw(model, 1.0);
         }
     }

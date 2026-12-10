@@ -106,7 +106,6 @@ pub fn vortex<H: Effect2DHost, R: Raster>(
                 turn.set_orientation(RotationOrder::Ypr, angle, 0.0, 0.0);
                 x.model_pre_transform(orbital, &turn);
             }
-            x.model_prepare(model);
             let texture = h.object_texture(0);
             x.model_texture(model, texture);
             if s.draw_age >= 0.9 {
