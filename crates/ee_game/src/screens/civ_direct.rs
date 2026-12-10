@@ -860,7 +860,8 @@ pub(crate) fn aeh_has_camouflage(t: usize) -> bool {
 
 /// The camouflage power's unit set (`GetPowerRecord(kCivPowerCamouflage)->mUnitSet`).
 fn camouflage_set() -> usize {
-    ee_tech_civ_power_record(EECivPowerID::kCivPowerCamouflage as i32).map_or(usize::MAX, |p| p.mUnitSet as u32 as usize)
+    ee_tech_civ_power_record(EECivPowerID::kCivPowerCamouflage as i32)
+        .map_or(usize::MAX, |p| p.mUnitSet as u32 as usize)
 }
 
 /// `gUnitSetManager.GetSet(camouflage's set) != NULL`.

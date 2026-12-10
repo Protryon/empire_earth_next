@@ -183,7 +183,7 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
         #[allow(clippy::unnecessary_cast)]
         EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
             return Some(
-                (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32,
+                (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32
             );
         }
         EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return None,

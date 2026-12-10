@@ -413,7 +413,8 @@ pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i3
         }
         let variant = world_variant_ref();
         // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
-        input.in_cost_set = ee_sim::app::unit_sets::ee_unit_sets_contains(variant.mCostSet as usize, d.mUnitClass as u32);
+        input.in_cost_set =
+            ee_sim::app::unit_sets::ee_unit_sets_contains(variant.mCostSet as usize, d.mUnitClass as u32);
         if input.in_cost_set {
             input.cost_set_factor = variant.mCostSetFactor;
         }

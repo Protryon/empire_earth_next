@@ -68,8 +68,20 @@ impl EeTownFields {
             )*};
         }
         changed!(
-            mContinent, mTownID, mValue, mNumWalls, mL80, mNumWonders, mNumDocks, mNumAirports, mNumUnits, mReach,
-            mNearWater, mNearMapEdge, mPlayer, mPatrolGroup
+            mContinent,
+            mTownID,
+            mValue,
+            mNumWalls,
+            mL80,
+            mNumWonders,
+            mNumDocks,
+            mNumAirports,
+            mNumUnits,
+            mReach,
+            mNearWater,
+            mNearMapEdge,
+            mPlayer,
+            mPatrolGroup
         );
     }
 }

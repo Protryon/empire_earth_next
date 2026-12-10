@@ -159,9 +159,34 @@ impl EeHerdFields {
             )*};
         }
         changed!(
-            mBounds2, mP94, mCenter, mAnimal, mPathRequest, mPlayer, mLeader, mTarget, mFB8, mAnimalID, mGrazeAreaID,
-            mState, mLC8, mBirthTimer, mFollowTime, mNextUpdateTime, mLD8, mChaseTime, mHuntTime, mLE4,
-            mRadiusSquared, mNumYoung, mMaxUnits, mContinent, mID, mBreeds, mIsActive, mLists
+            mBounds2,
+            mP94,
+            mCenter,
+            mAnimal,
+            mPathRequest,
+            mPlayer,
+            mLeader,
+            mTarget,
+            mFB8,
+            mAnimalID,
+            mGrazeAreaID,
+            mState,
+            mLC8,
+            mBirthTimer,
+            mFollowTime,
+            mNextUpdateTime,
+            mLD8,
+            mChaseTime,
+            mHuntTime,
+            mLE4,
+            mRadiusSquared,
+            mNumYoung,
+            mMaxUnits,
+            mContinent,
+            mID,
+            mBreeds,
+            mIsActive,
+            mLists
         );
     }
 }

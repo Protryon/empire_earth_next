@@ -1112,9 +1112,8 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         };
         let game_form = || direct::form_by_id(ui(), 30) as isize;
         let mouse = || get!(gMouse) as usize;
-        let map_name = |i: isize| {
-            lobby_game::held_utf8(ee_sim::rmap::object::generator_text(i as u32, true).as_bytes())
-        };
+        let map_name =
+            |i: isize| lobby_game::held_utf8(ee_sim::rmap::object::generator_text(i as u32, true).as_bytes());
         let w = |x: isize| x as *mut c_void;
         Some(match op {
             // the server list's columns, the lobby's resources and the glue's entry points
