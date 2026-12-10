@@ -23,7 +23,7 @@ use ee_sim::terrain::TerrainField;
 #[cfg(not(test))]
 use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
-use ee_sim::units::uu_ffi::ee_units_uu_get_tiles_near_point;
+use ee_sim::units::uu_ffi::tiles_near_point;
 use ee_sim::world::map_fields::{EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldView};
 
@@ -883,8 +883,10 @@ impl MapHost for MapIoHost {
     }
     fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(i32, i32)>) {
         let point: [f32; 3] = [x, y, 0.0];
-        self.tiles.clear();
-        ee_units_uu_get_tiles_near_point(point, radius, core::ptr::from_mut(&mut self.tiles) as usize as u64);
+        self.tiles.with_vec(|v| {
+            v.clear();
+            tiles_near_point(point, radius, v);
+        });
         for &[tx, ty] in self.tiles.as_slice() {
             out.push((tx, ty));
         }

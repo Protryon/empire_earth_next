@@ -165,7 +165,7 @@ fn is_human(player: u64) -> i64 {
 
 /// `stats->mMaxHitPoints` of a live stats record
 fn max_hit_points(stats: u64) -> Option<i32> {
-    crate::units::rec::with_stats(stats, |s| s.upgrade().fields.mMaxHitPoints)
+    crate::world::unit_class_upgrade::with_upgrade(stats, |u| u.fields.mMaxHitPoints)
 }
 
 /// The class's `mHealDelay`, `mAmmunition` and `mBehavior`
@@ -286,16 +286,6 @@ fn player_id(player: u64) -> Option<u32> {
 /// `gUnitClassTable[index]` (0 for none)
 fn class_at(index: usize) -> u64 {
     with_read(|t| ClassView::by_index(t, index).map_or(0, |k| k.handle()))
-}
-
-/// Mutable pointer to a `UnitClassUpgrade`'s `fields` record.
-fn stats_fields_mut(stats: u64) -> *mut crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-    crate::units::host_fwd::at(stats, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields))
-}
-
-/// Mutable pointer to a `UnitClassUpgrade`'s `links` record.
-fn stats_links_mut(stats: u64) -> *mut crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks {
-    crate::units::host_fwd::at(stats, std::mem::offset_of!(crate::world::UnitClassUpgrade, links))
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
@@ -1353,21 +1343,22 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             // the upgrade's button and range from its class (Init's)
             EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
-                let links = stats_links_mut(a);
-                let own = crate::world::unit_class::class_id_to_handle((*links).mUnitClass);
+                let own = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
                 let own_links = class_links(own)?;
                 if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
-                    (*links).mButton = own_links.mButton;
+                    crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| u.links.mButton = own_links.mButton)?;
                 } else {
                     let projectile = crate::world::unit_class::class_id_to_handle(own_links.mProjectileClass);
                     let own_fields = with_class_fields(own, |k| *k)?;
                     let proj_fields = if projectile == 0 { None } else { with_class_fields(projectile, |k| *k) };
-                    crate::units::improve::ee_units_upgrade_set_range(
-                        &mut *stats_fields_mut(a),
-                        &own_fields,
-                        proj_fields.as_ref(),
-                        own_fields.mRange,
-                    );
+                    crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| {
+                        crate::units::improve::ee_units_upgrade_set_range(
+                            &mut u.fields,
+                            &own_fields,
+                            proj_fields.as_ref(),
+                            own_fields.mRange,
+                        );
+                    })?;
                 }
                 0
             }
@@ -1482,13 +1473,13 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_UPGRADE_MODEL => {
-                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
+                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
                 let val = class_links(cls)?.mModel.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE => {
-                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
+                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
                 let val = class_links(cls)?.mAcknowledgeSounds[b as usize].raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(
                     a,
@@ -1498,19 +1489,19 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_UPGRADE_CREATION => {
-                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
+                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
                 let val = class_links(cls)?.mCreationSound.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_DEATH => {
-                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
+                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
                 let val = class_links(cls)?.mDeathSound.raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH, val);
                 0
             }
             EE_UNITS_UC_R_UPGRADE_SELECTION => {
-                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
+                let cls = crate::world::unit_class_upgrade::with_upgrade(a, |u| u.class_handle())?;
                 let val = class_links(cls)?.mSelectionSounds[b as usize].raw() as u64;
                 crate::units::host_fwd::upgrade_set_media(
                     a,

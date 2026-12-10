@@ -410,14 +410,10 @@ pub(crate) fn preview_wall_rust(tiles: &[[i32; 2]], technology: i32, player: i32
     ee_sim::units::uu_tiles::drop_repeated_tiles(&mut t);
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
-    // SAFETY: valid slice pointers for a C++ `std::vector<EETileCoordinate>` header
-    let tiles_hdr: [*const [i32; 2]; 3] = unsafe {
-        [long_tiles.as_ptr(), long_tiles.as_ptr().add(long_tiles.len()), long_tiles.as_ptr().add(long_tiles.capacity())]
-    };
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = r::g_rts();
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, tiles_hdr.as_ptr() as usize as u64, &mut corners);
+    sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, &long_tiles, &mut corners);
     sys::ee_units_ghost_build_walls(&long_tiles, &corners, technology as i64, world_player.cast(), 0.0);
 }
 
@@ -1814,13 +1810,21 @@ pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
     }
 }
 
+/// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
+/// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn cu_model_new(cu: usize) {
-    let mm_ptr = get!(gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager;
-    // SAFETY: live `gModelManager` (sole member `mRust`)
-    let model = unsafe {
-        ee_render::ge::manobj::ee_ge_modman_create(*mm_ptr, 2, 4, 1, 0, 1, 0, c"Unit Direction Model".as_ptr(), 1)
+    use ee_render::gfx::raster::{EeGfxModel, Raster};
+    let mut x = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+    let model = x.create_model(2, 4, 0, "Unit Direction Model", 1);
+    let (vertices, triangles) = crate::screens::command_units_calls::arrow_mesh();
+    x.store_mesh(model, &vertices, &triangles);
+    x.material_ranges(model, 2, 4);
+    x.model_bounds(model);
+    let raw = match model {
+        EeGfxModel::Built(id) => id.to_raw(),
+        EeGfxModel::Ge(_) => 0,
     };
-    with_rec!(cu, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |f| f.mModel = model);
+    with_rec!(cu, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |f| f.mModel = raw);
 }
 
 fn pt_unit(p: usize) -> usize {

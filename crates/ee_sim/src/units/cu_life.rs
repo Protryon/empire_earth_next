@@ -725,7 +725,7 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
         t[0][3] += offset;
         t[1][3] += offset;
     }
-    s.qa(crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION, t.as_ptr() as usize as u64);
+    s.h.pm_set_location(unit, &t);
     let scale = s.qa(EE_UNITS_CU_CLASS_SCALE, class);
     s.qb(EE_UNITS_CU_PM_SET_SCALE, scale);
     s.qa(EE_UNITS_CU_INIT_CARGO_ROOM, class);
@@ -1064,9 +1064,6 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
     (s.qb(EE_UNITS_CU_UNIT_CHECKSUM, i64::from(flags)) as i32).wrapping_add(sum) as i64
 }
 
-/// The process's `UpdateFanaticismColor` statics (the simulation thread's alone).
-static FANATICISM: std::sync::Mutex<FanaticismColors> = std::sync::Mutex::new(FanaticismColors::START);
-
 /// Runs body `what` (`EE_UNITS_CU_DO_*` of this module) on `unit`; None for another module's.
 pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, _c: i64) -> Option<i64> {
     Some(match what {
@@ -1094,9 +1091,9 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
         }
         EE_UNITS_CU_DO_IS_NEXT_TO_TILE => i64::from(is_next_to_tile(h, unit, a, b)),
         EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR => {
-            let mut colors = *FANATICISM.lock().unwrap_or_else(|e| e.into_inner());
+            let mut colors = crate::world::game_hooks::with_world(|w| w.fanaticism_colors);
             update_fanaticism_color(h, unit, &mut colors);
-            *FANATICISM.lock().unwrap_or_else(|e| e.into_inner()) = colors;
+            crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
             0
         }
         EE_UNITS_CU_DO_GET_CHECKSUM => get_checksum(h, unit, a as u32),

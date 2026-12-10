@@ -16,7 +16,6 @@ use ee_sim::world::unit::Unit;
 mod runtime {
     use super::*;
 
-    use crate::gamecpp::unit_ai_host::rtsucpp_link_delete as ee_rtsucpp_link_delete;
     use crate::gamecpp::unit_complex_host::cu_leaked_push as ee_units_cu_leaked_push;
     use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::area_effect_ffi::ee_screens_ael_clear;
@@ -49,9 +48,8 @@ mod runtime {
             ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
         }
         ee_units_store_remove_object(p as usize as u64);
-        if let Some(node) = u.rts.mTileNode.take() {
-            ee_rtsucpp_link_delete(node.raw());
-        }
+        u.rts.mTileNode = None;
+        u.tile_node = None;
     }
 
     /// In-place `EEComplexUnit::EEComplexUnit` on a freshly allocated arena [`Unit`].

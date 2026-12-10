@@ -16,7 +16,6 @@
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
 use std::ffi::c_char;
-use std::sync::Mutex;
 
 use ee_base::plat_core::utf8;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -1216,7 +1215,7 @@ pub fn initialize_generators() {
     // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
     // Appended after sorting so stock EE map type indices (0..N-1) remain unchanged for saved configs and tests.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
-    *generators() = list;
+    crate::world::game_hooks::with_world_mut(|w| w.rmap_generators = list);
 }
 
 /// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
@@ -1240,14 +1239,6 @@ impl Generator {
     }
 }
 
-/// The generator list (`EERandomMap::sRandomMapGenerators`): set by [`initialize_generators`], read by the screens
-/// (their pointers stay valid until the list is set again or cleared).
-static GENERATORS: Mutex<Vec<Generator>> = Mutex::new(Vec::new());
-
-fn generators() -> std::sync::MutexGuard<'static, Vec<Generator>> {
-    GENERATORS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// `std::sort` by display name (`UWideString::operator<`: the multibyte order). A stable sort: the C++'s insertion
 /// sort for up to 32 entries is stable too.
 pub fn sort_generators(list: &mut [Generator]) {
@@ -1261,16 +1252,16 @@ pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
 
 /// `EERMGetNumberOfGenerators`.
 pub fn ee_rmap_generator_count() -> u32 {
-    generators().len() as u32
+    crate::world::game_hooks::with_world(|w| w.rmap_generators.len() as u32)
 }
 
 /// A generator's name (`display` false) or display name as a C string ("" past the end); valid until the list
 /// changes.
 pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
-    match generators().get(index as usize) {
+    crate::world::game_hooks::with_world(|w| match w.rmap_generators.get(index as usize) {
         Some(g) => if display { &g.display } else { &g.name }.as_ptr().cast(),
         None => c"".as_ptr(),
-    }
+    })
 }
 
 /// Generator `index`'s display name as text (the lobby's map type column), `None` past the end.
@@ -1280,18 +1271,19 @@ pub fn generator_display_name(index: u32) -> Option<String> {
 
 /// `EERMFindGenerator`: `Some(index)` if found, else `None`.
 pub fn find_generator_index(name: &[u8]) -> Option<u32> {
-    find_generator(&generators(), name).map(|index| index as u32)
+    crate::world::game_hooks::with_world(|w| find_generator(&w.rmap_generators, name).map(|index| index as u32))
 }
 
 /// `EERMGetGeneratorDisplayName(name)`: the named generator's display name C string, else `None`.
 pub fn generator_display_cstr(name: &[u8]) -> Option<*const c_char> {
-    let list = generators();
-    find_generator(&list, name).map(|index| list[index].display.as_ptr().cast())
+    crate::world::game_hooks::with_world(|w| {
+        find_generator(&w.rmap_generators, name).map(|index| w.rmap_generators[index].display.as_ptr().cast())
+    })
 }
 
 /// `EEClearRandomMapGenerators` (the shutdown's): 0.
 pub fn ee_rmap_generators_clear() -> i32 {
-    generators().clear();
+    crate::world::game_hooks::with_world_mut(|w| w.rmap_generators.clear());
     0
 }
 
@@ -1303,14 +1295,13 @@ pub fn ee_rmap_initialize_generators() {
 /// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
 /// names another generator, else the map made and its start location in `out` -> 0.
 pub fn create_random_map_by_name(world: World, player: u32, generator: &[u8], seed: u32, out: &mut [f32; 3]) -> i32 {
-    let found = {
+    let found = crate::world::game_hooks::with_world(|w| {
         // port: "Age of AI" (mapgen.c) is registered as its own generator (stage 1) and its map is made by our own
         // post-processing in create(); keep the name so stages 2-7 see it. The stage-1 .rmv parameter fallback is in
         // set_up (it runs the Default generator with Continental's parameters).
-        let list = generators();
         // `PlatMbsICmp(mName, generator) == 0`
-        list.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()
-    };
+        w.rmap_generators.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()
+    });
     h(O::Verify, 0, &[found.is_some() as i64, 1340]);
     let Some(found) = found else { return 7 };
     // `PlatStrICmp(mModuleName, "Default") == 0`

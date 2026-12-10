@@ -148,7 +148,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
     {
-        use crate::world::unit_arrays::mut_at;
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
             (_, EE_UNITS_UC_DROP_PATH) => {
@@ -348,9 +347,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (Kind::Buildings, EE_UNITS_UCB_FIND_PASSENGER) => {
                 ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, u, b as u32 as i64, 0, 0)
             }
-            (Kind::Buildings, EE_UNITS_UCB_UNLOAD_BY_ID) => {
-                ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, u, b as u32 as i64, a as i64, 0)
-            }
             (Kind::Buildings, EE_UNITS_UCB_LOAD_CARGO) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 0, 0))
             }
@@ -440,15 +436,17 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 0
             }
             (_, EE_UNITS_UC_R_UPGRADE_INIT) | (_, EE_UNITS_UC_R_UPGRADE_INIT_FINISH) => {
-                let s = crate::world::view::StatsView::of(x.t, a)?;
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                let sf = unsafe { mut_at(s.fields().ptr() as usize) };
-                let cf = s.class()?.fields().get();
-                if op == EE_UNITS_UC_R_UPGRADE_INIT {
-                    crate::units::stats::init(sf, cf);
-                } else {
-                    crate::units::stats::init_finish(sf, cf);
-                }
+                let cf = crate::world::game_hooks::with_world(|w| {
+                    let cid = w.upgrade(a)?.class_id()?;
+                    Some(w.class(cid)?.fields)
+                })?;
+                crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| {
+                    if op == EE_UNITS_UC_R_UPGRADE_INIT {
+                        crate::units::stats::init(&mut u.fields, &cf);
+                    } else {
+                        crate::units::stats::init_finish(&mut u.fields, &cf);
+                    }
+                })?;
                 0
             }
             (_, EE_UNITS_UCB_WALL_GATE_FIT) => i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(

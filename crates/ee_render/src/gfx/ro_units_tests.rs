@@ -21,16 +21,16 @@ fn unit() -> EeGfxRenderUnit<'static> {
         transformation: t,
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
-        object: 0x10 as EeGfxModel,
-        model: 0x20 as EeGfxModel,
-        texture: 0x30 as EeGfxModel,
+        object: 0x10 as EeGfxObject,
+        model: EeGfxModel::Ge(0x20 as *mut std::ffi::c_void),
+        texture: 0x30 as EeGfxTexture,
         center: Ge3DPoint::default(),
         bar: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 },
         drawn: true,
         alpha_ref: 0.5,
         object_opacity: 0.8,
         object2: std::ptr::null_mut(),
-        model2: std::ptr::null_mut(),
+        model2: EeGfxModel::NULL,
         texture2: std::ptr::null_mut(),
         drawn2: false,
         health_bars: &[],
@@ -116,7 +116,7 @@ fn the_media_are_loaded_and_released() {
     let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
     load_media(&mut x, 2);
-    let made: Vec<_> = x.models.iter().map(|m| m.name.clone()).collect();
+    let made = x.made_names();
     assert_eq!(made, ["area effect", "unit selection", "unit selection", "unit selection"]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
     assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2 true");
@@ -162,7 +162,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
     let l = s.lists();
     x.calls.clear();
     draw_rings(&mut x, &l, 0.0);
-    assert!(x.calls.contains(&format!("store {} 21 0", get(RING_MODEL) as usize)));
+    assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(get(RING_MODEL)))));
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
     release_media(&mut x);
 }
@@ -170,8 +170,8 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = 0x40 as EeGfxModel;
-    u.model2 = 0x50 as EeGfxModel;
+    u.object2 = 0x40 as EeGfxObject;
+    u.model2 = EeGfxModel::Ge(0x50 as *mut std::ffi::c_void);
     u.drawn2 = true;
     u.second_full_opacity = true;
     u.opacity = 0.5;

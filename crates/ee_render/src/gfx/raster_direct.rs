@@ -4,6 +4,9 @@
 //! `GEVertexArray`, `GETexture`: cppobj.rs reads their Rust objects in place). Each function is the lambda's
 //! statements over those forwarders, in their order. The rasterizer's state, the managers, the screen and the camera
 //! stay the table's.
+//!
+//! A model built in Rust (`EeGfxModel::Built`, R4.5b step 3) is the renderer's: its operations are the table's
+//! (`renderer::built_models`), reached through the renderer.
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
@@ -34,65 +37,119 @@ use crate::ge::texobj_tex::{
 use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField, EeGeVertexArray};
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel};
+use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
+use crate::gfx::raster::{EeGfxFogAttributes, EeGfxGeModel, EeGfxModel, EeGfxObject, EeGfxTexture};
 use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
+use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::textures::MaterialTexture;
 
-fn model(m: EeGfxModel) -> *mut EeGeModel {
+/// A GE model (`GEModel*`, the drawers' live model).
+type GeModel = EeGfxGeModel;
+
+fn model(m: GeModel) -> *mut EeGeModel {
     // SAFETY: a live GEModel (the drawers')
     unsafe { cppobj::counted::<EeGeModel>(m as usize) }
 }
 
-fn ptr(m: EeGfxModel, field: EeGeModPtr) -> *mut c_void {
+fn ptr(m: GeModel, field: EeGeModPtr) -> *mut c_void {
     // SAFETY: a live model
     unsafe { ee_ge_mod_ptr(model(m), field) }
 }
 
-fn val(m: EeGfxModel, field: EeGeModVal) -> usize {
+fn val(m: GeModel, field: EeGeModVal) -> usize {
     // SAFETY: a live model
     unsafe { ee_ge_mod_get(model(m), field) as usize }
 }
 
 /// `GetMaterial(i)`'s Rust object.
-fn material(m: EeGfxModel, i: usize) -> *mut EeGeMat {
+fn material(m: GeModel, i: usize) -> *mut EeGeMat {
     // SAFETY: the model's materials (the C++ indexed them alike)
     unsafe { cppobj::counted::<EeGeMat>(*ptr(m, EeGeModPtr::Materials).cast::<usize>().add(i)) }
 }
 
-/// `GetSubModel(i)`.
-pub(crate) fn sub_model(m: EeGfxModel, i: u32) -> EeGfxModel {
+/// `GetSubModel(i)` of a GE model.
+fn ge_sub_model(m: GeModel, i: u32) -> GeModel {
     // SAFETY: the model's sub-models
-    unsafe { *ptr(m, EeGeModPtr::SubModels).cast::<EeGfxModel>().add(i as usize) }
+    unsafe { *ptr(m, EeGeModPtr::SubModels).cast::<GeModel>().add(i as usize) }
 }
 
 /// `GetVertexArray(0)`'s Rust object (the game's arrays are the base class: cppobj.rs `CppArray`).
-fn vertices(m: EeGfxModel) -> *mut EeGeVertexArray {
+fn vertices(m: GeModel) -> *mut EeGeVertexArray {
     // SAFETY: the model's vertex arrays; a live array
     unsafe { (*(*ptr(m, EeGeModPtr::VertexArrays).cast::<*const cppobj::CppArray>())).rust.cast::<EeGeVertexArray>() }
 }
 
-fn texture(t: EeGfxModel) -> *mut EeGeTexture {
+fn texture(t: EeGfxTexture) -> *mut EeGeTexture {
     // SAFETY: a live GETexture
     unsafe { cppobj::counted::<EeGeTexture>(t as usize) }
 }
 
-fn internal0(m: EeGfxModel) -> GeTransformation {
+fn internal0(m: GeModel) -> GeTransformation {
     // SAFETY: the model's per-frame transformations
     unsafe { *ptr(m, EeGeModPtr::InternalTransforms).cast::<GeTransformation>() }
 }
 
+/// `f` on the renderer's built models.
+#[cfg(not(test))]
+fn with_built<R>(f: impl FnOnce(&mut BuiltModels) -> R) -> R {
+    crate::gx::ffi::with_renderer(|r| f(r.built_models_mut()))
+}
+
+// the test builds have no GX: the built models are the test thread's
+#[cfg(test)]
+fn with_built<R>(f: impl FnOnce(&mut BuiltModels) -> R) -> R {
+    thread_local! {
+        static BUILT: std::cell::RefCell<BuiltModels> = std::cell::RefCell::default();
+    }
+    BUILT.with(|b| f(&mut b.borrow_mut()))
+}
+
+/// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust (flags 1: a vertex
+/// array with colours).
+pub(crate) fn create_model(counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
+    EeGfxModel::Built(with_built(|b| b.create(counts, name, flags == 1)))
+}
+
+/// `CreateSubModel(polygons, vertices, 1, 0, 1, 0, 0, 0, parent)` of a built model (none for any other).
+pub(crate) fn create_sub_model(polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
+    match parent {
+        EeGfxModel::Built(id) => {
+            with_built(|b| b.create_sub(polygons, vertices, id)).map_or(EeGfxModel::NULL, EeGfxModel::Built)
+        }
+        EeGfxModel::Ge(_) => EeGfxModel::NULL,
+    }
+}
+
+/// A built mesh's set values into a built model (`EEEffectMesh::Store`).
+pub(crate) fn store_mesh(m: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    if let EeGfxModel::Built(id) = m {
+        with_built(|b| b.store_mesh(id, vertices, triangles));
+    }
+}
+
 /// `f` on the draw state a setter on `m` writes (its root's, at `m`'s sub-model path: R4.5b step 1, the draws'
-/// per-frame state as a `ModelDrawState` instead of the model's own fields).
-fn edit_draw<R>(m: EeGfxModel, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> R {
-    // SAFETY: a live model and its parents (the drawers')
-    unsafe { EeGeModel::with_root_draw(model(m), f) }
+/// per-frame state as a `ModelDrawState` instead of the model's own fields); None for a stale built model.
+fn edit_draw<R>(m: EeGfxModel, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
+    match m {
+        // SAFETY: a live model and its parents (the drawers')
+        EeGfxModel::Ge(p) => Some(unsafe { EeGeModel::with_root_draw(model(p), f) }),
+        EeGfxModel::Built(id) => with_built(|b| b.with_draw(id, f)),
+    }
+}
+
+/// `m`'s own path from its root (`[]` for a root or a stale built model).
+fn own_path(m: EeGfxModel) -> Vec<u32> {
+    edit_draw(m, |_, path| path.to_vec()).unwrap_or_default()
 }
 
 /// The vertex array's size (`GetSize()`).
 pub(crate) fn vertex_count(m: EeGfxModel) -> u32 {
-    // SAFETY: a live array
-    ee_ge_va_size(unsafe { &*vertices(m) }, false)
+    match m {
+        // SAFETY: a live array
+        EeGfxModel::Ge(p) => ee_ge_va_size(unsafe { &*vertices(p) }, false),
+        EeGfxModel::Built(id) => with_built(|b| b.vertex_count(id)),
+    }
 }
 
 fn get<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32) -> [f32; N] {
@@ -109,13 +166,21 @@ fn set<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32, valu
 
 /// `GetVertexArray(0)->GetPoint(point, index)`.
 pub(crate) fn vertex_point(m: EeGfxModel, index: u32) -> Ge3DPoint {
-    let [x, y, z] = get(vertices(m), EeGeVaField::Point, index);
-    Ge3DPoint { x, y, z }
+    match m {
+        EeGfxModel::Ge(p) => {
+            let [x, y, z] = get(vertices(p), EeGeVaField::Point, index);
+            Ge3DPoint { x, y, z }
+        }
+        EeGfxModel::Built(id) => with_built(|b| b.vertex_point(id, index)),
+    }
 }
 
 /// `GetVertexArray(0)->SetPoint(point, index)`.
-pub(crate) fn set_vertex_point(m: EeGfxModel, index: u32, p: &Ge3DPoint) {
-    set(vertices(m), EeGeVaField::Point, index, [p.x, p.y, p.z]);
+pub(crate) fn set_vertex_point(m: EeGfxModel, index: u32, point: &Ge3DPoint) {
+    match m {
+        EeGfxModel::Ge(p) => set(vertices(p), EeGeVaField::Point, index, [point.x, point.y, point.z]),
+        EeGfxModel::Built(id) => with_built(|b| b.set_vertex_point(id, index, point)),
+    }
 }
 
 pub(crate) fn opacity(m: EeGfxModel, opacity: f32) {
@@ -151,59 +216,103 @@ pub(crate) fn tween(m: EeGfxModel, next: u32, fraction: f32) {
 }
 
 pub(crate) fn bounds(m: EeGfxModel) {
-    // SAFETY: a live model
-    unsafe { ee_ge_mod_compute_bounding_volumes(model(m)) }
+    match m {
+        // SAFETY: a live model
+        EeGfxModel::Ge(p) => unsafe { ee_ge_mod_compute_bounding_volumes(model(p)) },
+        EeGfxModel::Built(id) => with_built(|b| b.compute_bounds(id)),
+    }
 }
 
 pub(crate) fn normals(m: EeGfxModel) {
-    // SAFETY: a live model
-    unsafe { crate::ge::modobj::EeGeModel::compute_normals(model(m)) }
+    match m {
+        // SAFETY: a live model
+        EeGfxModel::Ge(p) => unsafe { crate::ge::modobj::EeGeModel::compute_normals(model(p)) },
+        EeGfxModel::Built(id) => with_built(|b| b.compute_normals(id)),
+    }
 }
 
 pub(crate) fn reference(m: EeGfxModel) {
-    // SAFETY: a live reference-counted object
-    unsafe { cppobj::reference(m as usize) }
+    match m {
+        EeGfxModel::Ge(p) => reference_counted(p),
+        EeGfxModel::Built(id) => with_built(|b| b.reference(id)),
+    }
+}
+
+/// `Reference` of a GE model's or a texture's reference counter (both `UReferenceCounter`s).
+fn reference_counted(object: GeModel) {
+    // SAFETY: a live reference-counted object (the drawers' model or texture)
+    unsafe { cppobj::reference(object as usize) }
 }
 
 pub(crate) fn dereference(m: EeGfxModel) {
-    // SAFETY: a live model (`GEModel::Dereference`)
-    unsafe { ee_ge_mod_dereference(model(m)) }
+    match m {
+        // SAFETY: a live model (`GEModel::Dereference`)
+        EeGfxModel::Ge(p) => unsafe { ee_ge_mod_dereference(model(p)) },
+        EeGfxModel::Built(id) => dereference_built(id),
+    }
+}
+
+/// A built model's `Dereference` (it goes at its last: its draws' store entries with it).
+pub(crate) fn dereference_built(id: BuiltModelId) {
+    #[cfg(not(test))]
+    crate::gx::ffi::with_renderer(|r| r.dereference_built(id));
+    #[cfg(test)]
+    with_built(|b| {
+        b.dereference(id);
+    });
+}
+
+/// `GetSubModel(i)`.
+pub(crate) fn sub_model(m: EeGfxModel, i: u32) -> EeGfxModel {
+    match m {
+        EeGfxModel::Ge(p) => EeGfxModel::Ge(ge_sub_model(p, i)),
+        EeGfxModel::Built(id) => with_built(|b| b.sub_model(id, i)).map_or(EeGfxModel::NULL, EeGfxModel::Built),
+    }
 }
 
 /// `GetBoundingRadius(0)`.
 pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
-    // SAFETY: the model's per-frame radii
-    unsafe { *ptr(m, EeGeModPtr::BoundingRadii).cast::<f32>() }
+    match m {
+        // SAFETY: the model's per-frame radii
+        EeGfxModel::Ge(p) => unsafe { *ptr(p, EeGeModPtr::BoundingRadii).cast::<f32>() },
+        EeGfxModel::Built(id) => with_built(|b| b.bounding_radius(id)),
+    }
 }
 
 /// What a material holding the texture `t` shows (the table's resolver, `EeGfxRaster::material_texture`).
-type TextureOf = unsafe fn(EeGfxModel) -> Option<MaterialTexture>;
+type TextureOf = unsafe fn(EeGfxTexture) -> Option<MaterialTexture>;
 
-fn texture_of(t: EeGfxModel, resolve: TextureOf) -> Option<MaterialTexture> {
+fn texture_of(t: EeGfxTexture, resolve: TextureOf) -> Option<MaterialTexture> {
     // SAFETY: a live GETexture (the draws'), or null
     unsafe { resolve(t) }
 }
 
 /// `GetMaterial(0)->SetTexture(texture, screen)` (in the draw state: R4.5b step 2).
-pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+pub(crate) fn material_texture(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
     let texture = texture_of(t, resolve);
     edit_draw(m, |d, path| d.set_material_texture(path, 0, texture));
 }
 
 /// `SetTexture(texture, screen)`: every material's, the sub-models' too (in the draw state).
-pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
+pub(crate) fn own_texture(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
     let texture = texture_of(t, resolve);
     // the paths of `m` and of all its sub-models below it, each with its material count
-    let mut paths = Vec::new();
-    let mut queue = vec![(m, edit_draw(m, |_, path| path.to_vec()))];
-    while let Some((m, path)) = queue.pop() {
-        for j in 0..val(m, EeGeModVal::SubModelCount) as u32 {
-            let mut sub = path.clone();
-            sub.push(j);
-            queue.push((sub_model(m, j), sub));
+    let paths = match m {
+        EeGfxModel::Ge(p) => {
+            let mut paths = Vec::new();
+            let mut queue = vec![(p, own_path(m))];
+            while let Some((p, path)) = queue.pop() {
+                for j in 0..val(p, EeGeModVal::SubModelCount) as u32 {
+                    let mut sub = path.clone();
+                    sub.push(j);
+                    queue.push((ge_sub_model(p, j), sub));
+                }
+                paths.push((path, val(p, EeGeModVal::MaterialCount)));
+            }
+            paths
         }
-        paths.push((path, val(m, EeGeModVal::MaterialCount)));
-    }
+        EeGfxModel::Built(id) => with_built(|b| b.material_paths(id)),
+    };
     edit_draw(m, |d, _| {
         for (path, count) in &paths {
             for i in 0..*count {
@@ -225,26 +334,46 @@ pub(crate) fn material_opacity(m: EeGfxModel, opacity: f32) {
 
 /// Material 0's ranges: polygons from 0 (LOD 0), vertices from 0.
 pub(crate) fn material_ranges(m: EeGfxModel, polygons: u32, vertices: u32) {
-    let mat = material(m, 0);
-    // SAFETY: a live material
-    unsafe {
-        ee_ge_mat_set(mat, EeGeMatField::PolygonStart, 0, 0);
-        ee_ge_mat_set(mat, EeGeMatField::PolygonLength, 0, polygons as u32);
-        ee_ge_mat_set(mat, EeGeMatField::VertexStart, 0, 0);
-        ee_ge_mat_set(mat, EeGeMatField::VertexLength, 0, vertices as u32);
+    match m {
+        EeGfxModel::Ge(p) => {
+            let mat = material(p, 0);
+            // SAFETY: a live material
+            unsafe {
+                ee_ge_mat_set(mat, EeGeMatField::PolygonStart, 0, 0);
+                ee_ge_mat_set(mat, EeGeMatField::PolygonLength, 0, polygons as u32);
+                ee_ge_mat_set(mat, EeGeMatField::VertexStart, 0, 0);
+                ee_ge_mat_set(mat, EeGeMatField::VertexLength, 0, vertices as u32);
+            }
+        }
+        EeGfxModel::Built(id) => with_built(|b| b.material_ranges(id, polygons, vertices)),
     }
 }
 
-/// Vertex array 0's points (and normals) copied from `from` to `to`, by `from`'s size.
+/// Vertex array 0's points (and normals) copied from `from` to `to`, by `from`'s size (a GE model's into a built one:
+/// the farm's ground and crops into their draw copies).
 pub(crate) fn copy_vertices(from: EeGfxModel, to: EeGfxModel, with_normals: bool) {
-    let (a, b) = (vertices(from), vertices(to));
-    // SAFETY: a live array
-    let n = ee_ge_va_size(unsafe { &*a }, false);
-    for i in 0..n {
-        set::<3>(b, EeGeVaField::Point, i, get(a, EeGeVaField::Point, i));
-        if with_normals {
-            set::<3>(b, EeGeVaField::Normal, i, get(a, EeGeVaField::Normal, i));
+    match (from, to) {
+        (EeGfxModel::Ge(p), EeGfxModel::Built(to)) => {
+            let a = vertices(p);
+            let n = vertex_count(from);
+            let points: Vec<[f32; 3]> = (0..n).map(|i| get(a, EeGeVaField::Point, i)).collect();
+            let normals: Option<Vec<[f32; 3]>> =
+                with_normals.then(|| (0..n).map(|i| get(a, EeGeVaField::Normal, i)).collect());
+            with_built(|b| b.write_vertices(to, &points, normals.as_deref()));
         }
+        (EeGfxModel::Ge(from), EeGfxModel::Ge(to)) => {
+            let (a, b) = (vertices(from), vertices(to));
+            // SAFETY: a live array
+            let n = ee_ge_va_size(unsafe { &*a }, false);
+            for i in 0..n {
+                set::<3>(b, EeGeVaField::Point, i, get(a, EeGeVaField::Point, i));
+                if with_normals {
+                    set::<3>(b, EeGeVaField::Normal, i, get(a, EeGeVaField::Normal, i));
+                }
+            }
+        }
+        (EeGfxModel::Built(from), EeGfxModel::Built(to)) => with_built(|b| b.copy_vertices(from, to, with_normals)),
+        _ => {}
     }
 }
 
@@ -253,12 +382,21 @@ pub(crate) fn copy_vertices(from: EeGfxModel, to: EeGfxModel, with_normals: bool
 static KEPT_V: Mutex<Vec<f32>> = Mutex::new(Vec::new());
 static KEPT_U: Mutex<Vec<f32>> = Mutex::new(Vec::new());
 
-/// Each vertex's coordinate `which` (0 u, 1 v) moved by `delta`, the old values kept.
-fn scroll(m: EeGfxModel, which: usize, delta: f32, kept: Option<&Mutex<Vec<f32>>>) {
-    scroll_array(vertices(m), which, delta, kept);
+/// Each vertex's coordinate `axis` moved by `delta`, the old values kept.
+fn scroll(m: EeGfxModel, axis: TexAxis, delta: f32, kept: Option<&Mutex<Vec<f32>>>) {
+    match m {
+        EeGfxModel::Ge(p) => scroll_array(vertices(p), axis, delta, kept),
+        EeGfxModel::Built(id) => {
+            let old = with_built(|b| b.scroll(id, axis, delta));
+            if let Some(k) = kept {
+                *k.lock().unwrap() = old;
+            }
+        }
+    }
 }
 
-fn scroll_array(a: *mut EeGeVertexArray, which: usize, delta: f32, kept: Option<&Mutex<Vec<f32>>>) {
+fn scroll_array(a: *mut EeGeVertexArray, axis: TexAxis, delta: f32, kept: Option<&Mutex<Vec<f32>>>) {
+    let which = axis.index();
     let mut kept = kept.map(|k| k.lock().unwrap());
     if let Some(k) = kept.as_mut() {
         k.clear();
@@ -275,11 +413,18 @@ fn scroll_array(a: *mut EeGeVertexArray, which: usize, delta: f32, kept: Option<
     }
 }
 
-fn restore(m: EeGfxModel, which: usize, kept: &Mutex<Vec<f32>>) {
-    restore_array(vertices(m), which, kept);
+fn restore(m: EeGfxModel, axis: TexAxis, kept: &Mutex<Vec<f32>>) {
+    match m {
+        EeGfxModel::Ge(p) => restore_array(vertices(p), axis, kept),
+        EeGfxModel::Built(id) => {
+            let kept = kept.lock().unwrap();
+            with_built(|b| b.restore(id, axis, &kept));
+        }
+    }
 }
 
-fn restore_array(a: *mut EeGeVertexArray, which: usize, kept: &Mutex<Vec<f32>>) {
+fn restore_array(a: *mut EeGeVertexArray, axis: TexAxis, kept: &Mutex<Vec<f32>>) {
+    let which = axis.index();
     let kept = kept.lock().unwrap();
     // SAFETY: a live array
     let n = ee_ge_va_size(unsafe { &*a }, false);
@@ -291,24 +436,24 @@ fn restore_array(a: *mut EeGeVertexArray, which: usize, kept: &Mutex<Vec<f32>>) 
 }
 
 pub(crate) fn scroll_v(m: EeGfxModel, delta: f32) {
-    scroll(m, 1, delta, Some(&KEPT_V));
+    scroll(m, TexAxis::V, delta, Some(&KEPT_V));
 }
 
 pub(crate) fn restore_v(m: EeGfxModel) {
-    restore(m, 1, &KEPT_V);
+    restore(m, TexAxis::V, &KEPT_V);
 }
 
 pub(crate) fn scroll_u(m: EeGfxModel, delta: f32) {
-    scroll(m, 0, delta, Some(&KEPT_U));
+    scroll(m, TexAxis::U, delta, Some(&KEPT_U));
 }
 
 pub(crate) fn restore_u(m: EeGfxModel) {
-    restore(m, 0, &KEPT_U);
+    restore(m, TexAxis::U, &KEPT_U);
 }
 
 /// The v coordinates moved by `delta`, nothing kept.
 pub(crate) fn shift_v(m: EeGfxModel, delta: f32) {
-    scroll(m, 1, delta, None);
+    scroll(m, TexAxis::V, delta, None);
 }
 
 /// The tracer beam's vertices before the stretch.
@@ -321,9 +466,9 @@ fn set_beam_vertices(a: *mut EeGeVertexArray, values: &[EeGfxBeamVertex]) {
     }
 }
 
-/// The draw-state paths of `m`'s sub-models (`m`'s own path, then each sub-model's index).
-fn sub_paths(m: EeGfxModel) -> Vec<Vec<u32>> {
-    let own = edit_draw(m, |_, path| path.to_vec());
+/// The draw-state paths of a GE model's sub-models (its own path, then each sub-model's index).
+fn sub_paths(m: GeModel) -> Vec<Vec<u32>> {
+    let own = own_path(EeGfxModel::Ge(m));
     (0..val(m, EeGeModVal::SubModelCount) as u32)
         .map(|j| {
             let mut path = own.clone();
@@ -334,9 +479,11 @@ fn sub_paths(m: EeGfxModel) -> Vec<Vec<u32>> {
 }
 
 /// EEE3DTracerBeam::DrawPass6's stretch (0xfca9b): vertex array 0 kept and stretched (beam.rs), the sub-models'
-/// frame-0 internal ys stretched in the draw state (the model's own transforms untouched), the bounding volumes.
+/// frame-0 internal ys stretched in the draw state (the model's own transforms untouched), the bounding volumes. The
+/// beam is a loaded (GE) model: nothing for a built one.
 pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
-    let a = vertices(m);
+    let EeGfxModel::Ge(p) = m else { return };
+    let a = vertices(p);
     let mut kept = KEPT_BEAM.lock().unwrap();
     // SAFETY: a live array
     let n = ee_ge_va_size(unsafe { &*a }, false);
@@ -351,8 +498,8 @@ pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
     beam::stretch(&mut stretched, length, width, scroll);
     set_beam_vertices(a, &stretched);
     drop(kept);
-    for (j, path) in sub_paths(m).into_iter().enumerate() {
-        let mut t = internal0(sub_model(m, j as u32));
+    for (j, path) in sub_paths(p).into_iter().enumerate() {
+        let mut t = internal0(ge_sub_model(p, j as u32));
         t.m[1][3] = beam::stretch_y(t.y(), length);
         edit_draw(m, |d, _| d.set_internal_frame0(&path, Some(t.m)));
     }
@@ -361,21 +508,25 @@ pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
 
 /// The stretch put back: the vertices, the sub-models' internal transforms.
 pub(crate) fn unstretch(m: EeGfxModel) {
+    let EeGfxModel::Ge(p) = m else { return };
     let kept = KEPT_BEAM.lock().unwrap();
-    set_beam_vertices(vertices(m), &kept);
+    set_beam_vertices(vertices(p), &kept);
     drop(kept);
-    for path in sub_paths(m) {
+    for path in sub_paths(p) {
         edit_draw(m, |d, _| d.set_internal_frame0(&path, None));
     }
 }
 
 /// A gate side's sub-model 0 placed against its internal offset (EEROUnits::DrawUnitModel): its post-model
-/// transformation's position minus the internal one's times `scale`; the transformation set (in the draw state).
+/// transformation's position minus the internal one's times `scale`; the transformation set (in the draw state). A
+/// unit's loaded (GE) model: the identity for a built one.
 pub(crate) fn sub_model_offset(m: EeGfxModel, scale: f32) -> GeTransformation {
-    let sub = sub_model(m, 0);
-    let path = sub_paths(m).swap_remove(0);
+    let EeGfxModel::Ge(p) = m else { return GeTransformation::IDENTITY };
+    let sub = ge_sub_model(p, 0);
+    let path = sub_paths(p).swap_remove(0);
     // (a model's post-model transformation is the identity until a draw sets one)
-    let mut t = edit_draw(m, |d, _| d.post(&path)).map_or(GeTransformation::IDENTITY, |m| GeTransformation { m });
+    let mut t =
+        edit_draw(m, |d, _| d.post(&path)).flatten().map_or(GeTransformation::IDENTITY, |m| GeTransformation { m });
     let i = internal0(sub);
     // (the C++'s `* -1.0f`: a negation, bit for bit)
     t.m[0][3] = -(i.x() * scale);
@@ -385,12 +536,12 @@ pub(crate) fn sub_model_offset(m: EeGfxModel, scale: f32) -> GeTransformation {
     t
 }
 
-fn frame_count(t: EeGfxModel) -> u32 {
+fn frame_count(t: EeGfxTexture) -> u32 {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_get(texture(t), EeGeTexVal::FrameCount) as u32 }
 }
 
-fn frame_texture(t: EeGfxModel, frame: u32) -> EeGfxModel {
+fn frame_texture(t: EeGfxTexture, frame: u32) -> EeGfxTexture {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_frame_texture(&*texture(t), frame) }
 }
@@ -403,22 +554,24 @@ fn texture_index(mat: *mut EeGeMat) -> u32 {
 /// A unit model's frame textures (EEROUnits::DrawUnitModel 0x515cc7: past the frame count, frame 0): for each
 /// material after the first, its frame of `texture`, then every sub-model's materials' frames (those in range), in
 /// the draw state as `resolve` gives each frame's texture. (The original set the sub-models' frames again for
-/// each material after the first: the same frames each time.)
-pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
-    let count = val(m, EeGeModVal::MaterialCount);
+/// each material after the first: the same frames each time.) A unit's loaded (GE) model: nothing for a built one
+/// (one material).
+pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxTexture, resolve: TextureOf) {
+    let EeGfxModel::Ge(p) = m else { return };
+    let count = val(p, EeGeModVal::MaterialCount);
     if t.is_null() || count <= 1 {
         return;
     }
-    let own = edit_draw(m, |_, path| path.to_vec());
+    let own = own_path(m);
     let frames = frame_count(t);
     let mut sets = Vec::new();
     for i in 1..count {
-        let index = texture_index(material(m, i));
+        let index = texture_index(material(p, i));
         let frame = if index < frames { frame_texture(t, index) } else { frame_texture(t, 0) };
         sets.push((own.clone(), i, texture_of(frame, resolve)));
     }
-    for s in 0..val(m, EeGeModVal::SubModelCount) as u32 {
-        let sub = sub_model(m, s);
+    for s in 0..val(p, EeGeModVal::SubModelCount) as u32 {
+        let sub = ge_sub_model(p, s);
         let mut path = own.clone();
         path.push(s);
         for j in 0..val(sub, EeGeModVal::MaterialCount) {
@@ -435,23 +588,27 @@ pub(crate) fn frame_textures(m: EeGfxModel, t: EeGfxModel, resolve: TextureOf) {
     });
 }
 
-pub(crate) fn texture_frame(t: EeGfxModel, frame: u32) {
+pub(crate) fn texture_frame(t: EeGfxTexture, frame: u32) {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_set_frame(texture(t), frame as u32) }
 }
 
-pub(crate) fn texture_wrap(t: EeGfxModel) {
+pub(crate) fn texture_wrap(t: EeGfxTexture) {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_set_stage(texture(t), EeGeTexStageField::TextureAddressingMode, 2) }
 }
 
-pub(crate) fn texture_dereference(t: EeGfxModel) {
+pub(crate) fn texture_reference(t: EeGfxTexture) {
+    reference_counted(t)
+}
+
+pub(crate) fn texture_dereference(t: EeGfxTexture) {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_dereference(texture(t)) }
 }
 
 /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
-pub(crate) fn group_color(object: EeGfxModel, c: EeGfxColor, part: u32) {
+pub(crate) fn group_color(object: EeGfxObject, c: EeGfxColor, part: u32) {
     if object.is_null() {
         return;
     }

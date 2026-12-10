@@ -12,22 +12,14 @@
 use core::ffi::{c_char, CStr};
 
 use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
+use ee_sim::world::unit::RtsUnitLink;
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
-
-/// `link_delete`'s shim: a unit's tile link freed (the shim's contract: a link `link_new` made, freed once).
-#[cfg(not(test))]
-fn link_delete(link: usize) {
-    // SAFETY: the shim's contract above
-    crate::gamecpp::unit_ai_host::rtsucpp_link_delete(link)
-}
 
 ee_base::cpp_shims! {
     trait UnitsCppShims;
     // a unit
     fn dummy_head(link: usize) -> usize = crate::gamecpp::unit_ai_host::rtsucpp_dummy_head;
     fn head_first_slot(head: usize) -> *mut usize = crate::gamecpp::unit_ai_host::rtsucpp_head_first_slot;
-    fn link_new() -> usize = crate::gamecpp::unit_ai_host::rtsucpp_link_new;
-    fn link_delete(link: usize) = self::link_delete;
     fn store_linked(unit: usize) = ee_sim::units::unit_calls::shims::store_linked;
     fn store_remove(unit: usize) = ee_sim::units::unit_calls::shims::store_remove;
     fn unregister(unit: usize) = registry::unregister;
@@ -61,14 +53,16 @@ mod registry {
         crate::gamecpp::map::map_tile(map, i64::from(x), i64::from(y))
     }
     pub(super) fn register(unit: usize) {
-        crate::gamecpp::records::with_unit(unit, |u| {
-            super::ee_rts_unit_registry(&u.rts, unit as *mut core::ffi::c_void, true)
-        });
+        let id = crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID);
+        if id != super::NO_ID {
+            ee_sim::units::ffi::ee_units_register(id, unit as *mut core::ffi::c_void);
+        }
     }
     pub(super) fn unregister(unit: usize) {
-        crate::gamecpp::records::with_unit(unit, |u| {
-            super::ee_rts_unit_registry(&u.rts, unit as *mut core::ffi::c_void, false)
-        });
+        let id = crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID);
+        if id != super::NO_ID {
+            ee_sim::units::ffi::ee_units_unregister(id, unit as *mut core::ffi::c_void);
+        }
     }
 }
 
@@ -95,6 +89,27 @@ pub trait UnitsCpp: UnitsCppShims {
             return 0;
         };
         ee_sim::world::game_hooks::with_world(|w| w.units().handle_of(id).unwrap_or(0) as usize)
+    }
+    /// Reads the unit's owned tile-chain link (`Unit::tile_node`).
+    fn unit_tile_link(&mut self, unit: usize) -> Option<RtsUnitLink> {
+        crate::gamecpp::records::with_unit(unit, |u| u.tile_node)
+    }
+    /// Sets or clears the unit's owned tile-chain link (`Unit::tile_node`) and keeps `mTileNode` in sync.
+    fn set_unit_tile_link(&mut self, unit: usize, link: Option<RtsUnitLink>) {
+        crate::gamecpp::records::with_units_mut(|units| {
+            let id = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live unit");
+            let u = units.get_mut(id).expect("live unit");
+            u.tile_node = link;
+            u.rts.mTileNode = link.and_then(|_| ee_sim::ids::TileNodeHandle::from_u64(id.to_raw()));
+        });
+    }
+    /// Mutates the unit's owned tile-chain link in place if present.
+    fn with_unit_tile_link_mut(&mut self, unit: usize, f: impl FnOnce(&mut RtsUnitLink)) {
+        crate::gamecpp::records::with_unit_mut(unit, |u| {
+            if let Some(link) = &mut u.tile_node {
+                f(link);
+            }
+        });
     }
 }
 
@@ -174,9 +189,6 @@ pub use ee_sim::units::player_objects::EeRtsUnitBucket;
 fn tile_node<C: UnitsCpp>(c: &mut C, unit: usize) -> usize {
     ee_sim::ids::TileNodeHandle::opt_raw(c.with_unit_fields(unit, |f| f.mTileNode))
 }
-fn set_tile_node<C: UnitsCpp>(c: &mut C, unit: usize, addr: usize) {
-    c.with_unit_fields_mut(unit, |f| f.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(addr));
-}
 fn next_unit<C: UnitsCpp>(c: &mut C, unit: usize) -> usize {
     let id = c.with_unit_fields(unit, |f| f.mNext);
     c.unit_handle_of(id)
@@ -196,17 +208,14 @@ enum LinkSlot {
     Next = 0,
     Prev = 1,
 }
-fn link_mut<'a, C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> Option<&'a mut [usize; 2]> {
-    let addr = tile_node(c, unit);
-    (addr != 0).then(|| crate::gamecpp::records::at_head_mut(addr, 0))
-}
 fn link_pair<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> Option<(usize, usize)> {
-    link_mut(c, unit).map(|l| (l[LinkSlot::Next as usize], l[LinkSlot::Prev as usize]))
+    c.unit_tile_link(unit).map(|l| (l.next, l.prev))
 }
 fn set_link<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, which: LinkSlot, value: usize) {
-    if let Some(l) = link_mut(c, unit) {
-        l[which as usize] = value;
-    }
+    c.with_unit_tile_link_mut(unit, |l| match which {
+        LinkSlot::Next => l.next = value,
+        LinkSlot::Prev => l.prev = value,
+    });
 }
 fn head_first_slot_mut<'a, C: UnitsCpp>(c: &mut C, head: usize) -> &'a mut usize {
     // SAFETY: the head's member
@@ -346,6 +355,7 @@ pub fn reset<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
         f.mIsValid = false;
         f.mIsNodeFreed = false;
     });
+    c.set_unit_tile_link(unit, None);
 }
 
 /// `RTSUnit::RTSUnit`'s body: reset, not valid, the node freed.
@@ -364,11 +374,10 @@ pub fn construct<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
 /// `RTSUnit::Initialize`: reset, valid, a new link unless `linked` is 0.
 pub fn initialize<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, linked: i32) {
     reset(c, unit);
-    let node = if linked == 0 { 0 } else { c.link_new() };
+    c.set_unit_tile_link(unit, (linked != 0).then(RtsUnitLink::default));
     c.with_unit_fields_mut(unit, |f| {
         f.mIsValid = true;
         f.mIsNodeFreed = false;
-        f.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(node);
     });
 }
 
@@ -486,9 +495,7 @@ pub fn free_node<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     verify(!c.with_unit_fields(unit, |f| f.mIsValid), 119, c"this->mIsValid == false");
     c.unregister(unit);
     c.store_remove(unit);
-    let node = tile_node(c, unit);
-    c.link_delete(node);
-    set_tile_node(c, unit, 0);
+    c.set_unit_tile_link(unit, None);
     c.with_unit_fields_mut(unit, |f| f.mIsNodeFreed = true);
 }
 
@@ -992,9 +999,7 @@ mod tests {
     #[derive(Default)]
     struct World {
         fields: BTreeMap<usize, Box<EeUnitsRtsUnitFields>>,
-        // boxed: the links' addresses stay put as the vector grows
-        #[allow(clippy::vec_box)]
-        links: Vec<Box<[usize; 2]>>,
+        links: BTreeMap<usize, Option<RtsUnitLink>>,
         player: Box<EeUnitsRtsPlayerFields>,
         buckets: Vec<EeRtsUnitBucket>,
         first: Box<usize>,
@@ -1072,6 +1077,20 @@ mod tests {
         fn unit_handle_of(&self, id: Option<ee_sim::ids::UnitId>) -> usize {
             id.map_or(0, |id| id.index() as usize)
         }
+        fn unit_tile_link(&mut self, unit: usize) -> Option<RtsUnitLink> {
+            self.links.get(&unit).copied().flatten()
+        }
+        fn set_unit_tile_link(&mut self, unit: usize, link: Option<RtsUnitLink>) {
+            self.links.insert(unit, link);
+            let id_raw = self.unit_id_of(unit).map_or(0, |id| id.to_raw());
+            self.fields.get_mut(&unit).unwrap().mTileNode =
+                link.and_then(|_| ee_sim::ids::TileNodeHandle::from_u64(id_raw));
+        }
+        fn with_unit_tile_link_mut(&mut self, unit: usize, f: impl FnOnce(&mut RtsUnitLink)) {
+            if let Some(Some(link)) = self.links.get_mut(&unit) {
+                f(link);
+            }
+        }
     }
 
     impl UnitsCppShims for World {
@@ -1084,13 +1103,6 @@ mod tests {
         }
         fn head_first_slot(&mut self, head: usize) -> *mut usize {
             &mut **self.heads.get_mut(&head).unwrap()
-        }
-        fn link_new(&mut self) -> usize {
-            self.links.push(Box::new([0, 0]));
-            self.links.last_mut().unwrap().as_mut_ptr() as usize
-        }
-        fn link_delete(&mut self, link: usize) {
-            self.note(format!("link_delete({})", link != 0));
         }
         fn store_linked(&mut self, unit: usize) {
             self.note(format!("store_linked({unit})"));

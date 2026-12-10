@@ -108,7 +108,19 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             POSITION.set(p);
             0
         }
-        EE_UNITS_GHOST_LOCATION_TO_TILE => host(op, ghost, addr(&POSITION), b, c),
+        EE_UNITS_GHOST_LOCATION_TO_TILE => {
+            let (cls_id, mut tx, mut ty) = crate::units::obj_fields::with_ghost(ghost, |g| {
+                (g.fields.mUnitClass, g.fields.mTileX, g.fields.mTileY)
+            })
+            .unwrap_or((None, 0, 0));
+            let cls = crate::units::rec::class_handle(cls_id);
+            crate::units::uck_dispatch::game::location_to_tile(cls, POSITION.get(), &mut tx, &mut ty);
+            crate::units::obj_fields::with_ghost_mut(ghost, |g| {
+                g.fields.mTileX = tx;
+                g.fields.mTileY = ty;
+            });
+            0
+        }
         EE_UNITS_GHOST_POINT_TILE_XY => host(op, ghost, a, addr(&TILE) as i64, addr(&XY) as i64),
         EE_UNITS_GHOST_SCRATCH_XY => XY.get()[b as usize] as i64,
         EE_UNITS_GHOST_PIECE_FLAG => i64::from(PIECE.get()),

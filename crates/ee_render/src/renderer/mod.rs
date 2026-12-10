@@ -15,6 +15,7 @@
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
 //!   renderer (`gx::ffi::draw_overlay`).
 
+pub mod built_models;
 pub mod capture;
 pub mod effect_pass;
 pub mod effects;
@@ -102,6 +103,8 @@ pub struct Renderer {
     /// the models' meshes (uploaded once), model descriptions, and their pass
     meshes: models::MeshTable,
     model_store: model_store::ModelStore,
+    /// the models built in Rust (the procedural models: R4.5b step 3), drawn through `model_store`
+    built: built_models::BuiltModels,
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
@@ -150,6 +153,43 @@ impl Renderer {
         let loaded = build(&mut self.meshes)?;
         self.current.dynamic_rebuilds += 1;
         Some(self.model_store.update_dynamic(existing, loaded))
+    }
+
+    /// The models built in Rust.
+    pub fn built_models_mut(&mut self) -> &mut built_models::BuiltModels {
+        &mut self.built
+    }
+
+    /// [`built_models::BuiltModels::dereference`], the store entries of the models that went dropped.
+    pub fn dereference_built(&mut self, id: built_models::BuiltModelId) {
+        for model in self.built.dereference(id) {
+            self.model_store.remove(model);
+        }
+    }
+
+    /// A built model's draw recorded into `target` (as [`Renderer::record_model_for`]): its store entry made again
+    /// when the model changed since its last draw. The pieces recorded (0 for a stale model).
+    pub fn record_built_for(
+        &mut self,
+        target: RecordTarget,
+        id: built_models::BuiltModelId,
+        view: &model_store::ModelView,
+        detail: f32,
+        state: models::ModelState,
+    ) -> usize {
+        let current = self.built.current_entry(id).filter(|&model| self.model_store.is_dynamic(model));
+        let model = match current {
+            Some(model) => model,
+            None => {
+                let Some(loaded) = self.built.loaded(id, &mut self.meshes) else { return 0 };
+                self.current.dynamic_rebuilds += 1;
+                let model = self.model_store.update_dynamic(self.built.entry(id), loaded);
+                self.built.set_entry(id, model);
+                model
+            }
+        };
+        let Some(draw) = self.built.draw_state(id).cloned() else { return 0 };
+        self.record_model_for(target, model, &draw, view, detail, state)
     }
 
     /// Loads a decoded [`crate::ge::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in

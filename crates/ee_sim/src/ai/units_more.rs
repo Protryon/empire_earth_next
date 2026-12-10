@@ -511,20 +511,20 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     // the ids in the state's scratch (a raising charge must not drop a Rust vector)
-    let n_ids = s.with_mut(|st| {
-        let ids = &mut st.ids;
-        ids.clear();
-        if only >= 0 {
-            ids.push(only);
-        } else {
-            let last = tr.epochs() - 1;
-            let mut i = (epoch as i64).min(last);
-            while i >= 0 {
-                tr.epoch_node_ids(i, ids);
-                i -= 1;
-            }
+    let mut ids = Vec::new();
+    if only >= 0 {
+        ids.push(only);
+    } else {
+        let last = tr.epochs() - 1;
+        let mut i = (epoch as i64).min(last);
+        while i >= 0 {
+            tr.epoch_node_ids(i, &mut ids);
+            i -= 1;
         }
-        ids.len()
+    }
+    let n_ids = s.with_mut(|st| {
+        st.ids = ids;
+        st.ids.len()
     });
     charge(l, s, COST_CALL + n_ids as i64 * COST_RECORD);
     l.create_table(n_ids as c_int, 0);
@@ -1089,7 +1089,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>) -> i32 {
     let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
-    let unit = s.with(|st| g.own(st, id));
+    let unit = g.own(s, id);
     let Some(unit) = unit.filter(|_| is_int(l, 2) && (0..=15).contains(&l.to_integer(2))) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
@@ -1126,17 +1126,17 @@ pub(super) fn lua_gate(l: LuaCtx<'_>) -> i32 {
     let tech = class.technology();
     s.with_mut(|st| st.ids2.clear());
     if tree(&g).and_then(|tr| tr.node(tech)).is_none() {
-        s.with(|st| trace_cmd(&g, st, "gate", NOT_IN_EPOCH, 0, unit_type, 0));
+        trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
     let side = host(EE_AI_UNITS_HOST_GATE_SIDE, me_ptr, x as i64, y as i64, 0);
     if side == 0 {
-        s.with(|st| trace_cmd(&g, st, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y));
+        trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
     }
     let me_id = g.me.id() as i64;
     exec(&g, 1, EE_AI_UNITS_MSG_BUILD_GATE, &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)]);
-    s.with(|st| trace_cmd(&g, st, "gate", OK, 1, unit_type, x * 10000 + y));
+    trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
     result(l, OK, 1, 0)
 }
 
@@ -1173,7 +1173,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>) -> i32 {
     for k in 0..5 {
         amount[k] = units_lua::opt_amount(l, 2, RESOURCE_NAMES[k]);
         if amount[k] > resource_of(&g, RESOURCE_FOOD as i32 + k as i32) {
-            s.with(|st| trace_cmd(&g, st, "tribute", CANNOT_AFFORD, 0, other, amount[k]));
+            trace_cmd(&g, s, "tribute", CANNOT_AFFORD, 0, other, amount[k]);
             return result(l, CANNOT_AFFORD, 0, 0);
         }
         total = total.wrapping_add(amount[k]);
@@ -1186,7 +1186,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>) -> i32 {
             host(EE_AI_UNITS_HOST_TRIBUTE, me_ptr, other as i64, RESOURCE_FOOD as i64 + k as i64, a as i64);
         }
     }
-    s.with(|st| trace_cmd(&g, st, "tribute", OK, 1, other, total));
+    trace_cmd(&g, s, "tribute", OK, 1, other, total);
     result(l, OK, 1, 0)
 }
 
@@ -1238,7 +1238,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>) -> i32 {
     }
     let stock = if sell { resource_of(&g, resource) } else { resource_of(&g, RESOURCE_GOLD) };
     if stock <= 0 {
-        s.with(|st| trace_cmd(&g, st, "trade", CANNOT_AFFORD, 0, resource, n));
+        trace_cmd(&g, s, "trade", CANNOT_AFFORD, 0, resource, n);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
     exec(
@@ -1247,7 +1247,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>) -> i32 {
         EE_AI_UNITS_MSG_EXCHANGE,
         &[V::I(sell as i64), V::I(resource as i64), V::I((n == 5) as i64)],
     );
-    s.with(|st| trace_cmd(&g, st, "trade", OK, n, resource, sell as i32));
+    trace_cmd(&g, s, "trade", OK, n, resource, sell as i32);
     result(l, OK, n, 0)
 }
 
@@ -1267,7 +1267,7 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>) -> i32 {
     }
     let v = if ally { 0 } else { 1 };
     host(EE_AI_UNITS_HOST_STANCE, me_ptr, other as i64, v, 0);
-    s.with(|st| trace_cmd(&g, st, "diplomacy", OK, 1, other, v as i32));
+    trace_cmd(&g, s, "diplomacy", OK, 1, other, v as i32);
     result(l, OK, 1, 0)
 }
 
@@ -1287,7 +1287,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>) -> i32 {
         return 1;
     };
     let raw_id = int_at(l, 1);
-    let c = s.with(|st| g.own(st, raw_id));
+    let c = g.own(s, raw_id);
     let n = int_at(l, 2);
     let mut done = false;
     if let Some(c) = c {
@@ -1455,22 +1455,22 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     let rings: i64 = if kind == 4 || kind == 3 || kind == 5 { 30 } else { last as i64 };
     let ids_len = s.with(|st| st.ids.len() as i64);
     charge(l, s, COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + ids_len * 50);
-    let Some((out_x, out_y, out_gap)) = s.with(|st| {
-        let mut p = EeAiUnitsPlace {
-            unit_type,
-            mode: kind,
-            x,
-            y,
-            first,
-            last,
-            site: site - 1,
-            units: &st.ids,
-            out_x: 0,
-            out_y: 0,
-            out_gap: 0,
-        };
-        world_ops::place(me_ptr, &mut p).then_some((p.out_x, p.out_y, p.out_gap))
-    }) else {
+    let units = s.with(|st| st.ids.clone());
+    let mut p = EeAiUnitsPlace {
+        unit_type,
+        mode: kind,
+        x,
+        y,
+        first,
+        last,
+        site: site - 1,
+        units: &units,
+        out_x: 0,
+        out_y: 0,
+        out_gap: 0,
+    };
+    let Some((out_x, out_y, out_gap)) = world_ops::place(me_ptr, &mut p).then_some((p.out_x, p.out_y, p.out_gap))
+    else {
         return 0;
     };
     l.push_integer(out_x as i64);
@@ -1655,20 +1655,21 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>) -> i32 {
         let t = read_token();
         let Some(g) = Game::new(&t, me_ptr) else { return 1 };
         let Some(map) = g.world.map() else { return 1 };
-        s.with_mut(|st| {
-            for &(tx, ty) in &st.tiles {
-                if tx < 0 || ty < 0 || tx >= w || ty >= h {
-                    continue;
-                }
-                let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
-                // explored, deep or shallow water
-                if !g.tile_explored(&tile) || !matches!(tile.terrain_type(), 1 | 10) {
-                    continue;
-                }
-                st.sites.push((d2(tx, ty, x, y), ty, tx));
+        let tiles = s.with(|st| st.tiles.clone());
+        let mut sites = Vec::new();
+        for &(tx, ty) in &tiles {
+            if tx < 0 || ty < 0 || tx >= w || ty >= h {
+                continue;
             }
-            st.sites.sort(); // the distance, then the tile: the same order on every machine
-        });
+            let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
+            // explored, deep or shallow water
+            if !g.tile_explored(&tile) || !matches!(tile.terrain_type(), 1 | 10) {
+                continue;
+            }
+            sites.push((d2(tx, ty, x, y), ty, tx));
+        }
+        sites.sort(); // the distance, then the tile: the same order on every machine
+        s.with_mut(|st| st.sites = sites);
     }
     let mut pushed: i32 = 0;
     let count = s.with(|st| st.sites.len());
@@ -1981,7 +1982,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>) -> i32 {
         match Game::new(&t, me_ptr) {
             Some(g) if is_int(l, 1) => {
                 let raw_id = int_at(l, 1);
-                s.with(|st| g.own(st, raw_id)).map_or(0, |u| u.handle())
+                g.own(s, raw_id).map_or(0, |u| u.handle())
             }
             _ => 0,
         }
@@ -1990,7 +1991,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     let ends = [[int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]];
-    let n = s.with_mut(|st| wall_path_tiles(st, unit, ends));
+    let n = wall_path_tiles(s, unit, ends);
     let area = ((ends[1][0] - ends[0][0]).abs() + 1) * ((ends[1][1] - ends[0][1]).abs() + 1);
     charge(l, s, COST_CALL + area as i64 * COST_SCAN + n * COST_FIELD * 2);
     push_tiles(l, s);
@@ -2022,7 +2023,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     let (from, to) = ([int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]);
-    let handle = s.with_mut(|st| route_request(st, enemy as i64, from, to));
+    let handle = route_request(s, enemy as i64, from, to);
     if handle == 0 {
         l.push_nil();
         return 1;
@@ -2039,7 +2040,7 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>) -> i32 {
     charge(l, s, COST_CALL);
     let state = if is_int(l, 1) {
         let h = int_at(l, 1) as i64;
-        s.with(|st| route_state(st, h))
+        route_state(s, h)
     } else {
         -2
     };
@@ -2054,10 +2055,8 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>) -> i32 {
     charge(l, s, state * COST_FIELD * 2);
     l.create_table(state as c_int, 0);
     let h = int_at(l, 1) as i64;
-    s.with_mut(|st| {
-        st.tiles.reserve(state as usize);
-        route_take(st, h);
-    });
+    s.with_mut(|st| st.tiles.reserve(state as usize));
+    route_take(s, h);
     push_tiles(l, s);
     1
 }
@@ -2065,7 +2064,7 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>) -> i32 {
 /// `ai.wall_path`'s search: the own unit's FindPath inside the box of the two tiles (kind 1, 0x32 revs, the wall
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
-fn wall_path_tiles(s: &mut UnitsState, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_pather};
     let map = {
         let t = read_token();
@@ -2083,15 +2082,17 @@ fn wall_path_tiles(s: &mut UnitsState, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
     // SAFETY: live unit, map and wall pather on simulation thread
     let path = { crate::astar::pm_entry::find_path(unit, map, from, to, window, 1, 0x32, handle(&pather)) };
     drop(pather);
-    let v = &mut s.tiles;
-    v.clear();
-    v.extend(path.iter().map(|p| (p.x as i32, p.y as i32)));
-    v.len() as i64
+    s.with_mut(|st| {
+        let v = &mut st.tiles;
+        v.clear();
+        v.extend(path.iter().map(|p| (p.x as i32, p.y as i32)));
+        v.len() as i64
+    })
 }
 
 #[cfg(test)]
-fn wall_path_tiles(s: &mut UnitsState, _unit: u64, _ends: [[i32; 2]; 2]) -> i64 {
-    s.tiles.clear();
+fn wall_path_tiles(s: StateRef, _unit: u64, _ends: [[i32; 2]; 2]) -> i64 {
+    s.with_mut(|st| st.tiles.clear());
     0
 }
 
@@ -2107,10 +2108,13 @@ pub(crate) fn routes_clear(s: &mut UnitsState) {
 /// from `from` to `to` on the citizen class's terrain (`RequestPath(enemy, from, to, flags, 2, -1, the wall
 /// planner, 1)`) -> its handle (0: none).
 #[cfg(not(test))]
-fn route_request(s: &mut UnitsState, enemy: i64, from: [i32; 2], to: [i32; 2]) -> i64 {
+fn route_request(s: StateRef, enemy: i64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
-    routes_clear(s);
+    let old = s.with_mut(|st| std::mem::take(&mut st.routes));
+    for (_, r) in old {
+        request::dereference(r);
+    }
     let citizen = {
         let t = read_token();
         ClassView::by_index(&t, TYPE_CITIZEN as usize).map_or(0, |c| c.handle())
@@ -2132,35 +2136,38 @@ fn route_request(s: &mut UnitsState, enemy: i64, from: [i32; 2], to: [i32; 2]) -
     if r == 0 {
         return 0;
     }
-    s.next_route += 1;
-    let handle = i64::from(s.next_route);
-    s.routes.insert(handle, r);
-    handle
+    s.with_mut(|st| {
+        st.next_route += 1;
+        let handle = i64::from(st.next_route);
+        st.routes.insert(handle, r);
+        handle
+    })
 }
 
 #[cfg(test)]
-fn route_request(_s: &mut UnitsState, _enemy: i64, _from: [i32; 2], _to: [i32; 2]) -> i64 {
+fn route_request(_s: StateRef, _enemy: i64, _from: [i32; 2], _to: [i32; 2]) -> i64 {
     0
 }
 
 /// The route `handle`: -2 not held, -1 running, else its path's length.
-fn route_state(s: &UnitsState, handle: i64) -> i64 {
-    match s.routes.get(&handle) {
-        None => -2,
-        Some(&r) => {
-            crate::astar::request::with_request(r, |q| if q.r.done { q.path.len() as i64 } else { -1 }).unwrap_or(-1)
-        }
-    }
+fn route_state(s: StateRef, handle: i64) -> i64 {
+    let Some(r) = s.with(|st| st.routes.get(&handle).copied()) else {
+        return -2;
+    };
+    crate::astar::request::with_request(r, |q| if q.r.done { q.path.len() as i64 } else { -1 }).unwrap_or(-1)
 }
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
-fn route_take(s: &mut UnitsState, handle: i64) {
-    s.tiles.clear();
-    if let Some(r) = s.routes.remove(&handle) {
+fn route_take(s: StateRef, handle: i64) {
+    let r = s.with_mut(|st| {
+        st.tiles.clear();
+        st.routes.remove(&handle)
+    });
+    if let Some(r) = r {
         let tiles: Vec<(i32, i32)> =
             crate::astar::request::with_request(r, |q| q.path.iter().map(|t| (t[0] as i32, t[1] as i32)).collect())
                 .unwrap_or_default();
         crate::astar::request::dereference(r);
-        s.tiles.extend(tiles);
+        s.with_mut(|st| st.tiles.extend(tiles));
     }
 }
