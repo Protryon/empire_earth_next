@@ -39,6 +39,6 @@ pub unsafe fn ee_screens_civm_category_name_id(category: u32, out: *mut i32) -> 
         return false;
     };
     // SAFETY: the caller's out
-    unsafe { *out = entry.mNameID as i32 };
+    unsafe { *out = entry.mNameID };
     true
 }
