@@ -307,10 +307,13 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         EE_SCREENS_GAH_P_EVENT => {
             #[cfg(not(test))]
             {
-                let ev_list = &mut *(*((cur_pl() + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events))
-                    as *const *mut ee_sim::units::player_events::EeUnitsPlayerEvents));
+                let next = crate::sim_world::with_world_mut(|w| {
+                    w.player_by_handle_mut(cur_pl() as u64)
+                        .and_then(|pl| pl.events.events.as_deref_mut())
+                        .and_then(sys::ee_units_events_next)
+                });
                 let xy = i.add(1) as *mut i32;
-                match sys::ee_units_events_next(ev_list) {
+                match next {
                     Some((x, y)) => {
                         *xy = x;
                         *xy.add(1) = y;

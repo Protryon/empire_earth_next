@@ -405,21 +405,23 @@ mod imp {
                 AppCmd::WDeleteInfluence(w) => {
                     let tbl = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
                     if !tbl.is_null() {
-                        let b = Box::from_raw(tbl);
-                        ee_sim::cp::ffi::ee_cp_influence_free(b.table);
+                        drop(Box::from_raw(tbl));
                     }
                     0
                 }
                 AppCmd::WCreateInfluenceTable(w, map_h) => {
                     let old = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
                     if !old.is_null() {
-                        let b = Box::from_raw(old);
-                        ee_sim::cp::ffi::ee_cp_influence_free(b.table);
+                        drop(Box::from_raw(old));
                     }
                     let map_size = crate::rts::map::map_ref(map_h).rts.mSize;
                     let num_players = rec::world_rts(w).mNumPlayers;
                     let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
-                        table: ee_sim::cp::ffi::ee_cp_influence_new(map_size as u32, 9, num_players as u32),
+                        table: Box::new(ee_sim::cp::influence::EeCpInfluence::new(
+                            map_size as u32,
+                            9,
+                            num_players as u32,
+                        )),
                         region_size: 9,
                         num_players,
                     }));
@@ -851,7 +853,7 @@ mod imp {
 
     #[repr(C)]
     struct InfluenceTableObj {
-        table: *mut ee_sim::cp::influence::EeCpInfluence,
+        table: Box<ee_sim::cp::influence::EeCpInfluence>,
         region_size: i32,
         num_players: u32,
     }

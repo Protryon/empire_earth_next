@@ -139,6 +139,43 @@ pub struct World {
     pub(crate) fanaticism_colors: crate::units::cu_life::FanaticismColors,
     /// Cached world-table reload time random range (outlives a game; moved from `units::cu_world::RELOAD_RANGE`).
     pub(crate) reload_range: Option<(i64, i64)>,
+
+    // ---- Wave 5 Lane 1: remaining sim/AI/netmsg/scenario state ----
+    /// Per-player AI citizen loss traces (`EECPNextArmy`; moved from `ai::next_game::LOSSES`).
+    #[cfg(not(test))]
+    pub(crate) ai_losses: Vec<crate::ai::next_game::Losses>,
+    /// Per-player AI militia reflex cool-down timestamps (moved from `ai::next_reflex::MILITIA_LAST`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) ai_militia_last: [u32; 64],
+    /// Per-player AI naval-flee reflex cool-down timestamps (moved from `ai::next_reflex::NAVAL_LAST`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) ai_naval_last: [u32; 64],
+    /// Computer-player update schedule (`EEArtificialIntelligence`; moved from `ai::next_schedule::SCHEDULE`).
+    #[cfg(not(test))]
+    pub(crate) ai_schedule: crate::ai::next_game::schedule::Schedule,
+    /// Server load-main-screen response tally (moved from `netmsg::bodies::LOAD_MAIN_SCREEN`).
+    pub(crate) netmsg_load_main_screen: (Vec<u8>, u8),
+    /// Server start-loading response tally (moved from `netmsg::bodies::START_LOADING`).
+    pub(crate) netmsg_start_loading: Vec<u8>,
+    /// Scenario event name text buffer (`sEvText`; moved from `scenario::event_native::EV_TEXT`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) scenario_ev_text: Vec<u8>,
+
+    // ---- Wave 5 Lane 2: loaded DB/script lookup tables (outlive a game; preserved across `World::clear`) ----
+    /// Database unit sets (`gUnitSetManager`; moved from `app::unit_sets::TABLE`).
+    pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
+    /// Combat damage multiplier tables (`gDamageTable` and difficulty twins; moved from `combat::damage_table::TABLES`).
+    pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
+    /// Civilization builder and civ powers tables (`gCivilizationManager`, `gCivPowersManager`; moved from `tech::civ::TABLES`).
+    pub(crate) civ_tables: crate::tech::civ::CivTables,
+    /// Tech node id -> epoch block index (`sNodeEpochs`; moved from `tech::tech_ids::NODE_EPOCHS`).
+    pub(crate) tech_node_epochs: std::collections::BTreeMap<i32, i32>,
+    /// Tech tree epoch title string ids (`gTechTree.mEpochs[e].mTitleID`; moved from `tech::tech_ids::TITLES`).
+    pub(crate) tech_titles: Vec<i32>,
+    /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
+    pub(crate) scripts: crate::units::script::Scripts,
+    /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
+    pub(crate) tech_class_info: std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>,
 }
 
 impl Default for World {
@@ -188,6 +225,22 @@ impl Default for World {
             world_save_ghosts: crate::units::world_save::Ghosts::default(),
             fanaticism_colors: crate::units::cu_life::FanaticismColors::START,
             reload_range: None,
+            #[cfg(not(test))]
+            ai_losses: Vec::new(),
+            ai_militia_last: [0; 64],
+            ai_naval_last: [0; 64],
+            #[cfg(not(test))]
+            ai_schedule: crate::ai::next_game::schedule::Schedule::new(),
+            netmsg_load_main_screen: (Vec::new(), 0),
+            netmsg_start_loading: Vec::new(),
+            scenario_ev_text: Vec::new(),
+            unit_sets: crate::app::unit_sets::UnitSetTable::default(),
+            damage_tables: None,
+            civ_tables: crate::tech::civ::CivTables::default(),
+            tech_node_epochs: std::collections::BTreeMap::new(),
+            tech_titles: Vec::new(),
+            scripts: crate::units::script::Scripts::default(),
+            tech_class_info: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -727,7 +780,13 @@ impl World {
     /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
     /// refreshes and saved-id syncs never re-enter `with_world`.
     pub(crate) fn with_unit_store_ctx<R>(&mut self, f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>) -> R) -> R {
-        let mut ctx = crate::units::store::StoreCtx::new(&mut self.unit_store, &self.goals, &mut self.units);
+        let mut ctx = crate::units::store::StoreCtx::new(
+            &mut self.unit_store,
+            &self.goals,
+            &mut self.units,
+            &self.unit_classes,
+            &self.scripts,
+        );
         f(&mut ctx)
     }
 }

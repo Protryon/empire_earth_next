@@ -337,8 +337,7 @@ pub(crate) mod game {
                     if let Some(v) = crate::units::uu_cases::views::lf(op, a, b) {
                         return v;
                     }
-                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-                    if let Some(v) = unsafe { crate::units::host_fwd::lf(op, a, b, c, d, f) } {
+                    if let Some(v) = crate::units::host_fwd::lf(op, a, b, c, d, f) {
                         return v;
                     }
                     0

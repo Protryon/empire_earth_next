@@ -355,11 +355,11 @@ fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
             .map_or(std::ptr::null(), |p| std::ptr::with_exposed_provenance::<c_void>(p.as_handle() as usize));
         (
             u.unit.mComplexUnit.is_some(),
-            crate::gamecpp::records::class_handle(u.unit.mUnitClass),
+            u.unit.mUnitClass.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P),
             u.unit.mHitPoints > 0,
             player_ptr,
             ou.rts.mUnitID,
-            crate::gamecpp::records::class_handle(ou.unit.mUnitClass),
+            ou.unit.mUnitClass.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P),
         )
     });
     EeGfxPickBoxUnit {

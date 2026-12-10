@@ -318,22 +318,6 @@ const OFF_MAP: i64 = -10000;
 const ANIMATION_WALK: i64 = 2;
 const ANIMATION_SWIM: i64 = 0xd;
 
-/// `EEIsLineBlocked`'s and `EEIsLineToUnitBlocked`'s outputs (the blocker and its tile; unread: the C++ statics until
-/// units round 14)
-#[repr(C)]
-#[derive(Default)]
-struct Blocker {
-    unit: usize,
-    x: i32,
-    y: i32,
-}
-
-impl Blocker {
-    fn out(b: &mut Blocker) -> u64 {
-        b as *mut Blocker as usize as u64
-    }
-}
-
 struct S<'h, H: CuHost + ?Sized> {
     h: &'h mut H,
     unit: u64,
@@ -394,7 +378,7 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
             && s.qa(EE_UNITS_CU_IN_REACH_OF, last) != 0
             && (s.yes(EE_UNITS_CU_SHOOTS_HIGH)
                 || s.yes(EE_UNITS_CU_FIRES_OVER_WALLS)
-                || s.qab(EE_UNITS_CU_LINE_FROM_BLOCKED, last, Blocker::out(&mut Blocker::default()) as i64) == 0)
+                || !s.h.line_from_blocked([unit, last]))
         {
             return last;
         }

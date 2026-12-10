@@ -42,21 +42,16 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
             });
             0
         }
-        (EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER) => {
-            let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
-            let live = value as usize;
-            game_hooks::after_load(Box::new(move || {
-                if live == 0 {
-                    return;
-                }
-                // SAFETY: the state the load boxed for this fixup
-                let state = unsafe { Box::from_raw(live as *mut crate::units::dop_load::EeUnitsLiveState) };
-                crate::units::dop_load::game::apply(unit, id, &state);
-            }));
-            0
-        }
         _ => return None,
     })
+}
+
+/// Registers `state` to be applied to `unit` on the loaded game's first tick.
+pub(crate) fn register_live_state(unit: u64, state: crate::units::dop_load::EeUnitsLiveState) {
+    let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0);
+    game_hooks::after_load(Box::new(move || {
+        crate::units::dop_load::game::apply(unit, id, &state);
+    }));
 }
 
 /// The first tick's statements on the lists being restored (`EE_UNITS_DOP_CONTACTS_*`; None: not one of them).

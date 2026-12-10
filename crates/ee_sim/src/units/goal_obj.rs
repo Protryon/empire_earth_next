@@ -13,7 +13,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use crate::units::gather::GOAL_GATHER;
 use crate::units::goals;
@@ -315,10 +315,10 @@ pub fn goal_new(kind: u8, arg: bool) -> u64 {
 
 /// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
 type EeUnitsGoalHostOp = fn(&EeUnitsGoalContext, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64;
-static REGISTERED: Mutex<Option<EeUnitsGoalHostOp>> = Mutex::new(None);
+static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
 fn registered() -> Option<EeUnitsGoalHostOp> {
-    *REGISTERED.lock().unwrap_or_else(|e| e.into_inner())
+    REGISTERED.get().copied()
 }
 
 /// The base fields' host operations, then `inner`'s.
@@ -514,17 +514,15 @@ pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
     invoke_io(goal, action, targets, &mut local)
 }
 
-/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo` (clearing any raw list
-/// pointer so safe callers cannot supply an invalid pointer).
+/// Runs one body of `goal` with the registered host and a caller-owned `EeUnitsGoalIo`.
 pub(crate) fn invoke_io(goal: u64, action: i32, targets: (u64, u64), io: &mut EeUnitsGoalIo) -> i64 {
-    io.list = std::ptr::null();
-    io.list_len = 0;
+    io.list.clear();
     dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
 /// Runs one body of `goal` with the registered host and a slice-backed `EeUnitsGoalIo::list`.
 pub(crate) fn invoke_list(goal: u64, action: i32, targets: (u64, u64), list: &[u64]) -> i64 {
-    let mut io = EeUnitsGoalIo { list: list.as_ptr(), list_len: list.len(), ..Default::default() };
+    let mut io = EeUnitsGoalIo { list: list.to_vec(), ..Default::default() };
     dispatch_goal(action, goal, targets, &mut io, EeUnitsGoalContext::default())
 }
 
@@ -613,7 +611,7 @@ pub fn ee_units_goal_dealloc(goal: *mut EeUnitsGoalBase) {
 
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
 pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
-    *REGISTERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(op);
+    let _ = REGISTERED.set(op);
 }
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host (the goal's accessors and virtuals that write no

@@ -101,8 +101,10 @@ impl EeTechTreeFields {
     }
     /// `EETechTree::Get`: the node (or epoch) of an id in its epoch (`EETechTreeEpochOf`), or None.
     pub fn get(&self, id: i32) -> Option<TechNodeId> {
-        let e = self.epoch(tech_ids::epoch_of(id) as i64)?;
-        store::with(|s| {
+        crate::world::game_hooks::with_world(|w| {
+            let epoch = tech_ids::epoch_of_in(&w.tech_node_epochs, id);
+            let e = self.epoch(epoch as i64)?;
+            let s = w.tech();
             if s.node_data(e).is_some_and(|d| d.fields.mID == id) {
                 Some(e)
             } else {

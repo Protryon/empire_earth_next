@@ -15,7 +15,6 @@
 //! name tables keep the first registration of a name and of an id (`std::map::insert`): two triggers share 12007.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 use crate::units::ai::EeUnitsTrigger;
 
@@ -73,12 +72,11 @@ pub struct Script {
     pub actions: BTreeMap<i32, Box<Action>>,
 }
 
-struct Scripts {
+#[derive(Debug, Default)]
+pub(crate) struct Scripts {
     by_name: BTreeMap<Vec<u8>, Box<Script>>,
     by_action: BTreeMap<u64, (Vec<u8>, i32)>,
 }
-
-static SCRIPTS: Mutex<Scripts> = Mutex::new(Scripts { by_name: BTreeMap::new(), by_action: BTreeMap::new() });
 
 /// `EEStripScript`: the comments (a slash to the line's end) out, white space folded into single blanks (none
 /// leading), a comma before the closing bracket of each `anyof(`/`allof(` list.
@@ -320,21 +318,27 @@ pub fn link(script: &mut Script) {
 /// `EEUnitAction::GetScript`: the named script, loaded, linked and kept on first use (an idle action added when it
 /// has none). The handle is the script's address.
 pub fn get_script(name: &[u8], source: &mut dyn ScriptSource) -> u64 {
-    let mut scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(s) = scripts.by_name.get(name) {
-        return std::ptr::from_ref(s.as_ref()) as u64;
+    if let Some(handle) = crate::world::game_hooks::with_world(|w| {
+        w.scripts.by_name.get(name).map(|s| std::ptr::from_ref(s.as_ref()) as u64)
+    }) {
+        return handle;
     }
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
     link(&mut script);
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
-    let handle = std::ptr::from_ref(script.as_ref()) as u64;
-    let key = name.to_vec();
-    for (&id, act) in &script.actions {
-        scripts.by_action.insert(action_addr(act), (key.clone(), id));
-    }
-    scripts.by_name.insert(key, script);
-    handle
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(s) = w.scripts.by_name.get(name) {
+            return std::ptr::from_ref(s.as_ref()) as u64;
+        }
+        let handle = std::ptr::from_ref(script.as_ref()) as u64;
+        let key = name.to_vec();
+        for (&id, act) in &script.actions {
+            w.scripts.by_action.insert(action_addr(act), (key.clone(), id));
+        }
+        w.scripts.by_name.insert(key, script);
+        handle
+    })
 }
 
 /// `EEUnitClass::FindAction`'s lookup: the script's action of an id (0: none).
@@ -342,13 +346,22 @@ pub fn find_action(script: u64, id: i32) -> u64 {
     if script == 0 {
         return 0;
     }
-    let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-    scripts
-        .by_name
-        .values()
-        .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
-        .and_then(|s| s.actions.get(&id))
-        .map_or(0, |a| action_addr(a))
+    crate::world::game_hooks::with_world(|w| {
+        w.scripts
+            .by_name
+            .values()
+            .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
+            .and_then(|s| s.actions.get(&id))
+            .map_or(0, |a| action_addr(a))
+    })
+}
+
+/// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
+pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
+    if action == 0 {
+        return None;
+    }
+    scripts.by_action.get(&action).map(|(_, id)| *id as u32)
 }
 
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown).
@@ -356,8 +369,7 @@ pub fn action_kind(action: u64) -> Option<u32> {
     if action == 0 {
         return None;
     }
-    let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-    scripts.by_action.get(&action).map(|(_, id)| *id as u32)
+    crate::world::game_hooks::with_world(|w| action_kind_in(&w.scripts, action))
 }
 
 /// The trigger `index` of an action as the AI step reads it.
@@ -365,28 +377,30 @@ pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>
     if action == 0 {
         return None;
     }
-    let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-    let (name, id) = scripts.by_action.get(&action)?;
-    let a = scripts.by_name.get(name)?.actions.get(id)?;
-    let t = a.triggers.get(index as usize)?;
-    let view = EeUnitsTrigger {
-        conditions: std::ptr::null(),
-        count: t.conditions.len() as u32,
-        all_of: u8::from(t.all_of),
-        any_of: u8::from(t.any_of),
-        true_id: i64::from(t.true_id),
-        false_id: i64::from(t.false_id),
-        true_action: t.true_action,
-        false_action: t.false_action,
-    };
-    Some((view, t.conditions.clone()))
+    crate::world::game_hooks::with_world(|w| {
+        let (name, id) = w.scripts.by_action.get(&action)?;
+        let a = w.scripts.by_name.get(name)?.actions.get(id)?;
+        let t = a.triggers.get(index as usize)?;
+        let view = EeUnitsTrigger {
+            conditions: std::ptr::null(),
+            count: t.conditions.len() as u32,
+            all_of: u8::from(t.all_of),
+            any_of: u8::from(t.any_of),
+            true_id: i64::from(t.true_id),
+            false_id: i64::from(t.false_id),
+            true_action: t.true_action,
+            false_action: t.false_action,
+        };
+        Some((view, t.conditions.clone()))
+    })
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
 pub fn delete_all() {
-    let mut scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-    scripts.by_name.clear();
-    scripts.by_action.clear();
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.scripts.by_name.clear();
+        w.scripts.by_action.clear();
+    });
 }
 
 // ---- the C++ seam

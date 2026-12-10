@@ -279,8 +279,8 @@ pub struct Map {
     grid: Vec<Option<u32>>,
     /// Number of visibility words per tile (`(players + 1) / 2`).
     words_per_tile: usize,
-    /// Unit spatial regions handle (`*mut EeCombatUnitRegions` stored as `usize`; 0 = null).
-    unit_regions: usize,
+    /// Owned unit spatial regions (`EEMap::mUnitRegions`).
+    unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
     /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
     effect_regions: usize,
     /// The map's terrain (`mTerrainMesh`'s height field, tiles and colours; its drawing half is the renderer's,
@@ -314,7 +314,7 @@ impl Map {
             tiles: Vec::new(),
             grid: Vec::new(),
             words_per_tile: 0,
-            unit_regions: 0,
+            unit_regions: None,
             effect_regions: 0,
             terrain: crate::terrain::TerrainField::default(),
             render: MapRenderSlot::default(),
@@ -496,14 +496,34 @@ impl Map {
 
     // ---- Opaque external handles stored as `usize` for `Send + Sync` ----
 
+    /// Owned unit spatial regions (`None` before `init_unit_regions`).
     #[inline]
-    pub fn unit_regions_handle(&self) -> usize {
-        self.unit_regions
+    pub fn unit_regions_ref(&self) -> Option<&crate::combat::regions::EeCombatUnitRegions> {
+        self.unit_regions.as_deref()
     }
 
+    /// Mutable access to the owned unit spatial regions.
     #[inline]
-    pub fn set_unit_regions_handle(&mut self, handle: usize) {
-        self.unit_regions = handle;
+    pub fn unit_regions_mut(&mut self) -> Option<&mut crate::combat::regions::EeCombatUnitRegions> {
+        self.unit_regions.as_deref_mut()
+    }
+
+    /// Allocates a fresh unit regions table of `side * side` regions of `size` tiles, dropping any previous table.
+    #[inline]
+    pub fn init_unit_regions(&mut self, side: u32, size: i32) {
+        self.unit_regions = Some(Box::new(crate::combat::regions::EeCombatUnitRegions::new(side, size)));
+    }
+
+    /// Drops the owned unit spatial regions table, if any.
+    #[inline]
+    pub fn clear_unit_regions(&mut self) {
+        self.unit_regions = None;
+    }
+
+    /// Transitional raw address of the owned unit regions (`0` if none).
+    #[inline]
+    pub fn unit_regions_handle(&self) -> usize {
+        self.unit_regions.as_deref().map_or(0, |r| std::ptr::from_ref(r) as usize)
     }
 
     #[inline]

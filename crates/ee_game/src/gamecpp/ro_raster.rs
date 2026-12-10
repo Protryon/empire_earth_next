@@ -157,8 +157,8 @@ pub fn ee_gamecpp_ro_raster() -> &'static EeGfxRaster {
 
 // ---- the units' opacity (ee_gfx fill.rs EeGfxOpacityHost; was EERenderObject.cpp's EEOpacity*)
 
-fn opacity_own(_: *mut c_void, complex: u64, translucent: bool, opacity: *mut f32) -> bool {
-    crate::gamecpp::sim_calls::ck_translucent(complex as usize, opacity as usize as u64, translucent) != 0
+fn opacity_own(_: *mut c_void, complex: u64, translucent: bool, opacity: &mut f32) -> bool {
+    crate::gamecpp::sim_calls::ck_translucent(complex as usize, opacity, translucent)
 }
 fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
     crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0

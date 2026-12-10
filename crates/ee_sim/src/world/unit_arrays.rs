@@ -15,16 +15,6 @@ pub(crate) unsafe fn slice_at<'a, T>(addr: usize, count: usize) -> &'a [T] {
     unsafe { std::slice::from_raw_parts(std::ptr::with_exposed_provenance(addr), count) }
 }
 
-/// Borrows a single initialized `T` at non-zero `addr`.
-///
-/// # Safety
-/// As [`slice_at`] for one `T`; `addr` is not 0.
-#[inline]
-pub(crate) unsafe fn ref_at<'a, T>(addr: usize) -> &'a T {
-    // SAFETY: the caller's contract
-    &(unsafe { slice_at::<T>(addr, 1) })[0]
-}
-
 /// Mutably borrows a single initialized `T` at non-zero `addr`.
 ///
 /// # Safety
