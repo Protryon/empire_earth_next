@@ -100,6 +100,7 @@ pub struct GameHost {
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
     pub ee_units_g_calamity_active: fn(i32) -> bool,
     pub ee_units_g_calamity_class: fn(u32) -> *mut c_void,
+    pub ee_units_g_calamity_class_fields: fn(u64) -> Option<crate::tech::calamity_class::EeCalamityClassFields>,
     pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_calamity_class_place: fn(*mut c_void, *mut c_void, u32, u32),

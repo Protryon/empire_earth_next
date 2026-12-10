@@ -78,10 +78,7 @@ thread_local! {
 }
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
-///
-/// # Safety
-/// As the host's: `a` a unit id (or a class index), `b` a unit, `c` and `d` values.
-pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::cu_body::game::ee_units_cu_body;
     let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)
@@ -136,14 +133,12 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             crate::units::goals::ee_units_unit_set_goal(id()?, b, false, 0);
             0
         }
-        // calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected` (its record at its address: no vtable)
+        // calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected`
         EE_UNITS_UH_CLASS_ENUM => {
-            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
-            unsafe { crate::units::rec::with_calamity_class(b, |c| c.mClassEnum as i32 as i64) }.unwrap_or(0)
+            (crate::host::game().ee_units_g_calamity_class_fields)(b).map_or(0, |c| c.mClassEnum as i32 as i64)
         }
         EE_UNITS_UH_CAST_BY_ALL => {
-            // SAFETY: a live calamity class (host contract, unverified: census-laundering.md)
-            i64::from(unsafe { crate::units::rec::with_calamity_class(b, |c| c.mIsCastByAllSelected) }.unwrap_or(false))
+            i64::from((crate::host::game().ee_units_g_calamity_class_fields)(b).is_some_and(|c| c.mIsCastByAllSelected))
         }
         // `ee_units_ag_split_calamity_casters(ActiveOf(a), b, node c, d == -1 ? NULL : UnitOf(d))`
         EE_UNITS_UH_SPLIT_CASTERS => {

@@ -66,6 +66,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_map_closest_tile: crate::gamecpp::unit_map::ee_units_map_closest_tile,
     ee_units_g_calamity_active: crate::gamecpp::unit_map::ee_units_g_calamity_active,
     ee_units_g_calamity_class: crate::gamecpp::unit_map::ee_units_g_calamity_class,
+    ee_units_g_calamity_class_fields: crate::gamecpp::calamity_objects::ee_units_g_calamity_class_fields,
     ee_units_g_calamity_media: crate::gamecpp::unit_map::ee_units_g_calamity_media,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
     ee_gamecpp_calamity_class_place: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_place,

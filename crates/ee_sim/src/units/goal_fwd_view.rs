@@ -11,7 +11,6 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
-use crate::tech::calamity_class::EeCalamityClassFields;
 use crate::units::{cu_fwd_view, goal_split, kinds, rec, rust_goal};
 use crate::world::game_hooks;
 
@@ -46,11 +45,10 @@ fn waypoint_count(unit: u64) -> usize {
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
 ///
 /// # Safety
-/// As the host's: `a` the goal's live complex unit, `b` its target, `io` the operation's values (`text` the four
-/// tiles of the unload tiles' statements).
+/// As [`crate::units::host_fwd::preload_post`]: `gDataPreLoading` is initialized when
+/// `EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS` is dispatched.
 pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
     {
-        use crate::world::unit_arrays::ref_at;
         Some(match op {
             // units round 20 (fork C): the unit's Dereference (its count, cu_fwd_view.rs) and the owner's patrol group
             // (player_body.rs)
@@ -235,17 +233,15 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_PLAIN => game_hooks::world_unit(a as u32 as u32) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_TARGET_KIND => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let class_enum = unsafe { ref_at::<EeCalamityClassFields>(a as usize) }.mClassEnum as i32;
+                let class_enum =
+                    (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mClassEnum as i32);
                 crate::tech::calamity_class::ee_calamity_class_target_kind(class_enum) as i32 as i64
             }
-            // SAFETY: a live record (host contract, unverified: census-laundering.md)
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_COST => {
-                unsafe { ref_at::<EeCalamityClassFields>(a as usize) }.mCost as i64
+                (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mCost as i64)
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_RANGE => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                unsafe { ref_at::<EeCalamityClassFields>(a as usize) }.mRange as i64
+                (crate::host::game().ee_units_g_calamity_class_fields)(a).map_or(0, |c| c.mRange as i64)
             }
             goal_split::EE_UNITS_GOAL_HOST_X_IN_CONTACT_RANGE => {
                 i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))

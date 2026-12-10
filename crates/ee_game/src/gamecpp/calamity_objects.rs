@@ -496,6 +496,16 @@ pub fn ee_gamecpp_calamity_class_of(m: *mut c_void, class_enum: u32) -> *mut c_v
     }
 }
 
+/// Validated snapshot of a live `EECalamityClass`'s fields (`None` if not registered on `EECalamityManager`).
+pub fn ee_units_g_calamity_class_fields(kl: u64) -> Option<EeCalamityClassFields> {
+    let m = calamity_manager();
+    if m == 0 || kl == 0 {
+        return None;
+    }
+    let target = kl as P;
+    (0..classes(m) as usize).any(|i| class_at(m, i) == target).then(|| *klass(target))
+}
+
 /// The class of the enum if its base is `kind` (the original's GetCalamityClass<T> dynamic_cast).
 fn class_of_kind(m: P, class_enum: u32, kind: u32) -> P {
     let kl = ee_gamecpp_calamity_class_of(m as *mut c_void, class_enum) as P;
