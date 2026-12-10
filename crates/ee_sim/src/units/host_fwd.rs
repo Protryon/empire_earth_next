@@ -1447,7 +1447,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
 pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::world::unit_arrays::{mut_at, ref_at};
+    use crate::world::unit_arrays::mut_at;
     let cls_damage_effect = |cls: u64| with_class(cls, |c| c.links.mDamageEffect.raw() as u64).unwrap_or(0);
     let cls_shot_effect = |cls: u64| with_class(cls, |c| c.links.mShotEffect.raw() as u64).unwrap_or(0);
     let cls_type = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
@@ -1605,12 +1605,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         ),
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
         crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
-            // SAFETY: a live record (host contract, unverified: census-laundering.md)
-            let effect = unsafe {
-                ref_at::<ee_data::tables::EeDataGraphicEffectFields>(
-                    crate::world::game_hooks::graphic_effect_fields(a) as usize
-                )
-            };
+            let effect = crate::world::effects::effects().graphic_effect_fields_by_handle(a).unwrap_or_default();
             let input = crate::combat::EeCombatDamageEffectIn {
                 old_hit_points: with_unit(unit, |u| u.unit.mHitPoints as i32).unwrap_or(0),
                 hit_points: b as i32,
@@ -1640,13 +1635,9 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             let other = if a != 0 { a } else { unit };
             let effect = cls_shot_effect(crate::units::rec::unit_class_handle(other));
             i64::from(
-                effect != 0
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    && unsafe { ref_at::<ee_data::tables::EeDataGraphicEffectFields>(
-                        crate::world::game_hooks::graphic_effect_fields(effect) as usize,
-                    ) }
-                    .mKind as i64
-                        == crate::game_ids::EEEffectKind::kEffect3DTracers as i64,
+                crate::world::effects::effects()
+                    .graphic_effect_fields_by_handle(effect)
+                    .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64),
             )
         }
         // mPlayer->AddOffMapUnit(this): its lists' off-map entry at the unit's tile and the game time
@@ -2226,14 +2217,10 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
                 0
             }
             EE_UNITS_UB_DAMAGE_PARAM2 => {
-                let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
-                    a,
-                    std::mem::offset_of!(crate::world::UnitClass, links),
-                ))
-                .mDamageEffect
-                .raw() as u64;
-                let fields = &*crate::world::game_hooks::graphic_effect_fields(fx);
-                i64::from(fields.mParam2.to_bits())
+                let fx = with_class(a, |c| c.links.mDamageEffect.raw() as u64).unwrap_or(0);
+                let param2 =
+                    crate::world::effects::effects().graphic_effect_fields_by_handle(fx).map_or(0.0, |f| f.mParam2);
+                i64::from(param2.to_bits())
             }
             EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {
                 let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
