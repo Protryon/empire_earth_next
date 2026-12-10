@@ -1266,7 +1266,9 @@ pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
 
 /// Generator `index`'s display name as text (the lobby's map type column), `None` past the end.
 pub fn generator_display_name(index: u32) -> Option<String> {
-    generators().get(index as usize).map(|g| String::from_utf8_lossy(Generator::text(&g.display)).into_owned())
+    crate::world::game_hooks::with_world(|w| {
+        w.rmap_generators.get(index as usize).map(|g| String::from_utf8_lossy(Generator::text(&g.display)).into_owned())
+    })
 }
 
 /// `EERMFindGenerator`: `Some(index)` if found, else `None`.
