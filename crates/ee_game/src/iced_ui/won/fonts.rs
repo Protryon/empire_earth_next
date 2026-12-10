@@ -9,12 +9,18 @@
 //! and the option tabs `MediumFont` (`_LobbySkin.cfg`), everything else `DefaultFont` (`_LobbySkin.cfg`
 //! `SetDefaultFont`).
 
+use ee_iced::PlacedText;
+use iced_core::{Color, Size};
+
+use super::super::toolkit_text::{Face, FontCache};
+
 /// The lobby resource file's named fonts the iced lobby screens draw with (their place in the file's six:
 /// `DefaultFont`, `BoldFont`, `TitleFont`, `MediumFont`, `LargeFont`, `HugeFont`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyFontId {
     Default = 0,
     Bold = 1,
+    Title = 2,
     Medium = 3,
 }
 
@@ -45,6 +51,29 @@ impl LobbyFont {
         }
         ((base as f32 * scale + 0.5).floor() as i32).max(1) as u32
     }
+}
+
+/// A one-line lobby text, its glyphs placed from the line's top-left by the lobby's font metrics: whole pixels on or
+/// off where the lobby's surface is drawn 1:1 (`EeWonPlatFont::new`: the logical font without smoothing), smoothed
+/// on a scaled surface (`EeWonPlatFont::for_scale`). `None` when the built-in faces are not registered.
+pub fn lobby_text(cache: &FontCache, font: LobbyFont, scale: f32, content: &str, color: Color) -> Option<PlacedText> {
+    let f = cache.get(Face::Sans, font.px(scale), font.bold)?;
+    let mut glyphs = Vec::new();
+    f.place(content, 0.0, f.ascent() as f32, &mut glyphs);
+    Some(if scale * cache.render_scale() == 1.0 { f.mono_text(glyphs, color) } else { f.text(glyphs, color) })
+}
+
+/// [`lobby_text`] with its size: the text's width and the font's line height (a button centres it).
+pub fn lobby_label(
+    cache: &FontCache,
+    font: LobbyFont,
+    scale: f32,
+    content: &str,
+    color: Color,
+) -> Option<(PlacedText, Size)> {
+    let f = cache.get(Face::Sans, font.px(scale), font.bold)?;
+    let size = Size::new(f.measure(content) as f32, f.line_height() as f32);
+    Some((lobby_text(cache, font, scale, content, color)?, size))
 }
 
 /// A point size as GDI's character height at 96 dpi (`MulDiv(points, 96, 72)`, rounded half away from zero, as

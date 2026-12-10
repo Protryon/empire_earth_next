@@ -68,3 +68,22 @@ fn languages_map_to_their_lobby_translation() {
     assert_eq!(LobbyFonts::for_language("fr").get(LobbyFontId::Medium).points, 9);
     assert_eq!(LobbyFonts::for_language("ko").get(LobbyFontId::Default).face, LobbyFace::MalgunGothic);
 }
+
+#[test]
+fn lobby_text_is_mono_where_the_lobby_draws_1_to_1() {
+    crate::iced_ui::theme::load_test_fonts();
+    let mut cache = FontCache::default();
+    let default = LobbyFonts::for_language("en").get(LobbyFontId::Default);
+    // 1024 x 768 at render scale 1: the lobby's logical font, without smoothing
+    let t = lobby_text(&cache, default, 1.0, "Join Game", Color::WHITE).expect("the faces");
+    assert!(t.mono_bitmap().is_some());
+    // a scaled window or a scaled frame: the lobby smooths its font (EeWonPlatFont::for_scale)
+    assert!(lobby_text(&cache, default, 1.25, "Join Game", Color::WHITE).expect("the faces").mono_bitmap().is_none());
+    cache.set_render_scale(2.0);
+    assert!(lobby_text(&cache, default, 1.0, "Join Game", Color::WHITE).expect("the faces").mono_bitmap().is_none());
+    // the label's size: its whole-pixel width and the font's line height (Tahoma 10 pt: 13 px)
+    cache.set_render_scale(1.0);
+    let (_, size) = lobby_label(&cache, default, 1.0, "Join Game", Color::WHITE).expect("the faces");
+    let font = cache.get(Face::Sans, 13, false).expect("the faces");
+    assert_eq!(size, Size::new(font.measure("Join Game") as f32, font.line_height() as f32));
+}
