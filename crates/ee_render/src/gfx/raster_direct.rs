@@ -21,12 +21,12 @@ use crate::dx7::rastobj::{
     ee_dx7r_set_fog_range, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
 };
 use crate::ge::cppobj;
+use crate::ge::material::{ee_ge_mat_get, EeGeMat, EeGeMatField};
 use crate::ge::modobj::{ee_ge_mod_dereference, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel};
 use crate::ge::rastobj::{
     ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
     EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
-use crate::ge::smallobj::{ee_ge_mat_get, EeGeMat, EeGeMatField};
 use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField, EeGeVertexArray};
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};

@@ -9,8 +9,9 @@ use std::ffi::c_void;
 use ee_base::math::types::Ge2DPoint;
 
 use crate::ge::bmpobj::{ee_ge_bmp_new, EeGeBitmap, EeGeBmpOp};
+use crate::ge::material::{ee_ge_mat_new, EeGeMat};
 use crate::ge::prim::{ee_ge_prim_new, ee_ge_prim_new_line, EeGePrim, EeGePrimKind};
-use crate::ge::smallobj::{ee_ge_font_new, ee_ge_mat_new, ee_ge_text_new, EeGeFont, EeGeMat, EeGeObjOp, EeGeText};
+use crate::ge::smallobj::{ee_ge_font_new, ee_ge_text_new, EeGeFont, EeGeObjOp, EeGeText};
 
 #[cfg(not(test))]
 #[allow(non_snake_case)]

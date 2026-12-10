@@ -25,10 +25,10 @@ use std::ffi::c_void;
 use std::ptr;
 
 use crate::ge::cppobj;
+use crate::ge::material::{ee_ge_mat_get, ee_ge_mat_name, ee_ge_mat_set, ee_ge_mat_set_texture, EeGeMat, EeGeMatField};
 use crate::ge::model_ffi::EeGeSharedFrames;
 use crate::ge::model_geom;
 use crate::ge::model_store::CemModel;
-use crate::ge::smallobj::{ee_ge_mat_get, ee_ge_mat_name, ee_ge_mat_set, ee_ge_mat_set_texture, EeGeMat, EeGeMatField};
 use crate::geval::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
@@ -369,7 +369,7 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize, b: isize) -> Option<isi
             return Some(0);
         }
         EeGeModOp::MaterialSizeOf => {
-            return Some(crate::ge::smallobj::ee_ge_mat_size_of(
+            return Some(crate::ge::material::ee_ge_mat_size_of(
                 cppobj::counted(obj),
                 core::mem::size_of::<MatSizeLayout>(),
                 core::mem::size_of::<cppobj::CppUString>(),

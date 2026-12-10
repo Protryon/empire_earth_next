@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ge::cppobj::{self, testing};
+use crate::ge::material::*;
 use std::cell::RefCell;
 use std::ffi::c_char;
 

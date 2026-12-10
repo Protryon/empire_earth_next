@@ -512,7 +512,7 @@ pub mod made {
 
     unsafe extern "C" fn material_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::smallobj::ee_ge_mat_destroy(b.rust.cast());
+        crate::ge::material::ee_ge_mat_destroy(b.rust.cast());
     }
 
     /// `new GEMaterial(screens, lods)`.

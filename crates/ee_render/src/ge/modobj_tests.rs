@@ -11,8 +11,9 @@
 
 use super::*;
 use crate::ge::cppobj::{testing, CppCounted};
+use crate::ge::material::{ee_ge_mat_destroy, ee_ge_mat_new, ee_ge_mat_texture};
 use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
-use crate::ge::smallobj::{ee_ge_mat_destroy, ee_ge_mat_new, ee_ge_mat_texture, EeGeObjOp};
+use crate::ge::smallobj::EeGeObjOp;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -1517,7 +1518,7 @@ fn mesh_key_caches_steady_calls_and_invalidates_on_vertex_uv_and_index_writes() 
 /// volumes to the bit (R4.5b step 3: the arrow, the rings, the shadow quad, the farm's copies...).
 #[test]
 fn a_built_model_draws_as_the_ge_model_the_same_calls_made() {
-    use crate::ge::smallobj::{ee_ge_mat_set, EeGeMatField};
+    use crate::ge::material::{ee_ge_mat_set, EeGeMatField};
     use crate::geval::vertarr::{ee_ge_pa_set_index, ee_ge_va_set, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
     use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
     use crate::gfx::mesh::{
