@@ -2188,12 +2188,7 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         }
         EE_UNITS_UH_CREATE_AT => {
             let m = UH_TRANSFORMATION.get();
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT_AT,
-                (class_at(c as usize), 0),
-                (0, std::ptr::addr_of!(m) as usize as i64, (d as i32 as i64) * 2),
-                None,
-            )
+            crate::units::uck_dispatch::game::create_unit_at(class_at(c as usize), 0, Some(m.m), d as i32 as i64, 0)
         }
         EE_UNITS_UH_UPGRADE_CREATION_SOUND => {
             let t = crate::world::WorldRead::begin();
@@ -2235,24 +2230,6 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
     match op {
         // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
         crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
-        crate::units::ghost_body::EE_UNITS_GHOST_LOCATION_TO_TILE => {
-            let (cls_id, mut tx, mut ty) = crate::units::obj_fields::with_ghost(ghost, |g| {
-                (g.fields.mUnitClass, g.fields.mTileX, g.fields.mTileY)
-            })
-            .unwrap_or((None, 0, 0));
-            let cls = crate::units::rec::class_handle(cls_id);
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_LOCATION_TO_TILE,
-                (cls, 0),
-                (a, std::ptr::from_mut(&mut tx) as usize as i64, std::ptr::from_mut(&mut ty) as usize as i64),
-                None,
-            );
-            crate::units::obj_fields::with_ghost_mut(ghost, |g| {
-                g.fields.mTileX = tx;
-                g.fields.mTileY = ty;
-            });
-            Some(0)
-        }
         crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
             Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
         }

@@ -14,7 +14,7 @@ use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 use ee_base::math::types::GeTransformation;
 use ee_sim::units::cls_dispatch::{
-    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
+    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
 use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_SET_BUILT};
 use ee_sim::units::cu_cargo::{EE_UNITS_CU_DO_KILL_CARGO, EE_UNITS_CU_DO_LOAD_CARGO};
@@ -276,10 +276,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (ee_sim::units::cls_answers::ee_units_cls_can_enter(&*uc_fields(p), other) != 0) as isize
             }
             EE_SCREENS_SEAX_CREATE_AT_WORLD => {
-                let at = core::ptr::addr_of_mut!(g_rts().mTransformation) as i64;
-                let n = core::ptr::null_mut();
-                sys::ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, pv, n, 0, at, i(0) as i64 * 2, n.cast())
-                    as isize
+                let mat = g_rts().mTransformation.m;
+                ee_sim::units::uck_dispatch::game::create_unit_at(p as u64, 0, Some(mat), i(0) as i64, 0) as isize
             }
             EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
                 let which = (op == EE_SCREENS_SEAX_UNIT_CLOAKED) as u32;
@@ -431,8 +429,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (land(class) && uc(class).mAirTrafficType != 0) as isize
             }
             EE_SCREENS_SEAX_CREATE_AT => {
-                sys::ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, pv, n, 0, t as i64, i(0) as i64 * 2, n.cast())
-                    as isize
+                let mat = (!t.is_null()).then(|| *t.cast::<[[f32; 4]; 4]>());
+                ee_sim::units::uck_dispatch::game::create_unit_at(p as u64, 0, mat, i(0) as i64, 0) as isize
             }
             EE_SCREENS_SEAX_PLAYERS_CLEAR => {
                 SEAX_RMAP.lock().unwrap().0.clear();

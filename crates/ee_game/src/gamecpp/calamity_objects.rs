@@ -835,7 +835,7 @@ pub fn calamity_update_all(m: P, elapsed: f32) {
 /// `EECreateCalamityUnit`: a unit of the class at the transformation for the player (-1: the calamity's); NULL if
 /// the class does not exist.
 /// (was the C++ function's body, called back through EEGameOps.cpp's `CalCreateUnit`)
-pub(crate) fn create_unit(c: P, unit_class_index: i32, t: P, player: i32) -> P {
+pub(crate) fn create_unit(c: P, unit_class_index: i32, t: [[f32; 4]; 4], player: i32) -> P {
     let mut number = cal(c).mPlayerNumber as i32;
     if player != -1 {
         number = player;
@@ -844,7 +844,7 @@ pub(crate) fn create_unit(c: P, unit_class_index: i32, t: P, player: i32) -> P {
     if class == 0 {
         return 0;
     }
-    crate::gamecpp::gameops_direct::uc_create_unit_at(class, &[t as i64, number as i64], &[]) as usize
+    ee_sim::units::uck_dispatch::game::create_unit_at(class as u64, 0, Some(t), number as i64, 0) as usize
 }
 
 // ---- EECalamityClass

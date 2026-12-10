@@ -286,10 +286,6 @@ mod stubs {
         unreachable!("UcCreateUnit: no C++ in the tests")
     }
 
-    pub(crate) fn uc_create_unit_at(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcCreateUnitAt: no C++ in the tests")
-    }
-
     pub(crate) fn uc_play_creation_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcPlayCreationEffect: no C++ in the tests")
     }
@@ -631,8 +627,7 @@ mod imp {
     // the bodies' constants (ee_sim's, as the C++ passed them)
     use ee_sim::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND};
     use ee_sim::units::cls_dispatch::{
-        EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT, EE_UNITS_BODY_GROUND_LOCATION,
-        EE_UNITS_BODY_IS_LAND_BUILDING,
+        EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_GROUND_LOCATION, EE_UNITS_BODY_IS_LAND_BUILDING,
     };
     use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_BUILT, EE_UNITS_CU_DO_START_ACTION};
     use ee_sim::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS;
@@ -1635,13 +1630,6 @@ mod imp {
             (l(a[2]) as i64) * 2 + b(a[3]) as i64,
             std::ptr::null_mut(),
         )
-    }
-
-    /// `UcCreateUnitAt`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_create_unit_at(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, p, 0, a[0], (l(a[1]) as i64) * 2, std::ptr::null_mut())
     }
 
     /// `UcPlayCreationEffect`.
