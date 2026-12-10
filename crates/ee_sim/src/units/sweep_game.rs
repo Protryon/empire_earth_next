@@ -75,12 +75,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_MODEL_KIND => {
             // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)
             let model = crate::units::rec::with_class_ref(a, |cls| cls.links.mPhysicsModel.raw()).unwrap_or(0);
-            if model != 0 {
-                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                *unsafe { crate::world::view::Record::<i32>::at_offset(model, 0) }.get() as i64
-            } else {
-                0xff
-            }
+            crate::units::uc_view::physics_model_kind(model).map_or(0xff, i64::from)
         }
         EE_UNITS_SWEEP_OP_CREATE_UNIT => {
             let id = crate::units::rec::with_player_ref(b, |pl| pl.rts.mPlayerID as i64).unwrap_or(0);

@@ -369,10 +369,10 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>, goals
             r.goal_id = crate::units::goal_obj::goal_id_at(goal);
         }
         let command = crate::ids::ActionHandle::opt_raw(member!(p, mCommand));
-        r.command = match (command, action_type_offset) {
-            (0, _) | (_, None) => 0,
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            (cmd, Some(off)) => i64::from(*unsafe { crate::world::view::Record::<u32>::at_offset(cmd, off) }.get()),
+        r.command = if command == 0 || action_type_offset.is_none() {
+            0
+        } else {
+            i64::from(crate::units::script::action_kind(command as u64).unwrap_or(0))
         };
         r.active_group = u8::from(member!(p, mActiveGroup).is_some());
         r.herd = u8::from(member!(p, mHerd).is_some());
@@ -1580,7 +1580,14 @@ mod tests {
         };
         let goal = crate::units::goal_obj::goal_new(11, false);
         crate::units::goal_obj::goal_set_id(goal, 0x1234);
-        let action: u32 = 5000;
+        struct NoFiles;
+        impl crate::units::script::ScriptSource for NoFiles {
+            fn read(&mut self, _: &[u8]) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let script = crate::units::script::get_script(b"store_test_script", &mut NoFiles);
+        let action = crate::units::script::find_action(script, 5000);
         let base = 0x1000usize;
         let _class_guard = crate::world::unit_class::with_test_class_handles(&[class.as_handle() as usize]);
         let mut unit = Box::new(EeUnitsUnitFields {
@@ -1592,7 +1599,7 @@ mod tests {
         let mut cx = Box::new(EeUnitsComplexUnitFields {
             mActiveGroup: Some(crate::ids::GroupId::from_parts(1, 1)),
             mContainer: None,
-            mCommand: crate::ids::ActionHandle::from_raw(std::ptr::addr_of!(action) as usize),
+            mCommand: crate::ids::ActionHandle::from_raw(action as usize),
             mGoalState: crate::ids::GoalId::from_raw(goal),
             mHerd: crate::ids::HerdHandle::from_raw(0x80),
             ..Default::default()

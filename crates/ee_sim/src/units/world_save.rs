@@ -1013,34 +1013,22 @@ impl WorldHost for FfiHost {
     fn call(&mut self, op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         (self.f)(WorldSaveCtx::from_ptr(self.ctx), op, io)
     }
+    fn after_load(&mut self, pending: Pending) {
+        let f = self.f;
+        crate::world::game_hooks::after_load(Box::new(move || {
+            restore(&mut FfiHost { ctx: std::ptr::null_mut(), f }, &pending);
+        }));
+    }
 }
 
 /// `EEPWorldHelper::Load`'s running state over the host.
-///
-/// # Safety
-/// `f` is valid with `ctx` for the call.
 pub fn ee_units_world_load_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
     load_live(&mut FfiHost { ctx, f });
 }
 
 /// `EEPWorldHelper::Save`'s running state over the host.
-///
-/// # Safety
-/// As [`ee_units_world_load_live`].
 pub fn ee_units_world_save_live(ctx: *mut c_void, f: EeUnitsWorldFn) {
     save_live(&mut FfiHost { ctx, f });
-}
-
-/// The part `pending` (an `EE_UNITS_WORLD_AFTER_LOAD`'s `a`) put back, then freed.
-///
-/// # Safety
-/// `pending` is an `EE_UNITS_WORLD_AFTER_LOAD` record not restored before; `f` is valid with `ctx`.
-pub unsafe fn ee_units_world_restore(pending: *mut c_void, ctx: *mut c_void, f: EeUnitsWorldFn) {
-    if pending.is_null() {
-        return;
-    }
-    let pending = Box::from_raw(pending as *mut Pending);
-    restore(&mut FfiHost { ctx, f }, &pending);
 }
 
 /// The loaded ghost of id `id`, if any.
