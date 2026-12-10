@@ -22,7 +22,8 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::won::fonts::{LobbyFontId, LobbyFonts};
+use super::toolkit_text::FontCache;
+use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
 use super::won::skin::{
     place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonSkinAssets, WonSpriteButton,
 };
@@ -386,12 +387,14 @@ const RECT_COMPACT_MODAL: [f32; 4] = [252.0, 214.0, 772.0, 554.0];
 /// Cancel) question (`ShowOkCancel`, a 2-line body) and the OK message (`ShowError`).
 const LOBBY_QUESTION_FRAME: [f32; 4] = [357.0, 298.0, 668.0, 470.0];
 const LOBBY_QUESTION_BUTTONS: [[f32; 4]; 2] = [[402.0, 421.0, 502.0, 450.0], [522.0, 421.0, 622.0, 450.0]];
-const LOBBY_MESSAGE_FRAME: [f32; 4] = [317.0, 298.0, 708.0, 470.0];
+const LOBBY_MESSAGE_FRAME: [f32; 4] = [317.0, 297.0, 708.0, 470.0];
 const LOBBY_MESSAGE_BUTTON: [f32; 4] = [462.0, 421.0, 562.0, 450.0];
 /// The lobby's one-input prompts (PasswordDialog.cfg / LANNameDialog.cfg: a 150-wide input over two 100-wide
 /// buttons) and the LAN port prompt (LANPortDialog.cfg), measured at 1024 x 768.
 const LOBBY_PROMPT_FRAME: [f32; 4] = [377.0, 324.0, 647.0, 443.0];
-const LOBBY_PORT_FRAME: [f32; 4] = [363.0, 299.0, 661.0, 469.0];
+const LOBBY_PORT_FRAME: [f32; 4] = [363.0, 298.0, 661.0, 469.0];
+/// The lobby's AddFriendDialog (AddFriendDialog.cfg: a 190-wide input over two 100-wide buttons).
+const LOBBY_ADD_FRIEND_FRAME: [f32; 4] = [385.0, 324.0, 638.0, 443.0];
 /// The lobby's dialogs laid out by GenericDialog.cfg around a list (measured from the lobby's frames at 1024 x 768):
 /// the frame, its list and its buttons. The adapter dialog (ChooseNetworkAdapterDialog.cfg: a 500 x 150 Name / IP
 /// list over Activate and Cancel, 100 wide, 20 apart), the connect dialog (EELobbyConnectDialog.cfg: a 300 x 300
@@ -1129,15 +1132,45 @@ pub struct WonDialogsScreen {
     assets: Assets,
     texts: Texts,
     dialog: WonDialog,
+    /// the toolkit fonts the lobby's texts are laid out and drawn with (`won::fonts::lobby_text`)
+    fonts: FontCache,
 }
 
 impl WonDialogsScreen {
     pub fn new(assets: Assets, texts: Texts, dialog: WonDialog) -> Self {
-        WonDialogsScreen { assets, texts, dialog }
+        WonDialogsScreen { assets, texts, dialog, fonts: FontCache::default() }
+    }
+
+    /// The scale the frame is drawn at (the mono text is drawn where it is 1, see `won::fonts::lobby_text`).
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
+    /// A lobby text in `font` (its glyphs placed from the element's top-left), or iced's text without the faces.
+    fn lobby_text<'a, R: UiRenderer + 'static>(
+        &self,
+        content: &str,
+        font: LobbyFontId,
+        sy: f32,
+        color: Color,
+    ) -> Element<'a, Message, R> {
+        let lobby = self.assets.fonts.get(font);
+        match won_fonts::lobby_text(&self.fonts, lobby, sy, content, color) {
+            Some(t) => t.into(),
+            None => text(content.to_owned())
+                .size(lobby.px(sy) as f32)
+                .font(theme::sans(if lobby.bold {
+                    iced_core::font::Weight::Bold
+                } else {
+                    iced_core::font::Weight::Normal
+                }))
+                .color(color)
+                .into(),
+        }
     }
 
     pub fn from_snapshot(assets: Assets, snapshot: Snapshot) -> Self {
-        WonDialogsScreen { assets, texts: snapshot.texts, dialog: snapshot.dialog }
+        WonDialogsScreen { assets, texts: snapshot.texts, dialog: snapshot.dialog, fonts: FontCache::default() }
     }
 
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
@@ -1542,23 +1575,7 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let won = &self.assets.won;
-        let [left, top, right, _] = frame;
-        layers.push(place_design(frame, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
-        layers.push(place_design(
-            [left + 30.0, top + 9.0, right - 57.0, top + 29.0],
-            size,
-            text(title.to_owned())
-                .size((15.0 * sy).max(10.0))
-                .font(theme::sans(iced_core::font::Weight::Bold))
-                .color(Color::WHITE),
-        ));
-        layers.push(place_design(
-            [right - 51.0, top + 9.0, right - 31.0, top + 29.0],
-            size,
-            WonSpriteButton::new(won.close_button.clone(), Some(close)),
-        ));
-        layers.push(place_design([left + 25.0, top + 33.0, right - 56.0, top + 36.0], size, EtchedSeparator));
+        self.push_list_dialog_frame(layers, frame, title, Some(close), size, sx, sy);
     }
 
     /// GenericDialog.cfg's frame as the lobby draws it around a list dialog (measured at 1024 x 768): the dialog
@@ -1578,11 +1595,10 @@ impl WonDialogsScreen {
         let won = &self.assets.won;
         let [left, top, right, _] = frame;
         layers.push(place_design(frame, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
-        let title_px = (16.0 * sy).max(10.0);
         layers.push(place_design(
             [left + 30.0, top + 8.0, right - 57.0, top + 28.0],
             size,
-            text(title.to_owned()).size(title_px).font(theme::sans(iced_core::font::Weight::Bold)).color(Color::WHITE),
+            self.lobby_text(title, LobbyFontId::Title, sy, Color::WHITE),
         ));
         if let Some(close) = close {
             layers.push(place_design(
@@ -1607,11 +1623,12 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) }));
+        // the lobby's InputBox: a 2-pixel sunken bevel
+        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
         let input = text_input("", value)
             .on_input(on_input)
             .on_submit(on_submit)
-            .size((12.0 * sy).max(9.0))
+            .size(LobbyFonts::installed().get(LobbyFontId::Default).px(sy) as f32)
             .font(theme::sans(iced_core::font::Weight::Normal))
             .padding([2.0 * sy, 5.0 * sx])
             .style(|_, _| text_input::Style {
@@ -1654,10 +1671,12 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
+        let medium = self.assets.fonts.get(LobbyFontId::Medium);
+        let width = theme::scale_rect(rect, size).width;
         let btn: Element<'a, Message, R> =
-            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), px, sx, sy)
+            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), medium.px(sy) as f32, sx, sy)
                 .translucent(true)
+                .lobby_font(&self.fonts, medium, sy, width)
                 .on_press_maybe(on_press)
                 .into();
         layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
@@ -1681,27 +1700,27 @@ impl WonDialogsScreen {
             &d.name_input,
             Message::LanNameChanged,
             Message::LanNameOk,
-            [407.0, 364.0, 617.0, 386.0],
+            [407.0, 363.0, 617.0, 384.0],
             size,
             sx,
             sy,
         );
         let ok = d.is_valid().then_some(Message::LanNameOk);
-        self.push_lobby_button(layers, "won_lan_name_ok", &t.ok, ok, [407.0, 393.0, 507.0, 423.0], size, sx, sy);
+        self.push_lobby_button(layers, "won_lan_name_ok", &t.ok, ok, [407.0, 394.0, 507.0, 423.0], size, sx, sy);
         self.push_lobby_button(
             layers,
             "won_lan_name_cancel",
             &t.cancel,
             Some(Message::LanNameCancel),
-            [517.0, 393.0, 617.0, 423.0],
+            [517.0, 394.0, 617.0, 423.0],
             size,
             sx,
             sy,
         );
     }
 
-    /// The lobby's LANPortDialog: the port's label and input on one row, the two rule lines under them, OK / Cancel;
-    /// measured from the lobby's frame at 1024 x 768.
+    /// The lobby's LANPortDialog, measured from its frame at 1024 x 768: the label beside a 2-pixel sunken input,
+    /// the two instruction lines 21 pixels apart, OK and Cancel under them.
     fn push_lan_port<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1711,14 +1730,13 @@ impl WonDialogsScreen {
         sy: f32,
     ) {
         let t = &self.texts;
-        let [left, top, right, _] = LOBBY_PORT_FRAME;
+        let [left, top, _, _] = LOBBY_PORT_FRAME;
         self.push_lobby_frame(layers, LOBBY_PORT_FRAME, &t.lan_port_title, Message::LanPortCancel, size, sx, sy);
-        let body_px = (12.0 * sy).max(9.0);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let line = |y: f32| [left + 30.0, top + y, left + 280.0, top + y + 18.0];
         layers.push(place_design(
-            [left + 30.0, top + 36.0, left + 127.0, top + 58.0],
+            [left + 30.0, top + 39.0, left + 131.0, top + 60.0],
             size,
-            container(text(t.broadcast_port.clone()).size(body_px).font(font_norm).color(Color::WHITE))
+            container(self.lobby_text(&t.broadcast_port, LobbyFontId::Default, sy, Color::WHITE))
                 .height(Length::Fill)
                 .align_y(alignment::Vertical::Center),
         ));
@@ -1728,29 +1746,25 @@ impl WonDialogsScreen {
             &d.port_input,
             Message::LanPortChanged,
             Message::LanPortOk,
-            [left + 131.0, top + 36.0, left + 259.0, top + 58.0],
+            [left + 135.0, top + 39.0, left + 267.0, top + 60.0],
             size,
             sx,
             sy,
         );
         layers.push(place_design(
-            [left + 30.0, top + 63.0, right - 20.0, top + 101.0],
+            line(70.0),
             size,
-            column![
-                text(t.port_instructions1.clone()).size(body_px).font(font_norm).color(Color::WHITE),
-                text(format!("{}{}", t.port_instructions2, d.game_port))
-                    .size(body_px)
-                    .font(font_norm)
-                    .color(Color::WHITE),
-            ],
+            self.lobby_text(&t.port_instructions1, LobbyFontId::Default, sy, Color::WHITE),
         ));
+        let second = format!("{}{}", t.port_instructions2, d.game_port);
+        layers.push(place_design(line(91.0), size, self.lobby_text(&second, LobbyFontId::Default, sy, Color::WHITE)));
         let ok = d.is_valid().then_some(Message::LanPortOk);
         self.push_lobby_button(
             layers,
             "won_lan_port_ok",
             &t.ok,
             ok,
-            [left + 43.0, top + 113.0, left + 143.0, top + 142.0],
+            [left + 43.0, top + 122.0, left + 143.0, top + 151.0],
             size,
             sx,
             sy,
@@ -1760,7 +1774,7 @@ impl WonDialogsScreen {
             "won_lan_port_cancel",
             &t.cancel,
             Some(Message::LanPortCancel),
-            [left + 159.0, top + 113.0, left + 259.0, top + 142.0],
+            [left + 159.0, top + 122.0, left + 259.0, top + 151.0],
             size,
             sx,
             sy,
@@ -1827,6 +1841,8 @@ impl WonDialogsScreen {
         layers.push(place_rect(body, modal_rect));
     }
 
+    /// The lobby's AddFriendDialog (AddFriendDialog.cfg in GenericDialog.cfg), measured from its frame at 1024 x 768:
+    /// the prompts' title, close button and rule, the name input (a 2-pixel sunken bevel) and OK / Cancel under it.
     fn push_add_friend<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1835,69 +1851,39 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let won = &self.assets.won;
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (13.0 * sy).max(9.0);
-        let body_px = (12.0 * sy).max(9.0);
-        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
-        // Authentic `AddFriendDialog.cfg` + `GenericDialog.cfg` bounds at 1024x768 (`[385, 324, 638, 443]`).
-        let modal_rect = theme::scale_rect([385.0, 324.0, 638.0, 443.0], size);
-        layers.push(place_rect(NineSlicePanel::new(won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let close_btn: Element<'a, Message, R> =
-            WonSpriteButton::new(won.close_button.clone(), Some(Message::AddFriendCancel)).into();
-        layers.push(place_rect(
-            container(text(t.add_friend_title.clone()).size(title_px).font(font_bold).color(Color::WHITE))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center),
-            theme::scale_rect([415.0, 329.0, 588.0, 351.0], size),
-        ));
-        layers.push(place_rect(close_btn, theme::scale_rect([591.0, 330.0, 608.0, 347.0], size)));
-        layers.push(place_rect(Element::from(EtchedSeparator), theme::scale_rect([405.0, 351.0, 618.0, 353.0], size)));
-
-        layers.push(place_rect(
-            SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) },
-            theme::scale_rect([416.0, 364.0, 608.0, 384.0], size),
-        ));
-        let input = ProbeWrap::new(
-            "won_add_friend_input",
-            d.username_input.clone(),
-            text_input("", &d.username_input)
-                .on_input(Message::AddFriendChanged)
-                .on_submit(Message::AddFriendOk)
-                .size(body_px)
-                .font(font_norm)
-                .padding([2.0 * sy, 5.0 * sx])
-                .style(|_, _| text_input::Style {
-                    background: iced_core::Background::Color(Color::TRANSPARENT),
-                    border: iced_core::Border::default(),
-                    icon: Color::WHITE,
-                    placeholder: MUTED_TEXT,
-                    value: Color::WHITE,
-                    selection: Color::from_rgb8(49, 106, 197),
-                }),
+        self.push_lobby_frame(
+            layers,
+            LOBBY_ADD_FRIEND_FRAME,
+            &t.add_friend_title,
+            Message::AddFriendCancel,
+            size,
+            sx,
+            sy,
         );
-        layers.push(place_rect(input, theme::scale_rect([417.0, 365.0, 607.0, 383.0], size)));
-
-        let mut ok_w = WonButton::new(won.option_button.clone(), t.ok.clone(), btn_px, sx, sy).translucent(true);
-        if d.is_valid() {
-            ok_w = ok_w.on_press(Message::AddFriendOk);
-        }
-        let ok_btn: Element<'a, Message, R> = ProbeWrap::new("won_add_friend_ok", t.ok.clone(), ok_w).into();
-        let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
+        Self::push_lobby_input(
+            layers,
+            "won_add_friend_input",
+            &d.username_input,
+            Message::AddFriendChanged,
+            Message::AddFriendOk,
+            [415.0, 363.0, 608.0, 384.0],
+            size,
+            sx,
+            sy,
+        );
+        let ok = d.is_valid().then_some(Message::AddFriendOk);
+        self.push_lobby_button(layers, "won_add_friend_ok", &t.ok, ok, [407.0, 394.0, 507.0, 423.0], size, sx, sy);
+        self.push_lobby_button(
+            layers,
             "won_add_friend_cancel",
-            t.cancel.clone(),
-            WonButton::new(won.option_button.clone(), t.cancel.clone(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::AddFriendCancel),
-        )
-        .into();
-
-        layers.push(place_rect(ok_btn, theme::scale_rect([407.0, 394.0, 507.0, 423.0], size)));
-        layers.push(place_rect(cancel_btn, theme::scale_rect([517.0, 394.0, 617.0, 423.0], size)));
+            &t.cancel,
+            Some(Message::AddFriendCancel),
+            [517.0, 394.0, 617.0, 423.0],
+            size,
+            sx,
+            sy,
+        );
     }
 
     /// The lobby's ChooseNetworkAdapterDialog: the Name / IP list (its header buttons, Name sorted ascending; the

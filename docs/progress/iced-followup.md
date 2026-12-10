@@ -373,6 +373,75 @@ family.
   `MessageBox` with their texts. The staging room's Load button (not in GameOptionsCtrl.cfg) and `BrowseGameFile` are
   gone: a saved game is the Game Type choice's file dialog.
 
+#### 5f. The non-text round (`iced9-parity`, 2026-12-09)
+
+Measured with `iced_compare.py --text-mask` (Windows, 1024 x 768, tolerance 8; total / in the text mask / non-text).
+The owner's pass for Phase 3: non-text under the limit and the text's style matching by eye.
+
+- **WON text weight: the cause.** The lobby's text is `ee_won_gui::platfont`'s, the logical font made without
+  smoothing (`ANTIALIASED = 0`, GDI's `DEFAULT_QUALITY`; coverage taken at 128), smoothed only on a scaled surface
+  (`for_scale`). iced drew the same Liberation face smoothed, and at guessed sizes (`12 * sy` where the lobby's
+  DefaultFont is 13 px, `14 * sy` for its 16-px TitleFont, ...): smoothed 13-15 px glyphs read heavier and their grey
+  fringes count as ink (ink B 20-50% over A). No render scale or double draw was involved. Fixed: `ToolkitFont::
+  mono_text` draws the placed glyphs once into a picture with the platform font without smoothing
+  (`ee_iced::MonoBitmap`, drawn Nearest on whole pixels, kept per text so it uploads once; CJK text stays glyph by
+  glyph); `won::fonts::lobby_text` / `lobby_label` give a lobby text in a named lobby font, mono where the lobby is
+  drawn 1:1. WonButton / WonCheck / WonCombo take `lobby_font`; the LAN, staging, dialogs and Internet screens use
+  the lobby's named fonts (MediumFont buttons, TitleFont titles, BoldFont room label and headings, DefaultFont
+  text). The font audit reads the WON screens' text on a scaled frame (at 1:1 it is a picture).
+- **The LAN list's columns** are the lobby's (`srvlistctl.rs` `paint_column`): Starting Epoch and Map Type from the
+  game's options (`lanview::LanGame::options`, the lobby's `GetEpochText` / `EELobbyGetMapTypeText`; the generator's
+  display name through `ee_sim::rmap::object::generator_display_name`), the password icon and the details arrow,
+  the skill icon, the bold name 5 in, players centred, 18-pixel rows from the list's corner 2 in; the Skill header's
+  rule through the filter row; header texts 12 in, 6 down.
+- **The prompts** (LAN name, port, add friend, the LAN password) in GenericDialog's measured frame (title 8 down,
+  rule 27 down, the input's 2-pixel sunken bevel, buttons 29 tall); the port prompt's rows; the message box's frame
+  top; the Internet lobby's Users / Friends tabs 29 tall.
+- **The MP pause menu (24.6%)** was not drawn in its capture: its 640 x 480 parchment uploaded on iced_wgpu's worker
+  and the halted multiplayer game draws a frame or two a second, so the frames captured had no menu while the
+  graphics thread had drawn Hud + PauseMenu for seconds. The menu preloads its parchment; the fixture reports
+  `iced_drawn <frames> <screens>` and lan_game.py waits for three frames drawn with the menu after the pointer moves.
+- **Post-game timeline** (2.68% non-text in the 07:46 reference run) is the game's data, not the screen: the iced
+  exercise releases the halt before the exit and the quit runs at the local server's latest communications tick,
+  which ran on in real time while the simulation was halted, so each run's game ends at another game time (2:43 vs
+  3:28: other samples, another axis). Kept halted, the exit never completes (tried and reverted). In this round's
+  gate run the two ends happened to fall close (1.35% total, 0.54% non-text); a deterministic summary needs a
+  test-profile hold of the communications tick too. The pointer now moves off the tabs before each page's capture
+  (an iced click left it on the tab, whose help showed).
+- **Measured** (`gates.sh --iced` captures with `--text-mask`; before: the 5d / 07:46 reference runs; total / text /
+  non-text):
+
+  | milestone | before | after | style |
+  |---|---|---|---|
+  | host-internet-lobby | 2.09 / 1.38 / 0.71 | 1.27 / 0.76 / 0.51 | matches (mono, lobby fonts) |
+  | host-lobby-options | 2.55 / 2.41 / 0.14 | 1.48 / 1.34 / 0.14 | matches |
+  | joiner-lan-password | 3.11 / 1.21 / 1.90 | 1.35 / 0.55 / 0.80 | matches |
+  | joiner-dialog-error | 3.21 / 1.24 / 1.97 | 1.33 / 0.61 / 0.73 | matches |
+  | joiner-lan-list | 1.33 / 1.01 / 0.33 | 0.73 / 0.46 / 0.27 | matches |
+  | host-dialog-add-friend | 2.37 / 1.50 / 0.87 | 1.36 / 0.81 / 0.56 | matches |
+  | host-dialog-lan-name | 2.87 / 2.37 / 0.51 | 1.55 / 1.40 / 0.14 | matches |
+  | host-dialog-lan-port | 4.48 / 2.75 / 1.72 | 1.87 / 1.37 / 0.50 | matches |
+  | host-dialog-adapter | 2.16 / 1.98 / 0.18 | 1.54 / 1.36 / 0.18 | matches |
+  | host-staging-host / -ready / joiner | 2.58 / 2.86 / 2.61 | 1.87 / 2.13 / 1.86 (non-text 0.21 / 0.43 / 0.27) | matches |
+  | host-lobby-help | 4.11 / 3.90 / 0.22 | 2.35 / 2.13 / 0.22 | matches (size, mono) |
+  | host-internet-create-account | 2.88 / 2.60 / 0.28 | 1.95 / 1.68 / 0.28 | matches |
+  | host-pause-menu-mp | 24.63 / 1.92 / 22.71 | 1.12 / 0.83 / 0.28 | matches |
+  | post-game-timeline | 4.65 / 1.97 / 2.68 | 1.35 / 0.80 / 0.54 | matches (see above) |
+  | campaign-scenario | 2.39 / 2.24 / 0.15 | 2.32 / 2.23 / 0.09 | matches |
+  | civ-builder / -load / -name / -save | 3.51 / 3.47 / 3.18 / 3.42 | 3.31 / 2.79 / 2.13 / 2.74 (non-text 0.75 / 0.94 / 0.80 / 0.83) | matches |
+  | editor-tech-tab | 7.53 / 5.88 / 1.65 | 2.06 / 1.78 / 0.28 | matches |
+  | scenario-intro / -hints / -history | 5.10 / 2.75 / 12.44 | 5.10 / 2.75 / 9.21 (non-text 0.52 / 0.52 / 0.49) | matches |
+
+  WON gate 31/33 PASS (was 15/33 at a864d326e; left: host-lobby-help, host-staging-ready, text only); iced gate
+  fails only on text-dominated milestones (every non-text under 1%); tour 8/8. The civ / editor-tech / intro gains
+  are other lanes' merges (fix-scen-records, iced7/8), measured here.
+- **Left:** text rasterization on the dense pages (scenario intro history 8.7% in the text mask: the same lines,
+  breaks and style); the WON login / Internet labels drawn by iced's `text` (lobby sizes now, still smoothed: their
+  containers centre on the text's own size); civ dialogs' 0.8-0.9% non-text (the toolkit's bottom bitmaps a pixel
+  lower and the game pointer where each run's click left it).
+- Found on the way: origin/rust from bee807d73 did not build on Windows (`text_mode` unix-only); fixed on rust by
+  18c67f146 (this branch's own fix replaced by it at the merge).
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then

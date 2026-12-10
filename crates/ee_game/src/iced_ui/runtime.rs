@@ -106,10 +106,10 @@ impl Screen {
             Screen::LanLobby(s) => s.preload_images(),
             Screen::WonInternet(s) => s.preload_images(),
             Screen::WonStaging(s) => s.preload_images(),
+            Screen::PauseMenu(s) => s.preload_images(),
             // no full-screen picture (dialogs, the HUD, the editors), or screens whose large pictures are
             // preloaded via `Runtime::preload_images_for` from cached shared assets (editors, WON dialogs)
-            Screen::PauseMenu(_)
-            | Screen::ChatLog(_)
+            Screen::ChatLog(_)
             | Screen::Hud(_)
             | Screen::Diplomacy(_)
             | Screen::ScenarioEditor(_)
@@ -178,6 +178,9 @@ impl Screen {
             Screen::ScenarioEditor(s) => s.set_render_scale(scale),
             Screen::Settings(s) => s.set_render_scale(scale),
             Screen::WonStaging(s) => s.set_render_scale(scale),
+            Screen::LanLobby(s) => s.set_render_scale(scale),
+            Screen::WonDialogs(s) => s.set_render_scale(scale),
+            Screen::WonInternet(s) => s.set_render_scale(scale),
             Screen::Hud(s) => s.set_render_scale(scale),
             Screen::ScenarioIntro(s) => s.set_render_scale(scale),
             Screen::Splash(s) => s.set_render_scale(scale),
@@ -1385,7 +1388,10 @@ pub fn draw_frame() {
             _ => Vec::new(),
         };
         let drawn_top = stack.last().copied();
+        let drawn: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();
         mailbox(|m| {
+            m.drawn = drawn;
+            m.drawn_frames += 1;
             if m.stack.last().copied() == drawn_top {
                 m.outbox.extend(sent);
                 // Preserve synchronous focus update if a newer left-click arrived while this frame was drawing.

@@ -17,6 +17,8 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
+use super::toolkit_text::FontCache;
+use super::won::fonts::{LobbyFontId, LobbyFonts};
 use super::won::skin::{
     self, place_design, place_in_tab_bg, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck,
     WonSkinAssets, WonSpriteButton,
@@ -1101,16 +1103,18 @@ pub type Action = WonInternetAction;
 #[derive(Clone)]
 pub struct Assets {
     pub(super) won: WonSkinAssets,
+    /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `won::fonts`).
+    fonts: LobbyFonts,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { won: WonSkinAssets::synthetic() }
+        Assets { won: WonSkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { won: WonSkinAssets::load()? })
+        Ok(Assets { won: WonSkinAssets::load()?, fonts: LobbyFonts::installed() })
     }
 }
 
@@ -1126,6 +1130,8 @@ pub struct WonRootScreen {
     chat_input: String,
     tou_return_view: WonSubView,
     credits_return_view: WonSubView,
+    /// the toolkit fonts the lobby's texts are laid out and drawn with (`won::fonts::lobby_text`)
+    fonts: FontCache,
 }
 
 /// View helper for rendering the WON Account / Login & Create Account screens.
@@ -1139,6 +1145,46 @@ pub struct WonInternetLobbyView<'a> {
 }
 
 impl WonRootScreen {
+    /// The scale the frame is drawn at (the mono text is drawn where it is 1, see `won::fonts::lobby_text`).
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
+    /// A lobby text in `font` (its glyphs placed from the element's top-left, `won::fonts::lobby_text`), or iced's
+    /// text without the faces.
+    fn lobby_text<'a, R: UiRenderer + 'static>(
+        &self,
+        content: &str,
+        font: LobbyFontId,
+        sy: f32,
+        color: Color,
+    ) -> Element<'a, Message, R> {
+        let lobby = self.assets.fonts.get(font);
+        match super::won::fonts::lobby_text(&self.fonts, lobby, sy, content, color) {
+            Some(t) => t.into(),
+            None => text(content.to_owned())
+                .size(lobby.px(sy) as f32)
+                .font(theme::sans(if lobby.bold {
+                    iced_core::font::Weight::Bold
+                } else {
+                    iced_core::font::Weight::Normal
+                }))
+                .color(color)
+                .into(),
+        }
+    }
+
+    /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`won::fonts::lobby_label`).
+    fn option_button(&self, label: impl Into<String>, sx: f32, sy: f32) -> WonButton<Message> {
+        let medium = self.assets.fonts.get(LobbyFontId::Medium);
+        WonButton::new(self.assets.won.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
+            &self.fonts,
+            medium,
+            sy,
+            f32::INFINITY,
+        )
+    }
+
     /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
         self.assets.won.preload_images()
@@ -1147,6 +1193,7 @@ impl WonRootScreen {
     pub fn new(assets: Assets, snapshot: WonInternetSnapshot) -> Self {
         let login_form = LoginForm { username: snapshot.username.clone(), ..LoginForm::default() };
         WonRootScreen {
+            fonts: FontCache::default(),
             assets,
             snapshot,
             login_form,
@@ -1773,9 +1820,9 @@ impl WonRootScreen {
         let t = &self.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
-        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Left translucent WON panel: active mode heading, connection status, Login action
         layers.push(place_in_tab_bg(
@@ -1799,10 +1846,7 @@ impl WonRootScreen {
         layers.push(place_in_tab_bg(ly.root_left_panel, tab_bg, size, left_body));
 
         let enter_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.login.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::EnterInternetMode)
-                .into();
+            self.option_button(t.login.as_str(), sx, sy).translucent(true).on_press(Message::EnterInternetMode).into();
         layers.push(place_in_tab_bg(
             ly.root_enter_btn,
             tab_bg,
@@ -1859,8 +1903,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         self.push_login_top_left_and_options(layers, size, sx, sy, probed);
 
@@ -1922,9 +1967,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
-        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
         // 1. Top-left panel: `InitFailedCtrl` when init failed, else `LoginCtrl`
@@ -1952,11 +1997,12 @@ impl<'a> WonLoginView<'a> {
                 size,
                 desc,
             ));
-            let retry_btn: Element<'a, Message, R> =
-                WonButton::new(won.option_button.clone(), t.retry.as_str(), btn_px, sx, sy)
-                    .translucent(true)
-                    .on_press(Message::RetryInit)
-                    .into();
+            let retry_btn: Element<'a, Message, R> = self
+                .screen
+                .option_button(t.retry.as_str(), sx, sy)
+                .translucent(true)
+                .on_press(Message::RetryInit)
+                .into();
             layers.push(place_design(
                 ly.init_retry_btn,
                 size,
@@ -2002,7 +2048,8 @@ impl<'a> WonLoginView<'a> {
             let create_btn: Element<'a, Message, R> = maybe_probe(
                 "won_login_create",
                 t.create_new_user.clone(),
-                WonButton::new(won.option_button.clone(), t.create_new_user.as_str(), btn_px, sx, sy)
+                self.screen
+                    .option_button(t.create_new_user.as_str(), sx, sy)
                     .translucent(true)
                     .on_press(Message::OpenCreateAccount)
                     .into(),
@@ -2011,7 +2058,8 @@ impl<'a> WonLoginView<'a> {
             let login_btn: Element<'a, Message, R> = maybe_probe(
                 "won_login_submit",
                 t.login.clone(),
-                WonButton::new(won.option_button.clone(), t.login.as_str(), btn_px, sx, sy)
+                self.screen
+                    .option_button(t.login.as_str(), sx, sy)
                     .translucent(true)
                     .disabled(!can_login)
                     .on_press(Message::SubmitLogin)
@@ -2090,10 +2138,7 @@ impl<'a> WonLoginView<'a> {
         ));
 
         let lost_pw_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.lost_password.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .disabled(init_failed)
-                .into();
+            self.screen.option_button(t.lost_password.as_str(), sx, sy).translucent(true).disabled(init_failed).into();
         layers.push(place_design(
             ly.btn_lost_password,
             size,
@@ -2101,28 +2146,23 @@ impl<'a> WonLoginView<'a> {
         ));
 
         let help_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.help.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::OpenTou)
-                .into();
+            self.screen.option_button(t.help.as_str(), sx, sy).translucent(true).on_press(Message::OpenTou).into();
         layers.push(place_design(ly.btn_help, size, maybe_probe("won_login_tou", t.help.clone(), help_btn)));
 
         let lost_user_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.lost_username.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .disabled(init_failed)
-                .into();
+            self.screen.option_button(t.lost_username.as_str(), sx, sy).translucent(true).disabled(init_failed).into();
         layers.push(place_design(
             ly.btn_lost_username,
             size,
             maybe_probe("won_login_lost_username", t.lost_username.clone(), lost_user_btn),
         ));
 
-        let motd_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.announcements.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::OpenRootOverview)
-                .into();
+        let motd_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.announcements.as_str(), sx, sy)
+            .translucent(true)
+            .on_press(Message::OpenRootOverview)
+            .into();
         layers.push(place_design(
             ly.btn_announcements,
             size,
@@ -2144,9 +2184,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
-        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
         // 4. Bottom status bar: `LoginStatusCtrl` ("Status", status message, "Other Multiplayer", "Back")
@@ -2169,20 +2209,22 @@ impl<'a> WonLoginView<'a> {
             container(status_row).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center),
         ));
 
-        let lan_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.other_multiplayer.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::SelectRootTab(RootTab::Lan))
-                .into();
+        let lan_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.other_multiplayer.as_str(), sx, sy)
+            .translucent(true)
+            .on_press(Message::SelectRootTab(RootTab::Lan))
+            .into();
         let lan_el: Element<'a, Message, R> =
             if probed { ProbeWrap::new("won_tab_lan", t.other_multiplayer.clone(), lan_btn).into() } else { lan_btn };
         layers.push(place_design(ly.btn_other_multiplayer, size, lan_el));
 
-        let back_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.back.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::BackToMainMenu)
-                .into();
+        let back_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.back.as_str(), sx, sy)
+            .translucent(true)
+            .on_press(Message::BackToMainMenu)
+            .into();
         let back_el: Element<'a, Message, R> =
             if probed { ProbeWrap::new("won_bottom_back", t.back.clone(), back_btn).into() } else { back_btn };
         layers.push(place_design(ly.btn_back, size, back_el));
@@ -2202,9 +2244,8 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (11.0 * sy).max(8.5);
-        let btn_px = (12.0 * sy).round().clamp(9.0, 16.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `LoginScreen.cfg`: left panels (`LoginCtrl` + `GettingStartedCtrl`) and bottom `LoginStatusCtrl`
         // stay visible while `RightPanel` swaps `MOTDCtrl` for `CreateAccountCtrl`.
@@ -2250,7 +2291,8 @@ impl<'a> WonLoginView<'a> {
         let submit_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_create_submit",
             t.create.clone(),
-            WonButton::new(won.option_button.clone(), t.create.as_str(), btn_px, sx, sy)
+            self.screen
+                .option_button(t.create.as_str(), sx, sy)
                 .translucent(true)
                 .disabled(!can_create)
                 .on_press(Message::SubmitCreateAccount),
@@ -2261,16 +2303,16 @@ impl<'a> WonLoginView<'a> {
         layers.push(place_design(
             [527.0, 199.0, 862.0, 218.0],
             size,
-            text(t.create_title.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            self.screen.lobby_text(&t.create_title, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
         ));
+        // the labels in DefaultFont (mono at 1:1), centred on their 22-pixel rows; the descriptions from their tops
         let lbl = |s: &'a str| -> Element<'a, Message, R> {
-            container(text(s).size(body_px).font(font_norm).color(Color::WHITE))
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center)
+            container(self.screen.lobby_text(s, LobbyFontId::Default, sy, Color::WHITE))
+                .padding(iced_core::Padding { top: (3.0 * sy).round(), ..iced_core::Padding::ZERO })
                 .into()
         };
         let desc = |s: &'a str| -> Element<'a, Message, R> {
-            text(s).size(body_px).font(font_norm).color(Color::WHITE).into()
+            self.screen.lobby_text(s, LobbyFontId::Default, sy, Color::WHITE)
         };
 
         // Row 1: Username
@@ -2390,9 +2432,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
-        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `TOUDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
         self.push_login_layers(layers, size, sx, sy, false);
@@ -2440,7 +2482,8 @@ impl<'a> WonLoginView<'a> {
         let accept_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_tou_accept",
             t.accept.clone(),
-            WonButton::new(won.option_button.clone(), t.accept.as_str(), btn_px, sx, sy)
+            self.screen
+                .option_button(t.accept.as_str(), sx, sy)
                 .translucent(true)
                 .disabled(!s.create_account_form.tou_accepted)
                 .on_press(Message::AcceptTou),
@@ -2449,9 +2492,7 @@ impl<'a> WonLoginView<'a> {
         let decline_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_tou_decline",
             t.reject.clone(),
-            WonButton::new(won.option_button.clone(), t.reject.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::DeclineTou),
+            self.screen.option_button(t.reject.as_str(), sx, sy).translucent(true).on_press(Message::DeclineTou),
         )
         .into();
 
@@ -2486,9 +2527,9 @@ impl<'a> WonLoginView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let title_px = (14.0 * sy).max(10.0);
-        let body_px = (12.0 * sy).max(9.0);
-        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        // the lobby's TitleFont and DefaultFont (`won::fonts`)
+        let title_px = self.screen.assets.fonts.get(LobbyFontId::Title).px(sy) as f32;
+        let body_px = self.screen.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
 
         // Authentic `CreditsDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame) over live `LoginScreen`
         self.push_login_layers(layers, size, sx, sy, false);
@@ -2526,9 +2567,7 @@ impl<'a> WonLoginView<'a> {
         let close_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_credits_close",
             t.close.clone(),
-            WonButton::new(won.option_button.clone(), t.close.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::CloseCredits),
+            self.screen.option_button(t.close.as_str(), sx, sy).translucent(true).on_press(Message::CloseCredits),
         )
         .into();
 
@@ -2685,7 +2724,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let btn_font_px = (13.0 * sy).round().clamp(9.0, 18.0);
 
         // 1. Top `ServerListCtrl`: 2px sunken translucent frame + 7-column header + game rows
         layers.push(place_in_tab_bg(
@@ -2695,6 +2733,17 @@ impl<'a> WonInternetLobbyView<'a> {
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
         layers.push(place_in_tab_bg([11.0, 106.0, 1013.0, 156.0], tab_bg, size, self.view_main_server_header(sx, sy)));
+        // the Skill header's own 1-pixel rule down its left side, through the filter row (`ServerListCtrl.cfg`)
+        let skill_x = 11.0 + lan.col_icon_w;
+        layers.push(place_in_tab_bg(
+            [skill_x, 106.0, skill_x + 1.0, 156.0],
+            tab_bg,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style { background: Some(Color::WHITE.into()), ..Default::default() }),
+        ));
 
         let visible = s.snapshot.filtered_games();
         let mut rows_col = column![].spacing(2.0 * sy).width(Length::Fill);
@@ -2750,14 +2799,13 @@ impl<'a> WonInternetLobbyView<'a> {
         // Bottom-left `Games: 0 (0)` summary + Join Game / Host Game / Refresh List buttons
         let count = visible.len().to_string();
         let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &count]);
+        // the summary label's text (DefaultFont) 2 below the label's top, as on the LAN screen
         layers.push(place_in_tab_bg(
             [14.0, 360.0, 180.0, 378.0],
             tab_bg,
             size,
-            container(text(summary).size((12.0 * sy).max(9.0)).font(font_norm).color(Color::WHITE))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center),
+            container(s.lobby_text(&summary, LobbyFontId::Default, sy, Color::WHITE))
+                .padding(iced_core::Padding { top: (2.0 * sy).round(), ..iced_core::Padding::ZERO }),
         ));
 
         let can_join =
@@ -2765,7 +2813,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_join",
             t.join_game.clone(),
-            WonButton::new(won.option_button.clone(), t.join_game.as_str(), btn_font_px, sx, sy)
+            self.screen
+                .option_button(t.join_game.as_str(), sx, sy)
                 .translucent(true)
                 .disabled(!can_join)
                 .on_press_maybe(can_join.then_some(Message::JoinSelectedGame)),
@@ -2774,15 +2823,14 @@ impl<'a> WonInternetLobbyView<'a> {
         let host_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_host",
             t.host_game.clone(),
-            WonButton::new(won.option_button.clone(), t.host_game.as_str(), btn_font_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::HostGame),
+            self.screen.option_button(t.host_game.as_str(), sx, sy).translucent(true).on_press(Message::HostGame),
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_refresh",
             t.refresh_list.clone(),
-            WonButton::new(won.option_button.clone(), t.refresh_list.as_str(), btn_font_px, sx, sy)
+            self.screen
+                .option_button(t.refresh_list.as_str(), sx, sy)
                 .translucent(true)
                 .on_press(Message::RefreshGames),
         )
@@ -2798,21 +2846,20 @@ impl<'a> WonInternetLobbyView<'a> {
             size,
             SunkenFrame3D { thickness: 2.0, fill: None },
         ));
-        let change_room_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.change_room.as_str(), (11.5 * sy).max(9.0), sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .on_press(Message::OpenCreateRoomModal)
-                .into();
+        let change_room_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.change_room.as_str(), sx, sy)
+            .translucent(true)
+            .single_line(true)
+            .on_press(Message::OpenCreateRoomModal)
+            .into();
         layers.push(place_in_tab_bg([14.0, 388.0, 138.0, 403.0], tab_bg, size, change_room_btn));
         layers.push(place_in_tab_bg(
             [144.0, 387.0, 975.0, 403.0],
             tab_bg,
             size,
-            container(text(t.disconnected.as_str()).size((11.5 * sy).max(9.0)).font(font_norm).color(Color::WHITE))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center),
+            // the room label (RoomLabelCtrl.cfg: BoldFont)
+            s.lobby_text(&t.disconnected, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         let arrow_box = |glyph: &'static str| -> Element<'a, Message, R> {
             container(text(glyph).size((9.0 * sy).max(7.0)).font(font_bold).color(Color::from_rgb8(200, 200, 200)))
@@ -2885,7 +2932,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let send_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_chat_send",
             t.send.clone(),
-            WonButton::new(won.option_button.clone(), t.send.as_str(), (11.5 * sy).round().clamp(9.0, 15.0), sx, sy)
+            self.screen
+                .option_button(t.send.as_str(), sx, sy)
                 .translucent(true)
                 .single_line(true)
                 .disabled(s.chat_input.trim().is_empty())
@@ -2895,28 +2943,22 @@ impl<'a> WonInternetLobbyView<'a> {
         layers.push(place_in_tab_bg([696.0, 664.0, 756.0, 685.0], tab_bg, size, send_btn));
 
         // 4. Bottom-right `UserListTabCtrl`: `Users` / `Friends` tabs + `tab_border` + user list + `Whisper` / `Ignore`
-        let tab_px = (12.0 * sy).max(9.0);
+        //    (measured at 1024 x 768: the tabs 29 tall, the border and the list under them)
         let friends_tab: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.friends.as_str(), tab_px, sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .into();
+            self.screen.option_button(t.friends.as_str(), sx, sy).translucent(true).single_line(true).into();
         let users_tab: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.users.as_str(), tab_px, sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .into();
-        layers.push(place_in_tab_bg([848.0, 412.0, 929.0, 435.0], tab_bg, size, friends_tab));
+            self.screen.option_button(t.users.as_str(), sx, sy).translucent(true).single_line(true).into();
+        layers.push(place_in_tab_bg([848.0, 412.0, 929.0, 439.0], tab_bg, size, friends_tab));
         layers.push(place_in_tab_bg(
-            [768.0, 434.0, 1015.0, 687.0],
+            [768.0, 438.0, 1015.0, 687.0],
             tab_bg,
             size,
             NineSlicePanel::new(won.tab_border.clone(), sx, sy),
         ));
-        layers.push(place_in_tab_bg([768.0, 410.0, 847.0, 435.0], tab_bg, size, users_tab));
+        layers.push(place_in_tab_bg([768.0, 410.0, 847.0, 439.0], tab_bg, size, users_tab));
 
         layers.push(place_in_tab_bg(
-            [773.0, 439.0, 1009.0, 648.0],
+            [773.0, 443.0, 1009.0, 648.0],
             tab_bg,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
@@ -2938,7 +2980,7 @@ impl<'a> WonInternetLobbyView<'a> {
             p_col = p_col.push(btn);
         }
         layers.push(place_in_tab_bg(
-            [775.0, 441.0, 1007.0, 646.0],
+            [775.0, 445.0, 1007.0, 646.0],
             tab_bg,
             size,
             scrollable(p_col).width(Length::Fill).height(Length::Fill),
@@ -2946,11 +2988,11 @@ impl<'a> WonInternetLobbyView<'a> {
 
         let has_remote_target = s.selected_player().is_some_and(|p| !p.is_local);
         let ignore_label = if s.selected_player().is_some_and(|p| p.is_ignored) { &t.unignore } else { &t.ignore };
-        let user_btn_px = (12.0 * sy).round().clamp(9.0, 15.0);
         let whisper_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_player_whisper",
             t.whisper.clone(),
-            WonButton::new(won.option_button.clone(), t.whisper.as_str(), user_btn_px, sx, sy)
+            self.screen
+                .option_button(t.whisper.as_str(), sx, sy)
                 .translucent(true)
                 .disabled(!has_remote_target)
                 .on_press_maybe(has_remote_target.then_some(Message::PrepareWhisperSelected)),
@@ -2959,7 +3001,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let ignore_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_player_ignore",
             ignore_label.clone(),
-            WonButton::new(won.option_button.clone(), ignore_label.as_str(), user_btn_px, sx, sy)
+            self.screen
+                .option_button(ignore_label.as_str(), sx, sy)
                 .translucent(true)
                 .disabled(!has_remote_target)
                 .on_press_maybe(has_remote_target.then_some(Message::ToggleIgnoreSelected)),
@@ -2976,16 +3019,18 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let won = &s.assets.won;
         let lan = &won.layout.lan;
-        let hdr_px = (12.0 * sy).max(8.0);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-
         let col_cell = |label: &'a str, w: Length, with_combo: bool| -> Element<'a, Message, R> {
             let hdr_bg = NineSlicePanel::new(won.header_button.frames[0].clone(), 1.0, 1.0);
-            let hdr_lbl = container(text(label).size(hdr_px).font(font_norm).color(Color::WHITE))
+            // the header button's text (DefaultFont) 12 in and 6 down, as on the LAN screen's list
+            let hdr_lbl = container(s.lobby_text(label, LobbyFontId::Default, sy, Color::WHITE))
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .padding([0.0, 4.0 * sx])
-                .align_y(alignment::Vertical::Center);
+                .clip(true)
+                .padding(iced_core::Padding {
+                    left: (12.0 * sx).round(),
+                    top: (6.0 * sy).round(),
+                    ..iced_core::Padding::ZERO
+                });
             let top_btn = container(Stack::new().push(hdr_bg).push(hdr_lbl))
                 .width(Length::Fill)
                 .height(Length::Fixed(27.0 * sy))
@@ -3040,8 +3085,6 @@ impl<'a> WonInternetLobbyView<'a> {
         font_norm: Font,
     ) -> Element<'a, Message, R> {
         let s = self.screen;
-        let won = &s.assets.won;
-        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
         let mut col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, room) in s.snapshot.rooms.iter().enumerate() {
             let selected = s.snapshot.selected_room == Some(idx);
@@ -3074,7 +3117,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let create_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_room_create",
             s.snapshot.texts.create_room.clone(),
-            WonButton::new(won.option_button.clone(), s.snapshot.texts.create_room.as_str(), btn_px, sx, sy)
+            self.screen
+                .option_button(s.snapshot.texts.create_room.as_str(), sx, sy)
                 .translucent(true)
                 .on_press(Message::OpenCreateRoomModal),
         )
@@ -3106,7 +3150,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let won = &s.assets.won;
         let t = &s.snapshot.texts;
         let visible = s.snapshot.filtered_games();
-        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
         let hdr_px = (11.0 * sy).round().clamp(8.5, 14.0);
 
         let filter_btn = |f: GameFilter, key: &'static str, label: &'a str| -> Element<'a, Message, R> {
@@ -3114,7 +3157,8 @@ impl<'a> WonInternetLobbyView<'a> {
             ProbeWrap::new(
                 key,
                 label,
-                WonButton::new(won.option_button.clone(), label, (10.5 * sy).round().clamp(8.5, 14.0), sx, sy)
+                self.screen
+                    .option_button(label, sx, sy)
                     .translucent(true)
                     .active(active)
                     .on_press(Message::SetGameFilter(f)),
@@ -3210,7 +3254,8 @@ impl<'a> WonInternetLobbyView<'a> {
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_join",
             t.join_game.clone(),
-            WonButton::new(won.option_button.clone(), t.join_game.as_str(), btn_px, sx, sy)
+            self.screen
+                .option_button(t.join_game.as_str(), sx, sy)
                 .translucent(true)
                 .disabled(!can_join)
                 .on_press_maybe(can_join.then_some(Message::JoinSelectedGame)),
@@ -3219,17 +3264,13 @@ impl<'a> WonInternetLobbyView<'a> {
         let host_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_host",
             t.host_game.clone(),
-            WonButton::new(won.option_button.clone(), t.host_game.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::HostGame),
+            self.screen.option_button(t.host_game.as_str(), sx, sy).translucent(true).on_press(Message::HostGame),
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_refresh",
             t.refresh.clone(),
-            WonButton::new(won.option_button.clone(), t.refresh.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::RefreshGames),
+            self.screen.option_button(t.refresh.as_str(), sx, sy).translucent(true).on_press(Message::RefreshGames),
         )
         .into();
 
@@ -3262,8 +3303,6 @@ impl<'a> WonInternetLobbyView<'a> {
         font_norm: Font,
     ) -> Element<'a, Message, R> {
         let s = self.screen;
-        let won = &s.assets.won;
-        let btn_px = (10.5 * sy).round().clamp(8.5, 14.0);
         let mut col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, p) in s.snapshot.players.iter().enumerate() {
             let selected = s.snapshot.selected_player == Some(idx);
@@ -3305,10 +3344,7 @@ impl<'a> WonInternetLobbyView<'a> {
             ProbeWrap::new(
                 key,
                 label,
-                WonButton::new(won.option_button.clone(), label, btn_px, sx, sy)
-                    .translucent(true)
-                    .disabled(msg.is_none())
-                    .on_press_maybe(msg),
+                self.screen.option_button(label, sx, sy).translucent(true).disabled(msg.is_none()).on_press_maybe(msg),
             )
             .into()
         };
@@ -3372,16 +3408,15 @@ impl<'a> WonInternetLobbyView<'a> {
 
     fn view_chat_panel<R: UiRenderer + 'static>(&self, sx: f32, sy: f32, font_norm: Font) -> Element<'a, Message, R> {
         let s = self.screen;
-        let won = &s.assets.won;
         let t = &s.snapshot.texts;
-        let btn_px = (10.5 * sy).round().clamp(8.5, 14.0);
         let chan_btn = |ch: Option<ChatChannel>, key: &'static str| -> Element<'a, Message, R> {
             let active = s.snapshot.chat_filter == ch;
             let label = t.channel(ch);
             ProbeWrap::new(
                 key,
                 label,
-                WonButton::new(won.option_button.clone(), label, btn_px, sx, sy)
+                self.screen
+                    .option_button(label, sx, sy)
                     .translucent(true)
                     .active(active)
                     .on_press(Message::SetChatFilter(ch)),
@@ -3441,9 +3476,7 @@ impl<'a> WonInternetLobbyView<'a> {
         let send_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_chat_send",
             t.send.clone(),
-            WonButton::new(won.option_button.clone(), t.send.as_str(), (11.5 * sy).round().clamp(9.0, 15.0), sx, sy)
-                .translucent(true)
-                .on_press(Message::SendChat),
+            self.screen.option_button(t.send.as_str(), sx, sy).translucent(true).on_press(Message::SendChat),
         )
         .into();
 
@@ -3478,7 +3511,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let btn_px = (12.5 * sy).round().clamp(9.0, 16.0);
 
         layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
@@ -3530,17 +3562,13 @@ impl<'a> WonInternetLobbyView<'a> {
         let confirm_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_create_room_confirm",
             t.create.clone(),
-            WonButton::new(won.option_button.clone(), t.create.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::ConfirmCreateRoom),
+            self.screen.option_button(t.create.as_str(), sx, sy).translucent(true).on_press(Message::ConfirmCreateRoom),
         )
         .into();
         let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_create_room_cancel",
             t.cancel.clone(),
-            WonButton::new(won.option_button.clone(), t.cancel.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::CancelLobbyModal),
+            self.screen.option_button(t.cancel.as_str(), sx, sy).translucent(true).on_press(Message::CancelLobbyModal),
         )
         .into();
 
@@ -3597,7 +3625,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
 
         layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
@@ -3620,7 +3647,8 @@ impl<'a> WonInternetLobbyView<'a> {
                 container(ProbeWrap::new(
                     key,
                     label,
-                    WonButton::new(won.option_button.clone(), label, btn_px, sx, sy)
+                    self.screen
+                        .option_button(label, sx, sy)
                         .translucent(true)
                         .active(active)
                         .on_press(Message::SelectAdminActionKind(kind)),
@@ -3647,17 +3675,13 @@ impl<'a> WonInternetLobbyView<'a> {
         let ok_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_admin_confirm",
             t.ok.clone(),
-            WonButton::new(won.option_button.clone(), t.ok.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::ConfirmAdminAction),
+            self.screen.option_button(t.ok.as_str(), sx, sy).translucent(true).on_press(Message::ConfirmAdminAction),
         )
         .into();
         let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_admin_cancel",
             t.cancel.clone(),
-            WonButton::new(won.option_button.clone(), t.cancel.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::CancelLobbyModal),
+            self.screen.option_button(t.cancel.as_str(), sx, sy).translucent(true).on_press(Message::CancelLobbyModal),
         )
         .into();
 
@@ -3714,7 +3738,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let modal_rect = won.layout.internet.lobby_modal;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
 
         layers.push(modal_backdrop());
         layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
@@ -3735,7 +3758,8 @@ impl<'a> WonInternetLobbyView<'a> {
             let remove_btn: Element<'a, Message, R> = ProbeWrap::new(
                 "won_bad_user_remove",
                 t.remove.clone(),
-                WonButton::new(won.option_button.clone(), t.remove.as_str(), btn_px, sx, sy)
+                self.screen
+                    .option_button(t.remove.as_str(), sx, sy)
                     .translucent(true)
                     .on_press(Message::RemoveBadUser(b.name.clone())),
             )
@@ -3756,9 +3780,7 @@ impl<'a> WonInternetLobbyView<'a> {
         let close_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_bad_users_close",
             t.close.clone(),
-            WonButton::new(won.option_button.clone(), t.close.as_str(), btn_px, sx, sy)
-                .translucent(true)
-                .on_press(Message::CancelLobbyModal),
+            self.screen.option_button(t.close.as_str(), sx, sy).translucent(true).on_press(Message::CancelLobbyModal),
         )
         .into();
 
