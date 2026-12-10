@@ -1932,7 +1932,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     0
                 }
                 EE_UNITS_CU_GET_INSURANCE => {
-                    let found = crate::tech::civ::tables().power(KCIV_POWER_INSURANCE).copied();
+                    let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
                     *pm::<crate::tech::civ::EeTechCivPower>(b as u64) = found.unwrap_or_default();
                     i64::from(found.is_some())
                 }
@@ -2474,9 +2474,9 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
             let t = crate::world::WorldRead::begin();
             let first =
                 crate::world::tech_view::NodeView::of(&t, b).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
-            i64::from(
-                crate::tech::civ::tables().power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology))),
-            )
+            i64::from(crate::tech::civ::with_tables(|t| {
+                t.power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology)))
+            }))
         }
         EE_UNITS_UH_CURRENT_PLAYER_ID => rec::with_read(|t| {
             crate::world::WorldView::global(t)?.current_player().map(|p| ulong(p.rts().get().mPlayerID))

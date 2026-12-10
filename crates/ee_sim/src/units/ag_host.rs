@@ -288,16 +288,10 @@ impl AgHost for AgGame {
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
-        let mut cur = crate::units::host_fwd::with_map(|m| {
-            m.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::map::tile_cursor::first)
+        crate::units::host_fwd::with_map(|m| {
+            m.tile(i64::from(x), i64::from(y)).map_or_else(Vec::new, |t| t.units().to_vec())
         })
-        .unwrap_or(0);
-        let mut out = Vec::new();
-        while cur != 0 {
-            out.push(crate::world::map::tile_cursor::unit(cur));
-            cur = crate::world::map::tile_cursor::next(cur);
-        }
-        out
+        .unwrap_or_default()
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         // `obj->IsPassableBy(by)` (unit_calls.rs)
