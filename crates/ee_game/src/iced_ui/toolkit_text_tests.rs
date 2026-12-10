@@ -288,7 +288,7 @@ fn a_mono_text_is_its_glyphs_drawn_whole_pixels_on_or_off() {
     let iced_core::image::Handle::Rgba { pixels, width, height, .. } = &b.handle else { panic!("an RGBA picture") };
     assert_eq!((*width as f32, *height as f32), (b.size.width, b.size.height));
     let mut on = 0;
-    for px in pixels.chunks_exact(4) {
+    for px in pixels.as_chunks::<4>().0 {
         match px[3] {
             0 => {}
             255 => {

@@ -162,7 +162,7 @@ impl ToolkitFont {
             draw_into(&self.mono, text, gx, gy, argb, false, 0, None, &mut pixels, pitch, w, h, TARGET_PREMULTIPLIED);
         }
         // the platform font's BGRA (alpha: on or off) as RGBA in the text's alpha
-        for px in pixels.chunks_exact_mut(4) {
+        for px in pixels.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
             px[3] = if px[3] != 0 { rgba[3] } else { 0 };
         }
