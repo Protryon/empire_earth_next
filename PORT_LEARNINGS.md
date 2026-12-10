@@ -46766,3 +46766,26 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   line of an LF file as CRLF and the reverse). The fix for unpushed commits: rebuild each commit's tree with the files'
   CRs stripped (`git hash-object -w` + `update-index --cacheinfo` in a temporary index, `commit-tree` on the same
   parent) rather than a rebase.
+
+## R4.5b step 6: the model cache by typed handle, GEModel deleted (r45j, 2026-12-10)
+
+- **Make the mutation a draw-state edit that hashes like the write.** The effects' UV scrolls and the tracer beam's
+  stretch wrote the loaded model's vertex array, and the Effects target rebuilt its dynamic mesh from it. Kept as a
+  frame-0 vertex edit in the root's `ModelDrawState` (push/pop for the kept scrolls and the stretch, a plain set for
+  the nuclear cloud's shift, which accumulates), applied when the mesh key is hashed and the mesh built, the key's
+  hash and the mesh are bit for bit those of the written array: one test writes the array and edits a copy and
+  compares both. A frame sharing frame 0's array shows the edit too (the shared frames alias arrays).
+- **Pin the replacement against the old object on the commit that adds it.** The cache's stored meshes and mesh keys
+  were compared with `EeGeModel`'s arrays (fixtures, shared frames, a second LOD, and the three retail models of the
+  retail differential, `EE_DATA_ROOT` pointing at an open tree) in the commit that added the cache; the comparison
+  went with `modobj.rs` in the next one.
+- **A leaf lock for the cache, no new lock order.** The sim thread references models (a unit's physical model) under
+  the World lock, and a load inserts collision geometry through the World. The cache's table lock is a leaf (nothing
+  is called under it: collision removals and renderer unregistrations are collected and done after it is released);
+  loads are serialized by their own lock, as the original manager's critical section serialized them. Before, the
+  sim's reference was a raw count increment with no lock at all.
+- **A handle that crosses an integer op interface is still typed at both ends.** The sim's host ops pass models as
+  `u64`; they carry `ModelHandle::to_raw` (0 none) and are decoded at once, and the records and the host table's
+  functions hold `Option<ModelHandle>` (8 bytes with a `NonZeroU32` generation, the size of the pointer it replaced).
+- **The tag walk is the record's.** `EE_UNITS_LF_POINT_MODEL` + `EE_UNITS_LF_PARENT` looped over model links in the
+  sim; one host call now returns the point's `ModelInfo::chain_at(frame)`, the same transforms in the same order.
