@@ -1023,8 +1023,9 @@ impl FillHost for GameFill<'_> {
     }
     fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
         let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
-        let name = ee_sim::world::unit_class_upgrade::with_upgrade(stats, |u| u.name().bytes_vec()).unwrap_or_default();
-        list_unit(out).set_name(&name);
+        // the held World's upgrade (no second World access from inside the fill)
+        let name = self.0.upgrade(stats).map_or(&[][..], |u| u.name().bytes());
+        list_unit(out).set_name(name);
     }
     fn select(&mut self, out: *mut EeGfxFillUnit) {
         super::ro_lists::select_unit(std::ptr::from_mut(list_unit(out)) as usize);
