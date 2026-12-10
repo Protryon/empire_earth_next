@@ -866,23 +866,79 @@ pub fn lobby_options() -> LobbyOptionsState {
     }
 }
 
-/// Updates a boolean flag in the WON lobby Options tab.
+/// The Options tab's check box of `flag` set to `value` as a person's click does: the lobby's own handler
+/// (`LobbyOptionsCtrl::HandleButton`) saves and applies it (the lobby music stopped or resumed, the click sound
+/// muted, the games list told to show or hide the games in progress) and the tab's check box shows it.
 pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
-    use crate::persistobj::EeWonPersistCall as PC;
-    use crate::prefsobj::EeWonPrefsFlag as F;
     if !is_open() {
         return;
     }
-    let f = match flag {
-        LobbyOptionFlag::ShowBanners => F::CrossPromotion,
-        LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
-        LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
-        LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
-        LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
-        LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
-        LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
+    if !crate::lobbyctl::apply_lobby_option(option_button_id(flag), value) {
+        // no options tab built yet: the preference alone, as the tab reads it when it is
+        use crate::prefsobj::EeWonPrefsFlag as F;
+        let f = match flag {
+            LobbyOptionFlag::ShowBanners => F::CrossPromotion,
+            LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
+            LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
+            LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
+            LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
+            LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
+            LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
+        };
+        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeFlag, f as i64, i64::from(value));
+    }
+}
+
+/// The Options tab's check box of `flag`: its control id (LobbyOptionsCtrl.cpp).
+fn option_button_id(flag: LobbyOptionFlag) -> isize {
+    match flag {
+        LobbyOptionFlag::ShowBanners => 3,
+        LobbyOptionFlag::LobbySoundEffects => 6,
+        LobbyOptionFlag::ChatSoundEffects => 2,
+        LobbyOptionFlag::StagingSoundEffects => 12,
+        LobbyOptionFlag::LobbyMusic => 5,
+        LobbyOptionFlag::ShowGamesInProgress => 11,
+        LobbyOptionFlag::ShowConfirmations => 10,
+    }
+}
+
+/// The Internet options' own check boxes (LobbyOptionsCtrl(false)'s, besides [`LobbyOptionFlag`]'s).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InternetOptionFlag {
+    AutoPingGames,
+    FilterDirtyWords,
+    AnonymousToFriends,
+}
+
+/// An Internet options check box set as a person's click does (the lobby's own handler, as
+/// [`set_lobby_option_flag`]).
+pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
+    if !is_open() {
+        return;
+    }
+    let id = match flag {
+        InternetOptionFlag::AutoPingGames => 1,
+        InternetOptionFlag::FilterDirtyWords => 0x30d55,
+        InternetOptionFlag::AnonymousToFriends => 0x30d56,
     };
-    crate::persistobj::game_num(PC::ChangeFlag, f as i64, i64::from(value));
+    let _ = crate::lobbyctl::apply_lobby_option(id, value);
+}
+
+/// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
+pub fn internet_option_flags() -> [(InternetOptionFlag, bool); 3] {
+    use crate::prefsobj::EeWonPrefsFlag as F;
+    if !is_open() {
+        return [
+            (InternetOptionFlag::AutoPingGames, false),
+            (InternetOptionFlag::FilterDirtyWords, false),
+            (InternetOptionFlag::AnonymousToFriends, false),
+        ];
+    }
+    [
+        (InternetOptionFlag::AutoPingGames, prefs_flag(F::AutoPingGames)),
+        (InternetOptionFlag::FilterDirtyWords, prefs_flag(F::FilterDirtyWords)),
+        (InternetOptionFlag::AnonymousToFriends, prefs_flag(F::AnonymousToFriends)),
+    ]
 }
 
 /// Updates the `Default Tab` preference (`TabSelect`).
@@ -1026,6 +1082,8 @@ pub enum LobbyDialogKind {
     ConnectWait,
     /// `EELobbyFileDialog` (the game room's saved games: Game Type -> Saved Game).
     LobbyFile,
+    /// `DirectConnectDialog` (`LanLogic`'s Direct Connect -> Add: a name and an address).
+    DirectConnect,
 }
 
 /// Description of the lobby's active modal dialog, readable by an external UI (`iced_ui::won_dialogs`).
@@ -1308,6 +1366,22 @@ pub fn submit_password(password: &str) -> bool {
     submit_dialog_text(LobbyDialogKind::Password, password)
 }
 
+/// Submits a name and an address to the active `DirectConnectDialog` (its two inputs, then `DIALOG_OK`, as its Add
+/// button): the lobby resolves the address and adds (or renames) the game in the Direct Connect list. Returns
+/// `false` if no `DirectConnectDialog` is active.
+pub fn submit_direct_connect(name: &str, address: &str) -> bool {
+    let entry = DIALOG_STACK.with(|s| s.borrow().last().cloned());
+    let Some(entry) = entry.filter(|e| e.dialog.kind == LobbyDialogKind::DirectConnect) else { return false };
+    if let Some(target) = entry.input {
+        let _ = crate::lobbytext::set_dialog_input(DialogInputTarget { member: 0, ..target }, name);
+        let _ = crate::lobbytext::set_dialog_input(DialogInputTarget { member: 1, ..target }, address);
+    }
+    LAST_SUBMITTED_DIALOG_TEXT
+        .with(|s| *s.borrow_mut() = Some((LobbyDialogKind::DirectConnect, format!("{name}\n{address}"))));
+    end_dialog(true);
+    true
+}
+
 #[cfg(test)]
 fn take_last_submitted_dialog_text() -> Option<(LobbyDialogKind, String)> {
     LAST_SUBMITTED_DIALOG_TEXT.with(|s| s.borrow_mut().take())
@@ -1464,6 +1538,27 @@ mod tests {
             assert!(submit_lan_port(8600));
             assert_eq!(take_last_submitted_dialog_text(), Some((LobbyDialogKind::LanPort, "8600".into())));
         }
+    }
+
+    #[test]
+    fn submit_direct_connect_requires_its_dialog_and_takes_both_inputs() {
+        let _ = take_last_submitted_dialog_text();
+        assert!(!submit_direct_connect("loopback", "127.0.0.1"));
+        {
+            let _g = push_dialog_with_input(
+                LobbyDialogKind::DirectConnect,
+                0,
+                0,
+                DialogInputTarget { logic: 0, slot: 0, member: 0 },
+            );
+            assert!(!submit_lan_name("wrong-dialog"));
+            assert!(submit_direct_connect("loopback", "127.0.0.1:33350"));
+            assert_eq!(
+                take_last_submitted_dialog_text(),
+                Some((LobbyDialogKind::DirectConnect, "loopback\n127.0.0.1:33350".into()))
+            );
+        }
+        assert!(!submit_direct_connect("loopback", "127.0.0.1"));
     }
 
     #[test]

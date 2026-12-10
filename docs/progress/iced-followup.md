@@ -358,6 +358,21 @@ family.
   and map type (and the skill mark): joiner-lan-password / joiner-dialog-error stay near 3%. The LAN screen's
   Options page (host-lobby-options 2.55%) sets the floor of the dialogs drawn over it (lan name / port, adapter).
 
+#### 5e. The WON dialogs' remaining actions (`iced8-actions`, 2026-12-09, on top of iced7's dialog wiring)
+
+- **Direct Connect:** `LanDirectDo` pushes `LobbyDialogKind::DirectConnect` with its inputs; the iced dialog is the
+  lobby's DirectConnectDialog (Name, Address, Add, Cancel, measured at 1024 x 768) and Add submits both into the
+  lobby's inputs (`submit_direct_connect`), so the lobby resolves the address and lists the game. The invented
+  saved-hosts list, port and Connect are gone (`DirectConnectSaveHistory` removed: the saved list is the tab's).
+  Milestone host-dialog-direct-connect; lan_game.py --lobby-only checks the joiner's Add of the loopback address
+  lists it (both runs).
+- **RetryLobby** is InitFailedCtrl's Retry (`internet_retry_init`); **SaveLobbyOptions** sets each changed box through
+  LobbyOptionsCtrl::HandleButton (`apply_lobby_option`), as does the iced LAN Options tab's `SetOptionFlag` (it only
+  set the preference: the music, click sound and games list were not told).
+- The EE glue's boxes (`gluesplit::message_box`: a saved game's read error, a player not in it, a dissolved game) push
+  `MessageBox` with their texts. The staging room's Load button (not in GameOptionsCtrl.cfg) and `BrowseGameFile` are
+  gone: a saved game is the Game Type choice's file dialog.
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then

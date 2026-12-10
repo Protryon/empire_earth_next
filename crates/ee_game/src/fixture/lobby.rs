@@ -283,6 +283,7 @@ fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) ->
         Some(K::ChooseAdapter) => "choose_adapter",
         Some(K::ConnectWait) => "connect_wait",
         Some(K::LobbyFile) => "lobby_file",
+        Some(K::DirectConnect) => "direct_connect",
     }
 }
 
@@ -352,6 +353,14 @@ pub fn work() {
     );
     let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog().map(|d| d.kind));
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
+    // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
+    let direct: Vec<String> =
+        ee_won_lobby::lanview::direct_games().iter().map(|g| lobby_gui_text(g.name.encode_utf16())).collect();
+    text.push_str(&format!(
+        "wondirect {} {}\n",
+        direct.len(),
+        if direct.is_empty() { "-".to_owned() } else { direct.join("|") }
+    ));
     let mut lists = Vec::new();
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;

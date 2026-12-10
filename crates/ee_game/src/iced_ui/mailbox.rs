@@ -231,7 +231,6 @@ impl ScreenAction {
                         | won_staging::Action::LeaveGame
                         | won_staging::Action::SetReady(_)
                         | won_staging::Action::KickPlayer { .. }
-                        | won_staging::Action::BrowseGameFile(_)
                 )
                 | ScreenAction::ModalDialog(modal_dialog::Action::TriggerButton(_))
         )

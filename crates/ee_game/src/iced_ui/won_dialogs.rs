@@ -42,25 +42,6 @@ pub const MAX_LAN_PORT: u16 = 65535;
 const MAX_LIST_PROBES: usize = 16;
 const MAX_CONNECT_PROBES: usize = 8;
 
-const DC_HISTORY_KEYS: [&str; MAX_LIST_PROBES] = [
-    "won_dc_history_0",
-    "won_dc_history_1",
-    "won_dc_history_2",
-    "won_dc_history_3",
-    "won_dc_history_4",
-    "won_dc_history_5",
-    "won_dc_history_6",
-    "won_dc_history_7",
-    "won_dc_history_8",
-    "won_dc_history_9",
-    "won_dc_history_10",
-    "won_dc_history_11",
-    "won_dc_history_12",
-    "won_dc_history_13",
-    "won_dc_history_14",
-    "won_dc_history_15",
-];
-
 const ADAPTER_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
     "won_adapter_row_0",
     "won_adapter_row_1",
@@ -441,6 +422,27 @@ const LOBBY_LIST_TEXT_LEFT: f32 = 7.0;
 const LOBBY_LIST_ICON_LEFT: f32 = 6.0;
 const LOBBY_LIST_ICON_TEXT_LEFT: f32 = 24.0;
 
+/// The lobby's DirectConnectDialog at 1024 x 768, measured from the lobby's frame (DirectConnectDialog.cfg: the
+/// labels, their inputs grown to the right, Add and Cancel 100 wide centred 10 under them).
+struct DirectConnectLayout {
+    frame: [f32; 4],
+    name_label: [f32; 4],
+    name_input: [f32; 4],
+    address_label: [f32; 4],
+    address_input: [f32; 4],
+    add: [f32; 4],
+    cancel: [f32; 4],
+}
+const LOBBY_DIRECT_CONNECT: DirectConnectLayout = DirectConnectLayout {
+    frame: [357.0, 309.0, 666.0, 459.0],
+    name_label: [388.0, 348.0, 453.0, 369.0],
+    name_input: [453.0, 348.0, 636.0, 369.0],
+    address_label: [388.0, 379.0, 453.0, 400.0],
+    address_input: [453.0, 379.0, 636.0, 400.0],
+    add: [406.0, 410.0, 506.0, 439.0],
+    cancel: [516.0, 410.0, 616.0, 439.0],
+};
+
 /// One button of a lobby message box: its probe key, label, message and rectangle (1024 x 768).
 struct BoxButton {
     key: &'static str,
@@ -448,82 +450,29 @@ struct BoxButton {
     on_press: Message,
     rect: [f32; 4],
 }
-const RECT_MEDIUM_MODAL: [f32; 4] = [182.0, 128.0, 842.0, 640.0];
 const RECT_LARGE_MODAL: [f32; 4] = [112.0, 72.0, 912.0, 696.0];
 
 // =====================================================================================================================
 // 1. Direct Connect Dialog
 // =====================================================================================================================
 
-/// One saved or recent Direct Connect host entry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DirectConnectEntry {
-    pub name: String,
-    pub address: String,
-    pub port: u16,
-}
+/// `NameInput`'s and `AddressInput`'s `MaxChars` (DirectConnectDialog.cfg).
+pub const DC_NAME_MAX_CHARS: usize = 80;
+pub const DC_ADDRESS_MAX_CHARS: usize = 256;
 
-/// What keeps a Direct Connect address from being used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DirectConnectError {
-    /// no address
-    NoHost,
-    /// a port outside `1..=65535`
-    BadPort,
-}
-
-/// Direct Connect modal state: IP/hostname, port, saved/recent IP history with Add/Remove/Select.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The lobby's `DirectConnectDialog` (Direct Connect -> Add): a name for the game and its address (a host name or
+/// address, with `:port` or without). Its Reset empties both; Add is always enabled (the dialog checks nothing: an
+/// address the lobby cannot resolve is refused by the lobby).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirectConnectDialog {
-    pub entry_name: String,
-    pub host_input: String,
-    pub port_input: String,
-    pub default_port: u16,
-    pub history: Vec<DirectConnectEntry>,
-    pub selected_history: Option<usize>,
-}
-
-impl Default for DirectConnectDialog {
-    fn default() -> Self {
-        Self::new(DEFAULT_GAME_PORT, Vec::new())
-    }
+    pub name_input: String,
+    pub address_input: String,
 }
 
 impl DirectConnectDialog {
-    pub fn new(default_port: u16, history: Vec<DirectConnectEntry>) -> Self {
-        let selected_history = (!history.is_empty()).then_some(0);
-        let (entry_name, host_input, port_input) = if let Some(first) = history.first() {
-            (first.name.clone(), first.address.clone(), first.port.to_string())
-        } else {
-            (String::new(), String::new(), default_port.to_string())
-        };
-        DirectConnectDialog { entry_name, host_input, port_input, default_port, history, selected_history }
-    }
-
-    /// Parses the port input string; empty falls back to `default_port`, otherwise requires `1..=65535`.
-    pub fn parsed_port(&self) -> Result<u16, DirectConnectError> {
-        let trimmed = self.port_input.trim();
-        if trimmed.is_empty() {
-            return Ok(self.default_port);
-        }
-        match trimmed.parse::<u32>() {
-            Ok(p) if (1..=65535).contains(&p) => Ok(p as u16),
-            _ => Err(DirectConnectError::BadPort),
-        }
-    }
-
-    /// Validates host and port: `Ok((host, port))`, or what is wrong (Connect and Add stay disabled).
-    pub fn validate(&self) -> Result<(String, u16), DirectConnectError> {
-        let host = self.host_input.trim();
-        if host.is_empty() {
-            return Err(DirectConnectError::NoHost);
-        }
-        let port = self.parsed_port()?;
-        Ok((host.to_owned(), port))
-    }
-
-    pub fn can_connect(&self) -> bool {
-        self.validate().is_ok()
+    /// The dialog as its Reset leaves it: both inputs empty.
+    pub fn new() -> Self {
+        Self::default()
     }
 }
 
@@ -1045,12 +994,8 @@ impl Snapshot {
 pub enum Message {
     // Direct Connect
     DirectConnectNameChanged(String),
-    DirectConnectHostChanged(String),
-    DirectConnectPortChanged(String),
-    DirectConnectSelectHistory(usize),
-    DirectConnectAddHistory,
-    DirectConnectRemoveHistory,
-    DirectConnectSubmit,
+    DirectConnectAddressChanged(String),
+    DirectConnectAdd,
     DirectConnectCancel,
     // LAN Name
     LanNameChanged(String),
@@ -1113,11 +1058,11 @@ pub enum Message {
 /// Actions dispatched from the graphics thread back to the UI thread / WON lobby controller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// the Direct Connect dialog's Add: its name and address into the lobby's dialog
     DirectConnect {
-        host: String,
-        port: u16,
+        name: String,
+        address: String,
     },
-    DirectConnectSaveHistory(Vec<DirectConnectEntry>),
     SetLanName(String),
     SetLanPort(u16),
     SubmitPassword(String),
@@ -1145,7 +1090,7 @@ pub enum Action {
 impl Action {
     /// Whether this action corresponds to a button click that should play `mButtonDownSound`.
     pub fn plays_click_sound(&self) -> bool {
-        !matches!(self, Action::DirectConnectSaveHistory(_))
+        true
     }
 }
 
@@ -1217,50 +1162,15 @@ impl WonDialogsScreen {
         match (&mut self.dialog, msg) {
             // ---- Direct Connect
             (WonDialog::DirectConnect(d), Message::DirectConnectNameChanged(v)) => {
-                d.entry_name = v.chars().take(32).collect();
+                d.name_input = v.chars().take(DC_NAME_MAX_CHARS).collect();
                 Vec::new()
             }
-            (WonDialog::DirectConnect(d), Message::DirectConnectHostChanged(v)) => {
-                d.host_input = v.chars().take(64).collect();
+            (WonDialog::DirectConnect(d), Message::DirectConnectAddressChanged(v)) => {
+                d.address_input = v.chars().take(DC_ADDRESS_MAX_CHARS).collect();
                 Vec::new()
             }
-            (WonDialog::DirectConnect(d), Message::DirectConnectPortChanged(v)) => {
-                d.port_input = v.chars().take(8).collect();
-                Vec::new()
-            }
-            (WonDialog::DirectConnect(d), Message::DirectConnectSelectHistory(idx)) => {
-                if let Some(entry) = d.history.get(idx).cloned() {
-                    d.selected_history = Some(idx);
-                    d.entry_name = entry.name;
-                    d.host_input = entry.address;
-                    d.port_input = entry.port.to_string();
-                }
-                Vec::new()
-            }
-            (WonDialog::DirectConnect(d), Message::DirectConnectAddHistory) => {
-                let Ok((host, port)) = d.validate() else { return Vec::new() };
-                let name = if d.entry_name.trim().is_empty() { host.clone() } else { d.entry_name.trim().to_owned() };
-                if let Some(existing) = d.history.iter().position(|e| e.address == host && e.port == port) {
-                    d.history[existing].name = name;
-                    d.selected_history = Some(existing);
-                } else {
-                    d.history.push(DirectConnectEntry { name, address: host, port });
-                    d.selected_history = Some(d.history.len() - 1);
-                }
-                vec![Action::DirectConnectSaveHistory(d.history.clone())]
-            }
-            (WonDialog::DirectConnect(d), Message::DirectConnectRemoveHistory) => {
-                let Some(idx) = d.selected_history else { return Vec::new() };
-                if idx >= d.history.len() {
-                    return Vec::new();
-                }
-                d.history.remove(idx);
-                d.selected_history = if d.history.is_empty() { None } else { Some(idx.min(d.history.len() - 1)) };
-                vec![Action::DirectConnectSaveHistory(d.history.clone())]
-            }
-            (WonDialog::DirectConnect(d), Message::DirectConnectSubmit) => {
-                let Ok((host, port)) = d.validate() else { return Vec::new() };
-                vec![Action::DirectConnect { host, port }]
+            (WonDialog::DirectConnect(d), Message::DirectConnectAdd) => {
+                vec![Action::DirectConnect { name: d.name_input.clone(), address: d.address_input.clone() }]
             }
             (WonDialog::DirectConnect(_), Message::DirectConnectCancel) => vec![Action::DismissDialog],
 
@@ -1517,6 +1427,7 @@ impl WonDialogsScreen {
                     | WonDialog::Status(_)
                     | WonDialog::LanName(_)
                     | WonDialog::LanPort(_)
+                    | WonDialog::DirectConnect(_)
                     | WonDialog::ChooseNetworkAdapter(_)
                     | WonDialog::ConnectWait(_)
                     | WonDialog::LobbyFile(_)
@@ -1546,6 +1457,8 @@ impl WonDialogsScreen {
     // Dialog View Builders
     // =================================================================================================================
 
+    /// The lobby's DirectConnectDialog: the Name and Address labels with their inputs, Add and Cancel centred under
+    /// them (DirectConnectDialog.cfg in GenericDialog.cfg), at 1024 x 768.
     fn push_direct_connect<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1554,158 +1467,67 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let validation = d.validate();
-        let name_edit = ProbeWrap::new(
+        let lay = &LOBBY_DIRECT_CONNECT;
+        self.push_lobby_frame(layers, lay.frame, &t.direct_connect_title, Message::DirectConnectCancel, size, sx, sy);
+        self.push_lobby_label(layers, &t.direct_connect_name, lay.name_label, size, sy);
+        Self::push_lobby_input(
+            layers,
             "won_dc_name",
-            d.entry_name.clone(),
-            text_input("", &d.entry_name)
-                .on_input(Message::DirectConnectNameChanged)
-                .size((13.0 * sy).max(10.0))
-                .font(font_norm)
-                .padding([5.0 * sy, 8.0 * sx])
-                .style(input_style),
+            &d.name_input,
+            Message::DirectConnectNameChanged,
+            Message::DirectConnectAdd,
+            lay.name_input,
+            size,
+            sx,
+            sy,
         );
-        let host_edit = ProbeWrap::new(
-            "won_dc_host",
-            d.host_input.clone(),
-            text_input("", &d.host_input)
-                .on_input(Message::DirectConnectHostChanged)
-                .on_submit(Message::DirectConnectSubmit)
-                .size((13.0 * sy).max(10.0))
-                .font(font_norm)
-                .padding([5.0 * sy, 8.0 * sx])
-                .style(input_style),
+        self.push_lobby_label(layers, &t.direct_connect_address, lay.address_label, size, sy);
+        Self::push_lobby_input(
+            layers,
+            "won_dc_address",
+            &d.address_input,
+            Message::DirectConnectAddressChanged,
+            Message::DirectConnectAdd,
+            lay.address_input,
+            size,
+            sx,
+            sy,
         );
-        let default_port = d.default_port.to_string();
-        let port_edit = ProbeWrap::new(
-            "won_dc_port",
-            d.port_input.clone(),
-            text_input(&default_port, &d.port_input)
-                .on_input(Message::DirectConnectPortChanged)
-                .on_submit(Message::DirectConnectSubmit)
-                .size((13.0 * sy).max(10.0))
-                .font(font_norm)
-                .padding([5.0 * sy, 8.0 * sx])
-                .style(input_style),
+        self.push_lobby_button(layers, "won_dc_add", &t.add, Some(Message::DirectConnectAdd), lay.add, size, sx, sy);
+        self.push_lobby_button(
+            layers,
+            "won_dc_cancel",
+            &t.cancel,
+            Some(Message::DirectConnectCancel),
+            lay.cancel,
+            size,
+            sx,
+            sy,
         );
+    }
 
-        let small_flat = theme::flat_button_skin(0.65, (13.0 * sy).max(10.0));
-        let mut add_btn = FlatButton::new(small_flat.clone(), "won_dc_add", t.add.clone());
-        if validation.is_ok() {
-            add_btn = add_btn.on_press(Message::DirectConnectAddHistory);
-        }
-        let mut remove_btn = FlatButton::new(small_flat.clone(), "won_dc_remove", t.remove.clone());
-        if d.selected_history.is_some() {
-            remove_btn = remove_btn.on_press(Message::DirectConnectRemoveHistory);
-        }
-
-        let mut history_rows = column![].spacing(3.0 * sy).width(Length::Fill);
-        for (idx, entry) in d.history.iter().enumerate() {
-            let selected = d.selected_history == Some(idx);
-            let row_view = row![
-                text(entry.name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::FillPortion(3)),
-                text(format!("{}:{}", entry.address, entry.port))
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_norm)
-                    .color(SUBHEADER_COLOR)
-                    .width(Length::FillPortion(3)),
-            ]
-            .padding([5.0 * sy, 10.0 * sx]);
-            let btn = selectable_row_button(row_view, selected, idx % 2 == 1, Message::DirectConnectSelectHistory(idx));
-            let item: Element<'_, Message, R> = if let Some(&key) = DC_HISTORY_KEYS.get(idx) {
-                ProbeWrap::new(key, entry.name.clone(), btn).into()
-            } else {
-                btn
-            };
-            history_rows = history_rows.push(item);
-        }
-
-        let history_box = container(scrollable(history_rows).width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
+    /// A lobby label (white `DefaultFont`, centred vertically) at `rect` (1024 x 768).
+    fn push_lobby_label<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        label: &str,
+        rect: [f32; 4],
+        size: Size,
+        sy: f32,
+    ) {
+        layers.push(place_design(
+            rect,
+            size,
+            container(
+                text(label.to_owned())
+                    .size((12.0 * sy).max(9.0))
+                    .font(theme::sans(iced_core::font::Weight::Normal))
+                    .color(Color::WHITE),
+            )
             .height(Length::Fill)
-            .padding([4.0 * sy, 4.0 * sx])
-            .style(list_box_style);
-
-        // an unusable address or port shows as the input's red border
-        let bad_port = matches!(validation, Err(DirectConnectError::BadPort));
-
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let mut connect_btn = SkinnedButton::new(btn_skin.clone(), "won_dc_connect", t.connect.clone());
-        if validation.is_ok() {
-            connect_btn = connect_btn.on_press(Message::DirectConnectSubmit);
-        }
-        let cancel_btn =
-            SkinnedButton::new(btn_skin, "won_dc_cancel", t.cancel.clone()).on_press(Message::DirectConnectCancel);
-
-        let field_h = 30.0 * sy;
-        let body = column![
-            centered_title(&t.direct_connect_title, sy, font_bold),
-            Space::new().height(12.0 * sy),
-            row![
-                text(t.direct_connect_name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(Color::WHITE)
-                    .width(Length::Fixed(96.0 * sx)),
-                container(name_edit).width(Length::Fill).height(Length::Fixed(field_h)),
-            ]
             .align_y(alignment::Vertical::Center),
-            Space::new().height(8.0 * sy),
-            row![
-                text(t.direct_connect_address.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(Color::WHITE)
-                    .width(Length::Fixed(96.0 * sx)),
-                container(host_edit).width(Length::FillPortion(4)).height(Length::Fixed(field_h)),
-                text(":")
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(Color::WHITE)
-                    .width(Length::Fixed(14.0 * sx))
-                    .align_x(alignment::Horizontal::Center),
-                container(port_edit)
-                    .width(Length::Fixed(92.0 * sx))
-                    .height(Length::Fixed(field_h))
-                    .style(move |_| error_frame(bad_port)),
-            ]
-            .align_y(alignment::Vertical::Center),
-            Space::new().height(26.0 * sy),
-            row![
-                text(t.direct_connect.clone()).size((14.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
-                Space::new().width(Length::Fill),
-                container(add_btn).width(Length::Fixed(86.0 * sx)).height(Length::Fixed(28.0 * sy)),
-                Space::new().width(8.0 * sx),
-                container(remove_btn).width(Length::Fixed(96.0 * sx)).height(Length::Fixed(28.0 * sy)),
-            ]
-            .align_y(alignment::Vertical::Center),
-            Space::new().height(6.0 * sy),
-            history_box,
-            Space::new().height(14.0 * sy),
-            row![
-                Space::new().width(Length::Fill),
-                container(connect_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(24.0 * sx),
-                container(cancel_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(Length::Fill),
-            ]
-            .align_y(alignment::Vertical::Center),
-        ]
-        .padding([20.0 * sy, 26.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+        ));
     }
 
     /// A lobby prompt's frame, title, close button and separator (GenericDialog.cfg, as [`Self::push_lobby_box`]).
@@ -2897,14 +2719,6 @@ fn toggle_row<'a, R: UiRenderer + 'static>(
     container(SkinnedToggle::new(skin.clone(), key, label, checked).on_press(on_press))
         .height(Length::Fixed(24.0 * sy))
         .into()
-}
-
-/// A frame around an input: red while what it holds is unusable.
-fn error_frame(bad: bool) -> container::Style {
-    container::Style {
-        border: Border { color: if bad { ERROR_RED } else { Color::TRANSPARENT }, width: 1.0, radius: 0.0.into() },
-        ..Default::default()
-    }
 }
 
 fn list_box_style(_theme: &iced_core::Theme) -> container::Style {

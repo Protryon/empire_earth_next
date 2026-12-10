@@ -80,6 +80,8 @@ def parse_lobby(text):
                 out['lists'].append(dict(items=int(p[3]), sel=int(p[5])))
             elif p[:1] == ['wontext'] and len(p) >= 2:
                 out.setdefault('texts', []).append(p[1])
+            elif p[:1] == ['wondirect'] and len(p) >= 3:
+                out['direct'] = [] if p[1] == '0' else p[2].split('|')
         except (IndexError, ValueError):
             pass
     return out
@@ -96,6 +98,11 @@ def iced_on(a):
 def pause_iced_on(a):
     """The run draws the iced pause menu (--config ui_iced.pause_menu=true)."""
     return any(c.replace(' ', '').lower() in ('ui_iced.pause_menu=true', 'ui_iced.pause_menu=1') for c in a.config)
+
+
+def dialogs_iced_on(a):
+    """The run draws the lobby's dialogs with iced WonDialogs (--config ui_iced.won_dialogs=true)."""
+    return any(c.replace(' ', '').lower() in ('ui_iced.won_dialogs=true', 'ui_iced.won_dialogs=1') for c in a.config)
 
 
 def staging_iced_on(a):
@@ -270,7 +277,8 @@ LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confir
                    'lan_name': {'won_lan_name_input', 'won_lan_name_ok', 'won_lan_name_cancel'},
                    'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'},
                    'choose_adapter': {'won_adapter_ok', 'won_adapter_cancel'},
-                   'lobby_file': {'won_file_delete', 'won_file_load', 'won_file_cancel'}}
+                   'lobby_file': {'won_file_delete', 'won_file_load', 'won_file_cancel'},
+                   'direct_connect': {'won_dc_name', 'won_dc_address', 'won_dc_add', 'won_dc_cancel'}}
 # the connect dialog's one button: the host's Abort Launch, a player's Leave Game
 CONNECT_KEYS = {True: {'won_connect_abort'}, False: {'won_connect_leave'}}
 
@@ -311,6 +319,7 @@ def capture_lobby_tabs(g):
     g.wonclickat(dc['x'] + dc['w'] // 2, dc['y'] + dc['h'] // 2, 'Direct Connect tab')
     time.sleep(1)
     g.capture('direct-connect')
+    capture_direct_connect_dialog(g)
 
     opt = find_wonctl_by_text(g, 'Options')
     g.wonclickat(opt['x'] + opt['w'] // 2, opt['y'] + opt['h'] // 2, 'Options tab')
@@ -324,6 +333,51 @@ def capture_lobby_tabs(g):
     g.capture('lobby-help')
 
     # Return to the LAN tab (sits directly left of Direct_Connect).
+    g.wonclickat(dc['x'] - dc['w'] // 2, dc['y'] + dc['h'] // 2, 'the LAN tab')
+    g.wait_lobby(lambda s: s['ctls'].get(ID_HOST, {}).get('enabled') == 1, 'the LAN tab restored', 30)
+
+
+# the Direct Connect tab's Add button at 1024 x 768 (measured from its captures: no control id the fixture lists)
+DIRECT_ADD_BUTTON = (294, 662)
+DIRECT_NAME, DIRECT_ADDRESS = 'loopback', '127.0.0.1'
+
+
+def open_direct_connect_dialog(g):
+    """The Direct Connect tab's Add (the lobby's own button, in both runs): its DirectConnectDialog."""
+    g.wonclickat(*scaled(g, DIRECT_ADD_BUTTON), 'Add (Direct Connect)')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'direct_connect', 'the Direct Connect dialog', 30)
+
+
+def capture_direct_connect_dialog(g):
+    """On the Direct Connect tab: Add (the lobby's DirectConnectDialog), captured with its identity, cancelled."""
+    open_direct_connect_dialog(g)
+    time.sleep(1)
+    g.capture('dialog-direct-connect', view=lobby_view)
+    close_lobby_dialog(g, 'direct_connect', 'won_dc_cancel')
+
+
+def direct_connect_check(g, iced):
+    """The joiner's Direct Connect -> Add with a name and the loopback address (through iced WonDialogs or the lobby's
+    own dialog): the lobby lists the game on its Direct Connect tab under that name. Back to the LAN tab after."""
+    dc = find_wonctl_by_text(g, 'Direct_Connect')
+    g.wonclickat(dc['x'] + dc['w'] // 2, dc['y'] + dc['h'] // 2, 'Direct Connect tab')
+    open_direct_connect_dialog(g)
+    if iced:
+        g.itype('won_dc_name', DIRECT_NAME, 'the Direct Connect name')
+        g.itype('won_dc_address', DIRECT_ADDRESS, 'the Direct Connect address')
+        g.iclick('won_dc_add', 'Add (the Direct Connect dialog)')
+    else:
+        g.wontype(DIRECT_NAME, 'the Direct Connect name')   # the name input has the focus (RequestFocus)
+        st = g.wait_lobby(lambda s: ID_OK in s['ctls'], "the dialog's Add", 30)
+        add = st['ctls'][ID_OK]
+        # the address input: 10 above Add, centred over the dialog (DirectConnectDialog.cfg)
+        g.wonclickat(add['x'] + add['w'], add['y'] - 10 - (add['h'] - 8) // 2, 'the Direct Connect address')
+        g.wontype(DIRECT_ADDRESS, 'the Direct Connect address')
+        g.wonclick(ID_OK, 'Add (the Direct Connect dialog)')
+    st = g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and DIRECT_NAME in s.get('direct', []),
+                      'the loopback game in the Direct Connect list', 60)
+    g.note(f'LOBBY Direct Connect list: {st.get("direct")}')
+    g.direct_connect = st.get('direct')
     g.wonclickat(dc['x'] - dc['w'] // 2, dc['y'] + dc['h'] // 2, 'the LAN tab')
     g.wait_lobby(lambda s: s['ctls'].get(ID_HOST, {}).get('enabled') == 1, 'the LAN tab restored', 30)
 
@@ -874,11 +928,15 @@ def run(a):
             set_lan_name_iced(host, 'lanhost')
             set_lan_name_iced(joiner, 'lanjoiner')
             host_game_iced(host, a.game_name, launch_key=launch_key, password=password)
+            if getattr(a, 'lobby_only', False):
+                direct_connect_check(joiner, dialogs_iced_on(a))
             join_game_iced(joiner, a.game_name, a.discovery_timeout, ready_key=ready_key, password=bool(password))
         else:
             set_lan_name(host, 'lanhost')
             set_lan_name(joiner, 'lanjoiner')
             host_game(host, a.game_name, password=password)
+            if getattr(a, 'lobby_only', False):
+                direct_connect_check(joiner, dialogs_iced_on(a))
             join_game(joiner, a.game_name, a.discovery_timeout, password=bool(password))
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')

@@ -90,6 +90,7 @@ EXPECTED_VIEWS = {
     'host-dialog-lan-port': 'lan_port',
     'host-dialog-adapter': 'choose_adapter',
     'host-dialog-file': 'lobby_file',
+    'host-dialog-direct-connect': 'direct_connect',
     'host-connect-wait': 'connect_wait',
     'joiner-connect-wait': 'connect_wait',
     # the launched LAN game (lan_game.py --launch-holds): both ends' load held at the same frame, then both halted at
@@ -115,6 +116,7 @@ EXPECTED_WON_INTERNET_STATE = {
     'host-dialog-lan-port': dict(won_subview='lan', won_dialog='lan_port'),
     'host-dialog-adapter': dict(won_subview='lan', won_dialog='choose_adapter'),
     'host-dialog-file': dict(won_dialog='lobby_file'),
+    'host-dialog-direct-connect': dict(won_subview='lan', won_dialog='direct_connect'),
     'host-connect-wait': dict(won_dialog='connect_wait'),
     'joiner-connect-wait': dict(won_dialog='connect_wait'),
 }
@@ -168,6 +170,7 @@ DISTINCT_MILESTONE_GROUPS = (
     ('host-staging-ready', 'host-staging-team-chat', 'host-dialog-confirm'),
     ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port', 'host-dialog-adapter'),
     ('host-staging-team-chat', 'host-dialog-file', 'host-dialog-confirm', 'host-connect-wait'),
+    ('host-direct-connect', 'host-dialog-direct-connect'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -377,6 +380,7 @@ EXPECTED_MILESTONES = {
         'host-dialog-file',
         'host-dialog-lan-name',
         'host-dialog-lan-port',
+        'host-dialog-direct-connect',
         'host-direct-connect',
         'host-internet-create-account',
         'host-internet-credits',

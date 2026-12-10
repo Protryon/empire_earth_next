@@ -1216,20 +1216,34 @@
       ]
     },
     {
+      "id": "won_direct_connect_tab",
+      "screen": "lan_lobby",
+      "form_id": 30,
+      "view": "WON LAN Screen — Direct Connect Tab",
+      "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
+      "milestone": "host-direct-connect",
+      "exercise": "won",
+      "golden": "lan_lobby_direct_connect",
+      "simulator_test": "lan_lobby_tests::the_browser_widgets_send_their_messages",
+      "exclusion_reason": null,
+      "code": [
+        "won_root_tab:DirectConnect"
+      ]
+    },
+    {
       "id": "won_dialog_direct_connect",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Direct Connect",
-      "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
-      "milestone": "host-direct-connect",
+      "view": "WON Dialog — Direct Connect (Name / Address)",
+      "fixture_reach": "lan_game.py --lobby-only: the host's Direct Connect tab -> Add: the lobby's DirectConnectDialog (LanLogic's), drawn by the lobby or by iced WonDialogs (DirectConnect, its name and address submitted into the lobby's inputs); cancelled. The joiner's Add with the loopback address lists the game on its Direct Connect tab (both runs)",
+      "milestone": "host-dialog-direct-connect",
       "exercise": "won",
       "golden": "won_dialog_direct_connect",
       "simulator_test": "won_dialogs_tests::simulator_direct_connect_and_probes",
       "exclusion_reason": null,
       "code": [
         "screen:WonDialogs",
-        "won_dialog:DirectConnect",
-        "won_root_tab:DirectConnect"
+        "won_dialog:DirectConnect"
       ]
     },
     {

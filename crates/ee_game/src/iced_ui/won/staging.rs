@@ -209,7 +209,6 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         A::SelectTab(tab) => lanview::set_staging_bottom_tab(tab.index()),
         A::SetReady(_) | A::LaunchGame => lanview::toggle_ready_or_start(),
         A::LeaveGame => lanview::leave(),
-        A::BrowseGameFile(mode) => lanview::choose_game_type(game_type_selection(mode)),
         A::SetObserverKind { .. } => {}
     }
 }
