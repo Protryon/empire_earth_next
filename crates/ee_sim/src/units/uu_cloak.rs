@@ -478,7 +478,7 @@ pub mod game {
                             crate::units::host_fwd::graphic_effect(
                                 crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape as u32,
                             ),
-                            std::ptr::addr_of_mut!(handle) as u64,
+                            Some(&mut handle),
                             false,
                         );
                         CK_HANDLE.store(handle, Ordering::Relaxed);

@@ -93,6 +93,13 @@ pub struct PendingComplexUnitRefs {
     pub citizen_build_queue: Vec<u32>,
 }
 
+/// Tile-chain link (`RTSUnitLink`: `mNext` and `mPrev` unit/head handles) owned by [`Unit`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RtsUnitLink {
+    pub next: usize,
+    pub prev: usize,
+}
+
 /// Owned simulation unit (`EEUnit` or `EEComplexUnit`) stored in [`Units`].
 #[derive(Debug)]
 pub struct Unit {
@@ -100,6 +107,8 @@ pub struct Unit {
     pub reference_count: u32,
     /// `RTSUnit` plain and pointer fields.
     pub rts: EeUnitsRtsUnitFields,
+    /// Owned tile-chain link (`RTSUnitLink`, `mNext` and `mPrev`) when this unit has a live tile node.
+    pub tile_node: Option<RtsUnitLink>,
     /// `EEUnit` plain and pointer fields.
     pub unit: EeUnitsUnitFields,
     /// `EEComplexUnit` plain and pointer fields.
@@ -131,6 +140,7 @@ impl Unit {
         Self {
             reference_count: 1,
             rts: EeUnitsRtsUnitFields::default(),
+            tile_node: None,
             unit: EeUnitsUnitFields::default(),
             complex,
             waypoints: None,
@@ -1007,5 +1017,16 @@ mod tests {
 
         // Pool is now at max_chunks (3) with chunk 2 having 1 slot left; keep u1, u3, u4, u5, u6 live.
         let _ = (u1, u3, u4, u5, u6);
+    }
+
+    #[test]
+    fn tile_node_is_owned_on_unit_and_defaults_to_none() {
+        let mut units = Units::new();
+        let (id, _) = units.insert(Box::new(Unit::new(false)), false);
+        assert_eq!(units.get(id).unwrap().tile_node, None);
+        units.get_mut(id).unwrap().tile_node = Some(RtsUnitLink { next: 0x100, prev: 0x200 });
+        assert_eq!(units.get(id).unwrap().tile_node, Some(RtsUnitLink { next: 0x100, prev: 0x200 }));
+        units.get_mut(id).unwrap().tile_node = None;
+        assert_eq!(units.get(id).unwrap().tile_node, None);
     }
 }

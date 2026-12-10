@@ -445,7 +445,12 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
     t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-    let cargo = s.ab(EE_UNITS_UCB_UNLOAD_BY_ID, addr(&mut t.m), i64::from(cargo_id)) as u64;
+    let cargo = s.h.uc_typed(crate::units::uc_body::UcTypedOp::UnloadById {
+        class,
+        unit,
+        m: &t.m,
+        cargo_id: i64::from(cargo_id),
+    }) as u64;
     let mut f = [yaw, 0.0, 0.0, 0.0];
     s.f(EE_UNITS_UC_SET_ORIENTATION, cargo, 0, 0, &mut f);
     s.a(EE_UNITS_UC_SET_PLANET, cargo);

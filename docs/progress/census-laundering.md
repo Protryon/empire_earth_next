@@ -509,3 +509,22 @@ Six disjoint `ee_sim` lanes — zero laundering, zero new `unsafe impl`, **zero 
 | Workspace TOTAL | 8201 | **8117** | **-84** | **-592** |
 
 Verified: `unsafe_census.py --ratchet 1e46a0d70` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,675 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Next (Wave 4): burn down both remaining `ee_sim` `unsafe` (213 → ~100: `UnitClassUpgrade` callers, `RtsUnitLink`/`mTileNode`, `host_fwd`, `AreaEffect`/`Calamity`, `unit_arrays`/`view`) and `ee_sim` global locks (move the 7 Wave 1–2 global stores + pre-existing sim-state `static Mutex/RwLock` registries into plain lockless fields on `World`).
+
+### Wave 4 (2026-12-10, base `bee807d73`)
+
+Six disjoint `ee_sim` lanes burning down **both** `unsafe` and global mutable locks — zero laundering, zero new `unsafe impl`, **-31 global locks removed** (`ee_sim` production static locks **72 → 38**, with all Wave 1–3 stores and 23 pre-existing sim registries now plain lockless fields on `World`):
+
+1. **Wave 1–2 global stores → `World` (`sim-w4-locks-w12`, `-7` locks)**: Folded `DOPPELGANGERS`, `GHOSTS`, `ATC_ARENA`, `UNITS_STATES`, `AREA_STORE` (unified with `World::areas`), `TOWN_STORE`, and `ScenarioStore` directly into `World`; hoisted nested `World` reads out of `player_save_members` and `ai/units_{bind,more}`.
+2. **Pre-existing sim registries → `World` (`sim-w4-locks-sim`, `-23` locks)**: Folded 23 `static Mutex` globals across 20 files (`app/{active,ghosts,teams_ffi}`, `formations/units`, `astar/{request,choke,cm_file}`, `cp/player_game`, `rmap/object`, `scenario/event`, `units/{order,players,store,ffi,unit_sweep,town_save,dop_contacts,world_save,cu_life,cu_world}`) into plain lockless fields on `World`.
+3. **`UnitClassUpgrade` callers (`sim-w4-upgrades-unsafe`, `-8` `ee_sim`)**: Added `StatsView::from_world_handle`; routed `cu_view`, `eu_view`, `upd_act_view`, `uc_host_fwd`, `uc_fwd_view` (→ 0 `unsafe`), `scenario/event_native`, and `rec` upgrade helpers through `World::upgrades`.
+4. **Owned `Unit::tile_node` (`sim-w4-tile-node`, `-8` `ee_sim`, `-1` `repr_c`)**: Owned `RtsUnitLink` directly by value on `Unit::tile_node: Option<RtsUnitLink>` (zero heap allocation); deleted `Box::into_raw` tile-link allocation in `ee_game/src/gamecpp/unit_ai_host.rs`; made `rec::tile_node_links` safe and routed `cu_view::ck_view` (`EE_UNITS_CK_NEXT_UNIT`) through it.
+5. **`host_fwd` & `units/` views (`sim-w4-host-fwd`, `-16` `ee_sim`, `-1` `ee_game`)**: `uc_kind_view.rs` 2 → 0, `uu_host.rs` 2 → 0, `cu_cargo.rs` 1 → 0, `uc_view.rs` 1 → 0, `host_fwd.rs` 27 → 18 (typed `PreloadPost`, `CuHost` matrix/unload/ballistic ops, `geffect_fields_by_handle`, atomic globals, `ee_ge_pm_set_model` outside `with_unit_mut`).
+6. **`unit_arrays`, `calamity`, `area_effect` & `unit_class` (`sim-w4-ae-calamity-arrays`, `-21` `ee_sim`, `-1` lock)**: Deleted `unit_arrays::{slice_at_mut, cstr_bytes_at}` (10 → 6), `tech::area_effect::with_effect_mut` (3 → 1), and `SORTED_TYPES` `RwLock`; `script.rs`, `grp_fwd_view.rs`, `goal_fwd_view.rs`, `goal_view.rs`, `ag_host.rs`, `units/host.rs` all → 0 `unsafe`.
+
+| crate | base (`bee807d73`) | after Wave 4 | Wave 4 delta | cumulative vs `3c5f1b664` |
+|---|---:|---:|---:|---:|
+| `ee_sim` | 213 (`blocks` 147, `fn` 53, `impl` 2, `test` 13) | **160** (`blocks` 102, `fn` 45, `impl` 2, `test` 13) | **-53 (-24.9%)** | **-580 (-78.4%)** |
+| `ee_game` | 2434 (`repr_c` 204) | **2433** (`repr_c` 203) | **-1** | **-65** |
+| Workspace TOTAL | 8118 | **8064** | **-54** | **-645** |
+
+Verified: `unsafe_census.py --ratchet bee807d73` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,678 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106/106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Next (Wave 5): burn down remaining sim-state locks (9 sim/AI/netmsg/map/class locks + 4 `OnceLock` host-fn slots) and remaining non-Lua `ee_sim` `unsafe` (`host_fwd.rs`, `cu_view.rs`, `unit_arrays.rs`, `rec.rs`, `uc_host_fwd.rs`, `cu_fwd_view.rs`, `uai_fwd_view.rs`, `player_native.rs`, `world/view.rs`).

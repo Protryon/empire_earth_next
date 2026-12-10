@@ -8,8 +8,6 @@
 //! Callers access the store in short [`with`] / [`with_mut`] windows (no host call back into `ee_game` while the
 //! store is borrowed).
 
-use std::sync::{LazyLock, RwLock};
-
 use crate::units::player_objects::UWideStringHandle;
 
 use crate::arena::Arena;
@@ -409,20 +407,16 @@ impl ScenarioStore {
     }
 }
 
-static STORE: LazyLock<RwLock<ScenarioStore>> = LazyLock::new(|| RwLock::new(ScenarioStore::new()));
-
-/// Runs `f` with shared access to the global [`ScenarioStore`].
+/// Runs `f` with shared access to [`World::scenario`](crate::world::World::scenario).
 #[track_caller]
 pub fn with<R>(f: impl FnOnce(&ScenarioStore) -> R) -> R {
-    let guard = STORE.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-    f(&guard)
+    crate::world::game_hooks::with_world(|w| f(w.scenario()))
 }
 
-/// Runs `f` with mutable access to the global [`ScenarioStore`].
+/// Runs `f` with mutable access to [`World::scenario_mut`](crate::world::World::scenario_mut).
 #[track_caller]
 pub fn with_mut<R>(f: impl FnOnce(&mut ScenarioStore) -> R) -> R {
-    let mut guard = STORE.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-    f(&mut guard)
+    crate::world::game_hooks::with_world_mut(|w| f(w.scenario_mut()))
 }
 
 pub fn new_manager() -> ScenarioManagerId {
@@ -601,4 +595,22 @@ pub fn with_message<R>(id: ScenarioMessageId, f: impl FnOnce(&EESMDialogMessage)
 
 pub fn with_message_mut<R>(id: ScenarioMessageId, f: impl FnOnce(&mut EESMDialogMessage) -> R) -> Option<R> {
     with_mut(|s| s.message_mut(id).map(f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn world_owns_scenario_store() {
+        let mut w = crate::world::World::new();
+        let mgr = w.scenario_mut().new_manager();
+        assert!(w.scenario().manager(mgr).is_some());
+        let trig = w.scenario_mut().new_element(EE_SCENARIO_LIST_TRIGGERS).expect("trigger");
+        assert!(w.scenario().element(trig).and_then(ScenarioElement::as_trigger).is_some());
+        w.scenario_mut().remove_element(trig);
+        assert!(w.scenario().element(trig).is_none());
+        w.scenario_mut().remove_manager(mgr);
+        assert!(w.scenario().manager(mgr).is_none());
+    }
 }

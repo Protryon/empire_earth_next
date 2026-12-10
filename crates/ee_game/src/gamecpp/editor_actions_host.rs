@@ -19,7 +19,6 @@ use crate::rts::mouse::EeRtsMouseFields;
 #[cfg(not(test))]
 mod sys {
 
-    pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_body;
     pub(crate) use ee_sim::units::ffi::ee_units_store_set_location;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
@@ -493,12 +492,10 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             #[cfg(not(test))]
             {
                 let loc = (*(p as *const ee_sim::world::unit::Unit)).physical_model.location;
-                sys::ee_units_cu_body(
-                    ee_sim::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT,
-                    p,
+                ee_sim::units::cu_body::game::unload_cargo_at_matrix(
+                    p as usize as u64,
                     q as usize as u32 as i64,
-                    (&loc as *const GeTransformation) as usize as i64,
-                    0,
+                    &loc.m,
                 );
             }
             0

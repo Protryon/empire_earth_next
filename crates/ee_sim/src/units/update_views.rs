@@ -197,8 +197,7 @@ impl crate::units::upd_split::UpdSplitHost for RawUpdateHost<'_> {
         let mut c = self.0.ctx.get();
         // the record reads and stores and the one-call members first (cu_view.rs)
         #[cfg(not(test))]
-        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-        if let Some(v) = unsafe { crate::units::cu_view::upd_act_view(&mut c, code, a, b) } {
+        if let Some(v) = crate::units::cu_view::upd_act_view(&mut c, code, a, b) {
             self.0.ctx.set(c);
             return v;
         }

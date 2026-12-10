@@ -72,12 +72,9 @@ pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
     }
 }
 
-/// A live graphic effect's record (`EeDataGraphicEffectFields`).
-pub(crate) fn effect_fields<'a>(effect: u64) -> &'a ee_data::tables::EeDataGraphicEffectFields {
-    let ptr = crate::world::game_hooks::graphic_effect_fields(effect);
-    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-    unsafe { crate::world::view::Record::<ee_data::tables::EeDataGraphicEffectFields>::at_offset(ptr as usize, 0) }
-        .get()
+/// A live graphic effect's record (`EeDataGraphicEffectFields`), copied by value from the registered table.
+pub(crate) fn effect_fields(effect: u64) -> ee_data::tables::EeDataGraphicEffectFields {
+    crate::world::effects::effects().graphic_effect_fields_by_handle(effect).unwrap_or_default()
 }
 
 /// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.

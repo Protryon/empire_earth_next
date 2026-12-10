@@ -23,9 +23,6 @@ use crate::world::unit_class_fields::{
 /// classes without a global raw vector.
 static CLASS_HANDLES: RwLock<Vec<usize>> = RwLock::new(Vec::new());
 
-/// Read-only mirror of registered unit types sorted by name (`EEUnitClass::sUnitTypes`).
-static SORTED_TYPES: RwLock<Vec<ClassId>> = RwLock::new(Vec::new());
-
 /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `tech::nodes::UNIT_CLASS_INFO`).
 static TECH_CLASS_INFO: std::sync::Mutex<std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
@@ -418,13 +415,23 @@ impl UnitClassTable {
     /// Appends `id` to the registered-types list (`sUnitTypes.push_back`).
     pub fn push_sorted_type(&mut self, id: ClassId) {
         self.sorted_types.push(id);
-        SORTED_TYPES.write().unwrap_or_else(|e| e.into_inner()).push(id);
     }
 
     /// Sorts `sorted_types` by `name(id)` in MSVC sort order (`std::sort(sUnitTypes, EEUnitClassNameLess())`).
     pub fn sort_types(&mut self, name: impl Fn(ClassId) -> Vec<u8>) {
         crate::units::msvc_sort::sort_by(&mut self.sorted_types, |a, b| name(*a) < name(*b));
-        *SORTED_TYPES.write().unwrap_or_else(|e| e.into_inner()) = self.sorted_types.clone();
+    }
+
+    /// Sorts `sorted_types` by each class's localized resource name (`mNameStringID`) in MSVC sort order.
+    pub fn sort_types_by_resource_name(&mut self) {
+        let slots = &self.slots;
+        crate::units::msvc_sort::sort_by(&mut self.sorted_types, |a, b| {
+            let name = |id: ClassId| {
+                let sid = slots.get(id.index()).and_then(|s| s.as_deref()).map_or(0, |c| c.fields.mNameStringID);
+                ee_base::util::strings::resource_string(sid as u16).unwrap_or("").as_bytes().to_vec()
+            };
+            name(*a) < name(*b)
+        });
     }
 
     /// Registered class ids in sorted order.
@@ -446,7 +453,6 @@ impl UnitClassTable {
         }
         self.sorted_types.clear();
         CLASS_HANDLES.write().unwrap_or_else(|e| e.into_inner()).clear();
-        SORTED_TYPES.write().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     fn sync_mirror(&self) {
@@ -513,27 +519,6 @@ pub fn class_id_of_handle(handle: u64) -> Option<ClassId> {
         .iter()
         .position(|&p| p == target)
         .map(|i| ClassId::new(i as u16))
-}
-
-/// Transitional reader: registered unit-type count (`EEUnitClass::GetUnitTypes().size()`).
-pub fn sorted_type_count() -> u32 {
-    SORTED_TYPES.read().unwrap_or_else(|e| e.into_inner()).len() as u32
-}
-
-/// Transitional reader: registered unit-type at `index` (`EEUnitClass::GetUnitTypes()[index]`).
-pub fn sorted_type_at(index: u32) -> u32 {
-    SORTED_TYPES.read().unwrap_or_else(|e| e.into_inner()).get(index as usize).map_or(0, |id| u32::from(id.raw()))
-}
-
-/// Transitional helper: appends `unit_type` to the sorted-types mirror (used when `uc_rest` runs without `&mut World`).
-pub(crate) fn sorted_types_push_raw(unit_type: u32) {
-    SORTED_TYPES.write().unwrap_or_else(|e| e.into_inner()).push(ClassId::new(unit_type as u16));
-}
-
-/// Transitional helper: sorts the sorted-types mirror in place.
-pub(crate) fn sorted_types_sort_raw(name: impl Fn(u32) -> Vec<u8>) {
-    let mut guard = SORTED_TYPES.write().unwrap_or_else(|e| e.into_inner());
-    crate::units::msvc_sort::sort_by(&mut guard, |a, b| name(u32::from(a.raw())) < name(u32::from(b.raw())));
 }
 
 /// TEST ONLY: installs `handles` as this thread's class table until the guard drops.
