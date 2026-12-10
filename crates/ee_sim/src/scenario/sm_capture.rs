@@ -19,7 +19,7 @@ use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
-use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
+use crate::scenario::manager::EeScenarioManagerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::EeFsMemFile;
 
@@ -277,14 +277,17 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         self.ptr(EE_SCENARIO_CAP_MANAGER, 0, 0)
     }
     fn manager_fields(&mut self, m: u64) -> EeScenarioManagerFields {
-        read_copy(self.ptr(EE_SCENARIO_CAP_MANAGER_FIELDS, m, 0))
+        let raw = self.ptr(EE_SCENARIO_CAP_MANAGER_FIELDS, m, 0);
+        crate::ids::ScenarioManagerId::from_raw(raw)
+            .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.fields))
+            .unwrap_or_default()
     }
     /// `TimedEffects`: the count, then each entry's index, time and flags.
     fn timed(&mut self, m: u64) {
-        let q = self.ptr(EE_SCENARIO_CAP_TIMED, m, 0) as usize;
-        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-        let entries =
-            unsafe { crate::world::view::Record::<EeScenarioTimedQueue>::at_offset(q, 0) }.get().entries.clone();
+        let q = self.ptr(EE_SCENARIO_CAP_TIMED, m, 0);
+        let entries = crate::ids::ScenarioManagerId::from_raw(q)
+            .and_then(|id| crate::scenario::store::with_manager(id, |mgr| mgr.timed.entries.clone()))
+            .unwrap_or_default();
         self.u32(entries.len() as u32);
         for e in entries {
             self.u32(e.mEffectIndex as u32);
@@ -340,7 +343,10 @@ impl<'w, W: CaptureWorld> R<'w, W> {
 /// SMCE: a condition's Evaluate.
 pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
     let mut r = R::new(w, b"SMCE");
-    let c: EeScenarioConditionFields = read_copy(r.ptr(EE_SCENARIO_CAP_CONDITION_FIELDS, condition, 0));
+    let c: EeScenarioConditionFields =
+        crate::ids::ScenarioElementId::from_raw(r.ptr(EE_SCENARIO_CAP_CONDITION_FIELDS, condition, 0))
+            .and_then(|id| crate::scenario::store::with_condition(id, |c| c.mFields))
+            .unwrap_or_default();
     for v in [c.mID, c.mType, c.mOperator, c.mDifficulty, c.mDiplomacy, c.mAttribute, c.mOtherAttribute] {
         r.u32(v as u32);
     }
@@ -377,7 +383,9 @@ pub fn trigger_before<W: CaptureWorld>(w: &mut W, trigger: u64) -> EeScenarioCap
 }
 
 fn trigger_fields<W: CaptureWorld>(w: &mut W, trigger: u64) -> EeScenarioTriggerFields {
-    read_copy(w.read(EE_SCENARIO_CAP_TRIGGER_FIELDS, trigger, 0, 0) as u64)
+    crate::ids::ScenarioElementId::from_raw(w.read(EE_SCENARIO_CAP_TRIGGER_FIELDS, trigger, 0, 0) as u64)
+        .and_then(|id| crate::scenario::store::with_trigger(id, |t| t.mFields))
+        .unwrap_or_default()
 }
 
 /// SMTE: a trigger's Evaluate.
@@ -438,7 +446,10 @@ pub fn object_end<W: CaptureWorld>(
     let mut r = R::new(w, b"SMOB");
     let index = r.index_of(EE_SCENARIO_CAP_OBJECTS, EE_SCENARIO_CAP_OBJECT_AT, object);
     r.i32(index);
-    let o: EeScenarioObjectFields = read_copy(r.ptr(EE_SCENARIO_CAP_OBJECT_FIELDS, object, 0));
+    let o: EeScenarioObjectFields =
+        crate::ids::ScenarioElementId::from_raw(r.ptr(EE_SCENARIO_CAP_OBJECT_FIELDS, object, 0))
+            .and_then(|id| crate::scenario::store::with_object(id, |o| o.mFields))
+            .unwrap_or_default();
     for v in [
         o.mL64,
         o.mOwner,
@@ -542,7 +553,9 @@ pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x
 }
 
 fn effect_fields<W: CaptureWorld>(w: &mut W, effect: u64) -> EeScenarioEffectFields {
-    read_copy(w.read(EE_SCENARIO_CAP_EFFECT_FIELDS, effect, 0, 0) as u64)
+    crate::ids::ScenarioElementId::from_raw(w.read(EE_SCENARIO_CAP_EFFECT_FIELDS, effect, 0, 0) as u64)
+        .and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
+        .unwrap_or_default()
 }
 
 /// SMEX: an effect's run, then SMEW (its world after).

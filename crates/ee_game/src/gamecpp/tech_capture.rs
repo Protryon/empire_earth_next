@@ -14,7 +14,7 @@ use ee_sim::tech::capture_rec::{capture_node, capture_tree};
 use ee_sim::tech::tech_ids::ee_tech_epoch_count;
 
 use super::P;
-use crate::tech_tree::load::{data_of, tree_fields, TbRecord};
+use crate::tech_tree::load::{data_of, TbRecord};
 use crate::tech_tree::objects as ob;
 use ee_sim::ids::TechNodeId;
 use ee_sim::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
@@ -25,24 +25,22 @@ const TC_NONE: i32 = 100000;
 
 /// The tree's bytes (EETechCaptureTree): its player index and epochs.
 fn tree_bytes(r: &mut TbRecord, tree: P) {
-    // SAFETY: the tree's live record
-    r.bytes(&capture_tree(
-        super::records::at_head_mut(tree_fields(tree) as usize, 0),
-        crate::tech_tree::load::player_index(tree),
-    ));
+    let player_index = crate::tech_tree::load::player_index(tree);
+    let bytes = ob::with_tree(tree, |tf| capture_tree(tf, player_index));
+    r.bytes(&bytes);
 }
 
 /// The node's bytes (EETechCaptureNode): its state and its tree's epochs.
 fn node_bytes(r: &mut TbRecord, node: TechNodeId) {
     let tree = ob::tree_of(node);
     let nd = ee_sim::tech::store::data_fields(node);
-    let tf = tree_fields(tree);
-    let bytes = capture_node(
-        &ob::nf(node),
-        nd.as_ref(),
-        if tf.is_null() { None } else { Some(super::records::ref_of(tf)) },
-        ee_tech_epoch_count() as i32,
-    );
+    let nf = ob::nf(node);
+    let epochs = ee_tech_epoch_count() as i32;
+    let bytes = if let Some(tid) = ob::tree_id(tree) {
+        ee_sim::tech::store::with_tree(tid, |tf| capture_node(&nf, nd.as_ref(), Some(tf), epochs))
+    } else {
+        capture_node(&nf, nd.as_ref(), None, epochs)
+    };
     r.bytes(&bytes);
 }
 

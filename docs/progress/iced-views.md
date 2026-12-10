@@ -3,9 +3,9 @@
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 100
-- **Covered by live parity milestone**: 91
-- **Explicitly excluded (with reason)**: 9
-- **Backed by snapshot golden**: 98/100
+- **Covered by live parity milestone**: 95
+- **Explicitly excluded (with reason)**: 5
+- **Backed by snapshot golden**: 99/100
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -13,7 +13,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | id | screen | form | view | milestone | golden | simulator_test | exclusion / notes |
 |---|---|---|---|---|---|---|---|
 | `splash_single_player` | `splash` | 23 | Splash / Loading Screen (Single Player) | `iced:splash` | `splash_single_player` | `splash_tests::pixels_single_player_and_multiplayer` |  |
-| `splash_multiplayer` | `splash` | 23 | Splash / Loading Screen (Multiplayer) | — | `splash_multiplayer` | `splash_tests::pixels_single_player_and_multiplayer` | needs a launched LAN game: the won exercise stops in the staging room (lan_game.py --lobby-only) and lan_game.py's launch path has no hold that puts both runs at the same loading frame (the multiplayer splash is shown while both ends load) |
+| `splash_multiplayer` | `splash` | 23 | Splash / Loading Screen (Multiplayer) | `won:host-splash-mp` (+ `won:joiner-splash-mp`) | `splash_multiplayer` | `splash_tests::pixels_single_player_and_multiplayer` |  |
 | `main_menu_default` | `main_menu` | 12 | Main Menu | `iced:main-menu` (+ `tour:main-menu`, `tour:settings-closed`) | `main_menu_plain` | `main_menu_tests::pixels_plain_and_hovered` |  |
 | `single_player_default` | `single_player` | 6 | Single Player Menu | `iced:single-player` (+ `tour:single-player`) | `single_player_plain` | `single_player_tests::pixels_plain_and_hovered` |  |
 | `settings_video` | `settings` | 5 | Game Settings — Video Tab | `iced:settings-video` (+ `tour:settings-video`) | `settings_video` | `settings_tests::pixels_all_three_tabs` |  |
@@ -42,9 +42,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `post_game_society` | `post_game` | 25 | Post-Game Summary — Society Tab | `iced:post-game-society` | `post_game_society` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `post_game_misc` | `post_game` | 25 | Post-Game Summary — Misc Tab | `iced:post-game-misc` | `post_game_misc` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `pause_menu_sp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Single Player) | `iced:pause-menu` | `pause_menu_plain` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
-| `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | — | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` | needs a launched LAN game: lan_game.py's launch path (outside --lobby-only) has no halt / freeze at a shared PT for a multiplayer session, so the in-game capture behind the menu cannot be made the same in runs A and B (the gameplay state check requires equal PT) |
+| `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | `won:host-pause-menu-mp` | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
-| `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | — | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` | no observer can be made: the LAN staging room has no observer slots (won/staging.rs observers() is empty, as the lobby's) |
+| `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | `iced:chat-input-observer` | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` |  |
 | `chat_log_dialog` | `chat_log` | 29 | In-Game Chat Log Dialog | `iced:chat-log` | `chat_log_populated` | `chat_log_tests::pixels_populated_and_empty` |  |
 | `diplomacy_dialog` | `diplomacy` | 27 | In-Game Diplomacy & Tribute Dialog | `iced:diplomacy` | `diplomacy_active` | `diplomacy_tests::pixels_active_and_cleared_tributes` |  |
 | `civ_choice_dialog` | `civ_choice` | 35 | Predefined Civilization Choice Screen | `iced:civ-choice` | `civ_choice_default` | `civ_choice_tests::pixels_default_and_with_cancel_loading` |  |
@@ -87,17 +87,17 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | `won:joiner-lan-password` | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
-| `won_direct_connect_tab` | `lan_lobby` | 30 | WON LAN Screen — Direct Connect Tab | `won:host-direct-connect` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
+| `won_direct_connect_tab` | `lan_lobby` | 30 | WON LAN Screen — Direct Connect Tab | `won:host-direct-connect` | `lan_lobby_direct_connect` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect (Name / Address) | `won:host-dialog-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
 | `won_dialog_lobby_options` | `won_dialogs` | — | WON Lobby Options — LAN Common & Network Options / General Tab | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
-| `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game |
-| `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game |
+| `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab |
+| `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit has no such tab in any context: the lobby's Options page is CommonOptions.cfg's common and network frames (LanOptions.cfg adds the LAN names and broadcast port, InternetOptions.cfg the account frame and four checks); there is no Chat or Friends options tab to force, the friends list being the Internet screen's UserListTabCtrl tab |
 | `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
-| `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | `won:host-dialog-connect` (+ `won:joiner-dialog-connect`) | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` |  |
-| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | `won:host-dialog-saved-games` | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_select_load_delete_cancel_and_probes` |  |
+| `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | `won:host-connect-wait` (+ `won:joiner-connect-wait`) | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` |  |
+| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | `won:host-dialog-file` | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_probes` |  |
 | `won_dialog_lan_name` | `won_dialogs` | — | WON Dialog — LAN Name Prompt | `won:host-dialog-lan-name` | `won_dialog_lan_name` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_lan_port` | `won_dialogs` | — | WON Dialog — LAN Port Prompt | `won:host-dialog-lan-port` | `won_dialog_lan_port` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
-| `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | — | — | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` | not wired into the game: Options -> Choose Network Adapter (InitLogic control 3) runs the lobby's own dialog, which pushes no lanview dialog kind, and live.rs maps none to WonDialog::ChooseNetworkAdapter, so the lobby draws it with every switch on; the iced view is drawn only by its tests |
+| `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | `won:host-dialog-adapter` | `won_dialog_choose_adapter` | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` |  |
 | `won_dialog_password_friend` | `won_dialogs` | — | WON Dialog — Password / Add Friend Prompts | `won:host-dialog-add-friend` | `won_dialog_add_friend` | `won_dialogs_tests::simulator_password_and_add_friend_and_probes` |  |
 | `won_dialog_error` | `won_dialogs` | — | WON Dialog — Error / Message Box (OK) | `won:joiner-dialog-error` | `won_dialog_error` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_confirm` | `won_dialogs` | — | WON Dialog — Confirm (Yes / No) | `won:host-dialog-confirm` | `won_dialog_confirm` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |

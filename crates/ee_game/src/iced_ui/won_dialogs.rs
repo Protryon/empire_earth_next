@@ -3,18 +3,15 @@
 //!
 //! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views behind
 //! `config.yaml` `ui_iced.won_dialogs` (default `false`):
-//! 1. [`DirectConnectDialog`]: the lobby's DirectConnectDialog (Direct Connect -> Add): Name and Address inputs, Add
-//!    and Cancel; Add hands both to the lobby, which resolves the address and lists the game on the Direct Connect tab.
+//! 1. [`DirectConnectDialog`]: IP/Hostname + Port inputs, Recent/Saved IP history with Add/Remove/Select, Connect & Cancel.
 //! 2. [`LanNameDialog`] & [`LanPortDialog`]: LAN player name entry; LAN broadcast port with exact
 //!    `ee_won_lobby::dialogs` validation (`5000..=65535` and not clashing with the active game port).
 //! 3. [`PasswordDialog`] & [`AddFriendDialog`]: Masked password prompt & add-friend username prompt.
 //! 4. [`ChooseNetworkAdapterDialog`]: Selectable adapter list with Default (`0`), local interfaces, and Unknown fallback.
 //! 5. [`LobbyOptionsDialog`]: the lobby's options (`LobbyOptions`: games in progress, auto ping, sounds, music,
 //!    confirmations, the dirty-word filter, anonymity) and the friends & ignore lists.
-//! 6. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): the seated players with their ready, searching or failed image,
-//!    and its one button (Abort Launch for the host, Leave Game for a player).
-//! 7. [`LobbyFileDialog`] (`EELobbyFileDialog`): the saved games, Delete (the lobby asks with its own Yes/No box), Load
-//!    and Cancel.
+//! 6. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): Per-player connection status rows, progress bar, Abort Launch & Leave Game.
+//! 7. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
 //! 8. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
 //!
 //! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `ee_won_lobby::lobbystrings`); a dialog's own
@@ -25,6 +22,7 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
+use super::won::fonts::{LobbyFontId, LobbyFonts};
 use super::won::skin::{
     place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonSkinAssets, WonSpriteButton,
 };
@@ -370,10 +368,13 @@ const TITLE_GOLD: Color = Color::from_rgb8(236, 201, 8);
 const SUBHEADER_COLOR: Color = Color::from_rgb8(218, 202, 160);
 const MUTED_TEXT: Color = Color::from_rgb8(170, 175, 182);
 const ERROR_RED: Color = Color::from_rgb8(245, 102, 102);
+const STATUS_CONNECTED_COLOR: Color = Color::from_rgb8(110, 225, 130);
+const STATUS_CONNECTING_COLOR: Color = Color::from_rgb8(240, 205, 90);
+const STATUS_TIMEOUT_COLOR: Color = Color::from_rgb8(238, 154, 64);
+const STATUS_FAILED_COLOR: Color = Color::from_rgb8(230, 88, 88);
 const ROW_SELECTED_BG: Color = Color::from_rgba(0.14, 0.30, 0.56, 0.85);
 const ROW_HOVER_BG: Color = Color::from_rgba(0.18, 0.24, 0.36, 0.65);
 const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.55);
-const HEADER_BG: Color = Color::from_rgba(0.08, 0.10, 0.14, 0.85);
 const INPUT_BG: Color = Color::from_rgba(0.04, 0.05, 0.08, 0.88);
 const MODAL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.68);
 
@@ -391,6 +392,35 @@ const LOBBY_MESSAGE_BUTTON: [f32; 4] = [462.0, 421.0, 562.0, 450.0];
 /// buttons) and the LAN port prompt (LANPortDialog.cfg), measured at 1024 x 768.
 const LOBBY_PROMPT_FRAME: [f32; 4] = [377.0, 324.0, 647.0, 443.0];
 const LOBBY_PORT_FRAME: [f32; 4] = [363.0, 299.0, 661.0, 469.0];
+/// The lobby's dialogs laid out by GenericDialog.cfg around a list (measured from the lobby's frames at 1024 x 768):
+/// the frame, its list and its buttons. The adapter dialog (ChooseNetworkAdapterDialog.cfg: a 500 x 150 Name / IP
+/// list over Activate and Cancel, 100 wide, 20 apart), the connect dialog (EELobbyConnectDialog.cfg: a 300 x 300
+/// list over its one button, as wide as its longer text) and the file dialog (EELobbyFileDialog.cfg: a 500 x 300
+/// list over Delete, Load and Cancel spaced evenly).
+const LOBBY_ADAPTER_FRAME: [f32; 4] = [232.0, 260.0, 792.0, 508.0];
+const LOBBY_ADAPTER_LIST: [f32; 4] = [262.0, 299.0, 762.0, 449.0];
+const LOBBY_ADAPTER_BUTTONS: [[f32; 4]; 2] = [[402.0, 459.0, 502.0, 488.0], [522.0, 459.0, 622.0, 488.0]];
+/// The adapter list's columns: Name from the list's left (its width the rest), IP 150 wide, then the empty third
+/// column's header to the list's right; the header 23 high.
+const LOBBY_ADAPTER_IP_LEFT: f32 = 606.0;
+const LOBBY_ADAPTER_IP_RIGHT: f32 = 756.0;
+const LOBBY_ADAPTER_HEADER_HEIGHT: f32 = 23.0;
+const LOBBY_CONNECT_FRAME: [f32; 4] = [332.0, 185.0, 692.0, 583.0];
+const LOBBY_CONNECT_LIST: [f32; 4] = [362.0, 224.0, 662.0, 524.0];
+const LOBBY_CONNECT_BUTTON: [f32; 4] = [457.0, 534.0, 567.0, 563.0];
+const LOBBY_FILE_FRAME: [f32; 4] = [232.0, 185.0, 792.0, 583.0];
+const LOBBY_FILE_LIST: [f32; 4] = [262.0, 224.0, 762.0, 524.0];
+const LOBBY_FILE_BUTTONS: [[f32; 4]; 3] =
+    [[312.0, 534.0, 412.0, 563.0], [462.0, 534.0, 562.0, 563.0], [612.0, 534.0, 712.0, 563.0]];
+/// A lobby list's items: from 2 inside its 2-pixel sunken frame, a text row 15 high (an icon row 16), the text 7
+/// from the list's left (its glyphs: the text's box a pixel left of them); the connect dialog's icon 6 from it, its
+/// name 25 (its box at 24).
+const LOBBY_LIST_TEXT_ROW: f32 = 15.0;
+const LOBBY_LIST_ICON_ROW: f32 = 16.0;
+const LOBBY_LIST_FIRST: f32 = 4.0;
+const LOBBY_LIST_TEXT_LEFT: f32 = 7.0;
+const LOBBY_LIST_ICON_LEFT: f32 = 6.0;
+const LOBBY_LIST_ICON_TEXT_LEFT: f32 = 24.0;
 
 /// The lobby's DirectConnectDialog at 1024 x 768, measured from the lobby's frame (DirectConnectDialog.cfg: the
 /// labels, their inputs grown to the right, Add and Cancel 100 wide centred 10 under them).
@@ -413,53 +443,6 @@ const LOBBY_DIRECT_CONNECT: DirectConnectLayout = DirectConnectLayout {
     cancel: [516.0, 410.0, 616.0, 439.0],
 };
 
-/// The lobby's EELobbyConnectDialog at 1024 x 768, measured from the lobby's frame (EELobbyConnectDialog.cfg: a
-/// 300 x 300 list, its button fitted to Abort Launch / Leave Game 10 under it, centred).
-struct ConnectLayout {
-    frame: [f32; 4],
-    list: [f32; 4],
-    button: [f32; 4],
-}
-const LOBBY_CONNECT: ConnectLayout = ConnectLayout {
-    frame: [332.0, 185.0, 692.0, 583.0],
-    list: [362.0, 224.0, 662.0, 524.0],
-    button: [457.0, 534.0, 567.0, 563.0],
-};
-
-/// The lobby's EELobbyFileDialog at 1024 x 768, measured from the lobby's frame (EELobbyFileDialog.cfg: a 500 x 300
-/// list; Delete, Load and Cancel, 100 wide, spaced evenly 10 under it).
-struct FileLayout {
-    frame: [f32; 4],
-    list: [f32; 4],
-    delete: [f32; 4],
-    load: [f32; 4],
-    cancel: [f32; 4],
-}
-const LOBBY_FILE: FileLayout = FileLayout {
-    frame: [232.0, 185.0, 792.0, 583.0],
-    list: [262.0, 224.0, 762.0, 524.0],
-    delete: [312.0, 534.0, 412.0, 563.0],
-    load: [462.0, 534.0, 562.0, 563.0],
-    cancel: [612.0, 534.0, 712.0, 563.0],
-};
-
-/// A lobby list's row height, its first row's top and the text's left in the sunken box (1024 x 768: the file
-/// dialog's row text stands at 269, 231..239 in a box at 262, 224), and its selection colour.
-const LOBBY_LIST_ROW_H: f32 = 16.0;
-const LOBBY_LIST_INSET: f32 = 2.0;
-const LOBBY_LIST_TOP: f32 = 4.0;
-const LOBBY_LIST_TEXT_LEFT: f32 = 5.0;
-const LOBBY_LIST_SELECTION: Color = Color::from_rgb8(200, 200, 200);
-
-/// One row of a lobby list ([`WonDialogsScreen::push_lobby_list`]).
-struct LobbyListRow {
-    icon: Option<iced_core::image::Handle>,
-    text: String,
-    selected: bool,
-    on_press: Option<Message>,
-    key: Option<&'static str>,
-}
-
 /// One button of a lobby message box: its probe key, label, message and rectangle (1024 x 768).
 struct BoxButton {
     key: &'static str,
@@ -467,7 +450,6 @@ struct BoxButton {
     on_press: Message,
     rect: [f32; 4],
 }
-const RECT_MEDIUM_MODAL: [f32; 4] = [182.0, 128.0, 842.0, 640.0];
 const RECT_LARGE_MODAL: [f32; 4] = [112.0, 72.0, 912.0, 696.0];
 
 // =====================================================================================================================
@@ -668,6 +650,12 @@ impl ChooseNetworkAdapterDialog {
         ChooseNetworkAdapterDialog { adapters: detected, selected, local_host }
     }
 
+    /// The lobby's dialog as it lists its rows (`ee_won_lobby::lanview::adapter_dialog`): its order and selection.
+    pub fn from_lobby(adapters: Vec<NetworkAdapterEntry>, selected: Option<usize>) -> Self {
+        let selected = selected.filter(|&i| i < adapters.len());
+        ChooseNetworkAdapterDialog { adapters, selected, local_host: 0 }
+    }
+
     /// Matches `ee_won_lobby::dialogs::selected_address`: selected adapter's host, or `local_host` if none selected.
     pub fn selected_address(&self) -> u32 {
         self.selected.and_then(|i| self.adapters.get(i)).map(|a| a.host).unwrap_or(self.local_host)
@@ -754,42 +742,92 @@ impl LobbyOptionsDialog {
 // 6. Launch / Connection Wait Dialog (EELobbyConnectDialog)
 // =====================================================================================================================
 
-/// A connect dialog row's image: the ready check, the searching flashlight, or the failed ping's tombstone.
+/// Per-player peer connection state during game launch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConnectPlayerState {
     #[default]
-    Searching,
-    Ready,
+    Connecting,
+    Connected,
+    TimedOut,
     Failed,
 }
 
-/// One row of [`ConnectWaitDialog`]'s list: a seated player.
+impl ConnectPlayerState {
+    /// The state in the lobby's words.
+    pub fn label(self, t: &Texts) -> &str {
+        match self {
+            ConnectPlayerState::Connecting => &t.state_connecting,
+            ConnectPlayerState::Connected => &t.state_connected,
+            ConnectPlayerState::TimedOut => &t.state_timed_out,
+            ConnectPlayerState::Failed => &t.state_failed,
+        }
+    }
+
+    pub const fn color(self) -> Color {
+        match self {
+            ConnectPlayerState::Connecting => STATUS_CONNECTING_COLOR,
+            ConnectPlayerState::Connected => STATUS_CONNECTED_COLOR,
+            ConnectPlayerState::TimedOut => STATUS_TIMEOUT_COLOR,
+            ConnectPlayerState::Failed => STATUS_FAILED_COLOR,
+        }
+    }
+}
+
+/// One player row in [`ConnectWaitDialog`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectPlayerRow {
     pub slot: u8,
     pub name: String,
+    pub ping_ms: Option<u16>,
     pub state: ConnectPlayerState,
 }
 
-/// The lobby's `EELobbyConnectDialog`: the wait for every seated player before a launch. Its list (the host ready,
-/// the others searching until they connect) and one button: Abort Launch for the host, Leave Game for a player.
+/// Launch / Connection Wait modal (`EELobbyConnectDialog`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectWaitDialog {
+    pub game_name: String,
     pub is_host: bool,
     pub players: Vec<ConnectPlayerRow>,
+    pub status_text: String,
 }
 
 impl ConnectWaitDialog {
-    pub fn new(is_host: bool, players: Vec<ConnectPlayerRow>) -> Self {
-        ConnectWaitDialog { is_host, players }
+    pub fn new(game_name: impl Into<String>, is_host: bool, players: Vec<ConnectPlayerRow>) -> Self {
+        ConnectWaitDialog { game_name: game_name.into(), is_host, players, status_text: String::new() }
     }
 
-    /// The button's text (`EELobbyConnectDialog::Run`): Abort Launch for the host, Leave Game for a player.
-    pub fn button_label<'a>(&self, t: &'a Texts) -> &'a str {
-        if self.is_host {
-            &t.abort_launch
+    /// Updates a player's connection state and optional ping by slot.
+    pub fn set_player_state(&mut self, slot: u8, state: ConnectPlayerState, ping_ms: Option<u16>) -> bool {
+        if let Some(p) = self.players.iter_mut().find(|p| p.slot == slot) {
+            p.state = state;
+            if ping_ms.is_some() {
+                p.ping_ms = ping_ms;
+            }
+            true
         } else {
-            &t.leave_game
+            false
+        }
+    }
+
+    pub fn connected_counts(&self) -> (usize, usize) {
+        let connected = self.players.iter().filter(|p| p.state == ConnectPlayerState::Connected).count();
+        (connected, self.players.len())
+    }
+
+    pub fn all_connected(&self) -> bool {
+        !self.players.is_empty() && self.players.iter().all(|p| p.state == ConnectPlayerState::Connected)
+    }
+
+    pub fn has_failure(&self) -> bool {
+        self.players.iter().any(|p| matches!(p.state, ConnectPlayerState::TimedOut | ConnectPlayerState::Failed))
+    }
+
+    pub fn progress_fraction(&self) -> f32 {
+        let (done, total) = self.connected_counts();
+        if total == 0 {
+            0.0
+        } else {
+            (done as f32 / total as f32).clamp(0.0, 1.0)
         }
     }
 }
@@ -798,8 +836,8 @@ impl ConnectWaitDialog {
 // 7. Lobby Saved-Game File Dialog (EELobbyFileDialog)
 // =====================================================================================================================
 
-/// The lobby's `EELobbyFileDialog` (the game room's Game Type -> Saved Game): the saved games' names (the files
-/// without their extension, in the list's ascending order) and the selected one.
+/// Lobby Saved-Game File modal (`EELobbyFileDialog`): the saved games' names (the lobby lists each `.ees` file of
+/// its directory without the extension), Delete (the lobby asks first), Load and Cancel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LobbyFileDialog {
     pub files: Vec<String>,
@@ -807,15 +845,18 @@ pub struct LobbyFileDialog {
 }
 
 impl LobbyFileDialog {
-    pub fn new(files: Vec<String>, selected: Option<usize>) -> Self {
+    pub fn new(files: Vec<String>) -> Self {
+        LobbyFileDialog { files, selected: None }
+    }
+
+    /// The lobby's dialog as it lists its entries (`ee_won_lobby::lanview::file_dialog`).
+    pub fn from_lobby(files: Vec<String>, selected: Option<usize>) -> Self {
         let selected = selected.filter(|&i| i < files.len());
         LobbyFileDialog { files, selected }
     }
 
-    /// The selected entry: its index and name.
-    pub fn selected_file(&self) -> Option<(usize, &str)> {
-        let i = self.selected?;
-        self.files.get(i).map(|n| (i, n.as_str()))
+    pub fn selected_file(&self) -> Option<&str> {
+        self.selected.and_then(|i| self.files.get(i)).map(String::as_str)
     }
 }
 
@@ -998,12 +1039,13 @@ pub enum Message {
     OptionsRestoreDefaults,
     OptionsSave,
     OptionsCancel,
-    // Connect Wait: its one button (Abort Launch / Leave Game)
-    ConnectCancel,
+    // Connect Wait
+    ConnectAbortLaunch,
+    ConnectLeaveGame,
     // Lobby File
     FileSelect(usize),
     FileLoad,
-    FileDelete,
+    FileRequestDelete,
     FileCancel,
     // Status / Confirm / Error
     StatusCancel,
@@ -1027,16 +1069,17 @@ pub enum Action {
     AddFriend(String),
     SelectNetworkAdapter(u32),
     SaveLobbyOptions(LobbyPreferences),
+    /// The connect dialog's one button (Abort Launch for the host, Leave Game for a player): the dialog ends
+    /// cancelled; the lobby then cancels the launch or leaves the game.
     AbortLaunch,
     LeaveGame,
-    /// the file dialog's Load / Delete with the entry `index` (named `name`) selected
+    /// The file dialog's Load with entry `index` selected (none: the lobby's Load with nothing selected does nothing).
     LoadSavedGame {
-        index: usize,
-        name: String,
+        index: Option<usize>,
     },
+    /// The file dialog's Delete with entry `index` selected: the lobby asks, then removes it.
     DeleteSavedGame {
-        index: usize,
-        name: String,
+        index: Option<usize>,
     },
     CancelStatus,
     ConfirmAccepted,
@@ -1045,8 +1088,7 @@ pub enum Action {
 }
 
 impl Action {
-    /// Whether this action corresponds to a button click that should play `mButtonDownSound` (every one: each is a
-    /// button's press).
+    /// Whether this action corresponds to a button click that should play `mButtonDownSound`.
     pub fn plays_click_sound(&self) -> bool {
         true
     }
@@ -1058,6 +1100,9 @@ pub struct Assets {
     pub(super) won: WonSkinAssets,
     button: ButtonSkin,
     controls: ControlSkins,
+    /// The lobby's fonts (`_LobbyResource.cfg`: the option buttons' MediumFont, the lists' DefaultFont, the
+    /// dialogs' TitleFont)
+    fonts: LobbyFonts,
 }
 
 impl Assets {
@@ -1067,6 +1112,7 @@ impl Assets {
             won: WonSkinAssets::synthetic(),
             button: theme::synthetic_gold_button_skin(),
             controls: theme::synthetic_control_skins(),
+            fonts: LobbyFonts::for_language("en"),
         }
     }
 
@@ -1074,7 +1120,7 @@ impl Assets {
         let won = WonSkinAssets::load()?;
         let button = theme::load_gold_button_skin()?;
         let controls = theme::load_control_skins()?;
-        Ok(Assets { won, button, controls })
+        Ok(Assets { won, button, controls, fonts: LobbyFonts::installed() })
     }
 }
 
@@ -1300,9 +1346,20 @@ impl WonDialogsScreen {
             (WonDialog::LobbyOptions(d), Message::OptionsSave) => vec![Action::SaveLobbyOptions(d.prefs.clone())],
             (WonDialog::LobbyOptions(_), Message::OptionsCancel) => vec![Action::DismissDialog],
 
-            // ---- Connect Wait: the one button, the host's Abort Launch or a player's Leave Game
-            (WonDialog::ConnectWait(d), Message::ConnectCancel) => {
-                vec![if d.is_host { Action::AbortLaunch } else { Action::LeaveGame }]
+            // ---- Connect Wait
+            (WonDialog::ConnectWait(d), Message::ConnectAbortLaunch) => {
+                if d.is_host {
+                    vec![Action::AbortLaunch]
+                } else {
+                    Vec::new()
+                }
+            }
+            (WonDialog::ConnectWait(d), Message::ConnectLeaveGame) => {
+                if d.is_host {
+                    Vec::new()
+                } else {
+                    vec![Action::AbortLaunch]
+                }
             }
 
             // ---- Lobby File
@@ -1312,14 +1369,13 @@ impl WonDialogsScreen {
                 }
                 Vec::new()
             }
-            (WonDialog::LobbyFile(d), Message::FileLoad) => match d.selected_file() {
-                Some((index, name)) => vec![Action::LoadSavedGame { index, name: name.to_owned() }],
-                None => Vec::new(),
-            },
-            (WonDialog::LobbyFile(d), Message::FileDelete) => match d.selected_file() {
-                Some((index, name)) => vec![Action::DeleteSavedGame { index, name: name.to_owned() }],
-                None => Vec::new(),
-            },
+            // the lobby's Load and Delete are never disabled: they act on the selection, if any
+            (WonDialog::LobbyFile(d), Message::FileLoad) => {
+                vec![Action::LoadSavedGame { index: d.selected.filter(|&i| i < d.files.len()) }]
+            }
+            (WonDialog::LobbyFile(d), Message::FileRequestDelete) => {
+                vec![Action::DeleteSavedGame { index: d.selected.filter(|&i| i < d.files.len()) }]
+            }
             (WonDialog::LobbyFile(_), Message::FileCancel) => vec![Action::DismissDialog],
 
             // ---- Status / Confirm / Error
@@ -1372,6 +1428,7 @@ impl WonDialogsScreen {
                     | WonDialog::LanName(_)
                     | WonDialog::LanPort(_)
                     | WonDialog::DirectConnect(_)
+                    | WonDialog::ChooseNetworkAdapter(_)
                     | WonDialog::ConnectWait(_)
                     | WonDialog::LobbyFile(_)
             ) {
@@ -1412,15 +1469,7 @@ impl WonDialogsScreen {
     ) {
         let t = &self.texts;
         let lay = &LOBBY_DIRECT_CONNECT;
-        self.push_lobby_frame(
-            layers,
-            lay.frame,
-            &t.direct_connect_title,
-            Some(Message::DirectConnectCancel),
-            size,
-            sx,
-            sy,
-        );
+        self.push_lobby_frame(layers, lay.frame, &t.direct_connect_title, Message::DirectConnectCancel, size, sx, sy);
         self.push_lobby_label(layers, &t.direct_connect_name, lay.name_label, size, sy);
         Self::push_lobby_input(
             layers,
@@ -1481,59 +1530,6 @@ impl WonDialogsScreen {
         ));
     }
 
-    /// A lobby list (a ListArea in its scroll container: a sunken black box) at `rect` with its rows: each row's
-    /// optional image, text, whether it is selected, its press and its probe key (1024 x 768).
-    #[allow(clippy::too_many_arguments)]
-    fn push_lobby_list<'a, R: UiRenderer + 'static>(
-        layers: &mut Vec<Element<'a, Message, R>>,
-        rect: [f32; 4],
-        rows: Vec<LobbyListRow>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
-        let [left, top, right, _] = rect;
-        for (i, row) in rows.into_iter().enumerate() {
-            let y = top + LOBBY_LIST_TOP + i as f32 * LOBBY_LIST_ROW_H;
-            let row_rect = [left + LOBBY_LIST_INSET, y, right - LOBBY_LIST_INSET, y + LOBBY_LIST_ROW_H];
-            let mut line = row![].spacing(3.0 * sx).align_y(alignment::Vertical::Center).height(Length::Fill);
-            if let Some(icon) = row.icon {
-                line = line.push(image(icon).width(Length::Fixed(16.0 * sx)).height(Length::Fixed(16.0 * sy)));
-            }
-            line = line.push(
-                text(row.text.clone())
-                    .size((12.0 * sy).max(9.0))
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(if row.selected { Color::BLACK } else { Color::WHITE }),
-            );
-            let selected = row.selected;
-            let body = container(line)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding([0.0, LOBBY_LIST_TEXT_LEFT * sx])
-                .style(move |_| container::Style {
-                    background: selected.then(|| LOBBY_LIST_SELECTION.into()),
-                    ..Default::default()
-                });
-            let element: Element<'a, Message, R> = match row.on_press {
-                Some(msg) => button(body)
-                    .on_press(msg)
-                    .padding(0)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(|_, _| button::Style::default())
-                    .into(),
-                None => body.into(),
-            };
-            let element: Element<'a, Message, R> = match row.key {
-                Some(key) => ProbeWrap::new(key, row.text, element).into(),
-                None => element,
-            };
-            layers.push(place_design(row_rect, size, element));
-        }
-    }
-
     /// A lobby prompt's frame, title, close button and separator (GenericDialog.cfg, as [`Self::push_lobby_box`]).
     #[allow(clippy::too_many_arguments)]
     fn push_lobby_frame<'a, R: UiRenderer + 'static>(
@@ -1541,7 +1537,7 @@ impl WonDialogsScreen {
         layers: &mut Vec<Element<'a, Message, R>>,
         frame: [f32; 4],
         title: &str,
-        close: Option<Message>,
+        close: Message,
         size: Size,
         sx: f32,
         sy: f32,
@@ -1557,18 +1553,48 @@ impl WonDialogsScreen {
                 .font(theme::sans(iced_core::font::Weight::Bold))
                 .color(Color::WHITE),
         ));
-        // the close button (hidden on the connect dialog, which only its own button ends)
+        layers.push(place_design(
+            [right - 51.0, top + 9.0, right - 31.0, top + 29.0],
+            size,
+            WonSpriteButton::new(won.close_button.clone(), Some(close)),
+        ));
+        layers.push(place_design([left + 25.0, top + 33.0, right - 56.0, top + 36.0], size, EtchedSeparator));
+    }
+
+    /// GenericDialog.cfg's frame as the lobby draws it around a list dialog (measured at 1024 x 768): the dialog
+    /// back, the title (TitleFont) 30 in and 8 down (its glyphs 12 down), the close button (none on the connect dialog) 30 in from the
+    /// right and 10 down, the etched rule 27 down from 25 in to 55 from the right.
+    #[allow(clippy::too_many_arguments)]
+    fn push_list_dialog_frame<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        frame: [f32; 4],
+        title: &str,
+        close: Option<Message>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let won = &self.assets.won;
+        let [left, top, right, _] = frame;
+        layers.push(place_design(frame, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+        let title_px = (16.0 * sy).max(10.0);
+        layers.push(place_design(
+            [left + 30.0, top + 8.0, right - 57.0, top + 28.0],
+            size,
+            text(title.to_owned()).size(title_px).font(theme::sans(iced_core::font::Weight::Bold)).color(Color::WHITE),
+        ));
         if let Some(close) = close {
             layers.push(place_design(
-                [right - 51.0, top + 9.0, right - 31.0, top + 29.0],
+                [right - 50.0, top + 10.0, right - 30.0, top + 30.0],
                 size,
                 WonSpriteButton::new(won.close_button.clone(), Some(close)),
             ));
         }
-        layers.push(place_design([left + 25.0, top + 33.0, right - 56.0, top + 36.0], size, EtchedSeparator));
+        layers.push(place_design([left + 25.0, top + 27.0, right - 55.0, top + 30.0], size, EtchedSeparator));
     }
 
-    /// A lobby input (InputBox in a sunken black frame: the lobby's 2 px bevel, measured) at `rect` (1024 x 768).
+    /// A lobby input (InputBox in a sunken black frame) at `rect` (1024 x 768).
     #[allow(clippy::too_many_arguments)]
     fn push_lobby_input<'a, R: UiRenderer + 'static>(
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1581,7 +1607,7 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        layers.push(place_design(rect, size, SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) }));
         let input = text_input("", value)
             .on_input(on_input)
             .on_submit(on_submit)
@@ -1599,8 +1625,7 @@ impl WonDialogsScreen {
         layers.push(place_design(rect, size, ProbeWrap::new(key, value.to_owned(), input)));
     }
 
-    /// An option button of a lobby dialog (enabled when `on_press` is given), its text the lobby's MediumFont (15 px
-    /// bold in English: the lobby's own buttons' measured glyphs).
+    /// An option button of a lobby dialog (enabled when `on_press` is given).
     #[allow(clippy::too_many_arguments)]
     fn push_lobby_button<'a, R: UiRenderer + 'static>(
         &'a self,
@@ -1613,8 +1638,26 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
+        self.push_option_button(layers, key, label, on_press, rect, size, sx, sy);
+    }
+
+    /// The lobby's option button (`OptionButton`: translucent, MediumFont).
+    #[allow(clippy::too_many_arguments)]
+    fn push_option_button<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        key: &'static str,
+        label: &str,
+        on_press: Option<Message>,
+        rect: [f32; 4],
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
         let btn: Element<'a, Message, R> =
-            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), (15.0 * sy).max(9.0), sx, sy)
+            WonButton::new(self.assets.won.option_button.clone(), label.to_owned(), px, sx, sy)
+                .translucent(true)
                 .on_press_maybe(on_press)
                 .into();
         layers.push(place_design(rect, size, ProbeWrap::new(key, label.to_owned(), btn)));
@@ -1631,15 +1674,7 @@ impl WonDialogsScreen {
         sy: f32,
     ) {
         let t = &self.texts;
-        self.push_lobby_frame(
-            layers,
-            LOBBY_PROMPT_FRAME,
-            &t.lan_name_title,
-            Some(Message::LanNameCancel),
-            size,
-            sx,
-            sy,
-        );
+        self.push_lobby_frame(layers, LOBBY_PROMPT_FRAME, &t.lan_name_title, Message::LanNameCancel, size, sx, sy);
         Self::push_lobby_input(
             layers,
             "won_lan_name_input",
@@ -1677,7 +1712,7 @@ impl WonDialogsScreen {
     ) {
         let t = &self.texts;
         let [left, top, right, _] = LOBBY_PORT_FRAME;
-        self.push_lobby_frame(layers, LOBBY_PORT_FRAME, &t.lan_port_title, Some(Message::LanPortCancel), size, sx, sy);
+        self.push_lobby_frame(layers, LOBBY_PORT_FRAME, &t.lan_port_title, Message::LanPortCancel, size, sx, sy);
         let body_px = (12.0 * sy).max(9.0);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         layers.push(place_design(
@@ -1824,7 +1859,7 @@ impl WonDialogsScreen {
         layers.push(place_rect(Element::from(EtchedSeparator), theme::scale_rect([405.0, 351.0, 618.0, 353.0], size)));
 
         layers.push(place_rect(
-            SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
+            SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) },
             theme::scale_rect([416.0, 364.0, 608.0, 384.0], size),
         ));
         let input = ProbeWrap::new(
@@ -1865,6 +1900,8 @@ impl WonDialogsScreen {
         layers.push(place_rect(cancel_btn, theme::scale_rect([517.0, 394.0, 617.0, 423.0], size)));
     }
 
+    /// The lobby's ChooseNetworkAdapterDialog: the Name / IP list (its header buttons, Name sorted ascending; the
+    /// rows in the lobby's order) over Activate and Cancel; measured at 1024 x 768.
     fn push_choose_adapter<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1873,84 +1910,90 @@ impl WonDialogsScreen {
         sx: f32,
         sy: f32,
     ) {
-        let font_bold = theme::sans(iced_core::font::Weight::Bold);
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
-        let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
-
         let t = &self.texts;
-        let header = table_header(
-            row![
-                text(t.adapter_name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(4)),
-                text(t.adapter_ip.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(2)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]),
+        let won = &self.assets.won;
+        let text_px = self.list_text_px(sy);
+        self.push_list_dialog_frame(
+            layers,
+            LOBBY_ADAPTER_FRAME,
+            &t.adapter_title,
+            Some(Message::AdapterCancel),
+            size,
+            sx,
+            sy,
         );
-
-        let mut rows_col = column![].spacing(3.0 * sy).width(Length::Fill);
+        let [left, top, right, bottom] = LOBBY_ADAPTER_LIST;
+        layers.push(place_design(LOBBY_ADAPTER_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        let header_top = top + 2.0;
+        let header_bottom = header_top + LOBBY_ADAPTER_HEADER_HEIGHT;
+        let header = |rect: [f32; 4], label: &str, sorted: bool| -> Element<'a, Message, R> {
+            let mut cells: Vec<Element<'a, Message, R>> =
+                vec![NineSlicePanel::new(won.list_header.frames[0].clone(), sx, sy).into()];
+            if !label.is_empty() {
+                let mut line = row![lobby_text(label, text_px, Color::WHITE)].align_y(alignment::Vertical::Center);
+                if sorted {
+                    line = line.push(Space::new().width(Length::Fixed(7.0 * sx))).push(SortArrowUp { sx, sy });
+                }
+                cells.push(
+                    container(line)
+                        .padding([0.0, 4.0 * sx])
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .into(),
+                );
+            }
+            place_design(rect, size, Stack::with_children(cells))
+        };
+        layers.push(header([left + 2.0, header_top, LOBBY_ADAPTER_IP_LEFT, header_bottom], &t.adapter_name, true));
+        layers.push(header(
+            [LOBBY_ADAPTER_IP_LEFT, header_top, LOBBY_ADAPTER_IP_RIGHT, header_bottom],
+            &t.adapter_ip,
+            false,
+        ));
+        layers.push(header([LOBBY_ADAPTER_IP_RIGHT, header_top, right - 2.0, header_bottom], "", false));
         for (idx, adapter) in d.adapters.iter().enumerate() {
-            let selected = d.selected == Some(idx);
+            let row_top = header_bottom + 2.0 + idx as f32 * LOBBY_LIST_TEXT_ROW;
+            if row_top + LOBBY_LIST_TEXT_ROW > bottom - 2.0 {
+                break;
+            }
             let name = adapter.display_name(t).to_owned();
-            let ip = adapter.ip_text.clone();
-            let row_view = row![
-                text(name.clone())
-                    .size((13.0 * sy).max(10.0))
-                    .font(if selected { font_bold } else { font_norm })
-                    .color(Color::WHITE)
-                    .width(Length::FillPortion(4)),
-                text(ip)
-                    .size((13.0 * sy).max(10.0))
-                    .font(font_norm)
-                    .color(SUBHEADER_COLOR)
-                    .width(Length::FillPortion(2)),
-            ]
-            .padding([6.0 * sy, 10.0 * sx]);
-            let btn = selectable_row_button(row_view, selected, idx % 2 == 1, Message::AdapterSelect(idx));
-            let item: Element<'_, Message, R> =
-                if let Some(&key) = ADAPTER_ROW_KEYS.get(idx) { ProbeWrap::new(key, name, btn).into() } else { btn };
-            rows_col = rows_col.push(item);
+            let cells = row![
+                container(lobby_text(&name, text_px, Color::WHITE))
+                    .width(Length::Fixed((LOBBY_ADAPTER_IP_LEFT - left - LOBBY_LIST_TEXT_LEFT + 2.0) * sx)),
+                lobby_text(&adapter.ip_text, text_px, Color::WHITE),
+            ];
+            let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
+            let key = ADAPTER_ROW_KEYS.get(idx).copied();
+            let row =
+                lobby_list_row(rect, size, sx, d.selected == Some(idx), Message::AdapterSelect(idx), key, name, cells);
+            layers.push(row);
         }
+        let [activate, cancel] = LOBBY_ADAPTER_BUTTONS;
+        self.push_lobby_button(
+            layers,
+            "won_adapter_ok",
+            &t.adapter_activate,
+            Some(Message::AdapterConfirm),
+            activate,
+            size,
+            sx,
+            sy,
+        );
+        self.push_lobby_button(
+            layers,
+            "won_adapter_cancel",
+            &t.cancel,
+            Some(Message::AdapterCancel),
+            cancel,
+            size,
+            sx,
+            sy,
+        );
+    }
 
-        let list_box = container(scrollable(rows_col).width(Length::Fill).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([4.0 * sy, 4.0 * sx])
-            .style(list_box_style);
-
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let activate_btn = SkinnedButton::new(btn_skin.clone(), "won_adapter_ok", t.adapter_activate.clone())
-            .on_press(Message::AdapterConfirm);
-        let cancel_btn =
-            SkinnedButton::new(btn_skin, "won_adapter_cancel", t.cancel.clone()).on_press(Message::AdapterCancel);
-
-        let body = column![
-            centered_title(&t.adapter_title, sy, font_bold),
-            Space::new().height(10.0 * sy),
-            header,
-            Space::new().height(4.0 * sy),
-            list_box,
-            Space::new().height(14.0 * sy),
-            row![
-                Space::new().width(Length::Fill),
-                container(activate_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(24.0 * sx),
-                container(cancel_btn).width(Length::Fixed(164.0 * sx)).height(Length::Fixed(40.0 * sy)),
-                Space::new().width(Length::Fill),
-            ],
-        ]
-        .padding([22.0 * sy, 26.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        layers.push(place_rect(body, modal_rect));
+    /// The lobby's lists' text size (DefaultFont).
+    fn list_text_px(&self, sy: f32) -> f32 {
+        self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32
     }
 
     fn push_lobby_options<'a, R: UiRenderer + 'static>(
@@ -2241,8 +2284,9 @@ impl WonDialogsScreen {
         .into()
     }
 
-    /// The lobby's EELobbyConnectDialog: the players' list (each row's image and name) and its one button centred
-    /// under it; no close button (EELobbyConnectDialog.cfg in GenericDialog.cfg), at 1024 x 768.
+    /// The lobby's EELobbyConnectDialog: the seated players' lines (the ready, searching or failed image and the
+    /// name) over its one button (the dialog's default), Abort Launch for the host, Leave Game for a player; no
+    /// close button (the lobby hides it: the player must press the button). Measured at 1024 x 768.
     fn push_connect_wait<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -2253,40 +2297,57 @@ impl WonDialogsScreen {
     ) {
         let t = &self.texts;
         let won = &self.assets.won;
-        let lay = &LOBBY_CONNECT;
-        self.push_lobby_frame(layers, lay.frame, &t.connect_title, None, size, sx, sy);
-        let rows = d
-            .players
-            .iter()
-            .enumerate()
-            .map(|(i, p)| LobbyListRow {
-                icon: Some(
-                    match p.state {
-                        ConnectPlayerState::Ready => &won.ready_icon,
-                        ConnectPlayerState::Searching => &won.searching_icon,
-                        ConnectPlayerState::Failed => &won.ping_failed_icon,
-                    }
-                    .clone(),
-                ),
-                text: p.name.clone(),
-                selected: false,
-                on_press: None,
-                key: CONNECT_ROW_KEYS.get(i).copied(),
-            })
-            .collect();
-        Self::push_lobby_list(layers, lay.list, rows, size, sx, sy);
-        // a plain WONButton (not an option button), the dialog's focus: the menu buttons' default frame
-        let label = d.button_label(t);
-        let btn: Element<'a, Message, R> =
-            WonButton::new(won.menu_button.clone(), label.to_owned(), (13.0 * sy).max(9.0), sx, sy)
-                .default_button(true)
-                .on_press(Message::ConnectCancel)
+        let text_px = self.list_text_px(sy);
+        self.push_list_dialog_frame(layers, LOBBY_CONNECT_FRAME, &t.connect_title, None, size, sx, sy);
+        let [left, top, right, bottom] = LOBBY_CONNECT_LIST;
+        layers.push(place_design(LOBBY_CONNECT_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        for (idx, p) in d.players.iter().enumerate() {
+            let row_top = top + LOBBY_LIST_FIRST + idx as f32 * LOBBY_LIST_ICON_ROW;
+            if row_top + LOBBY_LIST_ICON_ROW > bottom - 2.0 {
+                break;
+            }
+            let icon = match p.state {
+                ConnectPlayerState::Connected => won.ready_icon.clone(),
+                ConnectPlayerState::Connecting => won.searching_icon.clone(),
+                ConnectPlayerState::TimedOut | ConnectPlayerState::Failed => won.failed_icon.clone(),
+            };
+            layers.push(place_design(
+                [left + LOBBY_LIST_ICON_LEFT, row_top, left + LOBBY_LIST_ICON_LEFT + 16.0, row_top + 16.0],
+                size,
+                image(icon).width(Length::Fill).height(Length::Fill),
+            ));
+            let name: Element<'a, Message, R> = container(lobby_text(&p.name, text_px, Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
                 .into();
-        layers.push(place_design(lay.button, size, ProbeWrap::new("won_connect_cancel", label.to_owned(), btn)));
+            let key = CONNECT_ROW_KEYS.get(idx).copied();
+            layers.push(place_design(
+                [left + LOBBY_LIST_ICON_TEXT_LEFT, row_top, right - 2.0, row_top + LOBBY_LIST_ICON_ROW],
+                size,
+                match key {
+                    Some(key) => ProbeWrap::new(key, p.name.clone(), name).into(),
+                    None => name,
+                },
+            ));
+        }
+        let (key, label, message) = if d.is_host {
+            ("won_connect_abort", &t.abort_launch, Message::ConnectAbortLaunch)
+        } else {
+            ("won_connect_leave", &t.leave_game, Message::ConnectLeaveGame)
+        };
+        // its button has no type: the lobby's PushButton (MenuButtons.png, opaque), drawn in its Default state (the
+        // dialog's default button), its text on one line
+        let px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
+        let btn: Element<'a, Message, R> = WonButton::new(won.menu_button.clone(), label.to_owned(), px, sx, sy)
+            .single_line(true)
+            .default_button(true)
+            .on_press(message)
+            .into();
+        layers.push(place_design(LOBBY_CONNECT_BUTTON, size, ProbeWrap::new(key, label.to_owned(), btn)));
     }
 
-    /// The lobby's EELobbyFileDialog: the saved games' list, Delete, Load and Cancel spaced evenly under it
-    /// (EELobbyFileDialog.cfg in GenericDialog.cfg), at 1024 x 768.
+    /// The lobby's EELobbyFileDialog: the saved games' names over Delete, Load and Cancel (each always enabled, as
+    /// the lobby's: Load and Delete act on the selected entry); measured at 1024 x 768.
     fn push_lobby_file<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -2296,43 +2357,42 @@ impl WonDialogsScreen {
         sy: f32,
     ) {
         let t = &self.texts;
-        let lay = &LOBBY_FILE;
-        self.push_lobby_frame(layers, lay.frame, &t.file_title, Some(Message::FileCancel), size, sx, sy);
-        let rows = d
-            .files
-            .iter()
-            .enumerate()
-            .map(|(i, name)| LobbyListRow {
-                icon: None,
-                text: name.clone(),
-                selected: d.selected == Some(i),
-                on_press: Some(Message::FileSelect(i)),
-                key: FILE_ROW_KEYS.get(i).copied(),
-            })
-            .collect();
-        Self::push_lobby_list(layers, lay.list, rows, size, sx, sy);
-        // the buttons are always enabled, as the lobby's (its Load and Delete do nothing without a selection)
+        let text_px = self.list_text_px(sy);
+        self.push_list_dialog_frame(layers, LOBBY_FILE_FRAME, &t.file_title, Some(Message::FileCancel), size, sx, sy);
+        let [left, top, right, bottom] = LOBBY_FILE_LIST;
+        layers.push(place_design(LOBBY_FILE_LIST, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
+        for (idx, name) in d.files.iter().enumerate() {
+            let row_top = top + LOBBY_LIST_FIRST + idx as f32 * LOBBY_LIST_TEXT_ROW;
+            if row_top + LOBBY_LIST_TEXT_ROW > bottom - 2.0 {
+                break;
+            }
+            let rect = [left + 2.0, row_top, right - 2.0, row_top + LOBBY_LIST_TEXT_ROW];
+            let key = FILE_ROW_KEYS.get(idx).copied();
+            let cells = row![lobby_text(name, text_px, Color::WHITE)];
+            layers.push(lobby_list_row(
+                rect,
+                size,
+                sx,
+                d.selected == Some(idx),
+                Message::FileSelect(idx),
+                key,
+                name.clone(),
+                cells,
+            ));
+        }
+        let [delete, load, cancel] = LOBBY_FILE_BUTTONS;
         self.push_lobby_button(
             layers,
             "won_file_delete",
             &t.delete,
-            Some(Message::FileDelete),
-            lay.delete,
+            Some(Message::FileRequestDelete),
+            delete,
             size,
             sx,
             sy,
         );
-        self.push_lobby_button(layers, "won_file_load", &t.load, Some(Message::FileLoad), lay.load, size, sx, sy);
-        self.push_lobby_button(
-            layers,
-            "won_file_cancel",
-            &t.cancel,
-            Some(Message::FileCancel),
-            lay.cancel,
-            size,
-            sx,
-            sy,
-        );
+        self.push_lobby_button(layers, "won_file_load", &t.load, Some(Message::FileLoad), load, size, sx, sy);
+        self.push_lobby_button(layers, "won_file_cancel", &t.cancel, Some(Message::FileCancel), cancel, size, sx, sy);
     }
 
     fn push_status<'a, R: UiRenderer + 'static>(
@@ -2416,11 +2476,8 @@ impl WonDialogsScreen {
                 .align_x(alignment::Horizontal::Center)
                 .align_y(alignment::Vertical::Center),
         ));
-        let lbl_px = (12.0 * sy).max(9.0);
         for b in buttons {
-            let btn: Element<'a, Message, R> =
-                WonButton::new(won.option_button.clone(), b.label.clone(), lbl_px, sx, sy).on_press(b.on_press).into();
-            layers.push(place_design(b.rect, size, ProbeWrap::new(b.key, b.label, btn)));
+            self.push_option_button(layers, b.key, &b.label, Some(b.on_press), b.rect, size, sx, sy);
         }
     }
 
@@ -2542,6 +2599,108 @@ impl WonDialogsScreen {
 // Shared View Helpers
 // =====================================================================================================================
 
+/// A lobby list's text (DefaultFont, `px` high).
+fn lobby_text<'a, R: UiRenderer + 'static>(
+    value: &str,
+    px: f32,
+    color: Color,
+) -> iced_widget::Text<'a, iced_core::Theme, R> {
+    text(value.to_owned()).size(px.max(8.0)).font(theme::sans(iced_core::font::Weight::Normal)).color(color)
+}
+
+/// One selectable row of a lobby list at `rect` (1024 x 768), its text `LOBBY_LIST_TEXT_LEFT` in. The lobby's
+/// lists select in their SelectionColor, black on their black: a selected row looks as the others.
+#[allow(clippy::too_many_arguments)]
+fn lobby_list_row<'a, R: UiRenderer + 'static>(
+    rect: [f32; 4],
+    size: Size,
+    sx: f32,
+    selected: bool,
+    on_press: Message,
+    key: Option<&'static str>,
+    label: String,
+    cells: impl Into<Element<'a, Message, R>>,
+) -> Element<'a, Message, R> {
+    let row_button = button(
+        container(cells)
+            .padding(iced_core::Padding { left: (LOBBY_LIST_TEXT_LEFT - 3.0) * sx, ..Default::default() })
+            .height(Length::Fill)
+            .align_y(alignment::Vertical::Center),
+    )
+    .on_press(on_press)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .padding(0)
+    .style(move |_, _| button::Style {
+        background: selected.then_some(LOBBY_LIST_SELECTION.into()),
+        text_color: Color::WHITE,
+        ..Default::default()
+    });
+    let item: Element<'a, Message, R> = match key {
+        Some(key) => ProbeWrap::new(key, label, row_button).into(),
+        None => row_button.into(),
+    };
+    place_design(rect, size, item)
+}
+
+/// The lobby's lists' SelectionColor background (black).
+const LOBBY_LIST_SELECTION: Color = Color::BLACK;
+
+/// The list header's ascending sort mark (a 7 x 4 white triangle, its point up).
+struct SortArrowUp {
+    sx: f32,
+    sy: f32,
+}
+
+impl<M, R: UiRenderer> iced_core::Widget<M, iced_core::Theme, R> for SortArrowUp {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(7.0 * self.sx), Length::Fixed(4.0 * self.sy))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut iced_core::widget::Tree,
+        _renderer: &R,
+        _limits: &iced_core::layout::Limits,
+    ) -> iced_core::layout::Node {
+        iced_core::layout::Node::new(Size::new(7.0 * self.sx, 4.0 * self.sy))
+    }
+
+    fn draw(
+        &self,
+        _tree: &iced_core::widget::Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &iced_core::renderer::Style,
+        layout: iced_core::Layout<'_>,
+        _cursor: iced_core::mouse::Cursor,
+        _viewport: &iced_core::Rectangle,
+    ) {
+        let b = layout.bounds();
+        for k in 0..4 {
+            let half = k as f32 * self.sx;
+            renderer.fill_quad(
+                iced_core::renderer::Quad {
+                    bounds: iced_core::Rectangle {
+                        x: b.x + 3.0 * self.sx - half,
+                        y: b.y + k as f32 * self.sy,
+                        width: (2.0 * k as f32 + 1.0) * self.sx,
+                        height: self.sy,
+                    },
+                    ..Default::default()
+                },
+                iced_core::Background::Color(Color::WHITE),
+            );
+        }
+    }
+}
+
+impl<'a, M: 'a, R: UiRenderer + 'a> From<SortArrowUp> for Element<'a, M, R> {
+    fn from(w: SortArrowUp) -> Self {
+        Element::new(w)
+    }
+}
+
 fn centered_title<'a, R: UiRenderer + 'static>(title: &str, sy: f32, font: Font) -> Element<'a, Message, R> {
     container(text(title.to_owned()).size((20.0 * sy).max(12.0)).font(font).color(TITLE_GOLD))
         .width(Length::Fill)
@@ -2559,17 +2718,6 @@ fn toggle_row<'a, R: UiRenderer + 'static>(
 ) -> Element<'a, Message, R> {
     container(SkinnedToggle::new(skin.clone(), key, label, checked).on_press(on_press))
         .height(Length::Fixed(24.0 * sy))
-        .into()
-}
-
-fn table_header<'a, R: UiRenderer + 'static>(content: impl Into<Element<'a, Message, R>>) -> Element<'a, Message, R> {
-    container(content)
-        .width(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(HEADER_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
         .into()
 }
 

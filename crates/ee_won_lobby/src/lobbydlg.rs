@@ -27,7 +27,6 @@ use ee_won_gui::handles::{StateCell, SyncCell};
 
 use crate::dialogs;
 use crate::eegame::{game_call, EeWonEeGameCall as GC};
-use crate::lanview::{ConnectRow, ConnectRowState};
 
 /// A NUL-terminated string's bytes (none for NULL).
 ///
@@ -480,9 +479,6 @@ pub enum EeWonLobbyDlgOp {
     NameLength,
     /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
     FileListInsertName,
-    /// `((ConnectListItem*)a)->mImage.mPtr == ServerListCtrl_PingFailed_Image.mPtr` (0 or 1): the row a failed
-    /// connection marked (read for an external view of the dialog, `connect_rows`).
-    ConnectItemFailed,
 }
 
 /// The resource row of a dialog string (LobbyDialogHost.cpp's `AdminString` as it was), `None` for the EE game's
@@ -826,6 +822,20 @@ pub struct EeWonLobbyDlg {
     /// EELobbyFileDialog's `mDirectory` and `mExtension` (`std::string`s: bytes).
     directory: StateCell<Vec<u8>>,
     extension: StateCell<Vec<u8>>,
+    /// EELobbyConnectDialog: the slots whose line shows the failed image (`SetConnected(slot, false)`), for an
+    /// external UI's rows (the rows' images are otherwise only the ready one or not).
+    failed: StateCell<Vec<u8>>,
+}
+
+/// A line of the connect dialog as an external UI shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectLine {
+    /// `GameUserListCtrl_Ready_Image`
+    Ready,
+    /// `LobbyGlobal_Searching_Image`
+    Searching,
+    /// `ServerListCtrl_PingFailed_Image`
+    Failed,
 }
 
 /// Typed shared reference to a lobby dialog object.
@@ -926,6 +936,7 @@ impl EeWonLobbyDlg {
             ended: SyncCell::new(false),
             directory: StateCell::new(Vec::new()),
             extension: StateCell::new(Vec::new()),
+            failed: StateCell::new(Vec::new()),
         }
     }
 
@@ -1524,26 +1535,26 @@ impl EeWonLobbyDlg {
         self.op(Op::ListEndUpdate, list, 0, 0);
     }
 
+    /// A file entry's text (`TextListItem::mText`).
+    fn item_text(&self, item: isize) -> Vec<u8> {
+        let text = self.op(Op::ItemText, item, 0, 0);
+        // SAFETY: the op's NUL-terminated copy of the entry's text, read before the next op
+        unsafe { cstr_bytes(text) }
+    }
+
     /// GetSelectedFile: the selected entry's path (the directory, the name, the extension), empty without one; as
     /// a NUL-terminated string.
     fn selected_file(&self) -> Vec<u8> {
         let item = self.op(Op::ListGetSel, self.ctl(FD_LIST), 0, 0);
         let mut path = Vec::new();
         if item != 0 {
-            let name = self.row_bytes(item);
+            let name = self.item_text(item);
             path.extend_from_slice(&self.directory.borrow());
             path.extend_from_slice(&name);
             path.extend_from_slice(&self.extension.borrow());
         }
         path.push(0);
         path
-    }
-
-    /// The narrow bytes of the list row `item`'s text (ItemText's copy).
-    fn row_bytes(&self, item: isize) -> Vec<u8> {
-        let text = self.op(Op::ItemText, item, 0, 0);
-        // SAFETY: the op's NUL-terminated copy of the row's text, read before the next op
-        unsafe { cstr_bytes(text) }
     }
 
     /// LoadSelectedFile: the saved game loaded; the dialog ends with OK when that worked.
@@ -1555,8 +1566,7 @@ impl EeWonLobbyDlg {
         }
     }
 
-    /// The Delete button: after a yes, the selected file removed and its entry with it (true); a refused delete is
-    /// not handled (false).
+    /// Delete's press: after a yes, the selected file and its entry removed (true); a no leaves both (false).
     fn delete_selected_file(&self) -> bool {
         if self.op(Op::FileAskDelete, 0, 0, 0) != DIALOG_OK {
             return false;
@@ -1566,6 +1576,114 @@ impl EeWonLobbyDlg {
         let list = self.ctl(FD_LIST);
         let item = self.op(Op::ListGetSel, list, 0, 0);
         self.op(Op::ListRemove, list, item, 0);
+        true
+    }
+
+    // ---- an external UI standing in for the dialog (iced_ui::won_dialogs through lanview.rs): its rows read from
+    // the dialog's own list, its buttons the dialog's own handlers
+
+    /// The list control `slot`'s items, in the order it shows them.
+    fn list_items(&self, slot: usize) -> Vec<isize> {
+        let list = self.ctl(slot);
+        if list == 0 {
+            return Vec::new();
+        }
+        let n = self.op(Op::ListNumItems, list, 0, 0).max(0);
+        (0..n).map(|i| self.op(Op::ListGetItem, list, i, 0)).collect()
+    }
+
+    /// The position of the list control `slot`'s selected item.
+    fn list_selected(&self, slot: usize, items: &[isize]) -> Option<usize> {
+        let list = self.ctl(slot);
+        let item = if list != 0 { self.op(Op::ListGetSel, list, 0, 0) } else { 0 };
+        if item == 0 {
+            return None;
+        }
+        items.iter().position(|&i| i == item)
+    }
+
+    /// The list control `slot`'s item `index` selected (as a click on it selects it).
+    fn list_select(&self, slot: usize, index: usize) -> bool {
+        let list = self.ctl(slot);
+        if list == 0 || index >= self.list_items(slot).len() {
+            return false;
+        }
+        self.op(Op::ListSetSel, list, index as isize, 1);
+        true
+    }
+
+    /// ChooseNetworkAdapterDialog: the rows' adapters (their hosts, 0 the default row) in the list's order and the
+    /// selected row.
+    pub(crate) fn adapter_rows(&self) -> (Vec<u32>, Option<usize>) {
+        if self.kind != EeWonLobbyDlgKind::ChooseAdapter {
+            return (Vec::new(), None);
+        }
+        let items = self.list_items(AD_LIST);
+        let hosts = items.iter().map(|&i| self.op(Op::AdapterHost, i, 0, 0) as u32).collect();
+        let selected = self.list_selected(AD_LIST, &items);
+        (hosts, selected)
+    }
+
+    /// ChooseNetworkAdapterDialog: the row of adapter `host` selected (Activate then reads it).
+    pub(crate) fn adapter_select(&self, host: u32) -> bool {
+        let (hosts, _) = self.adapter_rows();
+        match hosts.iter().position(|&h| h == host) {
+            Some(index) => self.list_select(AD_LIST, index),
+            None => false,
+        }
+    }
+
+    /// EELobbyConnectDialog: its lines' slots and images, in the list's order.
+    pub(crate) fn connect_lines(&self) -> Vec<(u8, ConnectLine)> {
+        if self.kind != EeWonLobbyDlgKind::Connect {
+            return Vec::new();
+        }
+        let failed = self.failed.borrow().clone();
+        self.list_items(CN_LIST)
+            .into_iter()
+            .map(|item| {
+                let slot = self.op(Op::ConnectItemSlot, item, 0, 0) as u8;
+                let line = if self.op(Op::ConnectItemNotReady, item, 0, 0) == 0 {
+                    ConnectLine::Ready
+                } else if failed.contains(&slot) {
+                    ConnectLine::Failed
+                } else {
+                    ConnectLine::Searching
+                };
+                (slot, line)
+            })
+            .collect()
+    }
+
+    /// EELobbyFileDialog: its entries (the files' names without the extension), in the list's order, and the
+    /// selected one.
+    pub(crate) fn file_entries(&self) -> (Vec<String>, Option<usize>) {
+        if self.kind != EeWonLobbyDlgKind::File {
+            return (Vec::new(), None);
+        }
+        let items = self.list_items(FD_LIST);
+        let names = items.iter().map(|&item| self.item_text(item).iter().map(|&b| b as char).collect()).collect();
+        let selected = self.list_selected(FD_LIST, &items);
+        (names, selected)
+    }
+
+    /// EELobbyFileDialog: entry `index` selected (none: the selection as it is), then Load's press (the saved game
+    /// loaded; the dialog ends when it was).
+    pub(crate) fn file_load(&self, index: Option<usize>) -> bool {
+        if self.kind != EeWonLobbyDlgKind::File || index.is_some_and(|i| !self.list_select(FD_LIST, i)) {
+            return false;
+        }
+        self.load_selected_file();
+        true
+    }
+
+    /// EELobbyFileDialog: entry `index` selected (none: the selection as it is), then Delete's press (its question
+    /// first).
+    pub(crate) fn file_delete(&self, index: Option<usize>) -> bool {
+        if self.kind != EeWonLobbyDlgKind::File || index.is_some_and(|i| !self.list_select(FD_LIST, i)) {
+            return false;
+        }
+        self.delete_selected_file();
         true
     }
 
@@ -1600,6 +1718,7 @@ impl EeWonLobbyDlg {
         let host = self.op(Op::GameIsHost, game, 0, 0) != 0;
         let text = if host { EeWonLobbyDlgString::AbortLaunch } else { EeWonLobbyDlgString::LeaveGame };
         self.on(CN_CANCEL, Op::ButtonSetString, text as isize, 0);
+        self.failed.borrow_mut().clear();
         self.on(CN_LIST, Op::ListBeginUpdate, 0, 0);
         self.on(CN_LIST, Op::ListClear, 1, 0);
         // GetPlayerSlot(i) of 0..7 is never NULL
@@ -1620,9 +1739,8 @@ impl EeWonLobbyDlg {
         self.on(CN_LIST, Op::RequestFocus, 0, 0);
         self.ended.set(false);
         self.running.set(true);
-        // the dialog's run, readable by an external view (`lanview`: its rows and its Cancel)
-        let _shown =
-            crate::lanview::push_dialog_of(crate::lanview::LobbyDialogKind::Connect { host }, self.id as isize);
+        let _guard =
+            crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
         let result = self.me(Op::DoDialog, 0, 0);
         self.running.set(false);
         result == DIALOG_OK
@@ -1651,6 +1769,11 @@ impl EeWonLobbyDlg {
             let item = self.on(CN_LIST, Op::ListGetItem, i as isize, 0);
             if self.op(Op::ConnectItemSlot, item, 0, 0) as u8 == slot {
                 self.op(Op::ConnectItemSetImage, item, (!connected) as isize, 0);
+                let mut failed = self.failed.borrow_mut();
+                failed.retain(|&s| s != slot);
+                if !connected {
+                    failed.push(slot);
+                }
                 if changed != item {
                     if changed != 0 {
                         self.op(Op::Release, changed, 0, 0);
@@ -1674,85 +1797,6 @@ impl EeWonLobbyDlg {
         }
         if changed != 0 {
             self.op(Op::Release, changed, 0, 0);
-        }
-    }
-
-    // ---- an external view of the dialog (an iced screen standing in for its window, `lanview`): what its list
-    // shows and the presses of its own buttons, through the same code as the dialog's controls
-
-    /// The text of the list row `item` (a text row: a connect row, a file entry).
-    fn row_text(&self, item: isize) -> String {
-        String::from_utf8_lossy(&self.row_bytes(item)).into_owned()
-    }
-
-    /// EELobbyConnectDialog's list as it shows it: each seated player's slot, name and state, in list order.
-    pub fn connect_rows(&self) -> Vec<ConnectRow> {
-        if self.kind != EeWonLobbyDlgKind::Connect {
-            return Vec::new();
-        }
-        let list = self.ctl(CN_LIST);
-        (0..self.op(Op::ListNumItems, list, 0, 0))
-            .map(|i| self.op(Op::ListGetItem, list, i, 0))
-            .filter(|&item| item != 0)
-            .map(|item| {
-                let state = if self.op(Op::ConnectItemNotReady, item, 0, 0) == 0 {
-                    ConnectRowState::Ready
-                } else if self.op(Op::ConnectItemFailed, item, 0, 0) != 0 {
-                    ConnectRowState::Failed
-                } else {
-                    ConnectRowState::Searching
-                };
-                ConnectRow { slot: self.op(Op::ConnectItemSlot, item, 0, 0) as u8, name: self.row_text(item), state }
-            })
-            .collect()
-    }
-
-    /// EELobbyFileDialog's entries (the saved games' names, without the extension) in list order, and the selected
-    /// one's index.
-    pub fn file_entries(&self) -> (Vec<String>, Option<usize>) {
-        if self.kind != EeWonLobbyDlgKind::File {
-            return (Vec::new(), None);
-        }
-        let list = self.ctl(FD_LIST);
-        let selected = self.op(Op::ListGetSel, list, 0, 0);
-        let mut at = None;
-        let names = (0..self.op(Op::ListNumItems, list, 0, 0))
-            .map(|i| {
-                let item = self.op(Op::ListGetItem, list, i, 0);
-                if item != 0 && item == selected {
-                    at = Some(i as usize);
-                }
-                if item == 0 {
-                    String::new()
-                } else {
-                    self.row_text(item)
-                }
-            })
-            .collect();
-        (names, at)
-    }
-
-    /// EELobbyFileDialog: the entry `index` selected (a click on its row); false without that entry.
-    pub fn file_select(&self, index: usize) -> bool {
-        let list = self.ctl(FD_LIST);
-        if self.kind != EeWonLobbyDlgKind::File || index as isize >= self.op(Op::ListNumItems, list, 0, 0) {
-            return false;
-        }
-        self.op(Op::ListSetSel, list, index as isize, 1);
-        true
-    }
-
-    /// EELobbyFileDialog's Load button: the selected saved game loaded, the dialog ended with OK when that worked.
-    pub fn file_load(&self) {
-        if self.kind == EeWonLobbyDlgKind::File {
-            self.load_selected_file();
-        }
-    }
-
-    /// EELobbyFileDialog's Delete button: the lobby asks, and after a yes the file and its entry are removed.
-    pub fn file_delete(&self) {
-        if self.kind == EeWonLobbyDlgKind::File {
-            self.delete_selected_file();
         }
     }
 

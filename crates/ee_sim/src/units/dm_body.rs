@@ -610,11 +610,17 @@ pub mod game {
             match op {
                 // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind
                 // (dop_calls.rs; were the hosts' virtual calls)
-                // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-                EE_UNITS_DM_IS_COMPLEX => return i64::from(unsafe { crate::units::dop_calls::is_complex(a) }),
+                EE_UNITS_DM_IS_COMPLEX => {
+                    return i64::from(
+                        crate::units::obj_fields::with_doppelganger(a, |d| d.base.mIsComplex).unwrap_or(false),
+                    );
+                }
                 EE_UNITS_DM_COMPLEX_OF => {
-                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-                    return if unsafe { crate::units::dop_calls::is_complex(a) } { a as i64 } else { 0 };
+                    return if crate::units::obj_fields::with_doppelganger(a, |d| d.base.mIsComplex).unwrap_or(false) {
+                        a as i64
+                    } else {
+                        0
+                    };
                 }
                 EE_UNITS_DM_CLEAR | EE_UNITS_DM_COMPLEX_CLEAR => {
                     let d = a as usize as *mut c_void;
@@ -675,29 +681,11 @@ pub mod game {
                     return 0;
                 }
                 EE_UNITS_DM_DG_SAVED_PLAYER => {
-                    let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
-                    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                    let p = unsafe {
-                        crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(
-                            ptr as usize,
-                            0,
-                        )
-                    }
-                    .get()
-                    .mPlayer;
-                    return i64::from(p as usize as u32 as i32);
+                    let p = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mPlayer.raw()).unwrap_or(0);
+                    return i64::from(p as u32 as i32);
                 }
                 EE_UNITS_DM_DG_SAVED_UNIT => {
-                    let ptr = crate::units::obj_fields::EeUnitsDopFields::of(a);
-                    // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                    let id = unsafe {
-                        crate::world::view::Record::<crate::units::obj_fields::EeUnitsDopFields>::at_offset(
-                            ptr as usize,
-                            0,
-                        )
-                    }
-                    .get()
-                    .mUnit as usize as u32;
+                    let id = crate::units::obj_fields::with_doppelganger(a, |d| d.base.mUnit.raw() as u32).unwrap_or(0);
                     return crate::world::game_hooks::world_unit(id) as i64;
                 }
                 _ => {}

@@ -180,6 +180,7 @@ impl Screen {
             Screen::WonStaging(s) => s.set_render_scale(scale),
             Screen::Hud(s) => s.set_render_scale(scale),
             Screen::ScenarioIntro(s) => s.set_render_scale(scale),
+            Screen::Splash(s) => s.set_render_scale(scale),
             _ => {}
         }
     }
@@ -857,7 +858,8 @@ impl Runtime {
                 let assets = match self.splash_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = splash::Assets::load().map_err(|e| (ScreenId::Splash, e))?;
+                        let db = self.ui_db().map_err(|e| (ScreenId::Splash, e))?;
+                        let loaded = splash::Assets::load(&db).map_err(|e| (ScreenId::Splash, e))?;
                         self.splash_assets = Some(loaded.clone());
                         loaded
                     }

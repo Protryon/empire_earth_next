@@ -6,16 +6,15 @@
 //!    allready <0|1> name <text>",
 //!   "wonctl <controlId> <x> <y> <w> <h> <enabled> <text>" per visible component with a control id (root
 //!   coordinates of the lobby window; a button's or label's text),
-//!   "wonlist <k> items <n> sel <i>" per visible list area, in tree order, "wontext <text>" per label of the
-//!   modal dialog (a message box's message) and "wonbutton <x> <y> <w> <h> <text>" per button of it without a
-//!   control id; "wonstate subview <v> dialog <kind>" and the lists iced and the toolkit share, "wondirect",
-//!   "wonsaved" and "wonconnect" (`won_lists_lines`).
+//!   "wonlist <k> items <n> sel <i>" per visible list area, in tree order, and "wontext <text>" per label of the
+//!   modal dialog (a message box's message).
 //! The commands: "<seq> wonclick <controlId> 0" (a mouse move, press and release at the component's centre through
 //! the window's event queue; the modal dialog's components are searched first), "<seq> wonactivate <controlId> 0"
 //! (Button::Activate), "<seq> wonselect <k> <item>" (the k-th list area's selection), "<seq> wonkey <code> 0" (one
-//! typed character to the focus), "<seq> wonclickat <x> <y>" (a click at root coordinates); with the test profile
-//! "<seq> wonhold <0|1> 0" (this player's connect status held back) and "<seq> wongametype <sel> 0" (the game
-//! room's Game Type chosen). The verdict ("TEST UI lobby-...") is printed by the lobby thread when the command ran.
+//! typed character to the focus), "<seq> wonclickat <x> <y>" (a click at root coordinates); in the test profile
+//! "<seq> wonhold <1|0>" (the launch's connect dialog held as listed, or let go on: eeglue hold_connect_status) and
+//! "<seq> wongametype <n>" (the game room's Game Type as its combo box sets it; 1, a saved game, opens the lobby's
+//! file dialog). The verdict ("TEST UI lobby-...") is printed by the lobby thread when the command ran.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -89,19 +88,6 @@ fn walk(component: u64, modal: u64, in_modal: bool, text: &mut String, lists: &m
         let label = handle(Op::FxAsLabel, component);
         if label != 0 && go(Op::FxLabelHasText, label, &[]) != 0 && go(Op::FxLabelTextLen, label, &[]) > 0 {
             text.push_str(&format!("wontext {}\n", gui_text(Op::FxLabelTextLen, Op::FxLabelTextAt, label)));
-        }
-        // and its buttons without a control id (the file dialog's Delete and Load), where they are
-        let button = handle(Op::FxAsButton, component);
-        if button != 0 {
-            let at = Call::new(Op::FxCompLocalToRoot).h(component).run();
-            text.push_str(&format!(
-                "wonbutton {} {} {} {} {}\n",
-                at.i(0) as i32,
-                at.i(1) as i32,
-                go(Op::FxCompWidth, component, &[]) as i32,
-                go(Op::FxCompHeight, component, &[]) as i32,
-                gui_text(Op::FxButtonTextLen, Op::FxButtonTextAt, button)
-            ));
         }
     }
     if id != 0 {
@@ -263,35 +249,23 @@ fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) 
             }
             _ => ("lobby-rejected", None),
         },
-        // "wonhold <0|1>": this player's connect status held back from the host (1) or sent again (0), so the
-        // connect dialog of a launch waits on both ends until it is cancelled
+        // the launch's connect dialog held as listed (1) or let go on (0) (eeglue hold_connect_status)
         #[cfg(feature = "test_profile")]
-        "wonhold" => {
-            CONNECT_HELD.store(a != 0, Ordering::SeqCst);
-            ("lobby-clicked", None)
+        "wonhold" if a == 0 || a == 1 => {
+            ee_won_lobby::eeglue::hold_connect_status(a == 1);
+            ("lobby-held", None)
         }
-        // "wongametype <sel>": the game room's Game Type combo set as a person's choice does (1: a saved game,
-        // through the lobby's file dialog: run after the snapshot, as the modal dialogs above)
+        // the game room's Game Type (the lobby's ChangeGameType: a saved game opens its file dialog, a modal run
+        // after this pass)
         #[cfg(feature = "test_profile")]
-        "wongametype" => ("lobby-clicked", Some(GAME_TYPE_BASE + a)),
+        "wongametype" if (0..=2).contains(&a) => ("lobby-selected", Some(DEFERRED_GAME_TYPE + a)),
         _ => ("lobby-rejected", None),
     }
 }
 
-/// The deferred `wongametype` choice's code (`GAME_TYPE_BASE + sel`) among the deferred modal actions.
+/// A deferred `wongametype <n>`: this plus n.
 #[cfg(feature = "test_profile")]
-const GAME_TYPE_BASE: i64 = 100;
-
-/// `wonhold`: this player's connect status is held back from the host (TEST ONLY: the fixture's hold, read by the
-/// lobby's posted send, `won_glue::send_connect_status`).
-#[cfg(feature = "test_profile")]
-static CONNECT_HELD: AtomicBool = AtomicBool::new(false);
-
-/// Whether the fixture holds this player's connect status back (`wonhold 1`).
-#[cfg(feature = "test_profile")]
-pub fn connect_status_held() -> bool {
-    CONNECT_HELD.load(Ordering::SeqCst)
-}
+const DEFERRED_GAME_TYPE: i64 = 100;
 
 fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) -> &'static str {
     use ee_won_lobby::lanview::LobbyDialogKind as K;
@@ -306,46 +280,11 @@ fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) ->
         Some(K::Password) => "password",
         Some(K::LanName) => "lan_name",
         Some(K::LanPort) => "lan_port",
-        Some(K::Connect { .. }) => "connect",
-        Some(K::SavedGames) => "saved_games",
+        Some(K::ChooseAdapter) => "choose_adapter",
+        Some(K::ConnectWait) => "connect_wait",
+        Some(K::LobbyFile) => "lobby_file",
         Some(K::DirectConnect) => "direct_connect",
-        Some(K::Question) => "question",
     }
-}
-
-/// The lobby's lists an iced view and the toolkit share (the same in both runs): "wondirect <n> <name>|..." (the
-/// Direct Connect list's games), "wonsaved <n> sel <i> <name>|..." (the file dialog's saved games while it runs),
-/// "wonconnect <n> <slot>:<state>|..." (the connect dialog's rows while it runs; state ready, searching, failed).
-fn won_lists_lines() -> String {
-    use ee_won_lobby::lanview::ConnectRowState as S;
-    fn joined(names: impl Iterator<Item = String>) -> String {
-        let v: Vec<String> = names.map(|n| lobby_gui_text(n.encode_utf16())).collect();
-        if v.is_empty() {
-            "-".to_owned()
-        } else {
-            v.join("|")
-        }
-    }
-    let direct = ee_won_lobby::lanview::direct_games();
-    let (saved, selected) = ee_won_lobby::lanview::saved_games();
-    let rows = ee_won_lobby::lanview::connect_rows();
-    let mut text = format!("wondirect {} {}\n", direct.len(), joined(direct.iter().map(|g| g.name.clone())));
-    text.push_str(&format!(
-        "wonsaved {} sel {} {}\n",
-        saved.len(),
-        selected.map_or(-1, |i| i as i64),
-        joined(saved.iter().cloned())
-    ));
-    let states = rows.iter().map(|r| {
-        let state = match r.state {
-            S::Ready => "ready",
-            S::Searching => "searching",
-            S::Failed => "failed",
-        };
-        format!("{}:{state}", r.slot)
-    });
-    text.push_str(&format!("wonconnect {} {}\n", rows.len(), joined(states)));
-    text
 }
 
 fn won_subview_name(
@@ -414,7 +353,14 @@ pub fn work() {
     );
     let dialog = won_dialog_kind_name(ee_won_lobby::lanview::active_dialog().map(|d| d.kind));
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
-    text.push_str(&won_lists_lines());
+    // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
+    let direct: Vec<String> =
+        ee_won_lobby::lanview::direct_games().iter().map(|g| lobby_gui_text(g.name.encode_utf16())).collect();
+    text.push_str(&format!(
+        "wondirect {} {}\n",
+        direct.len(),
+        if direct.is_empty() { "-".to_owned() } else { direct.join("|") }
+    ));
     let mut lists = Vec::new();
     walk(root, modal_now, false, &mut text, &mut lists);
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
@@ -424,7 +370,9 @@ pub fn work() {
         Some(3) => ee_won_lobby::lanview::internet_show_tou(),
         Some(4) => ee_won_lobby::lanview::internet_show_credits(),
         Some(6) => ee_won_lobby::lanview::internet_show_add_friend(),
-        Some(code) if code >= GAME_TYPE_BASE => ee_won_lobby::lanview::set_game_type((code - GAME_TYPE_BASE) as u32),
+        Some(n) if (DEFERRED_GAME_TYPE..=DEFERRED_GAME_TYPE + 2).contains(&n) => {
+            ee_won_lobby::lanview::choose_game_type((n - DEFERRED_GAME_TYPE) as u32)
+        }
         _ => {}
     }
     #[cfg(not(feature = "test_profile"))]
@@ -501,5 +449,8 @@ mod tests {
         assert_eq!(won_dialog_kind_name(Some(K::Credits)), "credits");
         assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
         assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");
+        assert_eq!(won_dialog_kind_name(Some(K::ChooseAdapter)), "choose_adapter");
+        assert_eq!(won_dialog_kind_name(Some(K::ConnectWait)), "connect_wait");
+        assert_eq!(won_dialog_kind_name(Some(K::LobbyFile)), "lobby_file");
     }
 }

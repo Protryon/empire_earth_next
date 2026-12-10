@@ -125,51 +125,40 @@ fn list<'a>(l: usize) -> &'a mut EeAreaEffectList {
 }
 
 pub(crate) fn ael_count(l: usize) -> usize {
-    list(l).mCount
+    list(l).len()
 }
 
 pub(crate) fn ael_at(l: usize, index: usize) -> usize {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    (unsafe { list(l).items() })[index] as usize
+    list(l).items()[index] as usize
 }
 
 /// `Add(effect)`: referenced, then appended.
 pub(crate) fn ael_add(l: usize, effect: usize) {
     reference(effect);
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    unsafe { list(l).with_vec(|v| v.push(effect as *mut EeCxxAreaEffect)) };
+    list(l).push(effect as *mut EeCxxAreaEffect);
 }
 
 /// `Remove(effect)`: the first slot holding it dereferenced, then erased.
 pub(crate) fn ael_remove(l: usize, effect: usize) {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    let Some(at) = unsafe { list(l).items() }.iter().position(|&e| e as usize == effect) else { return };
+    let Some(at) = list(l).items().iter().position(|&e| e as usize == effect) else { return };
     effect_dereference(effect);
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    unsafe {
-        list(l).with_vec(|v| {
-            v.remove(at);
-        })
-    };
+    list(l).remove(at);
 }
 
 /// `Clear()`: every effect dereferenced, then the list emptied (its array freed).
 pub(crate) fn clear(l: usize) {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    let items: Vec<usize> = unsafe { list(l).items() }.iter().map(|&e| e as usize).collect();
+    let items: Vec<usize> = list(l).items().iter().map(|&e| e as usize).collect();
     for e in items {
         effect_dereference(e);
     }
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    unsafe { list(l).free() };
+    list(l).clear();
 }
 
 /// `operator=(other)`: cleared, then a referenced copy of each of `other`'s effects (read after the clear: a list
 /// assigned to itself ends empty, as the original's did).
 pub(crate) fn ael_list_assign(l: usize, other: usize) {
     clear(l);
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    let items: Vec<usize> = unsafe { list(other).items() }.iter().map(|&e| e as usize).collect();
+    let items: Vec<usize> = list(other).items().iter().map(|&e| e as usize).collect();
     for e in items {
         ael_add(l, e);
     }
@@ -261,8 +250,7 @@ pub(crate) fn aem_effects_release(m: usize) {
 
 /// `mEffects.mItems.clear()` (after the release: already empty).
 pub(crate) fn aem_effects_erase(m: usize) {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    unsafe { list(effects(m)).free() };
+    list(effects(m)).clear();
 }
 
 pub(crate) fn aem_effects_add(m: usize, effect: usize) {
@@ -270,23 +258,20 @@ pub(crate) fn aem_effects_add(m: usize, effect: usize) {
 }
 
 pub(crate) fn aem_templates_count(m: usize) -> usize {
-    manager(m).mTemplates.mCount
+    manager(m).mTemplates.len()
 }
 
 pub(crate) fn aem_template_at(m: usize, index: usize) -> usize {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    (unsafe { manager(m).mTemplates.items() })[index] as usize
+    manager(m).mTemplates.items()[index] as usize
 }
 
 /// `mTemplates.clear()` (each was dereferenced first).
 pub(crate) fn aem_templates_clear(m: usize) {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    unsafe { manager(m).mTemplates.free() };
+    manager(m).mTemplates.clear();
 }
 
 pub(crate) fn aes_templates_push(m: usize, t: usize) {
-    // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-    unsafe { manager(m).mTemplates.with_vec(|v| v.push(t as *mut EeCxxAreaEffectTemplate)) };
+    manager(m).mTemplates.push(t as *mut EeCxxAreaEffectTemplate);
 }
 
 // ---- the units through ee_sim's views

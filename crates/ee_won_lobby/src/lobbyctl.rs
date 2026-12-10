@@ -1743,6 +1743,24 @@ pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
     weak.upgrade().map(LobbyCtlRef)
 }
 
+/// The game room's Game Type set to `selection` as its combo box sets it (`ChangeGameType`: a saved game through
+/// the file dialog), on the options panel of the game this player is in.
+pub(crate) fn choose_game_type(selection: isize) {
+    let panels: Vec<Arc<EeWonLobbyCtl>> = {
+        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(map) = guard.as_ref() else { return };
+        map.values().filter_map(Weak::upgrade).filter(|c| c.kind == Kind::GameOptions && c.in_game.get()).collect()
+    };
+    for panel in panels {
+        let combo = panel.option_combo(0);
+        if combo != 0 {
+            panel.op(Op::ComboSetSel, combo, selection, 0);
+            panel.change_game_type();
+            return;
+        }
+    }
+}
+
 /// The active staging control's `BottomTabCtrl` (`Game Options` / `Team Chat`), if in a game.
 pub(crate) fn active_staging_bottom_tab() -> Option<Arc<ee_won_gui::tabobj::EeWonTabCtrl>> {
     let staging_ctls: Vec<Arc<EeWonLobbyCtl>> = {
@@ -1801,26 +1819,6 @@ pub(crate) fn apply_lobby_option(id: isize, checked: bool) -> bool {
     let Some(ctl) = ctl else { return false };
     ctl.apply_option(id, checked as isize);
     ctl.op(Op::ButtonSetCheck, ctl.m(member), checked as isize, 0);
-    true
-}
-
-/// The game room's live EELobbyGameOptionsCtrl (its options, in a game), if any.
-fn active_game_options() -> Option<Arc<EeWonLobbyCtl>> {
-    let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-    guard.as_ref()?.values().filter_map(Weak::upgrade).find(|c| c.kind == Kind::GameOptions && c.in_game.get())
-}
-
-/// The game room's Game Type combo set to entry `sel` as a person's choice does (its change event): for the
-/// captain, a random map, or a saved game through the file dialog (the combo restored when none is loaded); anyone
-/// else's combo shows the game's type again. False outside a game room.
-pub(crate) fn choose_game_type(sel: i32) -> bool {
-    let Some(ctl) = active_game_options() else { return false };
-    let combo = ctl.option_combo(0);
-    if combo == 0 {
-        return false;
-    }
-    ctl.op(Op::ComboSetSel, combo, sel as isize, 0);
-    ctl.option_changed(0);
     true
 }
 

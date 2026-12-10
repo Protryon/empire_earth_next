@@ -11,15 +11,14 @@ use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::CppFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
-use ee_sim::combat::goal_dispatch::EE_COMBAT_G_CLASS_NAME;
 use ee_sim::units::goal_obj::{ee_units_goal_register_host, EeUnitsGoalBase};
 use ee_sim::units::goal_split::*;
 use ee_sim::units::group_host::{
     EeUnitsGroupIo, EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS, EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO,
 };
 use ee_sim::units::rust_goal::{
-    ee_units_rust_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE,
-    EE_UNITS_GOAL_DUMP, EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
+    run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
+    EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
 use ee_sim::units::script::{
     EE_UNITS_SCRIPT_H_CLOSE, EE_UNITS_SCRIPT_H_DELETE, EE_UNITS_SCRIPT_H_FIND, EE_UNITS_SCRIPT_H_GET_LENGTH,
@@ -136,33 +135,27 @@ fn wonder_started_chat(unit: usize, target: usize) {
 }
 
 /// `GoalOp`: world host for unit goals (was `EEUnitAI.cpp`).
-pub fn goal_host_op(
-    ctx: ee_sim::units::rust_goal::GoalHostCtx,
-    op: i32,
-    targets: [u64; 2],
-    io: &mut EeUnitsGoalIo,
-) -> i64 {
+pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &mut EeUnitsGoalIo) -> i64 {
     let [a, b] = targets;
-    // SAFETY: live goal context and io arguments from `ee_units_rust_goal`
+    // SAFETY: live goal context and io arguments from `run_goal`
     unsafe {
-        let ctx = ctx.as_ptr::<EeUnitsGoalContext>();
         match op {
-            EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.is_null() && !(*ctx).text.is_null()),
+            EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.text.is_null()),
             EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
                 let bytes = core::slice::from_raw_parts(io.text, io.len);
-                wstr::append((*ctx).text as usize, bytes);
+                wstr::append(ctx.text as usize, bytes);
                 0
             }
             EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
                 let bytes = core::slice::from_raw_parts(io.text, io.len);
-                if !bytes.is_empty() && !(*ctx).dump.is_null() {
-                    libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), (*ctx).dump.cast());
+                if !bytes.is_empty() && !ctx.dump.is_null() {
+                    libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), ctx.dump.cast());
                 }
                 0
             }
             EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
                 let class = rec::unit_class(a as usize);
-                wstr::append((*ctx).text as usize, (*rec::class_ptr(class)).name_str().as_bytes());
+                wstr::append(ctx.text as usize, (*rec::class_ptr(class)).name_str().as_bytes());
                 0
             }
             EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => {
@@ -174,10 +167,9 @@ pub fn goal_host_op(
             EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
                 let node = crate::tech_tree::objects::live(a as usize);
                 let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
-                let ev = ee_sim::scenario::event::ee_scenario_ev_event(ev_id);
-                let eff_idx = *(*ev).mEffects;
-                let eff = ee_sim::scenario::event::ee_scenario_ev_effect_at(eff_idx as u32);
-                (*eff).mNewUnitClass as i64
+                let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
+                let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
+                eff.mNewUnitClass as i64
             }
             EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
             EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
@@ -211,14 +203,6 @@ pub fn goal_host_op(
                 }
                 0
             }
-            EE_COMBAT_G_CLASS_NAME => {
-                let class = rec::unit_class(a as usize);
-                if class == 0 {
-                    0
-                } else {
-                    class_name_ptr(class) as usize as i64
-                }
-            }
             _ => 0,
         }
     }
@@ -229,24 +213,23 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: &mut EeUnitsGoalContext) {
-    let host = EeUnitsGoalHost { context: core::ptr::from_mut(ctx).cast(), op: goal_host_op };
+fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: EeUnitsGoalContext) {
+    let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
-    // SAFETY: live goal and stack context/io
-    unsafe { ee_units_rust_goal(cmd, k, goal as usize as u64, 0, 0, &mut io, &host) };
+    run_goal((cmd, k), goal as usize as u64, (0, 0), &mut io, &host);
 }
 
 /// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
 pub fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
-    let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
-    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal, &mut ctx);
+    let ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
+    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal, ctx);
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
 pub fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
-    let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
-    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, &mut ctx);
+    let ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
+    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
@@ -827,19 +810,16 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 #[cfg(not(test))]
                 {
                     let corners = UB_SCRATCH.with(|s| s.borrow().corners.clone());
-                    let corners_hdr: [*const i32; 3] = [
-                        corners.as_ptr(),
-                        corners.as_ptr().add(corners.len()),
-                        corners.as_ptr().add(corners.capacity()),
-                    ];
-                    let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
-                        tiles: core::ptr::with_exposed_provenance::<c_void>(a as usize),
-                        corners: corners_hdr.as_ptr().cast(),
-                        technology: c,
-                        player: core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
-                        rotation: 0.0,
-                    };
-                    sys::ee_units_ghost_build_walls(&args);
+                    let w = core::slice::from_raw_parts(a as usize as *const usize, 2);
+                    let n = (w[1] - w[0]) / core::mem::size_of::<[i32; 2]>();
+                    let tiles = if n == 0 { &[] } else { core::slice::from_raw_parts(w[0] as *const [i32; 2], n) };
+                    sys::ee_units_ghost_build_walls(
+                        tiles,
+                        &corners,
+                        c,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
+                        0.0,
+                    );
                 }
                 0
             }
@@ -862,8 +842,8 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     let g_fields = || rec::at_head_mut::<ee_sim::units::obj_fields::EeUnitsGhostFields>(ghost as usize, 0);
     let ghost_model = || -> usize {
         let gf = g_fields();
-        let pl = gf.mPlayer as usize as u64;
-        let cls = gf.mUnitClass as usize;
+        let pl = gf.mPlayer.raw() as u64;
+        let cls = gf.class_handle() as usize;
         let ut = rec::uc(cls).mUnitType as usize;
         let upg = ee_sim::units::player_upgrades::at(pl, ut);
         rec::at_head_mut::<ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(upg as P, 0).mModel.raw()
@@ -872,7 +852,7 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
         EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {
             #[cfg(not(test))]
             {
-                let pid = rec::pl_rts_mut(g_fields().mPlayer as usize).mPlayerID;
+                let pid = rec::pl_rts_mut(g_fields().mPlayer.raw()).mPlayerID;
                 i64::from(
                     !crate::screens::civ_whole_ffi::ee_screens_aem_find(
                         addr_of!(gobj::gAEManager).cast_mut().cast(),
@@ -928,19 +908,16 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             #[cfg(not(test))]
             {
                 let unit_type = rec::uc(a as usize).mUnitType;
-                let obj = Box::into_raw(Box::new(EeGhostUnitObj {
-                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
-                    fields: unsafe { super::mem_zeroed() },
-                    m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
-                }));
+                let handle = ee_sim::units::obj_fields::new_ghost();
+                let ptr = ee_sim::units::obj_fields::ghost_ptr(handle);
                 ee_sim::units::ghost_more::ee_units_ghost_more(
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
-                    obj.cast(),
+                    ptr,
                     core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
                     unit_type as i64,
                     c,
                 );
-                obj as usize as i64
+                handle as i64
             }
             #[cfg(test)]
             0
@@ -950,15 +927,7 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             let frames = rec::at_head_mut::<ee_data::tables::EeDataGraphicObjectFields>(model, 0).mStartFrames;
             frames[b as usize] as i64
         }
-        EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().mUnitClass as usize) as usize as i64,
+        EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().class_handle() as usize) as usize as i64,
         _ => 0,
     }
-}
-
-/// Rust-allocated `EEGhostUnit` (`EeUnitsGhostFields` base + `GETransformation mTransformation`).
-#[cfg(not(test))]
-#[repr(C)]
-pub(crate) struct EeGhostUnitObj {
-    pub fields: ee_sim::records::EeUnitsGhostFields,
-    pub m_transformation: ee_base::math::types::GeTransformation,
 }

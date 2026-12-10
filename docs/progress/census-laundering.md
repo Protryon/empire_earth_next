@@ -451,3 +451,42 @@ through a safe helper one level down (then it is part of the list above). They n
 
 A ratchet that only counts `unsafe` rewards all of these. Possible guards: count `not_unsafe_ptr_arg_deref` allows
 and `# Safety` docs on safe fns as crust forms, and deny the lint workspace-wide once the lists above are empty.
+
+## Burndown progress
+
+### Wave 1 (2026-12-09, base `3c5f1b664`)
+
+Five disjoint `ee_sim` families converted to owned Rust storage + typed ids (`Arc` / generational `Arena`), zero laundering, zero new `unsafe impl`:
+
+1. **Scenario elements (`scenario/store.rs`, `elements.rs`, `entry.rs`)**: `ScenarioStore` (`LazyLock<RwLock<ScenarioStore>>`) owns `ScenarioManager`, `ScenarioElement` (`EESMTrigger`, `EESMCondition`, `EESMArea`, `EESMObject`, `EESMEffect`), trigger wrappers, and `EESMDialogMessage` in generational arenas (`ScenarioManagerId`, `ScenarioElementId`, `ScenarioCondEntryId`, `ScenarioEffEntryId`, `ScenarioMessageId`), using `UWideStringHandle` for `Send` safety. Deleted `elements::{of_handle, new, free, name, id}`, `entry::{with_element, with_two_elements, manager_lists, data_of, messages_of, manager_media, manager_fields, with_message_ptr, EeScenarioListContext}`, `ScenarioHostCtx`, `#[allow(clippy::not_unsafe_ptr_arg_deref)]` on `scenario::entry::game`, and `ee_scenariocpp_host_object`. (`ee_sim` -165, `ee_game` -22)
+2. **Tech trees & area effects (`tech/`)**: Owned `Vec` for `EeAreaEffectList` & `EeAreaEffectTemplateList`; typed `CalamityIo` (deleted `buf_io` / `aes_io_call` `extern "C"` fns); owned `EeTechCivFileReply`; generational `TechTreeId` in `TechStore` (deleted `gTechTree`, `with_tree_mut`, `TechTreeView::fields`). (`ee_sim` -23, `ee_game` -25)
+3. **WorldView & UnitView (`world/`, `ee_render`, `ee_game`)**: Fixed `ee_render::gfx::effect_reads` tests to register units in `World::units()`; deleted `UnitView::of`'s raw-address fallback (`unit_kind_at`); replaced all 18 `WorldRead::begin()` sites in `ee_render`, `render_object.rs`, and `world::check` with safe `&World` borrows (`*View::from_world*`, `goal_in`, `active_goal_in`, `GameFill(&World)`). (`ee_sim` -2)
+4. **Combat (`combat/`)**: Typed `CgHost`, `WorldHost`, `ShotStatements`, `GoalHost::class_name`, `CaptureBytes`, `damage_table_row`, `World::units()` lookup in `intersects()`. (`ee_sim` -25, `test_unsafe` -10)
+5. **AStar, CP & AI (`astar/`, `cp/`, `ai/`)**: `AreaTable::herds`, `TownTable` (`LazyLock<Mutex<TownTable>>`, `HumanPlayerHandle`, `Option<PatrolGroupId>`), `Option<Arc<EeAStarFlood>>`, `Option<Arc<EeCpPlacementObj>>`, typed `HerdHost` / `PlaceHost`, `Rc<RefCell<Host>>` for `LuaHost`, longjmp-safe `Host::sort_scratch`. (`ee_sim` -50)
+
+| crate | base (`3c5f1b664`) | after Wave 1 | delta |
+|---|---:|---:|---:|
+| `ee_sim` | 740 (`blocks` 642, `fn` 83, `test` 50) | 475 (`blocks` 391, `fn` 70, `test` 37) | **-265 (-35.8%)** |
+| `ee_game` | 2498 (`extern_c` 71) | 2451 (`extern_c` 69) | **-47** |
+| Workspace TOTAL | 8709 | 8397 | **-312** |
+
+Verified: `unsafe_census.py --ratchet 3c5f1b664` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,674 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Remaining `ee_sim` focus for Wave 2: `units/` (~347 `unsafe`).
+
+### Wave 2 (2026-12-09, base `06dcf2598`)
+
+Six disjoint `ee_sim` lanes (zero laundering, zero new `unsafe impl`, all 4 `#[allow(clippy::not_unsafe_ptr_arg_deref)]` in `ee_sim` now removed):
+
+1. **`units/cu_view.rs`, `cu_fwd_view.rs` (`sim-w2-cu-views`)**: Replaced ~270 raw `ref_at`/`mut_at`/`Record::at_offset` derefs on owned `Unit`/`UnitClass`/`Player`/`Map`/`Script`/`UnitSet` records with safe `World` lookups; typed `EuHost::part_take_hit`, `EuHost::death_sound_parameters`, `UpdSplitHost` location/matrix methods; safe `script::action_kind`. (`ee_sim` -45)
+2. **`units/host_fwd.rs`, `pm.rs`, `uu.rs` (`sim-w2-host-fwd`)**: Eliminated all `unsafe` in `pm.rs` (5 → 0 via `PmHost` + `MODELS` bounds check) and `uu.rs` (4 → 0 via owned `Copy` snapshots); eliminated 21 `unsafe` in `host_fwd.rs` via typed `LfHost` (`LfTurretQuery`/`LfBoxTopQuery`), `World` lookups, and `ee_data::tables::game_variant`. (`ee_sim` -31)
+3. **`units/goal_fwd_view.rs`, `uai_fwd_view.rs`, `group_host.rs`, `goal_obj.rs`, `waypoints.rs` (`sim-w2-goal-uai`)**: Eliminated all `unsafe` in `waypoints.rs` (3 → 0); stored `EeUnitsGoalContext` by value (deleted `GoalHostCtx`); replaced 5/6 `group_host.rs`, 15/18 `goal_fwd_view.rs`, and 12/14 `uai_fwd_view.rs` raw derefs with `World`/`AreaTable` lookups and typed scratch fields. (`ee_sim` -39, `ee_game` -1)
+4. **`units/uc_*_view.rs`, `upgrade_media.rs`, `atc.rs`, `cls_air.rs`, `cls_condition.rs` (`sim-w2-uc-views`)**: Owned `EeUnitsAtc` in `LazyLock<RwLock<Arena<AtcId, EeUnitsAtc>>>` (`UnitPtrHandle` slots); eliminated all `unsafe` in `upgrade_media.rs` (5 → 0) and `uc_create.rs` (1 → 0); consolidated typed `UcTypedOp` matrix/fill ops and `ee_data::tables::object_bytes_by_addr`; removed stale `not_unsafe_ptr_arg_deref` allows in `cls_air.rs` and `cls_condition.rs`. (`ee_sim` -28)
+5. **`units/dm_*`, `ghost_*`, `player*`, `improvement.rs`, `map_save.rs`, `save_prim.rs` (`sim-w2-ghost-dm-player`)**: Owned `DoppelgangerObj` and `GhostObj` in `LazyLock<RwLock<...>>` with typed `Option<ClassId>`, `Option<u32>` (`Map::tiles` index), `UnitPtrHandle`, `HumanPlayerHandle`, `GraphicObjectHandle`; owned `unplaced_players` and `Player::stats_store` in `World`; eliminated all `unsafe` in `save_prim.rs` (removed last `not_unsafe_ptr_arg_deref` allow in `ee_sim`), `improvement.rs`, `map_save.rs`, `dm_group_view.rs`, `ghost_view.rs`, `ghost_scratch_view.rs`, `player_units.rs`. (`ee_sim` -38, `test_unsafe` -7, `ee_game` -4)
+6. **`scenario/event.rs`, `world_views.rs`, `host_native.rs`, `ai/units_bind.rs` (`sim-w2-scenario-ai-world`)**: Owned `Vec<i32>` in `EeScenarioEvent` (deleted `unsafe impl Send for TableGuard`, -1 `unsafe_impl`); owned `UnitsState` in `LazyLock<Mutex<Arena<UnitsStateId, UnitsState>>>`; typed `EvHost` and `register_environment -> bool`. (`ee_sim` -10, `unsafe_impl` -1)
+
+| crate | base (`06dcf2598`) | after Wave 2 | Wave 2 delta | cumulative vs `3c5f1b664` |
+|---|---:|---:|---:|---:|
+| `ee_sim` | 475 (`blocks` 391, `fn` 70, `impl` 3, `test` 37) | **284** (`blocks` 207, `fn` 64, `impl` 2, `test` 23) | **-191 (-40.2%)** | **-456 (-61.6%)** |
+| `ee_game` | 2451 (`repr_c` 206) | **2446** (`repr_c` 204) | **-5** | **-52** |
+| Workspace TOTAL | 8397 | **8201** | **-196** | **-508** |
+
+Verified: `unsafe_census.py --ratchet 06dcf2598` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,674 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Remaining `ee_sim` focus for Wave 3: `UnitClassUpgrade` ownership, `Player::lists`/`group_lists` ownership, remaining `DoppelgangerObj`/`GhostObj` callers (`dop_calls`, `dm_body`, `cu_view`, `host_fwd`), `tile_node_links` → `tile_cursor`, and typed `uc_kind_view`/`host_fwd` matrix/point ops.

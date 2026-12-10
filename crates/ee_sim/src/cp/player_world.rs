@@ -201,11 +201,10 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 let id = crate::cp::unit_id_in(w, a);
                 let u = id.and_then(|id| w.units().get(id));
                 match op {
-                    EE_CP_CENTER_EFFECT_COUNT => UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.mCount as i64)),
-                    EE_CP_CENTER_EFFECT_AT => UnitRead::Done(
-                        // SAFETY: an area-effect list is written only by its own with_vec (census-laundering.md)
-                        u.map_or(0, |u| unsafe { u.complex.mAreaEffects.items() }[v[0] as usize] as usize as i64),
-                    ),
+                    EE_CP_CENTER_EFFECT_COUNT => UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.len() as i64)),
+                    EE_CP_CENTER_EFFECT_AT => {
+                        UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.items()[v[0] as usize] as usize as i64))
+                    }
                     EE_CP_PLAYER_UNIT_IS_BUILDING | EE_CP_PLAYER_IS_TRANSPORT | EE_CP_PLAYER_ACTION_CHANGED => {
                         UnitRead::Class(
                             u.and_then(|u| u.unit.mUnitClass)

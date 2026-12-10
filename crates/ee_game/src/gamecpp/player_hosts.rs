@@ -143,7 +143,7 @@ pub(crate) mod hosts {
         EE_CP_PLAYER_BASE_LOAD, EE_CP_PLAYER_BASE_SAVE, EE_CP_PLAYER_CIV_APPLY, EE_CP_PLAYER_DEFER_RESTORE,
         EE_CP_PLAYER_EXPLORE_UNSEEN, EE_CP_PLAYER_SPACE_MAP,
     };
-    use ee_sim::units::player::{EeUnitsPlayerIo, EeUnitsPlayerRefs, EE_UNITS_PLAYER_UPDATE_JIT};
+    use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
     use ee_sim::units::player_body::*;
     use ee_sim::units::player_rest::*;
     use ee_sim::units::player_save::*;
@@ -235,33 +235,17 @@ pub(crate) mod hosts {
     /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
     /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
     pub fn share_bonus(remove: bool) {
-        let w = records::g_world();
         let n = crate::gamecpp::map::num_players() as usize;
-        let refs: Vec<EeUnitsPlayerRefs> = (0..n)
-            .map(|i| {
-                let pl = records::world_player(w, i);
-                (if pl != 0 { ee_sim::units::player::refs_of(pl as u64) } else { None }).unwrap_or(EeUnitsPlayerRefs {
-                    player: std::ptr::null_mut(),
-                    host: ee_plcpp_host,
-                    saved: std::ptr::null_mut(),
-                    fields: std::ptr::null_mut(),
-                    stats: std::ptr::null(),
-                })
-            })
-            .collect();
-        if refs.is_empty() {
+        if n == 0 {
             return;
         }
         let e = ee_data::tables::ee_data_world_entry(
             ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
         );
-        ee_sim::units::player_units::ee_units_player_share_bonus(
-            &refs,
-            remove,
-            e.mFloatValue,
-            e.mFloatValue2,
-            records::g_rts().mPlayerPopulationLimit,
-        )
+        let limit = records::g_rts().mPlayerPopulationLimit;
+        crate::sim_world::with_world_mut(|world| {
+            ee_sim::units::player_units::apply_share_bonus(world, n, remove, e.mFloatValue, e.mFloatValue2, limit);
+        });
     }
 
     // ---- the player's host (ee_units player.rs: the economy, the units, the compound operations)
@@ -586,6 +570,14 @@ pub(crate) mod hosts {
             EE_CP_ANIMAL_FIND => ee_data::ffi::ee_data_animal_find(v as i32) as u64,
             _ => 0,
         }
+    }
+
+    /// Reads the `EeDataAnimalFields` record of animal handle `v` by value.
+    pub fn cp_animal_fields(v: u64) -> ee_data::tables::EeDataAnimalFields {
+        if v == 0 {
+            return ee_data::tables::EeDataAnimalFields::default();
+        }
+        *records::at_head_mut::<ee_data::tables::EeDataAnimalFields>(v as P, 0)
     }
 
     // ---- the player's load and save (ee_units player_save.rs) and its units'

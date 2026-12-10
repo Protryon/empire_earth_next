@@ -35,6 +35,8 @@ pub struct GameHost {
     pub ee_path_after_load_last: fn(fn()),
     /// The animal table's reads (EEPlayer.cpp; `EEAnimal::sTable` is C++): `EE_CP_ANIMAL_*` of `v`.
     pub ee_cp_animal_host: fn(i32, u64) -> u64,
+    /// Reads the `EeDataAnimalFields` record of animal handle `v` by value.
+    pub ee_cp_animal_fields: fn(u64) -> ee_data::tables::EeDataAnimalFields,
     /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
     #[cfg(not(test))]
     pub ee_cp_player_host: fn(&EeCpPlaceCtx, i32, u64, u64, &mut EeCpPlaceIo) -> i64,
@@ -57,16 +59,10 @@ pub struct GameHost {
     pub ee_scenariocpp_world_cu: fn(u64, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_class: fn(u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_read: fn(u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_y: fn(
-        crate::scenario::entry::EeScenarioYCtx<'_>,
-        u32,
-        &[i64; 6],
-        Option<&mut crate::scenario::elements::EESMDialogMessage>,
-    ) -> i64,
+    pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_object: fn(Option<&crate::scenario::elements::EESMCondition>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_host_object: fn(i32) -> *const crate::scenario::fields::EeScenarioObjectFields,
     pub ee_scenariocpp_stream_io: fn(u64, EeScenarioStreamIo<'_>) -> i32,
     pub ee_scenariocpp_list_op: fn(u32, u32, usize) -> *mut c_void,
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,

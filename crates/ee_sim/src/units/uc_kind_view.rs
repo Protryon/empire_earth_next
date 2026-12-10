@@ -692,15 +692,6 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
             EE_UNITS_UCK_D_POPULATION_SUB | EE_UNITS_UCK_D_POPULATION_ADD => {
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
-            EE_UNITS_UCK_BOARDING_LOCATION => {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let at = *unsafe { crate::world::unit_arrays::ref_at::<[f32; 3]>(b as usize) };
-                return Some(i64::from(crate::units::ucx_transports::game::ee_units_ucx_boarding(
-                    [class, unit, a],
-                    at,
-                    c as u64,
-                )));
-            }
             EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
                 let max = x.o()?.stats()?.max_hit_points();
                 crate::units::eu_body::game::ee_units_eu_body(
@@ -840,13 +831,12 @@ fn kinds_call(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<
                 )))
             }
             EE_UNITS_UCK_D_PROJECTILE_LAUNCH => {
-                let at = with_exposed_provenance::<[f32; 3]>(a as usize);
+                let pt = [f[0], f[1], f[2]];
                 return Some(flag(ee_units_ucs_call(
                     EE_UNITS_UCS_DO_PROJECTILE_LAUNCH,
                     (k as usize as u64, u as usize as u64),
                     0,
-                    // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                    (!at.is_null()).then(|| unsafe { crate::world::unit_arrays::ref_at(at as usize) }),
+                    (a != 0).then_some(&pt),
                 )));
             }
             // a the location, b and c the tile's x and y outputs

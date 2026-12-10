@@ -225,10 +225,6 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 // the lobby's question (lobbyops YesNo) is its OkCancelDialog: OK and Cancel
                 won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::ok_cancel(d.title, d.details))
             }
-            // the lobby's Yes / No question (LobbyMessageBoxYesNo: the file dialog's delete)
-            ee_won_lobby::lanview::LobbyDialogKind::Question => {
-                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::yes_no(d.title, d.details))
-            }
             ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
                 won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
             }
@@ -246,27 +242,42 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 let (lan, game) = ee_won_lobby::lanview::lan_port_dialog_ports();
                 won_dialogs::WonDialog::LanPort(won_dialogs::LanPortDialog::new(lan, game))
             }
-            // the connect dialog of a launch: its rows as the lobby's list shows them
-            ee_won_lobby::lanview::LobbyDialogKind::Connect { host } => {
-                use ee_won_lobby::lanview::ConnectRowState as S;
-                let players = ee_won_lobby::lanview::connect_rows()
+            // the lobby's adapter, connect and file dialogs: their rows read from the lobby's own lists
+            ee_won_lobby::lanview::LobbyDialogKind::ChooseAdapter => {
+                let (rows, selected) = ee_won_lobby::lanview::adapter_dialog()?;
+                let adapters = rows
+                    .into_iter()
+                    .map(|r| won_dialogs::NetworkAdapterEntry { host: r.host, name: r.name, ip_text: r.address })
+                    .collect();
+                won_dialogs::WonDialog::ChooseNetworkAdapter(won_dialogs::ChooseNetworkAdapterDialog::from_lobby(
+                    adapters, selected,
+                ))
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::ConnectWait => {
+                use ee_won_lobby::lanview::ConnectLine;
+                let (is_host, rows) = ee_won_lobby::lanview::connect_dialog()?;
+                let players = rows
                     .into_iter()
                     .map(|r| won_dialogs::ConnectPlayerRow {
                         slot: r.slot,
                         name: r.name,
-                        state: match r.state {
-                            S::Ready => won_dialogs::ConnectPlayerState::Ready,
-                            S::Searching => won_dialogs::ConnectPlayerState::Searching,
-                            S::Failed => won_dialogs::ConnectPlayerState::Failed,
+                        ping_ms: None,
+                        state: match r.line {
+                            ConnectLine::Ready => won_dialogs::ConnectPlayerState::Connected,
+                            ConnectLine::Searching => won_dialogs::ConnectPlayerState::Connecting,
+                            ConnectLine::Failed => won_dialogs::ConnectPlayerState::Failed,
                         },
                     })
                     .collect();
-                won_dialogs::WonDialog::ConnectWait(won_dialogs::ConnectWaitDialog::new(host, players))
+                won_dialogs::WonDialog::ConnectWait(won_dialogs::ConnectWaitDialog::new(
+                    String::new(),
+                    is_host,
+                    players,
+                ))
             }
-            // the game room's saved games (Game Type -> Saved Game): the lobby's list and its selection
-            ee_won_lobby::lanview::LobbyDialogKind::SavedGames => {
-                let (files, selected) = ee_won_lobby::lanview::saved_games();
-                won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::new(files, selected))
+            ee_won_lobby::lanview::LobbyDialogKind::LobbyFile => {
+                let (names, selected) = ee_won_lobby::lanview::file_dialog()?;
+                won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::from_lobby(names, selected))
             }
             // Direct Connect -> Add: both inputs start empty, as the dialog's Reset leaves them
             ee_won_lobby::lanview::LobbyDialogKind::DirectConnect => {
@@ -331,11 +342,7 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SetLanPort(port) => {
             ee_won_lobby::lanview::submit_lan_port(port);
         }
-        // the connect dialog's one button (the host's Abort Launch, a player's Leave Game): the dialog ends with
-        // Cancel as its own button ends it, and the lobby cancels the launch or leaves the game
-        won_dialogs::Action::AbortLaunch | won_dialogs::Action::LeaveGame => {
-            ee_won_lobby::lanview::cancel_connect();
-        }
+        won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
         won_dialogs::Action::ConfirmAccepted => ee_won_lobby::lanview::end_dialog(true),
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
             ee_won_lobby::lanview::end_dialog(false);
@@ -346,16 +353,22 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SubmitPassword(password) => {
             ee_won_lobby::lanview::submit_password(&password);
         }
+        // the adapter dialog's Activate: its row selected in the lobby's list, the dialog ended with OK (the lobby
+        // then takes the selected adapter)
+        won_dialogs::Action::SelectNetworkAdapter(host) => {
+            ee_won_lobby::lanview::activate_adapter(host);
+        }
+        // the connect dialog's one button (Abort Launch / Leave Game) ends it cancelled, as the lobby's does
+        won_dialogs::Action::AbortLaunch => ee_won_lobby::lanview::end_dialog(false),
+        won_dialogs::Action::LoadSavedGame { index } => {
+            ee_won_lobby::lanview::load_saved_game(index);
+        }
+        won_dialogs::Action::DeleteSavedGame { index } => {
+            ee_won_lobby::lanview::delete_saved_game(index);
+        }
         // the Direct Connect dialog's Add: its name and address into the lobby's dialog, which adds the game
         won_dialogs::Action::DirectConnect { name, address } => {
             ee_won_lobby::lanview::submit_direct_connect(&name, &address);
-        }
-        // the file dialog's Load and Delete on the entry chosen (the lobby loads it, or asks and deletes it)
-        won_dialogs::Action::LoadSavedGame { index, name } => {
-            ee_won_lobby::lanview::load_saved_game(index, &name);
-        }
-        won_dialogs::Action::DeleteSavedGame { index, name } => {
-            ee_won_lobby::lanview::delete_saved_game(index, &name);
         }
         // the init failure's Retry: InitFailedCtrl's RetryButton (the WON start again)
         won_dialogs::Action::RetryLobby => {
@@ -373,7 +386,6 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
                 }
             }
         }
-        won_dialogs::Action::SelectNetworkAdapter(_) => {}
     }
 }
 

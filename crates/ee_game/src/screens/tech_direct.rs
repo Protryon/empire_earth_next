@@ -6,9 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_sim::tech::nodes::EeTechTreeFields;
-
-use crate::tech_tree::objects::{class_at, get, global_tree, handle_of, player_tree, tree_data};
+use crate::tech_tree::objects::{class_at, get, global_tree, handle_of, player_tree, tree_data, with_tree};
 
 /// `gWorld.GetCurrentPlayer()` (0: none).
 fn current_player() -> usize {
@@ -25,12 +23,6 @@ fn player_at(index: i64) -> usize {
         .ok()
         .and_then(|i| ee_sim::world::WorldView::global(&t).and_then(|w| w.player(i)))
         .map_or(0, |p| p.handle() as usize)
-}
-
-/// The tree `tree`'s record.
-fn tree<'a>(tree: usize) -> &'a EeTechTreeFields {
-    // SAFETY: a live tree (the C++ statement dereferenced it)
-    unsafe { &*(tree as *const EeTechTreeFields) }
 }
 
 /// The node `id` of `tree`'s data (`tree->Get(id)->mData`, a copy).
@@ -68,7 +60,7 @@ pub(crate) fn mf_has_techs() -> bool {
 
 /// `gWorld.GetCurrentPlayer()->mTechnologies->mMediaID`.
 pub(crate) fn mf_player_media_id() -> i64 {
-    tree(player_tree(current_player())).mMediaID as i64
+    with_tree(player_tree(current_player()), |t| t.mMediaID as i64)
 }
 
 /// `player->GetTechTree()->Get(technology)`.
@@ -88,12 +80,12 @@ pub(crate) fn pt_node(id: i64) -> usize {
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->mStartEpoch`.
 pub(crate) fn group_start_epoch() -> i32 {
-    tree(player_tree(current_player())).mStartEpoch as i32
+    with_tree(player_tree(current_player()), |t| t.mStartEpoch as i32)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->mEndEpoch`.
 pub(crate) fn group_end_epoch() -> i32 {
-    tree(player_tree(current_player())).mEndEpoch as i32
+    with_tree(player_tree(current_player()), |t| t.mEndEpoch as i32)
 }
 
 /// `gWorld.GetCurrentPlayer()->mUnitClassUpgrades[kind]->mButton != NULL` (player_upgrades.rs, the stats view).

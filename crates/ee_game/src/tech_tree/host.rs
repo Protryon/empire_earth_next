@@ -136,9 +136,9 @@ pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) 
 
 /// The epoch's name (the current epoch's, or `epoch`'s) posted, then the group panel refreshed.
 fn show_epoch_name(tree: P, epoch: Option<i64>) {
-    let epoch = epoch.unwrap_or_else(|| ob::tf(tree).mCurrentEpoch as i64);
+    let epoch = epoch.unwrap_or_else(|| ob::with_tree(tree, |t| t.mCurrentEpoch as i64));
     let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as i32;
-    ob::tf(tree).mEpochNameID = title;
+    ob::with_tree_mut(tree, |t| t.mEpochNameID = title);
     // gUserInterface->PostShowEpochName()
     crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
@@ -148,17 +148,6 @@ fn show_epoch_name(tree: P, epoch: Option<i64>) {
 fn refresh_group() {
     if let Some(m) = crate::gamecpp::records::main_form() {
         m.mRefreshGroup = true;
-    }
-}
-
-/// `EEEvent::Get(id)` (None: none).
-fn event_ref(id: i32) -> Option<&'static ee_sim::scenario::event::EeScenarioEvent> {
-    let p = ee_sim::scenario::event::ee_scenario_ev_event(id) as *const ee_sim::scenario::event::EeScenarioEvent;
-    // SAFETY: live event record from the event table (or null)
-    if p.is_null() {
-        None
-    } else {
-        Some(crate::gamecpp::records::at_head_mut(p as usize, 0))
     }
 }
 
@@ -273,7 +262,8 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
             verify_failed(v[0] as i64);
         }
         EE_TECH_HOST_EFFECT_COUNT => {
-            return event_ref(node_data(node()).mResearchedEvent).map_or(0, |e| e.mNumEffects as i32);
+            return ee_sim::scenario::event::event_effect_count(node_data(node()).mResearchedEvent)
+                .map_or(0, |n| n as i32);
         }
         EE_TECH_HOST_EFFECT => {
             let e = effect(node(), v[0]);
@@ -307,14 +297,9 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
 
 /// Effect `i` of the node's researched event (a record of gEventEffects, copied out).
 fn effect(node: TechNodeId, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
-    let event = event_ref(node_data(node).mResearchedEvent).expect("live researched event");
-    let id = if (i as u32) < event.mNumEffects {
-        *crate::gamecpp::records::at_head_mut::<i32>(event.mEffects.wrapping_add(i as usize) as usize, 0)
-    } else {
-        100000
-    };
-    let at = ee_sim::scenario::event::ee_scenario_ev_effect_at(id as u32) as usize;
-    *crate::gamecpp::records::at_head_mut::<ee_sim::scenario::event::EeScenarioEvEffect>(at, 0)
+    let ev_id = node_data(node).mResearchedEvent;
+    let id = ee_sim::scenario::event::event_effect_index(ev_id, i as u32 as usize).unwrap_or(100000);
+    ee_sim::scenario::event::effect_by_index(id as u32).unwrap_or_default()
 }
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
@@ -338,12 +323,11 @@ pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> i32 {
         count += 1;
     }
     ee_tech_set_epoch_count(count as i32);
-    {
-        let t = ob::tf(tree);
+    ob::with_tree_mut(tree, |t| {
         t.mStartEpoch = 0;
         t.mIsLoaded = false;
         t.mEndEpoch = (count - 1) as i32;
-    }
+    });
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result as i32
 }
@@ -423,7 +407,7 @@ pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i3
         let epoch = node_fields(node).mEpoch;
         input.wonder_epoch_scaled = d.mKind == 4 && epoch != 0;
         if input.wonder_epoch_scaled {
-            input.epochs_since = ob::tf(tree).mCurrentEpoch - epoch;
+            input.epochs_since = ob::with_tree(tree, |t| t.mCurrentEpoch) - epoch;
             // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
             input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
@@ -475,7 +459,8 @@ fn capture_cost(node: TechNodeId, kind: i32, resource: i32, unit_class: i32, sca
         return;
     }
     let tree = ob::tree_of(node);
-    let (player, epoch) = if tree != 0 { (load::player_index(tree), ob::tf(tree).mCurrentEpoch) } else { (-1, -1) };
+    let (player, epoch) =
+        if tree != 0 { (load::player_index(tree), ob::with_tree(tree, |t| t.mCurrentEpoch)) } else { (-1, -1) };
     ee_tech_capture_cost(kind, player, node_data(node).mID, epoch, resource, unit_class, scale, cost);
 }
 
@@ -490,8 +475,7 @@ pub fn ee_gamecpp_tech_node_get_cost(node: TechNodeId, resource: i32, unit_class
 /// variant's first, second or later epoch cost factor: ee_sim's `ee_tech_epoch_cost_scale`), recorded (TCST kind 1).
 pub fn ee_gamecpp_tech_epoch_get_cost(epoch: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
     let v = world_variant_ref();
-    let t = ob::tf(ob::tree_of(epoch));
-    let epochs = t.mCurrentEpoch.wrapping_sub(t.mStartEpoch) as u32;
+    let epochs = ob::with_tree(ob::tree_of(epoch), |t| t.mCurrentEpoch.wrapping_sub(t.mStartEpoch) as u32);
     let s = ee_tech_epoch_cost_scale(
         epochs,
         v.mEpochCostFactor,

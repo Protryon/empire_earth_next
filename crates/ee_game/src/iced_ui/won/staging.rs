@@ -141,6 +141,15 @@ pub(in super::super) fn read_won_staging_snapshot() -> ws::Snapshot {
     ws::Snapshot::read(&mut LiveWonStagingHost)
 }
 
+/// The lobby's Game Type combo box's line of `mode`.
+fn game_type_selection(mode: ws::GameMode) -> u32 {
+    match mode {
+        ws::GameMode::RandomMap => 0,
+        ws::GameMode::SavedGame => 1,
+        ws::GameMode::Scenario => 2,
+    }
+}
+
 pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
     use ws::Action as A;
     let option = |o: GameOption, v: usize| lanview::set_option(o, v as u32);
@@ -166,9 +175,8 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             lanview::set_slot_option(slot as u8, SlotOption::Citizens, citizens.clamp(1, 20))
         }
         A::KickPlayer { player_id, ban } => lanview::kick(lanview::ClientId(player_id), ban),
-        // the Game Type combo's choice as the lobby makes it (EELobbyGameOptionsCtrl::ChangeGameType): a saved game
-        // through the lobby's file dialog, set only when one is loaded; anything else a random map
-        A::SetGameMode(mode) => lanview::set_game_type(mode.index() as u32),
+        // the lobby's own Game Type change: a saved game through its file dialog (the room reverts on a cancel)
+        A::SetGameMode(mode) => lanview::choose_game_type(game_type_selection(mode)),
         A::SetMapType(v) => option(GameOption::MapType, v),
         A::SetMapSize(v) => option(GameOption::MapSize, v),
         A::SetEpochRange { start, end } => {

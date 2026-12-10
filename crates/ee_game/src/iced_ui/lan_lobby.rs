@@ -101,7 +101,8 @@ const WHISPER_COLOR: Color = Color::from_rgb8(0x90, 0xFF, 0x90);
 const STATUS_OPEN_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_PROGRESS_COLOR: Color = Color::from_rgb8(235, 175, 70);
 const STATUS_FULL_COLOR: Color = Color::from_rgb8(220, 95, 95);
-const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
+/// The lobby's game list selects in its SelectionColor: black (the rows' translucent backing turns black).
+const ROW_SELECTED_BG: Color = Color::BLACK;
 const ROW_HOVER_BG: Color = Color::from_rgba(0.19, 0.42, 0.77, 0.45);
 const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
@@ -469,11 +470,9 @@ impl Snapshot {
         let active_tab = if in_staging { LanTab::Game } else { host.active_tab() };
         let games = host.games();
         let direct_games = host.direct_games();
-        let selected_game = if active_tab == LanTab::DirectConnect {
-            direct_games.first().map(|g| g.key)
-        } else {
-            games.first().map(|g| g.key)
-        };
+        // no game is selected until one is clicked (the lobby's list shows none before), the screen keeping its own
+        // selection across snapshots (`refresh_snapshot`)
+        let selected_game = None;
         Snapshot {
             mode: if in_staging { ViewMode::Staging } else { ViewMode::Browser },
             active_tab,
@@ -731,7 +730,7 @@ impl LanLobbyScreen {
                 }
                 self.snapshot.active_tab = tab;
                 if self.snapshot.selected().is_none() {
-                    self.snapshot.selected_game = self.snapshot.active_games().first().map(|g| g.key);
+                    self.snapshot.selected_game = None;
                 }
                 vec![Action::SelectTab(tab)]
             }

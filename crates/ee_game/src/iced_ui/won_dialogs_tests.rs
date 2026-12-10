@@ -43,12 +43,23 @@ fn sample_direct_connect() -> DirectConnectDialog {
 
 fn sample_connect_wait(is_host: bool) -> ConnectWaitDialog {
     ConnectWaitDialog::new(
+        "Mediterranean 2v2",
         is_host,
         vec![
-            ConnectPlayerRow { slot: 0, name: "Caesar".into(), state: ConnectPlayerState::Ready },
-            ConnectPlayerRow { slot: 1, name: "Hannibal".into(), state: ConnectPlayerState::Ready },
-            ConnectPlayerRow { slot: 2, name: "Scipio".into(), state: ConnectPlayerState::Searching },
-            ConnectPlayerRow { slot: 3, name: "Alexander".into(), state: ConnectPlayerState::Failed },
+            ConnectPlayerRow { slot: 0, name: "Caesar".into(), ping_ms: Some(0), state: ConnectPlayerState::Connected },
+            ConnectPlayerRow {
+                slot: 1,
+                name: "Hannibal".into(),
+                ping_ms: Some(24),
+                state: ConnectPlayerState::Connected,
+            },
+            ConnectPlayerRow {
+                slot: 2,
+                name: "Scipio".into(),
+                ping_ms: Some(68),
+                state: ConnectPlayerState::Connecting,
+            },
+            ConnectPlayerRow { slot: 3, name: "Alexander".into(), ping_ms: None, state: ConnectPlayerState::TimedOut },
         ],
     )
 }
@@ -62,7 +73,7 @@ fn sample_lobby_options() -> LobbyOptionsDialog {
 }
 
 fn sample_lobby_file() -> LobbyFileDialog {
-    LobbyFileDialog::new(vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()], None)
+    LobbyFileDialog::new(vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()])
 }
 
 // =====================================================================================================================
@@ -227,45 +238,50 @@ fn lobby_options_toggles_social_lists_and_defaults() {
 }
 
 #[test]
-fn connect_wait_one_button_is_the_hosts_abort_launch_or_a_players_leave_game() {
-    let t = english();
-    let host = sample_connect_wait(true);
-    assert_eq!(host.button_label(&t), t.abort_launch);
-    let mut host_screen = screen(WonDialog::ConnectWait(host));
-    assert_eq!(host_screen.update(Message::ConnectCancel), vec![Action::AbortLaunch]);
+fn connect_wait_state_transitions_progress_and_host_vs_client_actions() {
+    let mut dlg = sample_connect_wait(true);
+    assert_eq!(dlg.connected_counts(), (2, 4));
+    assert!(!dlg.all_connected());
+    assert!(dlg.has_failure());
+    assert!((dlg.progress_fraction() - 0.5).abs() < 0.001);
 
-    let client = sample_connect_wait(false);
-    assert_eq!(client.button_label(&t), t.leave_game);
-    let mut client_screen = screen(WonDialog::ConnectWait(client));
-    assert_eq!(client_screen.update(Message::ConnectCancel), vec![Action::LeaveGame]);
+    // Transition remaining players to Connected
+    assert!(dlg.set_player_state(2, ConnectPlayerState::Connected, Some(45)));
+    assert!(dlg.set_player_state(3, ConnectPlayerState::Connected, Some(92)));
+    assert!(!dlg.set_player_state(99, ConnectPlayerState::Failed, None));
+    assert!(dlg.all_connected());
+    assert!(!dlg.has_failure());
+    assert!((dlg.progress_fraction() - 1.0).abs() < 0.001);
+
+    // The one button ends the lobby's dialog cancelled: the host's Abort Launch, a player's Leave Game
+    let mut host_screen = screen(WonDialog::ConnectWait(dlg.clone()));
+    assert_eq!(host_screen.update(Message::ConnectAbortLaunch), vec![Action::AbortLaunch]);
+    assert!(host_screen.update(Message::ConnectLeaveGame).is_empty());
+
+    dlg.is_host = false;
+    let mut client_screen = screen(WonDialog::ConnectWait(dlg));
+    assert!(client_screen.update(Message::ConnectAbortLaunch).is_empty());
+    assert_eq!(client_screen.update(Message::ConnectLeaveGame), vec![Action::AbortLaunch]);
 }
 
 #[test]
-fn lobby_file_dialog_load_and_delete_go_to_the_lobby_with_the_chosen_entry() {
+fn lobby_file_dialog_load_delete_and_cancel_act_on_the_selected_entry() {
     let mut s = screen(WonDialog::LobbyFile(sample_lobby_file()));
-    // nothing chosen: Load and Delete do nothing (the lobby's own do nothing without a selection)
-    assert!(s.update(Message::FileLoad).is_empty());
-    assert!(s.update(Message::FileDelete).is_empty());
+    // nothing selected (the lobby's list starts so): Load and Delete still go to the lobby, as its buttons do
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: None }]);
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: None }]);
     assert!(s.update(Message::FileSelect(7)).is_empty());
-    if let WonDialog::LobbyFile(d) = s.dialog() {
-        assert_eq!(d.selected, None);
-    }
 
     s.update(Message::FileSelect(1));
-    assert_eq!(
-        s.update(Message::FileLoad),
-        vec![Action::LoadSavedGame { index: 1, name: "Roman_Conquest_Turn42".into() }]
-    );
-    // Delete: the lobby asks with its own Yes / No box (no question of the iced dialog's own)
-    assert_eq!(
-        s.update(Message::FileDelete),
-        vec![Action::DeleteSavedGame { index: 1, name: "Roman_Conquest_Turn42".into() }]
-    );
+    assert_eq!(s.update(Message::FileLoad), vec![Action::LoadSavedGame { index: Some(1) }]);
+    // Delete goes to the lobby, which asks first (its question is the lobby's YesNo)
+    assert_eq!(s.update(Message::FileRequestDelete), vec![Action::DeleteSavedGame { index: Some(1) }]);
     assert_eq!(s.update(Message::FileCancel), vec![Action::DismissDialog]);
 
-    // the lobby's own selection comes with the dialog (an out-of-range one is none)
-    assert_eq!(LobbyFileDialog::new(vec!["a".into()], Some(0)).selected_file(), Some((0, "a")));
-    assert_eq!(LobbyFileDialog::new(vec!["a".into()], Some(3)).selected, None);
+    // the lobby's own selection and order are kept
+    let d = LobbyFileDialog::from_lobby(vec!["b".into(), "a".into()], Some(1));
+    assert_eq!(d.selected_file(), Some("a"));
+    assert_eq!(LobbyFileDialog::from_lobby(vec!["b".into()], Some(3)).selected, None);
 }
 
 #[test]
@@ -316,7 +332,6 @@ fn snapshot_read_from_host_trait_and_click_sound_classification() {
 
     assert!(Action::SetLanPort(8585).plays_click_sound());
     assert!(Action::DismissDialog.plays_click_sound());
-    assert!(Action::AbortLaunch.plays_click_sound());
     assert!(Action::DirectConnect { name: String::new(), address: String::new() }.plays_click_sound());
 }
 
@@ -558,48 +573,48 @@ fn simulator_lobby_options_all_tabs_and_probes() {
 #[test]
 fn simulator_connect_wait_host_and_client_and_probes() {
     theme::load_test_fonts();
-
     let host = screen(WonDialog::ConnectWait(sample_connect_wait(true)));
     let mut ui = sim(&host);
     ui.find("Connecting to Game...").expect("title");
     for name in ["Caesar", "Hannibal", "Scipio", "Alexander"] {
-        ui.find(name).expect("a seated player's row");
+        ui.find(name).expect("a player's line");
     }
-    ui.click("Abort Launch").expect("the host's Abort Launch");
-    assert!(ui.find("Leave Game").is_err(), "one button: the host's is Abort Launch");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectCancel]);
+    ui.click("Abort Launch").expect("Abort Launch button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectAbortLaunch]);
     let host_keys = probe_keys(&host);
-    assert!(host_keys.contains(&"won_connect_cancel"));
+    assert!(host_keys.contains(&"won_connect_abort"));
+    assert!(!host_keys.contains(&"won_connect_leave"));
+    assert!(host_keys.contains(&"won_connect_row_0"));
     assert!(host_keys.contains(&"won_connect_row_3"));
 
     let client = screen(WonDialog::ConnectWait(sample_connect_wait(false)));
     let mut ui = sim(&client);
-    ui.click("Leave Game").expect("a player's Leave Game");
-    assert!(ui.find("Abort Launch").is_err(), "one button: a player's is Leave Game");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectCancel]);
+    ui.click("Leave Game").expect("Leave Game button");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectLeaveGame]);
+    assert!(!probe_keys(&client).contains(&"won_connect_abort"));
 }
 
 #[test]
-fn simulator_lobby_file_select_load_delete_cancel_and_probes() {
+fn simulator_lobby_file_and_probes() {
     theme::load_test_fonts();
-    let mut s = screen(WonDialog::LobbyFile(sample_lobby_file()));
+    let s = screen(WonDialog::LobbyFile(LobbyFileDialog::from_lobby(
+        vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
+        Some(0),
+    )));
     let mut ui = sim(&s);
     ui.find("Load Saved Game...").expect("title");
-    ui.click("Roman_Conquest_Turn42").expect("select the second save");
-    ui.click("Cancel").expect("Cancel button");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::FileSelect(1), Message::FileCancel]);
-
-    // with an entry chosen, Delete and Load go to the lobby (it asks before deleting, with its own box)
-    s.update(Message::FileSelect(1));
-    let mut ui = sim(&s);
-    ui.click("Delete").expect("Delete button");
+    ui.click("Roman_Conquest_Turn42").expect("select second save");
     ui.click("Load").expect("Load button");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::FileDelete, Message::FileLoad]);
+    ui.click("Delete").expect("Delete button");
+    ui.click("Cancel").expect("Cancel button");
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        vec![Message::FileSelect(1), Message::FileLoad, Message::FileRequestDelete, Message::FileCancel]
+    );
     let keys = probe_keys(&s);
-    for expected in ["won_file_row_0", "won_file_row_1", "won_file_delete", "won_file_load", "won_file_cancel"] {
-        assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
+    for key in ["won_file_row_0", "won_file_row_1", "won_file_load", "won_file_delete", "won_file_cancel"] {
+        assert!(keys.contains(&key), "{key}");
     }
-    assert!(!keys.contains(&"won_file_confirm_yes"), "the delete question is the lobby's own box");
 }
 
 #[test]
@@ -683,9 +698,28 @@ fn pixels_800x600_golden_hashes() {
         check_golden(&mut ui, "won_dialog_lobby_options_friends")
     };
     let lobby_file = {
-        let s = screen(WonDialog::LobbyFile(sample_lobby_file()));
+        let s = screen(WonDialog::LobbyFile(LobbyFileDialog::from_lobby(
+            vec!["Epoch_Rush_Final".into(), "Roman_Conquest_Turn42".into()],
+            Some(1),
+        )));
         let mut ui = sim(&s);
         check_golden(&mut ui, "won_dialog_lobby_file")
+    };
+    let choose_adapter = {
+        let s = screen(WonDialog::ChooseNetworkAdapter(ChooseNetworkAdapterDialog::from_lobby(
+            vec![
+                NetworkAdapterEntry { host: 0, name: String::new(), ip_text: String::new() },
+                NetworkAdapterEntry { host: 0xC0A8_0105, name: "Ethernet".into(), ip_text: "192.168.1.5".into() },
+                NetworkAdapterEntry {
+                    host: 0x0A0B_0C0D,
+                    name: "Fixture Adapter".into(),
+                    ip_text: "10.11.12.13".into(),
+                },
+            ],
+            Some(1),
+        )));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "won_dialog_choose_adapter")
     };
     let add_friend = {
         let mut dlg = AddFriendDialog::new();
@@ -706,6 +740,8 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(lobby_options_chat, lobby_options_friends);
     assert_ne!(add_friend, direct_connect);
     assert_ne!(add_friend, lobby_file);
+    assert_ne!(choose_adapter, lobby_file);
+    assert_ne!(choose_adapter, connect_wait);
 }
 
 /// The lobby's message boxes and prompts the live LAN gate shows (the wrong password's message, the dissolve

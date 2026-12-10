@@ -3,9 +3,8 @@
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::{addr_of, null_mut};
+use core::ptr::null_mut;
 
 use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -15,7 +14,6 @@ use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, ee_ge_pm_visible, EeGe
 use ee_sim::ids::ClassId;
 use ee_sim::world::{UnitClass, UnitClassUpgrade};
 
-use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::{wstr, P};
@@ -27,9 +25,58 @@ fn with_unit_classes_mut<R>(f: impl FnOnce(&mut ee_sim::world::UnitClassTable) -
     crate::sim_world::with_world_mut(|w| f(w.unit_classes_mut()))
 }
 
-struct ImpCtx {
-    upgrade: *mut UnitClassUpgrade,
+struct UpgradeImpHost<'a> {
+    upgrade: &'a mut UnitClassUpgrade,
     file: *mut c_void,
+}
+
+#[cfg(not(test))]
+impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
+    fn levels(&self) -> &[i32; ee_sim::units::improvement::LEVELS] {
+        &self.upgrade.levels
+    }
+    fn levels_mut(&mut self) -> &mut [i32; ee_sim::units::improvement::LEVELS] {
+        &mut self.upgrade.levels
+    }
+    fn total(&self) -> i32 {
+        self.upgrade.total_cost
+    }
+    fn set_total(&mut self, v: i32) {
+        self.upgrade.total_cost = v;
+    }
+    fn change_level(&mut self, index: u32, delta: i64) {
+        change_level(self.upgrade, index as i32, delta as i32);
+    }
+    fn read_levels(&mut self, out: &mut [i32; ee_sim::units::improvement::LEVELS]) -> i32 {
+        sys::ee_units_save_read_levels(ee_sim::units::player_save::SaveCtx::from_ptr(self.file), out)
+    }
+    fn write_levels(&mut self, levels: &[i32; ee_sim::units::improvement::LEVELS]) -> i32 {
+        sys::ee_units_save_write_levels(ee_sim::units::player_save::SaveCtx::from_ptr(self.file), levels)
+    }
+    fn read_long(&mut self, value: &mut i32) -> i32 {
+        let mut io = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(*value), ..Default::default() };
+        let r = sys::ee_units_save_primitive(
+            ee_sim::units::player_save::SaveCtx::from_ptr(self.file),
+            ee_sim::units::player_save::EE_UNITS_PLAYER_SAVE_READ_LONG,
+            &mut io,
+        );
+        *value = io.i as i32;
+        r
+    }
+    fn write_long(&mut self, value: i32) -> i32 {
+        let mut io = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(value), ..Default::default() };
+        sys::ee_units_save_primitive(
+            ee_sim::units::player_save::SaveCtx::from_ptr(self.file),
+            ee_sim::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
+            &mut io,
+        )
+    }
+    fn name_load(&mut self) -> i32 {
+        super::uwide_file_io(self.upgrade.name_rec().cast(), self.file as usize, false)
+    }
+    fn name_save(&mut self) -> i32 {
+        super::uwide_file_io(self.upgrade.name_rec().cast(), self.file as usize, true)
+    }
 }
 
 /// cbindgen:ignore
@@ -38,10 +85,11 @@ mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::units::improve::ee_units_improve_change_level_records;
-    pub(crate) use ee_sim::units::improvement::ee_units_improvement;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
-    pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
+    pub(crate) use ee_sim::units::save_prim::game::{
+        ee_units_save_primitive, ee_units_save_read_levels, ee_units_save_write_levels,
+    };
     pub(crate) use ee_sim::units::script::game::ee_units_script_get;
     pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
@@ -56,10 +104,9 @@ fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
     rec::at_head_mut(cls as usize, 0)
 }
 
-fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
+fn change_level(upg: &mut UnitClassUpgrade, imp: i32, delta: i32) {
     #[cfg(not(test))]
     {
-        let upg = rec::ref_mut(upg);
         let cls = rec::class_handle(upg.links.mUnitClass);
         let cls_fields = rec::uc(cls);
         let cls_links = rec::uc_links(cls);
@@ -83,48 +130,6 @@ fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
     let _ = (upg, imp, delta);
 }
 
-fn improvement_host(
-    ctx: ee_sim::units::player_save::SaveCtx,
-    op: i32,
-    index: u32,
-    io: &mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
-) -> i32 {
-    use ee_sim::units::improvement::{
-        EE_UNITS_IMPROVEMENT_CHANGE_LEVEL, EE_UNITS_IMPROVEMENT_NAME_LOAD, EE_UNITS_IMPROVEMENT_NAME_SAVE,
-    };
-    let c = rec::ref_of(ctx.as_ptr::<ImpCtx>());
-    match op {
-        EE_UNITS_IMPROVEMENT_CHANGE_LEVEL => {
-            change_level(c.upgrade, index as i32, io.i as i32);
-            0
-        }
-        EE_UNITS_IMPROVEMENT_NAME_LOAD => {
-            #[cfg(not(test))]
-            {
-                super::uwide_file_io(rec::ref_of(c.upgrade).name_rec().cast(), c.file as usize, false)
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_UNITS_IMPROVEMENT_NAME_SAVE => {
-            #[cfg(not(test))]
-            {
-                super::uwide_file_io(rec::ref_of(c.upgrade).name_rec().cast(), c.file as usize, true)
-            }
-            #[cfg(test)]
-            0
-        }
-        _ => {
-            #[cfg(not(test))]
-            {
-                sys::ee_units_save_primitive(ee_sim::units::player_save::SaveCtx::from_ptr(c.file), op, io)
-            }
-            #[cfg(test)]
-            0
-        }
-    }
-}
-
 pub(crate) unsafe fn upgrade_media(
     upg: *mut UnitClassUpgrade,
     op: i32,
@@ -134,24 +139,13 @@ pub(crate) unsafe fn upgrade_media(
 ) -> u64 {
     #[cfg(not(test))]
     {
-        let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
-            slots: core::ptr::addr_of_mut!((*upg).links.mButton).cast(),
-            busy: core::ptr::addr_of_mut!((*upg).is_loading_media),
-            fields: core::ptr::addr_of_mut!((*upg).fields),
-            upgrade: upg.cast(),
-            player,
-        };
-        sys::ee_units_upgrade_media(&media, op, arg, value)
+        sys::ee_units_upgrade_media(&mut *upg, op, arg, player as usize as u64, value as usize as u64)
     }
     #[cfg(test)]
     {
         let _ = (upg, op, arg, player, value);
         0
     }
-}
-
-thread_local! {
-    static UC_CHAIN: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
@@ -202,13 +196,13 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
             }
             EE_UNITS_UC_RECORD_TECH_NODE => {
                 let rec = &*(unit as *const ee_data::tables::DbUnitClass);
-                let tree = addr_of!(gobj::gTechTree) as usize;
+                let tree = crate::tech_tree::objects::global_tree();
                 crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(tree, rec.mTechnology as i32))
                     as i64
             }
             EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => uc_ref(cls).research_technologies().len() as i64,
             EE_UNITS_UC_RESEARCH_TECH_NODE => crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(
-                addr_of!(gobj::gTechTree) as usize,
+                crate::tech_tree::objects::global_tree(),
                 uc_ref(cls).research_technologies()[b as usize],
             )) as i64,
             EE_UNITS_UC_RESEARCH_NODE => crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(
@@ -334,16 +328,8 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 #[cfg(not(test))]
                 {
                     let upg = core::ptr::with_exposed_provenance_mut::<UnitClassUpgrade>(a as usize);
-                    let mut ctx = ImpCtx { upgrade: upg, file: null_mut() };
-                    sys::ee_units_improvement(
-                        ee_sim::units::improvement::EE_UNITS_IMPROVEMENT_DO_REAPPLY,
-                        (*upg).levels.as_mut_ptr(),
-                        &mut (*upg).total_cost,
-                        core::ptr::from_mut(&mut ctx).cast(),
-                        improvement_host,
-                        0,
-                        0,
-                    );
+                    let mut host = UpgradeImpHost { upgrade: &mut *upg, file: null_mut() };
+                    ee_sim::units::improvement::reapply(&mut host);
                 }
                 0
             }
@@ -393,7 +379,7 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 0
             }
             EE_UNITS_UC_CHAIN_RESET => {
-                UC_CHAIN.with(|ch| ch.borrow_mut().clear());
+                ee_sim::units::uc_create::chain_clear();
                 0
             }
             EE_UNITS_UC_TAG_CHAIN => {
@@ -410,25 +396,20 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                     crate::gamecpp::unit_gfx::ee_units_gemod_tag_point(tp.mModel as usize as u64, [tp.mIndex, frame]);
                 launch_in.point = local;
                 let mut link = tp.mModel as usize;
-                UC_CHAIN.with(|ch| {
-                    let mut chain = ch.borrow_mut();
-                    while link != 0 {
-                        let r = cppobj::counted::<EeGeModel>(link);
-                        let mats = ee_ge_mod_ptr(r, EeGeModPtr::InternalTransforms) as *const GeTransformation;
-                        let step = *mats.add(frame as usize);
-                        for row in step.m {
-                            chain.extend_from_slice(&row);
-                        }
-                        launch_in.chain += 1;
-                        link = ee_ge_mod_get(r, EeGeModVal::Parent) as usize;
+                while link != 0 {
+                    let r = cppobj::counted::<EeGeModel>(link);
+                    let mats = ee_ge_mod_ptr(r, EeGeModPtr::InternalTransforms) as *const GeTransformation;
+                    let step = *mats.add(frame as usize);
+                    for row in step.m {
+                        ee_sim::units::uc_create::chain_push_row(&row);
                     }
-                });
+                    launch_in.chain += 1;
+                    link = ee_ge_mod_get(r, EeGeModVal::Parent) as usize;
+                }
                 0
             }
-            EE_UNITS_UC_CHAIN_DATA => UC_CHAIN.with(|ch| ch.borrow().as_ptr() as usize as i64),
             EE_UNITS_UC_CHAIN_CAPTURE => {
-                UC_CHAIN.with(|ch| {
-                    let chain = ch.borrow();
+                ee_sim::units::uc_create::chain_with(|chain| {
                     let inp = core::slice::from_raw_parts(
                         core::ptr::with_exposed_provenance::<u8>(b as usize),
                         core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchIn>(),
@@ -437,7 +418,7 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                         core::ptr::with_exposed_provenance::<u8>(c as usize),
                         core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchOut>(),
                     );
-                    ee_sim::combat::captured::chain_capture(a as u32, inp, &chain, out);
+                    ee_sim::combat::captured::chain_capture(a as u32, inp, chain, out);
                 });
                 0
             }
@@ -525,7 +506,6 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
 /// `ee_units_upgrade_call` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
 pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
-    use ee_sim::units::improvement::*;
     use ee_sim::units::upgrade_media::*;
     let [upgrade, value] = objs;
     let upg = core::ptr::with_exposed_provenance_mut::<UnitClassUpgrade>(upgrade as usize);
@@ -537,17 +517,10 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
             1 => {
                 #[cfg(not(test))]
                 {
+                    let src_levels = (*upg).levels;
                     let dst = value as *mut UnitClassUpgrade;
-                    let mut ctx = ImpCtx { upgrade: dst, file: null_mut() };
-                    sys::ee_units_improvement(
-                        EE_UNITS_IMPROVEMENT_DO_COPY_LEVELS,
-                        (*upg).levels.as_mut_ptr(),
-                        &mut (*upg).total_cost,
-                        core::ptr::from_mut(&mut ctx).cast(),
-                        improvement_host,
-                        0,
-                        0,
-                    );
+                    let mut host = UpgradeImpHost { upgrade: &mut *dst, file: null_mut() };
+                    ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
                 }
                 0
             }
@@ -559,19 +532,11 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
                 #[cfg(not(test))]
                 {
                     let args = core::slice::from_raw_parts(value as *const u64, 3);
-                    let mut ctx = ImpCtx {
-                        upgrade: upg,
+                    let mut host = UpgradeImpHost {
+                        upgrade: &mut *upg,
                         file: core::ptr::with_exposed_provenance_mut::<c_void>(args[0] as usize),
                     };
-                    sys::ee_units_improvement(
-                        EE_UNITS_IMPROVEMENT_DO_UPGRADE_LOAD,
-                        (*upg).levels.as_mut_ptr(),
-                        &mut (*upg).total_cost,
-                        core::ptr::from_mut(&mut ctx).cast(),
-                        improvement_host,
-                        args[1] as u32,
-                        args[2] as u32,
-                    ) as u64
+                    ee_sim::units::improvement::upgrade_load(&mut host, args[1] as u32, args[2] as u32) as u64
                 }
                 #[cfg(test)]
                 0
@@ -580,19 +545,11 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
                 #[cfg(not(test))]
                 {
                     let args = core::slice::from_raw_parts(value as *const u64, 3);
-                    let mut ctx = ImpCtx {
-                        upgrade: upg,
+                    let mut host = UpgradeImpHost {
+                        upgrade: &mut *upg,
                         file: core::ptr::with_exposed_provenance_mut::<c_void>(args[0] as usize),
                     };
-                    sys::ee_units_improvement(
-                        EE_UNITS_IMPROVEMENT_DO_UPGRADE_SAVE,
-                        (*upg).levels.as_mut_ptr(),
-                        &mut (*upg).total_cost,
-                        core::ptr::from_mut(&mut ctx).cast(),
-                        improvement_host,
-                        0,
-                        0,
-                    ) as u64
+                    ee_sim::units::improvement::upgrade_save(&mut host) as u64
                 }
                 #[cfg(test)]
                 0
@@ -616,7 +573,7 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
                 0
             }
             7 => {
-                change_level(upg, arg, value as usize as isize as i32);
+                change_level(&mut *upg, arg, value as usize as isize as i32);
                 0
             }
             8 => upgrade_media(

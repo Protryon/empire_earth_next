@@ -141,31 +141,23 @@ impl Default for EeUnitsGoalIo {
 /// C++ `FSFile*` of a Load or Save (Rust reads and writes it: goal_obj.rs), the `UWideString*` of a debug line and
 /// the `FILE*` of an out-of-synch dump (the C++ appends to those).
 /// Context carried into `EeUnitsGoalHost::op` (pure Rust).
+#[derive(Clone, Copy, Debug)]
 pub struct EeUnitsGoalContext {
     pub file: *mut c_void,
     pub text: *mut c_void,
     pub dump: *mut c_void,
 }
 
-/// Opaque context handle passed to [`EeUnitsGoalHost::op`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GoalHostCtx(pub usize);
-
-impl GoalHostCtx {
-    #[inline]
-    pub fn from_ptr<T>(p: *mut T) -> Self {
-        Self(p as usize)
-    }
-    #[inline]
-    pub fn as_ptr<T>(self) -> *mut T {
-        core::ptr::with_exposed_provenance_mut(self.0)
+impl Default for EeUnitsGoalContext {
+    fn default() -> Self {
+        Self { file: std::ptr::null_mut(), text: std::ptr::null_mut(), dump: std::ptr::null_mut() }
     }
 }
 
 /// The host: `op(context, operation, [a, b], io)` (`EE_UNITS_GOAL_HOST_*`).
 pub struct EeUnitsGoalHost {
-    pub context: *mut c_void,
-    pub op: fn(GoalHostCtx, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64,
+    pub context: EeUnitsGoalContext,
+    pub op: fn(&EeUnitsGoalContext, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64,
 }
 
 // the operations: the common ones
@@ -660,7 +652,7 @@ impl OpHost<'_> {
         if let Some(v) = crate::units::goal_view::goal_view(op, a, b, io) {
             return v;
         }
-        (self.0.op)(GoalHostCtx::from_ptr(self.0.context), op, [a, b], io)
+        crate::units::goal_obj::base_host_op(self.0, op, [a, b], io)
     }
     fn op(&mut self, op: i32, a: u64, b: u64) -> i64 {
         let mut io = EeUnitsGoalIo::default();
@@ -1834,7 +1826,7 @@ pub const GOAL_CAST_CALAMITY: u8 = 11;
 /// the operation takes them); its result (a handle, a status, a checksum or a flag; 0 otherwise).
 ///
 /// Safe internal dispatch for all Rust goal kinds (units + combat).
-pub(crate) fn run_goal(
+pub fn run_goal(
     dispatch: (i32, u8),
     goal: u64,
     targets: (u64, u64),
@@ -1843,20 +1835,7 @@ pub(crate) fn run_goal(
 ) -> i64 {
     let (op, kind) = dispatch;
     let (a, b) = targets;
-    // the base goal's fields are Rust's (goal_obj.rs): every table is wrapped once in their operations
-    let wrapped;
-    let table = {
-        let base_op = [host.op, crate::units::goal_obj::base_host_op][1];
-        if std::ptr::fn_addr_eq(host.op, base_op) {
-            host
-        } else {
-            wrapped = EeUnitsGoalHost {
-                context: std::ptr::from_ref(host).cast_mut().cast(),
-                op: crate::units::goal_obj::base_host_op,
-            };
-            &wrapped
-        }
-    };
+    let table = host;
     // the base goal's record first (EEUnitGoal's Save and Load; not the heal goal's), for every kind
     if (op == EE_UNITS_GOAL_LOAD || op == EE_UNITS_GOAL_SAVE) && kind != GOAL_HEAL_UNIT {
         let result = OpHost(table).base_record(op, goal, a, b);
@@ -1906,20 +1885,6 @@ pub(crate) fn run_goal(
         GOAL_GATHER => crate::units::gather::body(op, goal, a, b, io, &mut h),
         _ => 0,
     }
-}
-
-/// # Safety
-/// `host` points to a valid table for the call, `io` to a valid block.
-pub unsafe fn ee_units_rust_goal(
-    op: i32,
-    kind: u8,
-    goal: u64,
-    a: u64,
-    b: u64,
-    io: *mut EeUnitsGoalIo,
-    host: *const EeUnitsGoalHost,
-) -> i64 {
-    run_goal((op, kind), goal, (a, b), &mut *io, &*host)
 }
 
 /// No-op compatibility shim: combat goal kinds are now dispatched directly in [`run_goal`].

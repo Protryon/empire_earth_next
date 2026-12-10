@@ -15,20 +15,15 @@
 use std::ffi::c_void;
 
 use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
-use crate::scenario::area_fields::EeScenarioAreaFields;
 use crate::scenario::ca_compose::*;
 use crate::scenario::cinematic::*;
 use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
-use crate::scenario::entry::EE_SCENARIO_EN_MESSAGE_FIELDS;
 use crate::scenario::entry::{
-    EeScenarioHostContext, EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
+    EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
 };
 use crate::scenario::event::*;
-use crate::scenario::fields::{
-    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,
-    EeScenarioTriggerFields,
-};
+use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 use crate::scenario::player::*;
 
 use crate::scenario::host::*;
@@ -134,18 +129,16 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 pub trait Lookups {
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (0: none).
     fn unit(&self, id: i64) -> u64;
-    /// The effect `effect`'s record (`static_cast<EeScenarioEffectFields*>`).
-    fn effect(&self, effect: *mut c_void) -> *const EeScenarioEffectFields;
-    /// The record entry.rs's `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element`.
-    fn fields(&self, op: u32, element: *mut c_void) -> *const c_void;
+    /// The effect `effect`'s fields.
+    fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields>;
     /// `gWorld.mScenarioManager->GetArea(index)->GetCenterTile()`, packed (x low, y high).
     fn area_center(&self, index: i64) -> i64;
-    /// `GetArea(index)`'s record (null: none).
-    fn area(&self, index: i64) -> *const EeScenarioAreaFields;
-    /// `GetScenarioObject(index)`'s record (null: none).
-    fn object(&self, index: i64) -> *const EeScenarioObjectFields;
-    /// `GetTrigger(index)`'s record (null: none).
-    fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields;
+    /// `GetArea(index)`'s typed id.
+    fn area(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    /// `GetScenarioObject(index)`'s typed id.
+    fn object(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
+    /// `GetTrigger(index)`'s typed id.
+    fn trigger(&self, index: i64) -> Option<crate::ids::ScenarioElementId>;
     /// `EEChangeUnit(attribute, percent, unit, minimum, maximum, random, mode)` (entry.rs's).
     #[allow(clippy::too_many_arguments)]
     fn change_unit(
@@ -298,11 +291,19 @@ fn change_unit_value(u: Option<UnitView>, field: i64) -> i64 {
 
 /// The answer to world operation `op` with the arguments `a` on the context `ctx` (an `EESMHostContext*`, an
 /// `EESMEffectRun*` for the effect run's), or None for the C++ host's.
-pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 6], look: &dyn Lookups) -> Option<i64> {
-    let ctx: *mut c_void = ctx_h.as_ptr();
+pub fn answer(
+    ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
+    op: u32,
+    a: &[i64; 6],
+    look: &dyn Lookups,
+) -> Option<i64> {
+    let (ctx_host, ctx_run) = match ctx {
+        crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
+        crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
+    };
     with_read(|t| {
         {
-            use crate::world::unit_arrays::{mut_at, ref_at};
+            use crate::world::unit_arrays::ref_at;
             let by = |handle: u64| UnitView::of(t, handle);
             let unit = |id: i64| by(look.unit(id));
             let complex = |id: i64| unit(id).and_then(|u| u.complex_unit());
@@ -311,39 +312,38 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let player_of = |handle: i64| PlayerView::of(t, handle as u64);
             let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
-            let effect = || {
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                let p = look.effect(unsafe { ref_at::<EeScenarioHostContext>(ctx as usize) }.effect);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioEffectFields>(p as usize) })
-            };
-            // the context's unit (an `EESMHostContext`'s `mUnit`) and its complex unit
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            let context = || unsafe { mut_at::<EeScenarioHostContext>(ctx as usize) };
+            let effect = || look.effect(ctx_host.effect);
+            let ctx_unit = ctx_host.unit as u64;
             let b = |v: bool| Some(v as i64);
             if op == EE_SCENARIO_WORLD_CU_VALUE {
                 // EEChangeUnit's reads of the context's unit (always answered here: the C++ host has only the writes)
-                return Some(change_unit_value(by(context().unit as u64), a[0]));
+                return Some(change_unit_value(by(ctx_unit), a[0]));
             }
             if op == EE_SCENARIO_WORLD_CU_SET {
                 // EEChangeUnit's plain writes of the context's complex unit (the others are the C++ host's)
-                let c = by(context().unit as u64).and_then(|u| u.complex_unit());
-                let r = || c.map(|c| c.complex());
-                match a[0] {
-                    EE_SCENARIO_CU_AMMUNITION => {
-                        put_rec(r()?, |f| f.mAmmunition = a[1] as u32);
-                    }
-                    EE_SCENARIO_CU_RELOAD_TIMER => {
-                        put_rec(r()?, |f| f.mReloadTimer = a[1] as i32);
-                    }
-                    EE_SCENARIO_CU_POWER => {
-                        put_rec(r()?, |f| f.mPower = a[1] as i32);
-                    }
-                    EE_SCENARIO_CU_ROTTING => {
-                        put_rec(r()?, |f| f.mRottingAwayTime = a[1] as i32);
-                    }
-                    _ => return None,
+                if !matches!(
+                    a[0],
+                    EE_SCENARIO_CU_AMMUNITION
+                        | EE_SCENARIO_CU_RELOAD_TIMER
+                        | EE_SCENARIO_CU_POWER
+                        | EE_SCENARIO_CU_ROTTING
+                ) {
+                    return None;
                 }
+                let ok = write_world(|w| {
+                    let uid = unit_id_in(w, ctx_unit)?;
+                    let cid = w.units().get(uid)?.unit.mComplexUnit?;
+                    let u = w.units_mut().get_mut(cid)?;
+                    match a[0] {
+                        EE_SCENARIO_CU_AMMUNITION => u.complex.mAmmunition = a[1] as u32,
+                        EE_SCENARIO_CU_RELOAD_TIMER => u.complex.mReloadTimer = a[1] as i32,
+                        EE_SCENARIO_CU_POWER => u.complex.mPower = a[1] as i32,
+                        EE_SCENARIO_CU_ROTTING => u.complex.mRottingAwayTime = a[1] as i32,
+                        _ => unreachable!(),
+                    }
+                    Some(())
+                });
+                ok?;
                 return Some(0);
             }
             if let Some((c, x)) = camera_op(op, a[0], false) {
@@ -352,14 +352,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 return Some(0);
             }
             if crate::scenario::run_state::is_op(op) {
-                // the effect run's own values (run_state.rs), its record right after the host context (EESMEffect.cpp
-                // asserts it)
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                let state = unsafe {
-                    mut_at::<crate::scenario::run_state::EeScenarioRunState>(
-                        ctx as usize + std::mem::size_of::<EeScenarioHostContext>(),
-                    )
-                };
+                let state = ctx_run?;
                 let mut location = |o: u32, id: i64| {
                     let u = if o == EE_SCENARIO_WC_T_FROM { by(id as u64) } else { unit(id) };
                     Some(ee_base::math::types::GeTransformation { m: u?.complex_unit()?.transform() })
@@ -371,10 +364,11 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WX_PART_LOCKED => return b(by(a[0] as u64).is_some_and(|c| c.complex_fields().mIsLocked)),
                 EE_SCENARIO_WX_PART_SET_LOCKED => {
                     let v = a[1] != 0;
-                    return b(put_rec(by(a[0] as u64)?.complex(), |f| {
-                        f.mIsLocked = v;
-                        v
-                    }));
+                    return write_world(|w| {
+                        let uid = unit_id_in(w, a[0] as u64)?;
+                        w.units_mut().get_mut(uid)?.complex.mIsLocked = v;
+                        Some(v as i64)
+                    });
                 }
                 // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
                 EE_SCENARIO_WX_GFX_KIND => {
@@ -388,49 +382,22 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let w = WorldView::global(t)?;
             let node_of = |handle: i64| NodeView::of(t, handle as u64);
             let tile_of = |handle: i64| TileView::of(t, handle as u64);
-            // an element's record by its entry operation (None for none)
-            let record = |op: u32, element: i64| -> *const c_void {
-                look.fields(op, core::ptr::with_exposed_provenance_mut(element as usize))
-            };
-            let trigger = |e: i64| {
-                let p = record(EE_SCENARIO_EN_TRIGGER_FIELDS, e);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioTriggerFields>(p as usize) })
-            };
-            let condition = |e: i64| {
-                let p = record(EE_SCENARIO_EN_CONDITION_FIELDS, e);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioConditionFields>(p as usize) })
-            };
-            let object = |e: i64| {
-                let p = record(EE_SCENARIO_EN_OBJECT_FIELDS, e);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioObjectFields>(p as usize) })
-            };
-            let context_complex = || by(context().unit as u64).and_then(|u| u.complex_unit());
+            use crate::ids::{ScenarioElementId, ScenarioMessageId};
+            use crate::scenario::store;
+            let trigger =
+                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_trigger(id, |r| r.mFields));
+            let condition =
+                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_condition(id, |r| r.mFields));
+            let object =
+                |e: i64| ScenarioElementId::from_raw(e as u64).and_then(|id| store::with_object(id, |r| r.mFields));
+            let context_complex = || by(ctx_host.unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
-            // the effect's scenario object's record, an area's
-            let effect_object = || {
-                let p = look.object(effect()?.mObject as i64);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { mut_at::<EeScenarioObjectFields>(p as usize) })
-            };
-            let area = |i: i64| {
-                let p = look.area(i);
-                // SAFETY: a live record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { ref_at::<EeScenarioAreaFields>(p as usize) })
-            };
-            let message = |m: i64| {
-                let p = record(EE_SCENARIO_EN_MESSAGE_FIELDS, m);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { mut_at::<EeScenarioMessageFields>(p as usize) })
-            };
-            let trigger_at = |i: i64| {
-                let p = look.trigger(i);
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                (!p.is_null()).then(|| unsafe { mut_at::<EeScenarioTriggerFields>(p as usize) })
-            };
+            let effect_object_id = || look.object(effect()?.mObject as i64);
+            let effect_object = || effect_object_id().and_then(|id| store::with_object(id, |o| o.mFields));
+            let area = |i: i64| look.area(i).and_then(|id| store::with_area(id, |r| r.mFields));
+            let msg_id = |m: i64| ScenarioMessageId::from_raw(m as u64);
+            let trigger_id_at = |i: i64| look.trigger(i);
             // the effect's technology's node in player slot `i`'s tree
             let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
@@ -472,14 +439,14 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                         .and_then(|p| p.tech_tree()?.node(class_of(a[1])?.technology())?.data())
                         .map_or(0, |d| d.mKind as i64),
                 ),
-                EE_SCENARIO_WC_ATTRIBUTE_CHECK => Some(object(context().object as i64)?.mHasAttributeCheck as i64),
+                EE_SCENARIO_WC_ATTRIBUTE_CHECK => Some(object(ctx_host.object as i64)?.mHasAttributeCheck as i64),
                 EE_SCENARIO_WORLD_CHANGE_UNIT => {
                     let u = if a[0] < 0 { 0 } else { look.unit(a[0]) };
                     look.change_unit(a[1] as u32, a[2] != 0, u, a[3] as i32, 0, false, a[4] as i32);
                     Some(0)
                 }
                 EE_SCENARIO_WC_CHANGE_UNIT => {
-                    let o = object(context().object as i64)?;
+                    let o = object(ctx_host.object as i64)?;
                     let random = o.mHasAttributeCheck == 2;
                     let exactly = crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY as i32;
                     look.change_unit(
@@ -493,35 +460,28 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                     );
                     Some(0)
                 }
-                EE_SCENARIO_WK_EFFECT_FIELDS => {
-                    Some(look.effect(core::ptr::with_exposed_provenance_mut(a[0] as usize)) as i64)
-                }
-                EE_SCENARIO_WY_EFFECT_FIELDS => Some(look.effect(context().effect) as i64),
-                EE_SCENARIO_WY_MSG_DURATION => {
-                    let m = message(a[0])?;
-                    m.mDuration = a[1] as u32;
-                    Some(m.mDuration as i64)
-                }
-                EE_SCENARIO_WY_MSG_CINEMATIC => {
-                    let m = message(a[0])?;
-                    m.mIsCinematic = a[1] != 0;
-                    b(m.mIsCinematic)
-                }
-                EE_SCENARIO_WY_MSG_UNIT_TYPE => {
-                    let m = message(a[0])?;
-                    m.mUnitType = a[1] as u32;
-                    Some(m.mUnitType as i64)
-                }
-                EE_SCENARIO_WY_MSG_SCROLL => {
-                    let m = message(a[0])?;
-                    m.mScrollSpeed = a[1] as i32;
-                    Some(m.mScrollSpeed as i64)
-                }
-                EE_SCENARIO_WY_MSG_UNIT_ID => {
-                    let m = message(a[0])?;
-                    m.mUnitID = a[1] as u32;
-                    Some(m.mUnitID as i64)
-                }
+                EE_SCENARIO_WK_EFFECT_FIELDS => Some(a[0]),
+                EE_SCENARIO_WY_EFFECT_FIELDS => Some(ctx_host.effect as usize as i64),
+                EE_SCENARIO_WY_MSG_DURATION => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mDuration = a[1] as u32;
+                    m.mFields.mDuration as i64
+                }),
+                EE_SCENARIO_WY_MSG_CINEMATIC => b(store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mIsCinematic = a[1] != 0;
+                    m.mFields.mIsCinematic
+                })?),
+                EE_SCENARIO_WY_MSG_UNIT_TYPE => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mUnitType = a[1] as u32;
+                    m.mFields.mUnitType as i64
+                }),
+                EE_SCENARIO_WY_MSG_SCROLL => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mScrollSpeed = a[1] as i32;
+                    m.mFields.mScrollSpeed as i64
+                }),
+                EE_SCENARIO_WY_MSG_UNIT_ID => store::with_message_mut(msg_id(a[0])?, |m| {
+                    m.mFields.mUnitID = a[1] as u32;
+                    m.mFields.mUnitID as i64
+                }),
                 EE_SCENARIO_WORLD_TIME_OF_DAY_RUNS => {
                     put_rec(w.physics()?, |f| f.mTimeOfDayRuns = a[0] != 0);
                     Some(0)
@@ -554,34 +514,42 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 }
                 f if (EE_SCENARIO_WX_AI_TOGGLE..=EE_SCENARIO_WX_AI_FAVORITE_SEA).contains(&f) => {
                     let pl = player(a[0])?;
+                    let pl_handle = pl.handle();
                     let on = a[1] != 0;
                     let idx = f - EE_SCENARIO_WX_AI_TOGGLE;
                     #[cfg(not(test))]
                     if idx == 0 {
-                        crate::cp::player_game::ee_cp_pl_set_active(pl.handle(), on);
+                        crate::cp::player_game::ee_cp_pl_set_active(pl_handle, on);
                         return Some(0);
                     }
-                    if let Some(cp) = pl.player().computer.as_deref() {
-                        put_rec(Record::from_ref(&cp.fields), |c| match idx {
-                            #[cfg(test)]
-                            0 => {}
-                            1 => c.mIsCheating = on,
-                            2 => c.mCanAttack = on,
-                            3 => c.mCanDefend = on,
-                            4 => c.mCanBuild = on,
-                            5 => c.mCanExplore = on,
-                            6 => c.mIgnoreOthers = on,
-                            7 => c.mCanGather = on,
-                            _ => {
-                                let v = a[1] as u32;
-                                match f {
-                                    EE_SCENARIO_WX_AI_FAVORITE_AIR => c.mFavoriteAirType = v,
-                                    EE_SCENARIO_WX_AI_FAVORITE_LAND => c.mFavoriteLandType = v,
-                                    _ => c.mFavoriteSeaType = v,
+                    write_world(|w| {
+                        if let Some(cp) = w
+                            .player_id_of_addr(pl_handle as usize)
+                            .and_then(|id| w.player_mut(id))
+                            .and_then(|p| p.computer.as_deref_mut())
+                        {
+                            let c = &mut cp.fields;
+                            match idx {
+                                #[cfg(test)]
+                                0 => {}
+                                1 => c.mIsCheating = on,
+                                2 => c.mCanAttack = on,
+                                3 => c.mCanDefend = on,
+                                4 => c.mCanBuild = on,
+                                5 => c.mCanExplore = on,
+                                6 => c.mIgnoreOthers = on,
+                                7 => c.mCanGather = on,
+                                _ => {
+                                    let v = a[1] as u32;
+                                    match f {
+                                        EE_SCENARIO_WX_AI_FAVORITE_AIR => c.mFavoriteAirType = v,
+                                        EE_SCENARIO_WX_AI_FAVORITE_LAND => c.mFavoriteLandType = v,
+                                        _ => c.mFavoriteSeaType = v,
+                                    }
                                 }
                             }
-                        });
-                    }
+                        }
+                    });
                     Some(0)
                 }
                 EE_SCENARIO_WX_TILE_HEIGHT | EE_SCENARIO_WX_TILE_GET_HEIGHT => Some(bits(tile(a[0], a[1])?.height())),
@@ -647,9 +615,9 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WX_TECH_KIND => {
                     Some(effect_node(a[0]).and_then(|n| n.data()).map_or(0, |d| d.mKind as i64))
                 }
-                EE_SCENARIO_WX_TREE_END_EPOCH => Some(
-                    player(a[0]).and_then(|p| p.tech_tree()).map_or(0, |k| rec(k.fields(), |f| f.mEndEpoch) as i64),
-                ),
+                EE_SCENARIO_WX_TREE_END_EPOCH => {
+                    Some(player(a[0]).and_then(|p| p.tech_tree()).map_or(0, |k| k.with_fields(|f| f.mEndEpoch) as i64))
+                }
                 EE_SCENARIO_WX_EPOCH_COUNT => Some(epoch_count()),
                 EE_SCENARIO_WX_TECH_EPOCH_ZERO => Some(effect_node(a[0])?.update(|f| {
                     f.mEpoch = 0;
@@ -666,58 +634,57 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                     f.mIsUnitMediaLoaded = true;
                     true
                 })),
-                EE_SCENARIO_WX_TREE_WONDERS_ZERO => Some(put_rec(player(a[0])?.tech_tree()?.fields(), |f| {
+                EE_SCENARIO_WX_TREE_WONDERS_ZERO => Some(player(a[0])?.tech_tree()?.update(|f| {
                     f.mEpochsBeforeWonders = 0;
                     0i64
                 })),
                 EE_SCENARIO_WX_SET_LOCKED => {
                     let v = a[1] != 0;
-                    b(put_rec(complex(a[0])?.complex(), |f| {
-                        f.mIsLocked = v;
-                        v
-                    }))
+                    let h = look.unit(a[0]);
+                    write_world(|w| {
+                        let uid = unit_id_in(w, h)?;
+                        let cid = w.units().get(uid)?.unit.mComplexUnit?;
+                        w.units_mut().get_mut(cid)?.complex.mIsLocked = v;
+                        Some(v as i64)
+                    })
                 }
                 EE_SCENARIO_WX_SET_SEES_ALL => {
                     let v = a[1] != 0;
-                    b(put_rec(player(a[0])?.rts(), |f| {
-                        f.mSeesAll = v;
-                        v
-                    }))
+                    let ph = player(a[0])?.handle();
+                    write_world(|w| {
+                        let pid = w.player_id_of_addr(ph as usize)?;
+                        w.player_mut(pid)?.rts.mSeesAll = v;
+                        Some(v as i64)
+                    })
                 }
-                EE_SCENARIO_WX_TRIGGER_START => {
-                    let r = trigger_at(a[0])?;
-                    r.mConditionStartTime = a[1] as u32;
-                    Some(r.mConditionStartTime as i64)
-                }
-                EE_SCENARIO_WX_TRIGGER_ON => {
-                    let r = trigger_at(a[0])?;
-                    r.mIsOn = a[1] != 0;
-                    b(r.mIsOn)
-                }
-                EE_SCENARIO_WX_TRIGGER_FIRED => {
-                    let r = trigger_at(a[0])?;
-                    r.mHasFired = a[1] != 0;
-                    b(r.mHasFired)
-                }
-                EE_SCENARIO_WX_OBJECT_EXISTS => b(!look.object(a[0]).is_null()),
+                EE_SCENARIO_WX_TRIGGER_START => store::with_trigger_mut(trigger_id_at(a[0])?, |r| {
+                    r.mFields.mConditionStartTime = a[1] as u32;
+                    r.mFields.mConditionStartTime as i64
+                }),
+                EE_SCENARIO_WX_TRIGGER_ON => b(store::with_trigger_mut(trigger_id_at(a[0])?, |r| {
+                    r.mFields.mIsOn = a[1] != 0;
+                    r.mFields.mIsOn
+                })?),
+                EE_SCENARIO_WX_TRIGGER_FIRED => b(store::with_trigger_mut(trigger_id_at(a[0])?, |r| {
+                    r.mFields.mHasFired = a[1] != 0;
+                    r.mFields.mHasFired
+                })?),
+                EE_SCENARIO_WX_OBJECT_EXISTS => b(look.object(a[0]).is_some()),
                 EE_SCENARIO_WX_OBJ_IN_AREA_CHECK => Some(effect_object()?.mInAreaCheck as i64),
                 EE_SCENARIO_WX_OBJ_AREA => Some(effect_object()?.mArea as i64),
                 EE_SCENARIO_WX_OBJ_NEAR_CHECK => Some(effect_object()?.mNearCheck as i64),
-                EE_SCENARIO_WX_OBJ_SET_IN_AREA_CHECK => {
-                    let o = effect_object()?;
-                    o.mInAreaCheck = a[0] as u32;
-                    Some(o.mInAreaCheck as i64)
-                }
-                EE_SCENARIO_WX_OBJ_SET_AREA => {
-                    let o = effect_object()?;
-                    o.mArea = a[0] as u32;
-                    Some(o.mArea as i64)
-                }
-                EE_SCENARIO_WX_OBJ_SET_NEAR_CHECK => {
-                    let o = effect_object()?;
-                    o.mNearCheck = a[0] as u32;
-                    Some(o.mNearCheck as i64)
-                }
+                EE_SCENARIO_WX_OBJ_SET_IN_AREA_CHECK => store::with_object_mut(effect_object_id()?, |o| {
+                    o.mFields.mInAreaCheck = a[0] as u32;
+                    o.mFields.mInAreaCheck as i64
+                }),
+                EE_SCENARIO_WX_OBJ_SET_AREA => store::with_object_mut(effect_object_id()?, |o| {
+                    o.mFields.mArea = a[0] as u32;
+                    o.mFields.mArea as i64
+                }),
+                EE_SCENARIO_WX_OBJ_SET_NEAR_CHECK => store::with_object_mut(effect_object_id()?, |o| {
+                    o.mFields.mNearCheck = a[0] as u32;
+                    o.mFields.mNearCheck as i64
+                }),
                 EE_SCENARIO_WX_AREA_EXISTS => b(area(a[0]).is_some()),
                 EE_SCENARIO_WX_AREA_UNSET => b(area(a[0])?.is_unset()),
                 EE_SCENARIO_WX_AREA_OFF_MAP => b(area(a[0])?.is_off_map()),
@@ -770,9 +737,9 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 EE_SCENARIO_WZ_VIEWED_UNIT => b(player_of(a[0]).is_some_and(|p| p.viewed_unit_handle() == a[1] as u64)),
                 EE_SCENARIO_WZ_FIRST_UNIT => Some(h(player_of(a[0]).and_then(|p| p.first_unit()).map(|u| u.handle()))),
                 EE_SCENARIO_WZ_NEXT_UNIT => Some(h(by(a[0] as u64).and_then(|u| u.next()).map(|u| u.handle()))),
-                EE_SCENARIO_WZ_CURSOR => Some(context().cursor as i64),
+                EE_SCENARIO_WZ_CURSOR => Some(ctx_host.cursor as i64),
                 EE_SCENARIO_WZ_SET_CURSOR => {
-                    context().cursor = core::ptr::with_exposed_provenance_mut(a[0] as usize);
+                    ctx_host.cursor = core::ptr::with_exposed_provenance_mut(a[0] as usize);
                     Some(0)
                 }
                 EE_SCENARIO_WZ_CHAIN_UNIT => Some(
@@ -874,34 +841,43 @@ pub fn in_cinematic() -> bool {
 /// The host's write `op` (`EE_SCENARIO_WRITE_*`, player.rs) of player slot `player` the records take (the player's
 /// plain members: EEScenarioHost.cpp's cases); false for the C++ host's.
 pub fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
-    with_read(|t| {
-        let Some(w) = WorldView::global(t) else { return false };
-        let Some(p) = (if player < 0 { None } else { w.player(player as usize) }) else { return false };
+    let Some(ph) = with_read(|t| {
+        let w = WorldView::global(t)?;
+        let p = if player < 0 { None } else { w.player(player as usize) }?;
+        Some(p.handle())
+    }) else {
+        return false;
+    };
+    if !matches!(
+        op,
+        EE_SCENARIO_WRITE_RESOURCE
+            | EE_SCENARIO_WRITE_SHARE_BONUS
+            | EE_SCENARIO_WRITE_VARIABLE
+            | EE_SCENARIO_WRITE_TRIBUTE
+            | EE_SCENARIO_WRITE_MINING_LIMIT
+            | EE_SCENARIO_WRITE_DIFFICULTY
+    ) {
+        return false;
+    }
+    write_world(|w| {
+        let Some(p) = w.player_id_of_addr(ph as usize).and_then(|id| w.player_mut(id)) else {
+            return;
+        };
         match op {
-            EE_SCENARIO_WRITE_RESOURCE => {
-                put_rec(p.saved(), |s| s.mResourceCaps[b as usize] = c as i32);
-            }
-            EE_SCENARIO_WRITE_SHARE_BONUS => {
-                put_rec(p.fields(), |f| f.mShareBonus = b as i32);
-            }
-            EE_SCENARIO_WRITE_VARIABLE => {
-                put_rec(p.saved(), |s| s.mScenarioVariables[b as usize] = c as u32);
-            }
-            EE_SCENARIO_WRITE_TRIBUTE => {
-                put_rec(p.saved(), |s| s.mTributes[b as usize] = c as u32);
-            }
-            EE_SCENARIO_WRITE_MINING_LIMIT => {
-                put_rec(p.fields(), |f| f.mMiningLimit = b as i32);
-            }
+            EE_SCENARIO_WRITE_RESOURCE => p.saved.mResourceCaps[b as usize] = c as i32,
+            EE_SCENARIO_WRITE_SHARE_BONUS => p.fields.mShareBonus = b as i32,
+            EE_SCENARIO_WRITE_VARIABLE => p.saved.mScenarioVariables[b as usize] = c as u32,
+            EE_SCENARIO_WRITE_TRIBUTE => p.saved.mTributes[b as usize] = c as u32,
+            EE_SCENARIO_WRITE_MINING_LIMIT => p.fields.mMiningLimit = b as i32,
             EE_SCENARIO_WRITE_DIFFICULTY => {
-                if let Some(cp) = p.player().computer.as_deref() {
-                    put_rec(Record::from_ref(&cp.fields), |f| f.mDifficulty = b as i32 as u32);
+                if let Some(cp) = p.computer.as_deref_mut() {
+                    cp.fields.mDifficulty = b as i32 as u32;
                 }
             }
-            _ => return false,
+            _ => unreachable!(),
         }
-        true
-    })
+    });
+    true
 }
 
 /// The answer to the events' statement `op` (`EE_SCENARIO_EV_*`, event.rs; pointers as integers) that reads the
@@ -956,7 +932,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }) as i64,
             EE_SCENARIO_EV_TREE_SET_MEDIA => {
                 let v = a[1] as i32;
-                put_rec(player_of(a[0])?.tech_tree()?.fields(), |f| {
+                player_of(a[0])?.tech_tree()?.update(|f| {
                     f.mMediaID = v;
                     v
                 }) as i64
@@ -970,10 +946,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
 /// that reads the world or an element's record (EEScenarioCapture.cpp's cases), or None for the C++ host's.
 /// `record(op, element)` is entry.rs's `EE_SCENARIO_EN_*_FIELDS` operation `op` on `element`.
 pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Option<i64> {
-    use crate::scenario::area_fields::EeScenarioAreaFields;
-    use crate::scenario::entry::{
-        EE_SCENARIO_EN_AREA_FIELDS, EE_SCENARIO_EN_EFFECT_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS,
-    };
+    use crate::scenario::entry::{EE_SCENARIO_EN_EFFECT_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS};
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         if matches!(
@@ -1067,9 +1040,8 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
         let w = WorldView::global(t)?;
         let pl = || PlayerView::of(t, p);
         let area = || {
-            let addr = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
-            // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-            (addr != 0).then(|| unsafe { crate::world::view::Record::<EeScenarioAreaFields>::at_offset(addr, 0) }.get())
+            crate::ids::ScenarioElementId::from_raw(p)
+                .and_then(|id| crate::scenario::store::with_area(id, |a| a.mFields))
         };
         let cp_fields = || pl().and_then(|c| c.player().computer.as_deref());
         let at = |v: &[u32]| v.get(a as usize).map_or(0, |&x| x as i64);
@@ -1107,15 +1079,7 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
             EE_SCENARIO_CAP_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(p as usize)),
             EE_SCENARIO_CAP_WEATHER => {
                 let m = rec(w.fields(), |f| f.mEnvironmentManager) as u64;
-                (m != 0
-                    && environment(m).is_some_and(|r| {
-                        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                        unsafe {
-                            crate::world::view::Record::<crate::records::EeEnvironmentFields>::at_offset(r as usize, 0)
-                        }
-                        .get()
-                        .mIsEnabled
-                    })) as i64
+                (m != 0 && environment_enabled(m).unwrap_or(false)) as i64
             }
             EE_SCENARIO_CAP_CAMERA_KEYS => camera(EE_SCENARIO_CAMERA_KEYS, 0)?,
             EE_SCENARIO_CAP_CAMERA_PATH => camera(EE_SCENARIO_CAMERA_PATH_INDEX, 0)?,
@@ -1129,18 +1093,12 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
 }
 
 /// The scenario capture's float read `op` (`ee_scenariocpp_capture_f`'s) the views and records answer, or None.
-///
-/// # Safety
-/// As [`capture`].
-pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
-    use crate::scenario::area_fields::EeScenarioAreaFields;
-    use crate::scenario::entry::EE_SCENARIO_EN_AREA_FIELDS;
+pub fn capture_f(op: u32, p: u64, _record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         let area = || {
-            let h = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
-            // SAFETY: a live scenario manager or element (host contract, unverified: census-laundering.md)
-            (h != 0).then(|| &*unsafe { crate::scenario::elements::of_handle::<EeScenarioAreaFields>(h) })
+            crate::ids::ScenarioElementId::from_raw(p)
+                .and_then(|id| crate::scenario::store::with_area(id, |a| a.mFields))
         };
         Some(match op {
             EE_SCENARIO_CAP_AREA_LEFT => area()?.mRect.mLeft,
@@ -1206,17 +1164,17 @@ pub(crate) fn camera(op: u32, a: i64) -> Option<i64> {
     CAMERA.get().map(|f| f(op, a))
 }
 
-/// The weather manager's record (`static_cast<EeEnvironmentFields*>(manager)`).
-pub type EeScenarioEnvironmentFn = fn(manager: u64) -> *const crate::records::EeEnvironmentFields;
+/// Whether the weather manager `manager` is enabled (`static_cast<EeEnvironmentFields*>(manager)->mIsEnabled`).
+pub type EeScenarioEnvironmentFn = fn(manager: u64) -> bool;
 static ENVIRONMENT: std::sync::OnceLock<EeScenarioEnvironmentFn> = std::sync::OnceLock::new();
 
-/// ee_game's cast to the weather manager's record (its first registration stands).
+/// ee_game's weather-enabled query (its first registration stands).
 pub fn register_environment(f: EeScenarioEnvironmentFn) {
     let _ = ENVIRONMENT.set(f);
 }
 
-/// The manager `manager`'s record (None before ee_game registered the cast).
-fn environment(manager: u64) -> Option<*const crate::records::EeEnvironmentFields> {
+/// Whether weather is enabled on `manager` (`None` before `ee_game` registered the query).
+fn environment_enabled(manager: u64) -> Option<bool> {
     ENVIRONMENT.get().map(|f| f(manager))
 }
 

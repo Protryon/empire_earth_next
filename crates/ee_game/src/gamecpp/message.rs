@@ -468,10 +468,9 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 r.value = (Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()) as i64
             }
             EE_TECH_CIVF_OP_STATE => {
-                r.text = wstr::obj(self.name).string();
+                r.text = wstr::bytes(self.name);
                 r.characters = wstr::len(self.name) as u32;
-                r.upgrades = self.upgrades.as_ptr();
-                r.count = self.upgrades.len();
+                r.upgrades = self.upgrades.clone();
             }
             EE_TECH_CIVF_OP_CAN_AFFORD_ALL => {
                 let civilization = ee_sim::units::player_objects::civilization_of(self.player as u64) as *mut c_void;

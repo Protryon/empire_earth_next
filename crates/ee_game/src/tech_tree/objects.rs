@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use ee_sim::ids::TechNodeId;
+use ee_sim::ids::{TechNodeId, TechTreeId};
 use ee_sim::tech::nodes::{
     ee_tech_walk_node, ee_tech_walk_tree, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp, EeTechTreeFields,
     EeTechTreeOp,
@@ -18,12 +18,24 @@ use super::host::{ee_gamecpp_tech_epoch_free, ee_gamecpp_tech_host};
 use super::load::ee_gamecpp_tech_node_free;
 use crate::gamecpp::P;
 
-pub(crate) fn tree_fields(tree: P) -> *mut EeTechTreeFields {
-    tree as *mut EeTechTreeFields
+/// The tree a host handle names ([`TechTreeId::to_raw`]; None for 0).
+pub(crate) fn tree_id(tree: P) -> Option<TechTreeId> {
+    TechTreeId::from_raw(tree as u64)
 }
 
-pub(crate) fn tf<'a>(tree: P) -> &'a mut EeTechTreeFields {
-    crate::gamecpp::records::at_head_mut(tree, 0)
+/// The live tree a host handle names.
+pub(crate) fn live_tree(tree: P) -> TechTreeId {
+    tree_id(tree).expect("a live tech tree")
+}
+
+/// Reads a live tree's fields in a short window (no host calls inside `f`).
+pub(crate) fn with_tree<R>(tree: P, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
+    store::with_tree(live_tree(tree), f)
+}
+
+/// Mutates a live tree's fields in a short window (no host calls inside `f`).
+pub(crate) fn with_tree_mut<R>(tree: P, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
+    store::with_tree_mut(live_tree(tree), f)
 }
 
 /// The node a UI or host handle names ([`TechNodeId::to_raw`]; None for 0).
@@ -131,25 +143,28 @@ pub(crate) fn is_epoch(node: TechNodeId) -> bool {
 
 /// `mEpochs.size()`.
 pub(crate) fn epoch_count(tree: P) -> i64 {
-    tf(tree).epochs().len() as i64
+    with_tree(tree, |t| t.epochs().len() as i64)
 }
 
 /// `&mEpochs[i]` (an index on the list).
 pub(crate) fn epoch_at(tree: P, i: i64) -> TechNodeId {
-    tf(tree).epoch(i).expect("an epoch on the tree's list")
+    with_tree(tree, |t| t.epoch(i).expect("an epoch on the tree's list"))
 }
 
 /// `mEpochs.Resize(n)`: new epochs until there are `n`.
 pub(crate) fn epochs_resize(tree: P, n: i64) {
-    while epoch_count(tree) < n {
-        let e = to::node_new(true);
-        tf(tree).epochs_mut().push(e);
-    }
+    let tid = live_tree(tree);
+    store::with_mut(|s| {
+        while (s.tree_fields(tid).epochs().len() as i64) < n {
+            let e = s.new_node(true);
+            s.tree_fields_mut(tid).epochs_mut().push(e);
+        }
+    });
 }
 
 /// `Get(id)`.
 pub(crate) fn get(tree: P, id: i32) -> Option<TechNodeId> {
-    tf(tree).get(id)
+    store::tree_get(tree_id(tree)?, id)
 }
 
 /// `tree->Get(id)->mData` (a copy; the callers ask for the tree's own node, which has data).
@@ -166,12 +181,29 @@ pub(crate) fn player_tree(player: P) -> P {
 /// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.
 pub(crate) fn walk(node: TechNodeId, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
     let tree = tree_of(node);
-    ee_tech_walk_node(tree as *mut c_void, ee_gamecpp_tech_host, op, tree_fields(tree), node, a, b, unit as *mut c_void)
+    ee_tech_walk_node(
+        ee_sim::tech::nodes::TechCtx(tree),
+        ee_gamecpp_tech_host,
+        op,
+        live_tree(tree),
+        node,
+        a,
+        b,
+        unit as *mut c_void,
+    )
 }
 
 /// `EETechTree::Walk`.
 pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
-    ee_tech_walk_tree(tree as *mut c_void, ee_gamecpp_tech_host, op, tree_fields(tree), a, b, std::ptr::null_mut())
+    ee_tech_walk_tree(
+        ee_sim::tech::nodes::TechCtx(tree),
+        ee_gamecpp_tech_host,
+        op,
+        live_tree(tree),
+        a,
+        b,
+        std::ptr::null_mut(),
+    )
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
@@ -223,11 +255,10 @@ pub(crate) fn unit_class(node: TechNodeId, i: usize) -> i32 {
 
 /// `~EETechTree`: the saved game's lists, then the epochs in order.
 pub fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
-    let epochs = {
-        let t = tf(tree as P);
+    let epochs = with_tree_mut(tree as P, |t| {
         t.mSaved = None;
         t.take_epochs()
-    };
+    });
     for epoch in epochs {
         node_delete(epoch);
     }
@@ -237,27 +268,25 @@ pub fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
 // `ee_rust_init`; were EEPlayer.cpp's `new EETechTree`, `delete mTechnologies`, `*mTechnologies = gTechTree`, Load and
 // Save)
 
-/// `new EETechTree`: the record allocated (the class has no members of its own) and constructed.
+/// `new EETechTree`: a new tree in the world's tech store, constructed.
 pub(crate) fn player_tree_new() -> usize {
-    let tree = Box::into_raw(Box::new(EeTechTreeFields::default()));
+    let tree = store::new_tree().to_raw() as usize;
     super::load::ee_gamecpp_tech_tree_init(tree as *mut c_void);
-    tree as usize
+    tree
 }
 
 /// `delete tree` of a tree [`player_tree_new`] made (0: nothing).
 pub(crate) fn player_tree_delete(tree: usize) {
-    if tree == 0 {
+    let Some(id) = tree_id(tree) else {
         return;
-    }
+    };
     ee_gamecpp_tech_tree_free(tree as *mut c_void);
-    // SAFETY: the contract: the record player_tree_new boxed
-    drop(crate::gamecpp::take_boxed::<EeTechTreeFields>(tree));
+    store::remove_tree(id);
 }
 
-/// `&gTechTree`, the database's tree (its storage is ee_game's, constructed by the C++ at start; was EETechTree.cpp's
-/// `TbGlobalTree`).
+/// The database's global tech tree (`gTechTree`, owned by the world's tech store).
 pub(crate) fn global_tree() -> P {
-    std::ptr::addr_of!(crate::gamecpp::global_objects::gTechTree) as P
+    store::global_tree().to_raw() as P
 }
 
 /// `*tree = gTechTree`.
@@ -344,12 +373,12 @@ pub(crate) fn player_id(player: P) -> i64 {
 
 /// The tree's `mCurrentEpoch`.
 pub(crate) fn current_epoch(tree: P) -> i64 {
-    tf(tree).mCurrentEpoch as i64
+    with_tree(tree, |t| t.mCurrentEpoch as i64)
 }
 
 /// The tree's `mIsLoaded`.
 pub(crate) fn is_loaded(tree: P) -> bool {
-    tf(tree).mIsLoaded
+    with_tree(tree, |t| t.mIsLoaded)
 }
 
 /// The node data's `mKind`.
