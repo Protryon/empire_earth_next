@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::ge::managers;
+use crate::ge::managers::c_string;
 use std::collections::BTreeMap as Map;
 
 /// A trace token's object (`M5`: the letter in the high bits, the number in the low ones; `0`: none).

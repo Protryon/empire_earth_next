@@ -414,7 +414,7 @@ impl Replay {
                 b"load" | b"reload" => {
                     let (_, name, after) = split_named(&line);
                     let d = Self::description(&after);
-                    let cname = crate::ge::manobj::c_string(&name);
+                    let cname = crate::ge::managers::c_string(&name);
                     if t[1] == b"load" {
                         tok(ee_ge_texman_load(p, cname.as_ptr().cast(), &d) as usize)
                     } else {

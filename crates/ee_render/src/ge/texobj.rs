@@ -26,7 +26,8 @@ use std::ffi::{c_char, c_void};
 
 use crate::ge::cppobj;
 use crate::ge::managers::{self, NOT_FOUND, OK};
-use crate::ge::manobj::{c_bytes, c_string, dump_line, next_after, EeGeManHostFn, EeGeManOp};
+use crate::ge::managers::{c_bytes, c_string, dump_line, next_after};
+use crate::ge::manobj::{EeGeManHostFn, EeGeManOp};
 use crate::ge::texobj_tex::{self as tex, EeGeTexStageField, EeGeTexVal, EeGeTexture};
 use crate::renderer::texture_files::{texture_stem, with_pack};
 

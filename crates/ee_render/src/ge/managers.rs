@@ -8,6 +8,9 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong differ per target
 
+use std::collections::BTreeMap;
+use std::ffi::{c_char, CStr};
+use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `kErrorOK`.
@@ -41,6 +44,45 @@ pub fn remove_decision(count: u32) -> (bool, i32) {
     } else {
         (false, IN_USE)
     }
+}
+
+/// The dump's line of a cached model or texture (`kind`) named `name` with reference count `count`, NUL-terminated
+/// (the original's `"The %s %s file is loaded in memory with a reference count of %ld.\n"`).
+pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
+    let mut line = b"The ".to_vec();
+    line.extend(name.iter().copied().take_while(|&b| b != 0));
+    line.extend(format!(" {kind} file is loaded in memory with a reference count of {count}.\n").into_bytes());
+    line.push(0);
+    line
+}
+
+/// The C string at `s` as bytes (empty for NULL).
+///
+/// # Safety
+/// `s` is NULL or NUL-terminated.
+pub(crate) unsafe fn c_bytes<'a>(s: *const c_char) -> &'a [u8] {
+    if s.is_null() {
+        &[]
+    } else {
+        CStr::from_ptr(s).to_bytes()
+    }
+}
+
+/// `bytes` NUL-terminated (a name from a C string or the counters' format: no NUL inside).
+pub(crate) fn c_string(bytes: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(bytes.len() + 1);
+    v.extend(bytes.iter().copied().take_while(|&b| b != 0));
+    v.push(0);
+    v
+}
+
+/// The entry after `key` in `map` (the first for `None`): the walk of a `std::map` that its callees may change.
+pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> Option<(Vec<u8>, usize)> {
+    match key {
+        None => map.iter().next(),
+        Some(k) => map.range::<[u8], _>((Excluded(k), Unbounded)).next(),
+    }
+    .map(|(k, v)| (k.clone(), *v))
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);
