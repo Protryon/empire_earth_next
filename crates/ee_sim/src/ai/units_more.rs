@@ -511,20 +511,20 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     // the ids in the state's scratch (a raising charge must not drop a Rust vector)
-    let n_ids = s.with_mut(|st| {
-        let ids = &mut st.ids;
-        ids.clear();
-        if only >= 0 {
-            ids.push(only);
-        } else {
-            let last = tr.epochs() - 1;
-            let mut i = (epoch as i64).min(last);
-            while i >= 0 {
-                tr.epoch_node_ids(i, ids);
-                i -= 1;
-            }
+    let mut ids = Vec::new();
+    if only >= 0 {
+        ids.push(only);
+    } else {
+        let last = tr.epochs() - 1;
+        let mut i = (epoch as i64).min(last);
+        while i >= 0 {
+            tr.epoch_node_ids(i, &mut ids);
+            i -= 1;
         }
-        ids.len()
+    }
+    let n_ids = s.with_mut(|st| {
+        st.ids = ids;
+        st.ids.len()
     });
     charge(l, s, COST_CALL + n_ids as i64 * COST_RECORD);
     l.create_table(n_ids as c_int, 0);
@@ -1655,20 +1655,21 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>) -> i32 {
         let t = read_token();
         let Some(g) = Game::new(&t, me_ptr) else { return 1 };
         let Some(map) = g.world.map() else { return 1 };
-        s.with_mut(|st| {
-            for &(tx, ty) in &st.tiles {
-                if tx < 0 || ty < 0 || tx >= w || ty >= h {
-                    continue;
-                }
-                let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
-                // explored, deep or shallow water
-                if !g.tile_explored(&tile) || !matches!(tile.terrain_type(), 1 | 10) {
-                    continue;
-                }
-                st.sites.push((d2(tx, ty, x, y), ty, tx));
+        let tiles = s.with(|st| st.tiles.clone());
+        let mut sites = Vec::new();
+        for &(tx, ty) in &tiles {
+            if tx < 0 || ty < 0 || tx >= w || ty >= h {
+                continue;
             }
-            st.sites.sort(); // the distance, then the tile: the same order on every machine
-        });
+            let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
+            // explored, deep or shallow water
+            if !g.tile_explored(&tile) || !matches!(tile.terrain_type(), 1 | 10) {
+                continue;
+            }
+            sites.push((d2(tx, ty, x, y), ty, tx));
+        }
+        sites.sort(); // the distance, then the tile: the same order on every machine
+        s.with_mut(|st| st.sites = sites);
     }
     let mut pushed: i32 = 0;
     let count = s.with(|st| st.sites.len());
