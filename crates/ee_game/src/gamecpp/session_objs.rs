@@ -14,7 +14,6 @@ use std::sync::{Mutex, MutexGuard};
 
 use ee_base::ts::{ee_ts_section_new, EeTsSection};
 use ee_base::ustring::EeUWideStringObj;
-use ee_sim::app::teams_ffi;
 use ee_sim::netmsg::session::{
     ee_netmsg_session, EeNetSessCall, EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE,
     EE_NETMSG_SESS_DO_CONNECTION_LOST, EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE,
@@ -570,10 +569,8 @@ fn session(comms: *mut c_void, server: bool, what: u32, a: i64, b: i64, c: i64, 
 
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8) -> bool {
-    super::with_world_read_lock(|| {
-        (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
-            && crate::gamecpp::records::g_player(player as usize) != 0
-    })
+    (player as u32) < crate::gamecpp::records::g_rts().mNumPlayers
+        && crate::gamecpp::records::g_player(player as usize) != 0
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
@@ -587,13 +584,11 @@ pub const SLOT_SERVER: u8 = 0xfe;
 
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8) -> u8 {
-    super::with_world_read_lock(|| {
-        if player_present(player) {
-            super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
-        } else {
-            0xff
-        }
-    })
+    if player_present(player) {
+        super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
+    } else {
+        0xff
+    }
 }
 
 /// `ExecuteRemovePlayer` on `gCommunications` (the server's or the client's): a player left.
@@ -621,7 +616,7 @@ fn server_game_host(
             0
         }
         // ServerSlot28: the world has no teams
-        S::ServerSlot28 => super::with_world_read_lock(|| (teams_ffi::count() == 0) as isize),
+        S::ServerSlot28 => (!crate::sim_world::has_teams()) as isize,
         // TEST ONLY: the fixture's communications tick hold (fixture `commhold`; never set in a production game)
         S::TestPhysicsTickHold => crate::fixture::scene::comm_hold_at(a as u32).map_or(0, |pt| pt as isize),
         S::IsMigrating => with_server_tail(s as P, |t| t.mIsMigrating) as isize,

@@ -51,6 +51,15 @@ impl RwGate {
         st.readers += 1;
     }
 
+    fn try_enter_read(&self) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if st.writer_active || (st.writers_waiting > 0 && st.readers == 0) {
+            return false;
+        }
+        st.readers += 1;
+        true
+    }
+
     fn leave_read(&self) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         assert!(st.readers > 0, "RwGate::leave_read with zero active readers");
@@ -85,6 +94,8 @@ pub struct WorldCell {
     world: Mutex<World>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
+    #[cfg(not(test))]
+    has_teams: AtomicBool,
 }
 
 impl WorldCell {
@@ -95,6 +106,8 @@ impl WorldCell {
             world: Mutex::new(World::new()),
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
+            #[cfg(not(test))]
+            has_teams: AtomicBool::new(false),
         }
     }
 }
@@ -155,6 +168,38 @@ pub fn read_lock() {
     } else {
         COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads + 1, writing: c.writing }));
     }
+}
+
+/// Attempts to acquire a shared read guard on [`WorldCell`] without blocking.
+///
+/// Returns `true` (with one read guard acquired that must be paired with [`read_unlock`]) if no
+/// writer is active or waiting on a fresh reader batch; returns `false` without blocking otherwise.
+pub fn try_read_lock() -> bool {
+    let c = COUNTS.with(Cell::get);
+    if !c.writing && c.reads == 0 {
+        if !cell().gate.try_enter_read() {
+            return false;
+        }
+        COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
+        true
+    } else {
+        COUNTS.with(|slot| slot.set(LockCounts { reads: c.reads + 1, writing: c.writing }));
+        true
+    }
+}
+
+/// Returns whether [`World`] currently has at least one team (`!World::teams.is_empty()`),
+/// mirrored atomically on every mutable [`WorldCell`] borrow so `sv_send_thread` never blocks on
+/// [`WorldCell`] while holding `send_ct_lock`.
+#[cfg(not(test))]
+pub fn has_teams() -> bool {
+    cell().has_teams.load(Ordering::Acquire)
+}
+
+/// Test-build [`has_teams`] reading the thread-local fallback [`World`].
+#[cfg(test)]
+pub fn has_teams() -> bool {
+    with_world(World::has_teams)
 }
 
 /// Releases one shared read guard on [`WorldCell`] for the calling thread.
@@ -254,8 +299,11 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
         "entered World hook without holding WorldCell read or write guard at {caller}"
     );
     let _held = ee_sim::world::game_hooks::WorldHeld::enter(caller);
-    let mut guard = cell().world.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+    let c = cell();
+    let mut guard = c.world.lock().unwrap_or_else(|e| e.into_inner());
+    let out = f(&mut guard);
+    c.has_teams.store(guard.has_teams(), Ordering::Release);
+    out
 }
 
 /// The unit tests (no hooks registered): ee_sim's own fallback World, so that ee_game's accesses and ee_sim's reach
@@ -524,5 +572,26 @@ mod tests {
         t_r1.join().unwrap();
         t_w.join().unwrap();
         assert!(w_done.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn try_read_lock_returns_false_without_blocking_when_writer_holds_gate() {
+        let gate = Arc::new(RwGate::new());
+        gate.enter_write();
+        assert!(!gate.try_enter_read());
+        gate.leave_write();
+        assert!(gate.try_enter_read());
+        gate.leave_read();
+    }
+
+    #[test]
+    fn has_teams_tracks_world_team_state() {
+        let _w = ScopedWrite::new();
+        ee_sim::app::teams_ffi::ee_app_teams_clear();
+        assert!(!has_teams());
+        ee_sim::app::teams_ffi::set_team(0, &[1]);
+        assert!(has_teams());
+        ee_sim::app::teams_ffi::ee_app_teams_clear();
+        assert!(!has_teams());
     }
 }

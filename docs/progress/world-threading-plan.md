@@ -283,11 +283,13 @@ This can run in parallel with Wave 4 when the files are disjoint.
   `ee_sim::rmap::object` (which returned raw `*const c_char` into `World::rmap_generators` outliving `with_world`),
   replaced with owned `generator_count_in`, `generator_text(_in)`, `generator_display_name(_in)`,
   `find_generator_index(_in)`, and `generator_display_by_name(_in)`. Guarded `iced_ui` (`pump_begin`,
-  `bridge::dispatch_actions`), `picker.rs`, `sim_driver` (`world_ready`), `preload.rs` (`load_media`), `music_io.rs`,
-  `session_objs.rs`, `camera_io.rs`, `fixture/scene.rs`, `editor_selt_ffi.rs`, and `editor_more_direct.rs` with
-  `WorldReadGuard`. Decoupled Campaign Editor `.scn` file effect-sound inspection (`campaign::list_effect_sounds` →
-  `ee_sim::scenario::save::scan_manager_effects`) from `World::scenario_mut()` so inspecting files on disk under
-  `UpdateInterface`'s read guard never mutates `World`.
+  `bridge::dispatch_actions`), `picker.rs`, `sim_driver` (`world_ready`), `preload.rs` (`load_media`),
+  `camera_io.rs`, `fixture/scene.rs`, `editor_selt_ffi.rs`, and `editor_more_direct.rs` with `WorldReadGuard`;
+  mirrored `World::has_teams()` atomically on `WorldCell` so `sv_send_thread` (`S::ServerSlot28`) never blocks on
+  `WorldCell` while holding `send_ct_lock`, and switched `MusicHost::current_epoch` (`music_io.rs`) to non-blocking
+  `sim_world::try_read_lock()`. Decoupled Campaign Editor `.scn` file effect-sound inspection
+  (`campaign::list_effect_sounds` → `ee_sim::scenario::save::scan_manager_effects`) from `World::scenario_mut()` so
+  inspecting files on disk under `UpdateInterface`'s read guard never mutates `World`.
 - **Unified `WorldCell` (`W1-cell`):** unified `SimWorldOwner` and `gWorld.mLock` into `sim_world::WorldCell` backed by
   a safe cross-platform `RwGate` (`(Mutex<GateState>, Condvar)`) matching `EeTsLock`'s reader-batch join semantics
   (`readers == 0 && writers_waiting > 0` blocks new reader batches to prevent writer starvation, while `readers > 0`

@@ -254,7 +254,6 @@ fn lock(f: P, v: &[i64; 8]) -> i64 {
 }
 
 fn fact(f: P, v: &[i64; 8]) -> i64 {
-    let _world = super::WorldReadGuard::acquire();
     match v[0] {
         // EEIsMultiplayerGame(true)
         EE_NETMSG_SESS_FACT_MULTIPLAYER_GAME => lobby_options().mIsMultiplayer as i64,
@@ -298,7 +297,6 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
 }
 
 fn reg(f: P, v: &[i64; 8]) -> i64 {
-    let _world = super::WorldReadGuard::acquire();
     let (r, kind, x) = (session_objs::register(f, v[0]), v[1], v[2]);
     let other = || session_objs::register(f, x);
     let name = sd::player_name_of;
@@ -317,7 +315,10 @@ fn reg(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_REG_NAME_ICMP => return sd::name_iequal(name(r), name(other())) as i64,
         EE_NETMSG_SESS_REG_NAME_EQ => return sd::wide_equal(name(r), name(other())) as i64,
         EE_NETMSG_SESS_REG_NAME_FROM_MSG => wstr::assign_from(name(r), super::mrecord::string(x as P)),
-        _ => return sd::name_iequal_bytes(name(r), &super::player_name(x as P)) as i64,
+        _ => {
+            let _world = super::WorldReadGuard::acquire();
+            return sd::name_iequal_bytes(name(r), &super::player_name(x as P)) as i64;
+        }
     }
     0
 }
@@ -620,30 +621,12 @@ fn sound(v: &[i64; 8]) {
 fn world(v: &[i64; 8]) -> i64 {
     let pl = v[1] as P;
     match v[0] {
-        EE_NETMSG_SESS_WORLD_PLAYER => {
-            let _world = super::WorldReadGuard::acquire();
-            crate::gamecpp::records::g_player(v[1] as usize) as i64
-        }
-        EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT => {
-            let _world = super::WorldReadGuard::acquire();
-            super::message::player_by_slot(v[1]) as i64
-        }
-        EE_NETMSG_SESS_WORLD_IS_HUMAN => {
-            let _world = super::WorldReadGuard::acquire();
-            i64::from(crate::gamecpp::records::player_is_human(pl))
-        }
-        EE_NETMSG_SESS_WORLD_SLOT => {
-            let _world = super::WorldReadGuard::acquire();
-            prts(pl).mSlot as i64
-        }
-        EE_NETMSG_SESS_WORLD_HAS_HUMAN => {
-            let _world = super::WorldReadGuard::acquire();
-            (!pobj(pl).mHumanPlayer.is_null()) as i64
-        }
-        EE_NETMSG_SESS_WORLD_ID => {
-            let _world = super::WorldReadGuard::acquire();
-            prts(pl).mPlayerID as i64
-        }
+        EE_NETMSG_SESS_WORLD_PLAYER => crate::gamecpp::records::g_player(v[1] as usize) as i64,
+        EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT => super::message::player_by_slot(v[1]) as i64,
+        EE_NETMSG_SESS_WORLD_IS_HUMAN => i64::from(crate::gamecpp::records::player_is_human(pl)),
+        EE_NETMSG_SESS_WORLD_SLOT => prts(pl).mSlot as i64,
+        EE_NETMSG_SESS_WORLD_HAS_HUMAN => (!pobj(pl).mHumanPlayer.is_null()) as i64,
+        EE_NETMSG_SESS_WORLD_ID => prts(pl).mPlayerID as i64,
         _ => {
             let _world = super::WorldReadGuard::acquire();
             match v[0] {
