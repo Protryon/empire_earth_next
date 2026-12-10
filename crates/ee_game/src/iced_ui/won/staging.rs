@@ -16,9 +16,9 @@ impl ws::WonStagingHost for LiveWonStagingHost {
     }
 
     fn map_types(&mut self) -> Vec<String> {
-        use ee_sim::rmap::object::{ee_rmap_generator_count, ee_rmap_generator_text};
+        use ee_sim::rmap::object::{ee_rmap_generator_count, generator_text};
         (0..ee_rmap_generator_count())
-            .map(|i| String::from_utf8_lossy(crate::gamecpp::cstr_bytes(ee_rmap_generator_text(i, true))).into_owned())
+            .map(|i| String::from_utf8_lossy(generator_text(i, true).as_bytes()).into_owned())
             .collect()
     }
 

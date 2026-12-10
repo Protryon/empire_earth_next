@@ -1998,12 +1998,12 @@ pub fn le_map_display(options: usize, o: EeScreensShimOut) {
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
 pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
-    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as u32, true));
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::generator_text(index, true).as_ptr());
 }
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorName(index)))`.
 pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
-    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as u32, false));
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::generator_text(index, false).as_ptr());
 }
 
 /// `ee_gamecpp_server_refuse(server, EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot))`.
