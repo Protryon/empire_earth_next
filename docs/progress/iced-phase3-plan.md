@@ -567,8 +567,7 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
    exercise's failure. Choose one:
    - keep it on, and fix it first in P3-5 (what `p3a` did, as the brief asked: all switches on);
    - turn this one switch off until P3-5 step 0 lands, so players keep a working Players tab meanwhile.
-   **Decided (2026-12-10, at the p3a merge): off until P3-5 step 0 lands** (`ICED_DEFAULT_OFF` in
-   `fixture_game.py` mirrors it); P3-5 step 0 turns it on with the fix. The parity gate never saw the gap, because it compares pixels. The function checks (the fixture
+   Either way the parity gate never saw the gap, because it compares pixels. The function checks (the fixture
    exercises with the defaults) belong in every Phase 3 lane's merge check.
 
 ## Log

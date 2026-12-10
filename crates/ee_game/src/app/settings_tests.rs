@@ -129,7 +129,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert_eq!(f.get("ui_iced", "civ_choice").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "chat_input").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "splash").unwrap(), "true");
-    assert_eq!(f.get("ui_iced", "editor_subscreens").unwrap(), "false");
+    assert_eq!(f.get("ui_iced", "editor_subscreens").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "campaign_editor").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "editor_triggers").unwrap(), "true");
     assert_eq!(f.get("ui_iced", "lan_lobby").unwrap(), "true");
