@@ -1622,7 +1622,7 @@ mod tests {
         let script = crate::units::script::get_script(b"store_test_script", &mut NoFiles);
         let action = crate::units::script::find_action(script, 5000);
         let base = 0x1000usize;
-        let _class_guard = crate::world::unit_class::with_test_class_handles(&[class.as_handle() as usize]);
+        let (_class_guard, _) = crate::world::unit_class::install_test_classes(vec![Some(class)]);
         let mut unit = Box::new(EeUnitsUnitFields {
             mUnitClass: Some(crate::ids::ClassId::new(0)),
             mComplexUnit: Some(crate::ids::UnitId::from_parts(1, 1)),

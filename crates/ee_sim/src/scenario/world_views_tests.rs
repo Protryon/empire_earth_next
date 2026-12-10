@@ -133,9 +133,9 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     assert_eq!(k(EE_SCENARIO_WK_PLAYER_ID, f.player_addr), Some(1));
     assert_eq!(k(EE_SCENARIO_WK_FIRST_UNIT, f.player_addr), Some(f.tree_addr as i64));
     assert_eq!(k(EE_SCENARIO_WK_NEXT_UNIT, f.tree_addr), Some(f.soldier_addr as i64));
-    assert_eq!(k(EE_SCENARIO_WK_UNIT_CLASS, f.soldier_addr), Some(addr(&*f.class) as i64));
+    assert_eq!(k(EE_SCENARIO_WK_UNIT_CLASS, f.soldier_addr), Some(f.class_addr as i64));
     assert_eq!(k(EE_SCENARIO_WK_UNIT_COMPLEX, f.tree_addr), Some(0));
-    assert_eq!(k(EE_SCENARIO_WK_CLASS_FIELDS, addr(&*f.class)), Some(addr(&f.class.fields) as i64));
+    assert_eq!(k(EE_SCENARIO_WK_CLASS_FIELDS, f.class_addr), Some(f.class_fields_addr as i64));
     assert_eq!(k(EE_SCENARIO_WK_UPGRADE_FIELDS, addr(&*f.stats)), Some(addr(&f.stats.fields) as i64));
     assert_eq!(k(EE_SCENARIO_WORLD_CURRENT_PLAYER, 0), Some(1));
     assert_eq!(k(EE_SCENARIO_WC_MAP_SIZE, 0), Some(2));

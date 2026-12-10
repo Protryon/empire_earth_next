@@ -550,7 +550,6 @@ pub fn apply_vec(v: &mut Vec<u64>, list: u32, op: ListOp) -> u64 {
 }
 
 /// Player `p`'s list `list`, copied (the game's readers outside the player).
-#[cfg(not(test))]
 pub fn player_list(p: u64, list: u32) -> Vec<u64> {
     with_player_lists(p, |l| l.lists.get(list as usize).cloned().unwrap_or_default()).unwrap_or_default()
 }
