@@ -702,8 +702,8 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
 
 pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
-    let (cls, held) =
-        with_unit(cx, |u| (crate::gamecpp::records::class_handle(u.unit.mUnitClass), u.complex.mContainer.is_some()));
+    let (cid, held) = with_unit(cx, |u| (u.unit.mUnitClass, u.complex.mContainer.is_some()));
+    let cls = crate::gamecpp::records::class_handle(cid);
     let class = class_fields(cls);
     EeGfxGoalUnit {
         category: class.mCategory as u32,
@@ -794,9 +794,10 @@ pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut G
         } else {
             uid
         };
-        let cls = crate::gamecpp::records::class_handle(units.get(out_id).expect("live target").unit.mUnitClass);
-        (cur, cls)
+        let cid = units.get(out_id).expect("live target").unit.mUnitClass;
+        (cur, cid)
     });
+    let class = crate::gamecpp::records::class_handle(class);
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
         let on_tile = crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0;
         let at = on_tile.then(|| cx_location(unit_complex(t)));
