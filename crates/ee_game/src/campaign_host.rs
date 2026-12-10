@@ -564,14 +564,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 );
                 ok as i64
             }
-            O::PersistentLoad => {
-                let file = temp_ustr(a[0]);
-                crate::gamecpp::persist_save::ee_gamecpp_ps_load_persistent(
-                    core::ptr::from_ref(&file.0).cast(),
-                    6,
-                    a[1] as usize as *mut *mut c_void,
-                ) as i64
-            }
             O::FileChecksum => {
                 let pattern = temp_ustr(a[0]);
                 crate::gamecpp::entry::ee_gamecpp_entry_file_checksum(

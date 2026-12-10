@@ -481,32 +481,36 @@ pub fn pump_begin() {
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
         ee_base::plat_sdl::exports::set_clipboard_text(&copied);
     }
-    let (stack, toolkit_drawn) = iced_stack();
-    // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
-    let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
-    // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
-    // toolkit's)
-    let drawn =
-        ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
-    ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
-    // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
-    // stack entry carries the toolkit's form under the lobby), so it names its own
-    let top_form = stack.last().map_or(0, |&(screen, form)| {
-        if won::is_lobby_screen(screen) {
-            screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
-        } else {
-            form_id_of(form)
+    let (stack, toolkit_drawn, ids, top_form, was, opened) = crate::gamecpp::with_world_read_lock(|| {
+        let (stack, toolkit_drawn) = iced_stack();
+        // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
+        let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
+        // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
+        // toolkit's)
+        let drawn =
+            ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
+        ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
+        // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
+        // stack entry carries the toolkit's form under the lobby), so it names its own
+        let top_form = stack.last().map_or(0, |&(screen, form)| {
+            if won::is_lobby_screen(screen) {
+                screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
+            } else {
+                form_id_of(form)
+            }
+        });
+        let was = mailbox(|m| m.stack.clone());
+        let mut opened = Vec::new();
+        for &(screen, form) in &stack {
+            if was.contains(&screen) {
+                bridge::menus::poll_screen(screen, form);
+            } else {
+                opened.push(bridge::menus::read_opened(screen, form));
+            }
         }
+        (stack, toolkit_drawn, ids, top_form, was, opened)
     });
-    let was = mailbox(|m| m.stack.clone());
-    let mut opened = Vec::new();
-    for &(screen, form) in &stack {
-        if was.contains(&screen) {
-            bridge::menus::poll_screen(screen, form);
-        } else {
-            opened.push(bridge::menus::read_opened(screen, form));
-        }
-    }
+    let _ = toolkit_drawn;
     let top_changed = was.last() != ids.last();
     let redraw = !opened.is_empty() || ids.len() < was.len();
     mailbox(|m| {

@@ -553,22 +553,25 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
     let screen = f.mScreen;
     let rasterizer = c.rasterizer(graphics);
     c.frame_starting(graphics);
-    c.scene_starting(graphics);
-    if f.mShowOverdraw {
-        c.raster_clear_view(rasterizer, screen);
-    }
-    c.lobby_lock();
     let mut result = 5;
-    if !c.lobby_shown() {
-        let surface = c.surface(graphics);
-        result = c.raster_begin(rasterizer, surface, screen);
-        if result == OK {
-            c.render_scene(graphics);
-            result = c.raster_end(rasterizer, screen);
+    {
+        let _draw_pass = crate::sim_world::enter_render_draw_pass();
+        c.scene_starting(graphics);
+        if f.mShowOverdraw {
+            c.raster_clear_view(rasterizer, screen);
         }
+        c.lobby_lock();
+        if !c.lobby_shown() {
+            let surface = c.surface(graphics);
+            result = c.raster_begin(rasterizer, surface, screen);
+            if result == OK {
+                c.render_scene(graphics);
+                result = c.raster_end(rasterizer, screen);
+            }
+        }
+        c.lobby_unlock();
+        c.frame_done(graphics);
     }
-    c.lobby_unlock();
-    c.frame_done(graphics);
     let surface = c.surface(graphics);
     c.surf_text_unlock(surface);
     if result == OK {

@@ -75,7 +75,7 @@ impl EeGfxVentPart {
 }
 
 /// The jets (`mParts`).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeGfxVentParts {
     pub list: Vec<EeGfxVentPart>,
 }
