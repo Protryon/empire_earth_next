@@ -510,9 +510,8 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
             // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
             // target (units round 14)
             EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
-                let node = read_unit(object, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode))?;
-                // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
-                let (next, prev) = unsafe { crate::units::rec::tile_node_links(node as u64) };
+                let (next, prev) =
+                    read_unit(object, |u| u.tile_node.map_or((0, 0), |l| (l.next as u64, l.prev as u64)))?;
                 if code == EE_COMBAT_H_TILE_NEXT {
                     next
                 } else {
