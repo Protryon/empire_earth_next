@@ -1396,3 +1396,27 @@ Still on GE:
   (`RegisterStatic`): nothing reads it for metadata any more (the record does), so registering it at load in headless
   `ee-sim` would only spend memory on meshes nothing draws.
 - 2D: the GE texture manager, `EeGeWin`/`EeGeText`/`EeGeFont`, `GEBitmap` (iced Phase 3).
+
+Census (origin/rust `b683bbcfd` -> `r45i`; ratchet PASS, nothing rose):
+- `ee_render`: `unsafe_blocks` 483 -> 465, `unsafe_fn` 588 -> 552, `extern_c_fn` 12 -> 11, `repr_c` 36 -> 35,
+  `unsafe_total` 1075 -> 1021, `test_unsafe` 358 -> 322; crust `untyped_fns` 206 -> 202, `int_dispatch` 103 -> 101,
+  `raw_ptr_fns` 735 -> 710, `c_named_fns` 416 -> 390, `ptr_casts` 330 -> 319, `c_types` 1249 -> 1218;
+- `ee_game`: unsafe forms unchanged (1989 / 399 / 2402); `ptr_casts` 2764 -> 2758, `c_types` 3987 -> 3985;
+  `[world]` unchanged.
+
+Verification (Windows, on `origin/rust` `b683bbcfd`; A = an `origin/rust` test-profile build, same data):
+- both builds link (`tools/build_game.py`, release and `--test-profile`); `cargo clippy --workspace --all-targets
+  -D warnings` clean; rustfmt clean; `rust_build.py gate`: see the report;
+- `RETAIL_GLTF_DIFF: PASS (3 models)` (the GE-side reference now reads the record);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `gates.sh` GATES PASS: ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT
+  3118/3107;
+- `core` vs `20261208-022505-A`: r45h's figures exactly (all `<= 0.0072%` but `stone-volcano` 1.4385%, the jitter
+  mode; `industrial-home-near` 0.0237% unsteady; crater 0% PASS); `core` A/B 0% on every shot but
+  `industrial-home-near`/`-far` 0.0002%/0.0001% (unsteady in both runs);
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-placement` 0.0071% this run); its first session
+  failed once under load (`halt at PT 1000: the simulation is at PT 1020`, clippy and the captures running) and
+  passed played again;
+- `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5 in both games);
+- an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers growing (49
+  units each at the end).
