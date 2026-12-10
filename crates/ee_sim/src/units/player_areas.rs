@@ -296,13 +296,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 // ---- the C ABI
 /// The towns and herds on `unit`: `what` 0 `AddUnitToTown`, 1 `AddUnitToHerd` (the result: whether it was added),
 /// 2 `RemoveUnitFromTown`, 3 `RemoveUnitFromHerd`, 4 `AssignTowns`, 5 `AssignHerds`.
-///
-/// # Safety
-/// As player.rs's `with`.
-pub unsafe fn ee_units_player_areas(refs: *const EeUnitsPlayerRefs, what: u32, unit: *mut c_void) -> bool {
+pub fn ee_units_player_areas(refs: &EeUnitsPlayerRefs, what: u32, unit: *mut c_void) -> bool {
     let x = unit as i64;
-    let r = *refs;
-    with_ref(&r, |p| match what {
+    with_ref(refs, |p| match what {
         0 => p.add_unit_to_town(x),
         1 => p.add_unit_to_herd(x),
         2 => {

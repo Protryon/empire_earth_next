@@ -38,10 +38,11 @@ fn unit_id(unit: *mut c_void) -> u32 {
     crate::units::player_lists::unit_id(unit as u64) as u32
 }
 
-/// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` over `file`: the name, then the series and the end
-/// time; the first error.
+/// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` / `stats` over `file`: the name, then the series and
+/// the end time; the first error.
 pub fn ee_units_statistics_file(
     s: &mut crate::units::player_stats::EeUnitsPlayerStatistics,
+    stats: &mut crate::units::player_stats::EeUnitsPlayerStats,
     file: crate::units::player_save::SaveCtx,
     save: bool,
 ) -> i32 {
@@ -55,19 +56,9 @@ pub fn ee_units_statistics_file(
     if r != 0 {
         r
     } else if save {
-        crate::units::player_stats::save(
-            // SAFETY: a live record (host contract, unverified: census-laundering.md)
-            unsafe { crate::world::unit_arrays::ref_at(s.mStats.as_ptr() as usize) },
-            s.mEndTime,
-            |op, io| file_primitive(file, op, 0, io),
-        )
+        crate::units::player_stats::save(stats, s.mEndTime, |op, io| file_primitive(file, op, 0, io))
     } else {
-        crate::units::player_stats::load(
-            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-            unsafe { crate::world::unit_arrays::mut_at(s.mStats.as_ptr() as usize) },
-            &mut s.mEndTime,
-            |op, io| file_primitive(file, op, 0, io),
-        )
+        crate::units::player_stats::load(stats, &mut s.mEndTime, |op, io| file_primitive(file, op, 0, io))
     }
 }
 
@@ -106,11 +97,24 @@ pub fn answer(
             crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
         });
     }
+    if matches!(op, EE_UNITS_PLAYER_SAVE_RTS_LOAD | EE_UNITS_PLAYER_SAVE_RTS_SAVE) {
+        if op == EE_UNITS_PLAYER_SAVE_RTS_LOAD {
+            ee_units_rts_player_load(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, major, minor, f);
+        } else {
+            ee_units_rts_player_save(ctx.as_ptr(), crate::host::game().EEPlayerUnitOperation, p, major, minor, f);
+        }
+        return Some(0);
+    }
     crate::units::player::with_player_mut(p, |pl| {
         Some(match op {
             // the statistics' result is not checked (the original's `mSavedGroups.Load(...)` statement)
             EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD | EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE => {
-                ee_units_statistics_file(&mut pl.statistics, crate::units::player_save::SaveCtx::from_ptr(f), save);
+                ee_units_statistics_file(
+                    &mut pl.statistics,
+                    &mut pl.stats_store,
+                    crate::units::player_save::SaveCtx::from_ptr(f),
+                    save,
+                );
                 0
             }
             EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD | EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE => {
@@ -149,29 +153,6 @@ pub fn answer(
             }
             EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
                 crate::units::patrol_group::game_save(io.i as u64, major, minor, f as usize as u64)
-            }
-            // the base player's load and save (rts_player_save.rs), a unit's load through the C++
-            EE_UNITS_PLAYER_SAVE_RTS_LOAD => {
-                ee_units_rts_player_load(
-                    ctx.as_ptr(),
-                    crate::host::game().EEPlayerUnitOperation,
-                    &mut pl.rts,
-                    major,
-                    minor,
-                    f,
-                );
-                0
-            }
-            EE_UNITS_PLAYER_SAVE_RTS_SAVE => {
-                ee_units_rts_player_save(
-                    ctx.as_ptr(),
-                    crate::host::game().EEPlayerUnitOperation,
-                    &mut pl.rts,
-                    major,
-                    minor,
-                    f,
-                );
-                0
             }
             _ => return None,
         })

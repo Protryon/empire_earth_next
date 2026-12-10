@@ -653,12 +653,16 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
             EE_SCENARIO_CAP_SAVE_GROUPS => {
                 #[cfg(not(test))]
                 {
-                    let sg = ee_sim::units::player_objects::statistics_of(p as u64);
-                    sys::ee_units_statistics_file(
-                        &mut *sg.cast(),
-                        ee_sim::units::player_save::SaveCtx(a as usize),
-                        true,
-                    ) as i64
+                    crate::sim_world::with_world_mut(|w| {
+                        w.player_by_handle_mut(p as u64).map_or(0, |pl| {
+                            sys::ee_units_statistics_file(
+                                &mut pl.statistics,
+                                &mut pl.stats_store,
+                                ee_sim::units::player_save::SaveCtx(a as usize),
+                                true,
+                            )
+                        })
+                    }) as i64
                 }
                 #[cfg(test)]
                 0

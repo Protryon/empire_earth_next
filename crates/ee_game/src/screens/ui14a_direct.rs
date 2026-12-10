@@ -579,8 +579,7 @@ fn player_register(player: u32, herds: i64) {
 /// `ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[player]), what, NULL)`.
 fn player_areas(player: u32, what: u32) {
     let refs = ee_sim::units::player::ee_units_player_refs(r::g_player(player as usize) as *const c_void);
-    // SAFETY: the live player's references
-    unsafe { ee_sim::units::player_areas::ee_units_player_areas(&refs, what, core::ptr::null_mut()) };
+    ee_sim::units::player_areas::ee_units_player_areas(&refs, what, core::ptr::null_mut());
 }
 pub(crate) fn player_register_herds(player: u32) {
     player_register(player, 1)
