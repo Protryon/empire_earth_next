@@ -1003,3 +1003,20 @@ Still on GE:
 Note for EE-SIM: the effects run there (oracle, `effects`, `calamity` captures) and now build their models in the
 renderer's table, so `gx::ffi`'s shared state is made there on first use (no device: `Gx::with_settings` and an empty
 `Renderer`). Nothing the captures read comes from a built model (the farm's radius is the GE ground's).
+
+Census (origin/rust `a864d326e` -> `r45d-procmodels`; ratchet vs origin/rust: PASS): `ee_render` unsafe forms
+unchanged, `crust_c_types` -4, `crust_int_dispatch` -4, `test_unsafe` +1 (the GE-vs-built parity test builds a GE
+model through its arrays); `ee_game` `unsafe_blocks` -10, `unsafe_total` -10 (the arrow's GE shims,
+`obj_direct::model_dereference`), `crust_untyped_fns` -8, `crust_ptr_casts` -3, `crust_raw_ptr_fns` -1,
+`crust_c_types` -2.
+
+Verification (Windows, merged with `origin/rust` 5b3376e66): both builds link; `rust_build.py gate` PASS (`ee_render`
+929, `ee_game` 1,611, `ee_sim` 2,674, no failure); oracle seed 2 PASS (106 digests, 4 without a golden); `effects`
+seed 2 PASS (3 digests: EFST equal); `gates.sh` GATES PASS (ai-game PT 10180, units [5, 30, 29],
+`alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 3121/3125); `core` vs `20261208-022505-A`: all
+`<= 0.0072%` but `stone-volcano` 1.4385% (the jitter mode), crater 0% PASS; `extended` vs `20261208-024233-A`: all
+`<= 0.0100%` (the ring shots `world2d-bars`, `-dragbox`, `-damaged-bldg`, `pointer-3d` 0.0072%, the
+`stone-home-mid` difference every run has); `procmodels` A/B against an `origin/rust` build: `pm-quake` 0%,
+`pm-hurricane` 0%, `pm-overview` 0.0001% (one pixel), `pm-overview-far` 0%; `two-games` PASS (0 dynamic rebuilds in
+steady frames); editor exercise PASS. Not covered by a shot: the command arrow (no right-drag in the fixture), rain
+drops, farms up close; the parity test covers their meshes.
