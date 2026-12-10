@@ -1406,7 +1406,7 @@ Census (origin/rust `b683bbcfd` -> `r45i`; ratchet PASS, nothing rose):
 
 Verification (Windows, on `origin/rust` `b683bbcfd`; A = an `origin/rust` test-profile build, same data):
 - both builds link (`tools/build_game.py`, release and `--test-profile`); `cargo clippy --workspace --all-targets
-  -D warnings` clean; rustfmt clean; `rust_build.py gate`: see the report;
+  -D warnings` clean; rustfmt clean; `rust_build.py gate` PASS;
 - `RETAIL_GLTF_DIFF: PASS (3 models)` (the GE-side reference now reads the record);
 - oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
 - `gates.sh` GATES PASS: ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT
