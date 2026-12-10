@@ -1020,3 +1020,81 @@ seed 2 PASS (3 digests: EFST equal); `gates.sh` GATES PASS (ai-game PT 10180, un
 `pm-hurricane` 0%, `pm-overview` 0.0001% (one pixel), `pm-overview-far` 0%; `two-games` PASS (0 dynamic rebuilds in
 steady frames); editor exercise PASS. Not covered by a shot: the command arrow (no right-drag in the fixture), rain
 drops, farms up close; the parity test covers their meshes.
+
+### R4.5b Step 3 rest: the farm's ground and the volcano built in Rust (2026-12-09, branch `r45e-farm-volcano`)
+
+R4.5b step 3 is now finished: the game creates no GE model. Every procedural model is a built model. The GE model
+manager only loads models.
+
+- **The farm.** Its ground and the ground's sub-models (the placeholder and the crops) are built models
+  (`create_model(.., 1, "farm ground model", 0)`). The vertex sway, `copy_vertices` into the draw copies and the
+  bounds now all run on the built table. The unit no longer holds the model. `set_scaled_model` became
+  `set_scaled_volumes(Option<ModelVolumes>)`: the unit's GE model is released, the tile scale is set, and the
+  ground's centre, frame 0 radius and box go into `UnitPhysicalModel::built_volumes` (ee_sim). That field is cleared
+  whenever a GE model or no model is set. None (no ground) keeps the old "no model". The slot's readers take the
+  volumes when they are set:
+  - `camera_host`'s unit point (the centre, the box's height);
+  - the picker's pixel size (`rastobj::volumes_pixel_size`; the pick entry carries `volumes`);
+  - `render_object::drawn_complex` and `unit_class_host`'s `IN_VIEW` (`physical::volumes_visible`: `model_visible`
+    with the identity internal transform);
+  - combat's `Q_MODEL` (`host_fwd::unit_has_model`).
+
+  The collision store ignored the ground before and still does. The farm's EFST radius is the built ground's
+  (`model_geom`, the same `f32` order).
+- **The volcano.** `effect_host::ee_gamecpp_fx_volcano_build` builds its model through the raster table: create,
+  reference, material ranges, mesh, normals, bounds, the post transform, the centre from `bounding_volumes`, the
+  radius, material 0's texture. A model from an earlier build (from `Repair`) is now released; the original leaked
+  it. The effect head's `volcano_model` is an `EeGfxModel`, released by `effect_obj::release_model`.
+- **Retired:**
+  - `GfxCmd::CreateModel`, `VolcanoPrepare`, `ModelSetTexture` and `MatSet`, and `gfxops_direct::create_model`,
+    `store_mesh`, `mat_set`, `volcano_model_prepare` and `model_set_texture`;
+  - the raster table's `create_ge_model`, `create_ge_sub_model` and `store_ge_mesh`, and `Raster::create_ge_model`;
+  - `ee_ge_modman_create` and `_create_sub`, `cppobj::made::model_make_counts`, `ee_ge_mod_new_with_counts` and the
+    created-model name counter (`managers::next_created_model_name`, `MODEL_NUMBER`);
+  - `BuiltModels::write_vertices`;
+  - the GE branches of `raster_direct`'s procedural mesh operations (`vertex_count`, `vertex_point`,
+    `set_vertex_point`, `bounds`, `normals`, `material_ranges`, `copy_vertices`), with their `vertarr` and
+    `ee_ge_mat_set` uses.
+
+  The manager golden (`golden_modman.txt`) creates the models it then loads, removes and dumps. Its `create` and
+  `create_sub` steps are now the replay's own code: the `ModelNew`, `ModelNewSub`, `ModelName` and `ModelSetSub`
+  ops are `#[cfg(test)]`, and the name counter is a field of the replay.
+- **Also fixed** (a Wave 4 regression): `effect_reads::ghost_units` nested a world access (`ghosts::count` inside its
+  own `with_world`). EE-SIM panicked in the `effects` capture.
+
+Still on GE (3D):
+- loaded models: units, the placement ghost (step 4/6), graphic objects. Their scrolls, stretches and frame
+  textures in `raster_direct` keep the `vertarr` uses;
+- the textures (step 5). `EeGeModel::create_with_counts` remains only as the tests' GE model factory (modobj tests,
+  the GE-vs-built parity test).
+
+ee_sim changes (for the Wave 4 merge):
+- `world/unit.rs`: `ModelVolumes` and `UnitPhysicalModel::built_volumes`;
+- `units/host_fwd.rs`: `cu`'s `set_unit_pm_model` closure clears `built_volumes`, and the new `unit_has_model`;
+- `combat/cg_context.rs`: `EE_COMBAT_Q_MODEL` calls `unit_has_model`.
+
+Census (origin/rust `e911f0453` -> `r45e-farm-volcano`; ratchet vs origin/rust: PASS):
+- `ee_render`: `unsafe_blocks` -5, `unsafe_fn` -4, `unsafe_total` -9, `crust_c_types` -15, `crust_ptr_casts` -7,
+  `crust_raw_ptr_fns` -4, `crust_c_named_fns` -3, `crust_untyped_fns` -2;
+- `ee_game`: `crust_c_types` -3, `crust_raw_ptr_fns` -3, `crust_untyped_fns` -2, `crust_ptr_casts` -1;
+- `ee_sim`: unchanged.
+
+Verification (Windows, merged with `origin/rust` `e911f0453`):
+- both builds link;
+- `rust_build.py gate` PASS;
+- oracle seed 2 PASS (106 digests, 4 without a golden);
+- `effects` seed 2 PASS (3 digests: EFST equal);
+- `gates.sh` GATES PASS: ai-game PT 10058, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 2893/2895;
+- `core` vs `20261208-022505-A`: all `<= 0.0072%` except `stone-volcano` 1.4385% (the jitter mode),
+  `industrial-home-near` 0.0237% and `middle-home-near` 0.0305%; `stone-volcano-later` 0.0005%, crater 0% PASS;
+- `extended` vs `20261208-024233-A`: all `<= 0.0100%`;
+- `procmodels` A/B against an `origin/rust` build: `pm-quake`, `pm-hurricane` and `pm-overview-far` 0%,
+  `pm-overview` 0.0001% (one pixel, as before), and the new `farms` session's `pm-farm-near` and `pm-farm-mid` 0%;
+- `two-games` PASS.
+
+The editor exercise FAILS on this branch and on `origin/rust` alike: a Wave 4 nested world access,
+`units/player.rs:873` (`with_player_mut` inside itself). It is not fixed here: it is ee_sim's.
+
+The `farms` session places its farms in the scenario editor, so only their ground is drawn (unbuilt, not stepped):
+the crops' sway is covered by the unit tests, not by a shot.
