@@ -107,17 +107,27 @@ impl Drop for WorldHeld {
 /// Runs `f` with shared read access to the simulation's single owned [`crate::World`].
 #[track_caller]
 pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    with_world_at(Location::caller(), f)
+    read(Location::caller(), f)
 }
 
 /// Runs `f` with exclusive mutable access to the simulation's single owned [`crate::World`].
 #[track_caller]
 pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    with_world_mut_at(Location::caller(), f)
+    write(Location::caller(), f)
 }
 
 /// [`with_world`] for `caller` (ee_game's unit tests reach the same fallback World through it).
 pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+    read(caller, f)
+}
+
+/// [`with_world_mut`] for `caller`.
+pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+    write(caller, f)
+}
+
+/// The read access of [`with_world`] and [`with_world_at`]: the registered game's World, else the tests' fallback.
+fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
     if let Some(h) = HOOKS.get() {
         let mut f = Some(f);
         let mut out = None;
@@ -133,8 +143,8 @@ pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crat
     }
 }
 
-/// [`with_world_mut`] for `caller`.
-pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+/// The write access of [`with_world_mut`] and [`with_world_mut_at`].
+fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
     if let Some(h) = HOOKS.get() {
         let mut f = Some(f);
         let mut out = None;
