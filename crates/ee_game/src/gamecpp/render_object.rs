@@ -24,7 +24,6 @@ use ee_render::gfx::fill::{
     EeGfxFillUnit, FillHost,
 };
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
-use ee_render::gfx::raster::{EeGfxGeTexture, EeGfxTextureLoad};
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
@@ -36,7 +35,7 @@ use ee_render::geval::viewport_ffi::{
 
 use super::music_io::EeGamecppMusicMembers;
 use super::rast::{
-    game_viewport, rast, rear_clipping, tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_render_terrain,
+    game_viewport, rast, rear_clipping, tex_reference, tex_stage, view_rectangle, world_render_terrain,
     world_render_terrain_mut, world_terrain, TexStage,
 };
 use super::records::dop;
@@ -680,33 +679,6 @@ fn load_cliff_textures() {
         tex_reference(texture);
         CLIFF_TEXTURES.lock().unwrap().push(texture);
     }
-}
-
-/// The raster table's load_texture (ee_gfx raster.rs): a texture loaded with its stage settings (no GE reference is
-/// taken: the draws hold the renderer's texture it is, R4.5b step 5).
-///
-/// `name` is a NUL-terminated path.
-pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> EeGfxGeTexture {
-    let description = TextureDescription {
-        surface_volatility: l.volatility as u32,
-        frame_format: l.frame_format as u32,
-        pixel_depth: l.pixel_depth as u32,
-        mip_levels_to_drop: l.mip_levels_to_drop as i32,
-        is_3d_renderable: false,
-        transparency: false,
-        has_alpha: l.has_alpha,
-        mip_maps: l.mip_maps,
-        use_texture_pack: true,
-    };
-    let texture = super::gfxops_direct::load_texture(name.cast(), core::ptr::from_ref(&description).cast());
-    tex_stage(texture, TexStage::AlphaMode, l.alpha_mode as i64);
-    tex_stage(texture, TexStage::ColorMode, l.color_mode as i64);
-    tex_stage(texture, TexStage::MinFilterMode, l.min_filter as i64);
-    tex_stage(texture, TexStage::MagFilterMode, l.mag_filter as i64);
-    tex_stage(texture, TexStage::MipFilterMode, l.mip_filter as i64);
-    tex_mip_bias(texture, l.mip_bias);
-    tex_stage(texture, TexStage::TextureAddressingMode, l.addressing as i64);
-    texture as EeGfxGeTexture
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).

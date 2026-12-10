@@ -223,9 +223,10 @@ pub struct EeGfxRaster {
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
     pub draw_text: fn(x: f32, y: f32, text: *const u8, color: EeGfxColor),
-    /// `gTextureManager->LoadTexture(name, description)` (the name NUL-terminated UTF-8), then the stage settings
-    /// `load` asks for; the GE texture (no reference is taken: the draws hold the renderer's texture it is)
-    pub load_texture: fn(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxGeTexture,
+    /// the renderer's texture `name` (a game texture name) loaded as `load` asks, sampled with its stage (the
+    /// texture manager's `LoadTexture(name, description)` and stage settings, made by the renderer: R4.5b step 5);
+    /// none when its file is not found
+    pub load_texture: fn(name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
     /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
     pub screen_line: fn(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32,
@@ -675,12 +676,7 @@ impl Raster for &EeGfxRaster {
         raster_direct::texture_wrap(texture)
     }
     fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
-        let mut bytes = Vec::with_capacity(name.len() + 1);
-        bytes.extend_from_slice(name.as_bytes());
-        bytes.push(0);
-        let texture = (self.load_texture)(bytes.as_ptr(), load);
-        // SAFETY: the texture manager's texture just loaded (null when its file was not found)
-        unsafe { (self.ge_texture)(texture) }
+        (self.load_texture)(name, load)
     }
     fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32 {
         (self.screen_line)(from.0, from.1, to.0, to.1, opacity0, opacity1)
