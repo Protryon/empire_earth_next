@@ -26,4 +26,4 @@ pub mod gx;
 #[cfg(not(test))]
 pub mod rastobj;
 
-pub use vertex::{float_to_long, rgb_make, rgba, PolygonArray, StandardVertexArray, StdColorVertexArray};
+pub use vertex::{float_to_long, rgb_make, rgba, StandardVertexArray, StdColorVertexArray};
