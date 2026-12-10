@@ -1,9 +1,9 @@
 //! `GEFont`, `GEText` and `GEWindow` as whole Rust objects (R4.3, sixteenth part): every member of GEFont.cpp,
 //! GEText.cpp and GEWindow.cpp and of their headers' inline members: the old UI's 2D objects (until iced Phase 3).
-//! `GEMaterial`, a 3D model's, is `material.rs` (R4.5b step 5: the split of the 2D objects from the 3D ones).
+//! `GEMaterial`, a 3D model's, went with the models' materials (R4.5b step 4: the loaded record's, `ModelInfo`).
 //!
 //! As `prim.rs`: the C++ classes stay the types the models, the UI and the renderer use; their only member is the
-//! object and their methods are one-line forwarders. A material and a font keep their `UReferenceCounter` base (the
+//! object and their methods are one-line forwarders. A font keeps its `UReferenceCounter` base (the
 //! count stays C++). The calls the originals made on other objects are one host's operations (`EeGeObjOp`,
 //! `GEObjectHost` in GEBitmap.cpp), in the original's order, where they cross into C++: making and deleting the
 //! `UString`s and `UWideString`s they held by value, releasing the textures, fonts and font bitmaps they referenced

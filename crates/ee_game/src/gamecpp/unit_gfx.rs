@@ -5,8 +5,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
-use ee_render::ge::modobj::{EeGeModPtr, EeGeModVal};
+use ee_base::math::types::GeTransformation;
 use ee_render::gfx::effect_reads::layout as gfx;
 
 use super::records::at_head_mut;
@@ -112,40 +111,34 @@ pub fn ee_units_gobj_turret_part(gobj: u64, idx: usize, pos: Option<&mut [f32; 3
 
 /// `GEModel::GetBoundingBox(frame).GetTopRightBack()`.
 pub fn ee_units_gemod_box_top(model: u64, frame: u32) -> [f32; 3] {
-    let boxes = super::mod_ptr(model as usize, EeGeModPtr::BoundingBoxes) as P;
-    let top =
-        at_head_mut::<GeBoundingBox>(boxes, frame as usize * core::mem::size_of::<GeBoundingBox>()).top_right_back;
+    let top = super::model_info(model as usize).bounding_box(frame as usize).unwrap_or_default().top_right_back;
     [top.x, top.y, top.z]
 }
 
 /// `GEModel::GetBoundingBox(frame).Transform(t).GetTopRightBack().GetZ()`.
 pub fn ee_units_gemod_box_transform_top_z(model: u64, frame: u32, t: &[[f32; 4]; 4]) -> f32 {
-    let boxes = super::mod_ptr(model as usize, EeGeModPtr::BoundingBoxes) as P;
-    let b = at_head_mut::<GeBoundingBox>(boxes, frame as usize * core::mem::size_of::<GeBoundingBox>());
+    let b = super::model_info(model as usize).bounding_box(frame as usize).unwrap_or_default();
     b.transform(&GeTransformation { m: *t }).top_right_back.z
 }
 
 /// `GEModel::GetInternalTransform(frame)`.
 pub fn ee_units_gemod_internal_transform(model: u64, frame: u32) -> [[f32; 4]; 4] {
-    let xs = super::mod_ptr(model as usize, EeGeModPtr::InternalTransforms) as P;
-    *at_head_mut::<[[f32; 4]; 4]>(xs, frame as usize * core::mem::size_of::<[[f32; 4]; 4]>())
+    super::model_info(model as usize).internal(frame as usize).unwrap_or(GeTransformation::IDENTITY).m
 }
 
 /// `GEModel::GetParentModel()`.
 pub fn ee_units_gemod_parent(model: u64) -> u64 {
-    super::mod_get(model as usize, EeGeModVal::Parent) as u64
+    super::model_parent(model as usize) as u64
 }
 
 /// `GEModel::GetFrameCount()`.
 pub fn ee_units_gemod_frame_count(model: u64) -> u32 {
-    super::mod_get(model as usize, EeGeModVal::FrameCount) as u32
+    super::model_info(model as usize).frame_count()
 }
 
 /// `GEModel::GetTagPoint(idx, frame)`.
 pub fn ee_units_gemod_tag_point(model: u64, idx_frame: [u32; 2]) -> [f32; 3] {
     let [idx, frame] = idx_frame;
-    let frames = super::mod_ptr(model as usize, EeGeModPtr::FrameTagPoints) as P;
-    let frame_pts = *at_head_mut::<P>(frames, frame as usize * core::mem::size_of::<P>());
-    let pt = *at_head_mut::<Ge3DPoint>(frame_pts, idx as usize * core::mem::size_of::<Ge3DPoint>());
+    let pt = super::model_info(model as usize).tag_point(idx as usize, frame as usize).unwrap_or_default();
     [pt.x, pt.y, pt.z]
 }

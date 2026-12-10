@@ -1,6 +1,6 @@
 //! The C++ objects of the Graphics Engine's classes, read in place (R4.3, seventeenth part).
 //!
-//! Every class whose state is a Rust object (`GEModel`, `GEMaterial`, `GEFont`, `GETexture`, `GEBitmap`,
+//! Every class whose state is a Rust object (`GEModel`, `GEFont`, `GETexture`, `GEBitmap`,
 //! `GEFontBitmap`, `GEText`, `GEWindow`, the primitives) keeps one member, that object. The reference-counted ones
 //! derive from `UReferenceCounter`: a vtable pointer, the count, then the object; the others are the object alone.
 //! A Rust object handed a C++ pointer of one of them reads its Rust object here instead of asking its host, and
@@ -49,7 +49,7 @@ pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
     (&*s.counted.rust.cast::<crate::dx7::surfobj::EeDx7Surface>()).logical_size(set, s.logical_shift, height)
 }
 
-/// The Rust object of a reference-counted C++ object (`GEModel*`, `GEMaterial*`, `GEFont*`, `GETexture*`,
+/// The Rust object of a reference-counted C++ object (`GEModel*`, `GEFont*`, `GETexture*`,
 /// `GEBitmap*`, `GEFontBitmap*`); NULL for NULL.
 ///
 /// # Safety
@@ -508,22 +508,6 @@ pub mod made {
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
         (*b).rust = crate::ge::fbobj::ee_ge_fb_new(noop_fb_host, b.cast(), rasterizer, font, screen).cast();
         b.cast()
-    }
-
-    unsafe extern "C" fn material_free(object: *mut c_void) {
-        let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::material::ee_ge_mat_destroy(b.rust.cast());
-    }
-
-    /// `new GEMaterial(screens, lods)`.
-    pub fn material_make(screens: u32, lods: u32) -> *mut c_void {
-        // SAFETY: the deletion frees what this makes; live box
-        unsafe {
-            let kind = ee_ref_kind(EeRefKind::GeMaterialRust, material_free);
-            let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-            (*b).rust = crate::ge::game_hosts::ee_ge_game_mat_new(b.cast(), screens, lods).cast();
-            b.cast()
-        }
     }
 
     unsafe extern "C" fn model_free(object: *mut c_void) {
