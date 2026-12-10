@@ -18,8 +18,8 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Face, FontCache};
-use super::won::fonts::{LobbyFontId, LobbyFonts};
+use super::toolkit_text::FontCache;
+use super::won::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
 use super::won::skin::{
     self, place_design, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo, WonSkinAssets,
 };
@@ -1048,6 +1048,17 @@ impl WonStagingScreen {
         self.fonts.set_render_scale(scale);
     }
 
+    /// The lobby's option button (`OptionButton`) labelled `label` in its MediumFont (`won::fonts::lobby_label`).
+    fn option_button(&self, label: impl Into<String>, sx: f32, sy: f32) -> WonButton<Message> {
+        let medium = self.assets.fonts.get(LobbyFontId::Medium);
+        WonButton::new(self.assets.won.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
+            &self.fonts,
+            medium,
+            sy,
+            f32::INFINITY,
+        )
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         WonStagingScreen {
             assets,
@@ -1484,10 +1495,8 @@ impl WonStagingScreen {
     ) -> Element<'a, Message, R> {
         let lobby = self.assets.fonts.get(font);
         let (px, bold) = (lobby.px(scale), lobby.bold);
-        if let Some(font) = self.fonts.get(Face::Sans, px, bold) {
-            let mut glyphs = Vec::new();
-            font.place(content, 0.0, font.ascent() as f32, &mut glyphs);
-            font.text(glyphs, color).into()
+        if let Some(text) = won_fonts::lobby_text(&self.fonts, lobby, scale, content, color) {
+            text.into()
         } else {
             let weight = if bold { iced_core::font::Weight::Bold } else { iced_core::font::Weight::Normal };
             text(content.to_owned()).size(px as f32).font(theme::sans(weight)).color(color).into()
@@ -1567,12 +1576,12 @@ impl WonStagingScreen {
             ProbeWrap::new("ws_chat_input", self.chat_input.clone(), chat_edit),
         ));
 
-        let send_btn: Element<'_, Message, R> =
-            WonButton::new(won.option_button.clone(), t.send.clone(), btn_px, sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .on_press(Message::SendChat)
-                .into();
+        let send_btn: Element<'_, Message, R> = self
+            .option_button(t.send.clone(), sx, sy)
+            .translucent(true)
+            .single_line(true)
+            .on_press(Message::SendChat)
+            .into();
         layers.push(place_design(st.chat_send, size, ProbeWrap::new("ws_chat_send", t.send.clone(), send_btn)));
 
         // 3. Middle splitter buttons: Start Game / Ready stacked over Dissolve / Leave Game
@@ -1584,22 +1593,22 @@ impl WonStagingScreen {
             let ok = self.snapshot.local_can_ready();
             ("ws_ready", label, ok.then_some(Message::ToggleReady), !ok)
         };
-        let primary_btn: Element<'_, Message, R> =
-            WonButton::new(won.option_button.clone(), primary_label.clone(), btn_px, sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .disabled(primary_disabled)
-                .on_press_maybe(primary_msg)
-                .into();
+        let primary_btn: Element<'_, Message, R> = self
+            .option_button(primary_label.clone(), sx, sy)
+            .translucent(true)
+            .single_line(true)
+            .disabled(primary_disabled)
+            .on_press_maybe(primary_msg)
+            .into();
         layers.push(place_design(st.start_btn, size, ProbeWrap::new(primary_key, primary_label, primary_btn)));
 
         let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
-        let leave_btn: Element<'_, Message, R> =
-            WonButton::new(won.option_button.clone(), leave_label.clone(), btn_px, sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .on_press(Message::LeaveGame)
-                .into();
+        let leave_btn: Element<'_, Message, R> = self
+            .option_button(leave_label.clone(), sx, sy)
+            .translucent(true)
+            .single_line(true)
+            .on_press(Message::LeaveGame)
+            .into();
         layers.push(place_design(st.leave_btn, size, ProbeWrap::new("ws_leave", leave_label, leave_btn)));
 
         // 4. Top-right GameUserList (`GameUserListCtrl.cfg`) + Kick button
@@ -1630,7 +1639,7 @@ impl WonStagingScreen {
         layers.push(place_design(
             st.kick_btn,
             size,
-            WonButton::new(won.option_button.clone(), t.kick.clone(), btn_px, sx, sy)
+            self.option_button(t.kick.clone(), sx, sy)
                 .translucent(true)
                 .single_line(true)
                 .disabled(!can_kick)
@@ -1702,10 +1711,8 @@ impl WonStagingScreen {
         font_norm: Font,
     ) {
         let t = &self.snapshot.texts;
-        let won = &self.assets.won;
         // the team chat's text `DefaultFont`, its Send button `MediumFont` (the lobby's fonts, `won::fonts`)
         let lbl_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
-        let btn_px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
 
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
         if !self.snapshot.settings.game_name.is_empty() && !t.entering_room.is_empty() {
@@ -1745,12 +1752,12 @@ impl WonStagingScreen {
             ProbeWrap::new("ws_team_chat_input", self.team_chat_input.clone(), team_edit),
         ));
 
-        let send_btn: Element<'a, Message, R> =
-            WonButton::new(won.option_button.clone(), t.send.clone(), btn_px, sx, sy)
-                .translucent(true)
-                .single_line(true)
-                .on_press(Message::SendTeamChat)
-                .into();
+        let send_btn: Element<'a, Message, R> = self
+            .option_button(t.send.clone(), sx, sy)
+            .translucent(true)
+            .single_line(true)
+            .on_press(Message::SendTeamChat)
+            .into();
         layers.push(place_design(TEAM_CHAT_SEND, size, ProbeWrap::new("ws_team_chat_send", t.send.clone(), send_btn)));
     }
 

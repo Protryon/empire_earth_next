@@ -431,7 +431,7 @@ fn simulator_lan_name_and_lan_port_and_probes() {
     let lan_port = screen(WonDialog::LanPort(LanPortDialog::new(8585, 33334)));
     let mut ui = sim(&lan_port);
     ui.find("Specify Port...").expect("title");
-    ui.find("Broadcast Port: ").expect("the port's label");
+    ui.find("Broadcast Port:").expect("the port's label");
     ui.find("Port must be in the range of 5000-65535,").expect("the rule");
     ui.find("and must differ from game port: 33334").expect("the game port");
     ui.click("OK").expect("OK button");
@@ -788,4 +788,23 @@ fn dialog_controls_dispatch_expected_actions() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = screen(WonDialog::LanPort(LanPortDialog::new(8585, 33334)));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_dialogs", |size| s.view::<Cpu>(size));
+}
+
+#[test]
+fn the_port_prompt_stands_where_the_lobby_lays_it_out() {
+    theme::load_test_fonts();
+    let size = Size::new(1024.0, 768.0);
+    let s = screen(WonDialog::LanPort(LanPortDialog::new(8585, 33334)));
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let probed = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
+    let at = |key: &str| probed.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("{key}")).bounds;
+    // measured from the lobby's LANPortDialog at 1024 x 768: the input 135 in and 39 down from the frame (2-pixel
+    // bevel), OK and Cancel 122 down, 100 x 29
+    let [left, top, _, _] = LOBBY_PORT_FRAME;
+    let input = at("won_lan_port_input");
+    assert_eq!((input.x, input.y, input.width, input.height.round()), (left + 135.0, top + 39.0, 132.0, 21.0));
+    let ok = at("won_lan_port_ok");
+    assert_eq!((ok.x, ok.y, ok.width, ok.height.round()), (left + 43.0, top + 122.0, 100.0, 29.0));
+    let cancel = at("won_lan_port_cancel");
+    assert_eq!((cancel.x, cancel.y), (left + 159.0, top + 122.0));
 }

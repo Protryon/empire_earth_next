@@ -112,6 +112,12 @@ pub struct LanGame {
     pub in_progress: bool,
     /// the game's join status is "can join" (`GameJoinStatus` 0)
     pub joinable: bool,
+    /// the game's skill level (`GameSkill`: 0 open .. 4 expert; the list draws an icon below 5)
+    pub skill: u8,
+    /// the row's details are shown (`GameShowDetails`: the open / closed arrow of the Icon column)
+    pub show_details: bool,
+    /// the EE game's options the summary carried (the Starting Epoch and Map Type columns), None for a plain game
+    pub options: Option<GameOptions>,
 }
 
 /// One client of the current game.
@@ -547,6 +553,9 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
                 has_password: modelobj::get(g, MF::GameHasPassword) != 0,
                 in_progress: modelobj::get(g, MF::GameInProgress) != 0,
                 joinable: modelobj::call(g, MC::GameJoinStatus, 0, 0, 0) as i16 == 0,
+                skill: modelobj::get(g, MF::GameSkill).clamp(0, u8::MAX as isize) as u8,
+                show_details: modelobj::get(g, MF::GameShowDetails) != 0,
+                options: modelobj::shell_ee_ref(g).map(|ee| read_options(&ee)),
             })
         })
         .collect()
@@ -681,12 +690,16 @@ pub fn my_slot() -> Option<u8> {
 
 /// The current game's options (None: no game).
 pub fn options() -> Option<GameOptions> {
-    let ee = my_ee_game()?;
+    Some(read_options(&my_ee_game()?))
+}
+
+/// An EE game's options.
+fn read_options(ee: &EeGameRef) -> GameOptions {
     let mut out = GameOptions::default();
     for option in GameOption::ALL {
         out.0[option as usize] = ee.call(G::GetOption, option as isize, 0, 0, 0) as u32;
     }
-    Some(out)
+    out
 }
 
 /// The game file being sent (None: a random map, or no game).
