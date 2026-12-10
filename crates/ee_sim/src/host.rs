@@ -49,6 +49,9 @@ pub struct GameHost {
     pub ee_screens_ae_radius: fn(usize) -> f32,
     pub ee_screens_ae_recount: fn(usize, f32),
     pub ee_screens_ae_level: fn(usize) -> i64,
+    pub ee_screens_ae_kind: fn(usize) -> i32,
+    pub ee_screens_ae_max_level: fn(usize) -> i32,
+    pub ee_screens_ae_mark_dirty: fn(usize),
     pub ee_gamecpp_tech_tree_player: fn(*mut c_void) -> *mut c_void,
     pub ee_screens_aem_has_area_effect: fn(i32, i32, i32, i32) -> bool,
     pub ee_screens_aem_template_radius: fn(u32) -> f32,
@@ -100,6 +103,7 @@ pub struct GameHost {
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
     pub ee_units_g_calamity_active: fn(i32) -> bool,
     pub ee_units_g_calamity_class: fn(u32) -> *mut c_void,
+    pub ee_units_g_calamity_class_fields: fn(u64) -> Option<crate::tech::calamity_class::EeCalamityClassFields>,
     pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_calamity_class_place: fn(*mut c_void, *mut c_void, u32, u32),

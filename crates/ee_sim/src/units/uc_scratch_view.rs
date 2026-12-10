@@ -360,18 +360,22 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         }
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_REFERENCE | EE_UNITS_UC_R_CLASS_DEREFERENCE | EE_UNITS_UC_CLASS_DEREFERENCE => 0,
-        // Counted graphic effects and units still use reference counting.
-        EE_UNITS_UC_EFFECT_REFERENCE
-        | EE_UNITS_UC_EFFECT_DEREFERENCE
-        | EE_UNITS_UC_REFERENCE
-        | EE_UNITS_UC_DEREFERENCE => {
-            // SAFETY: live counted graphic effect or unit handle
+        // Units use safe arena-checked refcounting; graphic effects still use raw refcounting.
+        EE_UNITS_UC_REFERENCE => {
+            crate::units::cu_fwd_view::unit_reference(x.a);
+            0
+        }
+        EE_UNITS_UC_DEREFERENCE => {
+            crate::units::cu_fwd_view::unit_dereference(x.a);
+            0
+        }
+        EE_UNITS_UC_EFFECT_REFERENCE | EE_UNITS_UC_EFFECT_DEREFERENCE => {
+            // SAFETY: live counted graphic effect handle
             unsafe {
-                match op {
-                    EE_UNITS_UC_EFFECT_REFERENCE => ee_base::util::refcount::reference(ptr_mut(x.a)),
-                    EE_UNITS_UC_EFFECT_DEREFERENCE => ee_base::util::refcount::release(ptr_mut(x.a)),
-                    EE_UNITS_UC_REFERENCE => crate::units::cu_fwd_view::unit_reference(x.a),
-                    _ => crate::units::cu_fwd_view::unit_dereference(x.a),
+                if op == EE_UNITS_UC_EFFECT_REFERENCE {
+                    ee_base::util::refcount::reference(ptr_mut(x.a));
+                } else {
+                    ee_base::util::refcount::release(ptr_mut(x.a));
                 }
             }
             0
@@ -442,11 +446,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             0
         }
         EE_UNITS_UC_SORT_TYPES => {
-            crate::units::uc_rest::unit_types_sort(|t| {
-                let id = crate::world::ClassView::by_index(x.t, t as usize)
-                    .map_or(0, |c| c.unit_class().fields.mNameStringID);
-                ee_base::util::strings::resource_string(id as u16).unwrap_or("").as_bytes().to_vec()
-            });
+            crate::units::uc_rest::unit_types_sort_by_resource_name();
             0
         }
         // the unit's model's animation state b (its record's arrays: `GetModel()->mLoops[b]` ..)
