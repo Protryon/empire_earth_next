@@ -516,10 +516,6 @@ fn mesh_key_caches_steady_calls_and_invalidates_on_vertex_uv_and_index_writes() 
     }
 }
 
-/// A procedural model built in Rust (`renderer::built_models`) is drawn as the GE model the same calls made: the same
-/// mesh (vertices with and without colours, triangles, LOD), the same material ranges and colours, the same bounding
-/// volumes to the bit (R4.5b step 3: the arrow, the rings, the shadow quad, the farm's copies...).
-
 /// A root with one sub-model which has one of its own, loaded (the hierarchy the draws walk).
 fn hierarchy() -> CemModel {
     let node = |name: &[u8], subs: Vec<CemModel>| CemModel {
