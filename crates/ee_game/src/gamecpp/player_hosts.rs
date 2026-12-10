@@ -329,7 +329,7 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
                     // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
                     let list = &*(swaps as usize as *const crate::physics::EePhysicsSwapList);
-                    let atc = player_mut(p).objects.mAirTraffic[b as usize].as_ptr();
+                    let atc = player_mut(p).objects.mAirTraffic[b as usize];
                     let swaps = if list.len == 0 || list.data.is_null() {
                         &[]
                     } else {
@@ -338,7 +338,9 @@ pub(crate) mod hosts {
                             list.len,
                         )
                     };
-                    ee_sim::units::atc::ee_units_atc_replace(atc, swaps);
+                    if let Some(atc) = atc {
+                        ee_sim::units::atc::ee_units_atc_replace(atc, swaps);
+                    }
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);
@@ -351,7 +353,8 @@ pub(crate) mod hosts {
                         ee_units_upgrade_call(UPGRADE_DELETE, [up as u64, 0], 0);
                     }
                 }
-                EE_UNITS_PLAYER_BODY_ATC_NEW => return ee_sim::units::atc::ee_units_atc_new_game() as i64,
+                // the control's id crosses the body's integer answer (`EE_UNITS_PLAYER_BODY_ATC_SET` decodes it)
+                EE_UNITS_PLAYER_BODY_ATC_NEW => return ee_sim::units::atc::ee_units_atc_new_game().to_raw() as i64,
                 EE_UNITS_PLAYER_BODY_EFFECT => {
                     let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(b as u32) as usize;
                     return if eff == 0 {

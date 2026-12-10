@@ -2012,7 +2012,7 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             let player = crate::units::rec::unit_player_handle(u);
             let idx =
                 class_fields_opt(crate::units::rec::unit_class_handle(u)).map_or(0, |k| k.mAirTrafficType as usize - 1);
-            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx].as_ptr()) {
+            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
                 crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
             }
             0

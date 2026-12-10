@@ -30,7 +30,7 @@ struct U {
 struct World {
     units: BTreeMap<usize, U>,
     /// the control a kill reenters (the plane's weight off the used cargo, as `EEComplexUnit::Kill` does)
-    atc: Option<*mut EeUnitsAtc>,
+    atc: Option<crate::ids::AtcId>,
     lines: Vec<String>,
     log: Vec<(i32, usize)>,
 }
@@ -100,7 +100,7 @@ impl AtcHost for World {
                 self.unit(unit).killed = true;
                 self.unit(unit).hp = 0;
                 if let Some(atc) = self.atc {
-                    remove_cargo_weight(AtcRef(atc), self, unit);
+                    remove_cargo_weight(AtcRef::new(atc), self, unit);
                 }
                 0
             }
@@ -148,7 +148,7 @@ fn world() -> (World, AtcRef) {
     for n in 10..15 {
         w.add(n, plane(2));
     }
-    let p = AtcRef(alloc_atc(EeUnitsAtc::default()));
+    let p = AtcRef::new(alloc_atc(EeUnitsAtc::default()));
     for n in 1..4 {
         add_airport(p, &mut w, u(n));
     }
@@ -314,7 +314,7 @@ fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
     p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), 1)));
     w.unit(u(12)).refs += 1;
     w.unit(u(1)).hp = 0;
-    w.atc = Some(p.0);
+    w.atc = Some(p.id());
     update(p, &mut w);
     assert!(w.units[&10].killed);
     assert_eq!(w.units[&11].rerouted, Some(u(3)));
@@ -357,7 +357,7 @@ fn repair_turns_ids_into_units_and_drops_the_missing() {
     s.landing.push_back(Item::new(u(0x1099), 1));
     a.slots.push(s);
     a.slots.push(Slot::new(u(0x1077)));
-    let p = AtcRef(alloc_atc(a));
+    let p = AtcRef::new(alloc_atc(a));
     assert_eq!(repair_pointers(p, &mut w), 0);
     assert_eq!(p.with(|a| a.slots.len()), 1);
     assert_eq!(p.with(|a| a.slots[0].airport_ptr()), u(1));

@@ -132,7 +132,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // the player's own
     unsafe {
         use crate::units::player_objects::{
-            AtcHandle, ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle,
+            ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, RtsUnitHandle, SelectedGroupHandle,
             TechTreeHandle, UnitSetHandle,
         };
         let o = objects(p);
@@ -145,12 +145,21 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED => (*o).mSelectedViewedUnit = RtsUnitHandle::from_raw(a as usize),
             EE_UNITS_PLAYER_BODY_SET_VIEWED => (*o).mViewedUnit = RtsUnitHandle::from_raw(a as usize),
             EE_UNITS_PLAYER_BODY_LAST_UNIT => return Some((*o).mLastUnit.raw() as i64),
-            EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = AtcHandle::from_raw(a as usize),
-            EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete((*atc(b)).as_ptr()),
-            EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
-                return Some(crate::units::atc::host_repair_pointers((*atc(b)).as_ptr()) as i64)
+            // the control's id crosses the body's integer argument (`EE_UNITS_PLAYER_BODY_ATC_NEW`'s `to_raw`)
+            EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = crate::ids::AtcId::from_raw(a as u64),
+            EE_UNITS_PLAYER_BODY_ATC_DELETE => {
+                if let Some(id) = *atc(b) {
+                    crate::units::atc::delete(id);
+                }
             }
-            EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::host_update((*atc(b)).as_ptr()),
+            EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
+                return Some((*atc(b)).map_or(0, |id| crate::units::atc::host_repair_pointers(id) as i64))
+            }
+            EE_UNITS_PLAYER_BODY_ATC_UPDATE => {
+                if let Some(id) = *atc(b) {
+                    crate::units::atc::host_update(id);
+                }
+            }
             EE_UNITS_PLAYER_BODY_STORE_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
             EE_UNITS_PLAYER_BODY_HEALED_CLEAR => (*o).mHealedUnitSet = UnitSetHandle::NONE,
             EE_UNITS_PLAYER_BODY_TECH_NULL => (*o).mTechnologies = TechTreeHandle::NONE,

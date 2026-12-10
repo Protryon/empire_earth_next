@@ -50,8 +50,8 @@ fn pending_ref(unit: u64, f: impl FnOnce(&crate::world::unit::PendingComplexUnit
 }
 
 /// `player->mAirTraffic[kind - 1]`
-fn player_atc(player: u64, kind: i64) -> *mut crate::units::atc::EeUnitsAtc {
-    pm(crate::units::uc_view::player_atc(player, kind))
+fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
+    crate::units::uc_view::player_atc(player, kind)
 }
 
 fn p(h: u64) -> *mut std::ffi::c_void {
@@ -449,24 +449,34 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // units round 16 (fork C): the air traffic calls on the unit's player's controller
         EE_UNITS_CU_ATC_REMOVE_AIRPORT => {
-            atc::ee_units_atc_remove_airport(player_atc(u.player(), b), p(unit));
+            if let Some(c) = player_atc(u.player(), b) {
+                atc::ee_units_atc_remove_airport(c, p(unit));
+            }
             0
         }
         EE_UNITS_CU_ATC_REMOVE_CARGO => {
-            atc::host_remove_cargo_weight(player_atc(u.player(), b), p(unit));
+            if let Some(c) = player_atc(u.player(), b) {
+                atc::host_remove_cargo_weight(c, p(unit));
+            }
             0
         }
         EE_UNITS_CU_ATC_ADD_AIRPORT => {
-            atc::host_add_airport(player_atc(u.player(), b), p(unit));
+            if let Some(c) = player_atc(u.player(), b) {
+                atc::host_add_airport(c, p(unit));
+            }
             0
         }
         EE_UNITS_CU_PART_ATC_ADD_AIRPORT => {
-            atc::host_add_airport(player_atc(b as u64, c), p(a));
+            if let Some(control) = player_atc(b as u64, c) {
+                atc::host_add_airport(control, p(a));
+            }
             0
         }
         EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE => {
             let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
-            atc::host_clear_airport_queue(player_atc(u.player(), kind), p(unit), b as u32 as i32);
+            if let Some(c) = player_atc(u.player(), kind) {
+                atc::host_clear_airport_queue(c, p(unit), b as u32 as i32);
+            }
             0
         }
         // units round 14: CanReachTile's destination (the tile's corner and height, into f) and
@@ -1913,7 +1923,8 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_CU_ATC_CARGO => {
             let kind = with_the_class(|cls| long(cls.fields.mAirTrafficType));
-            atc::with_atc(crate::units::uc_view::player_atc(u.player(), kind), |a| a.cargo(b as i32) as i64)
+            crate::units::uc_view::player_atc(u.player(), kind)
+                .and_then(|c| atc::with_atc(c, |a| a.cargo(b as i32) as i64))
                 .unwrap_or(0)
         }
         // Remaining raw-pointer ops: EePhysicsSwapList (from player_body) and GeTransformation copy (from cu_create_init).
@@ -2849,9 +2860,11 @@ pub(crate) fn cond_host_view(
         EE_UNITS_UAI_SELECT_TO_RELEASE => i64::from(crate::units::ucn_noted::ee_units_ucn_select_to_release(b, a)),
         EE_UNITS_UAI_ENEMIES_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, false)),
         EE_UNITS_UAI_PASSER_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, true)),
-        EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => atc::host_queue_length(traffic(), p(a)) as i64,
+        EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => traffic().map_or(0, |c| atc::host_queue_length(c, p(a)) as i64),
         EE_UNITS_UAI_REMOVE_PLANE => {
-            atc::host_remove_plane(traffic(), p(a), p(b));
+            if let Some(c) = traffic() {
+                atc::host_remove_plane(c, p(a), p(b));
+            }
             0
         }
         EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(behavior().is_some_and(|bh| bh.mReturnsToInitialContactLocation)),

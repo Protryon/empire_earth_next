@@ -665,10 +665,10 @@ pub fn world(
                     let u = unit(a[0]);
                     let (c, atc) = read_world(|w| {
                         let Some(uid) = unit_id_in(w, u) else {
-                            return (0, std::ptr::null_mut());
+                            return (0, None);
                         };
                         let Some(unit_rec) = w.units().get(uid) else {
-                            return (0, std::ptr::null_mut());
+                            return (0, None);
                         };
                         let kind = unit_rec
                             .unit
@@ -676,19 +676,20 @@ pub fn world(
                             .and_then(|cid| w.class(cid))
                             .map_or(0, |k| k.fields.mAirTrafficType as usize);
                         let Some((c, cid)) = complex_of_id_in(w, uid) else {
-                            return (0, std::ptr::null_mut());
+                            return (0, None);
                         };
                         let pid = w.units().get(cid).and_then(|cu| cu.rts.mPlayer);
                         let atc = pid
                             .and_then(|id| w.player(id))
-                            .and_then(|pl| pl.objects.mAirTraffic.get(kind.wrapping_sub(1)))
-                            .map_or(std::ptr::null_mut(), |h| h.as_ptr());
+                            .and_then(|pl| pl.objects.mAirTraffic.get(kind.wrapping_sub(1)).copied().flatten());
                         (c, atc)
                     });
-                    if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
-                        crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
-                    } else {
-                        crate::units::atc::host_add_airport(atc, p(c));
+                    if let Some(atc) = atc {
+                        if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
+                            crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
+                        } else {
+                            crate::units::atc::host_add_airport(atc, p(c));
+                        }
                     }
                     0
                 }

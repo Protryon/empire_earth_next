@@ -86,14 +86,14 @@ pub fn answer(
             | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE
     );
     if matches!(op, EE_UNITS_PLAYER_SAVE_AIR_LOAD | EE_UNITS_PLAYER_SAVE_AIR_SAVE) {
-        let atc_ptr = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize].as_ptr())?;
+        let atc_id = crate::units::player::with_player(p, |pl| pl.objects.mAirTraffic[index as usize])??;
         return Some(if op == EE_UNITS_PLAYER_SAVE_AIR_LOAD {
             let mut loaded = crate::units::atc::EeUnitsAtc::default();
             let rc = crate::units::atc_save::ee_units_atc_load(&mut loaded, f, file_primitive);
-            crate::units::atc::AtcRef(atc_ptr).with(|atc| *atc = loaded);
+            crate::units::atc::AtcRef::new(atc_id).with(|atc| *atc = loaded);
             rc
         } else {
-            let snapshot = crate::units::atc::with_atc(atc_ptr as usize as u64, Clone::clone)?;
+            let snapshot = crate::units::atc::with_atc(atc_id, Clone::clone)?;
             crate::units::atc_save::ee_units_atc_save(&snapshot, f, file_primitive, unit_id)
         });
     }

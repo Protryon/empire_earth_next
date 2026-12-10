@@ -425,9 +425,9 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             let idx = crate::units::host_fwd::with_class(class_of(airport), |c| c.fields.mAirTrafficType as usize)
                 .unwrap_or(1)
                 - 1;
-            let atc = crate::units::host_fwd::with_player(player, |pl| pl.objects.mAirTraffic[idx].as_ptr())
-                .unwrap_or(null_mut());
-            crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
+            if let Some(atc) = crate::units::host_fwd::with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
+                crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
+            }
             0
         }
         EE_UNITS_UPD_X_PLAY_SAMPLE => {

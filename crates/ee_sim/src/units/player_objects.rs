@@ -9,7 +9,6 @@
 
 #![allow(non_snake_case)]
 
-use super::atc::EeUnitsAtc;
 use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
@@ -44,8 +43,6 @@ define_player_handle! {
     SelectedGroupHandle => EeCxxSelectedGroup;
     /// Opaque handle to a `EEUnitSet`.
     UnitSetHandle => EeCxxUnitSet;
-    /// Opaque handle to an `EeUnitsAtc`.
-    AtcHandle => EeUnitsAtc;
     /// Opaque handle to a `EETechTree`.
     TechTreeHandle => EeCxxTechTree;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
@@ -216,7 +213,7 @@ pub struct EeUnitsPlayerObjects {
     /// the unit types its healing heals (`ComputeLoadDistance`)
     pub mHealedUnitSet: UnitSetHandle,
     /// the air traffic controls (atc.rs)
-    pub mAirTraffic: [AtcHandle; EE_UNITS_PLAYER_AIR_TRAFFIC],
+    pub mAirTraffic: [Option<crate::ids::AtcId>; EE_UNITS_PLAYER_AIR_TRAFFIC],
     /// its tech tree
     pub mTechnologies: TechTreeHandle,
     /// the unit the interface views, and the selected one (referenced)
@@ -247,7 +244,7 @@ impl Default for EeUnitsPlayerObjects {
             mActiveGroup: SelectedGroupHandle::NONE,
             mSelectedGroup: SelectedGroupHandle::NONE,
             mHealedUnitSet: UnitSetHandle::NONE,
-            mAirTraffic: [AtcHandle::NONE; EE_UNITS_PLAYER_AIR_TRAFFIC],
+            mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
             mTechnologies: TechTreeHandle::NONE,
             mViewedUnit: RtsUnitHandle::NONE,
             mSelectedViewedUnit: RtsUnitHandle::NONE,

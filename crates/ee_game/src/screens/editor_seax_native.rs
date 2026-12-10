@@ -330,7 +330,9 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 let player = crate::gamecpp::records::unit_player(p) as u64;
                 let kind = uc(crate::gamecpp::records::unit_class(p)).mAirTrafficType as usize;
                 let atc = (*ee_sim::world::player_fields::objects_of(player)).mAirTraffic[kind - 1];
-                sys::ee_units_atc_remove_airport(atc.cast(), pv);
+                if let Some(atc) = atc {
+                    sys::ee_units_atc_remove_airport(atc, pv);
+                }
                 0
             }
             // the terrain mesh's statements (GETerrainMesh's inline members over its Rust object)
