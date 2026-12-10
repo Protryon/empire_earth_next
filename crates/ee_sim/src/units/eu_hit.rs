@@ -376,17 +376,11 @@ pub mod game {
         }
 
         fn death_sound_parameters(&mut self, unit: u64, out: &mut [f32; 3]) {
-            let stats_ptr =
-                crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-            // SAFETY: a live UnitClassUpgrade record (host contract, unverified: census-laundering.md)
-            let death_sound = unsafe {
-                crate::world::unit_arrays::ref_at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
-                    stats_ptr as usize + std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
-                )
-            }
-            .mDeathSound
-            .as_ptr()
-            .cast();
+            let death_sound = crate::units::rec::with_read(|t| {
+                crate::units::rec::unit_view(t, unit)
+                    .and_then(|u| u.stats())
+                    .map_or(std::ptr::null_mut(), |s| s.links().mDeathSound.as_ptr().cast())
+            });
             let [f0, f1, f2] = out;
             crate::units::uck_dispatch::game::ee_units_uck_sound(
                 crate::units::cu_fwd_view::p(crate::units::cu_fwd_view::class(unit)),

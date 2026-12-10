@@ -229,9 +229,7 @@ const OFF_MAP: i32 = -10000;
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// unit `unit`'s record now
     fn unit(&mut self, unit: i64) -> EeUnitsPlayerUnit {
-        let mut u = EeUnitsPlayerUnit::default();
-        self.h.ask(EE_UNITS_PLAYER_UNIT_INFO, &[unit, &mut u as *mut EeUnitsPlayerUnit as i64]);
-        u
+        self.h.unit_info(unit as u64)
     }
     fn container_category(&mut self, container: u64) -> i32 {
         self.h.ask(EE_UNITS_PLAYER_CONTAINER_CATEGORY, &[container as i64]) as i32

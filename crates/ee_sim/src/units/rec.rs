@@ -12,7 +12,7 @@ use crate::tech::nodes::EeTechNodeFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
-use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
@@ -223,12 +223,6 @@ pub fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
 pub fn unit(unit: u64) -> *mut EeUnitsUnitFields {
     with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.unit))
         .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, unit) as u64))
-}
-
-/// `EEComplexUnit`'s record.
-pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
-    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.complex))
-        .unwrap_or_else(|| at(unit as usize, std::mem::offset_of!(Unit, complex) as u64))
 }
 
 /// `mUnitClass`'s record.

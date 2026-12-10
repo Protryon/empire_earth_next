@@ -1053,16 +1053,13 @@ pub mod game {
     }
 
     use crate::units::cu_cargo::EE_UNITS_CU_BUILD_QUEUE_FIND;
-    use crate::units::cu_life::{
-        EE_UNITS_CU_FANATICISM_FIELDS, EE_UNITS_CU_FANATICISM_PARAM, EE_UNITS_CU_FANATICISM_PERIOD,
-    };
+    use crate::units::cu_life::{EE_UNITS_CU_FANATICISM_PARAM, EE_UNITS_CU_FANATICISM_PERIOD};
 
     impl CuHost for Game {
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::cu(op, unit, a, b) {
                 return v;
             }
-            let host = |op: i32, b: i64| (crate::host::game().ee_units_cu_host)(op, unit, 0, b, 0, None);
             match op {
                 // units round 14: std::find over mCitizenBuildQueue (was EECuFind; units round 18: the record's
                 // Rust-owned array)
@@ -1077,11 +1074,11 @@ pub mod game {
                 }
                 // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                 EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {
-                    let fields = host(EE_UNITS_CU_FANATICISM_FIELDS, 0) as usize;
-                    let e =
-                        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
-                        *unsafe { crate::world::view::Record::<ee_data::tables::EeDataGraphicEffectFields>::at_offset(fields, 0) }
-                            .get();
+                    let e = crate::world::effects::effects()
+                        .graphic_effect_fields(
+                            crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32,
+                        )
+                        .unwrap_or_default();
                     if op == EE_UNITS_CU_FANATICISM_PERIOD {
                         return e.mIntParam1 as i64;
                     }
