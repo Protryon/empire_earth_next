@@ -106,6 +106,16 @@ fn make_title_and_combo<S: SeplHost + ?Sized>(
 
 /// One call's context of a screen over the types' host: the controls and the entry, the types' handle. It carries no
 /// record: the entry's numbers are only reached through `with_cx` / `with_fx`.
+/// Writes an editor body's copy of an entry's numbers back to the store, when the body changed them: the original
+/// wrote through its pointer to the entry. The body's host calls write only the entry's texts and objects (never these
+/// numbers), so the store's numbers are still `before` here.
+fn write_back_numbers<F: PartialEq + core::fmt::Debug>(stored: &mut F, before: &F, local: F) {
+    if local != *before {
+        debug_assert_eq!(stored, before, "an entry's numbers changed under the editor's copy");
+        *stored = local;
+    }
+}
+
 fn at<H: SeplHost + ?Sized, F>(h: &mut H, controls: usize, entry: Entry, me: usize) -> Fx<'_, H, F> {
     Fx { h, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut(), me }
 }
@@ -191,20 +201,21 @@ impl ConditionScreen {
         &self,
         h: &mut H,
         entry: Entry,
-        write_back: bool,
         f: impl FnOnce(&mut Cx<'_, H>) -> R,
     ) -> R {
-        // the entry's record: a copy out of the scenario store by the entry's id (the default for none or one gone),
-        // written back when asked
+        // the entry's numbers: a copy out of the scenario store by the entry's id (the default for none or one gone),
+        // as the body runs host calls that take the World (the store) themselves; what the body changed is written
+        // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let mut local =
+        let before =
             id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
+        let mut local = before;
         let r = {
             let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me: 0 };
             f(&mut c)
         };
-        if let (true, Some(id)) = (write_back, id) {
-            ee_sim::scenario::store::with_condition_mut(id, |c| c.mFields = local);
+        if let Some(id) = id {
+            ee_sim::scenario::store::with_condition_mut(id, |c| write_back_numbers(&mut c.mFields, &before, local));
         }
         r
     }
@@ -218,7 +229,7 @@ impl ConditionScreen {
     }
 
     fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, slot: u32, entry: Entry) {
-        self.with_cx(h, entry, false, |c| self.types.call(c, self.ty.get(), slot));
+        self.with_cx(h, entry, |c| self.types.call(c, self.ty.get(), slot));
     }
 
     /// `GetNames`: the user conditions' names into the vector `names`.
@@ -252,7 +263,7 @@ impl ConditionScreen {
             EE_SCREENS_SESC_STORE => {
                 // the original reads a missing condition: nothing here
                 let Some(e) = self.entry(h, sel) else { return };
-                self.with_cx(h, Some(e), true, |c| {
+                self.with_cx(h, Some(e), |c| {
                     if c.e().mType != C_ALWAYS_TRUE as u32 {
                         store_texts(c);
                         self.types.call(c, self.ty.get(), EE_SCREENS_SEET_STORE);
@@ -294,7 +305,7 @@ impl ConditionScreen {
     /// own screen).
     fn load<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, sel: i32) {
         let Some(e) = self.entry(h, sel) else { return };
-        let entry_ty = self.with_cx(h, Some(e), false, |c| {
+        let entry_ty = self.with_cx(h, Some(e), |c| {
             show_texts(c);
             c.e().mType
         });
@@ -401,18 +412,19 @@ impl EffectScreen {
         h: &mut H,
         entry: Entry,
         me: usize,
-        write_back: bool,
         f: impl FnOnce(&mut Fx<'_, H>) -> R,
     ) -> R {
-        // as the condition screen's: the entry's record a copy out of the scenario store by id
+        // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
+        // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let mut local = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
+        let before = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
+        let mut local = before;
         let r = {
             let mut c = Fx { h, controls: self.controls, effect: entry.unwrap_or(0), fields: &mut local, me };
             f(&mut c)
         };
-        if let (true, Some(id)) = (write_back, id) {
-            ee_sim::scenario::store::with_effect_mut(id, |ef| ef.mFields = local);
+        if let Some(id) = id {
+            ee_sim::scenario::store::with_effect_mut(id, |ef| write_back_numbers(&mut ef.mFields, &before, local));
         }
         r
     }
@@ -426,7 +438,7 @@ impl EffectScreen {
     }
 
     fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, slot: u32, entry: Entry) {
-        self.with_fx(h, entry, me, false, |c| self.types.call(c, self.ty.get(), slot));
+        self.with_fx(h, entry, me, |c| self.types.call(c, self.ty.get(), slot));
     }
 
     /// `GetNames`: the user effects' names into the vector `names`.
@@ -468,7 +480,7 @@ impl EffectScreen {
             EE_SCREENS_SESC_STORE => {
                 // the original reads a missing effect: nothing here
                 let Some(e) = self.entry(h, sel) else { return };
-                self.with_fx(h, Some(e), me, true, |c| {
+                self.with_fx(h, Some(e), me, |c| {
                     store_texts(c);
                     self.types.call(c, self.ty.get(), EE_SCREENS_SEET_STORE);
                     c.e().mType = self.ty.get() as u32;
@@ -517,7 +529,7 @@ impl EffectScreen {
     /// `Load`: the selected effect's name and text, its type shown (the no-effect type twice) and loaded.
     fn load<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, me: usize, sel: i32) {
         let Some(e) = self.entry(h, sel) else { return };
-        let entry_ty = self.with_fx(h, Some(e), me, false, |c| {
+        let entry_ty = self.with_fx(h, Some(e), me, |c| {
             show_texts(c);
             c.e().mType
         });
@@ -622,6 +634,27 @@ mod tests {
                 EE_SCREENS_SEET_OP_SET_EFFECT_TEXT
             ]
         );
+    }
+
+    /// The Switch Trigger type's Change Action stores the picked trigger and state into the effect in the scenario
+    /// store (the original wrote through; a copy without the write-back lost them).
+    #[test]
+    fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
+        let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
+        let mut s = log(0, 0);
+        struct Picks(Log);
+        impl SeplHost for Picks {
+            fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+                if op == EE_SCREENS_SEET_OP_SELECTION {
+                    return 5;
+                }
+                self.0.op(op, p, i, f)
+            }
+        }
+        let mut picks = Picks(log(3, 0));
+        screen.call(&mut s, &mut picks, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
+        let numbers = ee_sim::scenario::store::with_effect(picks.0.effect, |e| e.mFields).unwrap();
+        assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 5, 3));
     }
 
     #[test]
