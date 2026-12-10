@@ -400,7 +400,7 @@ mod live {
             let (_, first) = files.frames[0];
             with_renderer(|r| {
                 let (textures, animated) = r.texture_tables();
-                let frames = decode_frames(textures, &files.frames)?;
+                let frames = decode_frames(textures, &files.decode)?;
                 Some(animated.insert_loaded(&files.name, first, frames, stage))
             })
         })
