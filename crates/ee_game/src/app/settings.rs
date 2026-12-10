@@ -300,7 +300,8 @@ impl Default for EeAppSettingsFields {
             mIcedCivChoice: true,
             mIcedChatInput: true,
             mIcedSplash: true,
-            mIcedEditorSubscreens: true,
+            // off until its Players tab edits (iced-phase3-plan.md, P3-5 step 0): the toolkit form draws it
+            mIcedEditorSubscreens: false,
             mIcedCampaignEditor: true,
             mIcedEditorTriggers: true,
             mIcedLanLobby: true,

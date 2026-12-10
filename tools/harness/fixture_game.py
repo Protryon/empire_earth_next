@@ -1057,12 +1057,15 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
                  'scenario_intro', 'diplomacy', 'scenario_editor', 'custom_campaign', 'campaign_scenario',
                  'civ_choice', 'chat_input', 'splash', 'editor_subscreens', 'campaign_editor', 'editor_triggers',
                  'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging', 'modal_dialog')
+# The switches the game still defaults off: editor_subscreens until its Players tab edits (P3-5 step 0)
+ICED_DEFAULT_OFF = ('editor_subscreens',)
 
 
 def iced_switches(a):
-    """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
+    """The ui_iced switches on in the run: every switch the game defaults on (all but ICED_DEFAULT_OFF), plus those it
+    pins on, less those it pins off
     (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file."""
-    on = set(ICED_SWITCHES)
+    on = set(ICED_SWITCHES) - set(ICED_DEFAULT_OFF)
     for c in a.config:
         c = c.replace(' ', '')
         if not c.startswith('ui_iced.') or '=' not in c:
