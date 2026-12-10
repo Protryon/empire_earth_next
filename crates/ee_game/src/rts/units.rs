@@ -774,8 +774,8 @@ pub(crate) mod ffi {
         pub fn name_checksum(player: usize, checksum: usize) {
             let t = crate::gamecpp::records::world_read();
             if let Some(p) = ee_sim::world::PlayerView::of(&t, player as u64) {
-                let w = p.player().names.mName.as_obj();
-                let text = (!w.string().is_null()).then(|| w.bytes());
+                let w = &p.player().names.mName;
+                let text = (!w.is_null()).then(|| w.bytes());
                 let sum = w.checksum();
                 checksum_mut(checksum).add_wide(text, sum);
             }

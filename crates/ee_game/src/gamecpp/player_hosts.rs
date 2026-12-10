@@ -493,7 +493,7 @@ pub(crate) mod hosts {
                         as usize as i64;
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
-                    let name = crate::gamecpp::wstr::bytes(std::ptr::from_ref(&player_mut(p).names.mName) as P);
+                    let name = player_mut(p).names.mName.bytes_vec();
                     let head = format!("Media Information For Player {}, The Players Name is ", player_id(p) as i32);
                     crate::preload_media::print(ua, &[head.as_bytes(), &name, b"\n\n"].concat());
                 }

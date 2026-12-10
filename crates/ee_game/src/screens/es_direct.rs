@@ -1634,15 +1634,19 @@ pub fn gt_player(index: u32) -> usize {
 /// `EEShimOut(out, UWideString(player->GetName()))`.
 pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
     // SAFETY: a live player's names record
-    str_direct::out_wide(out, unsafe { (*ee_sim::units::player_objects::names_of(player as u64)).mName.as_ptr() });
+    let mut name = unsafe { (*ee_sim::units::player_objects::names_of(player as u64)).mName.to_obj() };
+    str_direct::out_wide(out, name.rec);
+    // SAFETY: the copy made here, not used after
+    unsafe { name.free() };
 }
 
 /// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
 pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
     // SAFETY: a live player's civilization record
-    str_direct::out_wide(out, unsafe {
-        (*ee_sim::units::player_objects::civilization_of(player as u64)).mName.as_ptr()
-    });
+    let mut name = unsafe { (*ee_sim::units::player_objects::civilization_of(player as u64)).mName.to_obj() };
+    str_direct::out_wide(out, name.rec);
+    // SAFETY: the copy made here, not used after
+    unsafe { name.free() };
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.

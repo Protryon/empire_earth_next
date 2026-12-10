@@ -248,7 +248,10 @@ mod imp {
                     r
                 }
                 AppCmd::StPlayerIsLocalName(pl, won) => {
-                    let pl_name = (*ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().string();
+                    let pl_name =
+                        std::ffi::CString::new((*ee_sim::units::player_objects::names_of(pl as u64)).mName.bytes_vec())
+                            .unwrap_or_default();
+                    let pl_name = pl_name.as_ptr();
                     let other = if won {
                         wstr::obj(gobj::gWonPlayerName.0 as usize).string()
                     } else {

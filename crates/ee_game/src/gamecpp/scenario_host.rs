@@ -375,7 +375,6 @@ pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2:
                         0,
                     )
                     .mName
-                    .as_obj()
                     .bytes(),
                 );
                 true
@@ -388,7 +387,6 @@ pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2:
                 0,
             )
             .mName
-            .as_obj()
             .assign_bytes(text.to_bytes());
             false
         }
@@ -580,13 +578,6 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                     (*ph).random[0] as i64
                 }
             }
-            EE_SCENARIO_CAP_MEDIA_SECTION => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
-                .and_then(|mid| {
-                    ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.media_strings.section(a as usize).string() as usize as i64
-                    })
-                })
-                .unwrap_or(0),
             EE_SCENARIO_CAP_LAST_SUM => {
                 let ph = g::get!(gPhysics) as *const EePhysicsObject;
                 (*ph).members.mLastOutOfSynchChecksum as i64
@@ -674,11 +665,6 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                 crate::gamecpp::persistent::MemFile::free(p as P);
                 0
             }
-            EE_SCENARIO_CAP_UNIT_NAME => {
-                let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p).mStats);
-                let name = stats_name_obj(stats);
-                (*name).string() as usize as i64
-            }
             EE_SCENARIO_CAP_BEHAVIORS => {
                 ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
             }
@@ -714,8 +700,8 @@ pub(crate) fn capture_f(op: u32) -> f64 {
 
 /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
 pub(crate) fn cap_unit_name(p: u64) -> Vec<u8> {
-    let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p as P).mStats);
-    wstr::bytes(stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET)
+    let stats = ee_sim::ids::StatsHandle::opt_u64(crate::gamecpp::records::un(p as P).mStats);
+    ee_sim::world::unit_class_upgrade::with_upgrade(stats, |u| u.name().bytes_vec()).unwrap_or_default()
 }
 
 thread_local! {
@@ -926,11 +912,6 @@ pub(crate) fn host_write(op: u32, player: i32, b: i64, c: i64, d: i64) {
 }
 
 use ee_sim::scenario::run_state::EeScenarioRun;
-
-/// `&stats->mName` of an `EEUnitClassUpgrade`.
-fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
-    (stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET) as *mut EeUWideStringObj
-}
 
 /// The campaign's sound folder ("" outside a campaign).
 fn sme_sound_path() -> Vec<u8> {
@@ -1253,10 +1234,10 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
             }
             EE_SCENARIO_WORLD_RENAME_UNIT => {
                 if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
-                    let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(unit(args[0])).mStats);
-                    ee_sim::scenario::store::with_effect(eid, |eff| {
-                        (*stats_name_obj(stats)).assign(&eff.mNewName.as_obj());
-                    });
+                    let stats = ee_sim::ids::StatsHandle::opt_u64(crate::gamecpp::records::un(unit(args[0])).mStats);
+                    if let Some(name) = ee_sim::scenario::store::with_effect(eid, |eff| eff.mNewName.clone()) {
+                        ee_sim::world::unit_class_upgrade::with_upgrade_mut(stats, |u| u.name_mut().assign(&name));
+                    }
                 }
                 0
             }
@@ -1264,10 +1245,10 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                 if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
                     let cls = crate::gamecpp::records::uc_at(args[1] as usize);
                     let ut = (*crate::gamecpp::records::uc_fields(cls)).mUnitType as usize;
-                    let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut) as usize;
-                    ee_sim::scenario::store::with_effect(eid, |eff| {
-                        (*stats_name_obj(upg)).assign(&eff.mNewName.as_obj());
-                    });
+                    let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut);
+                    if let Some(name) = ee_sim::scenario::store::with_effect(eid, |eff| eff.mNewName.clone()) {
+                        ee_sim::world::unit_class_upgrade::with_upgrade_mut(upg, |u| u.name_mut().assign(&name));
+                    }
                 }
                 0
             }
@@ -1275,8 +1256,8 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                 #[cfg(not(test))]
                 {
                     if let Some(eid) = ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) {
-                        if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone_handle()) {
-                            let mut msg = msg.as_obj();
+                        if let Some(msg) = ee_sim::scenario::store::with_effect(eid, |e| e.mMessage.clone()) {
+                            let mut msg = msg.to_obj();
                             sys::ee_scenario_en_effect_expand_tokens(
                                 head.ctx.effect,
                                 core::ptr::from_mut(&mut msg).cast(),
@@ -1555,7 +1536,7 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
             }
             EE_SCENARIO_WZ_CHAT_TEXT => {
                 if let Some(cond) = cond {
-                    let bytes = wstr::bytes(&cond.mChatText as *const _ as P);
+                    let bytes = cond.mChatText.bytes_vec();
                     WZ_TEXT.with(|t| t.borrow_mut()[0] = bytes);
                 }
                 0

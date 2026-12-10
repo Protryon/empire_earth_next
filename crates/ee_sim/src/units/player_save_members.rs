@@ -48,11 +48,7 @@ pub fn ee_units_statistics_file(
 ) -> i32 {
     let f = file.as_ptr();
     let mut cpp_file = ee_base::fs::CppFile(f);
-    let r = if save {
-        s.mName.with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file)).unwrap_or(0)
-    } else {
-        s.mName.with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file)).unwrap_or(0)
-    };
+    let r = if save { s.mName.save(&mut cpp_file) } else { s.mName.load(&mut cpp_file) };
     if r != 0 {
         r
     } else if save {
@@ -192,16 +188,8 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
                 pl.objects.mShadeColor.blue = c.blue * 0.6;
                 0
             }
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl
-                .names
-                .mName
-                .with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut ee_base::fs::CppFile(f)))
-                .unwrap_or(0),
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl
-                .names
-                .mName
-                .with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut ee_base::fs::CppFile(f)))
-                .unwrap_or(0),
+            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl.names.mName.load(&mut ee_base::fs::CppFile(f)),
+            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl.names.mName.save(&mut ee_base::fs::CppFile(f)),
             #[allow(clippy::unnecessary_cast)]
             EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
                 (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32

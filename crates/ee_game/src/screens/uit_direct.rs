@@ -178,8 +178,7 @@ pub(crate) enum Rec {
     SelectUnits = 20,
     /// `EEUnitClass::mName`
     ClassName = 21,
-    /// `EEUnitClassUpgrade::mName`
-    UpgradeName = 22,
+    // 22: an upgrade's name (the upgrade's own text, read by id since the simids lane)
     /// `EEUIFMainGame::mStrings`
     MainFormStrings = 23,
 }

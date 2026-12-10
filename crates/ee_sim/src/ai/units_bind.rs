@@ -1106,7 +1106,8 @@ fn lua_players(l: LuaCtx<'_>) -> i32 {
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
-        set_str(l, c"name", other.player().names.mName.as_obj().as_cstr());
+        let name = std::ffi::CString::new(other.player().names.mName.bytes_vec()).unwrap_or_default();
+        set_str(l, c"name", &name);
         // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
         let color = other.color();
         set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as i32);

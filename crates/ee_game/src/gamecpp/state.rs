@@ -224,7 +224,7 @@ fn set_player_name_from_slot(pl: P, slot: P) {
         0,
     );
     let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
-    names.mName.as_obj().assign(wstr::obj(slot + name_off));
+    names.mName.assign_bytes(&wstr::bytes(slot + name_off));
 }
 
 /// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).

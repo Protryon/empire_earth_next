@@ -127,7 +127,7 @@ fn wonder_started_chat(unit: usize, target: usize) {
     let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
     let pl = rec::unit_player(unit);
-    let pl_name = rec::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().bytes().to_vec();
+    let pl_name = rec::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.bytes_vec();
     let out = c_format(fmt.bytes(), &[Arg::Text(&pl_name), Arg::Text(name.bytes())]);
     wstr::add_chat_text(&out);
     wstr::free_wide(&mut fmt);
@@ -717,7 +717,7 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 let msg = UB_SCRATCH.with(|s| s.borrow().message.clone());
                 wstr::add_chat_line(
                     crate::gamecpp::pcolor(pl),
-                    &wstr::bytes(crate::gamecpp::player_name(pl)),
+                    &crate::gamecpp::player_name(pl),
                     &msg,
                     wstr::chat_time().wrapping_mul(2),
                     0,

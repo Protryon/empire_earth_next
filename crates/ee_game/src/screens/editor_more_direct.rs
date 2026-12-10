@@ -449,10 +449,7 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 EE_SCREENS_SEPL_OP_NAME_TO_EDIT => crate::screens::editor_direct::edit_set_text(c, &name.bytes_vec()),
                 EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
                     let line = crate::screens::editor_direct::edit_line(c);
-                    let mut obj = name.as_obj();
-                    // SAFETY: the player's live name
-                    unsafe { crate::screens::editor_trigx_ffi::wide_set(&mut obj, &line) };
-                    *name = ee_sim::units::player_objects::UWideStringHandle::from_ptr(obj.rec);
+                    name.assign_bytes(&line);
                 }
                 _ => {
                     let text = direct::c_text(&name.bytes_vec());

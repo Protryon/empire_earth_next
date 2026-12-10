@@ -87,8 +87,6 @@ pub struct EeGfxObjectLayout {
     /// `EEGraphicObject`'s use count base (`EeDataMediaUse`); `EEGraphicEffect::mNumLoads` (geffect_table.rs)
     pub gobj_media_use: u64,
     pub geffect_num_loads: u64,
-    /// `EEUnitClassUpgrade::mName` (the stats' `UWideString` name)
-    pub stats_name: u64,
 }
 
 static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();

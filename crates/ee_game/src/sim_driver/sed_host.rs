@@ -720,12 +720,11 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 /// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
-    use ee_base::ustring::EeUWideString;
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::lists::*;
     use ee_sim::scenario::store;
-    use ee_sim::units::player_objects::UWideStringHandle;
+    use ee_sim::wide_text::WideText;
     use ee_sim::world::unit_arrays::VecMember;
     let e = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
@@ -733,13 +732,9 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
     let bytes = || s.map_or(&[][..], CStr::to_bytes);
     // `*string = s` (`operator=(const char*)`)
-    let set_text = |w: &mut UWideStringHandle| w.assign_bytes(bytes());
+    let set_text = |w: &mut WideText| w.assign_bytes(bytes());
     // `*string = UWideString(s)`
-    let set_wide = |w: &mut UWideStringHandle| {
-        let mut t = EeUWideString::from_bytes(bytes());
-        w.with_record_mut(|r| r.assign_from(&t));
-        t.free_buffer();
-    };
+    let set_wide = |w: &mut WideText| w.assign_bytes(bytes());
     let mgr_id = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
     let at = |list: u32| {
         store::with_manager(mgr_id(), |mgr| {

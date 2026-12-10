@@ -1022,8 +1022,9 @@ impl FillHost for GameFill<'_> {
         list_unit(out).set_name(&[]);
     }
     fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        let stats = ee_sim::ids::StatsHandle::opt_raw(self.unit_rec(unit).unit.mStats);
-        list_unit(out).set_name(&super::wstr::bytes(stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET));
+        let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
+        let name = ee_sim::world::unit_class_upgrade::with_upgrade(stats, |u| u.name().bytes_vec()).unwrap_or_default();
+        list_unit(out).set_name(&name);
     }
     fn select(&mut self, out: *mut EeGfxFillUnit) {
         super::ro_lists::select_unit(std::ptr::from_mut(list_unit(out)) as usize);
@@ -1034,7 +1035,7 @@ impl FillHost for GameFill<'_> {
     fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
         let Some(p) = self.player_rec(player) else { return };
         let bytes = if !p.is_human() && !p.civilization.mUnchanged {
-            p.civilization.mName.as_obj().bytes().to_vec()
+            p.civilization.mName.bytes_vec()
         } else {
             p.names.mName.bytes_vec()
         };
