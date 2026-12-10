@@ -298,6 +298,19 @@ pub struct TextureStage {
     pub alpha_mode: StageOp,
 }
 
+impl TextureStage {
+    /// The stage GE's modes ask for (`GETStage`'s colour and alpha operations, addressing and MIP bias; the bias
+    /// clamped as GX clamped it).
+    pub fn from_ge(color_mode: u32, alpha_mode: u32, addressing: u32, mip_map_bias: f32) -> TextureStage {
+        TextureStage {
+            mip_map_bias: mip_map_bias.clamp(-16.0, 15.99),
+            address_mode: AddressMode::from_ge(addressing),
+            color_mode: StageOp::from_ge(color_mode),
+            alpha_mode: StageOp::from_ge(alpha_mode),
+        }
+    }
+}
+
 impl Default for TextureStage {
     fn default() -> Self {
         TextureStage {
@@ -336,13 +349,61 @@ impl MaterialTexture {
 }
 
 /// The renderer's animated textures, by id: what materials hold (a material takes a texture once, the draws then
-/// change the frame it shows).
+/// change the frame it shows). The ones the renderer loaded itself ([`AnimatedTextures::insert_loaded`]) are found
+/// again by their cache name while a load of them is not released, as GE's texture manager cached its textures: a
+/// name's first load decides its files for every later load of it, until its last user releases it.
 #[derive(Default)]
 pub struct AnimatedTextures {
     table: Table<AnimatedTexture>,
+    /// The loaded textures in use by cache name: the texture and its uses (the loads not released since).
+    loaded: HashMap<String, (AnimatedTextureId, u32)>,
+    /// Every loaded texture's cache name and first frame's load (kept for the session, as the textures are).
+    files: HashMap<AnimatedTextureId, (String, TextureLoad)>,
 }
 
 impl AnimatedTextures {
+    /// The texture loaded as `name` (a cache name: `texture_files::texture_stem`) and not released by all its users,
+    /// if any: one more use of it.
+    pub fn use_loaded(&mut self, name: &str) -> Option<AnimatedTextureId> {
+        let (texture, uses) = self.loaded.get_mut(name)?;
+        *uses += 1;
+        Some(*texture)
+    }
+
+    /// A texture of `frames` loaded as `name` (its first frame's load `load`), showing frame 0, sampled as `stage`:
+    /// its first use, found again by [`AnimatedTextures::use_loaded`].
+    pub fn insert_loaded(
+        &mut self,
+        name: &str,
+        load: TextureLoad,
+        frames: Vec<Option<TextureId>>,
+        stage: TextureStage,
+    ) -> AnimatedTextureId {
+        let texture = self.insert(frames, 0, stage);
+        self.loaded.insert(name.to_owned(), (texture, 1));
+        self.files.insert(texture, (name.to_owned(), load));
+        texture
+    }
+
+    /// One use of a loaded texture released: after its last, its name is loaded again by the next load (the id
+    /// stays valid for whoever still holds it).
+    pub fn release_loaded(&mut self, texture: AnimatedTextureId) {
+        let Some((name, _)) = self.files.get(&texture) else { return };
+        if let Some((held, uses)) = self.loaded.get_mut(name.as_str()) {
+            if *held == texture {
+                *uses -= 1;
+                if *uses == 0 {
+                    self.loaded.remove(name.as_str());
+                }
+            }
+        }
+    }
+
+    /// The cache name and first frame's load a texture was loaded as (None: not loaded by the renderer).
+    pub fn loaded_as(&self, texture: AnimatedTextureId) -> Option<(&str, TextureLoad)> {
+        self.files.get(&texture).map(|(name, load)| (name.as_str(), *load))
+    }
+
     /// A texture of `frames`, showing `frame`, sampled as `stage`.
     pub fn insert(&mut self, frames: Vec<Option<TextureId>>, frame: u32, stage: TextureStage) -> AnimatedTextureId {
         self.table.insert(AnimatedTexture { frames, frame, stage })

@@ -83,14 +83,7 @@ pub unsafe fn ge_texture(texture: ee_render::gfx::raster::EeGfxGeTexture) -> ee_
                     // for again at its next use
                     let id = with_renderer(|r| {
                         let (textures, animated) = r.texture_tables();
-                        let frames: Vec<_> = animation
-                            .frames
-                            .iter()
-                            .map(|(name, load)| textures.named(name, *load, || live::model_texture_png(name)))
-                            .collect();
-                        if frames.iter().all(Option::is_none) {
-                            return None;
-                        }
+                        let frames = live::decode_frames(textures, &animation.frames)?;
                         Some(match held {
                             Some(m) if animated.refill(m.texture, frames.clone()) => m.texture,
                             _ => animated.insert(frames, frame, stage),
@@ -109,6 +102,43 @@ pub unsafe fn ge_texture(texture: ee_render::gfx::raster::EeGfxGeTexture) -> ee_
         };
         ee_render::gfx::raster::EeGfxTexture::new(resolve())
     }
+}
+
+/// The renderer's texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load` asks, sampled
+/// with the stage it asks for: the raster table's `load_texture` (R4.5b step 5 part 2: the texture manager's
+/// `LoadTexture` and stage settings made by the renderer, no GE texture). See [`load_animated`].
+pub fn load_texture(
+    name: &str,
+    load: &ee_render::gfx::raster::EeGfxTextureLoad,
+) -> ee_render::gfx::raster::EeGfxTexture {
+    let texture = load_animated(name, load).map(ee_render::renderer::textures::MaterialTexture::current);
+    ee_render::gfx::raster::EeGfxTexture::new(texture)
+}
+
+/// The renderer's animated texture `name` loaded as `load` asks, sampled with the stage it asks for. Its files and
+/// loads are `texture_files::texture_files`' choice on the data path with the game's texture pack; a name loaded
+/// before and not released by all its users is the same texture (its first load decides its files), its stage set
+/// again. Each load is a use [`release_loaded`] gives back. None when its file is not found.
+pub fn load_animated(
+    name: &str,
+    load: &ee_render::gfx::raster::EeGfxTextureLoad,
+) -> Option<ee_render::renderer::textures::AnimatedTextureId> {
+    #[cfg(not(test))]
+    return live::load_animated(name, load);
+    #[cfg(test)]
+    {
+        let _ = (name, load);
+        None
+    }
+}
+
+/// One use of a texture [`load_animated`] loaded given back: after its last, its name is loaded again by the next
+/// load.
+pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId) {
+    #[cfg(not(test))]
+    ee_render::gx::ffi::with_renderer(|r| r.animated_textures_mut().release_loaded(texture));
+    #[cfg(test)]
+    let _ = texture;
 }
 
 /// Records a model draw of the active scene (`model_draw(model, detail)`). Returns `false` when no scene block is
@@ -264,13 +294,14 @@ mod live {
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::smallobj::{ee_ge_mat_color, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat};
-    use ee_render::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxTexture};
+    use ee_render::gfx::raster::{EeGfxGeTexture, EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
     use ee_render::gx::ffi::with_renderer;
     use ee_render::renderer::gltf_mesh::{LoadedModel, LoadedNode};
     use ee_render::renderer::model_store::{BaseMaterial, MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::models::MeshKey;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
-    use ee_render::renderer::textures::TextureStage;
+    use ee_render::renderer::texture_files::{self, TextureRequest};
+    use ee_render::renderer::textures::{AnimatedTextureId, TextureId, TextureLoad, TextureStage, Textures};
     use ee_render::renderer::{Pass, RecordTarget};
 
     use crate::gamecpp::{global_objects, rast, render_object, ro_views};
@@ -394,6 +425,50 @@ mod live {
 
     /// A model's texture as the classic loads it: `<name>.png` (and its frames) on the data path, as named or by its
     /// file name alone; logged once when not found (it is then drawn untextured).
+    /// A texture's frames decoded by file name (each with its load); None when none of them is found (the texture is
+    /// not kept, so it is looked for again at its next use).
+    pub(super) fn decode_frames(
+        textures: &mut Textures,
+        frames: &[(String, TextureLoad)],
+    ) -> Option<Vec<Option<TextureId>>> {
+        let decoded: Vec<_> =
+            frames.iter().map(|(name, load)| textures.named(name, *load, || model_texture_png(name))).collect();
+        decoded.iter().any(Option::is_some).then_some(decoded)
+    }
+
+    /// [`super::load_animated`].
+    pub(super) fn load_animated(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId> {
+        let stage = TextureStage::from_ge(load.color_mode, load.alpha_mode, load.addressing, load.mip_bias);
+        let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
+        with_renderer(|r| {
+            let id = r.animated_textures_mut().use_loaded(cache_name)?;
+            r.animated_textures_mut().set_stage(id, stage);
+            Some(id)
+        })
+        .or_else(|| {
+            let request = TextureRequest {
+                pixel_depth: load.pixel_depth,
+                has_alpha: load.has_alpha,
+                mip_maps: load.mip_maps,
+                drop_levels: load.mip_levels_to_drop as i32,
+                frame_format: load.frame_format,
+                use_pack: true,
+            };
+            let pack = texture_files::with_pack(|p| p.clone());
+            let path = crate::gamecpp::globals::get!(gDataPath) as usize;
+            let files = texture_files::texture_files(name, &request, &pack, |file| {
+                let (_, found) = ee_render::openformats::find::find_texture_in_path(path, file.as_bytes());
+                found.map(|png| png.frames.len() as u32)
+            })?;
+            let (_, first) = files.frames[0];
+            with_renderer(|r| {
+                let (textures, animated) = r.texture_tables();
+                let frames = decode_frames(textures, &files.frames)?;
+                Some(animated.insert_loaded(&files.name, first, frames, stage))
+            })
+        })
+    }
+
     pub(super) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
         let path = crate::gamecpp::globals::get!(gDataPath) as usize;
         let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);

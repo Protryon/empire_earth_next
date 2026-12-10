@@ -10,13 +10,11 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::EeGfxOpacityHost;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::raster::{
-    EeGfxGeTexture, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
-};
+use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture};
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
-    ee_gamecpp_ro_load_texture, ee_gamecpp_ro_rear_clipping, ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
+    ee_gamecpp_ro_rear_clipping, ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
 use super::P;
@@ -46,9 +44,6 @@ fn screen_point(point: *const Ge3DPoint, x: *mut f32, y: *mut f32) {
 }
 fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
     ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
-}
-fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxGeTexture {
-    ee_gamecpp_ro_load_texture(name, super::records::ref_of(load))
 }
 fn draw_sky(_model: EeGfxModel, _sorted: bool) -> i32 {
     0
@@ -118,7 +113,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_yaw,
     screen_point,
     draw_text,
-    load_texture,
+    load_texture: super::ro_models::load_texture,
     screen_line: ee_gamecpp_ro_screen_line,
     rear_clipping: ee_gamecpp_ro_rear_clipping,
     draw_sky,
