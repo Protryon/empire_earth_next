@@ -374,12 +374,11 @@ pub enum EeGeVaField {
 
 /// `new GEVertexArray(type, count)`: type 1 coloured, any other standard (the rasterizer makes only 0 and 1).
 pub fn ee_ge_va_new(kind: u32, size: u32) -> *mut EeGeVertexArray {
-    let a = Box::into_raw(Box::new(if kind == 1 {
+    Box::into_raw(Box::new(if kind == 1 {
         EeGeVertexArray::Color(StdColorVertexArray::new(size))
     } else {
         EeGeVertexArray::Standard(StandardVertexArray::new(size))
-    }));
-    a
+    }))
 }
 
 /// # Safety
