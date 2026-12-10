@@ -2537,7 +2537,7 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 /// `mTileNode` for `EE_UNITS_CK_NEXT_UNIT`).
 pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_cloak::*;
-    use crate::world::unit_arrays::{mut_at, ref_at};
+    use crate::world::unit_arrays::mut_at;
     let o = U(a);
     let v = match op {
         EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
@@ -2593,8 +2593,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         }
         EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
         EE_UNITS_CK_FIRST_UNIT => crate::world::game_hooks::world_units_first() as i64,
-        // SAFETY: a live record (host contract, unverified: census-laundering.md)
-        EE_UNITS_CK_NEXT_UNIT => *unsafe { ref_at::<usize>(o.tile_node() as usize) } as i64,
+        EE_UNITS_CK_NEXT_UNIT => rec::tile_node_links(o.tile_node()).0 as i64,
         EE_UNITS_CK_TILE_X => with_unit(a, |u| long(u.rts.mTileX)).unwrap_or(0),
         EE_UNITS_CK_TILE_Y => with_unit(a, |u| long(u.rts.mTileY)).unwrap_or(0),
         EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,

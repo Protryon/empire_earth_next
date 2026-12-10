@@ -43,11 +43,7 @@ fn waypoint_count(unit: u64) -> usize {
 }
 
 /// The answer of the goals' host's statement `op` when its member's body is Rust (None: the C++ host's).
-///
-/// # Safety
-/// As [`crate::units::host_fwd::preload_post`]: `gDataPreLoading` is initialized when
-/// `EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS` is dispatched.
-pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
     {
         Some(match op {
             // units round 20 (fork C): the unit's Dereference (its count, cu_fwd_view.rs) and the owner's patrol group
