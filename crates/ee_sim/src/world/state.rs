@@ -12,6 +12,7 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
+use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable};
 use crate::geom::collision::CollisionStore;
@@ -77,6 +78,8 @@ pub struct World {
     ghosts: HashMap<u64, Box<GhostObj>>,
     /// Owned air traffic controllers (`EEAirTrafficControl`), addressed by generational [`AtcId`].
     atcs: Arena<AtcId, EeUnitsAtc>,
+    /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
+    ai_units_states: Arena<UnitsStateId, UnitsState>,
 
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
@@ -102,6 +105,7 @@ impl Default for World {
             doppelgangers: HashMap::new(),
             ghosts: HashMap::new(),
             atcs: Arena::new(),
+            ai_units_states: Arena::new(),
             tick_count: 0,
         }
     }
@@ -607,6 +611,16 @@ impl World {
     /// Mutable access to the owned air-traffic-control arena.
     pub fn atcs_mut(&mut self) -> &mut Arena<AtcId, EeUnitsAtc> {
         &mut self.atcs
+    }
+
+    /// Shared access to the owned AI per-unit state arena.
+    pub fn ai_units_states(&self) -> &Arena<UnitsStateId, UnitsState> {
+        &self.ai_units_states
+    }
+
+    /// Mutable access to the owned AI per-unit state arena.
+    pub fn ai_units_states_mut(&mut self) -> &mut Arena<UnitsStateId, UnitsState> {
+        &mut self.ai_units_states
     }
 }
 
