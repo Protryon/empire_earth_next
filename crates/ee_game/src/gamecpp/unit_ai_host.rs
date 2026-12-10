@@ -816,8 +816,8 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     use ee_sim::units::ghost_body::*;
     use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;
     use ee_sim::units::ghost_more::{EE_UNITS_GHOST_M_CLASS_NAME, EE_UNITS_GHOST_M_START_FRAME};
-    let ghost = core::ptr::with_exposed_provenance_mut::<c_void>(ghost as usize);
-    let g_fields = || rec::at_head_mut::<ee_sim::units::obj_fields::EeUnitsGhostFields>(ghost as usize, 0);
+    // the ghost's record by value (`ghost` its id's `to_raw`; a gone one reads as the default)
+    let g_fields = || rec::ghost(ghost).map(|g| g.fields).unwrap_or_default();
     let ghost_model = || -> usize {
         let gf = g_fields();
         let pl = gf.mPlayer.raw() as u64;

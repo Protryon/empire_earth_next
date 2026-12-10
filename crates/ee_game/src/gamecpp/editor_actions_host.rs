@@ -413,9 +413,10 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         }
         EE_SCREENS_SEAX_READ_COUNT => SEAX.with(|s| s.borrow().read_count as isize),
         EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
-            let src = (p as usize + core::mem::size_of::<ee_sim::units::obj_fields::EeUnitsGhostFields>())
-                as *const GeTransformation;
-            *(t as *mut GeTransformation) = *src;
+            // `p` is the ghost's id (`EE_SCREENS_SEAX_GHOST`'s `to_raw`)
+            if let Some(g) = rec::ghost(p as u64) {
+                *(t as *mut GeTransformation) = g.transformation;
+            }
             0
         }
         EE_SCREENS_SEAX_CLOSEST_TILE => {
