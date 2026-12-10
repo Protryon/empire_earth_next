@@ -10,7 +10,6 @@ use std::ffi::c_void;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataGraphicObjectFields;
 
-use crate::ge::modobj::info_of;
 use crate::gfx::effect_reads::{layout, Gobj};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
@@ -19,6 +18,7 @@ use crate::gfx::rfil::{slice, EeGfxListGhost, EeGfxListUnit, EeGfxRfilFrame, EeG
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
+use ee_sim::geom::model_handle::ModelHandle;
 
 /// `kUnitTypeWaypoint`.
 const UNIT_TYPE_WAYPOINT: u64 = 0x104;
@@ -32,8 +32,9 @@ fn object_fields(object: usize) -> EeDataGraphicObjectFields {
     rd(object, layout().gobj_fields as usize)
 }
 
-fn object_word(object: usize, off: u64, i: usize) -> usize {
-    rd(object, off as usize + i * std::mem::size_of::<usize>())
+/// A graphic object's model member's element `i` (`mModels[i]`, `mModel`).
+fn object_model(object: usize, off: u64, i: usize) -> Option<ModelHandle> {
+    rd(object, off as usize + i * std::mem::size_of::<Option<ModelHandle>>())
 }
 
 fn color(c: [f32; 3]) -> EeGfxColor {
@@ -46,20 +47,15 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
     let g = layout();
     let object = u.source as usize;
     let animation = u.animation as usize;
-    let model = object_word(object, g.gobj_models, animation);
+    let model = object_model(object, g.gobj_models, animation);
     let fields = object_fields(object);
-    let center = if model == 0 {
-        Ge3DPoint::default()
-    } else {
-        // SAFETY: a live model (its record's centre)
-        unsafe { info_of(model) }.center
-    };
+    let center = if model.is_some() { crate::gfx::effect_reads::model_center(model) } else { Ge3DPoint::default() };
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
         object: object as EeGfxObject,
-        model: EeGfxModel::ge_at(model),
+        model: EeGfxModel::loaded(model),
         texture: EeGfxTexture::loaded(Gobj(object).texture(animation)),
         center,
         bar: rd(object, g.gobj_bar as usize),
@@ -102,7 +98,7 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
     let object2 = u.source2 as usize;
     if object2 != 0 {
         r.object2 = object2 as EeGfxObject;
-        r.model2 = EeGfxModel::ge_at(object_word(object2, g.gobj_model, 0));
+        r.model2 = EeGfxModel::loaded(object_model(object2, g.gobj_model, 0));
         r.texture2 = EeGfxTexture::loaded(Gobj(object2).shared_texture());
         r.drawn2 = object_fields(object2).mIsDrawn;
     }
@@ -117,7 +113,7 @@ fn object_record(s: &EeGfxFillObject) -> EeGfxRenderObject {
     let fields = object_fields(object);
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-        model: EeGfxModel::ge_at(object_word(object, g.gobj_models, index)),
+        model: EeGfxModel::loaded(object_model(object, g.gobj_models, index)),
         texture: EeGfxTexture::loaded(Gobj(object).texture(index)),
         bar: rd(object, g.gobj_bar as usize),
         alpha_ref: fields.mAlphaReference,

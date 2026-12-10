@@ -175,8 +175,6 @@ pub struct EeGfxEffectWorld {
     /// `EEGraphicEffect::Get(index)` and `GetCount()`
     pub graphic_effect_by_id: fn(id: u32) -> u64,
     pub graphic_effect_count: fn() -> u32,
-    /// a `GEModel`'s `Dereference`
-    pub model_release: fn(model: u64),
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
     pub media_unload: fn(object: u64),
@@ -364,9 +362,9 @@ pub fn ee_gfx_effect_begin(e: EffectPtr, kind: i32) {
 /// renderer.
 fn release_model(m: EeGfxModel) {
     match m {
-        EeGfxModel::Ge(p) if !p.is_null() => (world().model_release)(p as u64),
+        EeGfxModel::Loaded(h) => crate::model_cache::cache().dereference(h),
         EeGfxModel::Built(id) => crate::gfx::raster_direct::dereference_built(id),
-        EeGfxModel::Ge(_) => {}
+        EeGfxModel::None => {}
     }
 }
 
@@ -2052,7 +2050,7 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
         resolve_texture(Gobj(self.queued.graphic_object as usize).texture(index as usize))
     }
     fn object_model(&mut self) -> EeGfxModel {
-        EeGfxModel::ge_at(Gobj(self.queued.graphic_object as usize).shared_model())
+        EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).shared_model())
     }
     fn draw_blood(&mut self) -> bool {
         (world().answers2d.draw_blood)(std::ptr::null_mut())
@@ -2111,7 +2109,7 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
         0
     }
     fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::ge_at(Gobj(self.queued.graphic_object as usize).shared_model())
+        EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).shared_model())
     }
     fn texture(&mut self) -> EeGfxTexture {
         resolve_texture(Gobj(self.queued.graphic_object as usize).texture(0))
@@ -2123,10 +2121,10 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
         debug_assert!(false, "DrawPass2..6 invoked 3D follow_unit");
     }
     fn model_at(&mut self, index: u32) -> EeGfxModel {
-        EeGfxModel::ge_at(Gobj(self.queued.graphic_object as usize).model(index as usize))
+        EeGfxModel::loaded(Gobj(self.queued.graphic_object as usize).model(index as usize))
     }
     fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
-        EeGfxModel::ge_at(Gobj(self.queued.unit_model as usize).model(index as usize))
+        EeGfxModel::loaded(Gobj(self.queued.unit_model as usize).model(index as usize))
     }
     fn volcano_model(&mut self) -> EeGfxModel {
         self.queued.volcano_model

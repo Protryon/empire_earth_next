@@ -1823,7 +1823,7 @@ pub(crate) fn cu_model_new(cu: usize) {
     x.model_bounds(model);
     let raw = match model {
         EeGfxModel::Built(id) => id.to_raw(),
-        EeGfxModel::Ge(_) => 0,
+        EeGfxModel::None | EeGfxModel::Loaded(_) => 0,
     };
     with_rec!(cu, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |f| f.mModel = raw);
 }
@@ -1983,7 +1983,7 @@ pub(crate) fn cur_t_has_model(ctx: usize) -> bool {
     let gobj = crate::gamecpp::gameops_direct::un_get_model(cursor_read(ctx).target as usize, &[], &[]) as usize
         as *const crate::preload_media::EeGameGraphicObject;
     // SAFETY: live graphic object's `mModel`
-    unsafe { !(*gobj).mModel.is_null() }
+    unsafe { (*gobj).mModel.is_some() }
 }
 
 pub(crate) fn cur_t_default_point(ctx: usize, point: crate::screens::game_cpp::EeScreensShimF32Out) {

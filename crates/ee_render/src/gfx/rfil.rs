@@ -19,9 +19,9 @@ use ee_base::math::types::GeTransformation;
 use ee_sim::world::ClassView;
 
 use crate::ge::cppobj;
-use crate::ge::modobj::info_of;
 use crate::gfx::effect_reads::layout;
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
+use ee_sim::geom::model_handle::ModelHandle;
 
 /// The record's tag ('RFIL').
 pub const EE_GFX_RFIL_TAG: u32 = 0x4c49_4652;
@@ -61,11 +61,11 @@ pub struct EeGfxListUnit {
     pub air: bool,
     pub health_bars: Vec<f32>,
     pub turret_angles: Vec<f32>,
-    pub turret_models: Vec<usize>,
+    pub turret_models: Vec<Option<ModelHandle>>,
     pub orbital_angles: Vec<f32>,
-    pub orbital_models: Vec<usize>,
+    pub orbital_models: Vec<Option<ModelHandle>>,
     pub wheel_angles: Vec<f32>,
-    pub wheel_models: Vec<usize>,
+    pub wheel_models: Vec<Option<ModelHandle>>,
     pub name: Vec<u8>,
 }
 
@@ -346,12 +346,9 @@ fn object_name(object: usize) -> u32 {
     text32(c_text(unsafe { cppobj::str_text(file) }))
 }
 
-fn model_name(model: usize) -> u32 {
-    if model == 0 {
-        return 0;
-    }
-    // SAFETY: a live model (its record's name)
-    text32(Some(&unsafe { info_of(model) }.name))
+fn model_name(model: Option<ModelHandle>) -> u32 {
+    let Some(model) = model else { return 0 };
+    text32(Some(&crate::gfx::effect_reads::model_info(Some(model)).name))
 }
 
 fn class_name(world: &ee_sim::World, class: usize) -> u32 {
@@ -375,10 +372,11 @@ impl Ctx<'_> {
         d.u32(v.len() as u32);
         d.floats(v);
     }
-    fn model_vector(&self, d: &mut Digest<'_>, v: &[usize]) {
+    fn model_vector(&self, d: &mut Digest<'_>, v: &[Option<ModelHandle>]) {
         d.u32(v.len() as u32);
         for &m in v {
-            d.pointer(m, model_name(m));
+            // (a model's identity: its handle, as the original's address)
+            d.pointer(ModelHandle::raw_of(m) as usize, model_name(m));
         }
     }
     fn unit_digest(&self, w: &mut Writer, unit: &EeGfxListUnit) -> u64 {

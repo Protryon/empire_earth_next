@@ -879,7 +879,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
         logical: (size, size),
     };
 
-    // Load glTF directly into MeshTable (no GEModel / EeGeModel::mesh_data!)
+    // Load glTF directly into MeshTable (no model cache meshes)
     let bytes = multi_material_hierarchy_gltf();
     let mut meshes = MeshTable::default();
     let mut textures = Textures::default();

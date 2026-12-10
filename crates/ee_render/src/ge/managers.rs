@@ -1,8 +1,8 @@
-//! The management logic of `GETextureManager` and `GEModelManager` (`GETextureManager.cpp`, `GEModelManager.cpp`):
+//! The management logic of `GETextureManager` and the model cache (`GETextureManager.cpp`, `GEModelManager.cpp`):
 //! the surface description a texture description asks for, the reference-count decision of a removal, and the names
 //! of made textures and created models. A texture's cache name and the texture pack (its settings, a texture's name
 //! in it, a load's MIP decisions) are the renderer's (`renderer::texture_files`, R4.5b step 5). The managers themselves (their caches, locks and
-//! methods) are whole Rust objects since R4.3's seventh part: `manobj.rs` and `texobj.rs`.
+//! methods) are whole Rust objects: `texobj.rs` since R4.3's seventh part, the models' `model_cache.rs` since R4.5b step 6.
 //!
 //! Not simulation code: the graphics thread and the UI load media.
 
@@ -83,6 +83,22 @@ pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> 
         Some(k) => map.range::<[u8], _>((Excluded(k), Unbounded)).next(),
     }
     .map(|(k, v)| (k.clone(), *v))
+}
+
+/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without a
+/// stream).
+///
+/// # Safety
+/// `file` is a live `FSFileSpec`.
+pub unsafe fn write_dump(file: usize, text: &[u8]) {
+    extern "C" {
+        fn fputs(s: *const c_char, stream: *mut std::ffi::c_void) -> std::ffi::c_int;
+    }
+    let stream = ee_base::fs::CppFile(file as *mut std::ffi::c_void).as_file().as_spec().stream;
+    if !stream.is_null() {
+        let text = c_string(text);
+        fputs(text.as_ptr().cast(), stream);
+    }
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);

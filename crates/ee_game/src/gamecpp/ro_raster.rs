@@ -143,7 +143,7 @@ fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
     crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
 }
 /// `unit->GetModel()->mModels[index]`.
-fn unit_model_part(unit: u64, index: u32) -> usize {
+fn unit_model_part(unit: u64, index: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
     let object = crate::gamecpp::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
     ee_render::gfx::effect_reads::Gobj(object).model(index as usize)
 }

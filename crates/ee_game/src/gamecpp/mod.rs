@@ -317,8 +317,6 @@ enum HostCmd<'a> {
     TsSectionFree(P),
     #[cfg_attr(test, allow(dead_code))]
     TsEventFree(P),
-    ModParent(usize),
-    ModInfo(usize, &'a mut Option<std::sync::Arc<ee_render::openformats::model_info::ModelInfo>>),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
@@ -339,7 +337,7 @@ enum HostCmd<'a> {
     UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
     TechSumCosts(P, i32, i32, *mut i32),
     NewFullOptions(*const ee_sim::app::options_fields::EeAppOptionsFields, P),
-    TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, *const std::ffi::c_void, i32),
+    TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, Option<ee_sim::geom::model_handle::ModelHandle>, i32),
     UwideFileIo(*mut std::ffi::c_void, P, bool),
     #[cfg(not(test))]
     UiPost(u32, usize),
@@ -462,13 +460,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             }
             HostCmd::TsEventFree(ev) => {
                 ee_base::ts::ee_ts_event_free(core::ptr::with_exposed_provenance_mut(ev));
-                0
-            }
-            HostCmd::ModParent(model) => {
-                (*cppobj_counted::<ee_render::ge::modobj::EeGeModel>(model)).parent_handle() as isize
-            }
-            HostCmd::ModInfo(model, out) => {
-                *out = Some(std::sync::Arc::clone((*cppobj_counted::<ee_render::ge::modobj::EeGeModel>(model)).info()));
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
@@ -646,7 +637,7 @@ pub(crate) fn new_full_options(opts: *const ee_sim::app::options_fields::EeAppOp
 }
 pub(crate) fn tags_find(
     tags: *const ee_render::gfx::tags::EeGfxGraphicTags,
-    model: *const std::ffi::c_void,
+    model: Option<ee_sim::geom::model_handle::ModelHandle>,
     tag_type: i32,
 ) -> u64 {
     exec_host(HostCmd::TagsFind(tags, model, tag_type)) as usize as u64
@@ -1526,18 +1517,6 @@ pub(crate) fn free_boxed_slice<T>(ptr: *mut T, len: usize) {
         // SAFETY: `ptr` was created from `Box<[T]>` of length `len`
         unsafe { drop(Box::from_raw(core::ptr::slice_from_raw_parts_mut(ptr, len))) };
     }
-}
-
-/// The record of a live `GEModel` handle's model (R4.5b step 4: its facts as loaded).
-pub(crate) fn model_info(model: usize) -> std::sync::Arc<ee_render::openformats::model_info::ModelInfo> {
-    let mut out = None;
-    exec_host(HostCmd::ModInfo(model, &mut out));
-    out.unwrap_or_else(ee_render::openformats::model_info::ModelInfo::constructed)
-}
-
-/// The parent of a live `GEModel` handle (`GetParentModel()`: the handle the simulation walks; 0 for a root).
-pub(crate) fn model_parent(model: usize) -> usize {
-    exec_host(HostCmd::ModParent(model)) as usize
 }
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).

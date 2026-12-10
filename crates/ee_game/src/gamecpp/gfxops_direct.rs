@@ -127,7 +127,6 @@ mod imp {
     use ee_render::ge::light::{
         ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
     };
-    use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
     use ee_render::ge::smallobj::ee_ge_win_size;
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
@@ -260,10 +259,6 @@ mod imp {
         ge::rs(rasterizer(), screen).render_target as usize
     }
 
-    fn model(m: P) -> *mut EeGeModel {
-        super::super::cppobj_counted(m)
-    }
-
     pub(crate) fn show_all_backgrounds(show: bool) {
         use crate::screens::main_form as mf;
         let which = if show { mf::EE_SCREENS_MF_DO_SHOW_BACKGROUNDS } else { mf::EE_SCREENS_MF_DO_HIDE_BACKGROUNDS };
@@ -343,7 +338,7 @@ mod imp {
             Box<ee_render::gfx::ro_units::EeGfxUnitsScene<'a>>,
             bool,
         ),
-        WeaponTagChain(P, usize, u32, &'a mut [f32; 3], &'a mut Vec<[f32; 16]>),
+        WeaponTagChain(ee_sim::geom::model_handle::ModelHandle, usize, u32, &'a mut [f32; 3], &'a mut Vec<[f32; 16]>),
     }
 
     fn exec(cmd: GfxCmd<'_>) -> i64 {
@@ -394,7 +389,9 @@ mod imp {
                     core::ptr::with_exposed_provenance_mut(file),
                     4,
                 ) as i64,
-                GfxCmd::GobjFrameCount(gobj, idx) => (*model(Gobj(gobj).model(idx))).info().frame_count() as i64,
+                GfxCmd::GobjFrameCount(gobj, idx) => {
+                    ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count() as i64
+                }
                 GfxCmd::ScreenInfo(dx7, out) => {
                     use ee_render::dx7::scrobj::{ee_dx7sc_flag, ee_dx7sc_mode, ee_dx7sc_mode_count, ee_dx7sc_name};
                     let name = rast::ustring_bytes(ee_dx7sc_name(dx7));
@@ -424,7 +421,7 @@ mod imp {
                 GfxCmd::WeaponTagChain(pt_model, frame, idx, pt_out, chain) => {
                     // the tag point's model's record: the point at the frame, then the internal transforms at the
                     // frame up its parents
-                    let info = (*model(pt_model)).info();
+                    let info = ee_render::gfx::effect_reads::model_info(Some(pt_model));
                     let local = info.tag_point(idx as usize, frame).unwrap_or_default();
                     *pt_out = [local.x, local.y, local.z];
                     for step in info.chain_at(frame) {
@@ -523,11 +520,7 @@ mod imp {
             if gobj.mTurretParts.first != gobj.mTurretParts.last {
                 input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
                 let mut part: u32 = 0;
-                if crate::preload_media::ee_preload_find_turret_part(
-                    ee_model as u64,
-                    point.mModel as usize as u64,
-                    &mut part,
-                ) == 0
+                if crate::preload_media::ee_preload_find_turret_part(ee_model as u64, Some(point.model), &mut part) == 0
                 {
                     input.turret = 1;
                     input.yaw = rec::cx(cx).mTurretAngles[part as usize];
@@ -536,8 +529,7 @@ mod imp {
                 input.kind = EE_COMBAT_WEAPON_KIND_POINT;
             }
             let frame = physical_frame(cx) as usize;
-            let pt_model = point.mModel as P;
-            exec(GfxCmd::WeaponTagChain(pt_model, frame, point.mIndex, &mut input.point, &mut chain));
+            exec(GfxCmd::WeaponTagChain(point.model, frame, point.index, &mut input.point, &mut chain));
             input.chain = chain.len() as i32;
         }
         let mut start = [0.0f32; 3];

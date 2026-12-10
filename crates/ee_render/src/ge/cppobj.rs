@@ -106,7 +106,7 @@ pub struct CppScreen {
     pub dx7: *mut c_void,
 }
 
-/// A C++ `GEVertexArray` (or `GEPolygonArray`; no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
+/// A C++ `GEVertexArray` (no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
 /// the layout): the GPU's vertices (indices), its Rust array (`vertarr.rs`).
 #[repr(C)]
 pub struct CppArray {
@@ -120,14 +120,6 @@ pub struct CppArray {
 /// `array` is a live vertex array.
 pub unsafe fn vertices(array: usize) -> *mut c_void {
     (*(array as *const CppArray)).data
-}
-
-/// A `GEPolygonArray*`'s indices (`GetIndices()`).
-///
-/// # Safety
-/// `array` is a live polygon array.
-pub unsafe fn indices(array: usize) -> *const u16 {
-    (*(array as *const CppArray)).data.cast::<u16>()
 }
 
 /// A `GEVertexArray*`'s `GetType()` (of its Rust array).
@@ -454,26 +446,6 @@ pub mod made {
         crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
     }
 
-    /// `new GEPolygonArray(count)`.
-    pub fn polygon_array_make(count: u32) -> *mut c_void {
-        let rust = crate::geval::vertarr::ee_ge_pa_new(count);
-        // SAFETY: fresh polygon array
-        let data = crate::geval::vertarr::ee_ge_pa_indices(unsafe { &mut *rust });
-        Box::into_raw(Box::new(CppArray { data: data.cast(), rust: rust.cast() })).cast()
-    }
-
-    /// `delete (GEPolygonArray*)p`.
-    ///
-    /// # Safety
-    /// `p` is NULL or from [`polygon_array_make`], not used again.
-    pub unsafe fn polygon_array_free(p: *mut c_void) {
-        if p.is_null() {
-            return;
-        }
-        let b = Box::from_raw(p.cast::<CppArray>());
-        crate::geval::vertarr::ee_ge_pa_destroy(b.rust.cast());
-    }
-
     unsafe extern "C" fn font_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
         crate::ge::smallobj::ee_ge_font_destroy(b.rust.cast());
@@ -507,33 +479,6 @@ pub mod made {
         let kind = ee_ref_kind(EeRefKind::GeFontBitmapRust, font_bitmap_free);
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
         (*b).rust = crate::ge::fbobj::ee_ge_fb_new(noop_fb_host, b.cast(), rasterizer, font, screen).cast();
-        b.cast()
-    }
-
-    unsafe extern "C" fn model_free(object: *mut c_void) {
-        let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::modobj::EeGeModel::destroy(b.rust.cast());
-    }
-
-    unsafe fn noop_mod_host(
-        _: *mut c_void,
-        _: crate::ge::modobj::EeGeModOp,
-        _: *mut c_void,
-        _: isize,
-        _: isize,
-        _: isize,
-    ) -> isize {
-        0
-    }
-
-    /// `new GEModel(manager)`.
-    ///
-    /// # Safety
-    /// `manager` is a live `GEModelManager*`.
-    pub unsafe fn model_make_empty(manager: *mut c_void) -> *mut c_void {
-        let kind = ee_ref_kind(EeRefKind::GeModelRust, model_free);
-        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        (*b).rust = crate::ge::modobj::ee_ge_mod_new(noop_mod_host, b.cast(), manager).cast();
         b.cast()
     }
 

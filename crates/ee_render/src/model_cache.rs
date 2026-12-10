@@ -117,6 +117,21 @@ impl NodeMesh {
         Some(&self.arrays[(*self.frames.get(frame)?)?])
     }
 
+    /// The levels of detail.
+    pub fn lod_count(&self) -> u32 {
+        self.lod_count
+    }
+
+    /// Level `lod`'s triangle indices (none where the file made none).
+    pub fn lod_indices(&self, lod: u32) -> Option<&[u16]> {
+        self.lods.get(lod as usize)?.as_deref()
+    }
+
+    /// Vertex `index`'s point at `frame` (none past the frames or the vertices, or for a frame without vertices).
+    pub fn point(&self, frame: usize, index: usize) -> Option<[f32; 3]> {
+        self.frame_array(frame)?.get(index).map(|v| v.point)
+    }
+
     /// Frame 0's points and texture coordinates as loaded (none without a frame-0 array): what the draws' vertex
     /// edits start from.
     pub fn frame0_vertices(&self) -> (Vec<[f32; 3]>, Vec<[f32; 2]>) {
@@ -750,6 +765,53 @@ fn insert_nodes(
         }
     }
     h
+}
+
+/// A placed model (`GEPhysicalModel`: a unit's or a picked object's): its location, its model (referenced while
+/// placed), its scale and its frame.
+#[derive(Clone, Copy, Debug)]
+pub struct PlacedModel {
+    pub location: ee_base::math::types::GeTransformation,
+    pub model: Option<ModelHandle>,
+    pub scale: f32,
+    pub frame: u32,
+}
+
+impl PlacedModel {
+    /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
+    /// (`physical::model_visible`: its bounding sphere against the planes, or its box against the orthographic
+    /// rectangle), at its frame's internal transform, bounding radius and box (the model's record). None without a
+    /// live model.
+    pub fn visible(&self, viewport: &crate::geval::viewport::GeViewport, orthographic: bool) -> Option<bool> {
+        let info = cache().info(self.model?)?;
+        let frame = &info.frames[self.frame as usize];
+        Some(crate::ge::physical::model_visible(
+            &self.location,
+            self.scale,
+            &frame.internal,
+            info.center,
+            frame.radius,
+            &frame.bbox,
+            viewport,
+            orthographic,
+        ))
+    }
+}
+
+/// `GEPhysicalModel::SetModel` (and its constructor's and destructor's): the model in `slot` given back
+/// (`Dereference`), `model` kept and referenced (none for none). The new model's collision geometry (NULL for none).
+pub fn set_placed_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
+    if let Some(old) = slot.take() {
+        cache().dereference(old);
+    }
+    *slot = model;
+    match model {
+        Some(m) => {
+            cache().reference(m);
+            cache().collision_id(m)
+        }
+        None => CollisionModelId::NULL,
+    }
 }
 
 /// The game's model cache (was `gModelManager`: the one manager the game made at its start-up). The tests' threads

@@ -1,5 +1,6 @@
-//! The model cache's tests: the stored meshes against the GE model's arrays they replace (the differential, while
-//! `modobj.rs` lives), the draws' lazy static registration against the eager one, the references and the walks.
+//! The model cache's tests: the draws' lazy static registration against the eager one, the references, the walks, the
+//! dump and the shared frames. (The stored meshes were pinned against the GE model's arrays by a differential on the
+//! commit that added the cache, fixtures and retail models, until the GE model went.)
 
 use super::*;
 use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons};
@@ -53,7 +54,7 @@ fn tank() -> CemModel {
         sub_models: Vec::new(),
     };
 
-    let root_cem = CemModel {
+    CemModel {
         result: 0,
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 2, frame: 2, sub_model: 1, lod: 2 }),
         name: b"tank_root".to_vec(),
@@ -100,11 +101,11 @@ fn tank() -> CemModel {
             },
         ],
         sub_models: vec![child_cem],
-    };
-    root_cem
+    }
 }
 
-fn hierarchy() -> CemModel {
+/// A root, its child and its grandchild, one frame and one triangle each.
+pub(crate) fn hierarchy() -> CemModel {
     let node = |name: &[u8], subs: Vec<CemModel>| CemModel {
         counts: Some(Counts {
             polygon: 1,
@@ -166,47 +167,6 @@ fn an_edit(points: Vec<[f32; 3]>, uvs: Vec<[f32; 2]>) -> VertexEdit {
     let uvs = uvs.into_iter().map(|[u, v]| [u, v + 0.25]).collect();
     d.push_vertex_edit(&[], Some(points), uvs);
     d.vertex_edit(&[]).cloned().unwrap()
-}
-
-/// The differential (while the GE model lives): every node's stored meshes, mesh keys (with and without a vertex
-/// edit) and frame-0 vertices equal the GE model's arrays a load of the same model stores. Also run over retail
-/// models by `find_tests`' retail differential.
-pub(crate) fn assert_stored_meshes_equal_ge(model: &CemModel, shared: &[(u32, i32)]) {
-    use crate::ge::modobj::{tests::load_real_ge_model, EeGeModel};
-    let cache = ModelCache::new();
-    let root = cache.store(&model.name, model, shared).expect("stored");
-    let view = cache.draw_view(root, true).expect("live");
-    // SAFETY: the test host backs the GE model's arrays
-    unsafe {
-        let (_, ge_root) = load_real_ge_model(model, shared);
-        let mut ge_nodes = vec![ge_root];
-        let mut at = 0;
-        while at < ge_nodes.len() {
-            let subs: Vec<_> = (*ge_nodes[at]).sub_model_ptrs().map(|(_, p)| p).collect();
-            ge_nodes.extend(subs.into_iter().map(|p| crate::ge::cppobj::counted::<EeGeModel>(p.addr())));
-            at += 1;
-        }
-        assert_eq!(view.nodes.len(), ge_nodes.len());
-        for (node, &ge) in view.nodes.iter().zip(&ge_nodes) {
-            let ge = &mut *ge;
-            assert_eq!(node.mesh.data(None), ge.mesh_data(None), "{:?}", node.path);
-            assert_eq!(node.key, ge.mesh_key(&node.path, None), "{:?}", node.path);
-            assert_eq!(node.mesh.frame0_vertices(), ge.frame0_vertices());
-            let (points, uvs) = node.mesh.frame0_vertices();
-            let edit = an_edit(points, uvs);
-            assert_eq!(node.mesh.data(Some(&edit)), ge.mesh_data(Some(&edit)));
-            assert_eq!(node.mesh.key(&node.info, &node.path, Some(&edit)), ge.mesh_key(&node.path, Some(&edit)));
-        }
-        EeGeModel::destroy(ge_root);
-    }
-    assert_eq!(cache.remove(root), OK);
-}
-
-#[test]
-fn the_stored_meshes_equal_the_ge_models_arrays() {
-    for (model, shared) in [(tank(), Vec::new()), (hierarchy(), Vec::new()), shared_frames()] {
-        assert_stored_meshes_equal_ge(&model, &shared);
-    }
 }
 
 /// A root's static entry registered at a draw (from the cache's meshes) is the entry its eager registration at the
