@@ -235,8 +235,8 @@ impl Cp {
     fn next_state(&self) -> *mut c_void {
         self.cp_objects().mNextState.cast()
     }
-    fn units_state(&self) -> *mut c_void {
-        self.cp_objects().mUnitsState.as_ptr()
+    fn units_state(&self) -> Option<crate::ai::units_state::UnitsStateId> {
+        self.cp_objects().mUnitsState
     }
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on()
@@ -253,7 +253,7 @@ impl Cp {
     }
     /// `EECPUnitsHolds(player, unit)` (`unit` the complex unit; 0: none)
     fn holds(&self, unit: u64) -> bool {
-        if unit == 0 || self.units_state().is_null() {
+        if unit == 0 || self.units_state().is_none() {
             return false;
         }
         self.holds_id(crate::cp::unit_id_of(unit))
@@ -742,8 +742,7 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    let units = cp.units_state();
-    if !units.is_null() {
+    if cp.units_state().is_some() {
         let now = cp.now() as i32;
         let resolved: Vec<(crate::ids::UnitId, crate::ids::UnitId)> = crate::cp::cp_world(|world| {
             swaps
@@ -808,7 +807,7 @@ pub fn ee_cp_pl_flare(player: u64, from: u64, x: i32, y: i32) {
     if cp.observer() {
         return;
     }
-    if !cp.units_state().is_null() {
+    if !cp.units_state().is_none() {
         let id = with_player_view(from, |p| p.id()).unwrap_or(0) as i32;
         crate::ai::units_bind::on_flare(cp.cp_handle(), id, (x, y));
     }

@@ -690,23 +690,22 @@ fn cell_open(cx: i32, cy: i32, sea: bool, area: u16) -> bool {
 // The C ABI of the state (the C++'s hooks and accessors)
 
 /// A new state (`EEComputerPlayer::mUnitsState`), stored in [`World::ai_units_states`](crate::world::World::ai_units_states).
-pub fn ee_ai_units_state_new() -> *mut c_void {
-    let id = crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().insert(UnitsState::default()));
-    std::ptr::without_provenance_mut(id.to_raw() as usize)
+pub fn ee_ai_units_state_new() -> UnitsStateId {
+    crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().insert(UnitsState::default()))
 }
 
 fn with_units_state<R>(me: CpHandle, f: impl FnOnce(&UnitsState) -> R) -> Option<R> {
-    let id = UnitsStateId::from_raw(crate::ai::next_game::units_state_of(me) as usize as u64)?;
+    let id = crate::ai::next_game::units_state_of(me)?;
     crate::world::game_hooks::with_world(|w| w.ai_units_states().get(id).map(f))
 }
 
 fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
-    let id = UnitsStateId::from_raw(crate::ai::next_game::units_state_of(me) as usize as u64)?;
+    let id = crate::ai::next_game::units_state_of(me)?;
     crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().get_mut(id).map(f))
 }
 
 fn with_units_state_taken<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
-    let id = UnitsStateId::from_raw(crate::ai::next_game::units_state_of(me) as usize as u64)?;
+    let id = crate::ai::next_game::units_state_of(me)?;
     let mut st = crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().get_mut(id).map(std::mem::take))?;
     let out = f(&mut st);
     crate::world::game_hooks::with_world_mut(|w| {
@@ -719,10 +718,7 @@ fn with_units_state_taken<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R)
 
 /// Frees `me`'s per-unit state if present.
 pub(crate) fn free_state(me: CpHandle) {
-    let s = crate::cp::objects::with_objects(me.0, |o| {
-        std::mem::replace(&mut o.mUnitsState, crate::cp::objects::CpUnitsStateHandle::NONE)
-    });
-    if let Some(id) = UnitsStateId::from_raw(s.raw() as u64) {
+    if let Some(id) = crate::cp::objects::with_objects(me.0, |o| o.mUnitsState.take()) {
         let removed = crate::world::game_hooks::with_world_mut(|w| w.ai_units_states_mut().remove(id));
         if let Some(mut st) = removed {
             more::routes_clear(&mut st);
