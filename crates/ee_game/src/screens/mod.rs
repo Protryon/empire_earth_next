@@ -330,6 +330,7 @@ pub mod lobby;
 pub mod lobby_form;
 #[cfg(not(test))]
 pub(crate) mod lobby_form_ffi;
+pub mod lobby_model;
 pub mod lobby_options;
 pub mod main_form;
 pub(crate) mod main_form_calls;

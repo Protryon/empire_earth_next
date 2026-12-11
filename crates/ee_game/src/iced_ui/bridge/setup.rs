@@ -1,7 +1,7 @@
 //! Live toolkit host adapters and the executor for the setup screens (Random Map, Civ Builder, Civ Choice; lane P3-2).
 
 #[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct::Cpp;
 
 #[cfg(not(test))]
 use super::super::actions::SetupAction;
@@ -9,10 +9,11 @@ use super::super::actions::SetupAction;
 use super::super::{civ_builder, civ_choice, random_map};
 
 #[cfg(not(test))]
-pub(crate) fn read_random_map_snapshot(host: &mut crate::screens::menus_ffi::Form) -> random_map::Snapshot {
+pub(crate) fn read_random_map_snapshot() -> random_map::Snapshot {
     use crate::screens::lobby_form::{
         LobbyHost, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, LE_FORM_LOBBY,
     };
+    let host = &mut crate::screens::lobby_form_ffi::LobbyFormHost::new(0);
     host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_LOCK, 0, 0, 0);
     let snap = random_map::Snapshot::read(host);
     host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_UNLOCK, 0, 0, 0);
@@ -226,27 +227,30 @@ pub(crate) fn read_civ_choice_snapshot(_form: Cpp) -> civ_choice::Snapshot {
     civ_choice::Snapshot::read(&mut ModelCivChoiceHost(model))
 }
 
+/// The screens' host without a form (a model-backed screen has none).
+#[cfg(not(test))]
+fn no_form() -> crate::screens::menus_ffi::Form {
+    crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut())
+}
+
 /// One setup action on `form` (the UI's lock held).
 #[cfg(not(test))]
 pub(super) fn run_setup_action(form: Cpp, action: SetupAction) {
     match action {
+        // the lobby's form is model-backed (screens::lobby_model): its controls are the model's, the event's control
+        // its index
         SetupAction::LobbyEvent { control, event } => {
-            let entity = direct::form_control_by_id(form, control);
-            let mut host = crate::screens::menus_ffi::Form(form, entity);
-            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+            crate::screens::lobby_form_ffi::dispatch_on(&mut no_form(), event, control);
         }
         SetupAction::LobbyCombo { control, selection, event } => {
-            let entity = direct::form_control_by_id(form, control);
-            let mut host = crate::screens::menus_ffi::Form(form, entity);
-            host.op(crate::screens::lobby_form::EE_SCREENS_OP_LE_TYPE_SELECT, control, 1, selection, 0);
-            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+            crate::screens::lobby_form_ffi::set_line(control, selection);
+            crate::screens::lobby_form_ffi::dispatch_on(&mut no_form(), event, control);
         }
         SetupAction::LobbyCheckbox { control, checked, event } => {
-            let entity = direct::form_control_by_id(form, control);
-            let mut host = crate::screens::menus_ffi::Form(form, entity);
-            host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
-            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+            crate::screens::lobby_form_ffi::set_checked(control, checked);
+            crate::screens::lobby_form_ffi::dispatch_on(&mut no_form(), event, control);
         }
+        SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act),
         SetupAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
         SetupAction::CivChoice(act) => match act {
             civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line),

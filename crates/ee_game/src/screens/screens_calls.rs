@@ -24,7 +24,7 @@ use crate::screens::hot_keys::{
 use crate::screens::lobby_form::{
     EE_SCREENS_GAME_LE_DISCONNECT, EE_SCREENS_GAME_LE_PLAYER_INFO, EE_SCREENS_GAME_LE_RULE,
     EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, EE_SCREENS_GAME_LE_SEND_OPTION, EE_SCREENS_GAME_LE_SET_OPTION,
-    EE_SCREENS_GAME_LE_START_LOADING, EE_SCREENS_GAME_LE_START_PING, EE_SCREENS_OP_LE_BITMAP, EE_SCREENS_OP_LE_PING,
+    EE_SCREENS_GAME_LE_START_LOADING, EE_SCREENS_GAME_LE_START_PING,
 };
 use crate::screens::main_game::{
     EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, EE_SCREENS_GAME_MG_ENTITY_GROUP, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED,
@@ -412,18 +412,6 @@ fn root<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32) -> Opt
             c.lobby_set_option(a, b as i32 as i64);
             0
         }
-        EE_SCREENS_OP_LE_BITMAP => {
-            if b != 0 {
-                c.rc_le_bitmap_on(form, a)
-            } else {
-                c.rc_le_bitmap_off(form, a)
-            }
-            0
-        }
-        EE_SCREENS_OP_LE_PING => {
-            c.rc_le_ping(form, a, float(b));
-            0
-        }
         EE_SCREENS_GAME_LE_DISCONNECT => {
             c.rc_le_disconnect();
             0
@@ -588,10 +576,8 @@ mod tests {
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 1, 0, 0), Some(3));
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 2, 0, 0), Some(0));
         let mut f = Fake::default();
-        run(&mut f, EE_SCREENS_OP_LE_BITMAP, 4, 1, 0);
-        run(&mut f, EE_SCREENS_OP_LE_BITMAP, 4, 0, 0);
         run(&mut f, EE_SCREENS_GAME_LE_SET_OPTION, 3, u32::MAX, 0);
-        assert_eq!(f.calls(), "rc_le_bitmap_on(16, 4)\nrc_le_bitmap_off(16, 4)\nlobby_set_option(3, -1)");
+        assert_eq!(f.calls(), "lobby_set_option(3, -1)");
         for op in [
             EE_SCREENS_OP_RESIZE_MENU,
             EE_SCREENS_OP_SRAND_TIME,
@@ -621,7 +607,6 @@ mod tests {
             EE_SCREENS_GAME_SI_GET_SCENARIO,
             EE_SCREENS_GAME_SI_POST_LOAD,
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM,
-            EE_SCREENS_OP_LE_PING,
             EE_SCREENS_GAME_LE_DISCONNECT,
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS,
             EE_SCREENS_GAME_LE_START_PING,

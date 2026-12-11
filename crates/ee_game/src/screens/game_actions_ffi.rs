@@ -832,17 +832,16 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                         i[4] != 0,
                     ) as i64
                 }
+                // the lobby's form is model-backed: the screen stack's top
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LOBBY_CURRENT) => {
-                    let mgr = get!(gUIManager).cast();
-                    let cur =
-                        ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0, 0, 0);
-                    let lobby =
-                        ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormLobby as u32) as usize;
-                    (cur as usize == lobby) as i64
+                    let lobby = crate::screens::ui_ids::EEFormID::kFormLobby as u32;
+                    (crate::iced_ui::nav_top_form() == Some(lobby)) as i64
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_POP) => {
-                    let mgr = get!(gUIManager).cast();
-                    ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Pop, 0, 0, 0);
+                    if !crate::iced_ui::nav_pop() {
+                        let mgr = get!(gUIManager).cast();
+                        ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Pop, 0, 0, 0);
+                    }
                     0
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_BOOT_PLAYER) => {

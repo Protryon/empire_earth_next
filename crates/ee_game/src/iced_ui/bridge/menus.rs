@@ -36,10 +36,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             &mut host,
             crate::screens::settings_form_ffi::is_in_game(),
         ))),
-        ScreenId::RandomMap => {
-            let snap = read_random_map_snapshot(&mut host);
-            OpenedTexts::RandomMap(Box::new(snap))
-        }
+        ScreenId::RandomMap => OpenedTexts::RandomMap(Box::new(read_random_map_snapshot())),
         ScreenId::Campaign => {
             // (its open loaded the campaigns' descriptions into the menus' state)
             let menus = crate::screens::menus_ffi::MENUS.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -139,8 +136,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
 #[cfg(not(test))]
 pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
     if screen == ScreenId::RandomMap {
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        let snap = read_random_map_snapshot(&mut host);
+        let snap = read_random_map_snapshot();
         mailbox(|m| {
             if m.last_random_map.as_ref() != Some(&snap) {
                 m.last_random_map = Some(snap.clone());
