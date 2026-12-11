@@ -723,3 +723,33 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua for both; the LAN game). A first
       run's LAN game timed out with the joiner's list showing the host's game unselected, on a machine running
       three other lanes' games; the rerun passed.
+- 2026-12-10, `p3-2` (P3-2 steps 1 and 2; branch `p3-2`, not merged):
+  - **civ_choice (form 35) is model-backed.** Its state is `screens::civ_choice::CivChoice` (the posted loads, and
+    `CivChoiceForm`: the two lists and the label), the iced runtime's (`with_civ_choice`). `FormHost` answers the
+    form's control ops from it and hands the game's on, so the events' logic and `golden_civ_choice.txt` are
+    unchanged. The list is clicked as the toolkit's was (the class's `ChangeSelectionIndex`, firing, then the
+    button-down event); Enter and the keypad's Enter are Ok (`ee_iced::KeyShortcuts`, new). Opened by the HUD's
+    builder button and the civilization timer through `civ_choice_ffi::push`.
+  - **civ_builder (forms 7, 15, 16, 17) is model-backed.** `screens::civ_builder_model::CivBuilderForms` holds the
+    upgrade lists (named by their control ids 203 / 204 in the builder's host ops), the save and load dialogs' file
+    lists (`Users\default\Civilizations\*.civ`, filled and deleted in Rust), the labels, the edit boxes, the display
+    modes, the forms' open and close events and the builder's music; `form_op` answers the builder's host ops on
+    the four forms from it. The event's form is its id. **The scroll sync is gone**: the lists' first lines are the
+    model's, set by an `Action::Scroll` on the UI thread (the mailbox's `civ_scroll_outbox` and the toolkit list
+    bars' sync in `bridge/mod.rs` went).
+  - **The screen stack, for screens over a toolkit form** (shared, small): `nav_push` / `nav_pop` deactivate and
+    activate the toolkit's top form as `UIManager::Push` / `Pop` did (the main game form resumes the game the choice
+    paused), run a builder form's close event, and play a model-backed screen's row music. `CloseForm(NULL)`
+    (`EE_SCREENS_UI_OP_POP`, `hud_views.rs`) pops a model-backed top screen.
+  - **Old code deleted:** the toolkit `EECBUIListBox` class (its constructor `ct_new_cb_list_box`, its overrides in
+    `civ_whole_ffi`, `list_kinds` and `hud_bodies`, the address-keyed list state, its drawing in `civ_list.rs`),
+    the builder host's toolkit form, control and list ops (`civ_host.rs`), the choice's toolkit ops
+    (`screens_calls`, `game_calls_more`, `game_texts`, `texts_calls`, `toolkit.rs`), 75 `Cpp` shims and their
+    bodies. The test driver of the builder's forms, `sim_driver/sed_civ.rs` with `tools/sim_editor.py --civbuilder`
+    and its script and expected output, went with the forms (the decisions stay pinned by `civ_whole/tests.rs`, the
+    events' golden and the model's tests). `fixture_game.MODEL_BACKED` lists both screens.
+  - **Not done: random_map (step 3).** `lobby_form.rs`'s combos and checks are still the toolkit's; the iced
+    exercise also drives form 26 with toolkit commands (`check 26 216 0`, the combo's `select`), which need the
+    fixture's model-backed equivalents first.
+  - **Known limits:** a modal dialog the builder or the choice opens (a question, an error) is the toolkit's form,
+    pushed over them, so the screen stack shows them covered until it closes (the modal dialog is P3-1's).
