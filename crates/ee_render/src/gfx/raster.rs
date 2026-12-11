@@ -9,8 +9,9 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 
+use crate::gfx::draw_list::{FogAnswer, SceneReads};
 use crate::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
-use crate::gfx::lighting::EeGfxLighting;
+use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::scene;
@@ -278,6 +279,8 @@ pub struct EeGfxRaster {
     /// the card's `GetCanModulateTextureAlpha` on the current screen (a capability, not a render state: the 3D
     /// scene's draw state is the renderer's, raster_direct.rs `scene`)
     pub can_modulate_alpha: fn() -> bool,
+    /// what the lighting set-ups read now (`lighting::lighting`'s inputs: a draw list's answers follow them)
+    pub lighting_inputs: fn() -> EeGfxLightingInputs,
 }
 
 /// The rasterizer's fog (`GERFogAttributes`).
@@ -434,6 +437,8 @@ pub trait Raster {
     fn camera_pitch(&mut self) -> f32;
     fn batch_quad(&mut self, which: u32, quad: &EeGfxEffectQuad, index: u32);
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32;
+    /// What a draw list answers (`draw_list.rs`), taken now.
+    fn scene_reads(&mut self) -> SceneReads;
 }
 
 impl Raster for &EeGfxRaster {
@@ -754,6 +759,18 @@ impl Raster for &EeGfxRaster {
             which == crate::gfx::effect_batch::EE_GFX_BATCH_CAMERA,
         );
         crate::gfx::effect_batch::with_vertices(kind, count, |vertices| (self.batch_draw)(kind, vertices, texture))
+    }
+    fn scene_reads(&mut self) -> SceneReads {
+        SceneReads {
+            state: scene(|s| s.clone()),
+            camera: (self.camera)(),
+            camera_inverse: (self.camera_inverse)(),
+            camera_yaw: (self.camera_yaw)(),
+            camera_pitch: (self.camera_pitch)(),
+            standing_plane: crate::gfx::effect_batch::plane_model(true),
+            lighting: (self.lighting_inputs)(),
+            fog: FogAnswer::Computed,
+        }
     }
 }
 
@@ -1164,5 +1181,36 @@ impl Raster for LogRaster {
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32 {
         self.calls.push(format!("batch draw {which} {count} {}", texture.log_value()));
         0
+    }
+    /// The log's fixed answers as a draw list's (they do not follow the list's changes here either: a getter after a
+    /// change answers the list's tracked value, which a pin would show).
+    fn scene_reads(&mut self) -> SceneReads {
+        let mut state = crate::renderer::scene_state::SceneState::default();
+        state.fog_state = self.fog;
+        state.set_ambient_color([self.ambient.red, self.ambient.green, self.ambient.blue]);
+        state.culling = self.culling;
+        state.alpha_ref = self.alpha_ref;
+        state.alpha_testing = self.alpha_testing;
+        state.blending = self.get_blending();
+        state.z_buffer = self.get_zbuffer();
+        state.z_compare = self.get_zcompare();
+        let f = self.fog_attributes;
+        state.fog = crate::renderer::scene_state::FogAttributes {
+            kind: f.kind,
+            color: [f.color.red, f.color.green, f.color.blue],
+            start: f.start,
+            end: f.end,
+            scale: f.scale,
+        };
+        SceneReads {
+            state,
+            camera: self.camera,
+            camera_inverse: self.camera_inverse(),
+            camera_yaw: self.camera_yaw(),
+            camera_pitch: self.camera_pitch(),
+            standing_plane: self.standing_plane(),
+            lighting: EeGfxLightingInputs::default(),
+            fog: FogAnswer::Fixed(self.fog_value),
+        }
     }
 }

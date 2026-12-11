@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 use ee_base::math::types::Ge3DPoint;
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
@@ -241,44 +242,52 @@ pub struct EeGfxTerrainScene {
 
 /// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
 /// sky is the wgpu sky pass's: `renderer::sky`).
+///
+/// Its states are three draw lists, each replayed into `x` before the draw that follows it.
 pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxTerrainScene) {
-    let alpha_ref = x.get_alpha_ref();
-    let alpha_testing = x.get_alpha_testing();
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_zcompare(COMPARE_LESS_EQUAL);
-    x.set_alpha_testing(0);
-    x.set_shading_source(1);
-    x.set_culling(CULL_NONE);
-    x.lighting(EeGfxLighting::Off);
-    x.lighting(EeGfxLighting::SceneFog);
-    x.set_fog(0);
-    x.set_blending(BLEND_ONE, BLEND_ZERO);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.lighting(EeGfxLighting::White);
-    x.depth_range(1.0, 1.0);
-    x.depth_range(0.0, 1.0);
-    x.set_culling(CULL_CCW);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_zcompare(COMPARE_LESS_EQUAL);
-    x.set_alpha_testing(0);
-    x.set_shading_source(1);
-    x.set_culling(CULL_NONE);
-    x.lighting(EeGfxLighting::Off);
-    x.lighting(EeGfxLighting::SceneFog);
+    let mut l = DrawList::new(x.scene_reads());
+    let alpha_ref = l.get_alpha_ref();
+    let alpha_testing = l.get_alpha_testing();
+    l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+    l.set_zcompare(COMPARE_LESS_EQUAL);
+    l.set_alpha_testing(0);
+    l.set_shading_source(1);
+    l.set_culling(CULL_NONE);
+    l.lighting(EeGfxLighting::Off);
+    l.lighting(EeGfxLighting::SceneFog);
+    l.set_fog(0);
+    l.set_blending(BLEND_ONE, BLEND_ZERO);
+    l.set_zbuffer(ZBUFFER_TEST_ONLY);
+    l.lighting(EeGfxLighting::White);
+    l.depth_range(1.0, 1.0);
+    l.depth_range(0.0, 1.0);
+    l.set_culling(CULL_CCW);
+    l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+    l.set_zcompare(COMPARE_LESS_EQUAL);
+    l.set_alpha_testing(0);
+    l.set_shading_source(1);
+    l.set_culling(CULL_NONE);
+    l.lighting(EeGfxLighting::Off);
+    l.lighting(EeGfxLighting::SceneFog);
+    l.replay(x);
     (s.draw_terrain)(s.context);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    x.set_zbuffer(ZBUFFER_DISABLED);
-    x.depth_range(0.0, 0.0);
-    x.set_blending(BLEND_ONE, BLEND_ZERO);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_zcompare(COMPARE_LESS);
-    x.set_zcompare(COMPARE_LESS_EQUAL);
+    let mut l = DrawList::unread();
+    l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    l.set_zbuffer(ZBUFFER_DISABLED);
+    l.depth_range(0.0, 0.0);
+    l.set_blending(BLEND_ONE, BLEND_ZERO);
+    l.set_zbuffer(ZBUFFER_TEST_ONLY);
+    l.set_zcompare(COMPARE_LESS);
+    l.set_zcompare(COMPARE_LESS_EQUAL);
+    l.replay(x);
     (s.draw_effects)(s.context);
-    x.depth_range(0.0, 1.0);
-    x.set_alpha_testing(alpha_testing);
-    x.set_alpha_ref(alpha_ref);
+    let mut l = DrawList::unread();
+    l.depth_range(0.0, 1.0);
+    l.set_alpha_testing(alpha_testing);
+    l.set_alpha_ref(alpha_ref);
+    l.replay(x);
 }
 
 /// `EEROTerrain::CreateSkyModel`.

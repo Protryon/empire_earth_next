@@ -1671,3 +1671,93 @@ Verification (Windows; A = an `origin/rust` `2eac7ab39` test-profile build, same
   session has it on every shot or on none, and B's other runs are pixel-identical to A. Making the UI scene start
   from the 3D states (a trial) did not remove it (1 of 4). In the same series one B run lost a camera step (another
   session-level timing slip of the harness under load). Not explained: reported, not hidden.
+
+### R4 step 5 (part 3): typed draw lists for the effects, the shadows and the terrain scene; render_compare pins the iced HUD off (2026-12-11, branch `r4dl`)
+
+Done (one commit each):
+1. **`render_compare` pins the in-game iced screens off** (`RENDERER_PINS`: `ui_iced.hud`, `scenario_editor`,
+   `editor_subscreens`, `editor_triggers`, `campaign_editor` = false, before the session's and the run's own pins, so
+   a later pin wins; `--iced` keeps the game's defaults). The references (`20261208-022505-A` core,
+   `20261208-024233-A` extended) show the old HUD and editor; since p3a turned every switch on, renderer runs differed
+   there and `ui-world2d`'s box select did not settle. Tests: `render_compare_tests.py` `IcedPinsTest`.
+2. **The draw list** (`gfx/draw_list.rs`): `DrawList` holds `DrawItem`s in order: the state changes (alpha
+   reference, fog, ambient, z-buffer and compare, blending, shading source, alpha test, culling, a lighting set-up),
+   `FogFactor` (its answer the list's; the fog turned off as the call does), the depth range, a model's operation or
+   draw (`ModelOp`: opacity, transforms, scale, textures, colour, frame, tween, scrolls, stretch, `Draw`), a texture's
+   frame or wrap, and the batches' `Sprite`, `GroundQuad` and `GroundStrip`. What a draw reads is answered from a
+   `SceneReads` taken before it (the renderer's `SceneState` as the draw found it, followed through the list's own
+   changes, a lighting set-up's included via `lighting::lighting`'s ops; the camera, its inverse, yaw and pitch; the
+   standing plane; the lighting inputs; the fog factor computed as `picker::fog_factor` does). Recording touches
+   nothing outside the list. `DrawList::replay` hands the items in order to a `Raster`: the raster table (the
+   production recorders) or `LogRaster`, whose lines are therefore every pin's as before (`log_lines`, the test
+   helper). The bridge while dispatchers still hold a rasterizer: `drawn_into(x, op.draws(), |l| kind(.., l))`
+   (reads only for the draw passes: `EeGfxEffect3DOp::draws`). `Raster` gained `scene_reads`, the raster table
+   `lighting_inputs`.
+3. **Kinds converted** (each takes `&mut DrawList`, no `R: Raster`): 2D: confirmation, shockwave, parts, trail,
+   vortex, marching icons, light glow, decal, sprites; 3D: rising, follow, shot, beam, aged, additive, orbit,
+   hurricane, blast, multi, energy wall, damage vent, tracer. Then the ground shadows' scene (one list, replayed
+   before the effects' draw) and the terrain scene's states (three lists around its two draws).
+
+Left, and who deletes it (the next round of this lane):
+- **Kinds still on `Raster`** (they build or query models, or draw screen-space): the effect batches
+  (`effect_batch.rs`: the planes, the batch quads and their flush), farm, earthquake, volcano, weather (built
+  meshes: `create_model`, `store_mesh`, vertex reads, bounds), icon/goal (`screen_point`, `draw_text`), particles
+  (`screen_point`, `screen_line`); the units' scene (`ro_units.rs`: labels, bars, screen lines, the selection rings
+  built in Rust); `ro_terrain`'s sky model and texture loads. They need two more list parts: model building as
+  values on the renderer's `BuiltModels` (the effect owns the `BuiltModelId` it gets back; the tests' `LogRaster`
+  `built` table becomes the list's), and the screen-space reads (`screen_point` from the frame's viewport, as
+  `SceneReads` carries the camera).
+- **Then the trait**: the dispatchers (`effect2d`, `effect3d`, `ee_gfx_effect_queues_draw`) make the list and hand it
+  to the recorders directly (`ro_models`), `LogRaster`'s formatting moves into `log_lines`, and `Raster`,
+  `impl Raster for &EeGfxRaster` and most of `EeGfxRaster` go; `rast.rs` keeps the 2D rasterizer calls and the scene
+  accessor, `ro_models.rs` the recorders, `ro_raster.rs` the table's remaining entries.
+
+Census (`origin/rust` -> `r4dl`): ratchet PASS; `ee_render` and `ee_game` unchanged in every column (`ee_render`
+`unsafe_total` 895, `crust_int_dispatch` 100: a `kind: u32` on the list's `sprite` had raised it to 101, fixed by
+`SpriteKind`).
+
+Verification (Windows; A = an `origin/rust` `6b3838013` test-profile build from a clean worktree, B = this branch;
+the main checkout's open tree; iced pinned off by `render_compare`):
+- every `LogRaster` pin unchanged (`ee_render` lib: 779 passed with `gx::gpu` and `renderer::` skipped; the GPU tests
+  ran in `rust_build.py gate`); `rust_build.py gate` PASS (workspace tests, clippy `-D warnings`, rustfmt); both
+  builds link (`tools/build_game.py`, release and `--test-profile`);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `core` A/B: 0% on every shot but the strip (below), `stone-volcano` (1.45%: A in the volcano's jitter mode, B in
+  the reference's, 0.0044% from `20261208-022505-A`) and `industrial-home-*` (unsteady in both runs). Against
+  `20261208-022505-A`, B's figures are r45j's/r4del's (all `<= 0.0072%`): the pins remove p3a's 0.5-17.9% HUD
+  differences;
+- `extended` A/B (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`): 0% but the strip; against
+  `20261208-024233-A` all `<= 0.0302%` (`world2d-labels`, the same on A). `ui-world2d` fails on A and B alike with
+  the HUD pinned off (the box select's selection stays empty): not this branch's;
+- `procmodels` A/B: 0% but the strip;
+- `gates.sh` GATES PASS (on the tip with `origin/rust` `1bb786e5d` merged): tour; ai-game PT 9814, units [5, 28, 28],
+  `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 3270/3269;
+- harness flakes met (each on A as well): "the frame is blank" at a shot's second capture (`pm-quake` on A and B,
+  `middle-home-near` and `map-coast` on B), passing on rerun.
+
+**The strip** (row 814, x 0..241) is not B-only: with r4ds in `origin/rust` it shows in A's sessions as well (A: 4
+of 10 HUD sessions: `stone`, `revealed`, `nano`, `space`; B: 2 of 10: `industrial`, `procmodels`). It is one HUD image
+row in one of two variants (the reference's red/dark/light row or a lighter one), identical on every shot of a
+session whatever the camera, so the world (the z mask under the panels, the frame viewport, the scissor) is ruled
+out. A throw-away build logging every GX stage-state write and each textured 2D draw's sampler showed a strip
+session and a clean one draw every HUD texture clamped with the same filters, and the blits always sample clamped
+(`GxCore::blit_draw`): the device's sampler states are ruled out too. Not found: the old UI's composition of the two
+HUD images that share that row at session start (their order, or a dirty-rectangle redraw at the first frames). It
+goes with the old HUD in iced Phase 3; until then a renderer comparison reads a 0.0202% `0, 814, 241, 814` box as
+this strip.
+
+#### render_compare and the iced switches: re-baselining before P3-7
+
+P3-7 deletes the toolkit, after which `RENDERER_PINS` cannot draw the old HUD and editor. Before it, the references
+are taken again with the iced screens on, and the new ones are proved equal to the old ones outside the UI:
+1. On one `rust` tip, run `core`, `extended` and `procmodels` twice with the pins (`render_compare.py run --set S`)
+   and twice with `--iced`; each pair must compare 0% (the build is steady both ways).
+2. Compare a pinned run with an `--iced` run of the same build. Every difference must lie inside the UI regions: the
+   top bar, the bottom panel and the minimap, the editor's side panel (measured from the two HUDs' layouts at the
+   capture size and recorded as named boxes in `render_compare.py`, as the crater region is). A new `--mask` option
+   of `compare` reports the share outside the boxes; it must be 0% on every shot (the world under a transparent part
+   of a panel included: a strip there is a renderer difference, not the UI's).
+3. Shots whose world differs (the box select of `ui-world2d`, which does not settle under the iced HUD) are fixed in
+   the scene script (the iced HUD's drag) before the re-baseline, not masked.
+4. The `--iced` runs become the references (`build/render_compare/runs/<date>-A-iced`), named in this document with
+   the build they came from; `RENDERER_PINS` and `--iced` go with the toolkit in P3-7 (iced on is then the only way).
