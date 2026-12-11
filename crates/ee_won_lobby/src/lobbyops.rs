@@ -33,6 +33,18 @@ fn p(v: isize) -> *mut c_void {
 /// resource strings `title` and `details`, `then` run once the dialog has ended (at once without a lobby: the
 /// operation not run).
 pub(crate) fn begin_with_status_rows(wait_op: WonObj, title: Res, details: Res, then: Box<dyn FnOnce() + Send>) {
+    begin_with_status_mode(wait_op, title, details, 1, then);
+}
+
+/// [`begin_with_status_rows`] in the status box's `mode` (0: the box stays up with the operation's result; 1: it
+/// ends on success; 2: it ends when the operation is done).
+pub(crate) fn begin_with_status_mode(
+    wait_op: WonObj,
+    title: Res,
+    details: Res,
+    mode: i32,
+    then: Box<dyn FnOnce() + Send>,
+) {
     let shown = crate::lanview::push_dialog_rows(
         crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
         title as usize,
@@ -44,7 +56,7 @@ pub(crate) fn begin_with_status_rows(wait_op: WonObj, title: Res, details: Res, 
     });
     let Some(d) = crate::lobbyprv::dialog_logic() else { return then() };
     let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
-    d.begin_op_with_status(wait_op, t, s, 1, 0, then);
+    d.begin_op_with_status(wait_op, t, s, mode, 0, then);
 }
 
 /// A message box (`MessageBox`'s, `MessageBoxRows`') with the resource rows `rows` without the nested loop: `then`
