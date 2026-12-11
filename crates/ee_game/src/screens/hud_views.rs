@@ -575,7 +575,12 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_CURRENT_FORM => call(EeUiManagerCall::CurrentForm, 0),
         EE_SCREENS_UI_OP_FORM_BY_ID => direct::form_by_id(manager(), a as u32) as i64,
         EE_SCREENS_UI_OP_SWAP => {
-            call(EeUiManagerCall::SwapForm, a as isize);
+            // a model-backed screen on top of all is swapped out (the screen stack's), the form pushed in its place
+            if crate::iced_ui::nav_pop() {
+                call(EeUiManagerCall::Push, a as isize);
+            } else {
+                call(EeUiManagerCall::SwapForm, a as isize);
+            }
             0
         }
         EE_SCREENS_UI_OP_PUSH => {
