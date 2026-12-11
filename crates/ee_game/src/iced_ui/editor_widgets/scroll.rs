@@ -4,7 +4,7 @@
 //! Its input goes to the toolkit's bar: an arrow steps it a line (`IncrementBy(±1)`, as the arrow's press does), the
 //! slider drags and pages ([`super::slider::EditorSliderInput`]), the wheel turns the list (`MouseWheelTurned`).
 
-use ee_iced::{Element, UiRenderer};
+use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{mouse, ContentFit, Length, Point};
 use iced_widget::{button, column, image, mouse_area, Space, Stack};
 
@@ -80,11 +80,12 @@ pub fn view_bar<'a, M: Clone + 'a, R: UiRenderer + 'static>(
             .width(Length::Fixed(w))
             .height(Length::Fixed(20.0 * sy))
             .content_fit(ContentFit::Fill);
-        button(picture)
+        let arrow = button(picture)
             .padding(0)
             .style(|_, _| button::Style { background: None, ..button::Style::default() })
-            .on_press(to_message(ListScrollCall::Step { control, by }))
-            .into()
+            .on_press(to_message(ListScrollCall::Step { control, by }));
+        let key = if by < 0 { "list_scroll_up" } else { "list_scroll_down" };
+        ProbeWrap::new(key, control.to_string(), arrow).into()
     };
     let track_h = (h - 40.0 * sy).max(0.0);
     let mut track: Vec<Element<'a, M, R>> = vec![Space::new().width(Length::Fill).height(Length::Fill).into()];
