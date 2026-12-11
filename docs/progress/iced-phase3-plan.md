@@ -1247,20 +1247,21 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Census (ee_game, against origin/rust 91b676eae): unsafe blocks 1956 -> 1953, unsafe fns 397 -> 396, unsafe
     total 2366 -> 2362, extern "C" blocks 19 -> 18, pointer casts 2715 -> 2714; untyped and int-dispatch fns
     unchanged (a first draft's op-coded helpers became the host's own mapping). The ratchet passes.
-  - Checks (Windows; merged with rust a7c598447, then 91b676eae, which deletes only the lobby chat):
-    - both builds link; workspace clippy `-D warnings` and rustfmt clean; ee_game's 1,701 tests pass;
+  - Checks (Windows; the final tip, merged with rust 91b676eae):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean; ee_game's 1,700 tests pass;
     - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 27];
-      lan-game. Earlier on the 5a tip (before the manager fix) the LAN game failed once in the gate with the known
-      state (`RESULT FAIL lan-game error: [joiner] timeout waiting for the joined game`, `wonlist 0 items 1 sel -1`)
-      and passed alone (`RESULT PASS lan-game PT host=3350 joiner=3346`);
-    - `iced_compare --reference --exercise iced`: campaign-scenario 2.32% (non-text 0.09%), drift 0.00 / 0.08 (its
-      frozen values); scenario-intro 5.10 / 0.52, -hints 2.75 / 0.52, -history 9.22 / 0.52, -map 0.53 / 0.53, all
-      PASS; campaign-picker 1.25 / 0.04, custom-campaign 1.75 / 0.05, single-player 1.35 / 0.05, main-menu 1.89 /
-      0.32 PASS. The run's FAIL is the editor rows' drift from frozen B (non-text 0.11-0.30% > 0.10%: editor,
-      editor-instructions-tab, -map-tab, -players-ai, -players-epoch-list, -players-options, -players-page2,
-      -players-tab, -tech-tab, -units-tab), as on p3-1's runs (P3-5's merged editor changes);
-    - EE-SIM `--campaign roman --game-seconds 120`: "UI campaign roman scenario 0 of 1: Soldiers for Rome", through
-      the formless menus and screens into the scenario, `SIM time-cap: PT 3206 game s 120`.
+      lan-game (also on the tip merged with a7c598447). Earlier on the 5a tip (before the manager fix) the LAN game
+      failed once in the gate with the known state (`RESULT FAIL lan-game error: [joiner] timeout waiting for the joined
+      game`, `wonlist 0 items 1 sel -1`) and passed alone (`RESULT PASS lan-game PT host=3350 joiner=3346`);
+    - `iced_compare --reference --exercise iced` (the 5a tip with the manager fix, merged with 0283e1d21):
+      campaign-scenario 2.32% (non-text 0.09%), drift 0.00 / 0.08 (its frozen values); scenario-intro 5.10 / 0.52,
+      -hints 2.75 / 0.52, -history 9.22 / 0.52, -map 0.53 / 0.53, all PASS; campaign-picker 1.25 / 0.04, custom-campaign
+      1.75 / 0.05, single-player 1.35 / 0.05, main-menu 1.89 / 0.32 PASS. The run's FAIL is the editor rows' drift from
+      frozen B (non-text 0.11-0.30% > 0.10%: editor, editor-instructions-tab, -map-tab, -players-ai,
+      -players-epoch-list, -players-options, -players-page2, -players-tab, -tech-tab, -units-tab), as on p3-1's runs
+      (P3-5's merged editor changes);
+    - EE-SIM `--campaign roman --game-seconds 120` (the tip merged with a7c598447): "UI campaign roman scenario 0 of 1:
+      Soldiers for Rome", through the formless menus and screens into the scenario, `SIM time-cap: PT 3206 game s 120`.
   - Not done: step 5b, scenario_intro (form 19). Its obstacles: the in-game intro (`ui_helpers::display_scenario_intro`
     finds form 19 by pointer and returns when there is none, then opens it by pointer), the intro's own form manager
     (`EEUISCIFormManager`, hung on form 19 like the campaign's: `sci_calls.rs`), the UI thread's 0x407 (the current
