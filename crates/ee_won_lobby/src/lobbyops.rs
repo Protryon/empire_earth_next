@@ -28,26 +28,22 @@ fn p(v: isize) -> *mut c_void {
     v as *mut c_void
 }
 
-/// `RunOpWithStatusRows` without its nested loop: the operation `op` run behind the status dialog with the
-/// resource rows `rows` (as `rows` makes them), `then` run once the dialog has ended.
-pub(crate) fn begin_with_status_rows(op: isize, rows: isize, then: Box<dyn FnOnce() + Send>) {
-    let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
+/// `RunOpWithStatusRows` without its nested loop: the operation `wait_op` run behind the status dialog with the
+/// resource strings `title` and `details`, `then` run once the dialog has ended (at once without a lobby: the
+/// operation not run).
+pub(crate) fn begin_with_status_rows(wait_op: isize, title: Res, details: Res, then: Box<dyn FnOnce() + Send>) {
     let shown = crate::lanview::push_dialog_rows(
         crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
-        title_row as usize,
-        details_row as usize,
+        title as usize,
+        details as usize,
     );
-    crate::lobbyprv::begin_with_status(
-        op,
-        title_row,
-        details_row,
-        1,
-        0,
-        Box::new(move || {
-            drop(shown);
-            then();
-        }),
-    );
+    let then: Box<dyn FnOnce() + Send> = Box::new(move || {
+        drop(shown);
+        then();
+    });
+    let Some(d) = crate::lobbyprv::dialog_logic() else { return then() };
+    let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    d.begin_op_with_status(wait_op, t, s, 1, 0, then);
 }
 
 /// A message box (`MessageBox`'s, `MessageBoxRows`') with the resource rows `rows` without the nested loop: `then`
@@ -72,12 +68,11 @@ pub(crate) fn begin_message_box(rows: isize, then: Box<dyn FnOnce() + Send>) {
 /// `StJoinOpRun` without its nested loop: the join op run behind the status dialog; once it has ended the op
 /// cleared and `then` run.
 pub(crate) fn begin_st_join_op_run(h: crate::lobbyhost::Host, then: impl FnOnce() + Send + 'static) {
-    let r =
-        rows(Res::GameStagingLogic_GettingGameInfoTitle_String, Res::GameStagingLogic_GettingGameInfoDetails_String);
-    let op = h.op(Op::StJoinOpGet, null_mut(), null_mut(), 0, 0);
+    let join_op = h.op(Op::StJoinOpGet, null_mut(), null_mut(), 0, 0);
     begin_with_status_rows(
-        op,
-        r,
+        join_op,
+        Res::GameStagingLogic_GettingGameInfoTitle_String,
+        Res::GameStagingLogic_GettingGameInfoDetails_String,
         Box::new(move || {
             h.op(Op::StJoinOpClear, null_mut(), null_mut(), 0, 0);
             then();
@@ -120,10 +115,10 @@ pub(crate) fn begin_lan_connect(
     } else {
         h.op(Op::LanNewConnect, p(game), p(server), 0, 0)
     };
-    let r = rows(Res::LANLogic_ConnectToGameTitle_String, Res::LANLogic_ConnectToGameDetails_String);
     begin_with_status_rows(
         connect,
-        r,
+        Res::LANLogic_ConnectToGameTitle_String,
+        Res::LANLogic_ConnectToGameDetails_String,
         Box::new(move || {
             let ok = h.op(Op::OpStatusOf, p(connect), null_mut(), 0, 0) == WS_SUCCESS;
             h.op(Op::RefRelease, p(connect), null_mut(), 0, 0);
@@ -140,10 +135,10 @@ pub(crate) fn begin_lan_recv_reply(
     then: impl FnOnce(isize, Vec<u8>) + Send + 'static,
 ) {
     let reply = h.op(Op::LanNewRecvMsg, p(server), null_mut(), 0, 0);
-    let r = rows(Res::LANLogic_RegisterTitle_String, Res::LANLogic_RegisterDetails_String);
     begin_with_status_rows(
         reply,
-        r,
+        Res::LANLogic_RegisterTitle_String,
+        Res::LANLogic_RegisterDetails_String,
         Box::new(move || {
             let mut bytes: Vec<u8> = Vec::new();
             let result = if h.op(Op::OpStatusOf, p(reply), null_mut(), 0, 0) != WS_SUCCESS {

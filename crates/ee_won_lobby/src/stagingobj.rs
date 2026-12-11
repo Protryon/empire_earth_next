@@ -88,6 +88,23 @@ pub struct EeWonStaging {
     pending_join: Mutex<Option<isize>>,
 }
 
+/// A join's two games: the list's (`list`, its status shown on a refusal) and its copy, the room's (`room`).
+#[derive(Clone, Copy)]
+struct JoinGames {
+    list: isize,
+    room: isize,
+}
+
+impl JoinGames {
+    fn list(self) -> *mut c_void {
+        std::ptr::with_exposed_provenance_mut(self.list as usize)
+    }
+
+    fn room(self) -> *mut c_void {
+        std::ptr::with_exposed_provenance_mut(self.room as usize)
+    }
+}
+
 /// Leaves the half-joined or half-hosted game when dropped unless disarmed (the original's StagingLeaveOnError:
 /// `LobbyLeaveGame(false)`, this object's `LeaveGame`).
 struct LeaveOnError<'a> {
@@ -669,13 +686,13 @@ impl EeWonStaging {
             return;
         }
         // the current game left first (its question asked); the list's game held over the question in the game
-        let held = in_game as isize;
+        let held = in_game.expose_provenance() as isize;
         let asked = ee_won_net::cppnet::bound();
         if asked {
             crate::modelobj::hold(held);
         }
         self.leave_game_then(true, move |s| {
-            s.join_left(held as *mut c_void);
+            s.join_left(held);
             if asked {
                 crate::modelobj::release(held);
             }
@@ -684,7 +701,8 @@ impl EeWonStaging {
 
     /// The join after the current game was left: a copy of the list's game `in_game` made the room's, then the
     /// network's join.
-    fn join_left(&self, in_game: *mut c_void) {
+    fn join_left(&self, list_game: isize) {
+        let in_game = std::ptr::with_exposed_provenance_mut(list_game as usize);
         let mut cleanup = LeaveOnError { staging: self, leave: true };
         let game = HeldGame::new(*self.h(), self.h().on_ptr(Op::GameNewCopy, in_game));
         let g = game.game;
@@ -697,12 +715,12 @@ impl EeWonStaging {
         // status), ended by `net_join_finished` or `join_op_ended`; a wait that ended at once has ended it
         let asked = ee_won_net::cppnet::bound();
         if asked {
-            self.set_pending_join(in_game as isize);
+            self.set_pending_join(list_game);
         }
         let progress = match self.h().on(Op::NetJoinGame, g) {
             0 => JoinProgress::Failed,
             JOIN_PENDING => JoinProgress::Pending,
-            _ => self.joined_net(in_game, g),
+            _ => self.joined_net(JoinGames { list: list_game, room: g.expose_provenance() as isize }),
         };
         if progress == JoinProgress::Pending {
             // the room's game stays (the staging slot holds it) until the join's end
@@ -720,7 +738,8 @@ impl EeWonStaging {
 
     /// The join after the network logic's (`NetJoinGame`): this player's client, the game's join request and the
     /// wait for its reply (asked in the game: [`EeWonStaging::join_op_ended`] goes on), then the room entered.
-    fn joined_net(&self, in_game: *mut c_void, g: *mut c_void) -> JoinProgress {
+    fn joined_net(&self, games: JoinGames) -> JoinProgress {
+        let g = games.room();
         if self.h().get(Op::StSetMyClientFromNet) == 0 || !self.h().on_bool(Op::GamePostNetJoin, g) {
             return JoinProgress::Failed;
         }
@@ -736,22 +755,22 @@ impl EeWonStaging {
             return JoinProgress::Pending;
         }
         self.h().get(Op::StJoinOpRun);
-        self.join_replied(in_game, g)
+        self.join_replied(games)
     }
 
     /// The join after the wait for the host's reply: its status shown when it refused (no join), else the room
     /// entered.
-    fn join_replied(&self, in_game: *mut c_void, g: *mut c_void) -> JoinProgress {
+    fn join_replied(&self, games: JoinGames) -> JoinProgress {
         let status = self.join_status.load(Ordering::Relaxed);
         if status != 0 {
             if flow::join_status_shown(status) {
-                self.show_status(in_game, status);
+                self.show_status(games.list(), status);
             }
             return JoinProgress::Failed;
         }
         self.in_staging.store(true, Ordering::Relaxed);
         self.last_ready_time.store(0, Ordering::Relaxed);
-        self.last_all_ready.store(self.h().on_bool(Op::GameAreAllReady, g), Ordering::Relaxed);
+        self.last_all_ready.store(self.h().on_bool(Op::GameAreAllReady, games.room()), Ordering::Relaxed);
         self.last_ready.store(self.i_am_ready(), Ordering::Relaxed);
         self.lobby_event(LOBBY_EVENT_ENTERED_STAGING);
         JoinProgress::Joined
@@ -787,28 +806,28 @@ impl EeWonStaging {
     }
 
     /// The pending join's game while the room still has a game: the list's and the room's.
-    fn pending_games(&self) -> Option<(*mut c_void, *mut c_void)> {
+    fn pending_games(&self) -> Option<JoinGames> {
         let in_game = (*self.pending_join.lock().unwrap_or_else(|e| e.into_inner()))?;
         let g = self.game();
         if g.is_null() {
             self.pending_join_step(JoinProgress::Failed);
             return None;
         }
-        Some((in_game as *mut c_void, g))
+        Some(JoinGames { list: in_game, room: g.expose_provenance() as isize })
     }
 
     /// A pending join's network part over (the network logic's join went on after its waits: `joined` its
     /// result): the rest of the join as `join_game` runs it. Nothing without a pending join.
     pub(crate) fn net_join_finished(&self, joined: bool) {
-        let Some((in_game, g)) = self.pending_games() else { return };
-        let progress = if joined { self.joined_net(in_game, g) } else { JoinProgress::Failed };
+        let Some(games) = self.pending_games() else { return };
+        let progress = if joined { self.joined_net(games) } else { JoinProgress::Failed };
         self.pending_join_step(progress);
     }
 
     /// The pending join's wait for the host's reply over: the join's end.
     pub(crate) fn join_op_ended(&self) {
-        let Some((in_game, g)) = self.pending_games() else { return };
-        let progress = self.join_replied(in_game, g);
+        let Some(games) = self.pending_games() else { return };
+        let progress = self.join_replied(games);
         self.pending_join_step(progress);
     }
 

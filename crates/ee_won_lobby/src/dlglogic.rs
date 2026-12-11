@@ -570,7 +570,7 @@ impl EeWonDlgLogic {
     /// finished as killed and `then` runs at once.
     pub(crate) fn begin_op_with_status(
         self: &Arc<Self>,
-        op: isize,
+        wait_op: isize,
         title: isize,
         status: isize,
         mode: i32,
@@ -578,10 +578,10 @@ impl EeWonDlgLogic {
         then: Box<dyn FnOnce() + Send>,
     ) {
         if self.status_visible.load(Ordering::Relaxed) {
-            self.op1(Op::OpForceFinishKilled, op);
+            self.op1(Op::OpForceFinishKilled, wait_op);
             return then();
         }
-        self.assign(&self.status_op, op, Op::AddRefOp, Op::ReleaseOp);
+        self.assign(&self.status_op, wait_op, Op::AddRefOp, Op::ReleaseOp);
         self.status_cancelled.store(false, Ordering::Relaxed);
         self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
         self.status_mode.store(mode, Ordering::Relaxed);

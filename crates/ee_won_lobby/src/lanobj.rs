@@ -84,6 +84,12 @@ pub(crate) struct JoinState {
     need_connect: bool,
 }
 
+impl JoinState {
+    fn game(&self) -> *mut c_void {
+        std::ptr::with_exposed_provenance_mut(self.game as usize)
+    }
+}
+
 /// The join's waits: the password dialog, the connect to the host, the host's reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum JoinWait {
@@ -1025,7 +1031,8 @@ impl EeWonLan {
         }
         self.get(Op::LanNewServerSocket);
         let need_password = self.on_bool(Op::GameHasPassword, game);
-        let progress = self.join_top(JoinState { game: game as isize, need_password, need_connect: true });
+        let progress =
+            self.join_top(JoinState { game: game.expose_provenance() as isize, need_password, need_connect: true });
         if progress != JoinProgress::Pending {
             self.join_ended();
         }
@@ -1078,7 +1085,7 @@ impl EeWonLan {
                 ),
                 JoinWait::Connect => {
                     let peer = self.require_peer_auth.get() as isize;
-                    JoinEnd::Connected(self.op(Op::LanConnect, state.game as *mut c_void, null_mut(), peer, 0) != 0)
+                    JoinEnd::Connected(self.op(Op::LanConnect, state.game(), null_mut(), peer, 0) != 0)
                 }
                 JoinWait::Reply => {
                     let (got, bytes) = self.take(Op::LanRecvReplyTake, null_mut());
@@ -1161,7 +1168,7 @@ impl EeWonLan {
                 } else {
                     built_or_empty(&bytes)
                 };
-                let game = state.game as *mut c_void;
+                let game = state.game();
                 let status = self.read_join_reply(m, game);
                 match lanlogic::join_step(status) {
                     EeWonLanJoinStep::Joined => {

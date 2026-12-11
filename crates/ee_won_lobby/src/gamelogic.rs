@@ -1089,7 +1089,7 @@ pub(crate) fn game_lobbycpp_host(
             match crate::lobbyprv::dialog_logic() {
                 Some(d) => d.begin_error(
                     title,
-                    &sd as *const isize as isize,
+                    std::ptr::from_ref(&sd).expose_provenance() as isize,
                     Box::new(move || {
                         rc(false, sd);
                     }),
