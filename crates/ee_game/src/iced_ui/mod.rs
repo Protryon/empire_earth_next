@@ -772,8 +772,12 @@ fn pump_pass() {
         }
         (stack, toolkit_drawn, ids, top_form, was, opened)
     });
-    let _ = toolkit_drawn;
     let top_changed = was.last() != ids.last();
+    if ids != was {
+        // the UI thread's half of a screen change (the graphics thread logs its layers as it draws them): a screen
+        // that never shows has this line and not the other
+        debug_out(&format!("iced: stack {ids:?} published (the toolkit draws {toolkit_drawn:?})\n"));
+    }
     if let Some(&top) = ids.last().filter(|s| top_changed && s.is_model_backed()) {
         // uncovered (a toolkit form over it closed): its form's activation, the row's music
         play_row_music(top);
