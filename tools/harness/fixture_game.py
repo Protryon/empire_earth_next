@@ -911,6 +911,16 @@ def editor_players(g, results, form):
         g.note(f'EDITOR MAP PASS: {checks}')
 
 
+def wait_checked(g, done, timeout=15):
+    """The top form's checked boxes once `done(checked)` holds, or as they are after `timeout` s."""
+    end = time.monotonic() + timeout
+    while True:
+        now = checked_boxes(g.raw())
+        if done(now) or time.monotonic() > end:
+            return now
+        time.sleep(0.25)
+
+
 def checked_boxes(raw):
     """The toolkit's checked check boxes and radios of the top form (ui-state `check <index> 1` lines)."""
     return {line.split()[1] for line in raw.splitlines() if line.startswith('check ') and line.split()[2:3] == ['1']}
@@ -928,7 +938,7 @@ def editor_players_controls(g, results, form):
     frame0 = fixture_driver.capture_frame(g, 'editor-players-ai-before')
     pclick(g, form, int(192 * s), int(84 * s), 'the Active box')
     time.sleep(1.0)
-    after = checked_boxes(g.raw())
+    after = wait_checked(g, lambda now: len(now - before) == 1 and not before - now)
     if len(after - before) != 1 or before - after:
         raise RuntimeError(f'the AI page: the Active box did not check the toolkit box ({sorted(before)} -> '
                            f'{sorted(after)})')
@@ -974,11 +984,12 @@ def editor_diplomacy_help(g, results, form):
     for name, x, y in EDITOR_OPTIONS_EDITS:
         before = checked_boxes(g.raw())
         pclick(g, form, int(x * s), int(y * s), f'the options page: {name}', settle=1.0)
-        after = checked_boxes(g.raw())
+        # (the UI thread takes the click on its next pump, which a loaded machine holds back for seconds)
+        after = wait_checked(g, lambda now: len(now - before) == 1 and not before - now)
         if len(after - before) != 1 or before - after:
             raise RuntimeError(f'the options page: {name} did not check the toolkit box')
         pclick(g, form, int(x * s), int(y * s), f'the options page: {name} again', settle=1.0)
-        if checked_boxes(g.raw()) != before:
+        if wait_checked(g, lambda now: now == before) != before:
             raise RuntimeError(f'the options page: a second click did not uncheck {name}')
     checks['boxes'] = 'checked and unchecked'
     seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
