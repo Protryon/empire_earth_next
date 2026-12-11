@@ -24,6 +24,7 @@ use crate::gfx::raster::{
     EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 use crate::gfx::raster_direct;
+use crate::renderer::built_models::ModelCounts;
 use crate::renderer::scene_state::{FogAttributes, SceneState};
 use crate::renderer::world2d::BarSlot;
 
@@ -372,15 +373,8 @@ impl DrawList {
     // ---- model building and texture loads (done at once: their answers are read)
 
     /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust.
-    pub fn create_model(
-        &mut self,
-        polygons: u32,
-        vertices: u32,
-        sub_models: u32,
-        name: &str,
-        flags: u32,
-    ) -> EeGfxModel {
-        let counts = crate::renderer::built_models::ModelCounts { polygons, vertices, sub_models };
+    pub fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
+        let ModelCounts { polygons, vertices, sub_models } = counts;
         let model = raster_direct::create_model(counts, name, flags);
         self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, sub_models, flags });
         model

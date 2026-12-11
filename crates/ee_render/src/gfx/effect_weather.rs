@@ -22,6 +22,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE
 use crate::gfx::raster::{
     EeGfxModel, EeGfxTextureLoad, ADDRESSING_CLAMP, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
 };
+use crate::renderer::built_models::ModelCounts;
 
 const OK: i32 = 0;
 
@@ -133,7 +134,7 @@ fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
 /// 0.47, with textures\raindrop.
 fn rain_model(x: &mut DrawList) -> EeGfxModel {
     let texture = x.load_texture("textures\\raindrop", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
-    let model = x.create_model(1, 3, 0, "EEE3DRainDropModel", 1);
+    let model = x.create_model(ModelCounts { polygons: 1, vertices: 3, sub_models: 0 }, "EEE3DRainDropModel", 1);
     let v = [
         vertex(RAIN_DROP_WIDTH * -0.5, 0.0, 0.0, 0.0, 1.0),
         vertex(RAIN_DROP_WIDTH * 0.5, 0.0, 0.0, 1.0, 1.0),
@@ -153,7 +154,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
 /// textures\snowflake.
 fn snow_model(x: &mut DrawList) -> EeGfxModel {
     let texture = x.load_texture("textures\\snowflake", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
-    let model = x.create_model(2, 4, 0, "EEE3DSnowFlakeModel", 1);
+    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "EEE3DSnowFlakeModel", 1);
     let (w, hgt) = (SNOW_FLAKE_WIDTH, SNOW_FLAKE_HEIGHT);
     let v = [
         vertex(w * -0.5, 0.0, hgt, 0.0, 0.0),

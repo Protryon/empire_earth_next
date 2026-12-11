@@ -31,6 +31,7 @@ use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
 };
+use crate::renderer::built_models::ModelCounts;
 use crate::renderer::world2d::BarSlot;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
@@ -270,7 +271,7 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     set_texture(SELECTION_TEXTURE, selection);
     set_texture(AREA_TEXTURE, area);
     debug_assert_eq!(load.alpha_mode, STAGE_OP_MODULATE);
-    let ring = x.create_model(0xa, 0x1a, 0, "area effect", 1);
+    let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a, sub_models: 0 }, "area effect", 1);
     let r = area_effect_ring();
     let vertices: Vec<_> = (0..0x1a)
         .map(|i| EeGfxMeshVertex {
@@ -291,7 +292,11 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let segments = selection_segments(detail);
     let colors = [SELECTION_LIGHT, SELECTION_MIDDLE, SELECTION_DARK];
     for k in 0..3 {
-        let model = x.create_model(segments * 2, segments * 2, 0, "unit selection", 1);
+        let model = x.create_model(
+            ModelCounts { polygons: segments * 2, vertices: segments * 2, sub_models: 0 },
+            "unit selection",
+            1,
+        );
         let s = selection_model(detail, k);
         let n = s.count as usize;
         let vertices: Vec<_> = (0..n)

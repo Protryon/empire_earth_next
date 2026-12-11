@@ -20,6 +20,7 @@ use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::quake::{build_rows, hold_time, queue_rows, segment_polygons, EeGfxQuakeRow, EE_GFX_QUAKE_ROW_U};
 use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::renderer::built_models::ModelCounts;
 
 /// `kEffect3DEarthquake`
 pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: i32 = 0x1a;
@@ -80,7 +81,7 @@ fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList
     let (t, segments) = (r.transformation, r.quake.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
     let polygons = segments.wrapping_mul(8);
-    let model = x.create_model(polygons, vertices, 0, "earthquake model", 1);
+    let model = x.create_model(ModelCounts { polygons, vertices, sub_models: 0 }, "earthquake model", 1);
     // SAFETY: as above
     r.quake.model = model;
     x.model_reference(model);
