@@ -47040,3 +47040,36 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (iced shows no help label). Parity milestones click controls without help, and move the pointer away.
 - **A model-backed screen has no toolkit control to `clickevent`.** After p3-0 the game tools has no form 9 controls;
   the editor exercise's `screen_click` iclicks the screen's iced button for model-backed screens.
+
+## The iced editor's parity follow-ups: help label, scroll bars, rotation; a tab that never switched the toolkit's page (p3-5c, 2026-12-11)
+
+- **The toolkit's page must follow the iced page.** The Players tab's iced page buttons checked the tab radio with
+  `EeUiButtonCall::RadioCheck`, the toolkit's non-virtual check: the radio was checked, but `EESETab`'s `Check()`
+  override (which runs `SelectPage`) never ran, so the toolkit stayed on Player Page 1 under every iced page. Nothing
+  showed it until the help label: the form's hit test (`form::hit`, by enabled group) found page 1's edit boxes
+  under the options page's diplomacy pair, so the toolkit's mouse-over and help were another control's. The bridge
+  now calls the shell's own `Check` (`shells_ffi::virt_of_f(.., EE_SCREENS_SV_CHECK, ..)`: the page, then the
+  radio). `ctlslots::slot_of(.., Check)` does not reach a shell (the shell map has no `Check` slot), and calling
+  the slot after a `RadioCheck` left two tab radios checked, which read back as page 1. Debug by logging the form's
+  `MouseOverControl` id and rectangle, not by looking at the iced picture.
+- **The help label is the toolkit form's.** `EEUIFScenarioEditor`'s control 0x10: shown by the form's tool tips
+  after the pointer rests 600 ms on a control with help, or at once by `UpdateHelpString` (the diplomacy button's
+  click). iced draws it from the label's display mode, rectangle and text (`editor_widgets/help.rs`), and forwards
+  its pointer to the form (`UpdateMouseLocation`, a `mouse_area::on_move` layer over the screen), so the form's
+  mouse-over follows the iced pointer. Run B now also shows the tab buttons' help ("Elevation") the run A captures
+  showed.
+- **A diplomacy button is blank until clicked.** `EESEUIBDiplomacy` gets its bitmaps from `EESEDiplomacyShow`, run by
+  its `ButtonUp`; iced keeps the clicked pairs and draws only those.
+- **List scroll bars are the toolkit's.** The list's window (`DisplayLine`, `NumberLinesDisplayed`), the bar's
+  display mode and its slider's `ThumbRectangle` are read each pump; the arrows call the bar's `IncrementBy(±1)`,
+  the thumb drags with `DragTo` / `ButtonUpAt`, the wheel calls `MouseWheelTurned` (`editor_widgets/scroll.rs`). A
+  multi-line edit box's bar is a part of the box, not a form control: `EeUiEditCall::ScrollBar`,
+  `ScrollBarVisible` and `VisibleLineCount` (new) and `direct::edit_lines` expose it; while the lines overflow the
+  box widens over its bar (`CheckScrollBar`). The campaign description draws the box's own wrapped lines from the
+  bar's value.
+- **The rotation button.** `EEUIFSEBRotation` turns on `ButtonUp` in the direction its left or right press set;
+  `SKOP_ROTATION_STEP` sets the direction and runs the button-up, `SKOP_ROTATION_INDEX` reads the step (even: the
+  straight arrow, odd: the diagonal one, turned by `(r >> 1)` quarter turns).
+- **The Simulator and `on_move`.** A `CursorMoved` event alone does not move the Simulator's cursor: `point_at` first.
+  A pointer layer over a whole screen makes every simulated click also report the move, so the screens' tests drop
+  `PointerMoved` from their message lists.

@@ -856,3 +856,25 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both;
     lan-game); `iced_compare --exercise won --all-switches --text-mask`: 31/33, host-lobby-help 2.35 and
     host-staging-ready 2.13, as on rust.
+- 2026-12-11, `p3-5c` (P3-5 step 0's parity follow-ups; branch `p3-5c`, not merged):
+  - **The help label.** The editor form's help label (control 0x10, `editor_widgets/help.rs`): drawn where and while
+    the toolkit form shows it (its display mode, rectangle and text; white, `gU531934`, the tool tip's shadow), on
+    the main editor, the sub-dialogs and the trigger tab. The iced pointer goes to the form
+    (`UpdateMouseLocation`), so the form's mouse-over, 600 ms tool tip and `UpdateHelpString` work as in run A.
+  - **The Players tab's pages switch the toolkit's page.** The iced page buttons now run `EESETab`'s `Check()`
+    (`SelectPage`); before, the toolkit stayed on Player Page 1, so its hit test (and its help) found page 1's
+    controls under every other page.
+  - **Diplomacy buttons** draw blank until clicked (the toolkit sets their bitmaps on the click).
+  - **Scroll bars.** The units, terrain type and terrain colour lists and the tech page's two lists draw the
+    toolkit's window and bar (hidden while the lines fit; arrows, thumb drag and paging, wheel;
+    `editor_widgets/scroll.rs`). The campaign description box draws its own wrapped lines from its bar's value and
+    its bar while the lines overflow (`EeUiEditCall::ScrollBar`, `ScrollBarVisible`, `VisibleLineCount`,
+    `direct::edit_lines`).
+  - **The rotation button** turns left on a left click and right on a right click (`SKOP_ROTATION_STEP`), drawn
+    straight or diagonal and turned as the toolkit's.
+  - **Harness.** The editor exercise clicks the diplomacy pair (its sprite, and on iced its help label), the rotation
+    button and the unit list's arrows. The iced tour has a new compare milestone, `editor-players-options-pair` (the
+    pair clicked, its help label; iced-views row), not frozen (p3-0f's `--freeze --add-milestone` is not on rust),
+    like `editor-players-ai-edited` and `editor-players-options-edited`.
+  - p3-0 files touched (one-line additions): `bridge/campaign_editor.rs` (the host's `description_scroll`, the
+    action's arm), `tools/iced_compare.py` (the milestone's two lines).
