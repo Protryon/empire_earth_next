@@ -160,14 +160,8 @@ impl MenuHost for Form {
     fn set_close_event(&mut self, form: u32, event: u32) {
         self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0);
     }
-    fn set_trigger(&mut self, form: u32, control: u32, trigger: u32, event: u32) {
-        self.op(EE_SCREENS_OP_TRIGGER, form, control, trigger, event);
-    }
     fn open_form(&mut self, form: u32) {
         self.op(EE_SCREENS_OP_OPEN_FORM, form, 0, 0, 0);
-    }
-    fn entity_index(&mut self) -> u32 {
-        self.op(EE_SCREENS_OP_ENTITY_INDEX, 0, 0, 0, 0)
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         self.get(EE_SCREENS_TEXT_STRING, id)
@@ -177,9 +171,6 @@ impl MenuHost for Form {
     }
     fn message(&mut self, text: &[u8], last: bool) {
         self.put(EE_SCREENS_TEXT_MESSAGE, last as u32, text);
-    }
-    fn set_label_lines(&mut self, form: u32, control: u32, text: &[u8]) {
-        self.put(EE_SCREENS_TEXT_LABEL_LINES, form << 16 | control, text);
     }
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
         self.get(which, arg)

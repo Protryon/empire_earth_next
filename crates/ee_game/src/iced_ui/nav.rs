@@ -16,8 +16,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    ScreenId, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_GAME_TOOLS,
-    FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP, FORM_SINGLE_PLAYER,
+    ScreenId, FORM_CAMPAIGN, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE,
+    FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP, FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -61,6 +61,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_MAIN_MENU => Some(ScreenId::MainMenu),
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
         FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
+        FORM_CAMPAIGN => Some(ScreenId::Campaign),
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
         FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
@@ -78,6 +79,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::MainMenu => super::main_menu::control_event(control),
         ScreenId::GameTools => super::game_tools::control_event(control),
         ScreenId::SinglePlayer => super::single_player::control_event(control),
+        ScreenId::Campaign => super::campaign::control_event(control),
         _ => None,
     }
 }
@@ -92,9 +94,12 @@ pub(crate) fn event_control(screen: ScreenId, event: u32) -> Option<u32> {
 const MAX_CONTROLS: u32 = 64;
 
 /// Whether toolkit form `form`, stacked over a model-backed screen, covers it (the toolkit's full-screen forms); the
-/// modal dialog's box does not: the screen stays drawn under it.
+/// modal dialog's box and the dialog forms (`dbuiforms.csv` rows whose offsets lie inside the screen: the civilization
+/// builder's dialogs 15..17, chat 18, the debug sound screen 22, diplomacy 27, the in-game options 28, the chat log
+/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2) do not: the screen stays drawn
+/// under them, as the toolkit kept a form under them visible.
 pub(crate) const fn covers(form: u32) -> bool {
-    form != FORM_MODAL_DIALOG
+    !matches!(form, FORM_MODAL_DIALOG | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
 }
 
 impl Nav {

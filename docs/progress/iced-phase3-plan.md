@@ -981,7 +981,7 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `LE_BITMAP`, `LE_PING`, `LE_CHECK_LABEL`, the shared arms) and their `Cpp` shims.
   - **Known limits:** lobby chat (`N_CHAT`) still reads the toolkit form's chat list, which no longer exists (the
     lobby's chat is not modelled; single player has none).
-  - Checks (Windows, merged with origin/rust 855f0a938):
+  - Checks (Windows, merged with origin/rust 270f25351: p3-1's main menu, single player and campaign under the lobby):
     - both builds link; workspace clippy `-D warnings` clean; rustfmt clean; the census ratchet against
       `origin/rust` passes (one host with a typed op: no new integer dispatcher);
     - `cargo test -p ee_game --lib`: 1655 pass;
@@ -994,3 +994,46 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       (drift from frozen B 0.11-0.30%, three with no frozen reference); no screen of this lane. Two earlier runs
       failed on load timing (a blank main-menu capture; hud-training-queue scheduled past its halt);
     - the harness selftest's fixture and slot parts pass.
+- 2026-12-11, `p3-1` (merged origin/rust 855f0a938; P3-1 step 3):
+  - **The merge with P3-2's screen stack.** Both lanes' behaviour kept: P3-2's deactivate / activate of the toolkit's
+    top form, the civilization builder's close and model; p3-1's main menu root, screen models, drawn screens under
+    the dialog forms and control tables. One music rule, P3-2's `play_row_music`: the main menu's, single player's and
+    campaign's rows added; it plays at a push, at a pop to a model-backed screen and when a toolkit form over one
+    closes (the pump). `MODEL_BACKED` has all six.
+  - **SwitchToForm / OpenForm of a model-backed screen** (`ui_objects_ffi` `EE_SCREENS_OP_SWITCH` / `_OPEN_FORM`) post
+    UI thread messages 0x450 / 0x451 carrying the screen's form id, not a form pointer; the UI thread runs them as
+    0x414 / 0x40d did (paused, under the UI's and the read locks) through `EE_SCREENS_UI_OP_SCREEN_PUSH` / `_SWAP`,
+    which take the screens' push and swap to the screen stack.
+  - **campaign model-backed** (form 8). Its open (PC_OPEN at the push) loads the campaigns' descriptions into the
+    menus' state; the screen shows `menus::campaign_description` for the hovered campaign. The mouse-over event
+    (0x0805), its triggers on the buttons and the description label's lines are gone, with `MenuHost::{set_trigger,
+    entity_index, set_label_lines}`; the campaign golden's trigger and label lines are checked against the model
+    (`Driver::campaign_triggers`, `campaign_mouse_over`). Buttons are form 8's controls 3..5 and 7..9.
+  - `nav::covers`: the dialog forms (2, 15..18, 22, 27..29, 34, 36..38) and the modal box leave a model-backed screen
+    drawn, as the toolkit kept the form under them visible (the custom campaign dialog over the campaign picker).
+  - Checks (Windows; the machine at 100% from other lanes): both builds link; clippy `-D warnings` and rustfmt clean;
+    the census ratchet passes; ee_game's 1,687 tests pass (the menus and campaign goldens included). The merge tip:
+    `gates.sh` tour and ai-game PASS, its LAN game failed with the joiner's list unselected (the load failure
+    p3-5a met) and passed alone. The iced exercise (1226 x 768) reaches every menu milestone, civ-builder and
+    civ-choice, and the campaign screens with the toolkit's stacks (`12 6 8`, `12 6 8 34` with Campaign drawn under
+    the dialog, `12 6 8 33`), but each run then failed one of the harness's load checks in game (the PT drift at a
+    halt); the reference compare's runs failed on frame timing (a blank main menu after the startup's video mode
+    change once, p3-5b's `editor-players-options-edited` "no new frame presented" once) before reaching the campaign
+    milestones. The campaign's reference compare is still to run on a quieter machine.
+  - **The blank main menu (coordinator's Q2).** The hypothesis that a model-backed root only redraws when something
+    marks it dirty does not match the code: the graphics thread renders and presents on every pass whatever is
+    dirty (`rts/graphics.rs` `main_pass` -> `render` -> `iced_ui::draw_frame` -> `raster_show`), and the iced
+    overlay draws every frame. The failing run's log had one present at 1024 x 768 after the push and no
+    `iced: layers` line at all: either the graphics thread stopped rendering or the pump never published the
+    stack. Five runs at the same configuration (two tours, three iced starts) did not reproduce it. Added: the pump
+    logs each published stack (`iced: stack [...] published`), the UI thread's half beside the graphics thread's
+    `iced: layers`, so the next occurrence names the side that stalled. No frame request was added: there is no
+    on-demand frame to request.
+  - The campaign reference compare (iced exercise, `--reference`, one session, its first try ran through):
+    campaign-picker 1.25% (non-text 0.04%), drift 0.00 / 0.08; custom-campaign 1.75% (0.05%), 0.00 / 0.08;
+    campaign-scenario 2.32% (0.09%, its frozen text-only exception), 0.00 / 0.08; single-player, game-tools, the
+    modal dialogs, civ-* pass. Failing: main-menu (the banner and focus re-freeze, p3-0f) and the editor rows
+    (p3-5b's merged editor changes drift from their frozen B; three new editor milestones have no reference yet).
+  - On the final tip: both builds link; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+    classic_lua both; lan-game); EE-SIM `--campaign roman` through the formless main menu, single player and
+    campaign screens to the scenario's time cap.

@@ -74,11 +74,7 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
     }
     fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
     fn set_close_event(&mut self, _form: u32, _event: u32) {}
-    fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
     fn open_form(&mut self, _form: u32) {}
-    fn entity_index(&mut self) -> u32 {
-        0
-    }
     fn string(&mut self, id: u32) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
@@ -86,7 +82,6 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
         Some(self.real_str(id).into_bytes())
     }
     fn message(&mut self, _text: &[u8], _last: bool) {}
-    fn set_label_lines(&mut self, _form: u32, _control: u32, _text: &[u8]) {}
     fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
         b"v2.00".to_vec()
     }
@@ -478,7 +473,10 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.audited += 1;
 
     // 5. campaign (real English string-table texts)
-    let s = campaign::CampaignPicker::new(campaign::Assets::synthetic(), campaign::Texts::read(&mut *host));
+    let s = campaign::CampaignPicker::new(
+        campaign::Assets::synthetic(),
+        campaign::Texts::read(&mut *host, &Default::default()),
+    );
     a.screen("campaign", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 

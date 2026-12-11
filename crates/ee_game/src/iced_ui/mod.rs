@@ -613,9 +613,11 @@ pub(crate) fn nav_pop() -> bool {
 /// "none" to stop the music (the builder's row as the game set it: cleared while the builder opens in game).
 fn row_music(screen: ScreenId) -> Vec<u8> {
     match screen {
-        ScreenId::MainMenu | ScreenId::SinglePlayer | ScreenId::GameTools | ScreenId::RandomMap => {
-            b"sounds\\EEIntro.mp3".to_vec()
-        }
+        ScreenId::MainMenu
+        | ScreenId::SinglePlayer
+        | ScreenId::GameTools
+        | ScreenId::Campaign
+        | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
@@ -798,8 +800,12 @@ fn pump_pass() {
         }
         (stack, toolkit_drawn, ids, top_form, was, opened)
     });
-    let _ = toolkit_drawn;
     let top_changed = was.last() != ids.last();
+    if ids != was {
+        // the UI thread's half of a screen change (the graphics thread logs its layers as it draws them): a screen
+        // that never shows has this line and not the other
+        debug_out(&format!("iced: stack {ids:?} published (the toolkit draws {toolkit_drawn:?})\n"));
+    }
     if let Some(&top) = ids.last().filter(|s| top_changed && s.is_model_backed()) {
         // uncovered (a toolkit form over it closed): its form's activation, the row's music
         play_row_music(top);

@@ -37,7 +37,11 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             crate::screens::settings_form_ffi::is_in_game(),
         ))),
         ScreenId::RandomMap => OpenedTexts::RandomMap(Box::new(read_random_map_snapshot())),
-        ScreenId::Campaign => OpenedTexts::Campaign(campaign::Texts::read(&mut host)),
+        ScreenId::Campaign => {
+            // (its open loaded the campaigns' descriptions into the menus' state)
+            let menus = crate::screens::menus_ffi::MENUS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            OpenedTexts::Campaign(campaign::Texts::read(&mut host, &menus))
+        }
         ScreenId::LoadSave => {
             let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
             OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, snap)
@@ -389,6 +393,8 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         ScreenId::MainMenu => run_nav_event(crate::screens::menus::EE_SCREENS_MAIN_OPEN),
         // the player name into its box (the model's)
         ScreenId::SinglePlayer => run_nav_event(crate::screens::menus::EE_SCREENS_SP_OPEN),
+        // the campaigns' descriptions loaded (the menus' state, which the screen shows on hover)
+        ScreenId::Campaign => run_nav_event(crate::screens::menus::EE_SCREENS_PC_OPEN),
         _ => {}
     }
 }

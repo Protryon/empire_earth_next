@@ -336,6 +336,12 @@ pub(crate) fn post_if_ui(message: u32) {
     ui_post(message, core::ptr::null_mut(), core::ptr::null_mut());
 }
 
+/// A model-backed screen's form id as a UI thread message's parameter (the message's slots are pointer-sized; this one
+/// carries a number, not an address).
+fn screen_id(form: u32) -> *mut c_void {
+    form as usize as *mut c_void
+}
+
 /// `gUserInterface`'s post of `message` -> Post's result (0 without the UI object).
 fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
     // SAFETY: the registered live UI object's record
@@ -345,22 +351,34 @@ fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
 /// The screens' ops (`EEScreens.cpp`'s `ee_screenscpp_call`) that post to the UI thread or read and write the two
 /// records; None for the C++'s.
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
+    use crate::screens::ui_thread::{EE_SCREENS_UI_MSG_OPEN_SCREEN, EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN};
     use crate::screens::{chat::*, main_game::*, main_game_options::*, menus::*, save_load::*, scenario_screens::*};
     use crate::screens::{settings_form::*, splash::*};
     let null = core::ptr::null_mut();
     let m = direct::manager_of(null);
     let by_id = |id: u32| direct::form_by_id(m, id);
     Some(match op {
+        // (a model-backed screen has no form: the message names it by its form id, iced_ui::nav)
         EE_SCREENS_OP_SWITCH => {
-            ui_post(0x414, by_id(a), null);
+            if crate::iced_ui::creates_toolkit_form(a) {
+                ui_post(0x414, by_id(a), null);
+            } else {
+                ui_post(EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN, screen_id(a), null);
+            }
             0
         }
-        // the lobby's form is model-backed: it has no form object; its own posted event opens it
+        // the lobby's form is model-backed: its own posted event opens it (its model reset, its open event run)
         EE_SCREENS_OP_OPEN_FORM if a == crate::screens::lobby_form::LE_FORM_LOBBY => {
             crate::screens::lobby_form_ffi::post_open();
             0
         }
-        EE_SCREENS_OP_OPEN_FORM => ui_post(0x40d, by_id(a), null) as u32,
+        EE_SCREENS_OP_OPEN_FORM => {
+            if crate::iced_ui::creates_toolkit_form(a) {
+                ui_post(0x40d, by_id(a), null) as u32
+            } else {
+                ui_post(EE_SCREENS_UI_MSG_OPEN_SCREEN, screen_id(a), null) as u32
+            }
+        }
         EE_SCREENS_OP_CLOSE_FORM => ui_post(0x419, null, null) as u32,
         EE_SCREENS_GAME_CH_CLOSE => ui_post(0x419, ui_objects::main_game_form(), null) as u32,
         EE_SCREENS_OP_OPEN_MAIN_GAME_FORM => {
