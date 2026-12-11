@@ -47083,6 +47083,44 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   LAN sequences (golden_lanobj Control 1 and 2, golden_stagingobj's create dialog runs) end where the dialog is
   asked, and the continuations have their own tests over the golden's ops (LAN-reachable code: no golden needed).
 
+## The lobby's waits asked: a join as a state machine, the pending join, boxes shown (p3-6d, 2026-12-11)
+
+- Problem: LanLogic's `JoinGame` looped around three nested loops (the password dialog, the connect's and the
+  reply's status waits) and returned the join's result to StagingLogic, which waited again (`StJoinOpRun`) before
+  entering the room; the leave question, the message boxes and the saved game's file dialog were nested loops too.
+- What worked:
+  - One loopless half per DialogLogic primitive (`begin_op_with_status`, `begin_error`, `begin_ok_cancel`, over
+    p3-6c's `begin_dialog`), each with a continuation run where the nested call returned.
+  - The join a state machine over its waits (`lanobj.rs`: `JoinState`, `JoinWait`, `JoinEnd`, `join_resume`). A test's
+    object (no `LanOwned`) has its host answer each wait at once and resumes in the same call, so the scripted
+    goldens' op sequences stay as recorded (golden_lanobj, golden_stagingobj unchanged); the game's object asks
+    the wait and returns `JoinProgress::Pending` (`NetJoinGame`'s 2, passed through netdisp and gameprv unchanged).
+  - StagingLogic keeps the pending join (the list's game, held) and is told its end (`net_join_finished`,
+    `join_op_ended`). Set it before `NetJoinGame`: a wait can end at once (no lobby, a status already up), and its
+    continuation must find the join pending.
+  - A continuation finds its logic again (`lobbyprv::staging()`, `gameprv::lan_logic()`) and checks the join is
+    still pending: a leave meanwhile ends it.
+  - An outside UI's preset password lasts until the join ends (`join_ended`), not until `JoinGame` returns: the
+    wrong-password box now comes after the call returned.
+- Trap: a box that the next step must follow (the wrong password, then the password asked again) is a wait of the
+  state machine, not a fire-and-forget box: begun boxes stack, and the password dialog would come up over it.
+- Rule (the owner's, 2026-12-11): a box may be shown while the code after it goes on, on two conditions. The box
+  still takes the input, as the original's modal box did: `begin_dialog` makes it the window manager's modal
+  component, so the toolkit routes input to it and iced puts WonDialogs on top (`lobby_screens`' `modal`). And
+  where a later step depends on the box being closed or on its answer, or the code after it changes what the
+  screen under it shows while it is up, the box is a wait with a continuation (the join's wrong password). The
+  staging and LAN boxes made non-blocking here come last in their handlers (after the leave), or before a failed
+  join that was not yet in the room, so nothing under them changes.
+- Census: new code with `*mut c_void` parameters and `as *mut` casts tripped the crust ratchet; small `Copy` pairs of
+  handles (`JoinGames`, `JoinState::game()`) and resource rows as `Res` keep it level. A rename that only dodges a
+  census heuristic is laundering: an AsyncOp passed as an `isize` named `wait_op` was still an untyped handle; it is
+  a `WonObj` (ee_won_net rc.rs, the typed handle of a WON RefCount object, an address underneath).
+- Trap (closures): a `move` closure that uses only a field of a guard (`list.game`) captures that field alone
+  (Rust 2021's disjoint capture), and the guard drops where the closure was made, not when it ran: the list's game
+  would be released before the asked question ended. Use the guard itself in the closure (`drop(list)` after).
+- A press that asks a question (the file dialog's Delete) cannot be handed on to the dialog after a No that comes
+  later: the asked press counts as handled.
+
 ## The campaign scenario select screen made model-backed (p3-1b, 2026-12-11)
 
 - **An op that names its control, not its form, cannot be routed by its arguments.** The formless host

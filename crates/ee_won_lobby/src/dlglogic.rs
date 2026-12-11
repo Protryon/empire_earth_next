@@ -560,14 +560,103 @@ impl EeWonDlgLogic {
         self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
         self.status_mode.store(mode, Ordering::Relaxed);
         self.show_status(title, status, true);
+        // the original read the operation again here (a NULL read after a KillHook in the dialog's loop)
+        self.op_with_status_ended();
+    }
+
+    /// RunOpWithStatus without its nested loop: the AsyncOp `wait_op` (a WON RefCount object) run behind the status
+    /// dialog, which is shown modal (`begin_dialog`); `then` runs once the dialog has ended (the operation done, or
+    /// the dialog cancelled: a pending operation then killed), as RunOpWithStatus returned. With the status already up the operation is
+    /// finished as killed and `then` runs at once.
+    pub(crate) fn begin_op_with_status(
+        self: &Arc<Self>,
+        wait_op: ee_won_net::rc::WonObj,
+        title: isize,
+        status: isize,
+        mode: i32,
+        timeout: isize,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
+        if self.status_visible.load(Ordering::Relaxed) {
+            self.op1(Op::OpForceFinishKilled, wait_op.addr() as isize);
+            return then();
+        }
+        self.assign(&self.status_op, wait_op.addr() as isize, Op::AddRefOp, Op::ReleaseOp);
+        self.status_cancelled.store(false, Ordering::Relaxed);
+        self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
+        self.status_mode.store(mode, Ordering::Relaxed);
+        let me = Arc::clone(self);
+        self.begin_status(
+            title,
+            status,
+            true,
+            Box::new(move || {
+                me.op_with_status_ended();
+                then();
+            }),
+        );
+    }
+
+    /// RunOpWithStatus after its status dialog: a still pending operation cancelled and killed, the operation let go.
+    fn op_with_status_ended(&self) {
         let held = self.status_op.load(Ordering::Relaxed);
-        // the original read the operation again here; a KillHook in the dialog's loop had cleared it (a NULL read
-        // in the original): nothing to cancel then
+        // a KillHook in the dialog's run had cleared it: nothing to cancel then
         if held != 0 && self.op1(Op::OpGetStatus, held) as i32 == WS_PENDING {
             self.status_cancelled.store(true, Ordering::Relaxed);
             self.op1(Op::OpKill, held);
         }
         self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
+    }
+
+    /// ShowStatus without its nested loop: `then` runs once the status dialog has ended (at once when it is up
+    /// already or the lobby is suspended, as ShowStatus returned then).
+    pub(crate) fn begin_status(
+        self: &Arc<Self>,
+        title: isize,
+        status: isize,
+        cancel: bool,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
+        if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
+            return then();
+        }
+        self.status_visible.store(true, Ordering::Relaxed);
+        let dialog = self.status.load(Ordering::Relaxed);
+        self.op(Op::StatusSetText, dialog, title, status, cancel as isize);
+        let me = Arc::clone(self);
+        self.begin_dialog(
+            dialog,
+            Box::new(move |_| {
+                me.op1(Op::StatusSetStartTick, me.status.load(Ordering::Relaxed));
+                me.status_visible.store(false, Ordering::Relaxed);
+                then();
+            }),
+        );
+    }
+
+    /// ShowError without its nested loop: `then` runs once the box has ended (at once while a status is up).
+    pub(crate) fn begin_error(self: &Arc<Self>, title: isize, text: isize, then: Box<dyn FnOnce() + Send>) {
+        if self.status_visible.load(Ordering::Relaxed) {
+            return then();
+        }
+        self.play_error_sound();
+        self.begin_status(title, text, false, then);
+    }
+
+    /// ShowOkCancel / ShowYesNo without the nested loop: `then` gets the dialog's result once it has ended.
+    pub(crate) fn begin_ok_cancel(
+        self: &Arc<Self>,
+        title: isize,
+        text: isize,
+        sound: bool,
+        yes_no: bool,
+        then: ee_won_gui::wmobj::DialogEnd,
+    ) {
+        self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
+        if sound {
+            self.play_error_sound();
+        }
+        self.begin_dialog(self.ok_cancel.load(Ordering::Relaxed), then)
     }
 
     fn show_status(&self, title: isize, status: isize, cancel: bool) {

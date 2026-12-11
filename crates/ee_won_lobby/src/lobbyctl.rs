@@ -623,7 +623,8 @@ pub enum EeWonLobbyCtlOp {
     /// `LobbyEvtGet(a, LobbyEvtField::Value)` (a sync event's slot or option; R6 WON lobby and network round 37).
     EventParam,
     /// The saved game's choice: `EELobbyFn2988E9()`'s directory, `EELobbyGetFileDialog()`, its
-    /// `ListFiles(dir, ".ees")` and `LobbyDoDialog`'s result (-1 without a dialog).
+    /// `ListFiles(dir, ".ees")` and `LobbyDoDialog`'s result (-1 without a dialog). A test's host answers it; the
+    /// game's control asks the dialog (`choose_saved_game`).
     ChooseSavedGame,
     /// `((ComboBox*)a)->SetText(GUIString(b))` (`b` a `GUIStringData`, 0 the empty string; round 5:
     /// EELobbyPlayerOptionsCtrl).
@@ -2869,16 +2870,7 @@ impl EeWonLobbyCtl {
         }
         let old = self.game(game, GC::GetOption, 0, 0) as i32;
         if self.op(Op::ComboGetSel, combo, 0, 0) == 1 {
-            let result = self.op(Op::ChooseSavedGame, 0, 0, 0);
-            let game = self.op(Op::MyGame, 0, 0, 0);
-            if game != 0 {
-                if result == 100001 {
-                    self.game(game, GC::SetOption, 0, 1);
-                    self.game(game, GC::SendGameState, 0, 0);
-                } else {
-                    self.op(Op::ComboSetSel, combo, old as isize, 0);
-                }
-            }
+            self.choose_saved_game(old);
         } else {
             self.op(Op::ComboSetSel, combo, 0, 0);
             self.game(game, GC::SetOption, 0, 0);
@@ -2889,6 +2881,53 @@ impl EeWonLobbyCtl {
                 }
             }
             self.game(game, GC::SendGameState, 0, 0);
+        }
+    }
+
+    /// ChangeGameType's saved game: the saved games directory's `.ees` files in the file dialog, asked (P3-6 step
+    /// 2: [`EeWonLobbyCtl::saved_game_chosen`] takes its result; -1 without the dialog). A test's control has its
+    /// host run the dialog (`ChooseSavedGame`).
+    fn choose_saved_game(&self, old: i32) {
+        if !self.model.get() {
+            let result = self.op(Op::ChooseSavedGame, 0, 0, 0);
+            return self.saved_game_chosen(old, result);
+        }
+        let dialog = self.op(Op::FileDialogGet, 0, 0, 0);
+        if dialog == 0 {
+            return self.saved_game_chosen(old, -1);
+        }
+        self.op(Op::AddRef, dialog, 0, 0);
+        self.op(Op::FileDialogListSaves, dialog, 0, 0);
+        let shown = crate::lanview::push_dialog_on(
+            crate::lanview::LobbyDialogKind::LobbyFile,
+            crate::lobbytext::dialog_rust(dialog),
+        );
+        let id = self.id as isize;
+        crate::lobbyprv::dlg_begin(
+            dialog,
+            Box::new(move |result| {
+                drop(shown);
+                crate::hostops::rc(false, dialog);
+                if let Some(ctl) = lookup(id) {
+                    ctl.saved_game_chosen(old, result as isize);
+                }
+            }),
+        );
+    }
+
+    /// ChangeGameType after the file dialog's `result`: a load (its OK) makes the game a saved game and sends it;
+    /// else the Game Type combo box goes back to the game's type `old`.
+    fn saved_game_chosen(&self, old: i32, result: isize) {
+        let game = self.op(Op::MyGame, 0, 0, 0);
+        if game == 0 {
+            return;
+        }
+        if result == 100001 {
+            self.game(game, GC::SetOption, 0, 1);
+            self.game(game, GC::SendGameState, 0, 0);
+        } else {
+            let combo = self.option_combo(0);
+            self.op(Op::ComboSetSel, combo, old as isize, 0);
         }
     }
 

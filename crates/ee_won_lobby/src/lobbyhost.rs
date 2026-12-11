@@ -360,7 +360,8 @@ pub enum EeWonLobbyOp {
     GameHasPassword,
     /// JoinGame's password: emptied.
     LanJoinPasswordClear,
-    /// the password dialog: Reset, LobbyDoDialog, the password kept on OK.
+    /// the password dialog: Reset, LobbyDoDialog, the password kept on OK (a test's host answers it; the game's
+    /// object asks the dialog: `lanobj.rs`'s `ask_join_password`).
     LanPasswordDialogRun,
     /// a PeerAuthOp (`c`) or ConnectOp to the game run with status: whether it succeeded.
     LanConnect,
@@ -415,12 +416,9 @@ pub enum EeWonLobbyOp {
     LanRecvReply,
     /// the socket `a`'s close and receive completions and its receive op.
     LanArmSocket,
-    /// the password dialog: Reset, LobbyDoDialog.
-    LanPasswordDialog,
-    /// the password dialog's password, taken.
-    LanPasswordTake,
+    // 420, 421: the password dialog's run and its password, gone (P3-6 step 2: the dialog is asked)
     /// `LobbyPingGame(a, false)`.
-    LanPingGame,
+    LanPingGame = 422,
     /// `LobbySetCurrentUser(NULL)`.
     LanNoCurrentUser,
     /// `LobbyGetDirectConnectCount()`.
@@ -667,7 +665,7 @@ impl Host {
     pub fn op(&self, op: EeWonLobbyOp, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> isize {
         let mut c = c;
         // the texts and the event member, in the game (every caller's: the logics' and lanown.rs's)
-        if let Some(r) = crate::lobbytext::lobby_op(op, self.logic as isize, a as isize, b as isize) {
+        if let Some(r) = crate::lobbytext::lobby_op(op, a as isize, b as isize) {
             return r;
         }
         if self.model {

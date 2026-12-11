@@ -731,7 +731,8 @@ pub fn refresh() {
 }
 
 /// Joins the discovered game `key`, with `password` for a game that has one (the password dialog is not asked;
-/// a wrong password ends the join after the lobby's message). False when the game is gone.
+/// a wrong password ends the join after the lobby's message). The join goes on behind the lobby's status waits
+/// (`in_staging` once it is in). False when the game is gone.
 pub fn join(key: GameKey, password: &str) -> bool {
     let game = find_game(key);
     let Some(lan) = crate::gameprv::lan_logic() else { return false };
@@ -746,9 +747,7 @@ pub fn join(key: GameKey, password: &str) -> bool {
     modelobj::hold(game);
     let _ = crate::lobbyprv::staging_call(crate::stagingobj::EeWonStagingCall::JoinGame, game, 0, 0);
     modelobj::release(game);
-    if let Some(o) = owned {
-        o.preset_password(None);
-    }
+    // the preset is the LAN logic's until the join ends (its connect and reply waits are asked)
     true
 }
 

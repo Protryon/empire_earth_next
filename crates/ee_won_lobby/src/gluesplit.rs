@@ -462,14 +462,16 @@ pub mod game {
         Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
     }
 
-    /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (nothing without the lobby).
+    /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (the glue's static texts; nothing without the
+    /// lobby), shown, not waited for (P3-6 step 2): its caller goes on while it is up.
     pub fn message_box(title: isize, text: isize) {
-        // readable by an external view (iced WonDialogs draws the lobby's boxes)
+        let Some(d) = crate::lobbyprv::dialog_logic() else { return };
+        // readable by an external view (iced WonDialogs draws the lobby's boxes) while it is up
         let read =
             |g| crate::lobbytext::units(crate::lobbytext::of(g)).into_iter().filter_map(char::from_u32).collect();
-        let _shown =
+        let shown =
             crate::lanview::push_dialog_texts(crate::lanview::LobbyDialogKind::MessageBox, read(title), read(text));
-        crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::ShowError, title, text, 0);
+        d.begin_error(title, text, Box::new(move || drop(shown)));
     }
 
     /// `EE_LOBBY_STRING(name)`: the EE lobby string's `GUIString` address.
