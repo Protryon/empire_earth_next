@@ -63,6 +63,10 @@ struct Backdrop {
     picture: Option<super::theme::MapBackdrop>,
 }
 
+/// A model's list boxes as the fixture reports them: each control, its selection (when it has lines and one) and
+/// its lines.
+pub(crate) type ListView = Vec<(u32, Option<u32>, Vec<Vec<u8>>)>;
+
 /// A list box's lines and its selection (none until one is chosen, as the toolkit's `mHasSelection`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ListModel {
@@ -142,7 +146,7 @@ impl Model {
     }
 
     /// Each list box's control, selection (when it has lines and one) and lines, by control (the fixture's view).
-    pub(crate) fn list_view(&self) -> Vec<(u32, Option<u32>, Vec<Vec<u8>>)> {
+    pub(crate) fn list_view(&self) -> ListView {
         let selected = |l: &ListModel| l.selection.filter(|_| !l.lines.is_empty());
         self.lists.iter().map(|(&control, l)| (control, selected(l), l.lines.clone())).collect()
     }

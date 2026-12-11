@@ -400,7 +400,8 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         // the background files, a new campaign and the form filled from the editor's model (the screen's model's), the
         // campaign list's selection event hung as the form row's trigger hung it: the editor form's open event
         ScreenId::CampaignEditor => {
-            use crate::screens::campaign_editor::{EE_SCREENS_CE_OPEN, EE_SCREENS_CE_SELECTED, FORM_CAMPAIGN_EDITOR};
+            use super::super::FORM_CAMPAIGN_EDITOR;
+            use crate::screens::campaign_editor::{EE_SCREENS_CE_OPEN, EE_SCREENS_CE_SELECTED};
             crate::screens::menus_ffi::control_call(
                 FORM_CAMPAIGN_EDITOR,
                 super::super::campaign_editor::CTL_FILE_LIST,

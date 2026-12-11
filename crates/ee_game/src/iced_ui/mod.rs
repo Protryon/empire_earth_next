@@ -775,7 +775,7 @@ pub(crate) enum FixtureAct {
 
 /// The list boxes of model-backed form `form` when it is the top screen of all and its model keeps them (the
 /// campaign editor's): each control's selection, if it has one, and lines (the fixture's `list` lines).
-pub(crate) fn fixture_nav_lists(form: u32) -> Option<Vec<(u32, Option<u32>, Vec<Vec<u8>>)>> {
+pub(crate) fn fixture_nav_lists(form: u32) -> Option<nav::ListView> {
     if nav_top_form() != Some(form) {
         return None;
     }

@@ -69,7 +69,9 @@ pub(crate) fn dispatch_campaign_editor_action(action: campaign_editor::Action) {
     };
     match action {
         campaign_editor::Action::SetEditText { control, text } => on(control, ControlOp::SetEditText(text.as_bytes())),
-        campaign_editor::Action::SelectListLine { control, line } => on(control, ControlOp::ListSelect(line)),
+        campaign_editor::Action::SelectListLine { control, line } => {
+            on(control, ControlOp::ListSelect { line, scroll: true })
+        }
         campaign_editor::Action::SelectComboLine { control, line } => on(control, ControlOp::ComboSelect(line)),
         campaign_editor::Action::Event(event) => {
             let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());

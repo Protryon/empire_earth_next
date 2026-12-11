@@ -3,21 +3,16 @@
 //! question's callbacks) over a host ([`CampaignEditorHost`]) whose calls are each one toolkit call or one call of the
 //! editor's model (the original's `EECampaignEditorBehavior`, Rust's whole in `campaign_model.rs`, which answers its
 //! ops before the C++ host). The form keeps no state of its own; the original's `dynamic_cast` checks are the
-//! host's [`EE_SCREENS_OP_CE_IS`], asked before each control's read or write, as the original asked them.
+//! host's [`ControlOp::IsKind`], asked before each control's read or write, as the original asked them; the calls on
+//! the form's controls are typed [`ControlOp`]s ([`CampaignEditorHost::control`]).
 
 use crate::iced_ui::nav::Model;
-use crate::screens::custom_campaign::{
-    EE_SCREENS_OP_FORM_LIST_COUNT, EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
-};
+use crate::screens::custom_campaign::{EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND};
 use crate::screens::menus::{
-    EE_SCREENS_GAME_CREATE_EDITOR, EE_SCREENS_GAME_START_EDITOR, EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_LABEL,
-    EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_STRING,
+    EE_SCREENS_GAME_CREATE_EDITOR, EE_SCREENS_GAME_START_EDITOR, EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_STRING,
 };
-use crate::screens::save_load::{EE_SCREENS_OP_FORM_LIST_SELECTED, EE_SCREENS_OP_POST_EVENT};
-use crate::screens::settings_form::{
-    EE_SCREENS_OP_CLOSE_FORM, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP, EE_SCREENS_OP_LIST_CLEAR,
-    EE_SCREENS_TEXT_COMBO_DATA, EE_SCREENS_TEXT_LIST_DATA,
-};
+use crate::screens::save_load::EE_SCREENS_OP_POST_EVENT;
+use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 
 // ---- the events (EEScreenEvent::mEvent; the editor is form 24)
 
@@ -75,23 +70,11 @@ pub fn event_for_control(id: u32) -> u32 {
 
 // ---- the host's ops (ee_screenscpp_call on the event's form)
 
-/// (control, kind: [`EE_SCREENS_CE_IS_EDIT`], [`EE_SCREENS_CE_IS_LABEL`], [`EE_SCREENS_CE_IS_LIST`], [`EE_SCREENS_CE_IS_COMBO`]) -> the control is of that class
-pub const EE_SCREENS_OP_CE_IS: u32 = 0x320;
-/// The background combo box's set-up (the scenarios' `.jpg`/`.JPG` files, a "none" line selected)
-pub const EE_SCREENS_GAME_CE_OPEN: u32 = 0x321;
 pub const EE_SCREENS_GAME_CE_RESET: u32 = 0x322; // gCampaignEditor.Reset()
 pub const EE_SCREENS_GAME_CE_NEW: u32 = 0x323; // -> gCampaignEditor.New()
 pub const EE_SCREENS_GAME_CE_UNLOCKED: u32 = 0x324; // -> GetIsUnlocked()
 pub const EE_SCREENS_GAME_CE_PASSWORD_ENTERED: u32 = 0x325; // -> GetPasswordEntered()
 pub const EE_SCREENS_GAME_CE_SAVE: u32 = 0x326; // -> Save(the error)
-/// (control, line, scroll) a list box's ChangeSelectionIndex(line, false, scroll)
-pub const EE_SCREENS_OP_CE_LIST_SELECT: u32 = 0x327;
-pub const EE_SCREENS_OP_CE_CLEAR_SELECTION: u32 = 0x328; // (control) a list box's ClearSelection
-/// (control) -> a combo box's selection, `u32::MAX` for none
-pub const EE_SCREENS_OP_CE_COMBO_SELECTION: u32 = 0x329;
-pub const EE_SCREENS_OP_CE_COMBO_COUNT: u32 = 0x32a; // (control) -> its list's line count
-/// (control) the combo box's "none" line: the string, CreateEntries(1), InsertLine at 0, selected
-pub const EE_SCREENS_OP_CE_BG_NONE: u32 = 0x32b;
 pub const EE_SCREENS_GAME_CE_LIST_OK: u32 = 0x32c; // -> the last scenario list's result
 /// (control, field) -> the edit box's first line differs from the model's field (`UWideString` `!=`)
 pub const EE_SCREENS_GAME_CE_CHANGED: u32 = 0x32d;
@@ -99,7 +82,6 @@ pub const EE_SCREENS_GAME_CE_CHANGED: u32 = 0x32d;
 pub const EE_SCREENS_TEXT_CE_FIELD: u32 = 0x300; // (field) the model's
 pub const EE_SCREENS_TEXT_CE_LIST: u32 = 0x301; // (list) the model's, each ended by 0 (the scenario list's result kept)
 pub const EE_SCREENS_TEXT_CE_ERROR: u32 = 0x302; // the last Save/Load/Delete/scenario list's error
-pub const EE_SCREENS_TEXT_CE_ALL_TEXT: u32 = 0x303; // (control) an edit box's GetAllText
 pub const EE_SCREENS_TEXT_CE_SET_FIELD: u32 = 0x304; // put (field) the model's setter
 pub const EE_SCREENS_TEXT_CE_ADD: u32 = 0x305; // put -> AddScenario
 pub const EE_SCREENS_TEXT_CE_REMOVE: u32 = 0x306; // put -> RemoveScenario
@@ -107,12 +89,10 @@ pub const EE_SCREENS_TEXT_CE_MOVE: u32 = 0x307; // put (delta) -> MoveScenario
 pub const EE_SCREENS_TEXT_CE_DELETE: u32 = 0x308; // put -> Delete (the error kept)
 pub const EE_SCREENS_TEXT_CE_LOAD: u32 = 0x309; // put -> Load (the error kept)
 pub const EE_SCREENS_TEXT_CE_QUESTION: u32 = 0x30a; // put (CE_ASK_*) the question on the event's form
-pub const EE_SCREENS_TEXT_CE_APPEND: u32 = 0x30b; // put (control) AppendStringArray of the texts, each ended by 0
-pub const EE_SCREENS_TEXT_CE_BG_EQUALS: u32 = 0x30c; // put (line) -> the combo box's line EqualsIgnoreCase
 pub const EE_SCREENS_TEXT_CE_TRANSLATE: u32 = 0x30d; // put: EETranslateString, kept
 pub const EE_SCREENS_TEXT_CE_TRANSLATED: u32 = 0x30e; // the kept translation
 
-/// [`EE_SCREENS_OP_CE_IS`]'s classes.
+/// [`ControlOp::IsKind`]'s classes.
 pub const EE_SCREENS_CE_IS_EDIT: u32 = 0;
 pub const EE_SCREENS_CE_IS_LABEL: u32 = 1;
 pub const EE_SCREENS_CE_IS_LIST: u32 = 2;
@@ -138,9 +118,6 @@ pub const EE_SCREENS_CE_ASK_EDITOR: u32 = 3;
 pub const EE_SCREENS_CE_ASK_DELETE: u32 = 4;
 
 // the form's controls (ee/EEUIManager.h EECampaignEditorControl) and strings (ee/EEStringIDs.h)
-/// The editor's form id (`dbuiforms` `campaign_editor_form`): the screen's identity, its form never made.
-pub(crate) const FORM_CAMPAIGN_EDITOR: u32 = 24;
-const FORM: u32 = FORM_CAMPAIGN_EDITOR;
 const NAME_EDIT: u32 = 2;
 const AUTHOR_EDIT: u32 = 3;
 const EMAIL_EDIT: u32 = 7;
@@ -222,7 +199,7 @@ pub(crate) fn background_lines(names: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     lines
 }
 
-/// The lines of an [`EE_SCREENS_TEXT_CE_APPEND`] text: each ended by a 0 byte (a last one without its 0 is not one).
+/// The lines of a [`ControlOp::ListAppend`] text: each ended by a 0 byte (a last one without its 0 is not one).
 pub(crate) fn appended_lines(text: &[u8]) -> Vec<&[u8]> {
     let mut lines: Vec<&[u8]> = text.split(|&b| b == 0).collect();
     lines.pop();
@@ -230,15 +207,17 @@ pub(crate) fn appended_lines(text: &[u8]) -> Vec<&[u8]> {
 }
 
 /// A call of the editor's events on one of its form's controls, typed: what the toolkit's control did, done on the
-/// screen's model (`iced_ui::nav::Model`, form 24 never being made). [`decode_call`], [`decode_text`] and
-/// [`decode_put`] read it from the host's ops; [`apply`] does it.
+/// screen's model (`iced_ui::nav::Model`, form 24 never being made): [`CampaignEditorHost::control`]; [`apply`]
+/// does it on the model.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ControlOp<'a> {
+pub enum ControlOp<'a> {
     /// `dynamic_cast` to an `EE_SCREENS_CE_IS_*` class
     IsKind(u32),
     /// the background combo box made again from the scenarios' pictures (`lines`), its "none" line (`none`) put
-    /// first and selected: the open's set-up and a background that is no file (the host lists the files)
+    /// first and selected: the open's set-up of the box (`setup`: its search path and extensions too) and a
+    /// background that is no file (the host lists the files)
     FillBackgrounds {
+        setup: bool,
         lines: Vec<Vec<u8>>,
         none: Vec<u8>,
     },
@@ -248,8 +227,11 @@ pub(crate) enum ControlOp<'a> {
     ListLine(u32),
     /// `AppendStringArray`: the texts, each ended by a 0 byte
     ListAppend(&'a [u8]),
-    /// `ChangeSelectionIndex(line, false, ..)`: no event
-    ListSelect(u32),
+    /// `ChangeSelectionIndex(line, false, scroll)`: no event
+    ListSelect {
+        line: u32,
+        scroll: bool,
+    },
     ListClearSelection,
     ListClear,
     /// a combo box's selection (`u32::MAX` for none), line count, line and `SetCurrentSelection`
@@ -261,15 +243,17 @@ pub(crate) enum ControlOp<'a> {
     ComboEquals(u32, &'a [u8]),
     /// an entity group's `Enable` / `Disable`
     Group(bool),
-    /// an edit box's text and `SetText`, a label's `SetText`
+    /// an edit box's first line (`GetLine(0)`) and whole text (`GetAllText`; a model keeps no wrapped lines: both its
+    /// text), its `SetText`, a label's `SetText`
     EditText,
+    AllText,
     SetEditText(&'a [u8]),
     SetLabel(&'a [u8]),
 }
 
 /// The answer of a [`ControlOp`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum ControlAnswer {
+pub enum ControlAnswer {
     Value(u32),
     Text(Vec<u8>),
 }
@@ -289,54 +273,12 @@ impl ControlAnswer {
     }
 }
 
-/// The host call `op` (a, b) as a call on one of the form's controls: `(control, call)`; `None` for the editor's
-/// model's and the host's other calls.
-pub(crate) fn decode_call(op: u32, a: u32, b: u32) -> Option<(u32, ControlOp<'static>)> {
-    Some(match op {
-        EE_SCREENS_OP_CE_IS => (a, ControlOp::IsKind(b)),
-        EE_SCREENS_GAME_CE_OPEN | EE_SCREENS_OP_CE_BG_NONE => {
-            (a, ControlOp::FillBackgrounds { lines: Vec::new(), none: Vec::new() })
-        }
-        EE_SCREENS_OP_FORM_LIST_SELECTED => (b, ControlOp::ListSelected),
-        EE_SCREENS_OP_FORM_LIST_COUNT => (b, ControlOp::ListCount),
-        EE_SCREENS_OP_CE_LIST_SELECT => (a, ControlOp::ListSelect(b)),
-        EE_SCREENS_OP_CE_CLEAR_SELECTION => (a, ControlOp::ListClearSelection),
-        EE_SCREENS_OP_LIST_CLEAR => (a, ControlOp::ListClear),
-        EE_SCREENS_OP_CE_COMBO_SELECTION => (a, ControlOp::ComboSelection),
-        EE_SCREENS_OP_CE_COMBO_COUNT => (a, ControlOp::ComboCount),
-        EE_SCREENS_OP_COMBO_SELECT => (a, ControlOp::ComboSelect(b)),
-        EE_SCREENS_OP_GROUP => (a, ControlOp::Group(b != 0)),
-        _ => return None,
-    })
-}
-
-/// The host text `which` (arg) as a read of one of the form's controls; `None` for the model's and the host's.
-pub(crate) fn decode_text(which: u32, arg: u32) -> Option<(u32, ControlOp<'static>)> {
-    Some(match which {
-        EE_SCREENS_TEXT_EDIT | EE_SCREENS_TEXT_CE_ALL_TEXT => (arg, ControlOp::EditText),
-        EE_SCREENS_TEXT_LIST_DATA => (arg >> 16, ControlOp::ListLine(arg & 0xffff)),
-        EE_SCREENS_TEXT_COMBO_DATA => (arg >> 16, ControlOp::ComboLine(arg & 0xffff)),
-        _ => return None,
-    })
-}
-
-/// The host put `which` (arg, text) as a write to one of the form's controls; `None` for the model's and the host's.
-pub(crate) fn decode_put(which: u32, arg: u32, text: &[u8]) -> Option<(u32, ControlOp<'_>)> {
-    Some(match which {
-        EE_SCREENS_TEXT_EDIT => (arg, ControlOp::SetEditText(text)),
-        EE_SCREENS_TEXT_LABEL => (arg, ControlOp::SetLabel(text)),
-        EE_SCREENS_TEXT_CE_APPEND => (arg, ControlOp::ListAppend(text)),
-        EE_SCREENS_TEXT_CE_BG_EQUALS => (BACKGROUND_COMBO, ControlOp::ComboEquals(arg, text)),
-        _ => return None,
-    })
-}
-
 /// `call` on control `control` of the editor's model `m`.
 pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> ControlAnswer {
     use ControlAnswer::{Text, Value};
     match call {
         ControlOp::IsKind(kind) => Value((control_kind(control) == Some(kind)) as u32),
-        ControlOp::FillBackgrounds { lines, none } => {
+        ControlOp::FillBackgrounds { lines, none, .. } => {
             m.combo_fill(control, lines);
             m.combo_insert(control, &none, 0);
             m.combo_select(control, 0);
@@ -353,7 +295,7 @@ pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> Control
             }
             Value(0)
         }
-        ControlOp::ListSelect(line) => {
+        ControlOp::ListSelect { line, .. } => {
             m.list_select(control, line, false);
             Value(0)
         }
@@ -381,7 +323,7 @@ pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> Control
             m.set_group_enabled(control, enabled);
             Value(0)
         }
-        ControlOp::EditText => Text(m.edit_text(control)),
+        ControlOp::EditText | ControlOp::AllText => Text(m.edit_text(control)),
         ControlOp::SetEditText(text) => {
             m.set_edit_text(control, &edit_box_text(control, text));
             Value(0)
@@ -400,10 +342,17 @@ pub trait CampaignEditorHost {
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8>;
     /// A text into the game; the host's answer.
     fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32;
+    /// A call on the form's control `control`.
+    fn control(&mut self, control: u32, call: ControlOp<'_>) -> ControlAnswer;
+}
+
+/// The background combo box's refill, its files and "none" line the host's to find.
+fn fill_backgrounds(setup: bool) -> ControlOp<'static> {
+    ControlOp::FillBackgrounds { setup, lines: Vec::new(), none: Vec::new() }
 }
 
 fn is<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, kind: u32) -> bool {
-    h.call(EE_SCREENS_OP_CE_IS, control, kind, 0) != 0
+    h.control(control, ControlOp::IsKind(kind)).value() != 0
 }
 fn field<H: CampaignEditorHost + ?Sized>(h: &mut H, which: u32) -> Vec<u8> {
     h.text(EE_SCREENS_TEXT_CE_FIELD, which)
@@ -423,14 +372,14 @@ fn error<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Vec<u8> {
 }
 /// A list box's selection (`GetCurrentSelection` is `kErrorOK`).
 fn selection<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32) -> Option<u32> {
-    let s = h.call(EE_SCREENS_OP_FORM_LIST_SELECTED, 0, control, 0);
+    let s = h.control(control, ControlOp::ListSelected).value();
     (s != NONE).then_some(s)
 }
 fn list_line<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, line: u32) -> Vec<u8> {
-    h.text(EE_SCREENS_TEXT_LIST_DATA, control << 16 | (line & 0xffff))
+    h.control(control, ControlOp::ListLine(line)).text()
 }
 fn select<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, line: u32, scroll: bool) {
-    h.call(EE_SCREENS_OP_CE_LIST_SELECT, control, line, scroll as u32);
+    h.control(control, ControlOp::ListSelect { line, scroll });
 }
 
 /// An edit box's first line, or with `all` its whole text; `None` when the control is not an edit box.
@@ -438,7 +387,7 @@ fn read_edit<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, all: bool)
     if !is(h, control, EE_SCREENS_CE_IS_EDIT) {
         return None;
     }
-    Some(if all { h.text(EE_SCREENS_TEXT_CE_ALL_TEXT, control) } else { h.text(EE_SCREENS_TEXT_EDIT, control) })
+    Some(h.control(control, if all { ControlOp::AllText } else { ControlOp::EditText }).text())
 }
 
 /// `ReadAuthor`: the background combo box's selected file (empty for none); `None` when it is not one.
@@ -446,8 +395,8 @@ fn read_background<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8>>
     if !is(h, BACKGROUND_COMBO, EE_SCREENS_CE_IS_COMBO) {
         return None;
     }
-    let s = h.call(EE_SCREENS_OP_CE_COMBO_SELECTION, BACKGROUND_COMBO, 0, 0);
-    Some(if s != NONE { h.text(EE_SCREENS_TEXT_COMBO_DATA, BACKGROUND_COMBO << 16 | (s & 0xffff)) } else { Vec::new() })
+    let s = h.control(BACKGROUND_COMBO, ControlOp::ComboSelection).value();
+    Some(if s != NONE { h.control(BACKGROUND_COMBO, ControlOp::ComboLine(s)).text() } else { Vec::new() })
 }
 
 /// `ReadForm`: the form's fields into the model in the original's order, stopping at the first missing control.
@@ -478,16 +427,16 @@ fn read_form<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
 /// A text into an edit box and its read-only label, each if it is one.
 fn show_edit_and_label<H: CampaignEditorHost + ?Sized>(h: &mut H, edit: u32, label: u32, text: &[u8]) {
     if is(h, edit, EE_SCREENS_CE_IS_EDIT) {
-        h.put_text(EE_SCREENS_TEXT_EDIT, edit, text);
+        h.control(edit, ControlOp::SetEditText(text));
     }
     if is(h, label, EE_SCREENS_CE_IS_LABEL) {
-        h.put_text(EE_SCREENS_TEXT_LABEL, label, text);
+        h.control(label, ControlOp::SetLabel(text));
     }
 }
 
 fn show_password<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) {
     if is(h, PASSWORD_EDIT, EE_SCREENS_CE_IS_EDIT) {
-        h.put_text(EE_SCREENS_TEXT_EDIT, PASSWORD_EDIT, text);
+        h.control(PASSWORD_EDIT, ControlOp::SetEditText(text));
     }
 }
 
@@ -496,20 +445,20 @@ fn show_background<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) {
     let mut found = false;
     if is(h, BACKGROUND_COMBO, EE_SCREENS_CE_IS_COMBO) {
         let mut i = 0;
-        while i < h.call(EE_SCREENS_OP_CE_COMBO_COUNT, BACKGROUND_COMBO, 0, 0) {
-            if h.put_text(EE_SCREENS_TEXT_CE_BG_EQUALS, i, text) != 0 {
+        while i < h.control(BACKGROUND_COMBO, ControlOp::ComboCount).value() {
+            if h.control(BACKGROUND_COMBO, ControlOp::ComboEquals(i, text)).value() != 0 {
                 found = true;
-                h.call(EE_SCREENS_OP_COMBO_SELECT, BACKGROUND_COMBO, i, 0);
+                h.control(BACKGROUND_COMBO, ControlOp::ComboSelect(i));
                 break;
             }
             i += 1;
         }
         if !found {
-            h.call(EE_SCREENS_OP_CE_BG_NONE, BACKGROUND_COMBO, 0, 0);
+            h.control(BACKGROUND_COMBO, fill_backgrounds(false));
         }
     }
     if is(h, BACKGROUND_LABEL, EE_SCREENS_CE_IS_LABEL) {
-        h.put_text(EE_SCREENS_TEXT_LABEL, BACKGROUND_LABEL, if found { text } else { b"" });
+        h.control(BACKGROUND_LABEL, ControlOp::SetLabel(if found { text } else { b"" }));
     }
 }
 
@@ -521,8 +470,8 @@ fn show_list<H: CampaignEditorHost + ?Sized>(h: &mut H, list: u32, control: u32)
         return;
     }
     let kept = selection(h, control);
-    h.call(EE_SCREENS_OP_LIST_CLEAR, control, 0, 0);
-    h.put_text(EE_SCREENS_TEXT_CE_APPEND, control, &lines);
+    h.control(control, ControlOp::ListClear);
+    h.control(control, ControlOp::ListAppend(&lines));
     if let Some(line) = kept {
         select(h, control, line, true);
     }
@@ -533,8 +482,8 @@ fn show_scenario_list<H: CampaignEditorHost + ?Sized>(h: &mut H) {
     let lines = h.text(EE_SCREENS_TEXT_CE_LIST, EE_SCREENS_CE_LIST_SCENARIO_LIST);
     let ok = h.call(EE_SCREENS_GAME_CE_LIST_OK, 0, 0, 0) != 0;
     if is(h, ASSETS_LIST, EE_SCREENS_CE_IS_LIST) {
-        h.call(EE_SCREENS_OP_LIST_CLEAR, ASSETS_LIST, 0, 0);
-        h.put_text(EE_SCREENS_TEXT_CE_APPEND, ASSETS_LIST, &lines);
+        h.control(ASSETS_LIST, ControlOp::ListClear);
+        h.control(ASSETS_LIST, ControlOp::ListAppend(&lines));
     }
     if !ok {
         let text = error(h);
@@ -553,7 +502,7 @@ fn refresh<H: CampaignEditorHost + ?Sized>(h: &mut H) {
     let name = field(h, EE_SCREENS_CE_FIELD_NAME);
     if is(h, NAME_EDIT, EE_SCREENS_CE_IS_EDIT) {
         let text = translate(h, &name);
-        h.put_text(EE_SCREENS_TEXT_EDIT, NAME_EDIT, &text);
+        h.control(NAME_EDIT, ControlOp::SetEditText(&text));
     }
     let author = field(h, EE_SCREENS_CE_FIELD_AUTHOR);
     show_edit_and_label(h, AUTHOR_EDIT, AUTHOR_LABEL, &author);
@@ -570,11 +519,11 @@ fn refresh<H: CampaignEditorHost + ?Sized>(h: &mut H) {
     show_list(h, EE_SCREENS_CE_LIST_CAMPAIGNS, FILE_LIST);
     show_scenario_lists(h);
     // the editing page, or the password page for a locked campaign
-    h.call(EE_SCREENS_OP_GROUP, 2, 0, 0);
-    h.call(EE_SCREENS_OP_GROUP, 1, 1, 0);
+    h.control(2, ControlOp::Group(false));
+    h.control(1, ControlOp::Group(true));
     if h.call(EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0) == 0 {
-        h.call(EE_SCREENS_OP_GROUP, 1, 0, 0);
-        h.call(EE_SCREENS_OP_GROUP, 2, 1, 0);
+        h.control(1, ControlOp::Group(false));
+        h.control(2, ControlOp::Group(true));
     }
 }
 
@@ -597,7 +546,7 @@ fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> i32 {
     let mut r = h.call(EE_SCREENS_GAME_CE_NEW, 0, 0, 0) as i32;
     if r == 0 {
         if is(h, FILE_LIST, EE_SCREENS_CE_IS_LIST) {
-            h.call(EE_SCREENS_OP_CE_CLEAR_SELECTION, FILE_LIST, 0, 0);
+            h.control(FILE_LIST, ControlOp::ListClearSelection);
             show_password(h, b"");
             refresh(h);
         } else {
@@ -703,7 +652,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32) -> Option
     }
     Some(match event {
         EE_SCREENS_CE_OPEN => {
-            h.call(EE_SCREENS_GAME_CE_OPEN, BACKGROUND_COMBO, 0, 0);
+            h.control(BACKGROUND_COMBO, fill_backgrounds(true));
             h.call(EE_SCREENS_GAME_CE_RESET, 0, 0, 0);
             let r = new_campaign(h);
             refresh(h);
@@ -807,9 +756,9 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32) -> Option
         }
         EE_SCREENS_CE_SAVE_BEFORE_OPEN => {
             // a save that adds a file to the list moves the selection down a line first
-            let count = h.call(EE_SCREENS_OP_FORM_LIST_COUNT, FORM, FILE_LIST, 0);
+            let count = h.control(FILE_LIST, ControlOp::ListCount).value();
             if save_now(h) == 0 {
-                if count < h.call(EE_SCREENS_OP_FORM_LIST_COUNT, FORM, FILE_LIST, 0) {
+                if count < h.control(FILE_LIST, ControlOp::ListCount).value() {
                     if let Some(line) = selection(h, FILE_LIST) {
                         select(h, FILE_LIST, line.wrapping_add(1), false);
                     }
@@ -920,36 +869,24 @@ mod tests {
     }
 
     #[test]
-    fn the_hosts_ops_decode_to_calls_on_the_model() {
+    fn the_control_calls_on_the_model() {
         let mut m = Model::default();
-        let (c, call) = decode_put(EE_SCREENS_TEXT_CE_APPEND, AVAILABLE_LIST, b"Scen1\0Scen2\0tail").unwrap();
-        apply(&mut m, c, call);
+        apply(&mut m, AVAILABLE_LIST, ControlOp::ListAppend(b"Scen1\0Scen2\0tail"));
         assert_eq!(m.list_lines(AVAILABLE_LIST), [b"Scen1".to_vec(), b"Scen2".to_vec()]);
-        let (c, call) = decode_call(EE_SCREENS_OP_FORM_LIST_SELECTED, 0, AVAILABLE_LIST).unwrap();
-        assert_eq!(apply(&mut m, c, call).value(), NONE);
-        let (c, call) = decode_call(EE_SCREENS_OP_CE_LIST_SELECT, AVAILABLE_LIST, 9).unwrap();
-        apply(&mut m, c, call);
-        let (c, call) = decode_call(EE_SCREENS_OP_FORM_LIST_SELECTED, 0, AVAILABLE_LIST).unwrap();
-        assert_eq!(apply(&mut m, c, call).value(), 1, "past the end: the last line");
-        let (c, call) = decode_text(EE_SCREENS_TEXT_LIST_DATA, AVAILABLE_LIST << 16 | 1).unwrap();
-        assert_eq!(apply(&mut m, c, call).text(), b"Scen2");
-        let (c, mut call) = decode_call(EE_SCREENS_GAME_CE_OPEN, BACKGROUND_COMBO, 0).unwrap();
-        if let ControlOp::FillBackgrounds { lines, none } = &mut call {
-            *lines = vec![b"rome.jpg".to_vec()];
-            *none = b"<NONE>".to_vec();
-        }
-        apply(&mut m, c, call);
+        assert_eq!(apply(&mut m, AVAILABLE_LIST, ControlOp::ListSelected).value(), NONE);
+        apply(&mut m, AVAILABLE_LIST, ControlOp::ListSelect { line: 9, scroll: true });
+        assert_eq!(apply(&mut m, AVAILABLE_LIST, ControlOp::ListSelected).value(), 1, "past the end: the last line");
+        assert_eq!(apply(&mut m, AVAILABLE_LIST, ControlOp::ListLine(1)).text(), b"Scen2");
+        let fill =
+            ControlOp::FillBackgrounds { setup: true, lines: vec![b"rome.jpg".to_vec()], none: b"<NONE>".to_vec() };
+        apply(&mut m, BACKGROUND_COMBO, fill);
         assert_eq!(m.combo_lines(BACKGROUND_COMBO), [b"<NONE>".to_vec(), b"rome.jpg".to_vec()]);
-        assert_eq!(m.combo_selection_checked(BACKGROUND_COMBO), Some(0));
-        let (c, call) = decode_put(EE_SCREENS_TEXT_CE_BG_EQUALS, 1, b"ROME.JPG").unwrap();
-        assert_eq!(apply(&mut m, c, call).value(), 1);
-        let (c, call) = decode_call(EE_SCREENS_OP_CE_IS, PASSWORD_EDIT, EE_SCREENS_CE_IS_LIST).unwrap();
-        assert_eq!(apply(&mut m, c, call).value(), 0);
-        let (c, call) = decode_put(EE_SCREENS_TEXT_EDIT, NAME_EDIT, b"Odyssey").unwrap();
-        apply(&mut m, c, call);
-        let (c, call) = decode_text(EE_SCREENS_TEXT_CE_ALL_TEXT, NAME_EDIT).unwrap();
-        assert_eq!(apply(&mut m, c, call).text(), b"Odyssey");
-        assert_eq!(decode_call(EE_SCREENS_GAME_CE_SAVE, 0, 0), None, "the editor's model's");
-        assert_eq!(decode_text(EE_SCREENS_TEXT_STRING, 7), None, "the host's");
+        assert_eq!(apply(&mut m, BACKGROUND_COMBO, ControlOp::ComboSelection).value(), 0);
+        assert_eq!(apply(&mut m, BACKGROUND_COMBO, ControlOp::ComboEquals(1, b"ROME.JPG")).value(), 1);
+        assert_eq!(apply(&mut m, PASSWORD_EDIT, ControlOp::IsKind(EE_SCREENS_CE_IS_LIST)).value(), 0);
+        apply(&mut m, NAME_EDIT, ControlOp::SetEditText(b"Odyssey"));
+        assert_eq!(apply(&mut m, NAME_EDIT, ControlOp::AllText).text(), b"Odyssey");
+        apply(&mut m, 2, ControlOp::Group(false));
+        assert_eq!(m.group_enabled(2), Some(false));
     }
 }
