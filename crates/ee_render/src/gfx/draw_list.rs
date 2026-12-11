@@ -83,14 +83,38 @@ pub enum Resources {
 /// A model-building or texture call the list made at once (its answer was needed), kept for the log.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BuildOp {
-    Create { name: String, polygons: u32, vertices: u32, sub_models: u32, flags: u32 },
-    CreateSub { polygons: u32, vertices: u32, parent: EeGfxModel },
+    /// a model made (`model`, the made one)
+    Create {
+        model: EeGfxModel,
+        name: String,
+        polygons: u32,
+        vertices: u32,
+        sub_models: u32,
+        flags: u32,
+    },
+    CreateSub {
+        model: EeGfxModel,
+        polygons: u32,
+        vertices: u32,
+        parent: EeGfxModel,
+    },
     Reference(EeGfxModel),
     Dereference(EeGfxModel),
     Radius(EeGfxModel),
-    Copy { from: EeGfxModel, to: EeGfxModel, normals: bool },
-    Point { model: EeGfxModel, index: u32, point: Ge3DPoint },
-    LoadTexture { name: String, load: EeGfxTextureLoad },
+    Copy {
+        from: EeGfxModel,
+        to: EeGfxModel,
+        normals: bool,
+    },
+    Point {
+        model: EeGfxModel,
+        index: u32,
+        point: Ge3DPoint,
+    },
+    LoadTexture {
+        name: String,
+        load: EeGfxTextureLoad,
+    },
 }
 
 #[cfg(test)]
@@ -99,10 +123,10 @@ impl std::fmt::Display for BuildOp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use crate::gfx::raster::log_id;
         match self {
-            BuildOp::Create { name, polygons, vertices, sub_models, flags } => {
+            BuildOp::Create { name, polygons, vertices, sub_models, flags, .. } => {
                 write!(f, "create {name} {polygons} {vertices} {sub_models} {flags}")
             }
-            BuildOp::CreateSub { polygons, vertices, parent } => {
+            BuildOp::CreateSub { polygons, vertices, parent, .. } => {
                 write!(f, "create sub {polygons} {vertices} of {}", log_id(*parent))
             }
             BuildOp::Reference(m) => write!(f, "reference {}", log_id(*m)),
@@ -358,12 +382,13 @@ impl DrawList {
     ) -> EeGfxModel {
         let counts = crate::renderer::built_models::ModelCounts { polygons, vertices, sub_models };
         let model = raster_direct::create_model(counts, name, flags);
-        self.build(BuildOp::Create { name: name.to_owned(), polygons, vertices, sub_models, flags });
+        self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, sub_models, flags });
         model
     }
     pub fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
-        self.build(BuildOp::CreateSub { polygons, vertices, parent });
-        raster_direct::create_sub_model(polygons, vertices, parent)
+        let model = raster_direct::create_sub_model(polygons, vertices, parent);
+        self.build(BuildOp::CreateSub { model, polygons, vertices, parent });
+        model
     }
     pub fn sub_model(&mut self, model: EeGfxModel, index: u32) -> EeGfxModel {
         raster_direct::sub_model(model, index)

@@ -1233,6 +1233,12 @@ impl Raster for LogRaster {
         if let BuildOp::Point { model: EeGfxModel::None | EeGfxModel::Loaded(_), index, point } = op {
             self.vertices[*index as usize] = *point;
         }
+        // the models made, as `create_model` keeps them (only the ones made, as a sub-model of a built one)
+        match op {
+            BuildOp::Create { model, .. } => self.made.push(*model),
+            BuildOp::CreateSub { model, parent: EeGfxModel::Built(_), .. } => self.made.push(*model),
+            _ => {}
+        }
         self.calls.push(op.to_string());
     }
 }
