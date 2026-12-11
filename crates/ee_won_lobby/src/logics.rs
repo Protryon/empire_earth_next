@@ -587,6 +587,11 @@ fn in_game() -> bool {
 struct HeldOp(WonObj);
 
 impl HeldOp {
+    /// The reference an op maker (`GetCertNew`, `CreateAccountNew`, ...) answered held, taken over.
+    fn adopt(object: isize) -> Self {
+        HeldOp(WonObj::from_addr(object as usize))
+    }
+
     fn raw(&self) -> isize {
         self.0.addr() as isize
     }
@@ -627,17 +632,16 @@ struct Login {
     key_mod: i32,
 }
 
-/// The account op `op` (held) run behind the status box of the resource rows `title` and `details` in `mode`
+/// The account op `held` run behind the status box of the resource rows `title` and `details` in `mode`
 /// (0: the box stays up with the op's result; 1: it ends on success), begun; `then` gets the lobby's AccountLogic
 /// and the op once the box has ended (nothing without the lobby). The op is given back after `then`.
 fn begin_account_wait(
-    op: isize,
+    held: HeldOp,
     title: Res,
     details: Res,
     mode: i32,
     then: impl FnOnce(&EeWonLogic, &HeldOp) + Send + 'static,
 ) {
-    let held = HeldOp(WonObj::from_addr(op as usize));
     crate::lobbyops::begin_with_status_mode(
         held.0,
         title,
@@ -1063,8 +1067,8 @@ impl EeWonLogic {
                     return;
                 }
                 if in_game() {
-                    let op = self.op2(Op::GetAccountNew, account, auth);
-                    self.op(Op::OpSetNum, op, ACCOUNT_NEWSLETTER, 1, 0);
+                    let op = HeldOp::adopt(self.op(Op::GetAccountNew, account, auth, 0, 0));
+                    self.op(Op::OpSetNum, op.raw(), ACCOUNT_NEWSLETTER, 1, 0);
                     let (title, details) =
                         (Res::LobbyContainer_QueryAccountTitle_String, Res::LobbyContainer_QueryAccountDetails_String);
                     return begin_account_wait(op, title, details, 1, |acct, op| {
@@ -1090,8 +1094,8 @@ impl EeWonLogic {
                     else {
                         return;
                     };
-                    let op = self.op(Op::UpdateAccountNew, account, auth, event, 0);
-                    self.op(Op::OpSetNum, op, ACCOUNT_NEWSLETTER, 1 | if newsletter { 0x10000 } else { 0 }, 0);
+                    let op = HeldOp::adopt(self.op(Op::UpdateAccountNew, account, auth, event, 0));
+                    self.op(Op::OpSetNum, op.raw(), ACCOUNT_NEWSLETTER, 1 | if newsletter { 0x10000 } else { 0 }, 0);
                     let (title, details) = (
                         Res::LobbyContainer_UpdateAccountTitle_String,
                         Res::LobbyContainer_UpdateAccountDetails_String,
@@ -1112,10 +1116,12 @@ impl EeWonLogic {
         let (op, title, details) = if password {
             // the name's UTF-16 bytes, as WideAppendUtf16LE made them
             let name = crate::netlogicops::utf16le_of_wide_bytes(&bytes);
-            let op = self.op(Op::PasswordEmailNew, name.as_ptr() as isize, name.len() as isize, account, 0);
+            let op =
+                HeldOp::adopt(self.op(Op::PasswordEmailNew, name.as_ptr() as isize, name.len() as isize, account, 0));
             (op, Res::LobbyContainer_RetrievePasswordTitle_String, Res::LobbyContainer_RetrievePasswordDetails_String)
         } else {
-            let op = self.op(Op::InfoEmailNew, bytes.as_ptr() as isize, bytes.len() as isize, account, 0);
+            let op =
+                HeldOp::adopt(self.op(Op::InfoEmailNew, bytes.as_ptr() as isize, bytes.len() as isize, account, 0));
             (op, Res::LobbyContainer_RetrieveUsernameTitle_String, Res::LobbyContainer_RetrieveUsernameDetails_String)
         };
         begin_account_wait(op, title, details, 0, |_, _| {});
@@ -1145,7 +1151,7 @@ impl EeWonLogic {
             return;
         }
         if in_game() {
-            let op = self.op2(Op::CreateAccountNew, servers, event);
+            let op = HeldOp::adopt(self.op(Op::CreateAccountNew, servers, event, 0, 0));
             let held = HeldEvent::new(event);
             let (title, details) =
                 (Res::LobbyContainer_CreateAccountTitle_String, Res::LobbyContainer_CreateAccountDetails_String);
@@ -1230,7 +1236,7 @@ impl EeWonLogic {
             acct.op1(Op::EnterInternet, (key_mod & 4 == 0) as isize);
         };
         if in_game() {
-            let op = self.op1(Op::GetCertNew, auth);
+            let op = HeldOp::adopt(self.op(Op::GetCertNew, auth, 0, 0, 0));
             let held = HeldEvent::new(event);
             let (title, details) = (Res::LobbyContainer_LoginTitle_String, Res::LobbyContainer_LoginDetails_String);
             return begin_account_wait(op, title, details, 1, move |acct, op| {
