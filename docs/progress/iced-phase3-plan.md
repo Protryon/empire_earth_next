@@ -757,3 +757,62 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both;
     lan-game); `iced_compare --exercise won --all-switches --text-mask`: 31/33, host-lobby-help 2.35 and
     host-staging-ready 2.13, as on rust.
+- 2026-12-10, `p3-6c` (P3-6 step 2, part 1; branch `p3-6c`, not merged):
+  - The primitive: `EeWonWm::begin_dialog` (ee_won_gui wmobj.rs) is `DoDialog` without its loop. The `EndDialog`
+    that names the dialog keeps its result. After the event that ended it, the loop restores the previous dialog
+    and runs the dialog's end (`run_ended_dialogs`, called after each `WmNextEvent`: where `DoDialog`'s loop
+    stopped). `gamewin::begin_dialog` / `run_ended_dialogs` serve the game's manager. DialogLogic's `DoDialog` is
+    split the same way (`enter_dialog` / `leave_dialog`, `begin_dialog`); `lobbyprv::dlg_begin`.
+  - The answer: `lanview::DialogAnswer { accepted, inputs }`. The logic asks (`logicshell::ask_lan_name`,
+    `ask_lan_port`, `ask_direct_connect`, `ask_create_game`) with a continuation, which is given one of:
+    - iced WonDialogs' answer from its model (`lanview::answer_dialog`; `submit_lan_name`, `submit_lan_port`,
+      `submit_direct_connect` answer);
+    - or, when the lobby's own dialog was answered (a run with the switches off), what its controls hold
+      (`lobbydlg::answer`).
+  - Non-blocking now:
+    - the LAN name dialog (`lan_name_answered`);
+    - the LAN port dialog (`lan_port_answered`);
+    - the direct connect dialog (`direct_answered` over `lobbyops::direct_address`; its DNS status wait is still
+      DialogLogic's nested loop);
+    - the create game dialog (`create_game_answered`, `answered_game`, `host_with`).
+  - Removed:
+    - 25 lobby ops that ran these dialogs or read their boxes. The other ops keep their numbers, because the goldens
+      record them.
+    - persistobj's `AddDirect` call (now a typed `add_direct`, one unsafe less).
+  - Still run by a nested loop:
+    - the LAN password dialog, inside LanLogic's join loop. Its caller chain is staging `join_game` -> `NetJoinGame` ->
+      LanLogic `join_game`, which loops over a blocking reply wait;
+    - the adapter dialog;
+    - the file dialog (lobbyctl `change_game_type` -> hostops `ChooseSavedGame`);
+    - the connect dialog (eeglue `run_connect`, inside the launch);
+    - DialogLogic's status, OK/Cancel and Yes/No dialogs;
+    - the message boxes;
+    - the routing logic's dialogs (Internet only: add friend, password, create room, admin action, bad users,
+      room; golden_routelogic records their runs);
+    - the account's credits and terms of use.
+    `set_dialog_input` stays for the routing add friend and password dialogs. `EndDialog`'s nested-loop path, the wait
+    filter and `ModalPumpState` stay. Step 3 is not started.
+  - Goldens (LAN-reachable code):
+    - golden_lanobj's Control 1 and 2 now end where the dialog is asked, because a driver's world has no dialog
+      (13 blocks);
+    - golden_stagingobj's create dialog runs end the same way (20 blocks);
+    - the continuations have their own tests over the golden's ops (lanobj_tests `the_lan_name_answer_*`,
+      `the_lan_port_answer_*`), and lobbyops' `round_36_the_direct_connect_address` drives `direct_address`.
+  - Census (ee_won_lobby): unsafe 663 -> 661; ptr casts 837 -> 825; C types 880 -> 876; untyped, int dispatch and
+    raw pointer fns unchanged. ee_won_gui is unchanged. The ratchet passes against the merge base.
+  - Checks (Windows, after merging origin/rust 53b1ccc50..):
+    - both builds;
+    - `rust_build.py gate` PASS (WON goldens included);
+    - workspace clippy `-D warnings` and rustfmt clean;
+    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game.
+  - `gates.sh --iced`:
+    - won 33/33 against the references;
+    - the ICED GATES FAIL comes from outside this lane: the reference ratchet test (`EXPECTED_MILESTONES` has
+      `editor-players-epoch-list`, which is not frozen, and a `__file__` NameError in the branches test);
+    - tour main-menu drift: non-text 0.32 (frozen 0.16), text 0.31;
+    - the iced blank-glyph run's `hud-training-queue` schedule under load.
+  - `iced_compare --exercise won --all-switches --text-mask` (run A draws the lobby's own dialogs, the create game
+    dialog included; every LAN game of both runs passed): 30/33.
+    - host-lobby-help 2.35 and host-staging-ready 2.13, as on rust;
+    - joiner-lobby-open 2.89: run A's joiner showed the Internet init failure ("Unable to locate master servers")
+      where B reached Login. That is a network-init timing difference, not a dialog.
