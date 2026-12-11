@@ -47215,3 +47215,15 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   otherwise keep the game's pump driving the lobby during play.
 - Locks: the action that opened the lobby returns with its locks (the UI copy lock, the world's write lock), so the
   driven run neither releases nor retakes them (the old loop released them for its run and took them back).
+
+## The lobby's last LAN-side waits asked: credits, the ping, the certificate and the DNS waits (p3-6f, 2026-12-11)
+
+- What worked: each wait a begun status (DialogLogic's `begin_op_with_status`) with its continuation: the ping wait
+  as one half-second wait after another (`stagingobj::wait_ping`), the DNS op split into its start and its resolved
+  end (`DirectAddress`, so the test keeps the sync composition over the same two halves).
+- A wait inside a call that must return synchronously to its caller (the certificate refresh inside the network
+  logic's host and join, which return to the staging logic) moves up a level instead of turning the whole host into
+  a pending state: the staging logic makes the certificate current first (`begin_refresh_certificate`), and the
+  network logic's own refresh in the game only checks it (`certificate_current`), never waits.
+- Trap: a game-only step must not ask an op before it knows it is in the game: a driver's world records every op,
+  and an extra `GameType` read before the `bound()` test showed up as a golden op.
