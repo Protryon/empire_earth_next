@@ -179,7 +179,9 @@ fn game_run_op(o: Op, a: isize) -> Option<isize> {
 }
 
 /// The ops on the lobby's window manager and the failure dialog's window, in the game (RunHost's until R6 WON round
-/// 54): the default manager, its message loop and the loop's end, a window's visibility.
+/// 54): the default manager, the loop's end, a window's visibility. The game never runs `Run`'s nested loop or the
+/// failure dialog's modal run: it drives both from its pump ([`begin_game_run`]; P3-6), so `MessageLoop` and
+/// `WindowRunFailureDialog` are a driver's world's ops only.
 fn game_window_op(o: Op, a: isize) -> Option<isize> {
     use ee_won_gui::gamewin::made;
     use ee_won_gui::wmobj::EeWonWmCall as W;
@@ -188,7 +190,6 @@ fn game_window_op(o: Op, a: isize) -> Option<isize> {
     }
     Some(match o {
         Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
-        Op::MessageLoop => made::call(a, W::MessageLoop, 0, 0),
         Op::ExitMessageLoop => made::call(a, W::ExitMessageLoop, 0, 0),
         Op::WindowVisible => made::window_visible(a) as isize,
         _ => return None,

@@ -98,16 +98,26 @@ fn without_texts_it_is_the_dialog_alone() {
 /// aWindow->SetTitle(inTitle); aWindow->SetStyle(0x59); aWindow->Create(WONRectangle(0, 0, aBox->Width(),
 /// aBox->Height())); aWindow->AddComponent(aBox.get()); ((Component*)WONShell::Op(aBox.get(), GetButton1))->
 /// RequestFocus(); int aResult = aWindow->RunDialog(aBox.get()); aWindow->Close(); return aResult;` (the two
-/// SmartPtrs released last, the window's first)
+/// SmartPtrs released last, the window's first). The run is begun now (P3-6): without the game's window manager (a
+/// test's world) the box ends at once with `RunDialog`'s 0 there, and the close and releases follow its end.
 #[test]
-fn the_message_box_runs_in_its_own_window() {
+fn the_message_box_is_begun_in_its_own_window() {
     let _w = crate::compmem::filled_world(|_| crate::compmem::block(0, 0, 40, 20));
     take();
     let t = EeWonMsgBoxTexts { title: 0x71, message: 0x72, buttons: [0x73, 0x74, 0x75], ok: 0x76 };
     let tp = &t as *const EeWonMsgBoxTexts;
+    let got = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let seen = std::sync::Arc::clone(&got);
     // SAFETY: the texts live through the call; the recording host
-    let r = unsafe { crate::shell_msgbox::ee_won_msgbox_run(Some(host), 0x99, tp) };
-    assert_eq!(r, 7);
+    unsafe {
+        crate::shell_msgbox::ee_won_msgbox_begin(
+            Some(host),
+            0x99,
+            tp,
+            Box::new(move |r| *seen.lock().unwrap() = Some(r)),
+        )
+    };
+    assert_eq!(*got.lock().unwrap(), Some(0));
     let expect = [
         format!("MsgBoxNew {} 0 0 0", tp as isize),
         "Ref 7 1 0 0".into(),
@@ -120,7 +130,6 @@ fn the_message_box_runs_in_its_own_window() {
         "MsgWinAdd 7 7 0 0".into(),
         format!("MsgShellOp 7 {} 0 0", EeWonShellOp::GetButton1 as isize),
         "MsgFocus 7 0 0 0".into(),
-        "MsgRunDialog 7 7 0 0".into(),
         "MsgWinClose 7 0 0 0".into(),
         "RefObj 7 0 0 0".into(),
         "Ref 7 0 0 0".to_string(),
@@ -134,15 +143,7 @@ fn the_message_box_runs_in_its_own_window() {
 #[test]
 fn only_a_bound_window_is_answered_in_rust() {
     use crate::shell::EeWonShellHostOp as H;
-    for op in [
-        H::MsgWinParent,
-        H::MsgWinTitle,
-        H::MsgWinStyle,
-        H::MsgWinCreate,
-        H::MsgWinAdd,
-        H::MsgRunDialog,
-        H::MsgWinClose,
-    ] {
+    for op in [H::MsgWinParent, H::MsgWinTitle, H::MsgWinStyle, H::MsgWinCreate, H::MsgWinAdd, H::MsgWinClose] {
         assert_eq!(crate::gamewin::msgbox_op(op, 7, 0x99, 0), None, "{op:?}");
     }
     for op in [H::MsgBoxNew, H::MsgWinNew, H::MsgShellOp, H::MsgFocus] {
