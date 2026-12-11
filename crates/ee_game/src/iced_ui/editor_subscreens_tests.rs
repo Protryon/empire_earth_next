@@ -400,7 +400,7 @@ fn simulator_probes_and_clicks_subscreens() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui.click("AI Settings").expect("click AI Settings");
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(msgs.contains(&Message::SelectPlayersPage(PlayersPage::Ai)));
 
     // Switch to Areas and click Center Camera On Area
@@ -408,7 +408,7 @@ fn simulator_probes_and_clicks_subscreens() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui.click("Center Camera On Area").expect("click Center Camera On Area");
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(msgs.contains(&Message::CenterOnArea));
 
     // Switch to Tech and verify toolkit exact positions (`screens/editor_players.rs:691-733`)
@@ -738,7 +738,7 @@ fn simulator_opens_the_epoch_list_and_picks_a_line() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     // the exercise's point: the Human row's End Epoch box
     click_at(&mut ui, iced_core::Point::new(707.0, 139.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::ToggleCombo(HUMAN_END_EPOCH)]);
     for m in msgs {
         screen.update(m);
@@ -754,14 +754,14 @@ fn simulator_opens_the_epoch_list_and_picks_a_line() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, iced_core::Point::new(680.0, 149.0 + 2.0 + 3.0 * 17.0 + 8.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::SelectComboLine { control: HUMAN_END_EPOCH, line: 3 }]);
 
     // a click outside the list only closes it (the Player Page 2 tab under it is not pressed)
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, iced_core::Point::new(225.0, 12.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::CloseCombo]);
 }
 
@@ -774,7 +774,7 @@ fn simulator_types_into_a_resource_cell() {
     // the Human row's Food cell (145, 130, 55 x 24), clicked past its text (the caret at the end)
     click_at(&mut ui, iced_core::Point::new(196.0, 142.0));
     ui.typewrite("7");
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(
         msgs.contains(&Message::EditCell { control: CTL_PLAYERS_ROW_BASE + ROW_RESOURCES, text: "150007".into() }),
         "{msgs:?}"
@@ -790,7 +790,7 @@ fn simulator_opens_page2_and_instructions_combo_boxes() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     // Player 2's AI engine (605, 156)
     click_at(&mut ui, iced_core::Point::new(690.0, 165.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     let engine = CTL_PLAYERS_ROW_BASE + CTL_PLAYERS_ROW_STRIDE + ROW_ENGINE;
     assert_eq!(msgs, vec![Message::ToggleCombo(engine)]);
 
@@ -802,7 +802,7 @@ fn simulator_opens_page2_and_instructions_combo_boxes() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, iced_core::Point::new(60.0, 31.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::ToggleCombo(CTL_INSTR_MAP_FILES)]);
     screen.update(Message::ToggleCombo(CTL_INSTR_MAP_FILES));
     assert_eq!(
@@ -853,7 +853,7 @@ fn wide_window_keeps_the_toolkit_places() {
         Simulator::with_size(Settings::default(), wide, screen.view::<Cpu>(wide));
     // the exercise's clicks: the tabs 44 pixels apart from x 15
     click_at(&mut ui, iced_core::Point::new(44.0 * 6.0 + 15.0, 750.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::SwitchFormTab(6)]);
 }
 
@@ -1017,7 +1017,7 @@ fn simulator_clicks_checks_the_slider_set_all_and_the_colour() {
         iced_core::Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Right)),
         iced_core::Event::Mouse(iced_core::mouse::Event::ButtonReleased(iced_core::mouse::Button::Right)),
     ]);
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(
         msgs,
         vec![
@@ -1038,7 +1038,7 @@ fn simulator_toggles_a_pair_and_an_option_and_types_the_history() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, iced_core::Point::new(335.0, 160.0));
     click_at(&mut ui, iced_core::Point::new(700.0, 249.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(
         msgs,
         vec![Message::ToggleDiplomacy(CTL_PLAYERS_DIPLOMACY_BASE + 15), Message::ToggleCheck(CTL_OPT_CHECKS[2])]
@@ -1054,7 +1054,7 @@ fn simulator_toggles_a_pair_and_an_option_and_types_the_history() {
     click_at(&mut ui, iced_core::Point::new(400.0, 365.0));
     ui.typewrite("A");
     ui.tap_key(iced_core::keyboard::key::Named::Enter);
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(msgs.contains(&Message::EditCell { control: CTL_INSTR_HISTORY, text: "A".into() }), "{msgs:?}");
     assert!(msgs.contains(&Message::SubmitText(CTL_INSTR_HISTORY)), "{msgs:?}");
 }
@@ -1079,4 +1079,74 @@ fn golden_snapshots_for_checked_boxes_moved_sliders_and_the_grid() {
     let instr = check_snapshot(&mut ui, "editor_subscreens_instructions_texts");
     assert_ne!(ai, grid);
     assert_ne!(grid, instr);
+}
+
+// ---- P3-5c: the diplomacy buttons blank until clicked, the help label, the tech lists' scroll bars
+
+#[test]
+fn a_diplomacy_button_draws_its_sprite_once_clicked() {
+    theme::load_test_fonts();
+    let mut screen = live_players_screen(4);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    let blank = check_snapshot(&mut ui, "editor_subscreens_players_options_grid");
+    drop(ui);
+    // the toggle shows the pair's new state; the others stay blank
+    screen.update(Message::ToggleDiplomacy(CTL_PLAYERS_DIPLOMACY_BASE + 1));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    let shown = check_snapshot(&mut ui, "editor_subscreens_players_options_pair_shown");
+    assert_ne!(blank, shown, "the clicked pair's sprite draws");
+    drop(ui);
+    // the pointer resting on it: the form's help label under it (the toolkit's rectangle and text)
+    let mut snapshot = screen.snapshot().clone();
+    snapshot.help_popup =
+        HelpPopup::new([310, 168, 604, 183], "Players currently Allies.  Click to make them Enemies.");
+    screen.set_snapshot(snapshot);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    let help = check_snapshot(&mut ui, "editor_subscreens_players_options_pair_help");
+    assert_ne!(shown, help, "the help label draws");
+}
+
+#[test]
+fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
+    struct Host(PlayersPageHost, Option<HelpPopup>);
+    impl EditorSubscreensHost for Host {
+        fn string(&mut self, id: u32) -> String {
+            self.0.string(id)
+        }
+        fn label_text(&mut self, control: u32) -> String {
+            self.0.label_text(control)
+        }
+        fn list_lines(&mut self, control: u32) -> Vec<String> {
+            self.0.list_lines(control)
+        }
+        fn active_tab_index(&mut self) -> usize {
+            self.0.active_tab_index()
+        }
+        fn players_page(&mut self) -> usize {
+            3
+        }
+        fn help_popup(&mut self) -> Option<HelpPopup> {
+            self.1.clone()
+        }
+        fn list_scroll(&mut self, control: u32) -> Option<scroll::ListScroll> {
+            (control == CTL_TECH_ENABLED_LIST).then_some(scroll::ListScroll {
+                top: 1,
+                shown: 2,
+                thumb: None,
+                track_top: None,
+            })
+        }
+    }
+    let help = HelpPopup::new([310, 168, 560, 183], "Players currently Allies.");
+    let mut host = Host(live_players_host(3), help.clone());
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let s = screen.snapshot();
+    assert_eq!(s.active_subscreen, SubscreenKind::Tech);
+    assert_eq!(s.help_popup, help);
+    assert_eq!(s.list_scroll.len(), 1);
+    let call = scroll::ListScrollCall::Step { control: CTL_TECH_DISABLED_LIST, by: -1 };
+    assert_eq!(screen.update(Message::ListScroll(call.clone())), vec![Action::ListScroll(call)]);
 }

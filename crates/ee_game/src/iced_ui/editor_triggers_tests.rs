@@ -616,7 +616,7 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Condition").expect("Condition tab button");
-        let msgs: Vec<Message> = ui.into_messages().collect();
+        let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
         assert!(msgs.contains(&Message::SelectSubScreen(TriggerSubScreen::Conditions)), "got {msgs:?}");
     }
 
@@ -624,7 +624,7 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("New").expect("New button");
-        let msgs: Vec<Message> = ui.into_messages().collect();
+        let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
         assert!(msgs.contains(&Message::EntryToolbar(EntryToolbarOp::New)), "got {msgs:?}");
     }
 
@@ -633,14 +633,14 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Player-Attribute").expect("Condition Type combo box");
-        let msgs: Vec<Message> = ui.into_messages().collect();
+        let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
         assert!(msgs.contains(&Message::ToggleCombo(CTL_CONDITION_TYPE_COMBO)), "got {msgs:?}");
     }
     screen.update(Message::ToggleCombo(CTL_CONDITION_TYPE_COMBO));
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Chat Message Contains").expect("Chat Message Contains option");
-        let msgs: Vec<Message> = ui.into_messages().collect();
+        let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
         assert!(msgs.contains(&Message::SelectConditionType(ConditionType::ChatMessage)), "got {msgs:?}");
     }
 
@@ -656,7 +656,7 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
         let _ = ui.click("Center Camera On Area").expect("Center Camera On Area button");
-        let msgs: Vec<Message> = ui.into_messages().collect();
+        let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
         assert!(msgs.contains(&Message::CenterCameraOnArea), "got {msgs:?}");
     }
 }
@@ -767,7 +767,10 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui_vis.point_at(chk_vis.bounds.center());
     ui_vis.simulate(ee_iced::events::click_at(chk_vis.bounds.center()));
-    assert_eq!(ui_vis.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
+    assert_eq!(
+        ui_vis.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect::<Vec<_>>(),
+        vec![Message::ToggleHideUi]
+    );
 
     // 2. ToggleHideUi emits Action::TriggerControl(CTL_HIDE_UI_CHECKBOX); host unchecks & refresh_snapshot keeps ui_hidden=true.
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
@@ -787,7 +790,10 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui_hid.point_at(chk_hid.bounds.center());
     ui_hid.simulate(ee_iced::events::click_at(chk_hid.bounds.center()));
-    assert_eq!(ui_hid.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
+    assert_eq!(
+        ui_hid.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect::<Vec<_>>(),
+        vec![Message::ToggleHideUi]
+    );
 
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
     host.checked.insert(CTL_HIDE_UI_CHECKBOX);
@@ -813,7 +819,7 @@ fn effect_palette_all_chip_resets_the_category_and_reads_the_string_table() {
     // the "All" chip is drawn and clears the category
     let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     let _ = ui.click("All").expect("the palette's All chip");
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::ActionCategory(None)]);
     for m in msgs {
         assert!(screen.update(m).is_empty());
@@ -925,7 +931,7 @@ fn simulator_clicks_a_list_line_drags_the_slider_and_types_a_box() {
     ui.point_at(Point::new(155.0, 630.0));
     ui.simulate(ee_iced::events::click_at(Point::new(155.0, 630.0)));
     ui.typewrite("5");
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert!(msgs.contains(&Message::SliderDrag { control: 0x942, x: 200, y: 670 }), "{msgs:?}");
     assert!(msgs.contains(&Message::EditText { control: 0x910, text: "125".into() }), "{msgs:?}");
     // a list's line is a button

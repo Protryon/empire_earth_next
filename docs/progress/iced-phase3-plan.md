@@ -946,6 +946,49 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both;
     lan-game); `iced_compare --exercise won --all-switches --text-mask`: 31/33, host-lobby-help 2.35 and
     host-staging-ready 2.13, as on rust.
+- 2026-12-11, `p3-5c` (P3-5 step 0's parity follow-ups; branch `p3-5c`, not merged):
+  - **The help label.** The editor form's help label (control 0x10, `editor_widgets/help.rs`): drawn where and while
+    the toolkit form shows it (its display mode, rectangle and text; white, `gU531934`, the tool tip's shadow), on
+    the main editor, the sub-dialogs and the trigger tab. The iced pointer goes to the form
+    (`UpdateMouseLocation`), so the form's mouse-over, 600 ms tool tip and `UpdateHelpString` work as in run A.
+  - **The Players tab's pages switch the toolkit's page.** The iced page buttons now run `EESETab`'s `Check()`
+    (`SelectPage`); before, the toolkit stayed on Player Page 1, so its hit test (and its help) found page 1's
+    controls under every other page.
+  - **Diplomacy buttons** draw blank until clicked (the toolkit sets their bitmaps on the click).
+  - **Scroll bars.** The units, terrain type and terrain colour lists and the tech page's two lists draw the
+    toolkit's window and bar (hidden while the lines fit; arrows, thumb drag and paging, wheel;
+    `editor_widgets/scroll.rs`). The campaign description box draws its own wrapped lines from its bar's value and
+    its bar while the lines overflow (`EeUiEditCall::ScrollBar`, `ScrollBarVisible`, `VisibleLineCount`,
+    `direct::edit_lines`).
+  - **The rotation button** turns left on a left click and right on a right click (`SKOP_ROTATION_STEP`), drawn
+    straight or diagonal and turned as the toolkit's.
+  - **Harness.** The editor exercise clicks the diplomacy pair (its sprite, and on iced its help label), the rotation
+    button and the unit list's arrows. The iced tour has a new compare milestone, `editor-players-options-pair` (the
+    pair clicked, its help label; iced-views row), not frozen (p3-0f's `--freeze --add-milestone` is not on rust),
+    like `editor-players-ai-edited` and `editor-players-options-edited`.
+  - p3-0 files touched (one-line additions): `bridge/campaign_editor.rs` (the host's `description_scroll`, the
+    action's arm), `tools/iced_compare.py` (the milestone's two lines).
+  - **The editor rows' frozen B (owner-approved 2026-12-11: "approve if no worse vs A").** After merging p3-0f,
+    each editor row's non-text distance to frozen A was measured for the old frozen B and the tip:
+    - first the tip was further from A on `editor` (0.59 -> 0.61), `editor-tech-tab` (0.28 -> 0.32) and
+      `editor-players-options-edited` (0.86 -> 0.90). Causes: the iced pointer now reaches the toolkit form, so
+      iclicks left the toolkit's mouse (and help label, and drawn cursor) where run A's never was; the map tab's
+      combo boxes (a 16-pixel arrow, no bevel); the diplomacy pair drawn only once clicked, while the toolkit draws it
+      once its state is set (checking Teams Locked sets every pair's).
+    - fixed: the harness puts the toolkit's pointer back where run A's is after the editor's iclicks
+      (`editor_pointer_back`: the fixture's last pointer, run A's tab click on the Players pages, the hide-UI box
+      after its second click); the map tab's combo boxes are the toolkit's closed combo (`closed_combo`); a pair
+      draws while the toolkit button has a copied bitmap; a list bar's thumb is placed down the toolkit slider's own
+      track; the options page's labels, sliders and boxes and the grid's labels take the toolkit's places (labels
+      14 high, boxes 24 apart from 190, labels 23 x 23).
+    - then no row was further from A, and the rows whose drift failed were re-frozen in two commits with the
+      `Owner-approved:` line and the table (non-text to A, old -> new): editor 0.5868 -> 0.4837, instructions
+      0.3174 -> 0.2918, map 0.6294 -> 0.4503, players AI 0.9632 -> 0.4700, AI edited 0.8527 -> 0.4691, epoch list
+      0.2785 -> 0.0244, options 0.9225 -> 0.1134, options edited 0.8581 -> 0.0684, page 2 1.3716 -> 0.5601,
+      players tab 0.3961 -> 0.1623, tech 0.2848 -> 0.2452, terrain 1.1138 -> 1.0517, units 0.5770 -> 0.5179 (not
+      re-frozen, drift within limits: elevation 0.3602 -> 0.2842, hidden UI 0.1951, the trigger tabs and the
+      campaign editor unchanged).
+    - `editor-players-options-pair` frozen as an addition (total 1.06%, non-text 0.18%).
 - 2026-12-10, `p3-1` (P3-1 steps 1 and 2; branch `p3-1`, not merged):
   - **main_menu model-backed, the screen stack's root.** No form 12: `entry.rs` pushes the screen (`nav_push`), and
     `host_or_join` runs the main menu's Multiplayer over the formless host. The open event at the push
