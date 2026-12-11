@@ -1123,10 +1123,12 @@ def iced_switches(a):
     return on
 
 
-def iced_listing(g, form, wanted, settle=10.0, keys=None):
+def iced_listing(g, form, wanted, settle=60.0, keys=None):
     """The top form's iced widgets once its screen has drawn ({index: {key, rect}}; empty for a toolkit form).
     When `keys` is given and `wanted` is true, waits up to `settle` s for one of `keys` to appear so a stale listing
-    from the previous form on the frame of a transition does not cause a spurious miss."""
+    from the previous form on the frame of a transition does not cause a spurious miss. The wait ends at the listing:
+    iced takes the toolkit's new form on the UI thread's next pump, which a loaded machine can hold back for over
+    10 s (the pause menu opened again in a gate run: no pump within the fixture's 2 s, no listing within 10 s)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
     end = time.monotonic() + (settle if wanted else 0.5)
     while time.monotonic() < end:
