@@ -28,6 +28,81 @@ fn p(v: isize) -> *mut c_void {
     v as *mut c_void
 }
 
+/// `RunOpWithStatusRows` without its nested loop: the operation `op` run behind the status dialog with the
+/// resource rows `rows` (as `rows` makes them), `then` run once the dialog has ended.
+pub(crate) fn begin_with_status_rows(op: isize, rows: isize, then: Box<dyn FnOnce() + Send>) {
+    let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
+        title_row as usize,
+        details_row as usize,
+    );
+    crate::lobbyprv::begin_with_status(
+        op,
+        title_row,
+        details_row,
+        1,
+        0,
+        Box::new(move || {
+            drop(shown);
+            then();
+        }),
+    );
+}
+
+/// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
+/// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
+pub(crate) fn begin_lan_connect(
+    h: crate::lobbyhost::Host,
+    game: isize,
+    server: isize,
+    peer: bool,
+    then: impl FnOnce(bool) + Send + 'static,
+) {
+    let connect = if peer {
+        let auth = h.op(Op::AuthGet, null_mut(), null_mut(), 0, 0);
+        h.op(Op::LanNewPeerAuthConnect, p(game), p(server), auth, 0)
+    } else {
+        h.op(Op::LanNewConnect, p(game), p(server), 0, 0)
+    };
+    let r = rows(Res::LANLogic_ConnectToGameTitle_String, Res::LANLogic_ConnectToGameDetails_String);
+    begin_with_status_rows(
+        connect,
+        r,
+        Box::new(move || {
+            let ok = h.op(Op::OpStatusOf, p(connect), null_mut(), 0, 0) == WS_SUCCESS;
+            h.op(Op::RefRelease, p(connect), null_mut(), 0, 0);
+            then(ok);
+        }),
+    );
+}
+
+/// `LanRecvReply` without its nested loop: a RecvMsgOp on the socket `server` run behind the status dialog; `then`
+/// gets -1 (failed), 0 (no message) or 1 and the message's bytes once the dialog has ended.
+pub(crate) fn begin_lan_recv_reply(
+    h: crate::lobbyhost::Host,
+    server: isize,
+    then: impl FnOnce(isize, Vec<u8>) + Send + 'static,
+) {
+    let reply = h.op(Op::LanNewRecvMsg, p(server), null_mut(), 0, 0);
+    let r = rows(Res::LANLogic_RegisterTitle_String, Res::LANLogic_RegisterDetails_String);
+    begin_with_status_rows(
+        reply,
+        r,
+        Box::new(move || {
+            let mut bytes: Vec<u8> = Vec::new();
+            let result = if h.op(Op::OpStatusOf, p(reply), null_mut(), 0, 0) != WS_SUCCESS {
+                -1
+            } else {
+                let sink = std::ptr::from_mut(&mut bytes).cast();
+                (h.op(Op::LanRecvMsgTake, p(reply), sink, 0, 0) != 0) as isize
+            };
+            h.op(Op::RefRelease, p(reply), null_mut(), 0, 0);
+            then(result, bytes);
+        }),
+    );
+}
+
 /// [`lobby_op`] in the game only: while the network core is bound (as netops.rs's answers; the model-mode tests
 /// and the drivers' scripted hosts never bind it).
 pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize, out: Out) -> Option<isize> {
@@ -55,7 +130,8 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         Op::ChatParser => return crate::lobbyprv::chat_parser(),
         // the network entry points (LobbyStagingSupport.cpp's Lobby* forwards, R6 WON lobby and network round 41)
         Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0).map(|r| (r != 0) as isize),
-        Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0).map(|r| (r != 0) as isize),
+        // 0, 1, or 2: pending (the staging logic is told the end: `EeWonStaging::net_join_finished`)
+        Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0),
         Op::NetAdvertiseGame => return crate::netdisp::game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
         Op::NetLogout => return crate::netdisp::game_call(NC::Logout, 0, 0).map(|_| 0),
         Op::NetLeaveGame => return crate::netdisp::game_call(NC::LeaveGame, a as isize, 0).map(|_| 0),

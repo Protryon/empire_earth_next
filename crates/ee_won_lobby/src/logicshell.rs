@@ -807,12 +807,6 @@ fn dlg_do(logic: *mut c_void, slot: i32) -> Option<isize> {
     Some(r.map_or(-1, |r| r as i32 as isize))
 }
 
-/// `logic->mDialog[slot]->LCall(Reset, a)`, then `LobbyDoDialog` of it.
-fn dlg_reset_do(logic: *mut c_void, slot: i32, a: isize) -> Option<isize> {
-    dlg_lcall(logic, slot, crate::lobbydlg::EeWonLobbyDlgCall::Reset, a, 0)?;
-    dlg_do(logic, slot)
-}
-
 /// `LobbyDoDialog(logic->mDialog[slot])` asked instead of run (P3-6 step 2): the dialog shown modal without a
 /// nested loop (shown to an external UI as `kind`; none: the lobby's own dialog only), and `then` given its answer
 /// once it has ended: the external UI's ([`crate::lanview::answer_dialog`]), else read from the dialog's own
@@ -861,6 +855,13 @@ pub(crate) fn ask_direct_connect(logic: usize, then: impl FnOnce(crate::lanview:
     let shell = std::ptr::with_exposed_provenance_mut(logic);
     let _ = dlg_lcall(shell, LAN_DIRECT_CONNECT, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
     ask(logic, LAN_DIRECT_CONNECT, Some(crate::lanview::LobbyDialogKind::DirectConnect), then);
+}
+
+/// LanLogic's join password dialog asked (`Reset`, then the dialog): its answer the password.
+pub(crate) fn ask_lan_password(logic: usize, then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static) {
+    let shell = std::ptr::with_exposed_provenance_mut(logic);
+    let _ = dlg_lcall(shell, LAN_PASSWORD, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
+    ask(logic, LAN_PASSWORD, Some(crate::lanview::LobbyDialogKind::Password), then);
 }
 
 /// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
@@ -1442,16 +1443,6 @@ pub(crate) fn lobby_op(
         return None;
     }
     match op {
-        // the LAN logic's password dialog
-        L::LanPasswordDialog => {
-            let _guard = crate::lanview::push_dialog_with_input(
-                crate::lanview::LobbyDialogKind::Password,
-                0,
-                0,
-                crate::lanview::DialogInputTarget { logic: logic as isize, slot: LAN_PASSWORD as usize, member: 0 },
-            );
-            dlg_reset_do(logic, LAN_PASSWORD, 0)
-        }
         // the staging logic's create game dialog
         L::StCreateDialogResetAll => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 1, 0).map(|_| 0),
         // `((AsyncOp*)a)->IsKilled()`

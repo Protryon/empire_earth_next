@@ -385,6 +385,21 @@ pub(crate) fn dlg_begin(dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
     }
 }
 
+/// `run_with_status` without its nested loop (`EeWonDlgLogic::begin_op_with_status`): `then` runs once the status
+/// dialog has ended; without a lobby at once (the operation not run).
+pub(crate) fn begin_with_status(
+    op: isize,
+    title: isize,
+    details: isize,
+    mode: isize,
+    timeout: isize,
+    then: Box<dyn FnOnce() + Send>,
+) {
+    let Some(d) = logic(Logic::Dialog).and_then(|p| crate::dlglogic::dlg_logic(p.addr())) else { return then() };
+    let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    d.begin_op_with_status(op, t, s, mode as i32, timeout, then);
+}
+
 /// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
 /// strings (None: the host's).
 pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {

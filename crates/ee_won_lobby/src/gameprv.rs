@@ -1460,7 +1460,8 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
             0
         }
         O::HostGame => isize::from(lv(a, EeWonLogicShellV::HostGame, b, 0, 0, 0) != 0),
-        O::JoinGame => isize::from(lv(a, EeWonLogicShellV::JoinGame, b, 0, 0, 0) != 0),
+        // 0 failed, 1 joined, 2 pending (the LAN logic's password asked: `lanobj::JoinProgress`)
+        O::JoinGame => lv(a, EeWonLogicShellV::JoinGame, b, 0, 0, 0).clamp(0, 2),
         O::MyClient => lv(a, EeWonLogicShellV::GetMyClient, 0, 0, 0, 0),
         O::OnInternetScreen => isize::from(ee_won_lobby_on_internet_screen()),
         O::OnLanScreen => isize::from(ee_won_lobby_on_lan_screen()),
