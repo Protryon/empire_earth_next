@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::screens::civ_list_state::CivListBox;
+use crate::screens::civ_list_state::{CivListBox, OwnList};
 use crate::screens::civ_whole::*;
 
 /// The builder's forms.
@@ -165,7 +165,9 @@ pub fn form_op(
     out: &mut EeScreensCbOut,
 ) -> Option<FormOp> {
     if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_DRAW_END).contains(&op) {
-        return m.upgrade_list(p).map(|list| FormOp::Answer(list.op(op, a, b, text, out)));
+        return m
+            .upgrade_list(p)
+            .map(|list| FormOp::Answer(OwnList::<dyn CbHost> { host: None, list }.op(op, p, a, b, c, text, out)));
     }
     // the event's form (the toolkit's form object, here its id) or the form `a`
     let event_form = p as i64;

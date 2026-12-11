@@ -6,7 +6,6 @@ use crate::screens::civ_whole::{
     EeScreensCbOut, EE_SCREENS_CBW_CATEGORY_NAME_ID, EE_SCREENS_CBW_EXTRA_COST, EE_SCREENS_CBW_IS_POWER_LEVEL,
     EE_SCREENS_CBW_LEVEL_NAME_ID, EE_SCREENS_CBW_LOOKUP_LEVEL, EE_SCREENS_CBW_PERCENT, EE_SCREENS_CBW_STRING,
 };
-use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::save_load::EE_SCREENS_OP_POST_EVENT;
 
 /// The game's calls, as the form hands them on.
@@ -19,28 +18,51 @@ struct Game {
     civs: Vec<(&'static str, &'static str)>,
 }
 
-impl CivChoiceHost for Game {
-    fn call(&mut self, op: u32, a: u32, _: u32, _: u32, _: u32) -> u32 {
+impl Game {
+    fn call(&mut self, op: u32, a: u32) {
         self.calls.push(format!("call {op:#x} {a}"));
-        if op == EE_SCREENS_GAME_PDCS_CIVS {
-            return self.civs.len() as u32;
-        }
-        0
     }
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
-        match which {
-            EE_SCREENS_TEXT_STRING => Some(format!("S{arg}").into_bytes()),
-            EE_SCREENS_TEXT_PDCS_CIV_NAME => self.civs.get(arg as usize).map(|c| c.0.as_bytes().to_vec()),
-            EE_SCREENS_TEXT_PDCS_CIV_FILE => self.civs.get(arg as usize).map(|c| c.1.as_bytes().to_vec()),
-            _ => panic!("text {which:#x}"),
-        }
-    }
-    fn put_text(&mut self, which: u32, _: u32, text: &[u8]) -> u32 {
+    fn put(&mut self, which: u32, text: &[u8]) {
         self.calls.push(format!("put {which:#x} {}", String::from_utf8_lossy(text)));
-        if which == EE_SCREENS_TEXT_PDCS_LOAD {
-            return self.load;
-        }
-        0
+    }
+}
+
+/// Each call logged as the op it was on the screens' host.
+impl ChoiceCalls for Game {
+    fn string(&mut self, id: u32) -> Option<Vec<u8>> {
+        Some(format!("S{id}").into_bytes())
+    }
+    fn civilizations(&mut self) -> u32 {
+        self.call(EE_SCREENS_GAME_PDCS_CIVS, 0);
+        self.civs.len() as u32
+    }
+    fn civilization_name(&mut self, i: u32) -> Option<Vec<u8>> {
+        self.civs.get(i as usize).map(|c| c.0.as_bytes().to_vec())
+    }
+    fn civilization_file(&mut self, i: u32) -> Option<Vec<u8>> {
+        self.civs.get(i as usize).map(|c| c.1.as_bytes().to_vec())
+    }
+    fn load(&mut self, file: &[u8]) -> u32 {
+        self.put(EE_SCREENS_TEXT_PDCS_LOAD, file);
+        self.load
+    }
+    fn request(&mut self) {
+        self.call(EE_SCREENS_GAME_PDCS_REQUEST, 0);
+    }
+    fn pause(&mut self) {
+        self.call(EE_SCREENS_GAME_PDCS_PAUSE, 0);
+    }
+    fn post(&mut self, event: u32) {
+        self.call(EE_SCREENS_OP_POST_EVENT, event);
+    }
+    fn close(&mut self) {
+        self.call(EE_SCREENS_OP_CLOSE_FORM, 0);
+    }
+    fn pop(&mut self) {
+        self.call(EE_SCREENS_OP_POP, 0);
+    }
+    fn message(&mut self, _: u32, text: &[u8]) {
+        self.put(EE_SCREENS_TEXT_MESSAGE, text);
     }
 }
 

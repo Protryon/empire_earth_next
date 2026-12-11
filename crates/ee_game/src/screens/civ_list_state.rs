@@ -73,70 +73,6 @@ impl CivListBox {
     pub fn take_fired(&mut self) -> bool {
         std::mem::take(&mut self.fired)
     }
-
-    /// The list op `op` (`EE_SCREENS_CBW_L_*`) on this list.
-    pub(crate) fn op(&mut self, op: u32, a: i64, b: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
-        match op {
-            EE_SCREENS_CBW_L_COUNT => self.lines.len() as i64,
-            EE_SCREENS_CBW_L_LINE => {
-                out.text = self.lines.get(a as usize).cloned().unwrap_or_default();
-                0
-            }
-            EE_SCREENS_CBW_L_SET_LINE => {
-                if let Some(line) = self.lines.get_mut(a as usize) {
-                    *line = text.to_vec();
-                }
-                0
-            }
-            EE_SCREENS_CBW_L_APPEND => {
-                self.lines.push(text.to_vec());
-                0
-            }
-            EE_SCREENS_CBW_L_DELETE => {
-                self.delete(a as u32);
-                0
-            }
-            EE_SCREENS_CBW_L_DELETE_ALL => {
-                self.delete_all();
-                0
-            }
-            EE_SCREENS_CBW_L_SELECT => {
-                self.select(a as u32, b != 0);
-                0
-            }
-            EE_SCREENS_CBW_L_CURRENT => {
-                out.values.push(self.selection as i64);
-                if self.current().is_some() {
-                    0
-                } else {
-                    ERROR_NOT_ALLOWED
-                }
-            }
-            EE_SCREENS_CBW_L_AUTO => self.auto_select as i64,
-            EE_SCREENS_CBW_L_HAS => self.has_selection as i64,
-            EE_SCREENS_CBW_L_INDEX => self.selection as i64,
-            EE_SCREENS_CBW_L_FLAG => {
-                (match a {
-                    EE_SCREENS_CBW_FLAG_UPGRADES_ONLY => self.upgrades_only,
-                    EE_SCREENS_CBW_FLAG_SHOW_POINTS => self.show_points,
-                    EE_SCREENS_CBW_FLAG_SORT => self.sort,
-                    _ => self.copied_points,
-                }) as i64
-            }
-            EE_SCREENS_CBW_L_SET_FLAG => {
-                let value = b != 0;
-                match a {
-                    EE_SCREENS_CBW_FLAG_UPGRADES_ONLY => self.upgrades_only = value,
-                    EE_SCREENS_CBW_FLAG_SHOW_POINTS => self.show_points = value,
-                    EE_SCREENS_CBW_FLAG_SORT => self.sort = value,
-                    _ => self.copied_points = value,
-                }
-                0
-            }
-            // redrawing is the screen's (it draws the lines every frame)
-            _ => 0,
-        }
-    }
 }
 
 /// `GetCurrentSelection`'s error without a selection (`kErrorNotAllowed`).
@@ -145,19 +81,78 @@ const ERROR_NOT_ALLOWED: i64 = 0xd;
 /// The list `p` of [`OwnList`]'s list ops: any non-zero value (the ops' callers take 0 for "no list").
 pub const OWN_LIST: usize = 1;
 
-/// A host whose list ops are a [`CivListBox`]'s (any list, [`OWN_LIST`] by convention) and whose other ops are
-/// `host`'s: the list box class's logic ([`crate::screens::civ_list`]) over a Rust list.
+/// A host whose list ops (`EE_SCREENS_CBW_L_*`) are a [`CivListBox`]'s (any list, [`OWN_LIST`] by convention) and
+/// whose other ops are `host`'s (none without one): the list box class's logic ([`crate::screens::civ_list`]) over a
+/// Rust list. The list answers as the toolkit's `UILBString` base did (its lines, its selection) with the
+/// `EECBUIListBox` members beside them.
 pub struct OwnList<'a, H: CbHost + ?Sized> {
-    pub host: &'a mut H,
+    pub host: Option<&'a mut H>,
     pub list: &'a mut CivListBox,
 }
 
 impl<H: CbHost + ?Sized> CbHost for OwnList<'_, H> {
     fn op(&mut self, op: u32, p: usize, a: i64, b: i64, c: i64, text: &[u8], out: &mut EeScreensCbOut) -> i64 {
-        if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_DRAW_END).contains(&op) {
-            self.list.op(op, a, b, text, out)
-        } else {
-            self.host.op(op, p, a, b, c, text, out)
+        let list = &mut *self.list;
+        match op {
+            EE_SCREENS_CBW_L_COUNT => list.lines.len() as i64,
+            EE_SCREENS_CBW_L_LINE => {
+                out.text = list.lines.get(a as usize).cloned().unwrap_or_default();
+                0
+            }
+            EE_SCREENS_CBW_L_SET_LINE => {
+                if let Some(line) = list.lines.get_mut(a as usize) {
+                    *line = text.to_vec();
+                }
+                0
+            }
+            EE_SCREENS_CBW_L_APPEND => {
+                list.lines.push(text.to_vec());
+                0
+            }
+            EE_SCREENS_CBW_L_DELETE => {
+                list.delete(a as u32);
+                0
+            }
+            EE_SCREENS_CBW_L_DELETE_ALL => {
+                list.delete_all();
+                0
+            }
+            EE_SCREENS_CBW_L_SELECT => {
+                list.select(a as u32, b != 0);
+                0
+            }
+            EE_SCREENS_CBW_L_CURRENT => {
+                out.values.push(list.selection as i64);
+                if list.current().is_some() {
+                    0
+                } else {
+                    ERROR_NOT_ALLOWED
+                }
+            }
+            EE_SCREENS_CBW_L_AUTO => list.auto_select as i64,
+            EE_SCREENS_CBW_L_HAS => list.has_selection as i64,
+            EE_SCREENS_CBW_L_INDEX => list.selection as i64,
+            EE_SCREENS_CBW_L_FLAG => {
+                (match a {
+                    EE_SCREENS_CBW_FLAG_UPGRADES_ONLY => list.upgrades_only,
+                    EE_SCREENS_CBW_FLAG_SHOW_POINTS => list.show_points,
+                    EE_SCREENS_CBW_FLAG_SORT => list.sort,
+                    _ => list.copied_points,
+                }) as i64
+            }
+            EE_SCREENS_CBW_L_SET_FLAG => {
+                let value = b != 0;
+                match a {
+                    EE_SCREENS_CBW_FLAG_UPGRADES_ONLY => list.upgrades_only = value,
+                    EE_SCREENS_CBW_FLAG_SHOW_POINTS => list.show_points = value,
+                    EE_SCREENS_CBW_FLAG_SORT => list.sort = value,
+                    _ => list.copied_points = value,
+                }
+                0
+            }
+            // redrawing is the screen's (it draws the lines every frame)
+            _ if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_DRAW_END).contains(&op) => 0,
+            _ => self.host.as_deref_mut().map_or(0, |h| h.op(op, p, a, b, c, text, out)),
         }
     }
 }
@@ -181,12 +176,17 @@ mod tests {
         l.delete(1);
         assert_eq!(l.current(), Some(0));
         let mut out = EeScreensCbOut::default();
-        assert_eq!(l.op(EE_SCREENS_CBW_L_CURRENT, 0, 0, b"", &mut out), 0);
-        assert_eq!(l.op(EE_SCREENS_CBW_L_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0, b"", &mut out), 1);
-        l.op(EE_SCREENS_CBW_L_SET_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0, b"", &mut out);
+        let mut op = |l: &mut CivListBox, op: u32, a: i64, b: i64| {
+            OwnList::<dyn CbHost> { host: None, list: l }.op(op, OWN_LIST, a, b, 0, b"", &mut out)
+        };
+        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_CURRENT, 0, 0), 0);
+        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0), 1);
+        op(&mut l, EE_SCREENS_CBW_L_SET_FLAG, EE_SCREENS_CBW_FLAG_SORT, 0);
         assert!(!l.sort);
         l.delete_all();
-        assert_eq!(l.op(EE_SCREENS_CBW_L_CURRENT, 0, 0, b"", &mut out), 0xd);
-        assert_eq!(l.op(EE_SCREENS_CBW_L_DRAW_BEGIN, 0, 0, b"", &mut out), 0);
+        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_CURRENT, 0, 0), 0xd);
+        // no redrawing (the screen draws), no host for the other ops
+        assert_eq!(op(&mut l, EE_SCREENS_CBW_L_DRAW_BEGIN, 0, 0), 0);
+        assert_eq!(op(&mut l, EE_SCREENS_CBW_STRING, 7, 0), 0);
     }
 }
