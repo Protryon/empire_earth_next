@@ -496,8 +496,7 @@ mod tests {
         assert!(is_civ_choice_event(EE_SCREENS_PDCS_LOAD | 7 << 16));
         assert!(!is_civ_choice_event(EE_SCREENS_PDCS_LOAD | 0x0f00_0000) && !is_civ_choice_event(0x2300));
         assert_eq!(tokens(b"//a/b//c/"), [&b"a"[..], b"b", b"c"]);
-        let mut s = PostedLoads::default();
-        s.last = 254;
+        let mut s = PostedLoads { last: 254, ..PostedLoads::default() };
         assert_eq!(s.post(b"x".to_vec()) >> 16, 255);
         assert_eq!(s.post(b"y".to_vec()) >> 16, 1);
     }
