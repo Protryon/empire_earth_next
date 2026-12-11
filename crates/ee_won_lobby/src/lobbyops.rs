@@ -101,6 +101,11 @@ pub(crate) fn begin_yes_no(rows: isize, then: ee_won_gui::wmobj::DialogEnd) {
     );
 }
 
+/// A message box of the resource rows `title` and `details` (logicshell's `MessageBoxRes`), shown, not waited for.
+pub(crate) fn begin_message_box_res(title: usize, details: usize) {
+    begin_message_box((title | details << 16) as isize, Box::new(|| {}));
+}
+
 /// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
 /// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
 pub(crate) fn begin_lan_connect(
