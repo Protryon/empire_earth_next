@@ -757,3 +757,31 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both;
     lan-game); `iced_compare --exercise won --all-switches --text-mask`: 31/33, host-lobby-help 2.35 and
     host-staging-ready 2.13, as on rust.
+- 2026-12-10, `p3-1` (P3-1 steps 1 and 2; branch `p3-1`, not merged):
+  - **main_menu model-backed, the screen stack's root.** No form 12: `entry.rs` pushes the screen (`nav_push`), and
+    `host_or_join` runs the main menu's Multiplayer over the formless host. The open event at the push
+    (`bridge::menus::nav_opened`) keeps only its game calls (the editor and the WON lobby deleted); its copyright and
+    build labels and its Ctrl+D / Ctrl+Shift+D media dump hot keys are the model's (`main_menu::{BUILD_LABEL,
+    COPYRIGHT_LABEL, HOT_KEYS, hot_key_event}`; the key's release sends `MenuAction::MainGameEvent`). The menus
+    golden's main-open lines are checked against the model in the replay (`Driver::main_menu_model`); the golden file
+    is unchanged. `MenuHost::{show, set_label, add_hot_key}` are gone.
+  - **single_player model-backed.** No form 6. Its player name box is the screen's model: `nav::Model` (an edit
+    box's text by control) lives in the screen's stack entry; `menus_ffi::Form` without a form reads and writes it
+    (`nav_edit_text`), so `save_player_name` and the random map's name check read the model; the open (SP_OPEN) fills
+    it at the push.
+  - **The screen stack grew** what the root needs:
+    - a model-backed screen stays drawn under the modal dialog's box (`nav::covers`; the screens merge by depth,
+      `nav::merge`), and only the top model-backed screen is drawn (they are full-screen);
+    - the form row's music plays when a model-backed screen comes to the top (`nav::music`, the manager's
+      StartMusic, which keeps a track already playing);
+    - the fixture's `click` / `clickevent` / `screenevent` and EE-SIM's `click`, control search and top form reach a
+      model-backed screen through its form's control table (`nav::control_event`: main menu 0..4 and 6, game tools
+      1..4, single player 1..6). The event goes on the toolkit manager's event queue (`EE_SCREENS_OP_ADD_TRIGGER`),
+      as a control's trigger did: EE-SIM has no iced pump, and the lobby's modal loops must run on the UI thread;
+    - the UI thread's `CloseForm(NULL)` pops a model-backed top screen (`hud_views.rs`, one line).
+  - Parity fix from p3-0f: Single Player keeps its focus colour while another button is hovered (`shows_focus`,
+    a test and the `main_menu_multiplayer_hovered` snapshot golden).
+  - Not done: campaign, custom_campaign, campaign_scenario + scenario_intro, file_picker + save_game, splash,
+    modal_dialog, settings. The campaign's next obstacle: its opens are `SwitchToForm` / `OpenForm` posts that carry
+    a form pointer (`ui_objects_ffi` 0x414 / 0x40d), which a model-backed form does not have; they need a nav path
+    first, and its mouse-over description (`set_label_lines`, the control triggers) must become model state.
