@@ -1307,8 +1307,42 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       (P3-5's merged editor changes);
     - EE-SIM `--campaign roman --game-seconds 120` (the tip merged with a7c598447): "UI campaign roman scenario 0 of 1:
       Soldiers for Rome", through the formless menus and screens into the scenario, `SIM time-cap: PT 3206 game s 120`.
-  - Not done: step 5b, scenario_intro (form 19). Its obstacles: the in-game intro (`ui_helpers::display_scenario_intro`
-    finds form 19 by pointer and returns when there is none, then opens it by pointer), the intro's own form manager
-    (`EEUISCIFormManager`, hung on form 19 like the campaign's: `sci_calls.rs`), the UI thread's 0x407 (the current
-    form compared with form 19's pointer), its close event's work at the screen stack's pop, and the backdrop
-    (`GAME_SI_MAP_BACKDROP` compares the current backdrop's file).
+  - Step 5b followed on this branch (the entry below).
+- 2026-12-11, `p3-1b` (P3-1 step 5b: scenario_intro):
+  - **scenario_intro model-backed** (form 19). No form 19: its title and text labels (their text, line count and
+    first shown line), its backgrounds' visibility (the text panel 0x49, 0x81), its buttons' group, its tab stop, its
+    display modes and its map backdrop are the screen's model, through the scenario screens' host's typed
+    `ControlCall`s (`BackgroundVisible`, `GroupEnabled`, `TabStop`, `LabelClear`, `LabelLineCount`,
+    `LabelStartLine`; the title's `TEXT_LABEL` as `SetLabel`). The backdrop keeps its file: `GAME_SI_MAP_BACKDROP`
+    keeps a backdrop of the same file and otherwise replaces it (`game_calls::intro_map_file` is the one finder). A
+    label's line count is its text's lines (the toolkit counted wrapped lines; only the in-game briefing's scroll to
+    its end read it, and the iced screen scrolls its own). The open (`SI_OPEN`) runs at the push, the close
+    (`SI_CLOSE`: the blinking and sound stopped, the backdrop dropped) at the screen stack's pop, a swap's included.
+    Buttons are form 19's controls 0..6 (`scenario_intro::control_event`). The scenario screens golden is unchanged.
+  - **Its manager** (`EEUISCIFormManager`: the media, files and flags) hung on form 19 like the campaign's:
+    `form_managers::SciManager`, the same typed owner over `gamecpp::OwnedPtr`, made on first use
+    (`iced_ui::sci_form_manager`) and deleted with the UI manager (`drop_form_managers`). `sci_calls::get` asks it
+    (`Cpp::sci_manager`); `sci_form`, `sci_form_manager`, `sci_form_set_manager`, `sci_new` and the form-kind delete's
+    intro arm are gone.
+  - **The in-game intro** (`ui_helpers::display_scenario_intro`) opens the intro by its form id over the screen stack
+    (`uh_open_form` / `uh_switch_to_form` / `uh_current_form_is`, through the screens' `OPEN_FORM` / `SWITCH` /
+    `CURRENT_FORM_IS`); there is always an intro to open, so its "no form" return is gone (`uh_form` gone).
+  - **0x407** asks whether the top screen of all is the lobby's, the single player load screen's or the intro's form
+    by id (`EE_SCREENS_UI_OP_CURRENT_FORM_IS`), not by comparing form pointers. `golden_ui_thread.txt` is unchanged:
+    the replay turns each 0x407 line's recorded `CURRENT_FORM` and `FORM_BY_ID` compares into the
+    `CURRENT_FORM_IS` answers they made (`current_form_compares`).
+  - EE-SIM's `si_start` click reaches the model-backed intro by its control table; `MODEL_BACKED` has
+    `scenario_intro`.
+  - Census (ee_game, the ratchet against origin/rust 93f7fffc1 passes): unsafe blocks and fns down by one each
+    (`sci_free` folded into `SciManager`'s delete), the rest unchanged.
+  - Checks (Windows; merged with rust 93f7fffc1):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean;
+    - `iced_compare --reference --exercise iced`: scenario-intro 5.10% (non-text 0.52%), drift 0.00 / 0.08;
+      -hints 2.75 / 0.52, 0.00 / 0.08; -history 9.22 / 0.52, 0.03 / 0.05; -map 0.53 / 0.53, 0.00 / 0.08, all at
+      their frozen values; campaign-scenario 2.32 / 0.09, campaign-picker 1.25 / 0.04, custom-campaign 1.75 / 0.05,
+      single-player 1.35 / 0.05, main-menu 1.88 / 0.32 PASS. Its FAIL is the editor rows' drift only (p3-5c's
+      re-freeze);
+    - EE-SIM `--campaign roman --game-seconds 120`: "UI campaign roman scenario 0 of 1: Soldiers for Rome", through
+      the model-backed campaign scenario and intro screens, `SIM time-cap: PT 3206 game s 120`;
+    - ee_game's 1,702 tests pass; `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3],
+      classic_lua both, units [5, 28, 28]; lan-game.
