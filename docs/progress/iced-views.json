@@ -1018,6 +1018,21 @@
       ]
     },
     {
+      "id": "editor_players_options_pair",
+      "screen": "editor_subscreens",
+      "form_id": null,
+      "view": "Scenario Editor — Players > Game Options, the 1-2 Diplomacy Pair Clicked and Its Help Label",
+      "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> Options -> the 1-2 diplomacy pair clicked (the iced widget, else the toolkit's button), the pointer resting on it",
+      "milestone": "editor-players-options-pair",
+      "exercise": "iced",
+      "golden": "editor_subscreens_players_options_pair_help",
+      "simulator_test": "editor_subscreens_tests::a_diplomacy_button_draws_its_sprite_once_clicked",
+      "exclusion_reason": null,
+      "code": [
+        "screen:EditorSubscreens"
+      ]
+    },
+    {
       "id": "editor_areas_tab",
       "screen": "editor_subscreens",
       "form_id": null,

@@ -891,6 +891,8 @@ def editor_players(g, results, form):
     for tab, name in ((1, 'elevation'), (2, 'terrain'), (3, 'units'), (4, 'triggers'), (6, 'instructions')):
         pclick(g, form, 44 * tab + 15, h - 18, f'the {name} tab')
         milestone(g, results, f'editor-{name}', form)
+        if name == 'units':
+            editor_units_controls(g, results, form)
     pclick(g, form, 15, h - 18, 'the map tab again')
     again = milestone(g, results, 'editor-map-again', form)
     editor_map_mode(g, results, form)
@@ -937,8 +939,59 @@ def editor_players_controls(g, results, form):
         raise RuntimeError('the AI page: a second click did not uncheck the Active box')
     results[-1]['checks'] = dict(active='checked and unchecked', slider=f'{n}/{of}')
     g.note(f'EDITOR AI PASS: {results[-1]["checks"]}')
+    editor_diplomacy_help(g, results, form)
     pclick(g, form, int(75 * s), int(12 * s), 'Player Page 1 again')
     time.sleep(1.0)
+
+
+def editor_diplomacy_help(g, results, form):
+    """The options page's 1-2 diplomacy pair as a person uses it (P3-5c): the button is blank until clicked, a click
+    shows its sprite (the pixels change) and, the pointer resting on it, the form's help label ("Players currently
+    ..."; on an iced screen its `editor_help_label` widget). The pointer then leaves it."""
+    _, win_h = g.state().get('window') or (1024, 768)
+    s = win_h / 768
+    pclick(g, form, int(675 * s), int(12 * s), 'the Options page')
+    time.sleep(1.5)
+    frame0 = fixture_driver.capture_frame(g, 'editor-options-before')
+    pclick(g, form, int(EDITOR_DIPLOMACY_PAIR[0] * s), int(EDITOR_DIPLOMACY_PAIR[1] * s), 'the 1-2 diplomacy pair',
+           settle=2.5)
+    frame1 = milestone(g, results, 'editor-options-pair-help', form)
+    n, of = changed(frame0, frame1, (int(299 * s), int(125 * s), int(322 * s), int(148 * s)), step=1)
+    if n < 50:
+        raise RuntimeError(f'the options page: the clicked pair drew no sprite ({n} of {of} pixels changed)')
+    checks = dict(sprite=f'{n}/{of}')
+    if g.state()['iced']:
+        if not any(w['key'] == 'editor_help_label' for w in g.state()['iced'].values()):
+            raise RuntimeError('the options page: no help label after resting on the diplomacy pair')
+        checks['help'] = 'shown'
+    seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
+    g.wait(lambda st: st['command'] >= seq, 'the pointer away', 30)
+    time.sleep(1.5)
+    results[-1]['checks'] = checks
+    g.note(f'EDITOR DIPLOMACY PASS: {checks}')
+
+
+def editor_units_controls(g, results, form):
+    """The units tab's rotation button and unit list as a person uses them (P3-5c): a click turns the arrow (its
+    pixels change); the list's down arrow scrolls the list a line (its lines change), the up arrow back."""
+    _, win_h = g.state().get('window') or (1024, 768)
+    s = win_h / 768
+    frame0 = fixture_driver.capture_frame(g, 'editor-units-before')
+    arrow = (int(500 * s), int(633 * s), int(550 * s), int(683 * s))
+    pclick(g, form, int(525 * s), int(658 * s), 'the rotation button')
+    frame1 = fixture_driver.capture_frame(g, 'editor-units-rotated')
+    turned, of = changed(frame0, frame1, arrow, step=1)
+    if turned < 50:
+        raise RuntimeError(f'the units tab: the rotation arrow did not turn ({turned} of {of} pixels changed)')
+    lines = (int(4 * s), int(130 * s), int(180 * s), int(590 * s))
+    pclick(g, form, int(200 * s), int(595 * s), 'the unit list down arrow')
+    frame2 = fixture_driver.capture_frame(g, 'editor-units-scrolled')
+    scrolled, of2 = changed(frame1, frame2, lines)
+    if scrolled < 100:
+        raise RuntimeError(f'the units tab: the unit list did not scroll ({scrolled} of {of2} pixels changed)')
+    pclick(g, form, int(200 * s), int(138 * s), 'the unit list up arrow')
+    results[-1]['checks'] = dict(rotation=f'{turned}/{of}', scroll=f'{scrolled}/{of2}')
+    g.note(f'EDITOR UNITS PASS: {results[-1]["checks"]}')
 
 
 def editor_map_mode(g, results, form):
@@ -1507,9 +1560,10 @@ def editor_epoch_list(g, results, form):
 # no AI row); the Teams Locked and Use Carbon Resource boxes on
 # the options page. Each is clicked as a person does (pclick: the iced widget, or the toolkit's control in run A).
 EDITOR_AI_EDITS = (('the Active box', 192, 84), ) + tuple(('the citizen track', 676, 84) for _ in range(6))
-# (Not the diplomacy pair: the toolkit's button shows its help in the editor form's help label, which stays drawn
-# over the next tabs in run A; iced shows no help label.)
 EDITOR_OPTIONS_EDITS = (('the Teams Locked box', 680, 224), ('the Use Carbon Resource box', 680, 299))
+# The options page's 1-2 diplomacy pair (P3-5c): blank until clicked; a click shows its sprite and, the pointer resting
+# on it, the editor form's help label ("Players currently Allies ..."), drawn by iced from the toolkit form's label.
+EDITOR_DIPLOMACY_PAIR = (310, 136)
 
 
 def editor_players_edits(g, form, edits, what):
@@ -1588,6 +1642,12 @@ def iced_tour(g, a, summary):
         if edits:   # a checked box, a moved slider, a toggled pair: the controls work and draw as the toolkit's
             editor_players_edits(g, form, edits, f'{name}-edited')
             ms(f'{name}-edited', form, differ=name)
+        if page_idx == 4:   # the diplomacy pair clicked, its help label shown (the pointer then leaves it)
+            sc = (g.state().get('window') or (1024, 768))[1] / 768
+            pclick(g, form, int(EDITOR_DIPLOMACY_PAIR[0] * sc), int(EDITOR_DIPLOMACY_PAIR[1] * sc),
+                   'the 1-2 diplomacy pair', settle=2.5)
+            ms('editor-players-options-pair', form, differ=f'{name}-edited')
+            editor_players_edits(g, form, (), 'editor-players-options-pair')
     editor_tab(g, a, cov, form, 6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')
     ms('editor-instructions-tab', form, differ=prev_pl)
     editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
