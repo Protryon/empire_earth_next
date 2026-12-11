@@ -47082,5 +47082,14 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
     wrong-password box now comes after the call returned.
 - Trap: a box that the next step must follow (the wrong password, then the password asked again) is a wait of the
   state machine, not a fire-and-forget box: begun boxes stack, and the password dialog would come up over it.
+- Rule (the owner's, 2026-12-11): a box may be shown while the code after it goes on, on two conditions. The box
+  still takes the input, as the original's modal box did: `begin_dialog` makes it the window manager's modal
+  component, so the toolkit routes input to it and iced puts WonDialogs on top (`lobby_screens`' `modal`). And
+  where a later step depends on the box being closed or on its answer, or the code after it changes what the
+  screen under it shows while it is up, the box is a wait with a continuation (the join's wrong password). The
+  staging and LAN boxes made non-blocking here come last in their handlers (after the leave), or before a failed
+  join that was not yet in the room, so nothing under them changes.
 - Census: new code with `*mut c_void` parameters and `as *mut` casts tripped the crust ratchet; small `Copy` pairs of
-  handles (`JoinGames`, `JoinState::game()`) and resource rows as `Res` keep it level.
+  handles (`JoinGames`, `JoinState::game()`) and resource rows as `Res` keep it level. A rename that only dodges a
+  census heuristic is laundering: an AsyncOp passed as an `isize` named `wait_op` was still an untyped handle; it is
+  a `WonObj` (ee_won_net rc.rs, the typed handle of a WON RefCount object, an address underneath).
