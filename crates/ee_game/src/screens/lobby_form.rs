@@ -1202,6 +1202,11 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>) {
 }
 
 /// The lobby opened: the multiplayer host's (`server`), a client's or single player's.
+///
+/// The multiplayer activations are unreachable in this build: multiplayer never opens form 26 (WON staging is the
+/// players' lobby; the proof is in PORT_LEARNINGS, "The multiplayer lobby's chat"). They are kept because
+/// `golden_lobby_form`'s later cases depend on the triggers and the ping flag they set; they go when that golden is
+/// retired with the lobby's class.
 fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u32) {
     const F: u32 = LE_FORM_EVENT;
     h.call(F, EE_SCREENS_OP_GROUP, 1, 0, 0, 0);
@@ -1936,6 +1941,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             let control = entity(h);
             change_flag(h, option, control);
         }
+        // (the multiplayer two: unreachable here, kept for golden_lobby_form; see `activate`)
         EE_SCREENS_LE_ACTIVATE_SERVER | EE_SCREENS_LE_ACTIVATE_CLIENT | EE_SCREENS_LE_ACTIVATE_SINGLE => {
             activate(h, s, event)
         }

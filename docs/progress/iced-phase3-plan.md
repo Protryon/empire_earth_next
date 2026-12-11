@@ -580,6 +580,10 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
 - Delete the switches (`mIced*`, `ui_iced` rows, `ScreenId::is_enabled`, `ee_ui::iced_forms`), the
   compare's A path and the harness switch helpers.
 - Update the census and `port_metrics`.
+- Delete the lobby's multiplayer activations (`ACTIVATE_SERVER` / `ACTIVATE_CLIENT` in `lobby_form.rs`, the ping
+  start, the WON room leave, `GA_N_LOBBY_EVENT`): unreachable in this build (multiplayer never opens form 26; the
+  proof is in PORT_LEARNINGS), kept only because `golden_lobby_form`'s later cases depend on their triggers and ping
+  flag; they go when that golden is retired with the lobby's class (not re-recorded from Rust: p3-2c).
 
 ### Checks for every lane merge
 
