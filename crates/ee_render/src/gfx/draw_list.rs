@@ -165,7 +165,7 @@ impl DrawList {
         DrawList { reads: Some(reads), items: Vec::new() }
     }
 
-    /// A list for an operation that draws nothing (a step, a load): it reads nothing.
+    /// A list for an operation that draws nothing (a step, a load) or that only changes states: it answers no read.
     pub fn unread() -> DrawList {
         DrawList { reads: None, items: Vec::new() }
     }
@@ -179,8 +179,11 @@ impl DrawList {
         self.reads.as_ref().expect("a draw list read outside a draw")
     }
 
-    fn state(&mut self) -> &mut SceneState {
-        &mut self.reads.as_mut().expect("a draw list read outside a draw").state
+    /// `f` on the tracked scene state (a list without reads tracks none: nothing reads it).
+    fn track(&mut self, f: impl FnOnce(&mut SceneState)) {
+        if let Some(reads) = self.reads.as_mut() {
+            f(&mut reads.state);
+        }
     }
 
     fn push(&mut self, item: DrawItem) {
@@ -197,7 +200,7 @@ impl DrawList {
     // ---- the scene's states (the list's answers follow its own changes)
 
     pub fn set_alpha_ref(&mut self, value: f32) {
-        self.state().alpha_ref = value;
+        self.track(|s| s.alpha_ref = value);
         self.push(DrawItem::AlphaRef(value));
     }
     pub fn get_alpha_ref(&mut self) -> f32 {
@@ -207,7 +210,7 @@ impl DrawList {
         self.reads().state.fog_state
     }
     pub fn set_fog(&mut self, state: u32) {
-        self.state().fog_state = state;
+        self.track(|s| s.fog_state = state);
         self.push(DrawItem::Fog(state));
     }
     pub fn get_ambient(&mut self) -> EeGfxColor {
@@ -215,46 +218,46 @@ impl DrawList {
         EeGfxColor { red, green, blue }
     }
     pub fn set_ambient(&mut self, color: EeGfxColor) {
-        self.state().set_ambient_color([color.red, color.green, color.blue]);
+        self.track(|s| s.set_ambient_color([color.red, color.green, color.blue]));
         self.push(DrawItem::Ambient(color));
     }
     pub fn get_zbuffer(&mut self) -> u32 {
         self.reads().state.z_buffer
     }
     pub fn set_zbuffer(&mut self, mode: u32) {
-        self.state().z_buffer = mode;
+        self.track(|s| s.z_buffer = mode);
         self.push(DrawItem::ZBuffer(mode));
     }
     pub fn get_zcompare(&mut self) -> u32 {
         self.reads().state.z_compare
     }
     pub fn set_zcompare(&mut self, mode: u32) {
-        self.state().z_compare = mode;
+        self.track(|s| s.z_compare = mode);
         self.push(DrawItem::ZCompare(mode));
     }
     pub fn get_blending(&mut self) -> (u32, u32) {
         self.reads().state.blending
     }
     pub fn set_blending(&mut self, source: u32, destination: u32) {
-        self.state().blending = (source, destination);
+        self.track(|s| s.blending = (source, destination));
         self.push(DrawItem::Blending(source, destination));
     }
     pub fn set_shading_source(&mut self, source: u32) {
-        self.state().shading_color_source = source;
+        self.track(|s| s.shading_color_source = source);
         self.push(DrawItem::ShadingSource(source));
     }
     pub fn get_alpha_testing(&mut self) -> u32 {
         self.reads().state.alpha_testing
     }
     pub fn set_alpha_testing(&mut self, state: u32) {
-        self.state().alpha_testing = state;
+        self.track(|s| s.alpha_testing = state);
         self.push(DrawItem::AlphaTesting(state));
     }
     pub fn get_culling(&mut self) -> u32 {
         self.reads().state.culling
     }
     pub fn set_culling(&mut self, mode: u32) {
-        self.state().culling = mode;
+        self.track(|s| s.culling = mode);
         self.push(DrawItem::Culling(mode));
     }
     pub fn get_fog_attributes(&mut self) -> EeGfxFogAttributes {
@@ -271,8 +274,12 @@ impl DrawList {
 
     /// One of the capture's lighting set-ups: its changes of the scene's states made on the list's answers too.
     pub fn lighting(&mut self, kind: EeGfxLighting) {
-        let ops = lighting(kind, &self.reads().lighting);
-        let s = self.state();
+        let Some(reads) = self.reads.as_mut() else {
+            self.push(DrawItem::Lighting(kind));
+            return;
+        };
+        let ops = lighting(kind, &reads.lighting);
+        let s = &mut reads.state;
         for op in ops.as_slice() {
             let (v, f) = (op.value, op.f);
             match op.kind {
@@ -306,10 +313,9 @@ impl DrawList {
                 FogAnswer::Fixed(value) => value,
             };
         }
-        let s = self.state();
-        s.fog_state = 0;
-        let attributes: FogAttributes = s.fog;
-        let reads = self.reads();
+        let reads = self.reads.as_mut().expect("a draw list read outside a draw");
+        reads.state.fog_state = 0;
+        let attributes: FogAttributes = reads.state.fog;
         match reads.fog {
             FogAnswer::Computed => fog_fade(&attributes, &reads.camera_inverse, location),
             #[cfg(test)]
