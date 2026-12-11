@@ -13,6 +13,9 @@ use crate::screens::menus::{
     EE_SCREENS_SP_MAIN_MENU, EE_SCREENS_SP_RANDOM_MAP, EE_SCREENS_TEXT_PLAYER,
 };
 
+/// The help banner's delay (`dbuiforms.csv` single_player_menu: `mHelpTextTimeDelay` 1600).
+pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(1600);
+
 /// Control index of `sp_player_name_edit_box` on form 6 (`screens::menus::SP_NAME_BOX`).
 pub const PLAYER_NAME_CONTROL: u32 = 8;
 
@@ -148,6 +151,8 @@ pub struct SinglePlayer {
     texts: Texts,
     player_name: String,
     help: Option<usize>,
+    /// the pointer's rest (the help banner's delay)
+    pointer_rest: std::time::Duration,
 }
 
 /// Button `b`'s rectangle in a screen of `size`.
@@ -161,9 +166,15 @@ impl SinglePlayer {
         self.assets.preload_images()
     }
 
+    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
+    /// [`HELP_DELAY`].
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+        self.pointer_rest = rested;
+    }
+
     pub fn new(assets: Assets, texts: Texts) -> SinglePlayer {
         let player_name = texts.player_name.clone();
-        SinglePlayer { assets, texts, player_name, help: None }
+        SinglePlayer { assets, texts, player_name, help: None, pointer_rest: std::time::Duration::ZERO }
     }
 
     /// Refreshes texts when the screen (re)opens.
@@ -292,7 +303,8 @@ impl SinglePlayer {
         ));
 
         // Tooltip banner (`single_player_menu_tool_tips`, control 9)
-        if let Some(help) = self.help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
+        let help = HELP_DELAY.shown(self.help, self.pointer_rest);
+        if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
             layers.push(theme::place(
                 theme::help_banner(help, sx, sy),
                 0.0,

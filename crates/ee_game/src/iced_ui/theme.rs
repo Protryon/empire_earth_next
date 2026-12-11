@@ -801,6 +801,22 @@ pub fn place<'a, M: 'a, R: UiRenderer + 'a>(
 }
 
 /// A tooltip/help banner styled like the toolkit's `*_tool_tips` control.
+/// A form's help delay (`dbuiforms.csv` `mHelpTextTimeDelay`): the toolkit shows a hovered control's help text once
+/// the pointer has rested that long (moved, pressed or a new form: the wait starts again).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HelpDelay(std::time::Duration);
+
+impl HelpDelay {
+    pub const fn ms(ms: u64) -> HelpDelay {
+        HelpDelay(std::time::Duration::from_millis(ms))
+    }
+
+    /// The help to show of the hovered control's `help`, the pointer at rest for `rested`: none before the delay.
+    pub fn shown<T>(self, help: Option<T>, rested: std::time::Duration) -> Option<T> {
+        help.filter(|_| rested >= self.0)
+    }
+}
+
 pub fn help_banner<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32) -> Element<'a, M, R> {
     container(text(help.to_owned()).size(11.0 * sy).font(sans(iced_core::font::Weight::Normal)).color(HELP_TEXT_COLOR))
         .padding([1.0 * sy, 4.0 * sx])

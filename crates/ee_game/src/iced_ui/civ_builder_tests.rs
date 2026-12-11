@@ -529,6 +529,7 @@ fn snapshot_main_plain() {
 fn snapshot_main_hover_help() {
     let mut s = screen_with(DialogSnapshot::None);
     s.update(Message::Hover(HelpTarget::Accept, true));
+    s.set_pointer_rest(std::time::Duration::from_secs(5));
     let mut sim = simulator(&s);
     check_snapshot(&mut sim, "civ_builder_hover");
 }

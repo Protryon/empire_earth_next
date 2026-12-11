@@ -188,6 +188,18 @@ impl Screen {
         }
     }
 
+    /// How long the game's pointer has rested, for the screens whose help banners wait for it.
+    fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+        match self {
+            Screen::MainMenu(s) => s.set_pointer_rest(rested),
+            Screen::SinglePlayer(s) => s.set_pointer_rest(rested),
+            Screen::GameTools(s) => s.set_pointer_rest(rested),
+            Screen::PostGame(s) => s.set_pointer_rest(rested),
+            Screen::CivBuilder(s) => s.set_pointer_rest(rested),
+            _ => {}
+        }
+    }
+
     /// A message to the screen: its actions (each domain's glue, `actions/`).
     fn update(&mut self, message: ScreenMessage) -> Vec<ScreenAction> {
         use super::actions::{editor, in_game, lobby, menus, post_game, setup};
@@ -264,6 +276,34 @@ pub(super) struct Runtime {
     modal_dialog_assets: Option<modal_dialog::Assets>,
     /// the screens up, bottom first (as the mailbox's stack)
     pub(super) layers: Vec<Screen>,
+    /// the pointer at rest: where, over which top screen, and since when (the platform's clock, ms)
+    rest: PointerRest,
+}
+
+/// Where the game's pointer rests and since when: the help banners' delay counts from it, as the toolkit's form
+/// counts its `mHelpTextTimeDelay` (a move, a button or a new top screen starts the wait again).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct PointerRest {
+    at: Option<Point>,
+    top: Option<ScreenId>,
+    since_ms: u64,
+}
+
+impl PointerRest {
+    /// The frame at `now_ms` with the pointer at `at`, `top` the top screen, `pressed` a mouse button pressed or
+    /// released since the last frame -> how long the pointer has rested.
+    pub(super) fn frame(
+        &mut self,
+        at: Point,
+        top: Option<ScreenId>,
+        pressed: bool,
+        now_ms: u64,
+    ) -> std::time::Duration {
+        if self.at != Some(at) || self.top != top || pressed {
+            *self = PointerRest { at: Some(at), top, since_ms: now_ms };
+        }
+        std::time::Duration::from_millis(now_ms.saturating_sub(self.since_ms))
+    }
 }
 
 impl Runtime {
@@ -303,6 +343,7 @@ impl Runtime {
             ui_db: None,
             modal_dialog_assets: None,
             layers: Vec::new(),
+            rest: PointerRest::default(),
         }
     }
 
@@ -1194,6 +1235,21 @@ pub fn draw_frame() {
             rt.layers.iter().map(|s| (s.id().layer(), rt.preload_images_for(s))).collect();
         for (key, handles) in preloads {
             rt.overlay.sync_preload(key, handles);
+        }
+        let pressed = events.iter().any(|(e, _)| {
+            matches!(
+                e,
+                Event::Mouse(iced_core::mouse::Event::ButtonPressed(_) | iced_core::mouse::Event::ButtonReleased(_))
+            )
+        });
+        let rested = rt.rest.frame(
+            Point::new(pointer.x, pointer.y),
+            stack.last().copied(),
+            pressed,
+            ee_base::plat_core::time::PlatTimeMilliseconds64(),
+        );
+        for screen in rt.layers.iter_mut() {
+            screen.set_pointer_rest(rested);
         }
         for (event, at) in events {
             match at {

@@ -1845,3 +1845,24 @@ fn await_pump_waits_for_two_ui_thread_passes_after_the_call() {
     assert!(await_pump(Duration::from_secs(10)));
     ui.join().unwrap();
 }
+
+#[test]
+fn the_pointer_rests_until_it_moves_a_button_is_pressed_or_the_top_screen_changes() {
+    use super::runtime::PointerRest;
+    use std::time::Duration;
+    let mut rest = PointerRest::default();
+    let at = Point::new(500.0, 300.0);
+    assert_eq!(rest.frame(at, Some(ScreenId::MainMenu), false, 1000), Duration::ZERO);
+    assert_eq!(rest.frame(at, Some(ScreenId::MainMenu), false, 2500), Duration::from_millis(1500));
+    // a move starts the wait again
+    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 2600), Duration::ZERO);
+    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 3000), Duration::from_millis(400));
+    // so do a button and a new top screen (the settings closed over a pointer that stays on a menu button)
+    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), true, 3100), Duration::ZERO);
+    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::Settings), false, 3300), Duration::ZERO);
+    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 3400), Duration::ZERO);
+    assert_eq!(
+        rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 5399),
+        Duration::from_millis(1999)
+    );
+}
