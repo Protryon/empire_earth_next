@@ -408,6 +408,14 @@ pub(crate) fn begin_error(title: isize, details: isize, then: Box<dyn FnOnce() +
     d.begin_error(t, s, then);
 }
 
+/// `ShowOkCancel` of the resource rows' strings (with the error sound; `yes_no`: as ShowYesNo) without its nested
+/// loop (`EeWonDlgLogic::begin_ok_cancel`): `then` gets the result once it has ended; without a lobby at once -1.
+pub(crate) fn begin_ok_cancel(title: isize, details: isize, yes_no: bool, then: ee_won_gui::wmobj::DialogEnd) {
+    let Some(d) = logic(Logic::Dialog).and_then(|p| crate::dlglogic::dlg_logic(p.addr())) else { return then(-1) };
+    let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    d.begin_ok_cancel(t, s, true, yes_no, then);
+}
+
 /// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
 /// strings (None: the host's).
 pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {

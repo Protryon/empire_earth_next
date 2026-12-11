@@ -403,12 +403,10 @@ impl EeWonStaging {
     pub fn control(&self, which: isize) {
         match which {
             1 => self.host_game(),
-            2 => {
-                self.leave_game(true);
-            }
-            3 => {
-                self.logout(true);
-            }
+            2 => self.leave_game_then(true, |_| {}),
+            3 => self.leave_game_then(true, |s| {
+                s.h().get(Op::StLogoutTail);
+            }),
             4 => self.toggle_ready(),
             _ => {}
         }
@@ -455,7 +453,8 @@ impl EeWonStaging {
         }
     }
 
-    /// Leaves the game (confirming if asked), logs out, saves the settings and returns to the login screen.
+    /// Leaves the game (confirming if asked: a nested question), logs out, saves the settings and returns to the
+    /// login screen (the logout button's asks its question: `control`).
     pub fn logout(&self, confirm: bool) -> bool {
         if !self.leave_game(confirm) {
             return false;
@@ -510,13 +509,14 @@ impl EeWonStaging {
 
     /// Hosts a new game from the create-game dialog after firewall warnings, entering its game room.
     pub fn host_game(&self) {
-        self.host(None);
+        self.leave_game_then(true, |s| s.host(None));
     }
 
     /// Hosts a new game named `name` (a `password`, or empty: open to all) without the create-game dialog: an
     /// outside UI's own create form (`lanview::host`).
     pub(crate) fn host_game_named(&self, name: &[u32], password: &[u32]) {
-        self.host(Some((name, password)));
+        let (name, password) = (name.to_vec(), password.to_vec());
+        self.leave_game_then(true, move |s| s.host(Some((&name, &password))));
     }
 
     /// The create-game dialog's game, made from an outside UI's answers: its name and password, this machine's
@@ -535,10 +535,8 @@ impl EeWonStaging {
         HeldGame::new(*self.h(), g)
     }
 
+    /// Host after the current game was left (`host_game`, `host_game_named`).
     fn host(&self, preset: Option<(&[u32], &[u32])>) {
-        if !self.leave_game(true) {
-            return;
-        }
         let kind = self.h().get(Op::GameScreenType);
         let confirm = kind != 0 && kind != 1 && self.h().get(Op::ShowConfirmations) != 0;
         let done = confirm && self.h().get(Op::FirewallTestDone) != 0;
@@ -670,9 +668,23 @@ impl EeWonStaging {
             }
             return;
         }
-        if !self.leave_game(true) {
-            return;
+        // the current game left first (its question asked); the list's game held over the question in the game
+        let held = in_game as isize;
+        let asked = ee_won_net::cppnet::bound();
+        if asked {
+            crate::modelobj::hold(held);
         }
+        self.leave_game_then(true, move |s| {
+            s.join_left(held as *mut c_void);
+            if asked {
+                crate::modelobj::release(held);
+            }
+        });
+    }
+
+    /// The join after the current game was left: a copy of the list's game `in_game` made the room's, then the
+    /// network's join.
+    fn join_left(&self, in_game: *mut c_void) {
         let mut cleanup = LeaveOnError { staging: self, leave: true };
         let game = HeldGame::new(*self.h(), self.h().on_ptr(Op::GameNewCopy, in_game));
         let g = game.game;
@@ -811,14 +823,58 @@ impl EeWonStaging {
         if self.game().is_null() {
             return true;
         }
-        let show = confirm && self.h().get(Op::ShowConfirmations) != 0;
-        let ask = flow::leave_confirm(confirm, show, self.i_am_captain());
-        if ask != 0 {
-            let text = if ask == 1 { EeWonLobbyText::DissolveGame } else { EeWonLobbyText::LeaveGame };
+        if let Some(text) = self.leave_question(confirm) {
             if self.yes_no(text) != DIALOG_OK {
                 return false;
             }
         }
+        self.leave_now()
+    }
+
+    /// The leave's question, when one is asked (`confirm` and the lobby's confirmations on): dissolve the game
+    /// (the host) or leave it.
+    fn leave_question(&self, confirm: bool) -> Option<EeWonLobbyText> {
+        let show = confirm && self.h().get(Op::ShowConfirmations) != 0;
+        match flow::leave_confirm(confirm, show, self.i_am_captain()) {
+            0 => None,
+            1 => Some(EeWonLobbyText::DissolveGame),
+            _ => Some(EeWonLobbyText::LeaveGame),
+        }
+    }
+
+    /// `leave_game` with its question asked (P3-6 step 2): `then` runs once the game is left (at once without a
+    /// game or a question); a No ends it there. A driver's world asks its host (`YesNo`) at once.
+    fn leave_game_then(&self, confirm: bool, then: impl FnOnce(&EeWonStaging) + Send + 'static) {
+        if self.game().is_null() {
+            return then(self);
+        }
+        let Some(text) = self.leave_question(confirm) else {
+            self.leave_now();
+            return then(self);
+        };
+        if !ee_won_net::cppnet::bound() {
+            if self.yes_no(text) == DIALOG_OK {
+                self.leave_now();
+                then(self);
+            }
+            return;
+        }
+        crate::lobbyops::begin_yes_no(
+            crate::lobbyhost::lobby_text(text as isize),
+            Box::new(move |result| {
+                if result as isize != DIALOG_OK {
+                    return;
+                }
+                if let Some(staging) = crate::lobbyprv::staging() {
+                    staging.leave_now();
+                    then(&staging);
+                }
+            }),
+        );
+    }
+
+    /// The leave after its question: the host's game dissolved, the game left and the room's event; true.
+    fn leave_now(&self) -> bool {
         if self.game().is_null() {
             return true;
         }

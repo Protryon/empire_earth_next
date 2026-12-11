@@ -637,6 +637,22 @@ impl EeWonDlgLogic {
         self.begin_status(title, text, false, then);
     }
 
+    /// ShowOkCancel / ShowYesNo without the nested loop: `then` gets the dialog's result once it has ended.
+    pub(crate) fn begin_ok_cancel(
+        self: &Arc<Self>,
+        title: isize,
+        text: isize,
+        sound: bool,
+        yes_no: bool,
+        then: ee_won_gui::wmobj::DialogEnd,
+    ) {
+        self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
+        if sound {
+            self.play_error_sound();
+        }
+        self.begin_dialog(self.ok_cancel.load(Ordering::Relaxed), then)
+    }
+
     fn show_status(&self, title: isize, status: isize, cancel: bool) {
         if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
             return;

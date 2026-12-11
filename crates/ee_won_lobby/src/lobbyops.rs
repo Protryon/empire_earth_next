@@ -85,6 +85,26 @@ pub(crate) fn begin_st_join_op_run(h: crate::lobbyhost::Host, then: impl FnOnce(
     );
 }
 
+/// The `YesNo` op's question (the resource rows `rows`) without the nested loop: `then` gets its result once it
+/// has ended.
+pub(crate) fn begin_yes_no(rows: isize, then: ee_won_gui::wmobj::DialogEnd) {
+    let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::YesNo,
+        title_row as usize,
+        details_row as usize,
+    );
+    crate::lobbyprv::begin_ok_cancel(
+        title_row,
+        details_row,
+        false,
+        Box::new(move |result| {
+            drop(shown);
+            then(result);
+        }),
+    );
+}
+
 /// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
 /// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
 pub(crate) fn begin_lan_connect(
