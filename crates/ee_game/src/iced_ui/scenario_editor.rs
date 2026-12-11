@@ -1643,26 +1643,14 @@ impl ScenarioEditorScreen {
                 .into()
         };
 
+        // the toolkit's closed combo box: its bevelled box and the 19-pixel arrow (as the Players tab's)
         let make_combo = |value: &'a str| -> Element<'a, Message, R> {
-            row![
-                container(text(value).font(font).size(text_sz).color(gold))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_y(alignment::Vertical::Center)
-                    .padding([0.0, 3.0 * sx])
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dark_bg)),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    }),
-                image::Image::new(arrow.clone())
-                    .width(Length::Fixed(16.0 * sx))
-                    .height(Length::Fixed(16.0 * sy))
-                    .content_fit(ContentFit::Fill),
-            ]
-            .spacing(1.0 * sx)
-            .align_y(alignment::Vertical::Center)
-            .into()
+            let line = container(text(value).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 1.0 * sx]);
+            editor_subscreens::closed_combo(line.into(), dark_bg, arrow, (sx, sy))
         };
 
         // a white-on-black box (`editor_map.rs` `number_box`: background 1.0, white text)

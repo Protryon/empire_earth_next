@@ -20,6 +20,9 @@ pub struct ListScroll {
     pub shown: usize,
     /// The bar's slider's thumb (left, top, right, bottom), while the bar is there.
     pub thumb: Option<[i32; 4]>,
+    /// The top of the bar's slider (the thumb's track), when read: the thumb is drawn that far down the drawn
+    /// track; unread, the track starts under the up arrow.
+    pub track_top: Option<i32>,
 }
 
 impl ListScroll {
@@ -108,7 +111,7 @@ pub fn view_bar<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     };
     let scroll = scroll.copied().unwrap_or_default();
     if let Some([l, t, r, b]) = thumb {
-        let slider_top = top_design + 20.0;
+        let slider_top = scroll.track_top.map_or(top_design + 20.0, |t| t as f32);
         let thumb_h = ((b - t + 1) as f32 * sy).max(1.0);
         track.push(theme::place(
             image::Image::new(art.thumb.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill),

@@ -1132,7 +1132,12 @@ fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
             self.1.clone()
         }
         fn list_scroll(&mut self, control: u32) -> Option<scroll::ListScroll> {
-            (control == CTL_TECH_ENABLED_LIST).then_some(scroll::ListScroll { top: 1, shown: 2, thumb: None })
+            (control == CTL_TECH_ENABLED_LIST).then_some(scroll::ListScroll {
+                top: 1,
+                shown: 2,
+                thumb: None,
+                track_top: None,
+            })
         }
     }
     let help = HelpPopup::new([310, 168, 560, 183], "Players currently Allies.");

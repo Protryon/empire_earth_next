@@ -325,7 +325,7 @@ fn the_assets_list_selects_a_line_as_the_toolkits_list_does() {
 fn overflowing_description() -> EditScroll {
     EditScroll {
         lines: (1..=30).map(|i| format!("Description line {i}")).collect(),
-        scroll: edit_scroll::ListScroll { top: 4, shown: 15, thumb: Some([994, 200, 1012, 260]) },
+        scroll: edit_scroll::ListScroll { top: 4, shown: 15, thumb: Some([994, 200, 1012, 260]), track_top: None },
         bar: [993, 137, 1012, 382],
     }
 }
@@ -337,7 +337,7 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
     // the lines fit: no bar, the box keeps the bar's 20 pixels
     host.description_scroll = Some(EditScroll {
         lines: vec!["A three-part Bronze Age campaign.".into()],
-        scroll: edit_scroll::ListScroll { top: 0, shown: 15, thumb: None },
+        scroll: edit_scroll::ListScroll { top: 0, shown: 15, thumb: None, track_top: None },
         bar: [993, 137, 1012, 382],
     });
     let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));

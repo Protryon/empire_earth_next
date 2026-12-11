@@ -16,7 +16,7 @@ fn art_images() -> (iced_core::image::Handle, iced_core::image::Handle, iced_cor
 fn view<'a>(
     images: &'a (iced_core::image::Handle, iced_core::image::Handle, iced_core::image::Handle),
 ) -> Element<'a, ListScrollCall, Cpu> {
-    let scroll = ListScroll { top: 3, shown: 5, thumb: Some([300, 130, 319, 149]) };
+    let scroll = ListScroll { top: 3, shown: 5, thumb: Some([300, 130, 319, 149]), track_top: None };
     let art = BarArt { up: &images.0, thumb: &images.1, down: &images.2 };
     let bar = view_bar(art, 7, Some(&scroll), (20.0, 120.0), 100.0, (1.0, 1.0), |c| c);
     let bar = with_wheel(bar, 7, |c| c);
@@ -25,7 +25,7 @@ fn view<'a>(
 
 #[test]
 fn the_window_is_the_toolkits() {
-    let s = ListScroll { top: 3, shown: 5, thumb: None };
+    let s = ListScroll { top: 3, shown: 5, thumb: None, track_top: None };
     assert_eq!(s.window(20), 3..8);
     assert_eq!(s.window(6), 3..6);
     assert_eq!(s.window(2), 2..2);

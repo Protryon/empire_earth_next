@@ -946,7 +946,8 @@ fn the_rotation_button_steps_the_toolkits_and_draws_its_step() {
 fn simulator_rotates_with_either_button_and_scrolls_the_unit_list() {
     theme::load_test_fonts();
     let mut host = units_host();
-    host.scrolls.insert(CTL_UNIT_LIST, ListScroll { top: 10, shown: 39, thumb: Some([192, 160, 211, 179]) });
+    host.scrolls
+        .insert(CTL_UNIT_LIST, ListScroll { top: 10, shown: 39, thumb: Some([192, 160, 211, 179]), track_top: None });
     let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -982,7 +983,7 @@ fn simulator_rotates_with_either_button_and_scrolls_the_unit_list() {
 fn the_list_scroll_reaches_the_toolkit_and_hidden_bars_draw_nothing() {
     let mut host = units_host();
     host.active_tab = 2;
-    host.scrolls.insert(CTL_TERRAIN_TYPE_LIST, ListScroll { top: 1, shown: 5, thumb: None });
+    host.scrolls.insert(CTL_TERRAIN_TYPE_LIST, ListScroll { top: 1, shown: 5, thumb: None, track_top: None });
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert_eq!(screen.snapshot().list_scroll[&CTL_TERRAIN_TYPE_LIST].top, 1);
     let call = ListScrollCall::Drag { control: CTL_TERRAIN_COLOR_LIST, x: 560, y: 650 };
@@ -995,7 +996,8 @@ fn the_help_label_draws_over_the_editor() {
     let mut host = units_host();
     host.rotation = 5;
     host.help = HelpPopup::new([520, 665, 700, 680], "Rotate the selected units");
-    host.scrolls.insert(CTL_UNIT_LIST, ListScroll { top: 10, shown: 39, thumb: Some([192, 160, 211, 179]) });
+    host.scrolls
+        .insert(CTL_UNIT_LIST, ListScroll { top: 10, shown: 39, thumb: Some([192, 160, 211, 179]), track_top: None });
     let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert!(screen.snapshot().help_popup.is_some());
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
