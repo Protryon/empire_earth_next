@@ -1205,6 +1205,7 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
 }
 
 /// The fixture's `ui-state.txt` lines for the screen: `iced <n> <key> <x> <y> <width> <height>` (the game's pixels),
+/// `iced_lan selected <0|1> joinable <0|1>` while the LAN lobby is the top screen (its selection and Join),
 /// plus `iced_editor_tab <tab> iced_trigger_sub <sub>` derived from iced's own probed widget tree on editor screens.
 pub fn fixture_lines() -> String {
     #[cfg(not(test))]
@@ -1221,6 +1222,9 @@ pub fn fixture_lines() -> String {
         out.push('\n');
         out.push_str(&format!("iced_help {}\n", u8::from(m.help_shown)));
         out.push_str(&format!("iced_pumps {}\n", m.pumps));
+        if let Some((selected, joinable)) = m.lan_selection {
+            out.push_str(&format!("iced_lan selected {} joinable {}\n", u8::from(selected), u8::from(joinable)));
+        }
         #[cfg(not(test))]
         if m.top_form != live_form && !m.stack.last().is_some_and(|&s| won::is_lobby_screen(s)) {
             return out;
