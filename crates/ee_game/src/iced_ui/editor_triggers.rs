@@ -20,6 +20,7 @@ use ee_iced::{
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
+use super::editor_subscreens::{self, slider::EditorSliderInput};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, CTL_TAB_BASE, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
@@ -539,6 +540,8 @@ pub struct DetailControl {
     pub centered: bool,
     pub lines: Vec<String>,
     pub selected: Option<usize>,
+    /// A slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom).
+    pub thumb: Option<[i32; 4]>,
 }
 
 /// Read-only host interface for populating an [`EditorTriggersScreen`] [`Snapshot`] without `with_world_mut`.
@@ -763,6 +766,7 @@ impl Snapshot {
                         centered: false,
                         lines,
                         selected: Some(0),
+                        thumb: None,
                     });
                 }
             }
@@ -779,6 +783,7 @@ impl Snapshot {
                     centered: false,
                     lines: Vec::new(),
                     selected: None,
+                    thumb: None,
                 });
             }
         }
@@ -1323,6 +1328,12 @@ pub enum Action {
     TriggerControl(u32),
     /// Write text into an edit box and optionally fire a commit event (e.g. `EE_SCREENS_SE_SELECT_NAME`).
     SetEditText { control: u32, text: String, commit_event: Option<u32> },
+    /// A line of the toolkit list `control` clicked: selected with its selection's trigger, as the click does.
+    ClickListLine { control: u32, line: u32 },
+    /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
+    SliderDragTo { control: u32, x: i32, y: i32 },
+    /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
+    SliderReleaseAt { control: u32, x: i32, y: i32 },
 }
 
 /// Messages produced by the Trigger / Condition / Effect / Action sub-dialog widgets.
@@ -1361,6 +1372,14 @@ pub enum Message {
     ToggleCombo(u32),
     SelectDetailCombo { control: u32, line: usize },
     ClickDetailControl(u32),
+    /// A toolbar button (the editor form's own: the same call as on the other tabs).
+    Toolbar(ToolbarAction),
+    /// An edit box's new text: the entry's name or description, or a detail control's edit box.
+    EditText { control: u32, text: String },
+    /// A detail list's line clicked.
+    SelectDetailListLine { control: u32, line: usize },
+    SliderDrag { control: u32, x: i32, y: i32 },
+    SliderRelease { control: u32, x: i32, y: i32 },
 }
 
 /// Converts a fractional `[left, top, right, bottom]` rectangle into logical pixels at `size`.
@@ -1675,6 +1694,48 @@ impl EditorTriggersScreen {
                 self.open_combo = None;
                 vec![Action::TriggerControl(control)]
             }
+            Message::EditText { control, text } => {
+                let commit_event = match control {
+                    CTL_NAME_EDIT => {
+                        self.snapshot.entry_name = text.clone();
+                        Some(EE_SCREENS_SE_SELECT_NAME)
+                    }
+                    CTL_TEXT_EDIT => {
+                        self.snapshot.entry_description = text.clone();
+                        None
+                    }
+                    _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
+                        Some(dc) if dc.kind == DetailControlKind::Edit => {
+                            dc.text = text.clone();
+                            None
+                        }
+                        _ => return Vec::new(),
+                    },
+                };
+                vec![Action::SetEditText { control, text, commit_event }]
+            }
+            Message::Toolbar(act) => match scenario_editor::toolbar_call(act) {
+                scenario_editor::ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
+                scenario_editor::ToolbarCall::Control(c) => vec![Action::TriggerControl(c)],
+            },
+            Message::SelectDetailListLine { control, line } => {
+                self.open_combo = None;
+                match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
+                    Some(dc) if dc.kind == DetailControlKind::List && line < dc.lines.len() => {
+                        dc.selected = Some(line);
+                        vec![Action::ClickListLine { control, line: line as u32 }]
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Message::SliderDrag { control, x, y } => {
+                self.open_combo = None;
+                vec![Action::SliderDragTo { control, x, y }]
+            }
+            Message::SliderRelease { control, x, y } => {
+                self.open_combo = None;
+                vec![Action::SliderReleaseAt { control, x, y }]
+            }
         }
     }
 
@@ -1736,7 +1797,6 @@ impl EditorTriggersScreen {
     /// original double-`scenpart.png` parchment layout (`y = 448..606` + `y = 606..768`) with `y = 0..448` 100%
     /// transparent over the 3D world.
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
-        let sx = (size.width / DESIGN.width).max(0.5);
         let sy = (size.height / DESIGN.height).max(0.5);
         // the toolkit keeps the editor's controls at their 1024-pixel places on a wide window
         let sx = scenario_editor::editor_x_scale((size.width / DESIGN.width).max(0.5), sy);
@@ -1755,10 +1815,7 @@ impl EditorTriggersScreen {
                 Some(4),
                 Message::SwitchFormTab,
                 Message::BackToEditor,
-                |act| match act {
-                    ToolbarAction::MenuExit => Message::BackToEditor,
-                    _ => Message::BackToEditor,
-                },
+                Message::Toolbar,
             ));
             hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
             let hide_rect = scenario_editor::editor_rect(RECT_HIDE_UI_CHECKBOX, size);
@@ -2059,7 +2116,14 @@ impl EditorTriggersScreen {
                     ProbeWrap::new(
                         "et_name_edit",
                         self.snapshot.entry_name.as_str(),
-                        make_edit(self.snapshot.entry_name.clone(), false),
+                        editor_subscreens::typing_layer(
+                            make_edit(self.snapshot.entry_name.clone(), false),
+                            self.snapshot.entry_name.as_str(),
+                            text_sz,
+                            17.0 * sy,
+                            |text| Message::EditText { control: CTL_NAME_EDIT, text },
+                            None,
+                        ),
                     )
                     .into(),
                 ));
@@ -2082,7 +2146,14 @@ impl EditorTriggersScreen {
                     ProbeWrap::new(
                         "et_desc_edit",
                         self.snapshot.entry_description.as_str(),
-                        make_edit(self.snapshot.entry_description.clone(), true),
+                        editor_subscreens::typing_layer(
+                            make_edit(self.snapshot.entry_description.clone(), true),
+                            self.snapshot.entry_description.as_str(),
+                            text_sz,
+                            98.0 * sy,
+                            |text| Message::EditText { control: CTL_TEXT_EDIT, text },
+                            None,
+                        ),
                     )
                     .into(),
                 ));
@@ -2179,10 +2250,7 @@ impl EditorTriggersScreen {
             Some(4),
             Message::SwitchFormTab,
             Message::BackToEditor,
-            |act| match act {
-                ToolbarAction::MenuExit => Message::BackToEditor,
-                _ => Message::BackToEditor,
-            },
+            Message::Toolbar,
         ));
 
         // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`849, 718, 20x20`)
@@ -2276,7 +2344,15 @@ impl EditorTriggersScreen {
                     if !multi {
                         c = c.align_y(alignment::Vertical::Center);
                     }
-                    theme::bevel_frame(c.into(), 2.0, true)
+                    let control = dc.id;
+                    editor_subscreens::typing_layer(
+                        theme::bevel_frame(c.into(), 2.0, true),
+                        dc.text.as_str(),
+                        text_sz,
+                        h * sy,
+                        move |text| Message::EditText { control, text },
+                        None,
+                    )
                 }
                 DetailControlKind::Combo => {
                     let arrow_w = (20.0 * sx).min(w * sx * 0.45);
@@ -2385,20 +2461,47 @@ impl EditorTriggersScreen {
                         .on_press(Message::ClickDetailControl(dc.id))
                         .into()
                 }
-                DetailControlKind::Slider => container(
-                    image::Image::new(thumb.clone())
-                        .width(Length::Fixed(16.0 * sx))
+                DetailControlKind::Slider => {
+                    // the thumb where the toolkit's is; the input layer drags and pages the toolkit's slider
+                    let vertical = h > w;
+                    let [tl, tt, tr, tb] = dc.thumb.unwrap_or([x as i32, y as i32, x as i32 + 15, y as i32 + 15]);
+                    let along = if vertical { (tt as f32, tb as f32) } else { (tl as f32, tr as f32) };
+                    let control = dc.id;
+                    let mut input = EditorSliderInput::new(
+                        "et_detail_slider",
+                        dc.text.clone(),
+                        along,
+                        (sx, sy),
+                        move |p| Message::SliderDrag { control, x: p.x as i32, y: p.y as i32 },
+                        move |p| Message::SliderRelease { control, x: p.x as i32, y: p.y as i32 },
+                    );
+                    if vertical {
+                        input = input.vertical();
+                    }
+                    let (tw, th) = ((tr - tl + 1) as f32, (tb - tt + 1) as f32);
+                    let track = container(Space::new().width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
                         .height(Length::Fill)
-                        .content_fit(ContentFit::Fill),
-                )
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dark_bg)),
-                    border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
-                    ..container::Style::default()
-                })
-                .into(),
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border { color: border_gray, width: 1.0, radius: 0.0.into() },
+                            ..container::Style::default()
+                        });
+                    Stack::with_children(vec![
+                        track.into(),
+                        theme::place(
+                            image::Image::new(thumb.clone()).content_fit(ContentFit::Fill),
+                            (tl as f32 - x) * sx,
+                            (tt as f32 - y) * sy,
+                            Length::Fixed(tw * sx),
+                            Length::Fixed(th * sy),
+                        ),
+                        input.into(),
+                    ])
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
+                }
                 DetailControlKind::List => {
                     let rows: Vec<Element<'_, Message, R>> = dc
                         .lines
@@ -2407,10 +2510,16 @@ impl EditorTriggersScreen {
                         .map(|(i, line)| {
                             let is_sel = dc.selected == Some(i);
                             let bg = if is_sel { Some(Background::Color(sel_blue)) } else { None };
-                            container(text(line.as_str()).font(font).size(text_sz).color(gold))
+                            let row = container(text(line.as_str()).font(font).size(text_sz).color(gold))
                                 .width(Length::Fill)
                                 .padding([1.0, 3.0 * sx])
-                                .style(move |_| container::Style { background: bg, ..container::Style::default() })
+                                .style(move |_| container::Style { background: bg, ..container::Style::default() });
+                            // a click on a line selects it (the toolkit list's click)
+                            button(row)
+                                .padding(0)
+                                .width(Length::Fill)
+                                .style(|_, _| button::Style { background: None, ..button::Style::default() })
+                                .on_press(Message::SelectDetailListLine { control: dc.id, line: i })
                                 .into()
                         })
                         .collect();
