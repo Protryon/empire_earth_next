@@ -610,7 +610,13 @@ impl EeWonDlgLogic {
 
     /// ShowStatus without its nested loop: `then` runs once the status dialog has ended (at once when it is up
     /// already or the lobby is suspended, as ShowStatus returned then).
-    fn begin_status(self: &Arc<Self>, title: isize, status: isize, cancel: bool, then: Box<dyn FnOnce() + Send>) {
+    pub(crate) fn begin_status(
+        self: &Arc<Self>,
+        title: isize,
+        status: isize,
+        cancel: bool,
+        then: Box<dyn FnOnce() + Send>,
+    ) {
         if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
             return then();
         }

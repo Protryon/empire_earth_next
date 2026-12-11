@@ -1246,15 +1246,27 @@ pub(crate) fn ee_won_lobby_do_dialog(dialog: *mut c_void) -> i32 {
     lobbyprv::dlg_call(EeWonDlgLogicCall::DoDialog, dialog as isize, 0, 0).map_or(-1, |r| r as i32)
 }
 
-/// `LobbyDoErrorDialog(title, status)` (`title` is a `const GUIString*`).
+/// `LobbyDoErrorDialog(title, status)` (`title` is a `const GUIString*`): the status box with the status's text,
+/// shown, not waited for (P3-6 step 2); its text given back once it has ended.
 pub(crate) fn ee_won_lobby_do_error_dialog(title: *const c_void, status: i32) {
     if !has_prv() {
         return;
     }
     let text = crate::lobbytext::ee_won_lobby_status_string(status) as isize;
-    let slot = text;
-    lobbyprv::dlg_call(EeWonDlgLogicCall::ShowStatus, title as isize, &slot as *const isize as isize, 0);
-    rc(false, text);
+    let Some(d) = lobbyprv::dialog_logic() else {
+        rc(false, text);
+        return;
+    };
+    // the box reads the text's slot as it is set up
+    let slot = std::ptr::from_ref(&text).expose_provenance() as isize;
+    d.begin_status(
+        title.expose_provenance() as isize,
+        slot,
+        false,
+        Box::new(move || {
+            rc(false, text);
+        }),
+    );
 }
 
 /// The file dialog's delete question (`LobbyMessageBoxYesNo` of its title and details, with the warning sound)
