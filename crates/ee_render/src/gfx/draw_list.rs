@@ -17,7 +17,10 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
-use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel, EeGfxTexture, Raster};
+use crate::gfx::raster::{
+    EeGfxFogAttributes, EeGfxModel, EeGfxTexture, Raster, EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW,
+    EE_GFX_SPRITE_GROUND,
+};
 use crate::renderer::scene_state::{FogAttributes, SceneState};
 
 /// How a list answers `fog_factor` (`GetFogFactor`).
@@ -81,10 +84,29 @@ pub enum ModelOp {
     },
 }
 
-/// A camera-facing or ground sprite of the effect batches (`sprite`: `EE_GFX_SPRITE_*`).
+/// Which effect batch a sprite goes to (`AddGlowSprite`: the camera batch, `AddGroundSprite`, `AddBlendedSprite`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpriteKind {
+    Glow,
+    Ground,
+    Blended,
+}
+
+impl SpriteKind {
+    /// The raster table's number for it (`EE_GFX_SPRITE_*`).
+    pub fn raster_kind(self) -> u32 {
+        match self {
+            SpriteKind::Glow => EE_GFX_SPRITE_GLOW,
+            SpriteKind::Ground => EE_GFX_SPRITE_GROUND,
+            SpriteKind::Blended => EE_GFX_SPRITE_BLENDED,
+        }
+    }
+}
+
+/// A camera-facing or ground sprite of the effect batches (`sprite`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sprite {
-    pub kind: u32,
+    pub kind: SpriteKind,
     pub position: Ge3DPoint,
     pub color: EeGfxColor,
     pub rotation: f32,
@@ -430,7 +452,7 @@ impl DrawList {
     #[allow(clippy::too_many_arguments)]
     pub fn sprite(
         &mut self,
-        kind: u32,
+        kind: SpriteKind,
         position: &Ge3DPoint,
         color: EeGfxColor,
         rotation: f32,
@@ -555,7 +577,7 @@ fn replay_item<R: Raster + ?Sized>(x: &mut R, item: DrawItem) {
         DrawItem::TextureFrame(t, f) => x.texture_frame(t, f),
         DrawItem::TextureWrap(t) => x.texture_wrap(t),
         DrawItem::Sprite(s) => {
-            x.sprite(s.kind, &s.position, s.color, s.rotation, s.size, s.alpha, s.brightness, s.alpha_ref)
+            x.sprite(s.kind.raster_kind(), &s.position, s.color, s.rotation, s.size, s.alpha, s.brightness, s.alpha_ref)
         }
         DrawItem::GroundQuad(q) => {
             x.ground_quad(&q.center, q.color, q.yaw, q.size, &q.heights, q.brightness, q.alpha_ref)

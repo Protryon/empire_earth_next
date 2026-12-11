@@ -8,7 +8,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 
-use crate::gfx::draw_list::DrawList;
+use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
@@ -17,7 +17,6 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::ffi_effect::Ground;
-use crate::gfx::raster::{EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND};
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: i32 = 0x32;
@@ -83,7 +82,7 @@ pub fn decal<H: Effect2DHost>(
             let t = a.transformation;
             let p = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            x.sprite(EE_GFX_SPRITE_GROUND, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, alpha_ref(g));
+            x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, alpha_ref(g));
             0
         }
         // 0xdee2b: aged by the tick over the duration; 7 once over
@@ -133,7 +132,7 @@ fn particle<H: Effect2DHost>(
             let p = r.particle;
             let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
             let size = (g.size - g.start_size) * p.draw_age + g.start_size;
-            let kind = if g.flag1 { EE_GFX_SPRITE_GLOW } else { EE_GFX_SPRITE_BLENDED };
+            let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
             x.sprite(
                 kind,
                 &p.draw_position,

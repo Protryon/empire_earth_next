@@ -73,7 +73,7 @@ fn a_replay_logs_what_direct_calls_logged() {
     l.model_transform(m, &t);
     l.model_scale(m, value);
     assert_eq!(l.model_draw(m, 1.0), 0);
-    l.sprite(1, &Ge3DPoint::new(1.0, 2.0, 3.0), EeGfxColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
+    l.sprite(SpriteKind::Ground, &Ge3DPoint::new(1.0, 2.0, 3.0), EeGfxColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
     l.set_fog(fog);
     assert_eq!(l.log_lines(&mut x), direct.calls);
 }

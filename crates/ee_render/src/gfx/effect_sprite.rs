@@ -9,7 +9,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
-use crate::gfx::draw_list::DrawList;
+use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
@@ -18,9 +18,7 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{
-    BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND, ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DImpact` .. the kinds of this file.
 pub const EE_GFX_EFFECT_KIND_IMPACT: i32 = 6;
@@ -872,7 +870,7 @@ fn ripple<H: Effect2DHost>(
             let alpha = if age < 0.5 { 1.0 } else { (1.0 - age) * 2.0 };
             let size = (g.size - g.start_size) * age + g.start_size;
             let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            x.sprite(EE_GFX_SPRITE_GROUND, &p, white, 0.0, size, alpha, 1.0, alpha_ref(g));
+            x.sprite(SpriteKind::Ground, &p, white, 0.0, size, alpha, 1.0, alpha_ref(g));
             0
         }
         // 0xe80c0: the age; 7 once over or when its tile is no longer blocked
@@ -975,7 +973,7 @@ fn fire_trail_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut Dra
     let s = r.sprite;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;
     let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-    x.sprite(EE_GFX_SPRITE_GLOW, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, alpha_ref(g));
+    x.sprite(SpriteKind::Glow, &s.draw_position, white, s.rotation, size, 1.0 - s.draw_age, 1.0, alpha_ref(g));
     0
 }
 
