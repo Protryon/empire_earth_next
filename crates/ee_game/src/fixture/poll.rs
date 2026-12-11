@@ -380,6 +380,7 @@ fn poll(dir: &str, last: &mut u64) {
             )));
         }
         out.push_str(&super::scene::load_hold_line());
+        out.push_str(&super::scene::load_start_hold_line());
         out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
         out.push_str(&telem);
@@ -558,9 +559,13 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
     } else if op == "freeze" && five && on_form && c <= u64::from(u32::MAX) {
         super::scene::freeze((b != 0).then_some(c as u32));
         result = "frozen";
-    } else if cfg!(feature = "test_profile") && op == "loadhold" && five && c <= 1 {
-        // (any top form: it is set before the start, while the lobby has the screen)
-        super::scene::load_hold(c != 0);
+    } else if cfg!(feature = "test_profile") && op == "loadhold" && five && b <= 1 && c <= 1 {
+        // (any top form: it is set before the start, while the lobby has the screen; `b` 1: before the load begins)
+        if b == 1 {
+            super::scene::load_start_hold(c != 0);
+        } else {
+            super::scene::load_hold(c != 0);
+        }
         result = "load-held";
     } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {
         super::scene::comm_hold(c);

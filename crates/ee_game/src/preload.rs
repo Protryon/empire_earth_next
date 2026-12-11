@@ -200,6 +200,9 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         ee_ts_thread_set_priority(thread(p), PRIORITY_ABOVE_NORMAL);
         (options, priority)
     };
+    // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
+    #[cfg(feature = "test_profile")]
+    crate::fixture::scene::wait_load_start_hold();
     crate::screens::ui_objects::ui_set_load_progress(0.0);
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GLOBAL_MEDIA);
     if !skip_game_media {

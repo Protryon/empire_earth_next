@@ -1508,6 +1508,9 @@ def iced_tour(g, a, summary):
         g.wait(lambda s2: s2['command'] >= seq_cc and s2['checks'].get(216) == 0, 'disable custom civs', 30)
         time.sleep(0.5)
     cmd(f'halt {LOBBY} 0 {ICED_HALT_HUD_PT}', ('halted',))
+    # the load held before it begins, so the splash is captured as it opens (no progress, no status text: the frozen
+    # toolkit capture's state), in every run
+    cmd(f'loadhold {LOBBY} 1 1', ('load-held',))
     # trigger Start Game and capture the Splash / Loading screen (form 23) before landing on GAME (form 11)
     st_lobby = g.wait(lambda s: s['form'] == LOBBY, f'form {LOBBY}', 60)
     end_iced = time.monotonic() + 3
@@ -1522,6 +1525,8 @@ def iced_tour(g, a, summary):
         seq_start = g.command(f'click {LOBBY} 10')
     st_load = g.wait(lambda s: s['command'] >= seq_start and s['form'] in (SPLASH, GAME), 'splash or game form', 150)
     if st_load['form'] == SPLASH:
+        g.wait(lambda s: 'loadstart 1 1' in g.raw(), 'the load held at its start', 60)
+        time.sleep(1.0)   # the splash's frames with the held state
         pixels = fixture_driver.capture_frame(g, 'splash')
         raw = g.raw()
         (g.out / 'splash.txt').write_text(raw, encoding='latin-1')
@@ -1532,9 +1537,11 @@ def iced_tour(g, a, summary):
         results.append(row)
         (g.out / 'milestones.json').write_text(json.dumps(results, indent=2) + '\n')
         g.note(f'UI MILESTONE splash: form {SPLASH}')
+        cmd(f'loadhold {SPLASH} 1 0', ('load-held',))
         g.wait(lambda s: s['form'] == GAME, 'the game form after splash', 150)
     else:
         g.note('UI splash: form 23 transitioned directly to form 11 before poll')
+        cmd(f'loadhold {GAME} 1 0', ('load-held',))
     g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= ICED_HALT_HUD_PT,
            f'PT {ICED_HALT_HUD_PT}', 180)
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
