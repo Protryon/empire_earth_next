@@ -1,6 +1,11 @@
 {
  "exercises": {
   "iced": {
+   "added": {
+    "editor-players-ai-edited": "p3-0f",
+    "editor-players-epoch-list": "p3-0f",
+    "editor-players-options-edited": "p3-0f"
+   },
    "milestones": {
     "campaign-editor": {
      "files": {
@@ -1504,6 +1509,132 @@
      "ui_holes": null,
      "ui_regions": null
     },
+    "editor-players-ai-edited": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 518163,
+       "path": "iced/editor-players-ai-edited.a.png",
+       "sha256": "c0274338abc9f1f680309cb13d36ceddb1c9bb42288ec47dae7d971efa2a0b78"
+      },
+      "a_ink": {
+       "bytes": 3534,
+       "path": "iced/editor-players-ai-edited.a-ink.png",
+       "sha256": "f0be4d325cf2854b539b91ce4a9ec6efc9a81889344ca290418617df3a3acdc8"
+      },
+      "b_delta": {
+       "bytes": 36065,
+       "path": "iced/editor-players-ai-edited.b-delta.png",
+       "sha256": "6298ea394e0ed9891c4e480fbf10d62ede1cd2be8663430439d57faaaa510448"
+      },
+      "b_ink": {
+       "bytes": 3194,
+       "path": "iced/editor-players-ai-edited.b-ink.png",
+       "sha256": "c89356fbc965076c1ecdbad9dc34a1140c757f52d99a99ddf08129af612ffa17"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.8527,
+      "text_pct": 0.4648,
+      "total_pct": 1.3175,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261211-015701-s1",
+      "a_blank": "20261211-021601-s1",
+      "b": "20261211-020735-s1",
+      "b_blank": "20261211-022635-s1"
+     },
+     "state_a": {
+      "editor_players_page": 2,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": null,
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
+    "editor-players-epoch-list": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 547179,
+       "path": "iced/editor-players-epoch-list.a.png",
+       "sha256": "41d0a9d0b7afca9fc6238388bb12db2cf387906c3dd638d0914c9b12fd07dfe2"
+      },
+      "a_ink": {
+       "bytes": 7197,
+       "path": "iced/editor-players-epoch-list.a-ink.png",
+       "sha256": "8ef7563db00feef88a6d47c08a6a35c1ec17e1265d168247768a7fd4a8dba524"
+      },
+      "b_delta": {
+       "bytes": 62566,
+       "path": "iced/editor-players-epoch-list.b-delta.png",
+       "sha256": "6910b13ef0903784d5a75981fcd9389120d120765da1efb1e12b8ebb4549f5c0"
+      },
+      "b_ink": {
+       "bytes": 6573,
+       "path": "iced/editor-players-epoch-list.b-ink.png",
+       "sha256": "efa05114d9785a49c5c9406d00e15d6f1105e3bdfea20907916fec29a7eb7670"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.2785,
+      "text_pct": 1.6102,
+      "total_pct": 1.8887,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261210-211754-s2",
+      "a_blank": "20261210-214636-s1",
+      "b": "20261210-212821-s1",
+      "b_blank": "20261210-215831-s1"
+     },
+     "state_a": {
+      "editor_players_page": 0,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": "combo_open",
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
     "editor-players-options": {
      "a_base": "editor-instructions-tab",
      "files": {
@@ -1540,6 +1671,69 @@
       "a_blank": "20261210-155408-s1",
       "b": "20261210-173236-s1",
       "b_blank": "20261210-171344-s0"
+     },
+     "state_a": {
+      "editor_players_page": 4,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": null,
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
+    "editor-players-options-edited": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 496115,
+       "path": "iced/editor-players-options-edited.a.png",
+       "sha256": "55f1e20e66f892d62f1b12e263363a3135d1fcd310010912227017be9801af69"
+      },
+      "a_ink": {
+       "bytes": 4102,
+       "path": "iced/editor-players-options-edited.a-ink.png",
+       "sha256": "35c5b4aa3cd43e6fb0d7c23abfba9acc14058824f754e5415972a917a6a05efe"
+      },
+      "b_delta": {
+       "bytes": 47202,
+       "path": "iced/editor-players-options-edited.b-delta.png",
+       "sha256": "a0ffda1eedbe0d49980da5a47cf00d3bb18c766a729c6306c75c8b47da32d245"
+      },
+      "b_ink": {
+       "bytes": 3909,
+       "path": "iced/editor-players-options-edited.b-ink.png",
+       "sha256": "04ba4cd9bf036bf525a5b4e05b6a6b5eed4cff3dc67c8cda73602f9118c5dfc6"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.8581,
+      "text_pct": 0.8943,
+      "total_pct": 1.7523,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261211-015701-s1",
+      "a_blank": "20261211-021601-s1",
+      "b": "20261211-020735-s1",
+      "b_blank": "20261211-022635-s1"
      },
      "state_a": {
       "editor_players_page": 4,
@@ -3466,28 +3660,28 @@
        "sha256": "d741f18b884bb98fbc5e1dba777d7201c0aec271afef3776a671be5759872481"
       },
       "b_delta": {
-       "bytes": 59549,
+       "bytes": 64888,
        "path": "iced/main-menu.b-delta.png",
-       "sha256": "cc20aae054a9b96b0a7488a3453444758a97bdde81f5b7f70ec8ef8a04898127"
+       "sha256": "00d29e0fb38d699a345fc22dbbc7ab647ff1477ca17ab5494f11f201a57d3aff"
       },
       "b_ink": {
-       "bytes": 3475,
+       "bytes": 3685,
        "path": "iced/main-menu.b-ink.png",
-       "sha256": "8cd38e66b2488a66094fe563634c045f73a13282fc7b6f6a1af2a974973dc2e6"
+       "sha256": "0970378f055fba442ea70182d01b040242829ce0464deb6ee9368b00732ad6dd"
       }
      },
      "gameplay": false,
      "measured": {
-      "non_text_pct": 0.1639,
-      "text_pct": 1.4214,
-      "total_pct": 1.5853,
+      "non_text_pct": 0.3229,
+      "text_pct": 1.5634,
+      "total_pct": 1.8862,
       "world_pct": 0.0
      },
      "runs": {
       "a": "20261210-151512-s1",
       "a_blank": "20261210-155408-s1",
-      "b": "20261210-164651-s0",
-      "b_blank": "20261210-171344-s0"
+      "b": "20261211-020735-s1",
+      "b_blank": "20261211-022635-s1"
      },
      "state_a": {
       "editor_players_page": null,
@@ -5404,28 +5598,28 @@
        "sha256": "d741f18b884bb98fbc5e1dba777d7201c0aec271afef3776a671be5759872481"
       },
       "b_delta": {
-       "bytes": 59549,
+       "bytes": 64888,
        "path": "tour/main-menu.b-delta.png",
-       "sha256": "cc20aae054a9b96b0a7488a3453444758a97bdde81f5b7f70ec8ef8a04898127"
+       "sha256": "00d29e0fb38d699a345fc22dbbc7ab647ff1477ca17ab5494f11f201a57d3aff"
       },
       "b_ink": {
-       "bytes": 3424,
+       "bytes": 3685,
        "path": "tour/main-menu.b-ink.png",
-       "sha256": "ed3444f78f26c37d283226bc0f86f234d46b731d48a59558327a3c437bc40e99"
+       "sha256": "0970378f055fba442ea70182d01b040242829ce0464deb6ee9368b00732ad6dd"
       }
      },
      "gameplay": false,
      "measured": {
-      "non_text_pct": 0.1639,
-      "text_pct": 1.4214,
-      "total_pct": 1.5853,
+      "non_text_pct": 0.3229,
+      "text_pct": 1.5634,
+      "total_pct": 1.8862,
       "world_pct": 0.0
      },
      "runs": {
       "a": "20261210-151509-s0",
       "a_blank": "20261210-151755-s0",
-      "b": "20261210-153335-s2",
-      "b_blank": "20261210-152000-s0"
+      "b": "20261211-015442-s1",
+      "b_blank": "20261211-015541-s1"
      },
      "state_a": {
       "editor_players_page": null,

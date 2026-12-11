@@ -100,6 +100,10 @@ fn hovering_button_displays_help_banner() {
     theme::load_test_fonts();
     let mut s = GameTools::new(Assets::synthetic(), sample_texts());
     s.update(Message::Hover(0, true));
+    // not before the pointer has rested the form's help delay (0.8 s)
+    s.set_pointer_rest(std::time::Duration::from_millis(799));
+    assert!(simulator(&s).find("Create or edit a custom civilization.").is_err(), "no help before the delay");
+    s.set_pointer_rest(std::time::Duration::from_millis(800));
     let mut ui = simulator(&s);
     ui.find("Create or edit a custom civilization.").expect("help banner");
 }
@@ -121,6 +125,7 @@ fn pixels_plain_and_hovered() {
     let hovered = {
         let mut s = GameTools::new(Assets::synthetic(), sample_texts());
         s.update(Message::Hover(1, true));
+        s.set_pointer_rest(std::time::Duration::from_secs(5));
         let mut ui = simulator(&s);
         check(&mut ui, "game_tools_hovered")
     };
