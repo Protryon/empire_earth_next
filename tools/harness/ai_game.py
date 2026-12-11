@@ -31,7 +31,7 @@ end (gPhysics->mBE6).
 """
 import json,pathlib,re,time
 
-LOBBY=26;GAME=11
+LOBBY=26;GAME=11   # the lobby's form is model-backed: its controls take the fixture's mselect / mcheck / mclick
 PLAYER_TYPE=30            # + slot: player-type combo (slot 0: host menu [name, OBSERVE]; others [Open, Computer, Closed])
 NAMED={'map_size':177,'map_type':179,'difficulty':207}
 VISIBLE_SLOTS=8           # LobbyShowName shows slots < 8
@@ -178,7 +178,7 @@ def run_ai_game(stage,evidence,addresses,options,ui,results,play_seconds):
             if combo is None:raise RuntimeError(f'{label}: control {control} is not a combo on form {st["form"]}')
             index=resolve(value,combo['lines'],label)
             if combo['sel']!=index:
-                seq=ui['command'](f'select {LOBBY} {control} {index}');ui['wait'](LOBBY,seq,timeout=30)
+                seq=ui['command'](f'mselect {LOBBY} {control} {index}');ui['wait'](LOBBY,seq,timeout=30)
                 end=time.monotonic()+20
                 while True:
                     st=current()
@@ -193,7 +193,7 @@ def run_ai_game(stage,evidence,addresses,options,ui,results,play_seconds):
             st=current()
             if control not in st['checks']:raise RuntimeError(f'lobby check {control} is not a check box on form {st["form"]}: {sorted(st["checks"])}')
             if st['checks'][control]!=value:
-                seq=ui['command'](f'check {LOBBY} {control} {value}');ui['wait'](LOBBY,seq,timeout=30)
+                seq=ui['command'](f'mcheck {LOBBY} {control} {value}');ui['wait'](LOBBY,seq,timeout=30)
                 end=time.monotonic()+20
                 while current()['checks'].get(control)!=value:
                     if time.monotonic()>end:raise RuntimeError(f'lobby check {control} = {value} did not stick')
@@ -206,7 +206,7 @@ def run_ai_game(stage,evidence,addresses,options,ui,results,play_seconds):
         (evidence/'lobby.json').write_text(json.dumps(dict(chosen=chosen,combos=st['combos'],checks=st['checks']),indent=2)+'\n',encoding='utf-8')
         ui['capture']('ai-lobby',LOBBY)
         # 2. start
-        seq=ui['command'](f'click {LOBBY} 10');note('UI ACTION Start Game queued')
+        seq=ui['command'](f'mclick {LOBBY} 10 0');note('UI ACTION Start Game queued')
         deadline=time.monotonic()+600
         while True:
             st=current()
