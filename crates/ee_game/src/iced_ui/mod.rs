@@ -720,15 +720,18 @@ fn toolkit_top_call(member: u32) {
 fn toolkit_top_call(_: u32) {}
 
 /// The campaign scenario selection screen's manager (an `EECampaignFormManager*`), made on first use: the screens'
-/// runtime keeps it for the program's life (the screen is model-backed, so no form holds it).
+/// runtime owns it until the UI manager goes ([`drop_campaign_form_manager`]; the screen is model-backed, so no form
+/// holds it).
 #[cfg(not(test))]
-pub(crate) fn campaign_form_manager() -> usize {
-    mailbox(|m| {
-        if m.campaign_form == 0 {
-            m.campaign_form = crate::screens::form_managers::campaign_new();
-        }
-        m.campaign_form
-    })
+pub(crate) fn campaign_form_manager() -> *mut crate::screens::form_managers::EeScreensCampaignForm {
+    mailbox(|m| m.campaign_form.get_or_insert_with(crate::screens::form_managers::CampaignManager::new).as_ptr())
+}
+
+/// The campaign scenario selection screen's manager deleted (the UI manager's destructor, which deleted the form
+/// that held it), outside the mailbox's lock.
+#[cfg(not(test))]
+pub(crate) fn drop_campaign_form_manager() {
+    drop(mailbox(|m| m.campaign_form.take()));
 }
 
 /// What the fixture reports of model-backed form `form` when it is the top screen of all (the lobby's: its combo

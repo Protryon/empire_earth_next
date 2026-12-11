@@ -195,10 +195,10 @@ pub(super) struct Mailbox {
     /// the game lobby's form's model (the UI thread's, read by the fixture's poll: `with_lobby`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) lobby: crate::screens::lobby_model::LobbyControls,
-    /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`;
-    /// 0 before its first use), kept for the program's life as the form that held it was
+    /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`),
+    /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]
-    pub(super) campaign_form: usize,
+    pub(super) campaign_form: Option<crate::screens::form_managers::CampaignManager>,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_choice: crate::screens::civ_choice::CivChoice,

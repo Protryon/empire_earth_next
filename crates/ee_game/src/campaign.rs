@@ -1085,7 +1085,7 @@ pub fn built_in_campaign(name: &[u8]) -> u32 {
 /// first use; the screens' runtime owns it (the screen is model-backed: no form holds it).
 #[cfg(not(test))]
 pub fn ee_campaign_form_manager() -> *mut c_void {
-    crate::iced_ui::campaign_form_manager() as *mut c_void
+    crate::iced_ui::campaign_form_manager().cast()
 }
 
 /// # Safety
