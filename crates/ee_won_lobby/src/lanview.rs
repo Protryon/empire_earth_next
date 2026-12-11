@@ -8,7 +8,7 @@
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
-use crate::modelobj::{self, EeWonModelCall as MC, EeWonModelField as MF};
+use crate::modelobj::{self, EeWonModelCall as MC, EeWonModelField as MF, ModelText};
 
 /// A LAN game's key: its address's six wire bytes (the IP address and the game's port).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -452,7 +452,7 @@ pub fn internet_players() -> Vec<LanClient> {
             let ping = modelobj::call(c, MC::ClientPing, 0, 0, 0) as u16;
             LanClient {
                 id: ClientId(modelobj::get(c, MF::ClientId) as u16),
-                name: text(modelobj::get(c, MF::ClientName)),
+                name: modelobj::text(c, ModelText::ClientName).to_string(),
                 captain: modelobj::get(c, MF::ClientGameCaptain) != 0,
                 ready: modelobj::call(c, MC::ClientIsReady, 0, 0, 0) != 0,
                 ping: (ping < 0xfffe).then_some(ping),
@@ -527,7 +527,7 @@ pub fn game_name() -> String {
     if g == 0 {
         return String::new();
     }
-    text(modelobj::get(g, MF::GameName))
+    modelobj::text(g, ModelText::GameName).to_string()
 }
 
 fn format_six_addr(six: [u8; 6]) -> String {
@@ -545,7 +545,7 @@ fn read_game_list(list: isize) -> Vec<LanGame> {
             let ping = u16::try_from(raw_ping).ok().filter(|&p| p < 0xfffe);
             Some(LanGame {
                 key: GameKey(six),
-                name: text(modelobj::get(g, MF::GameName)),
+                name: modelobj::text(g, ModelText::GameName).to_string(),
                 address: format_six_addr(six),
                 players: modelobj::get(g, MF::GameNumPlayers).clamp(0, u16::MAX as isize) as u16,
                 max_players: modelobj::get(g, MF::GameOpenSlots).clamp(0, u16::MAX as isize) as u16,
@@ -629,7 +629,7 @@ pub fn clients() -> Vec<LanClient> {
             let ping = modelobj::call(c, MC::ClientPing, 0, 0, 0) as u16;
             LanClient {
                 id: ClientId(modelobj::get(c, MF::ClientId) as u16),
-                name: text(modelobj::get(c, MF::ClientName)),
+                name: modelobj::text(c, ModelText::ClientName).to_string(),
                 captain: modelobj::get(c, MF::ClientGameCaptain) != 0,
                 ready: modelobj::call(c, MC::ClientIsReady, 0, 0, 0) != 0,
                 ping: (ping < 0xfffe).then_some(ping),

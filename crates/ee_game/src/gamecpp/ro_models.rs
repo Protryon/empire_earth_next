@@ -99,21 +99,20 @@ pub fn draw_model_with_state(
     draw: ee_render::renderer::model_store::ModelDrawState,
     texture: ee_render::gfx::raster::EeGfxTexture,
     detail: f32,
-    screen: u32,
     orthographic: bool,
 ) {
     #[cfg(not(test))]
-    live::draw_model_with_state(model, draw, texture, detail, screen, orthographic);
+    live::draw_model_with_state(model, draw, texture, detail, orthographic);
     #[cfg(test)]
-    let _ = (model, draw, texture, detail, screen, orthographic);
+    let _ = (model, draw, texture, detail, orthographic);
 }
 
 /// Draws a single standalone model through `Pass::Models`. Used by standalone `ro_raster::model_draw` callers.
-pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, screen: u32, orthographic: bool) {
+pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, orthographic: bool) {
     #[cfg(not(test))]
-    live::draw_model(model, detail, screen, orthographic);
+    live::draw_model(model, detail, orthographic);
     #[cfg(test)]
-    let _ = (model, detail, screen, orthographic);
+    let _ = (model, detail, orthographic);
 }
 
 /// R3.7 in-world 2D bar slot update (`Pass::World2d`).
@@ -225,7 +224,6 @@ fn apply_model_slot(
 
 #[cfg(not(test))]
 mod live {
-    use ee_render::dx7::draw_ffi::ge_model_state;
     use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture, EeGfxTextureLoad};
     use ee_render::gx::ffi::with_renderer;
     use ee_render::model_cache::cache;
@@ -329,11 +327,8 @@ mod live {
         if with_renderer(|r| r.recording()) != RecordTarget::Effects || verts.len() < 4 {
             return;
         }
-        let (_, dx7) = rast::rasterizer_objects();
-        let screen = rast::screen_index();
-        // SAFETY: the live rasterizer and its screen
-        let state = unsafe { ge_model_state(dx7, screen, 0).0 };
         with_renderer(|r| {
+            let state = r.model_state();
             let (tex_id, stage) = texture
                 .material()
                 .and_then(|m| r.animated_textures_mut().resolve(m))
@@ -418,15 +413,13 @@ mod live {
         found
     }
 
-    fn record_for(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool, target: RecordTarget) -> bool {
+    fn record_for(model: EeGfxModel, detail: f32, orthographic: bool, target: RecordTarget) -> bool {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
-        let (_, dx7) = rast::rasterizer_objects();
-        // SAFETY: the live rasterizer and its screen
-        let (state, _) = unsafe { ge_model_state(dx7, screen, 0) };
+        let state = with_renderer(|r| r.model_state());
         let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table (R4.5b step 3)
             EeGfxModel::Built(id) => {
@@ -480,22 +473,19 @@ mod live {
         mut draw: ModelDrawState,
         texture: EeGfxTexture,
         detail: f32,
-        screen: u32,
         orthographic: bool,
     ) {
         let EeGfxModel::Built(id) = model else { return };
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let sampler = current_sampler();
-        let (_, dx7) = rast::rasterizer_objects();
 
         if draw.materials.is_empty() && !texture.is_none() {
             draw.materials
                 .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
         }
-        // SAFETY: the live rasterizer and its screen
-        let state = unsafe { ge_model_state(dx7, screen, 0).0 };
         with_renderer(|r| {
+            let state = r.model_state();
             let r_ = viewport.view_rectangle;
             let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
             if let (_, _, Some(f)) = r.models_parts() {
@@ -516,10 +506,10 @@ mod live {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
-        record_for(model, detail, rast::screen_index(), render_object::orthographic(), target)
+        record_for(model, detail, render_object::orthographic(), target)
     }
 
-    pub(super) fn draw_model(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool) {
+    pub(super) fn draw_model(model: EeGfxModel, detail: f32, orthographic: bool) {
         if model.is_null() {
             return;
         }
@@ -534,7 +524,7 @@ mod live {
                 f.model_sampler = sampler;
             }
         });
-        record_for(model, detail, screen, orthographic, RecordTarget::Models);
+        record_for(model, detail, orthographic, RecordTarget::Models);
         if with_renderer(|r| r.frame_mut().is_some_and(|f| !f.models.pieces.is_empty())) {
             crate::rts::frame::run_pass(Pass::Models);
         }

@@ -431,11 +431,6 @@ pub fn set_ambient(d: &mut impl Device, computed: [f32; 3]) -> i32 {
     d.set_render_state(RS_AMBIENT, ambient_value(computed))
 }
 
-/// `SetDebugColor`'s value: opaque, unclamped.
-pub fn debug_color(color: [f32; 3]) -> u32 {
-    ambient_value(color)
-}
-
 /// The texture stage plain data `SetTexture` reads through `inTexture->GetStage()` and `GetFrameSurface()`.
 #[derive(Clone, Copy, Debug)]
 #[allow(non_snake_case)]

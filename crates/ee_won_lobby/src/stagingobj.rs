@@ -516,14 +516,12 @@ impl EeWonStaging {
     /// The create-game dialog's game, made from an outside UI's answers: its name and password, this machine's
     /// address, then made the staging game (as `StTakeDialogGame`).
     fn preset_game(&self, game_type: isize, name: &[u32], password: &[u32]) -> HeldGame {
-        use crate::modelobj::EeWonModelField as F;
+        use crate::modelobj::ModelText as T;
         let g = crate::modelobj::made_new_game(game_type);
         crate::hostops::rc(true, g as isize);
-        for (field, text) in [(F::GameName, name), (F::GamePassword, password)] {
+        for (field, text) in [(T::GameName, name), (T::GamePassword, password)] {
             if !text.is_empty() {
-                let t = crate::lobbytext::held_units(text);
-                crate::modelobj::set(g as isize, field, t);
-                crate::lobbytext::release(t);
+                crate::modelobj::set_text(g as isize, field, ee_won_core::text::WonText::from_units(text));
             }
         }
         self.h().op(Op::GameSetMyAddress, g, null_mut(), game_type, 0);
