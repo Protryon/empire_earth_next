@@ -785,7 +785,7 @@ const FD_LIST: usize = 0;
 const FD_DELETE: usize = 1;
 const FD_LOAD: usize = 2;
 /// The dialogs' OK (100001) and Cancel (100002) results.
-const DIALOG_OK: isize = 100001;
+pub(crate) const DIALOG_OK: isize = 100001;
 const DIALOG_CANCEL: isize = 100002;
 /// `HTTPDocType_TOU` (WONRouting.h): the terms of use document.
 const HTTPDOC_TYPE_TOU: isize = 1;
@@ -1593,16 +1593,35 @@ impl EeWonLobbyDlg {
     }
 
     /// Delete's press: after a yes, the selected file and its entry removed (true); a no leaves both (false).
+    /// Delete's press: its question, then the selected file removed on a yes. In the game the question is asked
+    /// (P3-6 step 2) and the press counts as handled; a driver's world answers `FileAskDelete` at once (a no: not
+    /// handled, the press goes to the dialog).
     fn delete_selected_file(&self) -> bool {
+        if ee_won_net::cppnet::bound() {
+            let id = self.id as isize;
+            crate::gameprv::ask_file_delete(Box::new(move |result| {
+                if result as isize == DIALOG_OK {
+                    if let Some(dialog) = lookup(id) {
+                        dialog.delete_file_now();
+                    }
+                }
+            }));
+            return true;
+        }
         if self.op(Op::FileAskDelete, 0, 0, 0) != DIALOG_OK {
             return false;
         }
+        self.delete_file_now();
+        true
+    }
+
+    /// The selected file removed, and its entry from the list.
+    fn delete_file_now(&self) {
         let path = self.selected_file();
         self.op(Op::FileDelete, path.as_ptr() as isize, 0, 0);
         let list = self.ctl(FD_LIST);
         let item = self.op(Op::ListGetSel, list, 0, 0);
         self.op(Op::ListRemove, list, item, 0);
-        true
     }
 
     // ---- an external UI standing in for the dialog (iced_ui::won_dialogs through lanview.rs): its rows read from

@@ -1246,26 +1246,50 @@ pub(crate) fn ee_won_lobby_do_dialog(dialog: *mut c_void) -> i32 {
     lobbyprv::dlg_call(EeWonDlgLogicCall::DoDialog, dialog as isize, 0, 0).map_or(-1, |r| r as i32)
 }
 
-/// `LobbyDoErrorDialog(title, status)` (`title` is a `const GUIString*`).
+/// `LobbyDoErrorDialog(title, status)` (`title` is a `const GUIString*`): the status box with the status's text,
+/// shown, not waited for (P3-6 step 2); its text given back once it has ended.
 pub(crate) fn ee_won_lobby_do_error_dialog(title: *const c_void, status: i32) {
     if !has_prv() {
         return;
     }
     let text = crate::lobbytext::ee_won_lobby_status_string(status) as isize;
-    let slot = text;
-    lobbyprv::dlg_call(EeWonDlgLogicCall::ShowStatus, title as isize, &slot as *const isize as isize, 0);
-    rc(false, text);
+    let Some(d) = lobbyprv::dialog_logic() else {
+        rc(false, text);
+        return;
+    };
+    // the box reads the text's slot as it is set up
+    let slot = std::ptr::from_ref(&text).expose_provenance() as isize;
+    d.begin_status(
+        title.expose_provenance() as isize,
+        slot,
+        false,
+        Box::new(move || {
+            rc(false, text);
+        }),
+    );
 }
 
-/// `LobbyMessageBoxYesNo(title, text, warningSound)` (`title`/`text` are `const GUIString*`).
-pub(crate) fn ee_won_lobby_message_box_yes_no(title: *const c_void, text: *const c_void, warning_sound: bool) -> i32 {
-    lobbyprv::dlg_call(EeWonDlgLogicCall::ShowYesNo, title as isize, text as isize, isize::from(warning_sound))
-        .map_or(100002, |r| r as i32)
-}
-
-/// `gLobbyData->mDialogLogic->ShowError(title, text)` (`title`/`text` are `const GUIString*`).
-pub(crate) fn ee_won_lobby_show_error(title: *const c_void, text: *const c_void) {
-    lobbyprv::dlg_call(EeWonDlgLogicCall::ShowError, title as isize, text as isize, 0);
+/// The file dialog's delete question (`LobbyMessageBoxYesNo` of its title and details, with the warning sound)
+/// without the nested loop: `then` gets its result once it has ended (a No without a lobby). An external UI draws it
+/// as the lobby's YesNo over the file dialog.
+pub(crate) fn ask_file_delete(then: ee_won_gui::wmobj::DialogEnd) {
+    let title = crate::eeresource::named(c"gEELobbyFileDialog_DeleteTitle");
+    let details = crate::eeresource::named(c"gEELobbyFileDialog_DeleteDetails");
+    let shown = crate::lanview::push_dialog_texts(
+        crate::lanview::LobbyDialogKind::YesNo,
+        crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteTitle"),
+        crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteDetails"),
+    );
+    let end: ee_won_gui::wmobj::DialogEnd = Box::new(move |result| {
+        drop(shown);
+        then(result);
+    });
+    match lobbyprv::dialog_logic() {
+        Some(d) => {
+            d.begin_ok_cancel(title.expose_provenance() as isize, details.expose_provenance() as isize, true, true, end)
+        }
+        None => end(100002),
+    }
 }
 
 /// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
@@ -1460,7 +1484,8 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
             0
         }
         O::HostGame => isize::from(lv(a, EeWonLogicShellV::HostGame, b, 0, 0, 0) != 0),
-        O::JoinGame => isize::from(lv(a, EeWonLogicShellV::JoinGame, b, 0, 0, 0) != 0),
+        // 0 failed, 1 joined, 2 pending (the LAN logic's password asked: `lanobj::JoinProgress`)
+        O::JoinGame => lv(a, EeWonLogicShellV::JoinGame, b, 0, 0, 0).clamp(0, 2),
         O::MyClient => lv(a, EeWonLogicShellV::GetMyClient, 0, 0, 0, 0),
         O::OnInternetScreen => isize::from(ee_won_lobby_on_internet_screen()),
         O::OnLanScreen => isize::from(ee_won_lobby_on_lan_screen()),
@@ -1750,18 +1775,6 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
                 w.call(EeWonWmCall::EndDialog, b as i32 as isize, a, dialog, 0);
             }
             0
-        }
-        O::FileAskDelete => {
-            // SAFETY: static C string names in `eeresource.rs`
-            let title = crate::eeresource::named(c"gEELobbyFileDialog_DeleteTitle");
-            let details = crate::eeresource::named(c"gEELobbyFileDialog_DeleteDetails");
-            // the question as the lobby's YesNo (an external UI draws it over the file dialog)
-            let _guard = crate::lanview::push_dialog_texts(
-                crate::lanview::LobbyDialogKind::YesNo,
-                crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteTitle"),
-                crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteDetails"),
-            );
-            ee_won_lobby_message_box_yes_no(title, details, true) as isize
         }
         _ => return None,
     })
