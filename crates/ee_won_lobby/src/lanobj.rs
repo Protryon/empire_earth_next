@@ -90,6 +90,8 @@ enum JoinWait {
     Password,
     Connect,
     Reply,
+    /// a message box (the wrong password, another subnet)
+    Notice(EeWonLobbyText),
 }
 
 /// How a join's wait ended: the password dialog's answer (None: cancelled; a test host's OK has no inputs), the
@@ -99,6 +101,7 @@ pub(crate) enum JoinEnd {
     Password(Option<crate::lanview::DialogAnswer>),
     Connected(bool),
     Reply(isize, Vec<u8>),
+    Noticed(EeWonLobbyText),
 }
 
 /// LanLogic's scalar state (the original's 0x6c, 0x74, 0xa8, 0xb4, 0xb6).
@@ -1081,6 +1084,10 @@ impl EeWonLan {
                     let (got, bytes) = self.take(Op::LanRecvReplyTake, null_mut());
                     JoinEnd::Reply(got, bytes)
                 }
+                JoinWait::Notice(text) => {
+                    self.int(Op::MessageBox, text as isize);
+                    JoinEnd::Noticed(text)
+                }
             };
             return self.join_resume(state, ended);
         };
@@ -1123,6 +1130,10 @@ impl EeWonLan {
             JoinWait::Reply => crate::lobbyops::begin_lan_recv_reply(h, o.server(), move |got, bytes| {
                 resume(JoinEnd::Reply(got, bytes))
             }),
+            JoinWait::Notice(text) => crate::lobbyops::begin_message_box(
+                crate::lobbyhost::lobby_text(text as isize),
+                Box::new(move || resume(JoinEnd::Noticed(text))),
+            ),
         }
         JoinProgress::Pending
     }
@@ -1159,17 +1170,20 @@ impl EeWonLan {
                     }
                     EeWonLanJoinStep::Fail => JoinProgress::Failed,
                     EeWonLanJoinStep::WrongPassword => {
-                        self.int(Op::MessageBox, EeWonLobbyText::WrongPassword as isize);
-                        state.need_password = true;
-                        self.join_top(state)
+                        self.join_wait(state, JoinWait::Notice(EeWonLobbyText::WrongPassword))
                     }
                     EeWonLanJoinStep::OtherSubnet => {
-                        self.int(Op::MessageBox, EeWonLobbyText::OtherSubnet as isize);
-                        JoinProgress::Failed
+                        self.join_wait(state, JoinWait::Notice(EeWonLobbyText::OtherSubnet))
                     }
                     EeWonLanJoinStep::Again => self.join_top(state),
                 }
             }
+            // the wrong password told: asked again; another subnet told: no join
+            JoinEnd::Noticed(EeWonLobbyText::WrongPassword) => {
+                state.need_password = true;
+                self.join_top(state)
+            }
+            JoinEnd::Noticed(_) => JoinProgress::Failed,
         }
     }
 

@@ -400,6 +400,14 @@ pub(crate) fn begin_with_status(
     d.begin_op_with_status(op, t, s, mode as i32, timeout, then);
 }
 
+/// `ShowError` of the resource rows' strings without its nested loop (`EeWonDlgLogic::begin_error`): `then` runs
+/// once the box has ended; without a lobby at once.
+pub(crate) fn begin_error(title: isize, details: isize, then: Box<dyn FnOnce() + Send>) {
+    let Some(d) = logic(Logic::Dialog).and_then(|p| crate::dlglogic::dlg_logic(p.addr())) else { return then() };
+    let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    d.begin_error(t, s, then);
+}
+
 /// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
 /// strings (None: the host's).
 pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {

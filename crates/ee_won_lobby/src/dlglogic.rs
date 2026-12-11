@@ -628,6 +628,15 @@ impl EeWonDlgLogic {
         );
     }
 
+    /// ShowError without its nested loop: `then` runs once the box has ended (at once while a status is up).
+    pub(crate) fn begin_error(self: &Arc<Self>, title: isize, text: isize, then: Box<dyn FnOnce() + Send>) {
+        if self.status_visible.load(Ordering::Relaxed) {
+            return then();
+        }
+        self.play_error_sound();
+        self.begin_status(title, text, false, then);
+    }
+
     fn show_status(&self, title: isize, status: isize, cancel: bool) {
         if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
             return;

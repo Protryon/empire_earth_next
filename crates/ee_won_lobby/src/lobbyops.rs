@@ -50,6 +50,25 @@ pub(crate) fn begin_with_status_rows(op: isize, rows: isize, then: Box<dyn FnOnc
     );
 }
 
+/// A message box (`MessageBox`'s, `MessageBoxRows`') with the resource rows `rows` without the nested loop: `then`
+/// runs once it has ended.
+pub(crate) fn begin_message_box(rows: isize, then: Box<dyn FnOnce() + Send>) {
+    let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::MessageBox,
+        title_row as usize,
+        details_row as usize,
+    );
+    crate::lobbyprv::begin_error(
+        title_row,
+        details_row,
+        Box::new(move || {
+            drop(shown);
+            then();
+        }),
+    );
+}
+
 /// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
 /// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
 pub(crate) fn begin_lan_connect(
@@ -146,21 +165,22 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         }
         // the lobby's dialog, ping and init logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network
         // round 41): a box's or status wait's texts are resource rows (MessageBox's and YesNo's a text code)
-        Op::MessageBox | Op::MessageBoxRows | Op::YesNo => {
+        // a box is shown, not waited for (P3-6 step 2): what follows it goes on while it is up
+        Op::MessageBox | Op::MessageBoxRows => {
             let rows = if op == Op::MessageBoxRows { c } else { crate::lobbyhost::lobby_text(c) };
+            begin_message_box(rows, Box::new(|| {}));
+            return Some(0);
+        }
+        Op::YesNo => {
+            let rows = crate::lobbyhost::lobby_text(c);
             let (title, details) =
                 (string_slot((rows & 0xffff) as usize), string_slot(((rows >> 16) & 0xffff) as usize));
-            let kind = if op == Op::YesNo {
-                crate::lanview::LobbyDialogKind::YesNo
-            } else {
-                crate::lanview::LobbyDialogKind::MessageBox
-            };
-            let _dialog =
-                crate::lanview::push_dialog_rows(kind, (rows & 0xffff) as usize, ((rows >> 16) & 0xffff) as usize);
-            if op == Op::YesNo {
-                return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
-            }
-            return dlg_call(DC::ShowError, title, details, 0).map(|_| 0);
+            let _dialog = crate::lanview::push_dialog_rows(
+                crate::lanview::LobbyDialogKind::YesNo,
+                (rows & 0xffff) as usize,
+                ((rows >> 16) & 0xffff) as usize,
+            );
+            return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
         }
         Op::RunOpWithStatusMode => {
             let (title_row, details_row) = (c & 0xffff, (c >> 16) & 0xffff);
