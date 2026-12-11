@@ -1312,3 +1312,25 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     (`EEUISCIFormManager`, hung on form 19 like the campaign's: `sci_calls.rs`), the UI thread's 0x407 (the current
     form compared with form 19's pointer), its close event's work at the screen stack's pop, and the backdrop
     (`GAME_SI_MAP_BACKDROP` compares the current backdrop's file).
+- 2026-12-11, `p3-6g` (P3-6 step 3's leftovers, part 2; branch `p3-6g`, not merged):
+  - Step 0, the LAN game's join race (harness; its own commit 8c8e73ebc): the plain join's single Join click could land
+    while the iced Join was disabled (the host's game listed, not yet joinable). The fixture reports the iced LAN
+    lobby's `iced_lan selected <0|1> joinable <0|1>` (the screen after its last frame); `lan_game.py` selects the first
+    game, waits until it is selected and joinable, then clicks Join once. The password path's retry loop is replaced
+    by the same wait.
+  - AccountLogic's flows as continuations (in the game; a driver's world answers the old ops at once, so
+    golden_logics is unchanged):
+    - asked: the out-of-date question (`lobbyops::begin_yes_no`; its OK exits the lobby), the terms of use
+      (`logicshell::ask_tou`; the login and create account flows go on in `login_accepted` /
+      `create_account_accepted`; the Internet screen's Terms of Use button asks it too);
+    - begun behind the status box (`lobbyops::begin_with_status_mode`, the box's mode as the composites ran it):
+      GetCert, CreateAccount, UpdateAccount, the account query, the lost password and user name e-mails. The op is a
+      `HeldOp`, the login and create account events past their delivery are `HeldEvent`s; each continuation finds
+      the AccountLogic again (`lobbyprv::account`).
+    - Removed: netlogicops' composites of these ops (and ShowCredits', dead since p3-6f), the ops only they used
+      (`YesNoRes` 200, `CreditsLCall`..`TouDo` 202..205, `RunWithStatusRes` 209; the later ops keep their numbers,
+      pinned by a test) and one unsafe transmute.
+  - Still nested in the game: the routing logic's dialogs and status waits (`R::RunWithStatus`, `R::YesNo`,
+    `R::MessageBox`, add friend, password, create room, admin action, bad users) and `leave_game`'s confirming
+    callers (the routing logic's). These keep `set_dialog_input`, `EndDialog`'s loop path, the wait filter and
+    `ModalPumpState`.

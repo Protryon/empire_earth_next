@@ -47281,3 +47281,26 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   keeps both counts flat.
 - **Python on Windows writes CR LF.** A script that rewrites a source with `open(p, 'w')` turns every line ending
   into CR LF (the diff shows the whole file changed); open with `newline=''`.
+
+## AccountLogic's flows as continuations; the LAN join's race read from the screen (p3-6g, 2026-12-11)
+
+- The plain LAN join's intermittent gate failure was the harness's: one Join click while the iced Join was still
+  disabled (the lobby listed the host's game, but not yet as joinable). A retry or a longer sleep only hides it; the
+  fix reads the state that decides it. The fixture's `iced_lan selected <0|1> joinable <0|1>` is the LAN screen's
+  own selection and Join after its last frame (the runtime's top screen, published with the frame like `iced_help`),
+  and the harness clicks Join only when both are 1. Any harness click on a widget that can be disabled wants the
+  same: read the screen's enabled state, not the lobby's list (the lobby's own list showed `sel -1` throughout).
+- A flow with a question in its middle splits at the question: what came before runs as it did; what came after
+  becomes a method (`login_accepted`, `create_account_accepted`) called at once by a driver's world and from the
+  continuation in the game. The continuation finds the logic again (`lobbyprv::account`) rather than capturing it.
+- Objects a continuation still reads after the handler has returned must be held: the login and create account
+  events are delivered with a reference only for the delivery, so the flow takes its own (`HeldEvent`); the
+  `...New` ops answer a held reference, adopted by `HeldOp` and given back when the continuation ends, even when
+  the lobby has gone and the continuation does nothing.
+- Trap: a value fetched before the split (the AuthContext) must not be fetched again on a driver's path, or the
+  golden gains an op; in the game it is fetched again after the wait instead of keeping its address.
+- The census: a helper with a parameter named `op: isize` counts as an integer dispatcher even when it is an object.
+  Giving it the typed holder (`HeldOp`) is the fix, not a rename.
+- Removing op variants from an enum whose numbers goldens and hosts know: give the survivors explicit discriminants
+  and pin them in a test (`the_ops_after_the_removed_ones_keep_their_numbers`).
+
