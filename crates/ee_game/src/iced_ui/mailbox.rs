@@ -187,12 +187,18 @@ pub(super) struct Mailbox {
     pub(super) stack: Vec<ScreenId>,
     /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
     pub(super) nav: nav::Nav,
+    /// the model-backed screens' `SwitchToForm` / `OpenForm` waiting for the UI thread's message, in order
+    pub(super) screen_requests: std::collections::VecDeque<nav::ScreenRequest>,
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,
     /// the game lobby's form's model (the UI thread's, read by the fixture's poll: `with_lobby`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) lobby: crate::screens::lobby_model::LobbyControls,
+    /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`),
+    /// from its first use until the UI manager goes, as the form that held it lived
+    #[cfg(not(test))]
+    pub(super) campaign_form: Option<crate::screens::form_managers::CampaignManager>,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_choice: crate::screens::civ_choice::CivChoice,

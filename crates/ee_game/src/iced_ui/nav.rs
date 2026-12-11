@@ -16,8 +16,9 @@
 use std::collections::BTreeMap;
 
 use super::{
-    ScreenId, FORM_CAMPAIGN, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE,
-    FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP, FORM_SINGLE_PLAYER,
+    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
+    FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP,
+    FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -33,13 +34,20 @@ pub(crate) struct NavEntry {
 /// (`screens::menus_ffi::Form` without a form), by control: its edit boxes' texts (the single player screen's player
 /// name, control 8), its list boxes' lines and selections and its text labels' texts (the custom campaign dialog's
 /// campaigns and description), and the events its logic hung on its lists' selection changes (the custom campaign
-/// list's; a button's trigger is the iced screen's own press). It lives and dies with the screen's entry.
+/// list's; a button's trigger is the iced screen's own press), its combo boxes' lines and selections, its controls'
+/// display modes and its map backdrop (the campaign scenario select screen's difficulty, progress line and campaign
+/// map). It lives and dies with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
     lists: BTreeMap<u32, ListModel>,
     labels: BTreeMap<u32, Vec<u8>>,
     selection_events: BTreeMap<u32, u32>,
+    combos: BTreeMap<u32, ListModel>,
+    shown: BTreeMap<u32, bool>,
+    /// the map backdrop's picture (the toolkit's background -2, `EEUIBMapBackground`; none: no backdrop, or one whose
+    /// picture did not decode)
+    backdrop: Option<super::theme::MapBackdrop>,
 }
 
 /// A list box's lines and its selection (none until one is chosen, as the toolkit's `mHasSelection`).
@@ -104,9 +112,95 @@ impl Model {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    /// `SetTriggerEvent(kListSelectionChanged, event)` on list `control`.
+    /// The selection when the list has one (`GetCurrentSelection` succeeded).
+    pub(crate) fn list_selection_checked(&self, control: u32) -> Option<u32> {
+        self.lists.get(&control).and_then(|l| l.selection)
+    }
+
+    /// The lines of list `control`.
+    pub(crate) fn list_lines(&self, control: u32) -> Vec<Vec<u8>> {
+        self.lists.get(&control).map(|l| l.lines.clone()).unwrap_or_default()
+    }
+
+    /// `SetTriggerEvent(kListSelectionChanged, event)` on list or combo box `control`.
     pub(crate) fn set_selection_event(&mut self, control: u32, event: u32) {
         self.selection_events.insert(control, event);
+    }
+
+    /// Combo box `control`'s lines deleted (`DeleteAllEntries`).
+    pub(crate) fn combo_clear(&mut self, control: u32) {
+        self.combos.insert(control, ListModel::default());
+    }
+
+    pub(crate) fn combo_append(&mut self, control: u32, line: &[u8]) {
+        self.combos.entry(control).or_default().lines.push(line.to_vec());
+    }
+
+    /// `UIComboBox::SetCurrentSelection(line)`: a line past the end is ignored; another is selected and the event hung
+    /// on the box's selection change fires (`ChangeSelection`), whether or not the line changed.
+    pub(crate) fn combo_select(&mut self, control: u32, line: u32) -> Option<u32> {
+        let combo = self.combos.entry(control).or_default();
+        if line as usize >= combo.lines.len() {
+            return None;
+        }
+        combo.selection = Some(line);
+        self.selection_events.get(&control).copied()
+    }
+
+    /// The combo box's selection (`GetCurrentSelection`; 0 before one).
+    pub(crate) fn combo_selection(&self, control: u32) -> u32 {
+        self.combos.get(&control).and_then(|c| c.selection).unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn combo_lines(&self, control: u32) -> Vec<Vec<u8>> {
+        self.combos.get(&control).map(|c| c.lines.clone()).unwrap_or_default()
+    }
+
+    /// `SetDisplayMode(mode)` on control `control` (1: shown).
+    pub(crate) fn set_display_mode(&mut self, control: u32, mode: u32) {
+        self.shown.insert(control, mode == 1);
+    }
+
+    /// Whether control `control` was shown or hidden (`None`: never set, as its form row designed it).
+    #[cfg(test)]
+    pub(crate) fn shown(&self, control: u32) -> Option<bool> {
+        self.shown.get(&control).copied()
+    }
+
+    /// A new map backdrop: its decoded picture.
+    pub(crate) fn set_backdrop(&mut self, picture: Option<super::theme::MapBackdrop>) {
+        self.backdrop = picture;
+    }
+
+    /// The map backdrop removed (`RemoveBackground(GetBackgroundByID(-2))`).
+    pub(crate) fn remove_backdrop(&mut self) {
+        self.backdrop = None;
+    }
+
+    /// The map backdrop's picture, when there is one that decoded.
+    pub(crate) fn backdrop(&self) -> Option<super::theme::MapBackdrop> {
+        self.backdrop.clone()
+    }
+}
+
+/// `SwitchToForm` or `OpenForm` of a model-backed screen, which has no form for the UI thread's message to carry: the
+/// request waits on the screen stack's queue ([`crate::iced_ui::request_screen`]) and the UI thread's message
+/// (`EE_SCREENS_UI_MSG_SCREEN_REQUEST`) takes it, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScreenRequest {
+    /// pushed over the top screen (`SwitchToForm`: the UI thread's 0x414)
+    SwitchTo(ScreenId),
+    /// swapped in for the top screen (`OpenForm`: the UI thread's 0x40d)
+    Open(ScreenId),
+}
+
+impl ScreenRequest {
+    /// The screen's form id (the screens' push and swap name it so).
+    pub(crate) fn form(self) -> Option<u32> {
+        match self {
+            ScreenRequest::SwitchTo(s) | ScreenRequest::Open(s) => s.toolkit_form(),
+        }
     }
 }
 
@@ -125,6 +219,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
         FORM_CAMPAIGN => Some(ScreenId::Campaign),
         FORM_CUSTOM_CAMPAIGN => Some(ScreenId::CustomCampaign),
+        FORM_CAMPAIGN_SCENARIO => Some(ScreenId::CampaignScenario),
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
         FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
@@ -144,6 +239,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::SinglePlayer => super::single_player::control_event(control),
         ScreenId::Campaign => super::campaign::control_event(control),
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
+        ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
         _ => None,
     }
 }
