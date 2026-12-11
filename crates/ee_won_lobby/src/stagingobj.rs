@@ -86,6 +86,9 @@ pub struct EeWonStaging {
     last_ready_time: AtomicI64,
     /// the list's game a join is pending for (the network logic asked a dialog: `net_join_finished` ends it), held
     pending_join: Mutex<Option<isize>>,
+    /// the network logic's host of the game is pending over its waits (the routing logic's, in the game): ended by
+    /// [`EeWonStaging::net_host_finished`]
+    host_pending: AtomicBool,
 }
 
 /// A join's two games: the list's (`list`, its status shown on a refusal) and its copy, the room's (`room`).
@@ -188,6 +191,7 @@ impl EeWonStaging {
             last_all_ready: AtomicBool::new(false),
             last_ready_time: AtomicI64::new(0),
             pending_join: Mutex::new(None),
+            host_pending: AtomicBool::new(false),
         }
     }
 
@@ -687,26 +691,58 @@ impl EeWonStaging {
         let g = game.game;
         self.join_status.store(0, Ordering::Relaxed);
         let mut cleanup = LeaveOnError { staging: self, leave: true };
-        if !self.h().on_bool(Op::GamePreNetCreate, g) || !self.h().on_bool(Op::NetHostGame, g) {
+        if !self.h().on_bool(Op::GamePreNetCreate, g) {
             return;
         }
+        match self.h().on(Op::NetHostGame, g) {
+            0 => return,
+            // in the game the routing logic's host waits (asked): the room's game stays (the staging slot holds it)
+            // until `net_host_finished`
+            JOIN_PENDING => {
+                cleanup.leave = false;
+                self.host_pending.store(true, Ordering::Relaxed);
+                return;
+            }
+            _ => {}
+        }
+        cleanup.leave = !self.hosted_net(g);
+    }
+
+    /// A pending host's network part over (`hosted` its result): the rest of the host as `host_with` runs it, the
+    /// game left when it failed. Nothing without a pending host.
+    pub(crate) fn net_host_finished(&self, hosted: bool) {
+        if !self.host_pending.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let g = self.game();
+        if g.is_null() {
+            return;
+        }
+        if !(hosted && self.hosted_net(g)) {
+            self.leave_game(false);
+        }
+    }
+
+    /// The host after the network logic's (`NetHostGame`): this player the game's host and in its room; false
+    /// when a step failed (the caller leaves the game).
+    fn hosted_net(&self, g: *mut c_void) -> bool {
         let me = self.h().get(Op::StSetMyClientFromNet) as *mut c_void;
         if me.is_null() {
-            return;
+            return false;
         }
         self.h().op(Op::GameBecomeHost, g, me, 0, 0);
         if !self.h().on_bool(Op::GamePostNetCreate, g) {
-            return;
+            return false;
         }
         let me = self.my_client();
         self.h().op(Op::GameAddHostClient, g, me, 0, 0);
-        cleanup.leave = false;
         self.in_staging.store(true, Ordering::Relaxed);
         self.last_ready_time.store(0, Ordering::Relaxed);
         self.last_all_ready.store(self.h().on_bool(Op::GameAreAllReady, g), Ordering::Relaxed);
         self.last_ready.store(self.i_am_ready(), Ordering::Relaxed);
         self.h().get(Op::NetAdvertiseGame);
         self.lobby_event(LOBBY_EVENT_ENTERED_STAGING);
+        true
     }
 
     /// For an Internet game not yet pinged, waits for a ping reply or asks to join anyway; `then` runs when the join
@@ -997,6 +1033,24 @@ impl EeWonStaging {
             s.leave_now();
             then(s);
         });
+    }
+
+    /// `leave_game(confirm)` for a caller that goes on after it (the routing logic's connect and Quick Play, in the
+    /// game): its question asked, `then` gets whether the game was left (false on a No).
+    pub(crate) fn leave_game_asked(&self, confirm: bool, then: impl FnOnce(bool) + Send + 'static) {
+        if self.game().is_null() {
+            return then(true);
+        }
+        let Some(text) = self.leave_question(confirm) else { return then(self.leave_now()) };
+        crate::lobbyops::begin_yes_no(
+            crate::lobbyhost::lobby_text(text as isize),
+            Box::new(move |result| {
+                if result as isize != DIALOG_OK {
+                    return then(false);
+                }
+                then(crate::lobbyprv::staging().is_none_or(|s| s.leave_now()));
+            }),
+        );
     }
 
     /// The lobby's Yes/No question `text` asked (P3-6 step 2): `then` runs on its Yes, in the game once the question

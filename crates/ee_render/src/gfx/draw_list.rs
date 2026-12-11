@@ -20,9 +20,11 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{
-    EeGfxFogAttributes, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, Raster, EE_GFX_SPRITE_BLENDED,
-    EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
+    EeGfxFogAttributes, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, Raster,
+    EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
+use crate::gfx::raster_direct;
+use crate::renderer::built_models::ModelCounts;
 use crate::renderer::scene_state::{FogAttributes, SceneState};
 use crate::renderer::world2d::BarSlot;
 
@@ -64,18 +66,82 @@ pub struct SceneReads {
     pub screen: ScreenAnswer,
     /// the card's `GetCanModulateTextureAlpha`
     pub can_modulate_alpha: bool,
-    /// how a loaded model's sub-model offset is read
-    pub models: ModelAnswer,
 }
 
-/// How a list answers `sub_model_offset` (a loaded model's geometry).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ModelAnswer {
-    /// Read from the model cache (`raster_direct::sub_model_offset`).
-    Cache,
-    /// The tests' rasterizer's answer: the identity.
+/// How a list builds models and loads textures, and reads models' geometry.
+#[derive(Clone, Debug)]
+pub enum Resources {
+    /// The renderer's: the built models in its table (`raster_direct`), textures loaded by `load_texture`, the
+    /// screen's 32-bit texture support.
+    Live { load_texture: fn(&str, &EeGfxTextureLoad) -> EeGfxTexture, texture_32bit: fn() -> bool },
+    /// The tests' rasterizer's: models built in the test thread's table, but neither referenced nor bounded (only
+    /// logged); a loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity.
+    /// A loaded model's vertices are the log's `vertices`.
     #[cfg(test)]
-    Identity,
+    Log { texture_32bit: bool, vertices: Vec<Ge3DPoint> },
+}
+
+/// A model-building or texture call the list made at once (its answer was needed), kept for the log.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BuildOp {
+    /// a model made (`model`, the made one)
+    Create {
+        model: EeGfxModel,
+        name: String,
+        polygons: u32,
+        vertices: u32,
+        sub_models: u32,
+        flags: u32,
+    },
+    CreateSub {
+        model: EeGfxModel,
+        polygons: u32,
+        vertices: u32,
+        parent: EeGfxModel,
+    },
+    Reference(EeGfxModel),
+    Dereference(EeGfxModel),
+    Radius(EeGfxModel),
+    Copy {
+        from: EeGfxModel,
+        to: EeGfxModel,
+        normals: bool,
+    },
+    Point {
+        model: EeGfxModel,
+        index: u32,
+        point: Ge3DPoint,
+    },
+    LoadTexture {
+        name: String,
+        load: EeGfxTextureLoad,
+    },
+}
+
+#[cfg(test)]
+impl std::fmt::Display for BuildOp {
+    /// The tests' log line (`LogRaster`'s).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::gfx::raster::log_id;
+        match self {
+            BuildOp::Create { name, polygons, vertices, sub_models, flags, .. } => {
+                write!(f, "create {name} {polygons} {vertices} {sub_models} {flags}")
+            }
+            BuildOp::CreateSub { polygons, vertices, parent, .. } => {
+                write!(f, "create sub {polygons} {vertices} of {}", log_id(*parent))
+            }
+            BuildOp::Reference(m) => write!(f, "reference {}", log_id(*m)),
+            BuildOp::Dereference(m) => write!(f, "dereference {}", log_id(*m)),
+            BuildOp::Radius(m) => write!(f, "radius {}", log_id(*m)),
+            BuildOp::Copy { from, to, normals } => write!(f, "copy {} {} {normals}", log_id(*from), log_id(*to)),
+            BuildOp::Point { index, point: p, .. } => write!(f, "point {index} {} {} {}", p.x, p.y, p.z),
+            BuildOp::LoadTexture { name, load } => write!(
+                f,
+                "texture {name} {} {} {} {} {}",
+                load.pixel_depth, load.has_alpha, load.min_filter, load.mip_filter, load.addressing
+            ),
+        }
+    }
 }
 
 /// One model operation (`GEModel`'s setters and its draw, by the raster table's names).
@@ -257,6 +323,16 @@ pub enum DrawItem {
         vertices: Vec<EeGfxMeshVertex>,
         triangles: Vec<EeGfxMeshTriangle>,
     },
+    /// a built model's material 0 ranges, bounding volumes, normals (computed when replayed, in order)
+    Ranges {
+        model: EeGfxModel,
+        polygons: u32,
+        vertices: u32,
+    },
+    Bounds(EeGfxModel),
+    Normals(EeGfxModel),
+    /// a model built or a texture loaded at once (done when recorded; replayed to the log only)
+    Built(BuildOp),
     /// a centred transparent text at a screen point (the 3D goal's)
     Text {
         x: f32,
@@ -269,19 +345,128 @@ pub enum DrawItem {
 /// An effect's draw: its items in order and the reads it answers.
 #[derive(Debug)]
 pub struct DrawList {
+    resources: Resources,
     reads: Option<SceneReads>,
     items: Vec<DrawItem>,
 }
 
 impl DrawList {
     /// A list answering from `reads`.
-    pub fn new(reads: SceneReads) -> DrawList {
-        DrawList { reads: Some(reads), items: Vec::new() }
+    pub fn new(resources: Resources, reads: SceneReads) -> DrawList {
+        DrawList { resources, reads: Some(reads), items: Vec::new() }
     }
 
     /// A list for an operation that draws nothing (a step, a load) or that only changes states: it answers no read.
-    pub fn unread() -> DrawList {
-        DrawList { reads: None, items: Vec::new() }
+    pub fn unread(resources: Resources) -> DrawList {
+        DrawList { resources, reads: None, items: Vec::new() }
+    }
+
+    /// Whether the list's models are the renderer's (not the tests' log).
+    fn live(&self) -> bool {
+        matches!(self.resources, Resources::Live { .. })
+    }
+
+    fn build(&mut self, op: BuildOp) {
+        self.push(DrawItem::Built(op));
+    }
+
+    // ---- model building and texture loads (done at once: their answers are read)
+
+    /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust.
+    pub fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
+        let ModelCounts { polygons, vertices, sub_models } = counts;
+        let model = raster_direct::create_model(counts, name, flags);
+        self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, sub_models, flags });
+        model
+    }
+    pub fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
+        let model = raster_direct::create_sub_model(polygons, vertices, parent);
+        self.build(BuildOp::CreateSub { model, polygons, vertices, parent });
+        model
+    }
+    pub fn sub_model(&mut self, model: EeGfxModel, index: u32) -> EeGfxModel {
+        raster_direct::sub_model(model, index)
+    }
+    pub fn model_reference(&mut self, model: EeGfxModel) {
+        if self.live() {
+            raster_direct::reference(model);
+        }
+        self.build(BuildOp::Reference(model));
+    }
+    pub fn model_dereference(&mut self, model: EeGfxModel) {
+        if self.live() {
+            raster_direct::dereference(model);
+        }
+        self.build(BuildOp::Dereference(model));
+    }
+    /// Material 0 over `polygons` and `vertices` (in the list's order, after the mesh stored before it).
+    pub fn material_ranges(&mut self, model: EeGfxModel, polygons: u32, vertices: u32) {
+        self.push(DrawItem::Ranges { model, polygons, vertices });
+    }
+    /// The bounding volumes computed (in the list's order: over the mesh as stored and moved before it).
+    pub fn model_bounds(&mut self, model: EeGfxModel) {
+        self.push(DrawItem::Bounds(model));
+    }
+    /// The normals computed (in the list's order).
+    pub fn model_normals(&mut self, model: EeGfxModel) {
+        self.push(DrawItem::Normals(model));
+    }
+    pub fn bounding_radius(&mut self, model: EeGfxModel) -> f32 {
+        self.build(BuildOp::Radius(model));
+        match self.resources {
+            Resources::Live { .. } => raster_direct::bounding_radius(model),
+            #[cfg(test)]
+            Resources::Log { .. } => 2.0,
+        }
+    }
+    pub fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<crate::gfx::raster::ModelVolumes> {
+        raster_direct::bounding_volumes(model)
+    }
+    pub fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool) {
+        raster_direct::copy_vertices(from, to, normals);
+        self.build(BuildOp::Copy { from, to, normals });
+    }
+    /// A built model's vertex count (0 for any other).
+    pub fn vertex_count(&mut self, model: EeGfxModel) -> u32 {
+        match (&self.resources, model) {
+            #[cfg(test)]
+            (Resources::Log { vertices, .. }, EeGfxModel::None | EeGfxModel::Loaded(_)) => vertices.len() as u32,
+            _ => raster_direct::vertex_count(model),
+        }
+    }
+    pub fn vertex_point(&mut self, model: EeGfxModel, index: u32) -> Ge3DPoint {
+        match (&self.resources, model) {
+            #[cfg(test)]
+            (Resources::Log { vertices, .. }, EeGfxModel::None | EeGfxModel::Loaded(_)) => vertices[index as usize],
+            _ => raster_direct::vertex_point(model, index),
+        }
+    }
+    pub fn set_vertex_point(&mut self, model: EeGfxModel, index: u32, point: &Ge3DPoint) {
+        match (&mut self.resources, model) {
+            #[cfg(test)]
+            (Resources::Log { vertices, .. }, EeGfxModel::None | EeGfxModel::Loaded(_)) => {
+                vertices[index as usize] = *point
+            }
+            _ => raster_direct::set_vertex_point(model, index, point),
+        }
+        self.build(BuildOp::Point { model, index, point: *point });
+    }
+    /// The screen's 32-bit texture support.
+    pub fn texture_32bit(&mut self) -> bool {
+        match self.resources {
+            Resources::Live { texture_32bit, .. } => texture_32bit(),
+            #[cfg(test)]
+            Resources::Log { texture_32bit, .. } => texture_32bit,
+        }
+    }
+    /// The renderer's texture `name` loaded as `load` asks (none when its file is not found).
+    pub fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
+        self.build(BuildOp::LoadTexture { name: name.to_owned(), load: *load });
+        match self.resources {
+            Resources::Live { load_texture, .. } => load_texture(name, load),
+            #[cfg(test)]
+            Resources::Log { .. } => EeGfxTexture::for_test(0x7700),
+        }
     }
 
     /// The items pushed, in order.
@@ -468,10 +653,10 @@ impl DrawList {
     /// A loaded model's sub-model offset at `scale` (its geometry, read now).
     pub fn sub_model_offset(&mut self, model: EeGfxModel, scale: f32) -> GeTransformation {
         self.push(DrawItem::SubModelOffset { model, scale });
-        match self.reads().models {
-            ModelAnswer::Cache => crate::gfx::raster_direct::sub_model_offset(model, scale),
+        match self.resources {
+            Resources::Live { .. } => raster_direct::sub_model_offset(model, scale),
             #[cfg(test)]
-            ModelAnswer::Identity => GeTransformation::IDENTITY,
+            Resources::Log { .. } => GeTransformation::IDENTITY,
         }
     }
     pub fn bar_set(&mut self, slot: BarSlot, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
@@ -774,6 +959,10 @@ fn replay_item<R: Raster + ?Sized>(x: &mut R, item: DrawItem) {
         }
         DrawItem::Text { x: tx, y: ty, text, color } => x.draw_text(tx, ty, &text, color),
         DrawItem::StoreMesh { model, vertices, triangles } => x.store_mesh(model, &vertices, &triangles),
+        DrawItem::Built(op) => x.built(&op),
+        DrawItem::Ranges { model, polygons, vertices } => x.material_ranges(model, polygons, vertices),
+        DrawItem::Bounds(model) => x.model_bounds(model),
+        DrawItem::Normals(model) => x.model_normals(model),
         DrawItem::FogType(v) => x.set_fog_type(v),
         DrawItem::FogColor(c) => x.set_fog_color(c),
         DrawItem::FogRange(start, end) => x.set_fog_range(start, end),
@@ -808,7 +997,8 @@ fn replay_item<R: Raster + ?Sized>(x: &mut R, item: DrawItem) {
 /// `f`'s draw list made on `x`'s reads (none for an operation that does not draw: `draws` false), then replayed into
 /// `x`; `f`'s result. The bridge while the kinds move to draw lists: their dispatchers still hold a rasterizer.
 pub fn drawn_into<R: Raster + ?Sized>(x: &mut R, draws: bool, f: impl FnOnce(&mut DrawList) -> i32) -> i32 {
-    let mut list = if draws { DrawList::new(x.scene_reads()) } else { DrawList::unread() };
+    let resources = x.resources();
+    let mut list = if draws { DrawList::new(resources, x.scene_reads()) } else { DrawList::unread(resources) };
     let result = f(&mut list);
     list.replay(x);
     result
