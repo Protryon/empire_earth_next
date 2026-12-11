@@ -1796,3 +1796,41 @@ Verification (A = `origin/rust` `a7c598447`, B = this branch with `origin/rust` 
 - oracle and `effects` seed 2 **did not run**: EE-SIM stops at "timed out waiting for the lobby's combos (top form 26
   none)" on A's EE-SIM as well: p3-2b (`7fa6b0aad`) made the random map form model-backed and the headless lobby
   driver still waits for the toolkit's combos. Not the renderer's; reported to the iced lane.
+
+### R4 step 5 (part 5): model building and texture loads in the draw list (2026-12-11, branch `r4dl3`)
+
+Done (one commit each):
+1. **One test table.** The tests' `LogRaster` builds its models in the test thread's built-model table
+   (`raster_direct`'s), which the draw lists use too; its own `BuiltModels` went.
+2. **Model building and texture loads in the list.** `DrawList` carries `Resources`: `Live` (the renderer's built
+   models through `raster_direct`, `load_texture` and the screen's 32-bit support from the raster table, read only
+   when asked) or, in the tests, `Log` (`LogRaster`'s answers: models built in the shared table but neither
+   referenced nor bounded, test texture 0x7700, radius 2, a loaded model's vertices the log's). A model made,
+   referenced or dereferenced, a vertex moved, vertices copied, a texture loaded happen at once (their answers are
+   read) and are kept as `BuildOp` items for the log (`Raster::built`: nothing in production, the line in the
+   tests). Material ranges, bounds and normals are list items in order (after the mesh stored before them), so a
+   stored mesh and its bounds keep their order. `create_model` takes `ModelCounts`.
+3. **Converted:** the terrain's sky and area-effect texture loads (`create_sky_model`, `frame`), earthquake,
+   volcano, weather, and the units' media (`load_media`, `release_media`).
+
+Left on `Raster` (next round): the effect batches (`effect_batch.rs`: the planes, the batch quads and their flush,
+which the table's `sprite`/`ground_quad`/`ground_strip` run), farm, the C++-side builds in `ee_game`
+(`effect_host`'s volcano build); then the dispatchers hand lists straight to `ro_models`, `LogRaster`'s formatting
+moves into `log_lines`, and the trait goes.
+
+Census: ratchet PASS; `ee_render` unchanged in every column (a four-`u32` `create_model` had raised
+`crust_untyped_fns` to 189: the list's takes `ModelCounts`).
+
+Verification (A = `origin/rust` `5a3dfe52c` built in a clean worktree, B = this branch; iced pinned off):
+- `ee_render` lib 779 passed (`gx::gpu`/`renderer::` skipped); both builds link;
+- oracle seed 2 PASS (106 digests, 4 without a golden; the game to the 2700 s cap: units 5/105/108) and `effects`
+  seed 2 PASS (3 digests), on the tip with `origin/rust` `3e7664e1e` (the EE-SIM lobby fix) merged;
+- `core` A/B: 0% but the strip (`middle`, and `industrial`, unsteady in both runs); `stone-volcano` 0% (the volcano
+  now builds and draws through lists); `procmodels` A/B: 0% on every shot (earthquake, weather, farm); `extended`
+  (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`) A/B: 0% but the strip;
+- `gates.sh` GATES PASS: tour; ai-game PT 9906, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3160/3159;
+- `rust_build.py gate`: the known flake `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (930 passed, 1
+  failed); the rerun below.
+  The second run met `ee_net`'s `tcp_listen_accept_connect_send_recv_close_with_events` (a socket under the
+  machine's load; `ee_net` untouched here); the third run: `rust_build.py gate` PASS.

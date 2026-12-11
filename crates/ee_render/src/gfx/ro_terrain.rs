@@ -117,7 +117,7 @@ pub struct EeGfxTerrainTextures {
 
 /// A sky texture's load: 32 bits when the screen has them, the settings' MIP levels dropped, alpha and MIP maps,
 /// modulated, bilinear, wrapped, the MIP filter `mip_filter`.
-fn sky_texture<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGfxTextureLoad {
+fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
         pixel_depth: if x.texture_32bit() { 32 } else { 16 },
         mip_levels_to_drop: m.mip_levels_to_drop,
@@ -137,14 +137,14 @@ fn sky_texture<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia, mip_filter: u32) -> 
 }
 
 /// `CreateStarModels` (0x5126ce)'s star texture.
-fn load_star_texture<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) {
+fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
     set_texture(STAR_TEXTURE, texture);
 }
 
 /// `CreateCloudModel` (0x512bc4)'s cloud texture.
-fn load_cloud_texture<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) {
+fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
     set_texture(CLOUD_TEXTURE, texture);
@@ -172,7 +172,7 @@ fn area_texture(op: u32) -> EeGfxTextureLoad {
 
 /// `CreateSkyModel` (0x512e7f)'s textures: the stars', the clouds' (when they are on) and the area effects' (the sky
 /// meshes are made per frame: [`sky_meshes`]).
-pub fn create_sky_model<R: Raster>(x: &mut R, m: &EeGfxTerrainMedia) -> EeGfxTerrainTextures {
+pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrainTextures {
     load_star_texture(x, m);
     if m.draw_clouds {
         load_cloud_texture(x, m);
@@ -214,7 +214,7 @@ pub struct EeGfxTerrainFrameOut {
 
 /// `FrameStarting`'s sky (`UpdateSkyColors`: the fog colour) and then a space map's black fog or the cloud layer's
 /// offset (`UpdateCloudLayer`, when the clouds are on; their texture loaded when the clouds were turned on since).
-pub fn frame<R: Raster>(x: &mut R, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
+pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
     let sky = sky_frame(f.time_of_day, &SKY_COLORS, f.size, f.width);
     let mut out = EeGfxTerrainFrameOut { fog: sky.fog, cloud_offset: f.cloud_offset };
     if f.space_map {
@@ -245,7 +245,7 @@ pub struct EeGfxTerrainScene {
 ///
 /// Its states are three draw lists, each replayed into `x` before the draw that follows it.
 pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxTerrainScene) {
-    let mut l = DrawList::new(x.scene_reads());
+    let mut l = DrawList::new(x.resources(), x.scene_reads());
     let alpha_ref = l.get_alpha_ref();
     let alpha_testing = l.get_alpha_testing();
     l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
@@ -273,7 +273,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxTerrainScene) {
     l.lighting(EeGfxLighting::SceneFog);
     l.replay(x);
     (s.draw_terrain)(s.context);
-    let mut l = DrawList::unread();
+    let mut l = DrawList::unread(x.resources());
     l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
     l.set_zbuffer(ZBUFFER_DISABLED);
     l.depth_range(0.0, 0.0);
@@ -283,7 +283,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxTerrainScene) {
     l.set_zcompare(COMPARE_LESS_EQUAL);
     l.replay(x);
     (s.draw_effects)(s.context);
-    let mut l = DrawList::unread();
+    let mut l = DrawList::unread(x.resources());
     l.depth_range(0.0, 1.0);
     l.set_alpha_testing(alpha_testing);
     l.set_alpha_ref(alpha_ref);
@@ -295,7 +295,10 @@ pub fn ee_gfx_ro_terrain_create(
     mut raster: &crate::gfx::raster::EeGfxRaster,
     media: &EeGfxTerrainMedia,
 ) -> EeGfxTerrainTextures {
-    create_sky_model(&mut raster, media)
+    let mut list = DrawList::unread(raster.resources());
+    let textures = create_sky_model(&mut list, media);
+    list.replay(&mut raster);
+    textures
 }
 
 /// `EEROTerrain::ReleaseSkyModels`.
@@ -308,7 +311,10 @@ pub fn ee_gfx_ro_terrain_frame(
     mut raster: &crate::gfx::raster::EeGfxRaster,
     frame_facts: &EeGfxTerrainFrame,
 ) -> EeGfxTerrainFrameOut {
-    frame(&mut raster, frame_facts)
+    let mut list = DrawList::unread(raster.resources());
+    let out = frame(&mut list, frame_facts);
+    list.replay(&mut raster);
+    out
 }
 
 /// `EEROTerrain::RenderScene`.
@@ -450,7 +456,9 @@ pub fn place_sky(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::draw_list::DrawList;
     use crate::gfx::raster::LogRaster;
+    use crate::gfx::raster::Raster;
     use std::sync::Mutex;
 
     /// The media are one set of statics: one test at a time.
@@ -485,7 +493,12 @@ mod tests {
         let _g = LOCK.lock().unwrap();
         let mut x = LogRaster { texture_32bit: true, ..LogRaster::default() };
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
-        create_sky_model(&mut x, &m);
+        let _ = {
+            let mut l = DrawList::unread(x.resources());
+            let o = create_sky_model(&mut l, &m);
+            l.replay(&mut x);
+            o
+        };
         assert!(x.made_names().is_empty(), "no models: the sky meshes are made per frame");
         let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
         assert_eq!(
@@ -514,7 +527,12 @@ mod tests {
             cloud_offset: 1.25,
             media: m,
         };
-        let out = frame(&mut x, &f);
+        let out = {
+            let mut l = DrawList::unread(x.resources());
+            let o = frame(&mut l, &f);
+            l.replay(&mut x);
+            o
+        };
         let sky = sky_frame(0.3, &SKY_COLORS, 100, 50);
         assert_eq!(out.fog, sky.fog);
         let layer = cloud_layer(100, 50, 1.25);
@@ -522,9 +540,19 @@ mod tests {
         assert_eq!(out.cloud_offset, offset);
         let loads = |x: &LogRaster| x.calls.iter().filter(|c| c.contains("fx_cloudtexture")).count();
         assert_eq!(loads(&x), 1, "the clouds turned on since the media: their texture loaded");
-        frame(&mut x, &f);
+        let _ = {
+            let mut l = DrawList::unread(x.resources());
+            let o = frame(&mut l, &f);
+            l.replay(&mut x);
+            o
+        };
         assert_eq!(loads(&x), 1, "once");
-        let space = frame(&mut x, &EeGfxTerrainFrame { space_map: true, ..f });
+        let space = {
+            let mut l = DrawList::unread(x.resources());
+            let o = frame(&mut l, &EeGfxTerrainFrame { space_map: true, ..f });
+            l.replay(&mut x);
+            o
+        };
         assert_eq!(space.fog, c(0.0, 0.0, 0.0));
         assert_eq!(space.cloud_offset, 1.25);
         release_sky_models();

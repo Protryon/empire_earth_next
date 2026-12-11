@@ -31,6 +31,7 @@ use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
 };
+use crate::renderer::built_models::ModelCounts;
 use crate::renderer::world2d::BarSlot;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
@@ -250,7 +251,7 @@ fn vertex(set: u32) -> EeGfxMeshVertex {
 
 /// `LoadMedia` (0x516a97) but the rhombi and the line batch (the C++'s): the line texture, the command textures, the
 /// selection and area-effect textures, the area-effect ring and the three selection rings at `detail`.
-pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
+pub fn load_media(x: &mut DrawList, detail: i32) {
     let dotted = EeGfxTextureLoad {
         has_alpha: false,
         mip_maps: false,
@@ -270,7 +271,7 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
     set_texture(SELECTION_TEXTURE, selection);
     set_texture(AREA_TEXTURE, area);
     debug_assert_eq!(load.alpha_mode, STAGE_OP_MODULATE);
-    let ring = x.create_model(0xa, 0x1a, 0, "area effect", 1);
+    let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a, sub_models: 0 }, "area effect", 1);
     let r = area_effect_ring();
     let vertices: Vec<_> = (0..0x1a)
         .map(|i| EeGfxMeshVertex {
@@ -291,7 +292,11 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
     let segments = selection_segments(detail);
     let colors = [SELECTION_LIGHT, SELECTION_MIDDLE, SELECTION_DARK];
     for k in 0..3 {
-        let model = x.create_model(segments * 2, segments * 2, 0, "unit selection", 1);
+        let model = x.create_model(
+            ModelCounts { polygons: segments * 2, vertices: segments * 2, sub_models: 0 },
+            "unit selection",
+            1,
+        );
         let s = selection_model(detail, k);
         let n = s.count as usize;
         let vertices: Vec<_> = (0..n)
@@ -316,7 +321,7 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
 
 /// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch. (The textures are the renderer's, kept by it: the
 /// original's texture dereferences have nothing to drop.)
-pub fn release_media<R: Raster>(x: &mut R) {
+pub fn release_media(x: &mut DrawList) {
     *textures() = [EeGfxTexture::NONE; 6];
     for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
         let m = MODELS[i].take();
@@ -776,7 +781,7 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
 pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
     let l = s.lists();
     // the states, the selection and the rings: before the models' recording starts
-    let mut d = DrawList::new(x.scene_reads());
+    let mut d = DrawList::new(x.resources(), x.scene_reads());
     let alpha_ref = d.get_alpha_ref();
     d.lighting(EeGfxLighting::SceneFog);
     if !s.cinematic {
@@ -796,7 +801,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
     d.replay(x);
     // the models, recorded into the models' pass
     (s.models)(true);
-    let mut d = DrawList::new(x.scene_reads());
+    let mut d = DrawList::new(x.resources(), x.scene_reads());
     draw_object_models(&mut d, &l, l.objects0, s.camera_yaw);
     draw_unit_models(&mut d, s, &l, l.units0);
     draw_unit_models(&mut d, s, &l, l.units1);
@@ -804,7 +809,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
     d.replay(x);
     (s.models)(false);
     // the ghosts, the selection rings and the bars, then the effects
-    let mut d = DrawList::new(x.scene_reads());
+    let mut d = DrawList::new(x.resources(), x.scene_reads());
     d.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
     for g in l.ghosts {
         draw_placement(&mut d, s, g);
@@ -829,7 +834,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
 /// `DrawLabels` (0x516692): the units' labels (a command's name starting with a blank at the unit, the debug label
 /// above its unit's bars in its player's colour), clipped beside the main game form's bottom strip.
 pub fn draw_labels<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
-    let mut d = DrawList::unread();
+    let mut d = DrawList::unread(x.resources());
     labels(&mut d, s);
     d.replay(x);
 }
@@ -860,12 +865,16 @@ fn labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
 
 /// `EEROUnits::LoadMedia`'s textures and models.
 pub fn ee_gfx_ro_units_load(mut raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
-    load_media(&mut raster, detail);
+    let mut list = DrawList::unread(raster.resources());
+    load_media(&mut list, detail);
+    list.replay(&mut raster);
 }
 
 /// `EEROUnits::ReleaseMedia`'s textures and models.
 pub fn ee_gfx_ro_units_release(mut raster: &crate::gfx::raster::EeGfxRaster) {
-    release_media(&mut raster);
+    let mut list = DrawList::unread(raster.resources());
+    release_media(&mut list);
+    list.replay(&mut raster);
 }
 
 #[cfg(test)]
