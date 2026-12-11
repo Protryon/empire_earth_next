@@ -14,12 +14,14 @@ use std::sync::Mutex;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::geval::vertarr::{float_to_long, rgba};
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::{self, EeGfxColor, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
     BuiltSlot, EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW,
     EE_GFX_SPRITE_GROUND, ZBUFFER_TEST_ONLY,
 };
+use crate::renderer::built_models::ModelCounts;
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 
 /// The batches `batch_quad` and `batch_draw` name: the camera batch, the ground batch.
@@ -279,13 +281,14 @@ pub fn plane_model(standing: bool) -> EeGfxModel {
 /// `CreatePlaneModels` (0x1030ab): the horizontal plane, then the standing one, each replacing (dereferencing) the
 /// last: a model of two polygons and four vertices made, referenced, its mesh stored, material 0 over all of it, its
 /// bounding volumes.
-pub fn create_planes<R: Raster + ?Sized>(x: &mut R) {
+pub fn create_planes(x: &mut DrawList) {
     for standing in [false, true] {
         let old = PLANES[standing as usize].take();
         if !old.is_null() {
             x.model_dereference(old);
         }
-        let model = x.create_model(2, 4, 0, "EEEffect::sHorizontalPlane", 1);
+        let model =
+            x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "EEEffect::sHorizontalPlane", 1);
         x.model_reference(model);
         let (vertices, triangles) = effects::plane_arrays(standing);
         x.store_mesh(model, &vertices, &triangles);
@@ -296,7 +299,7 @@ pub fn create_planes<R: Raster + ?Sized>(x: &mut R) {
 }
 
 /// `ReleasePlaneModels` (0x104275): the horizontal plane, then the standing one, dereferenced.
-pub fn release_planes<R: Raster + ?Sized>(x: &mut R) {
+pub fn release_planes(x: &mut DrawList) {
     for standing in [false, true] {
         let old = PLANES[standing as usize].take();
         if !old.is_null() {
@@ -308,6 +311,7 @@ pub fn release_planes<R: Raster + ?Sized>(x: &mut R) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::draw_list::drawn_into;
     use crate::gfx::raster::{log_id, LogRaster, EE_GFX_SPRITE_BLENDED};
 
     /// The batches and planes are the process's: one test at a time.
@@ -379,13 +383,22 @@ mod tests {
     fn the_planes_replace_and_release_their_models() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut x = LogRaster::default();
-        create_planes(&mut x);
+        drawn_into(&mut x, false, |d| {
+            create_planes(d);
+            0
+        });
         let (ground, standing) = (plane_model(false), plane_model(true));
         assert_eq!((log_id(ground), log_id(standing)), (1, 2));
         assert_eq!(x.model(ground).points[0], Ge3DPoint { x: -0.5, y: 0.5, z: 0.0 });
         assert_eq!(x.model(standing).triangles[1], [2, 1, 3]);
-        create_planes(&mut x);
-        release_planes(&mut x);
+        drawn_into(&mut x, false, |d| {
+            create_planes(d);
+            0
+        });
+        drawn_into(&mut x, false, |d| {
+            release_planes(d);
+            0
+        });
         assert!(plane_model(false).is_null() && plane_model(true).is_null());
         let derefs: Vec<&String> = x.calls.iter().filter(|c| c.starts_with("dereference")).collect();
         assert_eq!(derefs, ["dereference 1", "dereference 2", "dereference 3", "dereference 4"]);
