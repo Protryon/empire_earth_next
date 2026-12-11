@@ -1043,3 +1043,22 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - `lan_game.py --password-join` PASS (the iced join: the wrong password's box, the join ended, the right one);
     - `iced_compare --reference --exercise won` (`gates.sh --iced`'s won part): COMPARE PASS, 33/33 against the frozen
       references both times (host-staging-ready 2.13% non-text as on rust).
+  - Round 2 (the coordinator's review, then the rest of the list):
+    - The loopless status wait's AsyncOp is a `WonObj` (ee_won_net rc.rs, the typed handle of a WON RefCount object),
+      not an `isize` renamed `wait_op`. It is an address underneath: keying it by id needs the AsyncOps in a handle
+      table (`ee_won_core::handles::Handle<AsyncOp>`), that is the network ops' own move off C++-layout RefCounts.
+    - Asked now: the staging logic's firewall warnings before hosting and the join-anyway question for an unpinged
+      Internet game (`yes_then`; the host goes on in `host_warned` with a `HostRequest`, the join in `join_verified`
+      with the list's game held by `ListGameHold`); the file dialog's delete question (`gameprv::ask_file_delete`;
+      the press counts as handled while it is up); the network adapter dialog (`logicshell::ask_adapter`; logic
+      ops 289 and 290 gone, `ServerAddAddress` keeps 291).
+    - Shown, not waited for: the glue's message box (the start game error), `LobbyDoErrorDialog` (the LAN listen's
+      errors, the routing logic's join group error). Each comes last before its caller fails.
+    - Not changed, and why:
+      - `leave_game`'s outside callers: the glue's `LeaveGame` passes no confirmation (no question); the only
+        callers that ask are the routing logic's (Internet: its leave before joining another game or room).
+      - The init failure dialog: lobbyrun's `Run` runs it in place of the lobby's message loop (it is the loop),
+        as the connect dialog runs after `LobbyRun`: both go with step 3.
+      - AccountLogic's out-of-date question and invalid CD key box, the account's credits and TOU, the ping wait
+        (`RunWaitOp`), the certificate refresh and the direct connect's DNS status waits, and the routing logic's.
+    - Goldens unchanged (a driver's world still answers `YesNo`, `FileAskDelete`, `AdapterDialog`, `SetAdapter`).

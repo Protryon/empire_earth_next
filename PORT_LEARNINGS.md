@@ -47093,3 +47093,8 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   handles (`JoinGames`, `JoinState::game()`) and resource rows as `Res` keep it level. A rename that only dodges a
   census heuristic is laundering: an AsyncOp passed as an `isize` named `wait_op` was still an untyped handle; it is
   a `WonObj` (ee_won_net rc.rs, the typed handle of a WON RefCount object, an address underneath).
+- Trap (closures): a `move` closure that uses only a field of a guard (`list.game`) captures that field alone
+  (Rust 2021's disjoint capture), and the guard drops where the closure was made, not when it ran: the list's game
+  would be released before the asked question ended. Use the guard itself in the closure (`drop(list)` after).
+- A press that asks a question (the file dialog's Delete) cannot be handed on to the dialog after a No that comes
+  later: the asked press counts as handled.
