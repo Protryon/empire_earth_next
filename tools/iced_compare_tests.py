@@ -1198,7 +1198,8 @@ class IcedReferenceRatchetTests(unittest.TestCase):
             if text is None:
                 continue
             checked += 1
-            ns = {'__name__': 'iced_compare_base'}
+            # (its __file__ is this checkout's: the base's module finds its folder, and only its constants are read)
+            ns = {'__name__': 'iced_compare_base', '__file__': iced_compare.__file__}
             source = icref.file_at(base, 'tools/iced_compare.py')
             if source:
                 exec(compile(source, f'{base}:tools/iced_compare.py', 'exec'), ns)
