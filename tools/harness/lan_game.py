@@ -425,6 +425,7 @@ def capture_file_dialog(g):
         raise RuntimeError(f'[{g.label}] Game Type -> Saved Game: the lobby says {verdict!r}')
     g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file dialog', 30)
     time.sleep(1)
+    fixture_game.wait_iced_synced(g, 'the file dialog drawn')
     g.capture('dialog-file', view=lobby_view)
     close_lobby_dialog(g, 'lobby_file', 'won_file_cancel')
 
@@ -599,6 +600,8 @@ def launch_holds(host, joiner, a, launch, summary):
     for g in ends:   # the pointer at one place in both runs (an iced Start click moved it)
         fixture_driver.pointer(g, SPLASH, *fixture_driver.PARK)
     time.sleep(1)
+    for g in ends:
+        fixture_game.wait_iced_synced(g, 'the loading screen drawn loaded')
     for g in ends:
         g.capture('splash-mp', view=splash_view)
         fixture_cmd(g, f'halt {SPLASH} 0 {MP_HALT_PT}', 'halted', 'the halt')

@@ -570,6 +570,8 @@ def tour(g, a, summary):
     time.sleep(0.5)
     fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
     time.sleep(1.0)
+    if hud_iced:   # the HUD drawn after the civilization builder closed (a stale frame showed its pictures)
+        wait_iced_synced(g, 'the HUD for gameplay')
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')
     fixture_driver._command(g, f'freeze {GAME} 0 0', ('frozen',), 'unfreeze after gameplay')
     fixture_driver._command(g, f'halt {GAME} 0 0', ('halted',), 'unhalt after gameplay')
@@ -1096,6 +1098,39 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('game_tools',)
+
+
+def iced_count(raw, name):
+    """The fixture's `<name> <n>` line (iced_pumps, iced_drawn): n, or None without the line."""
+    for line in raw.splitlines():
+        part = line.split()
+        if part[:1] == [name] and len(part) >= 2:
+            return int(part[1])
+    return None
+
+
+def wait_iced_synced(g, what, frames=2, timeout=60):
+    """Waits until the UI thread finished a pump of the iced screens begun after this call (they took the game's
+    state as it stands now: the pump copies the toolkit's stack and the screens' snapshots) and the graphics thread
+    then drew `frames` frames (a capture shows that state). A loaded machine can hold the pump back for seconds, so a
+    capture after a fixed sleep could show the screen as it was before (the multiplayer loading screen without its
+    full bars, a lobby without its dialog). Nothing to wait for without iced (no iced_pumps line)."""
+    start = iced_count(g.raw(), 'iced_pumps')
+    if start is None:
+        return
+    end = time.monotonic() + timeout
+    drawn = None
+    while True:
+        raw = g.raw()
+        pumps, now = iced_count(raw, 'iced_pumps'), iced_count(raw, 'iced_drawn')
+        if drawn is None and pumps is not None and pumps >= start + 2:
+            drawn = now
+        if drawn is not None and now is not None and now >= drawn + frames:
+            return
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the iced screens not synced (pumps {start} -> {pumps}, drawn {drawn} -> {now}) '
+                               f'within {timeout} s')
+        time.sleep(0.1)
 
 
 def wait_iced_help(g, what, timeout=30):
