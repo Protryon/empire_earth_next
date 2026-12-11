@@ -1101,3 +1101,67 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - `gates.sh` on the step 4 tip (merged with rust after step 3): tour and ai-game PASS (alive_computers [2, 3],
     classic_lua both); the LAN game failed with the joiner's list showing the host's game unselected (the second
     time on this branch; the failure p3-5a met on a loaded machine) and passed alone.
+- 2026-12-11, `p3-6d` (P3-6 step 2, part 2; branch `p3-6d`, not merged):
+  - The primitives: DialogLogic's loopless halves over p3-6c's `begin_dialog`: `begin_op_with_status` (RunOpWithStatus),
+    `begin_error` (ShowError), `begin_ok_cancel` (ShowOkCancel / ShowYesNo). Above them `lobbyops::begin_with_status_rows`,
+    `begin_message_box`, `begin_yes_no`, `begin_lan_connect`, `begin_lan_recv_reply`, `begin_st_join_op_run`.
+  - Non-blocking now (LAN-reachable):
+    - the LAN join: a state machine over its waits (`lanobj.rs` `JoinState` / `JoinWait` / `JoinEnd`, `join_resume`):
+      the password dialog (`logicshell::ask_lan_password`), the connect and the reply status waits, the wrong
+      password and other subnet boxes. `NetJoinGame` returns 2 while pending;
+    - the staging join: pending over the network join and its own reply wait (`StJoinOpRun`), the list's game held
+      (`net_join_finished`, `join_op_ended`); its refusal box (`GameShowStatus`) shown, not waited for;
+    - the leave question (`leave_game_then`): the leave and logout buttons, host, host with a preset, join;
+    - the file dialog (lobbyctl `choose_saved_game`, `saved_game_chosen`);
+    - every `MessageBox` / `MessageBoxRows` op of the staging and LAN logics: shown, not waited for.
+  - A test's object or a driver's world answers each wait at once through its host op (`LanPasswordDialogRun`,
+    `LanConnect`, `LanRecvReplyTake`, `StJoinOpRun`, `YesNo`, `ChooseSavedGame`), so golden_lanobj, golden_stagingobj
+    and golden_lobbyctl are unchanged: no golden was truncated or re-recorded. Lobby ops 420 and 421 (the old password
+    run) are gone; `LanPingGame` keeps 422.
+  - Still run by a nested loop:
+    - the connect dialog (eeglue `run_connect`): it runs after `LobbyRun` has returned, in `run_loop`, with no outer
+      loop to return to. It goes with step 3 (the lobby driver), when `run_loop` becomes a state of the pump;
+    - DialogLogic's status waits elsewhere: the certificate refresh (peer auth), the direct connect's DNS
+      (`direct_address`), `RunWaitOp` (the Internet ping wait), the routing logic's;
+    - Yes/No outside the staging leave: `leave_game`'s outside callers (the glue's LeaveGame, routing), the host
+      warnings and the ping warning (Internet only), the file dialog's delete question, gameprv's `ShowYesNo`;
+    - the glue's boxes (gluesplit `message_box`, the start game error), `LobbyDoErrorDialog`, the init failure
+      dialog, the adapter dialog, the account's credits and TOU, the routing logic's dialogs (Internet only).
+    `set_dialog_input` stays (routing add friend and password); `EndDialog`'s loop path, the wait filter and
+    `ModalPumpState` stay. Step 3 is not started.
+  - Census (ee_won_lobby, against origin/rust 855f0a938): raw pointer fns 304 -> 302, ptr casts 825 -> 822, C types
+    876 -> 874; unsafe (661), untyped and int dispatch unchanged. The ratchet passes.
+  - Checks (Windows), before and again after merging origin/rust ed19a9168 (p3-1; no WON crate change):
+    - both builds;
+    - workspace tests `--no-fail-fast`: all pass but the known flakes (ee_render
+      `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` both times; ee_net
+      `udp_lan_query_collect_datagrams_real_time_window` the first time); clippy `-D warnings` and rustfmt clean;
+    - `gates.sh` GATES PASS both times: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game;
+    - `lan_game.py --password-join` PASS (the iced join: the wrong password's box, the join ended, the right one);
+    - `iced_compare --reference --exercise won` (`gates.sh --iced`'s won part): COMPARE PASS, 33/33 against the frozen
+      references both times (host-staging-ready 2.13% non-text as on rust).
+  - Round 2 (the coordinator's review, then the rest of the list):
+    - The loopless status wait's AsyncOp is a `WonObj` (ee_won_net rc.rs, the typed handle of a WON RefCount object),
+      not an `isize` renamed `wait_op`. It is an address underneath: keying it by id needs the AsyncOps in a handle
+      table (`ee_won_core::handles::Handle<AsyncOp>`), that is the network ops' own move off C++-layout RefCounts.
+    - Asked now: the staging logic's firewall warnings before hosting and the join-anyway question for an unpinged
+      Internet game (`yes_then`; the host goes on in `host_warned` with a `HostRequest`, the join in `join_verified`
+      with the list's game held by `ListGameHold`); the file dialog's delete question (`gameprv::ask_file_delete`;
+      the press counts as handled while it is up); the network adapter dialog (`logicshell::ask_adapter`; logic
+      ops 289 and 290 gone, `ServerAddAddress` keeps 291).
+    - Shown, not waited for: the glue's message box (the start game error), `LobbyDoErrorDialog` (the LAN listen's
+      errors, the routing logic's join group error). Each comes last before its caller fails.
+    - Not changed, and why:
+      - `leave_game`'s outside callers: the glue's `LeaveGame` passes no confirmation (no question); the only
+        callers that ask are the routing logic's (Internet: its leave before joining another game or room).
+      - The init failure dialog: lobbyrun's `Run` runs it in place of the lobby's message loop (it is the loop),
+        as the connect dialog runs after `LobbyRun`: both go with step 3.
+      - AccountLogic's out-of-date question and invalid CD key box, the account's credits and TOU, the ping wait
+        (`RunWaitOp`), the certificate refresh and the direct connect's DNS status waits, and the routing logic's.
+    - Goldens unchanged (a driver's world still answers `YesNo`, `FileAskDelete`, `AdapterDialog`, `SetAdapter`).
+    - Checks after merging origin/rust 6b3838013 (p3-1 step 3, p3-0f): both builds; clippy `-D warnings` and rustfmt
+      clean; the census ratchet PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+      classic_lua both; lan-game); `iced_compare --reference --exercise won` COMPARE PASS, 33/33; workspace tests all
+      pass but ee_won_net `golden_asyncop` (its "wait time below an hour+1" line, a wall-clock check; passes alone;
+      no ee_won_net change here). Round 1's tip after the ed19a9168 merge: the gates' tour met a blank frame once
+      (view-moved) and passed alone.

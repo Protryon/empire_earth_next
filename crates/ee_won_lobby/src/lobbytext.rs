@@ -922,9 +922,8 @@ pub(crate) fn eegame_op(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize) ->
     }
 }
 
-/// The LAN logic's event member and its dialogs' texts (lanobj.rs, in the game, for the shell `logic`; its dialog
-/// slots: 0 direct connect, 1 LAN name, 3 password).
-pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, logic: isize, a: isize, b: isize) -> Option<isize> {
+/// The LAN logic's event member and the parser's texts (lanobj.rs, in the game).
+pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbyhost::EeWonLobbyOp as L;
     // an object argument, read only in the game (a driver's world passes made-up values)
     let game = |p: isize| is_game().then_some(p);
@@ -962,8 +961,6 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, logic: isize, a: isiz
             set_parser_input(a, game(b)?);
             0
         }
-        // `Take(b, LanUtf16(the password dialog's InputText(0)))`
-        L::LanPasswordTake => take(crate::routelogic::utf16le(&units(dialog_input(logic, 3, 0)?))),
         _ => return None,
     };
     Some(r)

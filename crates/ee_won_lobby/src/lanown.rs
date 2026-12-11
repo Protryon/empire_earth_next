@@ -21,7 +21,6 @@ use ee_won_net::ipobj::EeWonIpAddr;
 
 const NETWORK_TIMER: isize = 0;
 const DISCOVERY_TIMER: isize = 1;
-const DIALOG_OK: isize = 0x186a1;
 
 /// LanLogic's held members (the original's 0x50, 0x54, 0x58, 0x64, 0x68, 0x70, 0x78, 0x7c, 0x80, 0xac, 0xb0).
 pub(crate) struct LanOwned {
@@ -120,6 +119,22 @@ impl LanOwned {
     /// Gives the next join `password` in place of the password dialog (`None`: no preset, the dialog asks).
     pub(crate) fn preset_password(&self, password: Option<Vec<u16>>) {
         *self.preset_password.borrow_mut() = password.map(Some);
+    }
+
+    /// The next join's preset password, taken: `Some(Some)` an outside UI's password (once), `Some(None)` after it
+    /// was used (a cancel: a wrong one ends the join instead of asking a dialog no one sees), None without a preset.
+    pub(crate) fn take_preset_password(&self) -> Option<Option<Vec<u16>>> {
+        self.preset_password.borrow_mut().as_mut().map(Option::take)
+    }
+
+    /// The host socket a join connects on.
+    pub(crate) fn server(&self) -> isize {
+        self.server.get()
+    }
+
+    /// The join's password (the password dialog's answer, or the preset).
+    pub(crate) fn set_join_password(&self, units: Vec<u16>) {
+        *self.join_password.borrow_mut() = units;
     }
 
     /// This player's client's id for the room event (the original read it through a NULL client when a join reply
@@ -491,22 +506,6 @@ impl LanOwned {
             Op::LanJoinPasswordClear => {
                 self.join_password.borrow_mut().clear();
                 0
-            }
-            Op::LanPasswordDialogRun => {
-                let preset = self.preset_password.borrow_mut().as_mut().map(Option::take);
-                if let Some(answer) = preset {
-                    // an outside UI's password: its answer once, then a cancel
-                    let Some(units) = answer else { return Some(0) };
-                    *self.join_password.borrow_mut() = units;
-                    return Some(DIALOG_OK);
-                }
-                let r = h.get(Op::LanPasswordDialog);
-                if r == DIALOG_OK {
-                    let bytes = take(h, Op::LanPasswordTake, 0);
-                    *self.join_password.borrow_mut() =
-                        bytes.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes(*p)).collect();
-                }
-                r
             }
             Op::LanConnect => h.op(Op::LanConnectTo, a, self.server.get() as *mut c_void, c, 0),
             Op::LanJoinPasswordTake => {

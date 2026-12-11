@@ -9,6 +9,7 @@
 use crate::lobbyhost::EeWonLobbyOp as Op;
 use crate::resource::EeWonLobbyRes as Res;
 use ee_won_net::ipobj::EeWonIpAddr;
+use ee_won_net::rc::WonObj;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -26,6 +27,131 @@ fn rows(title: Res, details: Res) -> isize {
 
 fn p(v: isize) -> *mut c_void {
     v as *mut c_void
+}
+
+/// `RunOpWithStatusRows` without its nested loop: the AsyncOp `wait_op` run behind the status dialog with the
+/// resource strings `title` and `details`, `then` run once the dialog has ended (at once without a lobby: the
+/// operation not run).
+pub(crate) fn begin_with_status_rows(wait_op: WonObj, title: Res, details: Res, then: Box<dyn FnOnce() + Send>) {
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
+        title as usize,
+        details as usize,
+    );
+    let then: Box<dyn FnOnce() + Send> = Box::new(move || {
+        drop(shown);
+        then();
+    });
+    let Some(d) = crate::lobbyprv::dialog_logic() else { return then() };
+    let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    d.begin_op_with_status(wait_op, t, s, 1, 0, then);
+}
+
+/// A message box (`MessageBox`'s, `MessageBoxRows`') with the resource rows `rows` without the nested loop: `then`
+/// runs once it has ended.
+pub(crate) fn begin_message_box(rows: isize, then: Box<dyn FnOnce() + Send>) {
+    let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::MessageBox,
+        title_row as usize,
+        details_row as usize,
+    );
+    crate::lobbyprv::begin_error(
+        title_row,
+        details_row,
+        Box::new(move || {
+            drop(shown);
+            then();
+        }),
+    );
+}
+
+/// `StJoinOpRun` without its nested loop: the join op run behind the status dialog; once it has ended the op
+/// cleared and `then` run.
+pub(crate) fn begin_st_join_op_run(h: crate::lobbyhost::Host, then: impl FnOnce() + Send + 'static) {
+    let join_op = WonObj::from_addr(h.op(Op::StJoinOpGet, null_mut(), null_mut(), 0, 0) as usize);
+    begin_with_status_rows(
+        join_op,
+        Res::GameStagingLogic_GettingGameInfoTitle_String,
+        Res::GameStagingLogic_GettingGameInfoDetails_String,
+        Box::new(move || {
+            h.op(Op::StJoinOpClear, null_mut(), null_mut(), 0, 0);
+            then();
+        }),
+    );
+}
+
+/// The `YesNo` op's question (the resource rows `rows`) without the nested loop: `then` gets its result once it
+/// has ended.
+pub(crate) fn begin_yes_no(rows: isize, then: ee_won_gui::wmobj::DialogEnd) {
+    let (title_row, details_row) = (rows & 0xffff, (rows >> 16) & 0xffff);
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::YesNo,
+        title_row as usize,
+        details_row as usize,
+    );
+    crate::lobbyprv::begin_ok_cancel(
+        title_row,
+        details_row,
+        false,
+        Box::new(move |result| {
+            drop(shown);
+            then(result);
+        }),
+    );
+}
+
+/// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
+/// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
+pub(crate) fn begin_lan_connect(
+    h: crate::lobbyhost::Host,
+    game: isize,
+    server: isize,
+    peer: bool,
+    then: impl FnOnce(bool) + Send + 'static,
+) {
+    let connect = WonObj::from_addr(if peer {
+        let auth = h.op(Op::AuthGet, null_mut(), null_mut(), 0, 0);
+        h.op(Op::LanNewPeerAuthConnect, p(game), p(server), auth, 0)
+    } else {
+        h.op(Op::LanNewConnect, p(game), p(server), 0, 0)
+    } as usize);
+    begin_with_status_rows(
+        connect,
+        Res::LANLogic_ConnectToGameTitle_String,
+        Res::LANLogic_ConnectToGameDetails_String,
+        Box::new(move || {
+            let ok = h.op(Op::OpStatusOf, connect.ptr(), null_mut(), 0, 0) == WS_SUCCESS;
+            h.op(Op::RefRelease, connect.ptr(), null_mut(), 0, 0);
+            then(ok);
+        }),
+    );
+}
+
+/// `LanRecvReply` without its nested loop: a RecvMsgOp on the socket `server` run behind the status dialog; `then`
+/// gets -1 (failed), 0 (no message) or 1 and the message's bytes once the dialog has ended.
+pub(crate) fn begin_lan_recv_reply(
+    h: crate::lobbyhost::Host,
+    server: isize,
+    then: impl FnOnce(isize, Vec<u8>) + Send + 'static,
+) {
+    let reply = WonObj::from_addr(h.op(Op::LanNewRecvMsg, p(server), null_mut(), 0, 0) as usize);
+    begin_with_status_rows(
+        reply,
+        Res::LANLogic_RegisterTitle_String,
+        Res::LANLogic_RegisterDetails_String,
+        Box::new(move || {
+            let mut bytes: Vec<u8> = Vec::new();
+            let result = if h.op(Op::OpStatusOf, reply.ptr(), null_mut(), 0, 0) != WS_SUCCESS {
+                -1
+            } else {
+                let sink = std::ptr::from_mut(&mut bytes).cast();
+                (h.op(Op::LanRecvMsgTake, reply.ptr(), sink, 0, 0) != 0) as isize
+            };
+            h.op(Op::RefRelease, reply.ptr(), null_mut(), 0, 0);
+            then(result, bytes);
+        }),
+    );
 }
 
 /// [`lobby_op`] in the game only: while the network core is bound (as netops.rs's answers; the model-mode tests
@@ -55,7 +181,8 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         Op::ChatParser => return crate::lobbyprv::chat_parser(),
         // the network entry points (LobbyStagingSupport.cpp's Lobby* forwards, R6 WON lobby and network round 41)
         Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0).map(|r| (r != 0) as isize),
-        Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0).map(|r| (r != 0) as isize),
+        // 0, 1, or 2: pending (the staging logic is told the end: `EeWonStaging::net_join_finished`)
+        Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0),
         Op::NetAdvertiseGame => return crate::netdisp::game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
         Op::NetLogout => return crate::netdisp::game_call(NC::Logout, 0, 0).map(|_| 0),
         Op::NetLeaveGame => return crate::netdisp::game_call(NC::LeaveGame, a as isize, 0).map(|_| 0),
@@ -70,21 +197,22 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         }
         // the lobby's dialog, ping and init logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network
         // round 41): a box's or status wait's texts are resource rows (MessageBox's and YesNo's a text code)
-        Op::MessageBox | Op::MessageBoxRows | Op::YesNo => {
+        // a box is shown, not waited for (P3-6 step 2): what follows it goes on while it is up
+        Op::MessageBox | Op::MessageBoxRows => {
             let rows = if op == Op::MessageBoxRows { c } else { crate::lobbyhost::lobby_text(c) };
+            begin_message_box(rows, Box::new(|| {}));
+            return Some(0);
+        }
+        Op::YesNo => {
+            let rows = crate::lobbyhost::lobby_text(c);
             let (title, details) =
                 (string_slot((rows & 0xffff) as usize), string_slot(((rows >> 16) & 0xffff) as usize));
-            let kind = if op == Op::YesNo {
-                crate::lanview::LobbyDialogKind::YesNo
-            } else {
-                crate::lanview::LobbyDialogKind::MessageBox
-            };
-            let _dialog =
-                crate::lanview::push_dialog_rows(kind, (rows & 0xffff) as usize, ((rows >> 16) & 0xffff) as usize);
-            if op == Op::YesNo {
-                return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
-            }
-            return dlg_call(DC::ShowError, title, details, 0).map(|_| 0);
+            let _dialog = crate::lanview::push_dialog_rows(
+                crate::lanview::LobbyDialogKind::YesNo,
+                (rows & 0xffff) as usize,
+                ((rows >> 16) & 0xffff) as usize,
+            );
+            return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
         }
         Op::RunOpWithStatusMode => {
             let (title_row, details_row) = (c & 0xffff, (c >> 16) & 0xffff);
