@@ -107,6 +107,7 @@ pub fn top_form_class() -> String {
 pub fn click(form: u32, index: u32) -> i32 {
     let _lock = UiLock::hold();
     // the model-backed lobby's button: released on its model, its event run
+    #[cfg(not(test))]
     if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
         crate::screens::lobby_form_ffi::act(index, crate::screens::lobby_model::LobbyAct::Click);
         return 0;
@@ -167,6 +168,7 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
 pub fn combo_select(index: i32, line: u32) -> bool {
     let _lock = UiLock::hold();
     // the model-backed lobby: the line picked on its model as a person picks it, its event run
+    #[cfg(not(test))]
     if crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
         let Ok(control) = u32::try_from(index) else { return false };
         crate::screens::lobby_form_ffi::act(control, crate::screens::lobby_model::LobbyAct::Pick(line));
