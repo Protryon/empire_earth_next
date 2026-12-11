@@ -216,6 +216,13 @@ impl MainMenu {
         }
     }
 
+    /// Whether button `n` is drawn in its focus colour: the form's focused control, Single Player (control 0), keeps
+    /// it while another button is hovered with its help showing, as the toolkit's focus does; the hovered button
+    /// itself is drawn hovered.
+    pub(crate) fn shows_focus(&self, n: usize) -> bool {
+        n == 0 && self.help != Some(0)
+    }
+
     /// The menu laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -230,7 +237,7 @@ impl MainMenu {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
             let mut btn_skin = skin.clone();
-            if n == 0 && self.help.is_none() {
+            if self.shows_focus(n) {
                 btn_skin.text_color = btn_skin.focus_color;
             }
             let button = SkinnedButton::new(btn_skin, b.key, label)
