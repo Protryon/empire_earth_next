@@ -915,3 +915,36 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - host-lobby-help 2.35 and host-staging-ready 2.13, as on rust;
     - joiner-lobby-open 2.89: run A's joiner showed the Internet init failure ("Unable to locate master servers")
       where B reached Login. That is a network-init timing difference, not a dialog.
+- 2026-12-11, `p3-2b` (P3-2 step 3; branch `p3-2b`, not merged):
+  - **random_map (form 26) is model-backed.** `screens::lobby_model::LobbyControls` holds what the toolkit's
+    controls held and the lobby reads back (combo lines and selection, checks, label and edit texts, display
+    modes, trigger events), the iced runtime's (`with_lobby`: a per-op mailbox lock, so the fixture's poll may read
+    it). The lobby's host (`lobby_form_ffi::LobbyFormHost`, replacing the host on the toolkit `Form`) decodes the
+    form's control ops into a typed `ControlOp` and applies it; the game's calls and the load screen's form 4 go on
+    as before, so `lobby_form.rs` and its golden are unchanged. Fired triggers run after the call that fired them.
+  - **Opening:** the session's `OpenForm(26)` posts the lobby's own open event (`EE_SCREENS_LE_OPEN_FORM`: swap);
+    the single player server's `Push(26)` opens it at once (its player updates follow); both reset the model, push
+    the screen and run the stored open event. The session's form-is-current fact, the lag status and
+    `N_LOBBY_CURRENT` ask the screen stack; the loading screen's swap pops the screen.
+  - **Fixture:** new commands `mselect` / `mcheck` / `mclick FORM CONTROL VALUE` (queued as the screen's action)
+    and the model's `combo` / `check` lines in the toolkit's format (additive in `fixture/poll.rs`). The iced
+    exercise's `check 26 216 0` and the lobby's `select` / `click` in ai_game, fixture_driver, fixture_game and
+    scenario_game use them; `MODEL_BACKED` lists random_map.
+  - **Old code deleted:** the toolkit-only lobby ops (`LE_TYPE_SELECT`, `LE_HAS_TRIGGER`, `LE_DIRTY`,
+    `LE_OPACITY`, `LE_BLINKING`, `LE_EDIT_DELETE`, `LE_COMBO_DELETE_LINE`, `LE_NAME_COLOUR`, `LE_PLAYER_COLOUR`,
+    `LE_BITMAP`, `LE_PING`, `LE_CHECK_LABEL`, the shared arms) and their `Cpp` shims.
+  - **Known limits:** lobby chat (`N_CHAT`) still reads the toolkit form's chat list, which no longer exists (the
+    lobby's chat is not modelled; single player has none).
+  - Checks (Windows, merged with origin/rust 855f0a938):
+    - both builds link; workspace clippy `-D warnings` clean; rustfmt clean; the census ratchet against
+      `origin/rust` passes (one host with a typed op: no new integer dispatcher);
+    - `cargo test -p ee_game --lib`: 1655 pass;
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, `alive_computers [2, 3]`, classic_lua both, units
+      `[5, 28, 28]`; LAN game). The first run's ai-game failed with the player type combos empty: the server's
+      push had been posted, so its player updates found no current lobby (fixed: the push opens at once);
+    - `iced_compare --reference --exercise iced`: random-map-setup (non-text 0.06%, drift 0.00 / 0.08) and
+      random-map-combo-open (0.10%, 0.00 / 0.08) pass at their frozen values, as do the civ screens and game-tools.
+      Failing: main-menu and splash (p3-0f's known ones), and editor milestones from origin/rust's p3-5b merge
+      (drift from frozen B 0.11-0.30%, three with no frozen reference); no screen of this lane. Two earlier runs
+      failed on load timing (a blank main-menu capture; hud-training-queue scheduled past its halt);
+    - the harness selftest's fixture and slot parts pass.
