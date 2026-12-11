@@ -723,6 +723,57 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua for both; the LAN game). A first
       run's LAN game timed out with the joiner's list showing the host's game unselected, on a machine running
       three other lanes' games; the rerun passed.
+- 2026-12-10, `p3-5b` (P3-5 step 0's rest; branch `p3-5b`, not merged):
+  - The Players tab's remaining controls work: the AI, CPU-only and shared-LOS check boxes and the options page's five
+    boxes toggle the toolkit's (their virtual ButtonUp); the citizen, unit-limit and wonders sliders drag and page
+    the toolkit's sliders (`EeUiSliderCall::DragTo` / `ButtonUpAt` under an iced input layer,
+    `editor_widgets/slider.rs`; the thumb drawn at the toolkit's `ThumbRectangle`); Set All Players; the colour
+    buttons (left next, right previous); the diplomacy grid (drawn: it was not, from `se buttons`' allies and
+    enemies sprites; a click toggles the pair).
+  - The Instructions tab's text boxes and localization file name type into the toolkit's edit boxes; Enter runs the
+    box's `ProcessEnterKey` (the `///` lookup). The history box shares the hints box's id: the bridge names the first
+    and the second control of the id (`GetControlByID` finds the last, so the iced hints box showed the history's).
+  - The audit of the other editor screens (controls drawn with no message), all fixed: the main editor's map tab
+    (radios, combo boxes, number boxes, Create Map, and its controls drawn where and while the toolkit shows them:
+    a random map's size and style boxes), the elevation slider, the units tab's palette, owner and sort radios, its
+    player box and its unit list (a click only selected the iced row), the terrain colour lines, the tech page's
+    player box, the trigger tab's name and description boxes and its detail edit boxes, sliders and lists, the
+    campaign editor's assets list, and the toolbar on the full-view and trigger tabs (every button went back to the
+    map tab). Not done: the lists' scroll bar arrows (the wheel scrolls), the units tab's rotation button (it needs
+    the left/right press of `EEUIFSEBRotation`), the campaign editor's description box's scroll bar.
+  - Wide windows: the main editor's and the trigger tab's panels repeat `scenpart`'s 256-pixel tiles to the right
+    edge, and the mini map, hide-UI box and units panel keep their 1024-pixel places (`editor_rect`,
+    `view_panel_tiles`).
+  - The closed combo box: the combo arrow (`uicontrols` 100..120 x 20..40; the Players and Instructions tabs drew the
+    scroll bar's) and the toolkit's border cut at the corners (`editor_widgets/border.rs`). The changed goldens are
+    the combo boxes' pictures.
+  - Harness: the editor exercise checks the All Players Active box against the toolkit's check state, the citizen
+    track's paging, and the map tab's radios swapping its boxes; it clicks the model-backed game tools' iced buttons
+    (since p3-0 its clickevent on form 9 was rejected). New compare milestones `editor-players-ai-edited` and
+    `editor-players-options-edited` (two check boxes: the diplomacy pair's help label stays drawn over the next tabs
+    in run A only; iced-views rows); they are not frozen (p3-0-flake's `--freeze --add-milestone`
+    is not on rust yet), as `editor-players-epoch-list` is not.
+  - Toolkit note: the toolkit draws no diplomacy button at 1024 x 768 (the options page's 1-2 pair is blank in run A,
+    though the control is shown); iced draws the sprites the button's bitmaps are cut from.
+  - Checks (Windows, on the tip after merging origin/rust 7aa612995):
+    - both builds link; workspace clippy `-D warnings` clean; rustfmt clean; the census ratchet against
+      `origin/rust` passes;
+    - `cargo test --workspace` (the gate's tests, run with `--no-fail-fast`): everything passes but ee_net's
+      `udp_lan_query_collect_datagrams_real_time_window` (a real-time window under the machine's load; p3-6a and
+      p3-6b met it; ee_net is untouched here), the new editor tests and goldens included;
+    - `fixture_game.py --exercise editor` passes at 1024 x 768 and at 1226 x 768 (EDITOR AI PASS, EDITOR MAP MODE
+      PASS, the wide window's right view and panel);
+    - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua both; lan-game);
+    - `iced_compare --exercise iced --all-switches --text-mask` (tolerance 8, 1024 x 768): run A passed whole, but
+      run B failed at the HUD's pace check in three tries (`hud-training-queue` / `hud-building`: the server ran
+      900+ PTs ahead of the halted simulation, the machine running three other lanes' gates), so the blank-glyph
+      runs never ran. A against B's captures (totals, no text mask): every editor milestone passes but
+      `editor-tech-tab` 2.07 (2.06 on rust, a text-only exception): editor 1.00, map 1.10, terrain 1.68, elevation
+      0.69, units 1.36, players tab 1.18, epoch list 1.63 (1.89 before), page 2 1.75, AI 1.39, AI edited 1.32,
+      options 1.81, options edited 1.75, instructions 0.47 (1.04 before), triggers 0.47 / 1.69 / 1.33 / 1.64 /
+      1.08, hidden UI 0.25, campaign editor 1.57; the civilization screens over 2% are the known text-only ones;
+    - `gates.sh --iced` not run: the frozen references have no `editor-players-epoch-list` (p3-5a) nor this lane's
+      two milestones, and adding them needs p3-0-flake's `--freeze --add-milestone`.
 - 2026-12-10, `p3-2` (P3-2 steps 1 and 2; branch `p3-2`, not merged):
   - **civ_choice (form 35) is model-backed.** Its state is `screens::civ_choice::CivChoice` (the posted loads, and
     `CivChoiceForm`: the two lists and the label), the iced runtime's (`with_civ_choice`). `FormHost` answers the
