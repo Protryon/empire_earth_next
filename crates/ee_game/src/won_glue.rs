@@ -1160,8 +1160,8 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 0
             }
             Op::GfxTextWidthHeld => lobby_game::text_width(a, b),
-            // the lobby's run functions (lobbyrun.rs over WONLobbyPrv.cpp's host)
-            Op::LobbyRun => ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Run) as i32 as isize,
+            // the lobby's run functions (lobbyrun.rs over WONLobbyPrv.cpp's host; LobbyRun itself is driven from the
+            // game's pump: eeglue's `drive_run`)
             Op::LobbySuspend => {
                 ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Suspend);
                 0

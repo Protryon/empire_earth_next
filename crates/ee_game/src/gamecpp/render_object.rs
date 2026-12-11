@@ -724,7 +724,7 @@ pub(crate) fn scene_fog() -> Option<(f32, f32, [f32; 3])> {
 }
 
 /// The lighting's inputs as the frame has them.
-fn lighting_inputs() -> EeGfxLightingInputs {
+pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
     let (fog, sun, fade) = light_reads();
     with_env(|e| EeGfxLightingInputs {
         light_fade: fade,

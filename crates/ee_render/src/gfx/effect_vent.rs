@@ -15,10 +15,11 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, random, random_float, random_long, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DDamageVent`
 pub const EE_GFX_EFFECT_KIND_DAMAGE_VENT: i32 = 0x35;
@@ -280,12 +281,12 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub fn damage_vent<H: Effect3DHost, R: Raster>(
+pub fn damage_vent<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     match op {
         EeGfxEffect3DOp::SetUp => {

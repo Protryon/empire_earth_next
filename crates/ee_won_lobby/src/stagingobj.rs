@@ -108,7 +108,7 @@ impl JoinGames {
 /// A host asked for, carried over its warning question: the game screen's type and an outside UI's preset name and
 /// password (none: the create game dialog asks them).
 struct HostRequest {
-    game_type: isize,
+    game_type: crate::staging::LobbyGameType,
     preset: Option<(Vec<u32>, Vec<u32>)>,
 }
 
@@ -602,21 +602,22 @@ impl EeWonStaging {
         let done = confirm && self.h().get(Op::FirewallTestDone) != 0;
         let behind = done && self.h().get(Op::BehindFirewall) != 0;
         let warning = flow::host_warning(kind as i32, confirm, done, behind);
-        if warning < 0 {
+        // (no game screen: no host; the screens are a LAN, an Internet or a direct-connect one)
+        let Some(game_type) = crate::staging::LobbyGameType::from_raw(kind).filter(|_| warning >= 0) else {
             return;
-        }
+        };
         if warning != 0 {
             // the firewall warning asked; its Yes hosts
             let text = if warning == 1 { EeWonLobbyText::ConnectWarning1 } else { EeWonLobbyText::ConnectWarning2 };
-            let request = HostRequest { game_type: kind, preset };
+            let request = HostRequest { game_type, preset };
             return self.yes_then(text, move |s| s.host_warned(request));
         }
-        self.host_warned(HostRequest { game_type: kind, preset });
+        self.host_warned(HostRequest { game_type, preset });
     }
 
     /// Host after its warnings: the preset game hosted, or the create game dialog asked.
     fn host_warned(&self, request: HostRequest) {
-        let game_type = request.game_type;
+        let game_type = request.game_type.raw();
         match request.preset {
             Some((name, password)) => self.host_with(self.preset_game(game_type, &name, &password)),
             // the create game dialog asked; its OK hosts the game it describes
