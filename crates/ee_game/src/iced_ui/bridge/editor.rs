@@ -183,7 +183,18 @@ fn read_list_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::scroll::Lis
     let thumb = (bar_shown
         && direct::slider_call_f(slider, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f).is_some())
     .then(|| [f[1] as i32, f[3] as i32, f[2] as i32, f[0] as i32]);
-    Some(editor_subscreens::scroll::ListScroll { top: top.max(0) as usize, shown: shown.max(0) as usize, thumb })
+    Some(editor_subscreens::scroll::ListScroll {
+        top: top.max(0) as usize,
+        shown: shown.max(0) as usize,
+        thumb,
+        track_top: control_top(slider),
+    })
+}
+
+/// A control's top (its rectangle's, rounded), if it is one.
+#[cfg(not(test))]
+fn control_top(ctl: Cpp) -> Option<i32> {
+    direct::with_fields(ctl, |f| f.mRectangle.top.round() as i32)
 }
 
 /// Multi-line edit box `id`'s lines and scroll bar, as the toolkit's box holds them (none for another control).
@@ -209,6 +220,7 @@ pub(crate) fn read_edit_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::
         top: top.unwrap_or(0).max(0) as usize,
         shown: visible.max(0) as usize,
         thumb,
+        track_top: control_top(slider),
     };
     Some(editor_subscreens::scroll::EditScroll { lines, scroll, bar: rect })
 }
@@ -525,6 +537,11 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             1 => editor_subscreens::DiplomaticStance::Enemy,
             _ => editor_subscreens::DiplomaticStance::Neutral,
         })
+    }
+
+    fn diplomacy_drawn(&mut self, control: u32) -> bool {
+        let ctl = control_by_id(self.0, control);
+        direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::CopiedBitmap, 0, 0).unwrap_or(0) != 0
     }
 
     fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {

@@ -367,6 +367,10 @@ pub trait EditorSubscreensHost {
     fn diplomacy_stance(&mut self, _a: usize, _b: usize) -> Option<DiplomaticStance> {
         None
     }
+    /// Whether the diplomacy button `control` draws its sprite (the toolkit button's copied bitmap).
+    fn diplomacy_drawn(&mut self, _control: u32) -> bool {
+        false
+    }
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
     }
@@ -420,6 +424,9 @@ pub struct DiplomacyCell {
     pub row: u32,
     pub col: u32,
     pub allies: bool,
+    /// The toolkit button draws its sprite: `EESEDiplomacyShow` set its bitmaps (a click, or the page setting the
+    /// pair's state, as checking Teams Locked does); before, it draws blank.
+    pub drawn: bool,
 }
 
 impl DiplomacyCell {
@@ -881,6 +888,7 @@ impl Snapshot {
                     row,
                     col,
                     allies: host.diplomacy_stance(row as usize - 1, col as usize - 1) == Some(DiplomaticStance::Ally),
+                    drawn: host.diplomacy_drawn(control),
                 })
                 .collect(),
         };
@@ -1347,9 +1355,6 @@ pub struct EditorSubscreensScreen {
     player_filter: String,
     /// The combo box whose drop-down is open (its toolkit control id).
     open_combo: Option<u32>,
-    /// The diplomacy buttons clicked since the screen opened: the toolkit draws a button's sprite only once a click
-    /// has shown it (`EESEDiplomacyShow` from its `ButtonUp`); before that the button is blank.
-    shown_diplomacy: std::collections::BTreeSet<u32>,
 }
 
 /// The most characters a Players edit cell takes and whether it takes digits only (`make_row`: a resource cell 6,
@@ -1397,7 +1402,6 @@ impl EditorSubscreensScreen {
             player_category: None,
             player_filter: String::new(),
             open_combo: None,
-            shown_diplomacy: Default::default(),
         }
     }
 
@@ -1695,7 +1699,7 @@ impl EditorSubscreensScreen {
                 match cells.iter_mut().find(|c| c.control == control) {
                     Some(cell) => {
                         cell.allies = !cell.allies;
-                        self.shown_diplomacy.insert(control);
+                        cell.drawn = true;
                         vec![Action::TriggerControl(control)]
                     }
                     None => Vec::new(),
@@ -2218,7 +2222,7 @@ impl EditorSubscreensScreen {
             // the grid's buttons (`EESEUIBDiplomacy`): the allies or enemies sprite, a click toggles the pair
             for cell in &opt.diplomacy_cells {
                 let [x, y, w, h] = cell.rect();
-                let picture: Element<'a, Message, R> = if self.shown_diplomacy.contains(&cell.control) {
+                let picture: Element<'a, Message, R> = if cell.drawn {
                     let (normal, _) = &self.assets.chrome.diplomacy[usize::from(!cell.allies)];
                     image::Image::new(normal.clone())
                         .width(Length::Fill)
