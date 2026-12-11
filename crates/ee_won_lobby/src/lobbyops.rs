@@ -45,6 +45,18 @@ pub(crate) fn begin_with_status_mode(
     mode: i32,
     then: Box<dyn FnOnce() + Send>,
 ) {
+    begin_with_status_timed(wait_op, title, details, mode, 0, then);
+}
+
+/// [`begin_with_status_mode`] with the operation's `timeout` (ms; 0: the lobby's).
+pub(crate) fn begin_with_status_timed(
+    wait_op: WonObj,
+    title: Res,
+    details: Res,
+    mode: i32,
+    timeout: u32,
+    then: Box<dyn FnOnce() + Send>,
+) {
     let shown = crate::lanview::push_dialog_rows(
         crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
         title as usize,
@@ -56,7 +68,7 @@ pub(crate) fn begin_with_status_mode(
     });
     let Some(d) = crate::lobbyprv::dialog_logic() else { return then() };
     let (t, s) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
-    d.begin_op_with_status(wait_op, t, s, mode, 0, then);
+    d.begin_op_with_status(wait_op, t, s, mode, timeout as isize, then);
 }
 
 /// A message box (`MessageBox`'s, `MessageBoxRows`') with the resource rows `rows` without the nested loop: `then`
@@ -197,7 +209,7 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         // `LobbyGetChatCommandParser()`
         Op::ChatParser => return crate::lobbyprv::chat_parser(),
         // the network entry points (LobbyStagingSupport.cpp's Lobby* forwards, R6 WON lobby and network round 41)
-        Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0).map(|r| (r != 0) as isize),
+        Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0),
         // 0, 1, or 2: pending (the staging logic is told the end: `EeWonStaging::net_join_finished`)
         Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0),
         Op::NetAdvertiseGame => return crate::netdisp::game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),

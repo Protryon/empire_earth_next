@@ -605,15 +605,15 @@ impl Drop for HeldOp {
 
 /// A lobby event a continuation goes on reading (a login or create account event, past its delivery): its
 /// reference added, given back when dropped.
-struct HeldEvent(WonObj);
+pub(crate) struct HeldEvent(WonObj);
 
 impl HeldEvent {
-    fn new(event: isize) -> Self {
+    pub(crate) fn new(event: isize) -> Self {
         crate::hostops::rc(true, event);
         HeldEvent(WonObj::from_addr(event as usize))
     }
 
-    fn raw(&self) -> isize {
+    pub(crate) fn raw(&self) -> isize {
         self.0.addr() as isize
     }
 }
@@ -1495,8 +1495,8 @@ impl EeWonLogic {
         // TEST ONLY: the test profile never looks the master servers up (the WON servers are gone, and whether a
         // lookup fails, or how late, depends on the machine's network): the lookup fails at once, so every run's
         // lobby opens on Init Failed (the frozen references' state). The fixture's `woninternet 1` completes the
-        // initialization instead.
-        if cfg!(feature = "test_profile") {
+        // initialization instead. Only in the game: a driver's world (the goldens, the tests) runs the lookup's op.
+        if cfg!(feature = "test_profile") && in_game() {
             self.set_error(2, Desc::Res(Res::LobbyContainer_DNSLookupFailed_String));
         } else {
             self.op0(Op::RunDnsTest);
