@@ -275,20 +275,9 @@ pub struct EeGfxRaster {
         vertices: &[crate::renderer::effects::EffectVertex],
         texture: EeGfxTexture,
     ) -> i32,
-    /// `gScreenIndex` (the screen whose card the modulation capability is asked of)
-    pub screen: fn() -> u32,
-    /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (the card's
-    /// capabilities; the 3D scene's draw state is the renderer's: raster_direct.rs `scene`)
-    pub rasterizer: fn(base: *mut *mut c_void) -> *mut c_void,
-}
-
-impl EeGfxRaster {
-    /// The card's `GetCanModulateTextureAlpha` (a capability of the DX7 rasterizer's device, not a render state).
-    fn can_modulate_alpha(&self) -> bool {
-        let mut ge = std::ptr::null_mut();
-        let dx7 = (self.rasterizer)(&mut ge);
-        raster_direct::can_modulate_alpha(dx7, (self.screen)())
-    }
+    /// the card's `GetCanModulateTextureAlpha` on the current screen (a capability, not a render state: the 3D
+    /// scene's draw state is the renderer's, raster_direct.rs `scene`)
+    pub can_modulate_alpha: fn() -> bool,
 }
 
 /// The rasterizer's fog (`GERFogAttributes`).
@@ -687,7 +676,7 @@ impl Raster for &EeGfxRaster {
         (self.texture_32bit)()
     }
     fn can_modulate_alpha(&mut self) -> bool {
-        EeGfxRaster::can_modulate_alpha(self)
+        (self.can_modulate_alpha)()
     }
     fn set_ambient_intensity(&mut self, value: f32) {
         scene(|s| s.set_ambient_intensity(value))

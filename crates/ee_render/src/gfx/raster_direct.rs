@@ -500,7 +500,7 @@ pub(crate) fn group_color(object: EeGfxObject, c: EeGfxColor, part: u32) {
     }
 }
 
-// ---- the 3D scene's draw state (the renderer's, R4 step 5 part 2) and the card's capability
+// ---- the 3D scene's draw state (the renderer's, R4 step 5 part 2)
 
 /// The 3D scene's draw state, to read or set (the effects' and units' render states, ambient and fog).
 #[cfg(not(test))]
@@ -515,19 +515,6 @@ pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
         static SCENE: std::cell::RefCell<SceneState> = std::cell::RefCell::default();
     }
     SCENE.with(|s| f(&mut s.borrow_mut()))
-}
-
-/// `GetCanModulateTextureAlpha` of the DX7 rasterizer `dx7`'s card on `screen`.
-#[cfg(not(test))]
-pub(crate) fn can_modulate_alpha(dx7: *mut std::ffi::c_void, screen: u32) -> bool {
-    // SAFETY: the live rasterizer the table gives
-    unsafe { crate::dx7::rastobj::ee_dx7r_card_flag(dx7.cast(), screen, false) }
-}
-
-/// The test builds have no DX7 rasterizer: the capability is never asked there.
-#[cfg(test)]
-pub(crate) fn can_modulate_alpha(_dx7: *mut std::ffi::c_void, _screen: u32) -> bool {
-    unreachable!()
 }
 
 #[cfg(test)]

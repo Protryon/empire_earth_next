@@ -332,7 +332,11 @@ impl Rast {
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
         self.dx7_mut().clear(clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen);
     }
-    /// `GetDirtyRectangleSupport` (the card flags' second; the first is `GetCanModulateTextureAlpha`).
+    /// `GetCanModulateTextureAlpha` (the card flags' first).
+    pub(crate) fn can_modulate_alpha(self) -> bool {
+        self.dx7_mut().card_flags(self.screen).0
+    }
+    /// `GetDirtyRectangleSupport` (the card flags' second).
     pub(crate) fn dirty_rectangle_support(self) -> bool {
         self.dx7_mut().card_flags(self.screen).1
     }
