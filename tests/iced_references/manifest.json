@@ -1,6 +1,9 @@
 {
  "exercises": {
   "iced": {
+   "added": {
+    "editor-players-epoch-list": "p3-0f"
+   },
    "milestones": {
     "campaign-editor": {
      "files": {
@@ -1497,6 +1500,69 @@
        4294967295
       ],
       "view": null,
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
+    "editor-players-epoch-list": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 547179,
+       "path": "iced/editor-players-epoch-list.a.png",
+       "sha256": "41d0a9d0b7afca9fc6238388bb12db2cf387906c3dd638d0914c9b12fd07dfe2"
+      },
+      "a_ink": {
+       "bytes": 7197,
+       "path": "iced/editor-players-epoch-list.a-ink.png",
+       "sha256": "8ef7563db00feef88a6d47c08a6a35c1ec17e1265d168247768a7fd4a8dba524"
+      },
+      "b_delta": {
+       "bytes": 62566,
+       "path": "iced/editor-players-epoch-list.b-delta.png",
+       "sha256": "6910b13ef0903784d5a75981fcd9389120d120765da1efb1e12b8ebb4549f5c0"
+      },
+      "b_ink": {
+       "bytes": 6573,
+       "path": "iced/editor-players-epoch-list.b-ink.png",
+       "sha256": "efa05114d9785a49c5c9406d00e15d6f1105e3bdfea20907916fec29a7eb7670"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.2785,
+      "text_pct": 1.6102,
+      "total_pct": 1.8887,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261210-211754-s2",
+      "a_blank": "20261210-214636-s1",
+      "b": "20261210-212821-s1",
+      "b_blank": "20261210-215831-s1"
+     },
+     "state_a": {
+      "editor_players_page": 0,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": "combo_open",
       "won_dialog": null,
       "won_subview": null
      },
