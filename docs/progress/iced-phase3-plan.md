@@ -618,4 +618,7 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
     - `iced_compare --exercise iced --all-switches --text-mask` (tolerance 8, 1024 x 768): 67 compared, 59 pass;
       the same 8 over 2% at the same values as before, text-only with non-text at most 0.52;
       `editor-players-epoch-list` 1.89% (non-text 0.28%);
-    - the selftest's fixture and slot parts pass.
+    - the selftest's fixture and slot parts pass;
+    - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua for both; the LAN game). A first
+      run's LAN game timed out with the joiner's list showing the host's game unselected, on a machine running
+      three other lanes' games; the rerun passed.
