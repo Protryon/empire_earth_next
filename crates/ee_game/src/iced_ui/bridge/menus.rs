@@ -32,8 +32,9 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
     match screen {
         ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
         ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
+        // model-backed: its controls are the model's (the formless host)
         ScreenId::Settings => OpenedTexts::Settings(Box::new(settings::Texts::read(
-            &mut host,
+            &mut crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut()),
             crate::screens::settings_form_ffi::is_in_game(),
         ))),
         ScreenId::RandomMap => OpenedTexts::RandomMap(Box::new(read_random_map_snapshot())),
@@ -404,6 +405,9 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
             let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
             crate::screens::custom_campaign::dispatch(&mut host, crate::screens::custom_campaign::EE_SCREENS_CC_OPEN);
         }
+        // its controls made from their rows the first time, then the open event the menus or the game set (from the
+        // main menu, from the game)
+        ScreenId::Settings => crate::screens::settings_form_ffi::opened(),
         // its lists' and difficulty box's events, the campaign's scenarios listed and the next one chosen, the
         // difficulty and the campaign's map (the screen's model's): the open event its openers set on form 33
         ScreenId::CampaignScenario => {
@@ -443,12 +447,13 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             host.set_edit_text(control, text.as_bytes());
         }
-        MenuAction::Settings(act) => {
+        // the settings form is model-backed: its controls set on the model (the formless host), as the toolkit's
+        // setters set them (their triggers' events run after)
+        MenuAction::Settings(act) => crate::screens::settings_form_ffi::on_model(|host| {
             use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_MASTER_VOLUME};
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             match act {
                 settings::Action::Event(event) => {
-                    crate::screens::settings_form_ffi::dispatch(&mut host, event);
+                    crate::screens::settings_form_ffi::dispatch(host, event);
                 }
                 settings::Action::SetCheckbox { control, checked } => host.set_checkbox(control, checked),
                 settings::Action::CheckRadio { control } => host.check_radio(control),
@@ -459,7 +464,7 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
                     host.call_with(EE_SCREENS_GAME_MASTER_VOLUME, vol.to_bits(), 0);
                 }
             }
-        }
+        }),
         MenuAction::SaveLoadEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::save_load_ffi::dispatch(&mut host, event);

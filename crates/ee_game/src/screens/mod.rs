@@ -350,6 +350,7 @@ pub(crate) mod main_group_ffi;
 pub mod menus;
 pub(crate) mod mini_map_calls;
 pub mod mouse_modes;
+pub mod settings_model;
 // imports the C++ host's toolkit and game calls (UI Events/EEScreens.cpp), absent from a test binary
 #[cfg(not(test))]
 pub(crate) mod menus_ffi;

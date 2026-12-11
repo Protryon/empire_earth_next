@@ -20,9 +20,8 @@ use crate::screens::game_calls::string;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::screens::game_texts::parts;
 use crate::screens::lobby_form::{
-    EE_SCREENS_TEXT_LE_BOOT_QUESTION, EE_SCREENS_TEXT_LE_CHAT, EE_SCREENS_TEXT_LE_ENGINE,
-    EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME, EE_SCREENS_TEXT_LE_MAP_TYPE,
-    EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
+    EE_SCREENS_TEXT_LE_BOOT_QUESTION, EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY,
+    EE_SCREENS_TEXT_LE_GENERATOR_NAME, EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
 };
 use crate::screens::main_game::EE_SCREENS_TEXT_MG_CHAT_LOG;
 use crate::screens::main_game_options::{
@@ -287,10 +286,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_le_send_map_type(arg, t);
             0
         }
-        EE_SCREENS_TEXT_LE_CHAT => {
-            c.tp_le_chat(t);
-            0
-        }
         EE_SCREENS_TEXT_LE_BOOT_QUESTION => {
             c.tp_le_boot_question(t);
             0
@@ -476,7 +471,6 @@ mod tests {
             EE_SCREENS_TEXT_SAVE_MESSAGE,
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
-            EE_SCREENS_TEXT_LE_CHAT,
             EE_SCREENS_TEXT_LE_BOOT_QUESTION,
             EE_SCREENS_TEXT_PGS_BAR,
             EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,

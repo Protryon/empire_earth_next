@@ -326,6 +326,19 @@ fn poll(dir: &str, last: &mut u64) {
                 out.push_str(&format!("check {i} {}\n", checked as u32));
             }
         }
+        // the settings form's too (iced_ui::fixture_settings_view), and its sliders' values
+        if let Some(view) = crate::iced_ui::fixture_settings_view(form_id as u32) {
+            for (i, sel, lines) in view.combos {
+                out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+                out.push_str(&text::lines(&lines));
+            }
+            for (i, checked) in view.checks {
+                out.push_str(&format!("check {i} {}\n", checked as u32));
+            }
+            for (i, value) in view.ranges {
+                out.push_str(&format!("range {i} {value}\n"));
+            }
+        }
         #[cfg(not(test))]
         if form_id == i64::from(crate::iced_ui::FORM_SCENARIO_EDITOR) {
             let tab = crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB);
@@ -544,14 +557,15 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
         });
         result = "wheeled";
     } else if let Some(act) = match op {
-        // a model-backed form's control picked, checked or clicked (the lobby's: its model's control)
+        // a model-backed form's control picked, checked, clicked or set (the lobby's, the settings form's: its model's)
         _ if !(on_form && five) => None,
-        "mselect" => Some(crate::screens::lobby_model::LobbyAct::Pick(c as u32)),
-        "mcheck" => Some(crate::screens::lobby_model::LobbyAct::Check(c != 0)),
-        "mclick" => Some(crate::screens::lobby_model::LobbyAct::Click),
+        "mselect" => Some(crate::iced_ui::FixtureAct::Pick(c as u32)),
+        "mcheck" => Some(crate::iced_ui::FixtureAct::Check(c != 0)),
+        "mclick" => Some(crate::iced_ui::FixtureAct::Click),
+        "mrange" => Some(crate::iced_ui::FixtureAct::Range(c as i32)),
         _ => None,
     } {
-        if crate::iced_ui::fixture_lobby_act(a as u32, b as u32, act) {
+        if crate::iced_ui::fixture_model_act(a as u32, b as u32, act) {
             result = "model-queued";
         }
     } else if op == "iclick" && (on_form || crate::iced_ui::lobby_covered()) {
@@ -643,6 +657,7 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
                 | "mselect"
                 | "mcheck"
                 | "mclick"
+                | "mrange"
         )
         && !crate::iced_ui::lobby_covered()
 }

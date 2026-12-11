@@ -1857,10 +1857,6 @@ pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     with_text(&str_direct::shim_c_text(text), |t| send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, t]));
 }
 
-pub fn tp_le_chat(text: EeScreensShimText) {
-    with_text(&str_direct::shim_c_text(text), |t| send_guaranteed(M::kMessageChat, &[V::integer(0), t]));
-}
-
 /// `(UIManager*)gUIManager`.
 pub fn tp_ui_manager() -> usize {
     ee_ui::direct::manager_of(core::ptr::null_mut()) as usize
