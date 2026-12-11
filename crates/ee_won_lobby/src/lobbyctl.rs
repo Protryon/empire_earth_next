@@ -2063,6 +2063,16 @@ impl EeWonLobbyCtl {
         })
     }
 
+    /// The model text member `t` of `obj` as a text argument (P3-6b: the model keeps values; a driver's world
+    /// answers `MGet` with its own text).
+    pub(crate) fn mtext(&self, obj: isize, t: crate::modelobj::ModelText) -> crate::lobbytext::TextArg {
+        if self.model.get() {
+            crate::lobbytext::TextArg::model(obj, t)
+        } else {
+            crate::lobbytext::TextArg::Borrowed(self.host_op(Op::MGet, obj, t.field() as isize, 0))
+        }
+    }
+
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         match self.host {
             Some(f) => f(self.ctl as *mut c_void, op, a, b, c),
