@@ -2,7 +2,9 @@
  "exercises": {
   "iced": {
    "added": {
-    "editor-players-epoch-list": "p3-0f"
+    "editor-players-ai-edited": "p3-0f",
+    "editor-players-epoch-list": "p3-0f",
+    "editor-players-options-edited": "p3-0f"
    },
    "milestones": {
     "campaign-editor": {
@@ -1507,6 +1509,69 @@
      "ui_holes": null,
      "ui_regions": null
     },
+    "editor-players-ai-edited": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 518163,
+       "path": "iced/editor-players-ai-edited.a.png",
+       "sha256": "c0274338abc9f1f680309cb13d36ceddb1c9bb42288ec47dae7d971efa2a0b78"
+      },
+      "a_ink": {
+       "bytes": 3534,
+       "path": "iced/editor-players-ai-edited.a-ink.png",
+       "sha256": "f0be4d325cf2854b539b91ce4a9ec6efc9a81889344ca290418617df3a3acdc8"
+      },
+      "b_delta": {
+       "bytes": 36065,
+       "path": "iced/editor-players-ai-edited.b-delta.png",
+       "sha256": "6298ea394e0ed9891c4e480fbf10d62ede1cd2be8663430439d57faaaa510448"
+      },
+      "b_ink": {
+       "bytes": 3194,
+       "path": "iced/editor-players-ai-edited.b-ink.png",
+       "sha256": "c89356fbc965076c1ecdbad9dc34a1140c757f52d99a99ddf08129af612ffa17"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.8527,
+      "text_pct": 0.4648,
+      "total_pct": 1.3175,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261211-015701-s1",
+      "a_blank": "20261211-021601-s1",
+      "b": "20261211-020735-s1",
+      "b_blank": "20261211-022635-s1"
+     },
+     "state_a": {
+      "editor_players_page": 2,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": null,
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
     "editor-players-epoch-list": {
      "a_base": "editor-instructions-tab",
      "files": {
@@ -1606,6 +1671,69 @@
       "a_blank": "20261210-155408-s1",
       "b": "20261210-173236-s1",
       "b_blank": "20261210-171344-s0"
+     },
+     "state_a": {
+      "editor_players_page": 4,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": null,
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
+    "editor-players-options-edited": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 496115,
+       "path": "iced/editor-players-options-edited.a.png",
+       "sha256": "55f1e20e66f892d62f1b12e263363a3135d1fcd310010912227017be9801af69"
+      },
+      "a_ink": {
+       "bytes": 4102,
+       "path": "iced/editor-players-options-edited.a-ink.png",
+       "sha256": "35c5b4aa3cd43e6fb0d7c23abfba9acc14058824f754e5415972a917a6a05efe"
+      },
+      "b_delta": {
+       "bytes": 47202,
+       "path": "iced/editor-players-options-edited.b-delta.png",
+       "sha256": "a0ffda1eedbe0d49980da5a47cf00d3bb18c766a729c6306c75c8b47da32d245"
+      },
+      "b_ink": {
+       "bytes": 3909,
+       "path": "iced/editor-players-options-edited.b-ink.png",
+       "sha256": "04ba4cd9bf036bf525a5b4e05b6a6b5eed4cff3dc67c8cda73602f9118c5dfc6"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.8581,
+      "text_pct": 0.8943,
+      "total_pct": 1.7523,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261211-015701-s1",
+      "a_blank": "20261211-021601-s1",
+      "b": "20261211-020735-s1",
+      "b_blank": "20261211-022635-s1"
      },
      "state_a": {
       "editor_players_page": 4,
