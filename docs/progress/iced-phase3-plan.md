@@ -594,6 +594,12 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
 - `gates.sh --iced`, against the frozen references once P3-0 lands; its result goes in the merge message.
 - The lane's exercises, with every changed PNG looked at.
 - The harness selftest (fixture and slot parts) when `tools/harness/` changed.
+- EE-SIM: the oracle seed 2 and `sim_capture check --profile effects --seeds 2`, whenever a lane changes a screen or
+  path EE-SIM drives (the menus, the random map lobby, the campaign screens, the editor). Added 2026-12-11 after
+  p3-2b made form 26 model-backed without EE-SIM's headless lobby driver following, which stopped every oracle run
+  until p3-2c-sim fixed it.
+- No conflict markers: `git grep -nE "^(<<<<<<<|>>>>>>>|\|\|\|\|\|\|\| )"` prints nothing, checked before each merge
+  commit in the same shell chain (a failed resolver write must not reach the commit).
 - The Mac: `posix_game.py --exercise menu` (and `ai-game` under ASan for the HUD lane) when platform code changed.
 
 ## Owner decisions
