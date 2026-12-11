@@ -18,9 +18,10 @@ use ee_iced::{
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
 };
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
-use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
+use iced_widget::{button, column, container, image, row, text, Space, Stack};
 
-use super::editor_subscreens::{self, slider::EditorSliderInput, ComboSnapshot};
+use super::editor_subscreens::scroll::{self as list_scroll, BarArt, ListScroll, ListScrollCall};
+use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput, ComboSnapshot};
 use super::editor_triggers::{DetailControl, DetailControlKind};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
@@ -413,6 +414,18 @@ pub trait ScenarioEditorHost {
     fn slider_thumb(&mut self, _control: u32) -> Option<[i32; 4]> {
         None
     }
+    /// The editor form's help label as the toolkit shows it (none while hidden).
+    fn help_popup(&mut self) -> Option<HelpPopup> {
+        None
+    }
+    /// The units tab's rotation button's step (`mRotation`, 0..7).
+    fn unit_rotation(&mut self) -> u32 {
+        0
+    }
+    /// List `control`'s window and its scroll bar's thumb, as the toolkit holds them.
+    fn list_scroll(&mut self, _control: u32) -> Option<ListScroll> {
+        None
+    }
 }
 
 /// Immutable snapshot of the Scenario Editor state sent from the UI thread to the graphics thread.
@@ -463,6 +476,11 @@ pub struct Snapshot {
     pub unit_sort_labels: [String; 3],
     pub unit_sort_mode: usize,
     pub unit_type_mode: usize,
+    /// The rotation button's step (0..7): the straight arrow for an even step, the diagonal for an odd one, turned
+    /// by `step / 2` quarter turns.
+    pub unit_rotation: u32,
+    /// The shown lists' windows and scroll bars (the terrain tab's two, the units tab's), by control id.
+    pub list_scroll: std::collections::BTreeMap<u32, ListScroll>,
     pub unit_palette: Vec<PaletteItem>,
     pub selected_unit: Option<u32>,
     pub unit_props: Vec<PropertyRow>,
@@ -473,6 +491,8 @@ pub struct Snapshot {
     pub player_props: Vec<PropertyRow>,
     pub instruction_props: Vec<PropertyRow>,
     pub status_text: String,
+    /// The editor form's help label, while it shows.
+    pub help_popup: Option<HelpPopup>,
     pub help_text: String,
     pub minimap: MinimapSnapshot,
 }
@@ -512,6 +532,7 @@ impl Snapshot {
         let hide_ui_visible = host.is_visible(CTL_HIDE_UI_CHECKBOX);
         let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
         let status_text = host.label_text(CTL_LOAD_TEXT);
+        let help_popup = host.help_popup();
         let help_text = {
             let live = host.label_text(CTL_HELP_LABEL);
             if live.is_empty() {
@@ -655,6 +676,13 @@ impl Snapshot {
             0
         };
         let unit_type_mode = host.unit_type_mode().min(5);
+        let unit_rotation = host.unit_rotation() & 7;
+        let scrolled: &[u32] = match active_tab {
+            EditorTab::Terrain => &[CTL_TERRAIN_TYPE_LIST, CTL_TERRAIN_COLOR_LIST],
+            EditorTab::Units | EditorTab::Groups => &[CTL_UNIT_LIST],
+            _ => &[],
+        };
+        let list_scroll = scrolled.iter().filter_map(|&c| host.list_scroll(c).map(|l| (c, l))).collect();
 
         let unit_palette: Vec<PaletteItem> = host
             .list_lines(CTL_UNIT_LIST)
@@ -720,6 +748,8 @@ impl Snapshot {
             unit_sort_labels,
             unit_sort_mode,
             unit_type_mode,
+            unit_rotation,
+            list_scroll,
             unit_palette,
             selected_unit,
             unit_props: Vec::new(),
@@ -730,6 +760,7 @@ impl Snapshot {
             player_props: Vec::new(),
             instruction_props: Vec::new(),
             status_text,
+            help_popup,
             help_text,
             minimap,
         }
@@ -749,6 +780,8 @@ pub struct EditorChromeAssets {
     pub unit_type_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
     /// 50x50 straight rotation arrow (`shells_unit.rs`: `0..50, 0..50` of `se buttons.png`).
     pub rotation_arrow: iced_core::image::Handle,
+    /// 50x50 diagonal rotation arrow (`shells_unit.rs`: `100..150, 0..50`), shown for an odd rotation.
+    pub rotation_diagonal: iced_core::image::Handle,
     pub scroll_up: iced_core::image::Handle,
     pub scroll_up_normal: iced_core::image::Handle,
     pub scroll_down: iced_core::image::Handle,
@@ -812,6 +845,7 @@ impl EditorChromeAssets {
             (cut_wh(nx, ny, 37, 25), cut_wh(px, py, 37, 25))
         });
         let rotation_arrow = cut_wh(0, 0, 50, 50);
+        let rotation_diagonal = cut_wh(100, 0, 50, 50);
         let diplomacy =
             core::array::from_fn(|i| (cut_wh(46 * i as u32, 230, 23, 23), cut_wh(46 * i as u32 + 23, 230, 23, 23)));
 
@@ -850,6 +884,7 @@ impl EditorChromeAssets {
             toolbar_icons: toolbar_icons.try_into().expect("6 toolbar icons"),
             unit_type_icons,
             rotation_arrow,
+            rotation_diagonal,
             scroll_up,
             scroll_up_normal,
             scroll_down,
@@ -1010,6 +1045,12 @@ pub enum Action {
     SliderDragTo { control: u32, x: i32, y: i32 },
     /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
     SliderReleaseAt { control: u32, x: i32, y: i32 },
+    /// The rotation button stepped as a left (1) or right (-1) click does (`EE_SCREENS_SKOP_ROTATION_STEP`).
+    RotateStep(i32),
+    /// A list's scroll bar or wheel input on the toolkit's bar.
+    ListScroll(ListScrollCall),
+    /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
+    PointerAt { x: i32, y: i32 },
 }
 
 /// Messages produced by the Scenario Editor widgets.
@@ -1061,6 +1102,18 @@ pub enum Message {
     },
     /// A terrain colour line clicked.
     SelectTerrainColor(usize),
+    /// The rotation button clicked: one step forward (a left click) or back (`back`: a right click).
+    Rotate {
+        back: bool,
+    },
+    /// A list's scroll bar or wheel input.
+    ListScroll(ListScrollCall),
+    /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
+    /// mouse-over and its help label (`UIForm::UpdateMouseLocation`).
+    PointerMoved {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// `shown` made a click target sending `message`, probed as `key` with `label`.
@@ -1269,11 +1322,14 @@ impl ScenarioEditorScreen {
         self.snapshot.unit_sort_labels = snapshot.unit_sort_labels;
         self.snapshot.unit_sort_mode = snapshot.unit_sort_mode;
         self.snapshot.unit_type_mode = snapshot.unit_type_mode;
+        self.snapshot.unit_rotation = snapshot.unit_rotation;
+        self.snapshot.list_scroll = snapshot.list_scroll;
         self.snapshot.unit_palette = snapshot.unit_palette;
         self.snapshot.selected_unit = snapshot.selected_unit;
         self.snapshot.trigger_tree = snapshot.trigger_tree;
         self.snapshot.selected_tree_node = snapshot.selected_tree_node;
         self.snapshot.status_text = snapshot.status_text;
+        self.snapshot.help_popup = snapshot.help_popup;
         self.snapshot.help_text = snapshot.help_text;
         if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
             self.snapshot.minimap = snapshot.minimap;
@@ -1319,7 +1375,10 @@ impl ScenarioEditorScreen {
     /// Processes a [`Message`], updates local state, and returns any [`Action`]s for the UI thread.
     pub fn update(&mut self, message: Message) -> Vec<Action> {
         // a drop-down closes on any other message (the toolkit's list closes when the click leaves it)
-        if !matches!(message, Message::ToggleCombo(_) | Message::EditText { .. } | Message::HoverHelp(_)) {
+        if !matches!(
+            message,
+            Message::ToggleCombo(_) | Message::EditText { .. } | Message::HoverHelp(_) | Message::PointerMoved { .. }
+        ) {
             self.open_combo = None;
         }
         match message {
@@ -1453,6 +1512,13 @@ impl ScenarioEditorScreen {
             }
             Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
             Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
+            Message::ListScroll(call) => vec![Action::ListScroll(call)],
+            Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
+            Message::Rotate { back } => {
+                let step = if back { -1 } else { 1 };
+                self.snapshot.unit_rotation = (self.snapshot.unit_rotation as i32 + step).rem_euclid(8) as u32;
+                vec![Action::RotateStep(step)]
+            }
             Message::SelectTerrainColor(line) => {
                 if line >= self.snapshot.terrain_color_ramps.len() {
                     return Vec::new();
@@ -1537,7 +1603,13 @@ impl ScenarioEditorScreen {
             }));
         }
 
-        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
+        // 6. The form's help label over everything (the toolkit's tool tip)
+        if let Some(help) = &self.snapshot.help_popup {
+            layers.push(help.view::<Message, R>(&self.fonts, (sx, sy)));
+        }
+
+        let stack = Stack::with_children(layers).width(Length::Fill).height(Length::Fill);
+        editor_subscreens::pointer_layer(stack.into(), (sx, sy), |x, y| Message::PointerMoved { x, y })
     }
 
     fn push_tab_controls<'a, R: UiRenderer + 'static>(
@@ -1571,26 +1643,14 @@ impl ScenarioEditorScreen {
                 .into()
         };
 
+        // the toolkit's closed combo box: its bevelled box and the 19-pixel arrow (as the Players tab's)
         let make_combo = |value: &'a str| -> Element<'a, Message, R> {
-            row![
-                container(text(value).font(font).size(text_sz).color(gold))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_y(alignment::Vertical::Center)
-                    .padding([0.0, 3.0 * sx])
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dark_bg)),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    }),
-                image::Image::new(arrow.clone())
-                    .width(Length::Fixed(16.0 * sx))
-                    .height(Length::Fixed(16.0 * sy))
-                    .content_fit(ContentFit::Fill),
-            ]
-            .spacing(1.0 * sx)
-            .align_y(alignment::Vertical::Center)
-            .into()
+            let line = container(text(value).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 1.0 * sx]);
+            editor_subscreens::closed_combo(line.into(), dark_bg, arrow, (sx, sy))
         };
 
         // a white-on-black box (`editor_map.rs` `number_box`: background 1.0, white text)
@@ -1795,30 +1855,16 @@ impl ScenarioEditorScreen {
 
                 // Toolkit `UIScrollBar` placed inside the list box at `x = right - 20` (`w = 19`, overlapping the
                 // inner pixel of the right 2px bevel): normal up arrow, thumb, transparent track, normal down arrow.
-                let make_scrollbar = || -> Element<'_, Message, R> {
-                    let sb_w = 19.0;
-                    let sb_btn = 20.0;
-                    column![
-                        image::Image::new(self.assets.chrome.scroll_up_normal.clone())
-                            .width(Length::Fixed(sb_w))
-                            .height(Length::Fixed(sb_btn))
-                            .content_fit(ContentFit::Fill),
-                        image::Image::new(self.assets.chrome.scroll_thumb.clone())
-                            .width(Length::Fixed(sb_w))
-                            .height(Length::Fixed(sb_btn))
-                            .content_fit(ContentFit::Fill),
-                        Space::new().width(Length::Fixed(sb_w)).height(Length::Fill),
-                        image::Image::new(self.assets.chrome.scroll_down_normal.clone())
-                            .width(Length::Fixed(sb_w))
-                            .height(Length::Fixed(sb_btn))
-                            .content_fit(ContentFit::Fill),
-                        Space::new().width(Length::Fixed(sb_w)).height(Length::Fixed(1.0)),
-                    ]
-                    .width(Length::Fixed(sb_w))
-                    .height(Length::Fill)
-                    .into()
+                // a list's scroll bar (the toolkit's: its thumb, arrows, slider and wheel); `top` the bar's design top
+                let make_scrollbar = |control: u32, top: f32| -> Element<'_, Message, R> {
+                    let scroll = self.snapshot.list_scroll.get(&control);
+                    let art = BarArt {
+                        up: &self.assets.chrome.scroll_up_normal,
+                        thumb: &self.assets.chrome.scroll_thumb,
+                        down: &self.assets.chrome.scroll_down_normal,
+                    };
+                    list_scroll::view_bar(art, control, scroll, (19.0, 81.0 * sy), top, (sx, sy), Message::ListScroll)
                 };
-                let hidden_sb = scrollable::Direction::Vertical(scrollable::Scrollbar::hidden());
 
                 // Terrain Type list (`editor_terrain.rs`: header x=250, y=621, w=200, h=11; list y=636, h=85;
                 // 2px sunken bevel wraps the list, scrollbar overlays x = 200 - 20..199)
@@ -1835,7 +1881,13 @@ impl ScenarioEditorScreen {
                     self.fonts.get(f.face, f.px, f.bold)
                 };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
-                for item in &self.snapshot.terrain_palette {
+                let window = self
+                    .snapshot
+                    .list_scroll
+                    .get(&CTL_TERRAIN_TYPE_LIST)
+                    .map(|l| l.window(self.snapshot.terrain_palette.len()))
+                    .unwrap_or(0..self.snapshot.terrain_palette.len());
+                for item in &self.snapshot.terrain_palette[window] {
                     let is_sel = self.snapshot.selected_terrain == Some(item.id);
                     let border = if is_sel {
                         Border { color: yellow_sel, width: 1.0, radius: 0.0.into() }
@@ -1868,16 +1920,14 @@ impl ScenarioEditorScreen {
                         .on_press(Message::SelectTerrain(item.id));
                     rows.push(b.into());
                 }
-                let type_rows = container(
-                    scrollable(column(rows).spacing(0.0).width(Length::Fill)).direction(hidden_sb).height(Length::Fill),
-                )
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dark_bg)),
-                    border: Border::default(),
-                    ..container::Style::default()
-                });
+                let type_rows = container(column(rows).spacing(0.0).width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    });
                 let type_bevel = theme::bevel_frame(
                     row![type_rows, Space::new().width(Length::Fixed(18.0))]
                         .width(Length::Fill)
@@ -1886,10 +1936,10 @@ impl ScenarioEditorScreen {
                     2.0,
                     true,
                 );
-                let list_el = Stack::with_children(vec![
+                let list_el: Element<'_, Message, R> = Stack::with_children(vec![
                     type_bevel,
                     theme::place(
-                        make_scrollbar(),
+                        make_scrollbar(CTL_TERRAIN_TYPE_LIST, 638.0),
                         200.0 * sx - 20.0,
                         2.0,
                         Length::Fixed(19.0),
@@ -1897,13 +1947,19 @@ impl ScenarioEditorScreen {
                     ),
                 ])
                 .width(Length::Fill)
-                .height(Length::Fill);
+                .height(Length::Fill)
+                .into();
                 layers.push(place(
                     250.0,
                     636.0,
                     200.0,
                     85.0,
-                    ProbeWrap::new("se_terrain_palette", self.snapshot.terrain_type_header.clone(), list_el).into(),
+                    ProbeWrap::new(
+                        "se_terrain_palette",
+                        self.snapshot.terrain_type_header.clone(),
+                        list_scroll::with_wheel(list_el, CTL_TERRAIN_TYPE_LIST, Message::ListScroll),
+                    )
+                    .into(),
                 ));
 
                 // Terrain Color list (`editor_terrain.rs` & `editor_setnx.rs::color_draw`: header x=455, y=621,
@@ -1919,7 +1975,16 @@ impl ScenarioEditorScreen {
                 let swatch_area_w = (120.0 * sx - 4.0 - 20.0).max(1.0);
                 let mut swatch_rows: Vec<Element<'_, Message, R>> =
                     Vec::with_capacity(self.snapshot.terrain_color_ramps.len());
-                for (line, ramp) in self.snapshot.terrain_color_ramps.iter().enumerate() {
+                let color_window = self
+                    .snapshot
+                    .list_scroll
+                    .get(&CTL_TERRAIN_COLOR_LIST)
+                    .map(|l| l.window(self.snapshot.terrain_color_ramps.len()))
+                    .unwrap_or(0..self.snapshot.terrain_color_ramps.len());
+                let color_top = color_window.start;
+                for (line, ramp) in
+                    self.snapshot.terrain_color_ramps.iter().enumerate().skip(color_top).take(color_window.len())
+                {
                     let colors = ramp.len();
                     if colors == 0 {
                         swatch_rows.push(Space::new().width(Length::Fill).height(Length::Fixed(row_h)).into());
@@ -1952,10 +2017,7 @@ impl ScenarioEditorScreen {
                     swatch_rows.push(cells.into());
                 }
                 let mut color_stack: Vec<Element<'_, Message, R>> = vec![
-                    scrollable(column(swatch_rows).spacing(0.0).width(Length::Fill))
-                        .direction(hidden_sb)
-                        .height(Length::Fill)
-                        .into(),
+                    column(swatch_rows).spacing(0.0).width(Length::Fill).height(Length::Fill).into(),
                     // `C_BASE_DRAW` 0.4 dark overlay ON TOP of the color swatches (~0.6x brightness)
                     container(Space::new().width(Length::Fill).height(Length::Fill))
                         .width(Length::Fill)
@@ -1967,8 +2029,8 @@ impl ScenarioEditorScreen {
                         })
                         .into(),
                 ];
-                if let Some(sel_idx) = self.snapshot.selected_terrain_color {
-                    let sel_y = sel_idx as f32 * row_h;
+                if let Some(sel_idx) = self.snapshot.selected_terrain_color.filter(|&i| i >= color_top) {
+                    let sel_y = (sel_idx - color_top) as f32 * row_h;
                     if sel_y < 81.0 * sy {
                         let sel_frame = container(Space::new().width(Length::Fill).height(Length::Fill))
                             .width(Length::Fill)
@@ -1993,7 +2055,7 @@ impl ScenarioEditorScreen {
                 let color_box = Stack::with_children(vec![
                     color_bevel,
                     theme::place(
-                        make_scrollbar(),
+                        make_scrollbar(CTL_TERRAIN_COLOR_LIST, 638.0),
                         120.0 * sx - 20.0,
                         2.0,
                         Length::Fixed(19.0),
@@ -2003,6 +2065,7 @@ impl ScenarioEditorScreen {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into();
+                let color_box = list_scroll::with_wheel(color_box, CTL_TERRAIN_COLOR_LIST, Message::ListScroll);
                 layers.push(place(455.0, 636.0, 120.0, 85.0, color_box));
 
                 // Terrain texture preview box (`editor_terrain.rs`: x = r[2] + 10 = 584, y = 647, 64x64)
@@ -2348,7 +2411,13 @@ impl ScenarioEditorScreen {
                     self.fonts.get(f.face, f.px, f.bold)
                 };
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.unit_palette.len());
-                for item in &self.snapshot.unit_palette {
+                let unit_window = self
+                    .snapshot
+                    .list_scroll
+                    .get(&CTL_UNIT_LIST)
+                    .map(|l| l.window(self.snapshot.unit_palette.len()))
+                    .unwrap_or(0..self.snapshot.unit_palette.len());
+                for item in &self.snapshot.unit_palette[unit_window] {
                     let is_sel = self.snapshot.selected_unit == Some(item.id);
                     let row_content: Element<'_, Message, R> = if let Some(ref tf) = row_font {
                         let mut glyphs = Vec::new();
@@ -2376,43 +2445,37 @@ impl ScenarioEditorScreen {
                         .on_press(Message::SelectUnit(item.id));
                     rows.push(b.into());
                 }
-                let hidden_sb = scrollable::Direction::Vertical(scrollable::Scrollbar::hidden());
-                let list_rows = container(
-                    scrollable(column(rows).spacing(0.0).width(Length::Fill)).direction(hidden_sb).height(Length::Fill),
-                )
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dark_bg)),
-                    border: Border::default(),
-                    ..container::Style::default()
-                });
+                let list_rows = container(column(rows).spacing(0.0).width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    });
                 let list_bevel = theme::bevel_frame(list_rows.into(), 3.0, true);
-                let sb_w = 20.0;
-                let sb_btn = 20.0;
-                let unit_sb = column![
-                    image::Image::new(self.assets.chrome.scroll_up_normal.clone())
-                        .width(Length::Fixed(sb_w))
-                        .height(Length::Fixed(sb_btn))
-                        .content_fit(ContentFit::Fill),
-                    image::Image::new(self.assets.chrome.scroll_thumb.clone())
-                        .width(Length::Fixed(sb_w))
-                        .height(Length::Fixed(sb_btn))
-                        .content_fit(ContentFit::Fill),
-                    Space::new().width(Length::Fixed(sb_w)).height(Length::Fill),
-                    image::Image::new(self.assets.chrome.scroll_down_normal.clone())
-                        .width(Length::Fixed(sb_w))
-                        .height(Length::Fixed(sb_btn))
-                        .content_fit(ContentFit::Fill),
-                ]
-                .width(Length::Fixed(sb_w))
-                .height(Length::Fill);
+                let scroll = self.snapshot.list_scroll.get(&CTL_UNIT_LIST);
+                let art = BarArt {
+                    up: &self.assets.chrome.scroll_up_normal,
+                    thumb: &self.assets.chrome.scroll_thumb,
+                    down: &self.assets.chrome.scroll_down_normal,
+                };
+                let unit_sb = list_scroll::view_bar(
+                    art,
+                    CTL_UNIT_LIST,
+                    scroll,
+                    (20.0, 475.0 * sy),
+                    128.0,
+                    (sx, sy),
+                    Message::ListScroll,
+                );
                 let list_el = Stack::with_children(vec![
                     list_bevel,
                     theme::place(unit_sb, 212.0 * sx - 21.0, 3.0, Length::Fixed(20.0), Length::Fixed(475.0 * sy)),
                 ])
                 .width(Length::Fill)
                 .height(Length::Fill);
+                let list_el = list_scroll::with_wheel(list_el.into(), CTL_UNIT_LIST, Message::ListScroll);
                 layers.push(place(
                     0.0,
                     125.0,
@@ -2422,17 +2485,21 @@ impl ScenarioEditorScreen {
                 ));
 
                 // 7. Rotation arrow button in bottom panel (`editor_seunx.rs:489`: 500, 633, 50x50)
-                layers.push(place(
-                    500.0,
-                    633.0,
-                    50.0,
-                    50.0,
-                    image::Image::new(self.assets.chrome.rotation_arrow.clone())
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .content_fit(ContentFit::Fill)
-                        .into(),
-                ));
+                // `EEUIFSEBRotation`: the straight or diagonal arrow turned by the step's quarter turns; a left click
+                // steps forward, a right click back (on the release, as the button)
+                let r = self.snapshot.unit_rotation;
+                let arrow =
+                    if r & 1 == 0 { &self.assets.chrome.rotation_arrow } else { &self.assets.chrome.rotation_diagonal };
+                let turn = (r >> 1) as f32 * core::f32::consts::FRAC_PI_2;
+                let picture = image::Image::new(arrow.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Fill)
+                    .rotation(iced_core::Rotation::Floating(iced_core::Radians(turn)));
+                let button = iced_widget::mouse_area(ProbeWrap::new("se_unit_rotation", r.to_string(), picture))
+                    .on_release(Message::Rotate { back: false })
+                    .on_right_release(Message::Rotate { back: true });
+                layers.push(place(500.0, 633.0, 50.0, 50.0, button.into()));
             }
             EditorTab::Triggers | EditorTab::Areas => {
                 let wskin = self.widget_skin(sy);

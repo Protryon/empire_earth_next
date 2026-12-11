@@ -481,6 +481,11 @@ pub(crate) fn lan_call(call: crate::lanobj::EeWonLanCall, c: isize) -> Option<is
     Some(obj.call(call, core::ptr::null_mut(), core::ptr::null_mut(), c, 0))
 }
 
+/// `gLobbyData->mAccountLogic`'s Rust object (None: no lobby): the account flows' continuations find it again.
+pub(crate) fn account() -> Option<crate::logics::LogicRef> {
+    crate::logicshell::made_logic(logic(Logic::Account)?)
+}
+
 /// `gLobbyData->mStagingLogic`'s Rust object (None: no lobby).
 pub(crate) fn staging() -> Option<std::sync::Arc<crate::stagingobj::EeWonStaging>> {
     crate::stagingobj::staging_at(logic(Logic::Staging)? as usize)

@@ -129,6 +129,12 @@ pub enum EeUiEditCall {
     TabbedFrom = 48,
     /// `TabbedTo()`.
     TabbedTo = 49,
+    /// The multi-line box's scroll bar (`mScrollBar`, 0 for a one-line box).
+    ScrollBar = 50,
+    /// Whether the multi-line box shows its scroll bar (`mScrollBarVisible`: its lines overflow the box).
+    ScrollBarVisible = 51,
+    /// The lines the box shows at once (`mVisibleLineCount`).
+    VisibleLineCount = 52,
 }
 
 /// The Rust UIEditBox.
@@ -445,6 +451,11 @@ impl EeUiEdit {
 
     fn line(&self, i: usize) -> Vec<u8> {
         self.lines.borrow().get(i).cloned().unwrap_or_else(empty)
+    }
+
+    /// The box's lines (`mLines`) as it wrapped them, without their terminators.
+    pub fn line_texts(&self) -> Vec<Vec<u8>> {
+        self.lines.borrow().iter().map(|l| body(l).to_vec()).collect()
     }
 
     fn display_line(&self, i: usize) -> Vec<u8> {
@@ -935,6 +946,9 @@ impl EeUiEdit {
             C::SelectionStartIndex => return fl.selection_start_index as isize,
             C::CaretIndex => return fl.caret_index as isize,
             C::StartingDisplayIndex => return fl.drawing_index as isize,
+            C::ScrollBar => return self.scroll_bar,
+            C::ScrollBarVisible => return fl.scroll_bar_visible as isize,
+            C::VisibleLineCount => return fl.visible_line_count as isize,
             C::Line => {
                 return match self.lines.borrow().get(a as usize) {
                     Some(l) if a >= 0 => l.as_ptr() as isize,

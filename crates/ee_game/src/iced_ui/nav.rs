@@ -16,9 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CHAT_LOG, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
-    FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_PAUSE_MENU, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP,
-    FORM_SETTINGS, FORM_SINGLE_PLAYER,
+    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CHAT_LOG, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD,
+    FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG,
+    FORM_PAUSE_MENU, FORM_RANDOM_MAP, FORM_SCENARIO_INTRO, FORM_SETTINGS, FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -36,13 +36,16 @@ pub(crate) struct NavEntry {
 /// campaigns and description), and the events its logic hung on its lists' selection changes (the custom campaign
 /// list's; a button's trigger is the iced screen's own press), its combo boxes' lines and selections, its controls'
 /// display modes and its map backdrop (the campaign scenario select screen's difficulty, progress line and campaign
-/// map), and its text labels' alignment (the chat log's lines, or its centred "no chat messages"). It lives and dies
+/// map), its other backgrounds' and entity groups' visibility, its labels' first shown lines and its tab stop (the
+/// scenario intro's text panel, buttons and pages), its text labels' alignment (the chat log's lines, or its centred
+/// "no chat messages"), its buttons' release events, help strings and hot keys (the pause menu's). It lives and dies
 /// with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
     lists: BTreeMap<u32, ListModel>,
     labels: BTreeMap<u32, Vec<u8>>,
+    label_start_lines: BTreeMap<u32, u32>,
     selection_events: BTreeMap<u32, u32>,
     combos: BTreeMap<u32, ListModel>,
     shown: BTreeMap<u32, bool>,
@@ -56,9 +59,18 @@ pub(crate) struct Model {
     /// its form's hot keys (`AddHotKey(key, modifier, ..)`: a key with its modifier key, or none, and the event its
     /// press fires)
     hot_keys: Vec<HotKey>,
-    /// the map backdrop's picture (the toolkit's background -2, `EEUIBMapBackground`; none: no backdrop, or one whose
-    /// picture did not decode)
-    backdrop: Option<super::theme::MapBackdrop>,
+    backgrounds: BTreeMap<u32, bool>,
+    groups: BTreeMap<u32, bool>,
+    tab_stop: Option<u32>,
+    backdrop: Option<Backdrop>,
+}
+
+/// A form's map backdrop (the toolkit's background -2, `EEUIBMapBackground`): its file and the picture decoded from
+/// it (none when it did not decode).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Backdrop {
+    file: Vec<u8>,
+    picture: Option<super::theme::MapBackdrop>,
 }
 
 /// A form's hot key: a key (a DirectInput scan code), its modifier key ([`HotKey::NO_MODIFIER`]: none), and the
@@ -252,9 +264,14 @@ impl Model {
         self.hot_keys.iter().find(|h| h.key == key && h.modifier == modifier).map(|h| h.event)
     }
 
-    /// A new map backdrop: its decoded picture.
-    pub(crate) fn set_backdrop(&mut self, picture: Option<super::theme::MapBackdrop>) {
-        self.backdrop = picture;
+    /// A new map backdrop of `file`, with its decoded picture.
+    pub(crate) fn set_backdrop(&mut self, file: &[u8], picture: Option<super::theme::MapBackdrop>) {
+        self.backdrop = Some(Backdrop { file: file.to_vec(), picture });
+    }
+
+    /// The map backdrop's file (`None`: there is no backdrop): the intro keeps a backdrop of the same file.
+    pub(crate) fn backdrop_file(&self) -> Option<&[u8]> {
+        self.backdrop.as_ref().map(|b| b.file.as_slice())
     }
 
     /// The map backdrop removed (`RemoveBackground(GetBackgroundByID(-2))`).
@@ -264,7 +281,60 @@ impl Model {
 
     /// The map backdrop's picture, when there is one that decoded.
     pub(crate) fn backdrop(&self) -> Option<super::theme::MapBackdrop> {
-        self.backdrop.clone()
+        self.backdrop.as_ref().and_then(|b| b.picture.clone())
+    }
+
+    /// A text label's lines deleted (`DeleteArray`).
+    pub(crate) fn label_clear(&mut self, control: u32) {
+        self.labels.remove(&control);
+        self.label_start_lines.remove(&control);
+    }
+
+    /// A text label's line count (`GetLineCount`): its text's lines (the toolkit counted them as wrapped to the
+    /// label's width; the iced screen wraps and scrolls its own).
+    pub(crate) fn label_line_count(&self, control: u32) -> u32 {
+        self.labels.get(&control).filter(|t| !t.is_empty()).map_or(0, |t| t.split(|&b| b == b'\n').count() as u32)
+    }
+
+    /// `SetStartingDisplayLine(line)`.
+    pub(crate) fn set_label_start_line(&mut self, control: u32, line: u32) {
+        self.label_start_lines.insert(control, line);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn label_start_line(&self, control: u32) -> u32 {
+        self.label_start_lines.get(&control).copied().unwrap_or(0)
+    }
+
+    /// Background `id`'s `SetVisibility(visible)`.
+    pub(crate) fn set_background_visible(&mut self, id: u32, visible: bool) {
+        self.backgrounds.insert(id, visible);
+    }
+
+    /// Whether background `id` was shown or hidden (`None`: never set, as its form row designed it).
+    #[cfg(test)]
+    pub(crate) fn background_visible(&self, id: u32) -> Option<bool> {
+        self.backgrounds.get(&id).copied()
+    }
+
+    /// Entity group `group`'s `Enable` / `Disable`.
+    pub(crate) fn set_group_enabled(&mut self, group: u32, enabled: bool) {
+        self.groups.insert(group, enabled);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn group_enabled(&self, group: u32) -> Option<bool> {
+        self.groups.get(&group).copied()
+    }
+
+    /// The form's `SetTabStop(stop)`.
+    pub(crate) fn set_tab_stop(&mut self, stop: u32) {
+        self.tab_stop = Some(stop);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tab_stop(&self) -> Option<u32> {
+        self.tab_stop
     }
 }
 
@@ -304,6 +374,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CAMPAIGN => Some(ScreenId::Campaign),
         FORM_CUSTOM_CAMPAIGN => Some(ScreenId::CustomCampaign),
         FORM_CAMPAIGN_SCENARIO => Some(ScreenId::CampaignScenario),
+        FORM_SCENARIO_INTRO => Some(ScreenId::ScenarioIntro),
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
         FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
         FORM_SETTINGS => Some(ScreenId::Settings),
@@ -328,6 +399,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
         ScreenId::ChatLog => super::chat_log::control_event(control),
+        ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         _ => None,
     }
 }

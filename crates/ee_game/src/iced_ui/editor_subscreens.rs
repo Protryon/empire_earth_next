@@ -42,6 +42,7 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER,
     EE_SCREENS_SE_SHOW_TAB,
 };
+use help::HelpPopup;
 
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_map.rs`, `editor_players.rs`, `editor_area.rs`,
 // `editor_instructions.rs`, `editor_form.rs`).
@@ -366,11 +367,23 @@ pub trait EditorSubscreensHost {
     fn diplomacy_stance(&mut self, _a: usize, _b: usize) -> Option<DiplomaticStance> {
         None
     }
+    /// Whether the diplomacy button `control` draws its sprite (the toolkit button's copied bitmap).
+    fn diplomacy_drawn(&mut self, _control: u32) -> bool {
+        false
+    }
     fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
         [0, 0, 0]
     }
     fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
         ([0.0; 4], [0.0; 2], 0)
+    }
+    /// The editor form's help label as the toolkit shows it (none while hidden).
+    fn help_popup(&mut self) -> Option<HelpPopup> {
+        None
+    }
+    /// List `control`'s window and its scroll bar's thumb, as the toolkit holds them.
+    fn list_scroll(&mut self, _control: u32) -> Option<scroll::ListScroll> {
+        None
     }
 }
 
@@ -411,6 +424,9 @@ pub struct DiplomacyCell {
     pub row: u32,
     pub col: u32,
     pub allies: bool,
+    /// The toolkit button draws its sprite: `EESEDiplomacyShow` set its bitmaps (a click, or the page setting the
+    /// pair's state, as checking Teams Locked does); before, it draws blank.
+    pub drawn: bool,
 }
 
 impl DiplomacyCell {
@@ -555,6 +571,10 @@ pub struct Snapshot {
     pub tech_display_epochs: bool,
     // Status
     pub status_text: String,
+    /// The editor form's help label, while it shows.
+    pub help_popup: Option<HelpPopup>,
+    /// The tech page's lists' windows and scroll bars, by control id.
+    pub list_scroll: BTreeMap<u32, scroll::ListScroll>,
     pub help_text: String,
 }
 
@@ -617,6 +637,15 @@ impl Snapshot {
             PlayersPage::General
         };
         let status_text = host.label_text(CTL_LOAD_TEXT);
+        let help_popup = host.help_popup();
+        let list_scroll = if active_subscreen == SubscreenKind::Tech {
+            [CTL_TECH_ENABLED_LIST, CTL_TECH_DISABLED_LIST]
+                .into_iter()
+                .filter_map(|c| host.list_scroll(c).map(|l| (c, l)))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
         let help_text = host.label_text(CTL_HELP_LABEL);
 
         let map_mode = if host.is_checked(CTL_MAP_RANDOM_RADIO) {
@@ -859,6 +888,7 @@ impl Snapshot {
                     row,
                     col,
                     allies: host.diplomacy_stance(row as usize - 1, col as usize - 1) == Some(DiplomaticStance::Ally),
+                    drawn: host.diplomacy_drawn(control),
                 })
                 .collect(),
         };
@@ -1123,6 +1153,8 @@ impl Snapshot {
             tech_display_epochs_label,
             tech_display_epochs,
             status_text,
+            help_popup,
+            list_scroll,
             help_text,
         }
     }
@@ -1199,6 +1231,10 @@ pub enum Action {
     /// Enter in the toolkit edit box `control` (its `ProcessEnterKey`: a line break in a text box, then the box's
     /// Enter event, the `///` text lookup).
     EnterKey(u32),
+    /// A list's scroll bar or wheel input on the toolkit's bar.
+    ListScroll(scroll::ListScrollCall),
+    /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
+    PointerAt { x: i32, y: i32 },
 }
 
 /// Messages produced by [`EditorSubscreensScreen`] widgets.
@@ -1271,6 +1307,14 @@ pub enum Message {
     ToggleDiplomacy(u32),
     /// Enter in a text box or the localization file name.
     SubmitText(u32),
+    /// A list's scroll bar or wheel input.
+    ListScroll(scroll::ListScrollCall),
+    /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
+    /// mouse-over and its help label (`UIForm::UpdateMouseLocation`).
+    PointerMoved {
+        x: i32,
+        y: i32,
+    },
     // Switch directly to a scenario editor form tab (0..=6)
     SwitchFormTab(usize),
     // Dialog close
@@ -1458,7 +1502,7 @@ impl EditorSubscreensScreen {
     /// Processes a widget message, updating local state and returning zero or more UI-thread [`Action`]s.
     pub fn update(&mut self, message: Message) -> Vec<Action> {
         // a drop-down closes on any other message (the toolkit's list closes when the click leaves it)
-        if !matches!(message, Message::ToggleCombo(_) | Message::EditCell { .. }) {
+        if !matches!(message, Message::ToggleCombo(_) | Message::EditCell { .. } | Message::PointerMoved { .. }) {
             self.open_combo = None;
         }
         match message {
@@ -1647,12 +1691,15 @@ impl EditorSubscreensScreen {
             Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
             Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
             Message::SetAllPlayers => vec![Action::TriggerControl(CTL_PLAYERS_SET_ALL)],
+            Message::ListScroll(call) => vec![Action::ListScroll(call)],
+            Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::CycleColor { control, back } => vec![Action::CycleColor { control, back }],
             Message::ToggleDiplomacy(control) => {
                 let cells = &mut self.snapshot.game_options_page.diplomacy_cells;
                 match cells.iter_mut().find(|c| c.control == control) {
                     Some(cell) => {
                         cell.allies = !cell.allies;
+                        cell.drawn = true;
                         vec![Action::TriggerControl(control)]
                     }
                     None => Vec::new(),
@@ -1752,7 +1799,13 @@ impl EditorSubscreensScreen {
             }
         }
 
-        Stack::with_children(layers).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).into()
+        // 5. The form's help label over everything (the toolkit's tool tip)
+        if let Some(help) = &self.snapshot.help_popup {
+            layers.push(help.view::<Message, R>(&self.fonts, (sx, sy)));
+        }
+
+        let stack = Stack::with_children(layers).width(Length::Fixed(size.width)).height(Length::Fixed(size.height));
+        pointer_layer(stack.into(), (sx, sy), |x, y| Message::PointerMoved { x, y })
     }
 
     /// Combo box `control`'s toolkit rectangle (x, y, width; 20 high) on the shown tab, at 1024 x 768.
@@ -2103,12 +2156,13 @@ impl EditorSubscreensScreen {
             ));
             layers.push(place(600.0, 50.0, 175.0, 25.0, title_hdr(opt.options_title.as_str(), 175.0)));
 
-            // Diplomacy grid headers: columns 2..=player_count, rows 1..player_count
+            // Diplomacy grid headers: columns 2..=player_count, rows 1..player_count (23 x 23 and the names 125 x 23
+            // as the toolkit draws them: its rectangles hold their last pixel)
             let count = opt.player_count.clamp(2, 16);
             for c in 0..(count - 1) {
                 let x = (c + 1) as f32 * 25.0 + 274.0;
                 let num_s = format!("{}", c + 2);
-                let rect = Rectangle { x: 0.0, y: 0.0, width: 22.0 * sx, height: 22.0 * sy };
+                let rect = Rectangle { x: 0.0, y: 0.0, width: 23.0 * sx, height: 23.0 * sy };
                 let inner: Element<'a, Message, R> = if let Some(placed) =
                     text_layout.label(num_s.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
                 {
@@ -2119,8 +2173,8 @@ impl EditorSubscreensScreen {
                 layers.push(place(
                     x,
                     100.0,
-                    22.0,
-                    22.0,
+                    23.0,
+                    23.0,
                     container(inner)
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2137,7 +2191,7 @@ impl EditorSubscreensScreen {
             for i in 0..(count - 1) {
                 let y = i as f32 * 25.0 + 125.0;
                 let num_s = format!("{}", i + 1);
-                let rect = Rectangle { x: 0.0, y: 0.0, width: 22.0 * sx, height: 22.0 * sy };
+                let rect = Rectangle { x: 0.0, y: 0.0, width: 23.0 * sx, height: 23.0 * sy };
                 let inner: Element<'a, Message, R> = if let Some(placed) =
                     text_layout.label(num_s.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
                 {
@@ -2148,8 +2202,8 @@ impl EditorSubscreensScreen {
                 layers.push(place(
                     249.0,
                     y,
-                    22.0,
-                    22.0,
+                    23.0,
+                    23.0,
                     container(inner)
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2163,18 +2217,22 @@ impl EditorSubscreensScreen {
                         .into(),
                 ));
                 let pname = opt.player_names.get(i).map(String::as_str).unwrap_or("");
-                layers.push(place(7.0, y, 124.0, 22.0, dark_label(pname, 124.0, 22.0)));
+                layers.push(place(7.0, y, 125.0, 23.0, dark_label(pname, 125.0, 23.0)));
             }
 
             // the grid's buttons (`EESEUIBDiplomacy`): the allies or enemies sprite, a click toggles the pair
             for cell in &opt.diplomacy_cells {
                 let [x, y, w, h] = cell.rect();
-                let (normal, _) = &self.assets.chrome.diplomacy[usize::from(!cell.allies)];
-                let picture = image::Image::new(normal.clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .content_fit(ContentFit::Fill)
-                    .into();
+                let picture: Element<'a, Message, R> = if cell.drawn {
+                    let (normal, _) = &self.assets.chrome.diplomacy[usize::from(!cell.allies)];
+                    image::Image::new(normal.clone())
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .content_fit(ContentFit::Fill)
+                        .into()
+                } else {
+                    Space::new().width(Length::Fill).height(Length::Fill).into()
+                };
                 let label = if cell.allies { "allies" } else { "enemies" };
                 let el =
                     clickable("esub_players_diplomacy_cell", label, picture, Message::ToggleDiplomacy(cell.control));
@@ -2200,21 +2258,22 @@ impl EditorSubscreensScreen {
                     })
                     .into()
             };
-            layers.push(place(600.0, 100.0, 175.0, 12.0, med_label(opt.unit_limit_label.as_str(), 175.0, 12.0)));
+            layers.push(place(600.0, 100.0, 175.0, 14.0, med_label(opt.unit_limit_label.as_str(), 175.0, 14.0)));
             let unit_limit =
                 horiz_slider(CTL_OPT_UNIT_LIMIT, 600.0, 125.0, opt.unit_limit_value, (100, 1200), opt.unit_limit_thumb);
-            layers.push(place(600.0, 113.0, 125.0, 20.0, unit_limit));
-            layers.push(place(726.0, 113.0, 50.0, 12.0, med_label(opt.unit_limit_text.as_str(), 50.0, 12.0)));
-            layers.push(place(600.0, 134.0, 125.0, 12.0, med_label(opt.per_player_label.as_str(), 125.0, 12.0)));
-            layers.push(place(726.0, 134.0, 50.0, 12.0, med_label(opt.per_player_text.as_str(), 50.0, 12.0)));
-            layers.push(place(600.0, 151.0, 175.0, 12.0, med_label(opt.wonders_label.as_str(), 175.0, 12.0)));
+            layers.push(place(600.0, 114.0, 125.0, 20.0, unit_limit));
+            layers.push(place(725.0, 114.0, 50.0, 14.0, med_label(opt.unit_limit_text.as_str(), 50.0, 14.0)));
+            layers.push(place(600.0, 134.0, 125.0, 14.0, med_label(opt.per_player_label.as_str(), 125.0, 14.0)));
+            layers.push(place(725.0, 134.0, 50.0, 14.0, med_label(opt.per_player_text.as_str(), 50.0, 14.0)));
+            layers.push(place(600.0, 152.0, 175.0, 14.0, med_label(opt.wonders_label.as_str(), 175.0, 14.0)));
             let wonders = horiz_slider(CTL_OPT_WONDERS, 600.0, 125.0, opt.wonders_value, (0, 6), opt.wonders_thumb);
-            layers.push(place(600.0, 164.0, 125.0, 20.0, wonders));
-            layers.push(place(726.0, 164.0, 50.0, 12.0, med_label(opt.wonders_text.as_str(), 50.0, 12.0)));
+            layers.push(place(600.0, 166.0, 125.0, 20.0, wonders));
+            layers.push(place(725.0, 166.0, 50.0, 14.0, med_label(opt.wonders_text.as_str(), 50.0, 14.0)));
 
-            // 5 option checkboxes (`0x166..0x169, 0x17c`: x=600, y=189 + k*25, w=175, h=20)
+            // 5 option checkboxes (`0x166..0x169, 0x17c`: x=600, each 5 below the one before: y=190 + k*24, w=175,
+            // h=20; the labels above are the font's 14 high, each at the one before's bottom + 1, as `make_game_page`)
             for (k, &control) in CTL_OPT_CHECKS.iter().enumerate() {
-                let y = 189.0 + k as f32 * 25.0;
+                let y = 190.0 + k as f32 * 24.0;
                 let caption = opt.check_labels[k].as_str();
                 let rect = Rectangle { x: 0.0, y: 0.0, width: 175.0 * sx, height: 20.0 * sy };
                 let bg_row = container(
@@ -3259,15 +3318,18 @@ impl EditorSubscreensScreen {
 
         let row_h = (17.0 * sy).max(12.0);
         let tech_list_font = self.fonts.get(super::toolkit_text::Face::Sans, 14, false);
-        let hidden_sb = scrollable::Direction::Vertical(scrollable::Scrollbar::hidden());
-        let tech_list_box = |title: &'a str,
+        let tech_list_box = |control: u32,
+                             title: &'a str,
                              items: &'a [String],
                              selected: Option<usize>,
                              probe_key: &'static str,
                              on_select: fn(usize) -> Message|
          -> Element<'a, Message, R> {
             let mut rows = column![].spacing(0.0).width(Length::Fill);
-            for (idx, item) in items.iter().enumerate() {
+            // the toolkit list's window (its display line on): the scroll bar's
+            let scroll = self.snapshot.list_scroll.get(&control);
+            let window = scroll.map(|s| s.window(items.len())).unwrap_or(0..items.len());
+            for (idx, item) in items.iter().enumerate().skip(window.start).take(window.len()) {
                 let is_sel = selected == Some(idx) && idx > 0;
                 let item_lbl: Element<'a, Message, R> = if let Some(ref tf) = tech_list_font {
                     let mut glyphs = Vec::new();
@@ -3301,31 +3363,31 @@ impl EditorSubscreensScreen {
                     });
                 rows = rows.push(row_btn);
             }
-            let inner = container(scrollable(rows).direction(hidden_sb).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dark_bg)),
-                    border: Border::default(),
-                    ..container::Style::default()
+            let inner =
+                container(rows.height(Length::Fill)).width(Length::Fill).height(Length::Fill).style(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    }
                 });
             let list_bevel = theme::bevel_frame(inner.into(), 3.0, true);
             let sb_track = theme::bevel_frame(Space::new().width(Length::Fill).height(Length::Fill).into(), 3.0, true);
-            let sb = column![
-                image::Image::new(self.assets.chrome.scroll_up_normal.clone())
-                    .width(Length::Fixed(20.0))
-                    .height(Length::Fixed(20.0))
-                    .content_fit(ContentFit::Fill),
-                image::Image::new(self.assets.chrome.scroll_thumb.clone())
-                    .width(Length::Fixed(20.0))
-                    .height(Length::Fixed(20.0))
-                    .content_fit(ContentFit::Fill),
-                container(sb_track).width(Length::Fixed(21.0)).height(Length::Fill),
-                image::Image::new(self.assets.chrome.scroll_down.clone())
-                    .width(Length::Fixed(20.0))
-                    .height(Length::Fixed(20.0))
-                    .content_fit(ContentFit::Fill),
-            ]
+            let art = scroll::BarArt {
+                up: &self.assets.chrome.scroll_up_normal,
+                thumb: &self.assets.chrome.scroll_thumb,
+                down: &self.assets.chrome.scroll_down,
+            };
+            let bar = scroll::view_bar(art, control, scroll, (20.0, 443.0 * sy), 77.0, (sx, sy), Message::ListScroll);
+            let sb = Stack::with_children(vec![
+                column![
+                    Space::new().width(Length::Fixed(21.0)).height(Length::Fixed(20.0 * sy)),
+                    container(sb_track).width(Length::Fixed(21.0)).height(Length::Fill),
+                    Space::new().width(Length::Fixed(21.0)).height(Length::Fixed(20.0 * sy)),
+                ]
+                .into(),
+                bar,
+            ])
             .width(Length::Fixed(21.0))
             .height(Length::Fill);
             let list_box = Stack::with_children(vec![
@@ -3334,7 +3396,12 @@ impl EditorSubscreensScreen {
             ])
             .width(Length::Fill)
             .height(Length::Fill);
-            ProbeWrap::new(probe_key, title.to_string(), list_box).into()
+            ProbeWrap::new(
+                probe_key,
+                title.to_string(),
+                scroll::with_wheel(list_box.into(), control, Message::ListScroll),
+            )
+            .into()
         };
 
         // 2 tech lists (`0x154` at x=245, `0x155` at x=545; y=74, 250x450)
@@ -3344,6 +3411,7 @@ impl EditorSubscreensScreen {
             250.0,
             450.0,
             tech_list_box(
+                CTL_TECH_ENABLED_LIST,
                 self.snapshot.tech_enable_label.as_str(),
                 &self.snapshot.tech_enabled_items,
                 self.snapshot.tech_enabled_selection,
@@ -3357,6 +3425,7 @@ impl EditorSubscreensScreen {
             250.0,
             450.0,
             tech_list_box(
+                CTL_TECH_DISABLED_LIST,
                 self.snapshot.tech_disable_label.as_str(),
                 &self.snapshot.tech_disabled_items,
                 self.snapshot.tech_disabled_selection,
@@ -3494,6 +3563,21 @@ pub fn dropdown_click_catcher<'a, M: Clone + 'a, R: UiRenderer + 'a>(close: M) -
         .into()
 }
 
+/// `content` with the pointer's moves reported in design pixels (the toolkit form's mouse location: its controls'
+/// mouse-over and its help label follow the pointer as on the toolkit's screen).
+pub(super) fn pointer_layer<'a, M: Clone + 'a, R: UiRenderer + 'static>(
+    content: Element<'a, M, R>,
+    scale: (f32, f32),
+    moved: impl Fn(i32, i32) -> M + 'a,
+) -> Element<'a, M, R> {
+    mouse_area(content)
+        .on_move(move |p| {
+            let d = slider::design_point(p, scale);
+            moved(d.x as i32, d.y as i32)
+        })
+        .into()
+}
+
 /// `shown` made a click target (a toolkit control the click goes to), probed as `key` with `label`.
 fn clickable<'a, R: UiRenderer + 'a>(
     key: &'static str,
@@ -3594,6 +3678,14 @@ pub mod slider;
 /// The toolkit's control border, drawn as the toolkit draws it (`editor_widgets/border.rs`).
 #[path = "editor_widgets/border.rs"]
 pub mod border;
+
+/// The editor lists' scroll bars (`editor_widgets/scroll.rs`).
+#[path = "editor_widgets/scroll.rs"]
+pub mod scroll;
+
+/// The editor form's help label (`editor_widgets/help.rs`).
+#[path = "editor_widgets/help.rs"]
+pub mod help;
 
 /// An edit box: the box `shown` (its text laid out the toolkit's way) under a text input as high as the box
 /// (`height`, logical pixels) that takes the typing. The input draws nothing of its own; each change goes to the

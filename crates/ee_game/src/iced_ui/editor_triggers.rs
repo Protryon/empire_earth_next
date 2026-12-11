@@ -20,7 +20,7 @@ use ee_iced::{
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
-use super::editor_subscreens::{self, slider::EditorSliderInput};
+use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, CTL_TAB_BASE, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
@@ -567,6 +567,10 @@ pub trait EditorTriggersHost {
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         MinimapSnapshot::default()
     }
+    /// The editor form's help label as the toolkit shows it (none while hidden).
+    fn help_popup(&mut self) -> Option<HelpPopup> {
+        None
+    }
 }
 
 /// Immutable snapshot of the Scenario Editor Trigger / Condition / Effect / Action workbench.
@@ -635,6 +639,8 @@ pub struct Snapshot {
     pub area_props: Vec<PropertyRow>,
     pub has_live_entries: bool,
     pub status_text: String,
+    /// The editor form's help label, while it shows.
+    pub help_popup: Option<HelpPopup>,
     pub minimap: MinimapSnapshot,
 }
 
@@ -828,6 +834,7 @@ impl Snapshot {
         });
         let area_props = read_area_props(area_rect, area_point, area_flags);
 
+        let help_popup = host.help_popup();
         let status_text = {
             let load = host.label_text(CTL_LOAD_TEXT);
             if !load.is_empty() {
@@ -897,6 +904,7 @@ impl Snapshot {
             area_props,
             has_live_entries,
             status_text,
+            help_popup,
             minimap: host.minimap(169.84, 169.84),
         }
     }
@@ -1334,6 +1342,8 @@ pub enum Action {
     SliderDragTo { control: u32, x: i32, y: i32 },
     /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
     SliderReleaseAt { control: u32, x: i32, y: i32 },
+    /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
+    PointerAt { x: i32, y: i32 },
 }
 
 /// Messages produced by the Trigger / Condition / Effect / Action sub-dialog widgets.
@@ -1397,6 +1407,12 @@ pub enum Message {
         x: i32,
         y: i32,
     },
+    /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
+    /// mouse-over and its help label (`UIForm::UpdateMouseLocation`).
+    PointerMoved {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Converts a fractional `[left, top, right, bottom]` rectangle into logical pixels at `size`.
@@ -1430,6 +1446,8 @@ pub struct EditorTriggersScreen {
     action_category: Option<String>,
     action_filter: String,
     open_combo: Option<u32>,
+    /// The help label's font (the toolkit's text layout).
+    fonts: super::toolkit_text::FontCache,
 }
 
 impl EditorTriggersScreen {
@@ -1441,6 +1459,7 @@ impl EditorTriggersScreen {
             action_category: None,
             action_filter: String::new(),
             open_combo: None,
+            fonts: super::toolkit_text::FontCache::default(),
         }
     }
 
@@ -1521,6 +1540,7 @@ impl EditorTriggersScreen {
         self.snapshot.area_is_rectangle = snapshot.area_is_rectangle;
         self.snapshot.area_props = snapshot.area_props;
         self.snapshot.status_text = snapshot.status_text;
+        self.snapshot.help_popup = snapshot.help_popup;
         if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
             self.snapshot.minimap = snapshot.minimap;
         }
@@ -1749,6 +1769,7 @@ impl EditorTriggersScreen {
                 self.open_combo = None;
                 vec![Action::SliderDragTo { control, x, y }]
             }
+            Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::SliderRelease { control, x, y } => {
                 self.open_combo = None;
                 vec![Action::SliderReleaseAt { control, x, y }]
@@ -2303,7 +2324,16 @@ impl EditorTriggersScreen {
             self.push_open_combo_dropdown::<R>(&mut layers, open_id, sx, sy, font, text_sz);
         }
 
-        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
+        // 10. The form's help label over everything (the toolkit's tool tip)
+        if let Some(help) = &self.snapshot.help_popup {
+            layers.push(help.view::<Message, R>(&self.fonts, (sx, sy)));
+        }
+
+        editor_subscreens::pointer_layer(
+            Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into(),
+            (sx, sy),
+            |x, y| Message::PointerMoved { x, y },
+        )
     }
 
     fn push_live_detail_controls<'a, R: UiRenderer + 'static>(

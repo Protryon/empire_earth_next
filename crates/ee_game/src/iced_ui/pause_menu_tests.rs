@@ -47,8 +47,8 @@ impl FakeOptionsHost {
 
 impl OptionsHost for FakeOptionsHost {
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
-        use crate::screens::main_game_options::*;
         use crate::iced_ui::nav::HotKey;
+        use crate::screens::main_game_options::*;
         let m = &mut self.model;
         match op {
             crate::screens::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
@@ -132,7 +132,11 @@ fn set_texts_clears_hover_and_updates_mode() {
 #[test]
 fn texts_read_single_player_host() {
     let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened();
-    assert_eq!(model.hot_key(1, crate::iced_ui::nav::HotKey::NO_MODIFIER), Some(EE_SCREENS_GO_RETURN_TO_GAME), "Escape returns to the game");
+    assert_eq!(
+        model.hot_key(1, crate::iced_ui::nav::HotKey::NO_MODIFIER),
+        Some(EE_SCREENS_GO_RETURN_TO_GAME),
+        "Escape returns to the game"
+    );
     assert_eq!(model.trigger(10), Some(EE_SCREENS_GO_EXIT));
     assert_eq!(model.trigger(7), Some(EE_SCREENS_GO_SAVE_GAME), "the host saves");
     assert_eq!(t.labels[0], "S7129");

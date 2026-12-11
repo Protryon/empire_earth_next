@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::super::editor_subscreens::help::HelpPopup;
+use super::super::editor_subscreens::scroll::{ListScroll, ListScrollCall};
 use super::*;
 use crate::screens::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
 use ee_iced::{Rgba, TreeNode};
@@ -27,6 +29,9 @@ struct FakeEditorHost {
     /// The shown controls' rectangles, texts, lines and checks (`controls`).
     controls: Vec<DetailControl>,
     thumbs: BTreeMap<u32, [i32; 4]>,
+    rotation: u32,
+    scrolls: BTreeMap<u32, ListScroll>,
+    help: Option<HelpPopup>,
 }
 
 fn ctl(id: u32, kind: DetailControlKind, rect: [f32; 4], text: &str) -> DetailControl {
@@ -188,6 +193,18 @@ impl ScenarioEditorHost for FakeEditorHost {
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
         self.thumbs.get(&control).copied()
+    }
+
+    fn unit_rotation(&mut self) -> u32 {
+        self.rotation
+    }
+
+    fn list_scroll(&mut self, control: u32) -> Option<ListScroll> {
+        self.scrolls.get(&control).copied()
+    }
+
+    fn help_popup(&mut self) -> Option<HelpPopup> {
+        self.help.clone()
     }
 }
 
@@ -428,7 +445,7 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui.click("Large").expect("brush size button found");
     ui.click("Deep Ocean").expect("terrain palette item found");
-    let mut msgs: Vec<Message> = ui.into_messages().collect();
+    let mut msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
 
     let mut ui2: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -436,7 +453,7 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
     ui2.simulate(ee_iced::events::click_at(save_center));
     ui2.point_at(tech_center);
     ui2.simulate(ee_iced::events::click_at(tech_center));
-    msgs.extend(ui2.into_messages());
+    msgs.extend(ui2.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })));
     assert!(msgs.contains(&Message::SelectBrushSize(3)), "expected brush size 3: {msgs:?}");
     assert!(msgs.contains(&Message::SelectTerrain(1)), "expected terrain 1: {msgs:?}");
     assert!(msgs.contains(&Message::Toolbar(ToolbarAction::Save)), "expected Save: {msgs:?}");
@@ -581,6 +598,10 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
                 ) {
                     continue;
                 }
+                // a list's scroll bar lies over its list's right edge, as the toolkit's bar does
+                if ka.starts_with("list_scroll_") || kb.starts_with("list_scroll_") {
+                    continue;
+                }
                 let (a, b) = (probed[i].bounds, probed[j].bounds);
                 let overlaps = a.x < b.x + b.width - 1.5
                     && a.x + a.width > b.x + 1.5
@@ -641,7 +662,7 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui_vis.point_at(chk_vis.bounds.center());
     ui_vis.simulate(ee_iced::events::click_at(chk_vis.bounds.center()));
-    let msgs: Vec<Message> = ui_vis.into_messages().collect();
+    let msgs: Vec<Message> = ui_vis.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::ToggleHideUi]);
 
     // 2. Dispatching ToggleHideUi emits Action::TriggerControl(CTL_HIDE_UI_CHECKBOX); host updates & refresh_snapshot keeps ui_hidden=true.
@@ -662,7 +683,10 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui_hid.point_at(probed_hid[0].bounds.center());
     ui_hid.simulate(ee_iced::events::click_at(probed_hid[0].bounds.center()));
-    assert_eq!(ui_hid.into_messages().collect::<Vec<_>>(), vec![Message::ToggleHideUi]);
+    assert_eq!(
+        ui_hid.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect::<Vec<_>>(),
+        vec![Message::ToggleHideUi]
+    );
 
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::TriggerControl(CTL_HIDE_UI_CHECKBOX)]);
     host.ui_hidden = false;
@@ -791,7 +815,7 @@ fn simulator_clicks_the_map_tab_and_picks_a_size() {
     click_at(&mut ui, Point::new(60.0, 646.0));
     click_at(&mut ui, Point::new(150.0, 640.0));
     click_at(&mut ui, Point::new(100.0, 709.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(
         msgs,
         vec![
@@ -810,7 +834,7 @@ fn simulator_clicks_the_map_tab_and_picks_a_size() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     click_at(&mut ui, Point::new(160.0, top + 2.0 + 2.0 * 17.0 + 8.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::SelectComboLine { control: CTL_MAP_WIDTH, line: 2 }]);
 }
 
@@ -828,7 +852,7 @@ fn simulator_drags_the_elevation_slider_and_clicks_the_units_tab() {
     ui.point_at(Point::new(306.0, 690.0));
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: Point::new(306.0, 690.0) })]);
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::ButtonReleased(iced_core::mouse::Button::Left))]);
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(msgs, vec![Message::SliderDrag { control: CTL_ELEV_SLIDER, x: 306, y: 685 }]);
 
     let mut host = FakeEditorHost::sample();
@@ -840,7 +864,7 @@ fn simulator_drags_the_elevation_slider_and_clicks_the_units_tab() {
     click_at(&mut ui, Point::new(60.0, 81.0));
     click_at(&mut ui, Point::new(170.0, 78.0));
     click_at(&mut ui, Point::new(80.0, 12.0));
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
     assert_eq!(
         msgs,
         vec![
@@ -891,4 +915,110 @@ fn wide_window_tiles_the_panel_and_keeps_the_controls_places() {
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), wide, screen.view::<Cpu>(wide));
     check_snapshot(&mut ui, "scenario_editor_map_wide");
+}
+
+// ---- P3-5c: the rotation button, the lists' scroll bars, the help label
+
+fn units_host() -> FakeEditorHost {
+    let mut host = FakeEditorHost::sample();
+    host.active_tab = 3;
+    host.lists.insert(CTL_UNIT_LIST, (0..60).map(|i| format!("Unit {i}")).collect());
+    host
+}
+
+#[test]
+fn the_rotation_button_steps_the_toolkits_and_draws_its_step() {
+    let mut host = units_host();
+    host.rotation = 3;
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(screen.snapshot().unit_rotation, 3);
+    assert_eq!(screen.update(Message::Rotate { back: false }), vec![Action::RotateStep(1)]);
+    assert_eq!(screen.snapshot().unit_rotation, 4);
+    assert_eq!(screen.update(Message::Rotate { back: true }), vec![Action::RotateStep(-1)]);
+    screen.update(Message::Rotate { back: true });
+    screen.update(Message::Rotate { back: true });
+    screen.update(Message::Rotate { back: true });
+    screen.update(Message::Rotate { back: true });
+    assert_eq!(screen.snapshot().unit_rotation, 7, "back from 0 wraps to 7");
+}
+
+#[test]
+fn simulator_rotates_with_either_button_and_scrolls_the_unit_list() {
+    theme::load_test_fonts();
+    let mut host = units_host();
+    host.scrolls
+        .insert(CTL_UNIT_LIST, ListScroll { top: 10, shown: 39, thumb: Some([192, 160, 211, 179]), track_top: None });
+    let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    // the rotation button (500, 633, 50 x 50): a left and a right click
+    ui.point_at(Point::new(525.0, 658.0));
+    ui.simulate([
+        iced_core::Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Left)),
+        iced_core::Event::Mouse(iced_core::mouse::Event::ButtonReleased(iced_core::mouse::Button::Left)),
+        iced_core::Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Right)),
+        iced_core::Event::Mouse(iced_core::mouse::Event::ButtonReleased(iced_core::mouse::Button::Right)),
+    ]);
+    // the unit list's bar (x 191.. at 1024 x 768): its down arrow, the first shown line (line 10), the wheel
+    click_at(&mut ui, Point::new(200.0, 595.0));
+    click_at(&mut ui, Point::new(60.0, 133.0));
+    ui.point_at(Point::new(100.0, 300.0));
+    ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::WheelScrolled {
+        delta: iced_core::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    })]);
+    let msgs: Vec<Message> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
+    assert_eq!(
+        msgs,
+        vec![
+            Message::Rotate { back: false },
+            Message::Rotate { back: true },
+            Message::ListScroll(ListScrollCall::Step { control: CTL_UNIT_LIST, by: 1 }),
+            Message::SelectUnit(10),
+            Message::ListScroll(ListScrollCall::Wheel { control: CTL_UNIT_LIST, by: 1 }),
+        ]
+    );
+}
+
+#[test]
+fn the_list_scroll_reaches_the_toolkit_and_hidden_bars_draw_nothing() {
+    let mut host = units_host();
+    host.active_tab = 2;
+    host.scrolls.insert(CTL_TERRAIN_TYPE_LIST, ListScroll { top: 1, shown: 5, thumb: None, track_top: None });
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(screen.snapshot().list_scroll[&CTL_TERRAIN_TYPE_LIST].top, 1);
+    let call = ListScrollCall::Drag { control: CTL_TERRAIN_COLOR_LIST, x: 560, y: 650 };
+    assert_eq!(screen.update(Message::ListScroll(call.clone())), vec![Action::ListScroll(call)]);
+}
+
+#[test]
+fn the_help_label_draws_over_the_editor() {
+    theme::load_test_fonts();
+    let mut host = units_host();
+    host.rotation = 5;
+    host.help = HelpPopup::new([520, 665, 700, 680], "Rotate the selected units");
+    host.scrolls
+        .insert(CTL_UNIT_LIST, ListScroll { top: 10, shown: 39, thumb: Some([192, 160, 211, 179]), track_top: None });
+    let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert!(screen.snapshot().help_popup.is_some());
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    check_snapshot(&mut ui, "scenario_editor_units_rotated_scrolled_help");
+}
+
+#[test]
+fn the_pointer_is_the_toolkit_forms_mouse_location() {
+    theme::load_test_fonts();
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut units_host()));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    let at = Point::new(300.5, 640.9);
+    ui.point_at(at);
+    ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: at })]);
+    let msgs: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(msgs, vec![Message::PointerMoved { x: 300, y: 640 }]);
+    assert_eq!(screen.update(Message::PointerMoved { x: 300, y: 640 }), vec![Action::PointerAt { x: 300, y: 640 }]);
+    // the pointer's move leaves an open drop-down open
+    screen.update(Message::ToggleCombo(CTL_PLAYER_COMBO));
+    screen.update(Message::PointerMoved { x: 1, y: 1 });
+    assert_eq!(screen.open_combo(), Some(CTL_PLAYER_COMBO));
 }

@@ -44,6 +44,27 @@ fn unhex(s: &str) -> Vec<u8> {
 
 const GOLDEN: &str = include_str!("../golden_ui_thread.txt");
 
+/// 0x407's recorded compares of the current form with the lobby's, the single player load screen's and the scenario
+/// intro's forms (`CURRENT_FORM`, then `FORM_BY_ID` of each until one matched) as the switch asks them now: each form
+/// by its id (`CURRENT_FORM_IS`, answered with the recorded comparison), the scenario intro being a screen of the
+/// screen stack, no form.
+fn current_form_compares(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
+    let mut current = None;
+    recorded
+        .into_iter()
+        .filter_map(|o| match o {
+            [op, ..] if op == EE_SCREENS_UI_OP_CURRENT_FORM as i64 && current.is_none() => {
+                current = Some(o[4]);
+                None
+            }
+            [op, id, _, _, form] if op == EE_SCREENS_UI_OP_FORM_BY_ID as i64 && matches!(id, 26 | 13 | 19) => {
+                Some([EE_SCREENS_UI_OP_CURRENT_FORM_IS as i64, id, 0, 0, (current == Some(form)) as i64])
+            }
+            o => Some(o),
+        })
+        .collect()
+}
+
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message and per window event (one sequence: the statics carry
 /// over), the new host's ops and answers; the driver checked them against the original's calls. The play-movie
 /// (0x41c) and movie-done (0x41d) messages' ops were taken out when movies left the game (2026-11-17): nothing
@@ -57,7 +78,11 @@ fn golden_ui_thread() {
         let head: Vec<&str> = parts.next().unwrap().split(' ').collect();
         let rest: Vec<&str> = parts.collect();
         let event = head[0] == "E";
-        let mut h = Replay { event, ops: ops(&rest), at: 0, line: k + 1 };
+        let mut recorded = ops(&rest);
+        if !event && head[1] == "1031" {
+            recorded = current_form_compares(recorded);
+        }
+        let mut h = Replay { event, ops: recorded, at: 0, line: k + 1 };
         if !event {
             handle_message(&mut h, head[1].parse().unwrap(), head[2].parse().unwrap(), head[3].parse().unwrap());
             messages += 1;

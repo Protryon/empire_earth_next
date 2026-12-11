@@ -63,6 +63,16 @@ pub(crate) enum ControlCall<'a> {
     ClearHotKeys,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
+    /// a background's `SetVisibility` (the control is the background's id)
+    BackgroundVisible(bool),
+    /// an entity group's `Enable` / `Disable` (the control is the group)
+    GroupEnabled(bool),
+    /// the form's `SetTabStop(stop)` (the control is unused)
+    TabStop(u32),
+    /// a text label's `DeleteArray`, `GetLineCount` and `SetStartingDisplayLine(line)`
+    LabelClear,
+    LabelLineCount,
+    LabelStartLine(u32),
 }
 
 /// The answer of a [`ControlCall`].
@@ -149,6 +159,27 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             m.remove_backdrop();
             (Value(0), None)
         }
+        ControlCall::BackgroundVisible(visible) => {
+            m.set_background_visible(control, visible);
+            (Value(0), None)
+        }
+        ControlCall::GroupEnabled(enabled) => {
+            m.set_group_enabled(control, enabled);
+            (Value(0), None)
+        }
+        ControlCall::TabStop(stop) => {
+            m.set_tab_stop(stop);
+            (Value(0), None)
+        }
+        ControlCall::LabelClear => {
+            m.label_clear(control);
+            (Value(0), None)
+        }
+        ControlCall::LabelLineCount => (Value(m.label_line_count(control)), None),
+        ControlCall::LabelStartLine(line) => {
+            m.set_label_start_line(control, line);
+            (Value(0), None)
+        }
     }
 }
 
@@ -156,7 +187,12 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
 /// decoded as the toolkit's map background finds and decodes its own).
 pub(crate) fn model_set_backdrop(form: u32, file: &[u8]) {
     let picture = crate::screens::tk_direct::map_picture(file);
-    crate::iced_ui::with_nav_model(form, |m| m.set_backdrop(picture));
+    crate::iced_ui::with_nav_model(form, |m| m.set_backdrop(file, picture));
+}
+
+/// The file of the map backdrop of the model-backed screen of form `form`, if it has one.
+pub(crate) fn model_backdrop_file(form: u32) -> Option<Vec<u8>> {
+    crate::iced_ui::with_nav_model(form, |m| m.backdrop_file().map(<[u8]>::to_vec)).flatten()
 }
 
 impl ControlAnswer {

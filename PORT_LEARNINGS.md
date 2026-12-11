@@ -47063,6 +47063,47 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **A model-backed screen has no toolkit control to `clickevent`.** After p3-0 the game tools has no form 9 controls;
   the editor exercise's `screen_click` iclicks the screen's iced button for model-backed screens.
 
+## The iced editor's parity follow-ups: help label, scroll bars, rotation; a tab that never switched the toolkit's page (p3-5c, 2026-12-11)
+
+- **The toolkit's page must follow the iced page.** The Players tab's iced page buttons checked the tab radio with
+  `EeUiButtonCall::RadioCheck`, the toolkit's non-virtual check: the radio was checked, but `EESETab`'s `Check()`
+  override (which runs `SelectPage`) never ran, so the toolkit stayed on Player Page 1 under every iced page. Nothing
+  showed it until the help label: the form's hit test (`form::hit`, by enabled group) found page 1's edit boxes
+  under the options page's diplomacy pair, so the toolkit's mouse-over and help were another control's. The bridge
+  now calls the shell's own `Check` (`shells_ffi::virt_of_f(.., EE_SCREENS_SV_CHECK, ..)`: the page, then the
+  radio). `ctlslots::slot_of(.., Check)` does not reach a shell (the shell map has no `Check` slot), and calling
+  the slot after a `RadioCheck` left two tab radios checked, which read back as page 1. Debug by logging the form's
+  `MouseOverControl` id and rectangle, not by looking at the iced picture.
+- **The help label is the toolkit form's.** `EEUIFScenarioEditor`'s control 0x10: shown by the form's tool tips
+  after the pointer rests 600 ms on a control with help, or at once by `UpdateHelpString` (the diplomacy button's
+  click). iced draws it from the label's display mode, rectangle and text (`editor_widgets/help.rs`), and forwards
+  its pointer to the form (`UpdateMouseLocation`, a `mouse_area::on_move` layer over the screen), so the form's
+  mouse-over follows the iced pointer. Run B now also shows the tab buttons' help ("Elevation") the run A captures
+  showed.
+- **A diplomacy button is blank until clicked.** `EESEUIBDiplomacy` gets its bitmaps from `EESEDiplomacyShow`, run by
+  its `ButtonUp`; iced keeps the clicked pairs and draws only those.
+- **List scroll bars are the toolkit's.** The list's window (`DisplayLine`, `NumberLinesDisplayed`), the bar's
+  display mode and its slider's `ThumbRectangle` are read each pump; the arrows call the bar's `IncrementBy(±1)`,
+  the thumb drags with `DragTo` / `ButtonUpAt`, the wheel calls `MouseWheelTurned` (`editor_widgets/scroll.rs`). A
+  multi-line edit box's bar is a part of the box, not a form control: `EeUiEditCall::ScrollBar`,
+  `ScrollBarVisible` and `VisibleLineCount` (new) and `direct::edit_lines` expose it; while the lines overflow the
+  box widens over its bar (`CheckScrollBar`). The campaign description draws the box's own wrapped lines from the
+  bar's value.
+- **The rotation button.** `EEUIFSEBRotation` turns on `ButtonUp` in the direction its left or right press set;
+  `SKOP_ROTATION_STEP` sets the direction and runs the button-up, `SKOP_ROTATION_INDEX` reads the step (even: the
+  straight arrow, odd: the diagonal one, turned by `(r >> 1)` quarter turns).
+- **A forwarded pointer moves the reference captures.** Once the iced pointer reaches the toolkit form, a harness
+  iclick moves the toolkit's mouse to the widget's centre, so its mouse-over, help label and the frame's drawn cursor
+  differ from the frozen run A (whose tab changes were scripted, its clicks at other points). The harness puts the
+  toolkit's pointer back where run A's is (`editor_pointer_back`); moving it over the hidden editor's panels shows
+  them again, so the hide-UI box is not touched while hidden. Measure a row's drift against frozen B per 32-pixel
+  cell (closer to or further from A) before calling it iced's: one drawn cursor is 0.04% of the frame.
+- **Toolkit rectangles hold their last pixel.** A label made 22 x 22 draws 23 x 23, and rows placed at the one
+  before's bottom + 5 step by 24, not 25 (`make_game_page`); the iced options page was a pixel off on every row.
+- **The Simulator and `on_move`.** A `CursorMoved` event alone does not move the Simulator's cursor: `point_at` first.
+  A pointer layer over a whole screen makes every simulated click also report the move, so the screens' tests drop
+  `PointerMoved` from their message lists.
+
 ## The lobby's dialogs asked instead of run: begin_dialog and the answer (p3-6c, 2026-12-10)
 
 - Problem: every lobby dialog ran a nested `WindowManager::message_loop` (`DoDialog`) and its caller carried on
@@ -47340,3 +47381,44 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   keeps both counts flat.
 - **Python on Windows writes CR LF.** A script that rewrites a source with `open(p, 'w')` turns every line ending
   into CR LF (the diff shows the whole file changed); open with `newline=''`.
+
+## AccountLogic's flows as continuations; the LAN join's race read from the screen (p3-6g, 2026-12-11)
+
+- The plain LAN join's intermittent gate failure was the harness's: one Join click while the iced Join was still
+  disabled (the lobby listed the host's game, but not yet as joinable). A retry or a longer sleep only hides it; the
+  fix reads the state that decides it. The fixture's `iced_lan selected <0|1> joinable <0|1>` is the LAN screen's
+  own selection and Join after its last frame (the runtime's top screen, published with the frame like `iced_help`),
+  and the harness clicks Join only when both are 1. Any harness click on a widget that can be disabled wants the
+  same: read the screen's enabled state, not the lobby's list (the lobby's own list showed `sel -1` throughout).
+- A flow with a question in its middle splits at the question: what came before runs as it did; what came after
+  becomes a method (`login_accepted`, `create_account_accepted`) called at once by a driver's world and from the
+  continuation in the game. The continuation finds the logic again (`lobbyprv::account`) rather than capturing it.
+- Objects a continuation still reads after the handler has returned must be held: the login and create account
+  events are delivered with a reference only for the delivery, so the flow takes its own (`HeldEvent`); the
+  `...New` ops answer a held reference, adopted by `HeldOp` and given back when the continuation ends, even when
+  the lobby has gone and the continuation does nothing.
+- Trap: a value fetched before the split (the AuthContext) must not be fetched again on a driver's path, or the
+  golden gains an op; in the game it is fetched again after the wait instead of keeping its address.
+- The census: a helper with a parameter named `op: isize` counts as an integer dispatcher even when it is an object.
+  Giving it the typed holder (`HeldOp`) is the fix, not a rename.
+- Removing op variants from an enum whose numbers goldens and hosts know: give the survivors explicit discriminants
+  and pin them in a test (`the_ops_after_the_removed_ones_keep_their_numbers`).
+
+
+## The scenario intro made model-backed (p3-1b, 2026-12-11)
+
+- **A form compared by pointer is a form id now.** The UI thread's 0x407 chose between swapping the splash in and
+  pushing it by comparing the current form with form 19's pointer; the in-game intro (`EEDisplayScenarioIntro`)
+  returned when `GetFormByID(19)` was NULL and opened the form by pointer. With no form 19 the first never matches
+  and the second never opens. Both ask by form id now (`CURRENT_FORM_IS`, the screens' `OPEN_FORM` / `SWITCH`), which
+  the screen stack answers for a model-backed screen.
+- **A golden of the old compare stays.** `golden_ui_thread.txt` recorded 0x407's `CURRENT_FORM` and `FORM_BY_ID`
+  ops. The file is unchanged: the replay rewrites each 0x407 line's compares into the `CURRENT_FORM_IS` answers they
+  made, so the decision (swap or push) is still pinned against the original's recording.
+- **A close event belongs to the pop.** The toolkit ran a form's close event when it was popped or swapped out; the
+  intro's (`SI_CLOSE`: the briefing's sound stopped, the blinking off, the backdrop dropped) runs in `nav_pop`, which
+  every pop and swap of a model-backed screen goes through.
+- **A label's line count without a renderer.** `GetLineCount` counted the label's wrapped lines; the model counts its
+  text's lines. Only the in-game briefing's scroll to its end read it, and the iced screen scrolls its own text.
+- **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
+  `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.

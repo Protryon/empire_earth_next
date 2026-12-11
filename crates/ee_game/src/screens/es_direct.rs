@@ -326,9 +326,23 @@ pub fn post_pause_information(paused: bool) {
     ui_post(0x427, paused as usize, 0);
 }
 
-/// `gUserInterface->SwitchToForm(form)`.
-pub fn uh_switch_to_form(form: usize) {
-    ui_post(0x414, form, 0);
+/// `gUserInterface->SwitchToForm(GetFormByID(id))`, by the form's id (a model-backed screen goes to the screen
+/// stack: `ui_objects_ffi::screens`).
+pub fn uh_switch_to_form(id: u32) {
+    crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_SWITCH, id, 0);
+}
+
+/// `gUserInterface->OpenForm(GetFormByID(id))`, by the form's id, as [`uh_switch_to_form`].
+pub fn uh_open_form(id: u32) {
+    crate::screens::ui_objects_ffi::screens(crate::screens::menus::EE_SCREENS_OP_OPEN_FORM, id, 0);
+}
+
+/// `gUIManager->GetCurrentForm() == GetFormByID(id)`: the top screen of all is form `id`'s (a model-backed one by its
+/// form id: `toolkit.rs`'s `EE_SCREENS_OP_CURRENT_FORM_IS`).
+pub fn uh_current_form_is(id: u32) -> bool {
+    let null = core::ptr::null_mut();
+    crate::screens::toolkit::op(null, null, crate::screens::save_load::EE_SCREENS_OP_CURRENT_FORM_IS, id, 0, 0, 0)
+        == Some(1)
 }
 
 /// `gUserInterface->PostAction(action)`.

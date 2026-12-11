@@ -670,6 +670,15 @@ fn pop_screen(activate_below: bool) -> bool {
                     crate::screens::civ_builder_ffi::closed(form);
                 }
             }
+            #[cfg(not(test))]
+            if screen == ScreenId::ScenarioIntro {
+                // its close event: the briefing's blinking and sound stopped, the backdrop dropped
+                let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+                crate::screens::scenario_screens_ffi::dispatch(
+                    &mut host,
+                    crate::screens::scenario_screens::EE_SCREENS_SI_CLOSE,
+                );
+            }
             // the screen below activated as `UIManager::Pop` activated the form below: a model-backed one's music, or
             // the toolkit's top form (the main game form resumes the game its leaving paused)
             if activate_below {
@@ -740,18 +749,24 @@ fn toolkit_top_call(member: u32) {
 fn toolkit_top_call(_: u32) {}
 
 /// The campaign scenario selection screen's manager (an `EECampaignFormManager*`), made on first use: the screens'
-/// runtime owns it until the UI manager goes ([`drop_campaign_form_manager`]; the screen is model-backed, so no form
+/// runtime owns it until the UI manager goes ([`drop_form_managers`]; the screen is model-backed, so no form
 /// holds it).
 #[cfg(not(test))]
 pub(crate) fn campaign_form_manager() -> *mut crate::screens::form_managers::EeScreensCampaignForm {
     mailbox(|m| m.campaign_form.get_or_insert_with(crate::screens::form_managers::CampaignManager::new).as_ptr())
 }
 
-/// The campaign scenario selection screen's manager deleted (the UI manager's destructor, which deleted the form
-/// that held it), outside the mailbox's lock.
+/// The scenario intro screen's manager (an `EEUISCIFormManager*`), made on first use, kept as the campaign's is.
 #[cfg(not(test))]
-pub(crate) fn drop_campaign_form_manager() {
-    drop(mailbox(|m| m.campaign_form.take()));
+pub(crate) fn sci_form_manager() -> usize {
+    mailbox(|m| m.intro_form.get_or_insert_with(crate::screens::form_managers::SciManager::new).handle())
+}
+
+/// The campaign scenario selection's and the scenario intro's managers deleted (the UI manager's destructor, which
+/// deleted the forms that held them), outside the mailbox's lock.
+#[cfg(not(test))]
+pub(crate) fn drop_form_managers() {
+    drop(mailbox(|m| (m.campaign_form.take(), m.intro_form.take())));
 }
 
 /// What the fixture reports of model-backed form `form` when it is the top screen of all (the lobby's: its combo

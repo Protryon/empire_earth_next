@@ -24,16 +24,10 @@ pub(crate) fn delete_objects<C: Cpp + ?Sized>(c: &mut C, m: usize) {
     c.sci_sound_null(m);
 }
 
-/// `Get`: the scenario intro form's manager, made and attached on first use.
+/// `Get`: the scenario intro's manager, made on first use (the screens' runtime owns it: the intro screen is
+/// model-backed, so no form holds it).
 pub(crate) fn get<C: Cpp + ?Sized>(c: &mut C) -> usize {
-    let form = c.sci_form();
-    let manager = c.sci_form_manager(form);
-    if manager != 0 {
-        return manager;
-    }
-    let manager = c.sci_new();
-    c.sci_form_set_manager(form, manager);
-    manager
+    c.sci_manager()
 }
 
 /// `OpenMap`: the scenario's map picture (.jpg, else .png) from Scenarios; whether one was found.
@@ -176,14 +170,15 @@ mod tests {
     }
 
     #[test]
-    fn the_manager_is_made_once() {
+    fn the_manager_is_the_runtimes() {
         let mut f = Fake::default();
-        f.answer("sci_form", &[0x10, 0x10]).answer("sci_form_manager", &[0, 0x40]).answer("sci_new", &[0x40]);
+        f.answer("sci_manager", &[0x40, 0x40]);
         assert_eq!(get(&mut f), 0x40);
         assert_eq!(get(&mut f), 0x40);
         assert_eq!(
             f.calls(),
-            "sci_form()\nsci_form_manager(16)\nsci_new()\nsci_form_set_manager(16, 64)\nsci_form()\nsci_form_manager(16)"
+            "sci_manager()
+sci_manager()"
         );
     }
 

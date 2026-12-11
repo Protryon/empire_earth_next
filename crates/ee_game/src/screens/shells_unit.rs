@@ -44,6 +44,13 @@ pub const EE_SCREENS_SKOP_CARGO_ADD: u32 = 0x55;
 pub const EE_SCREENS_SKOP_CARGO_REMOVE: u32 = 0x56;
 /// The rotation button's `GetAngle()` (its `f32` bits).
 pub const EE_SCREENS_SKOP_ROTATION_ANGLE: u32 = 0x57;
+/// The rotation button's `mRotation` (0..7: the straight bitmap for even, the diagonal one for odd, turned by
+/// `mRotation / 2` quarter turns).
+pub const EE_SCREENS_SKOP_ROTATION_INDEX: u32 = 0x58;
+/// A click on the rotation button as its press and release make it: the direction `a` (1 a left press, -1 a right
+/// one), then its `ButtonUp` (the step, the bitmaps, the selection's rotation). An iced button drawn in its place
+/// steps it through this.
+pub const EE_SCREENS_SKOP_ROTATION_STEP: u32 = 0x59;
 
 /// The unit class `a`'s field: `b` 0 `mNameStringID`, 1 `mEpoch`, 2 `mFamily`.
 pub const EE_SCREENS_SH_UNIT_CLASS: u32 = 0x70;
@@ -410,11 +417,16 @@ impl Kind for Rotation {
             _ => c.base(v, a, b, f),
         }
     }
-    fn op(&self, _c: &Ctx, op: u32, _a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        if op == EE_SCREENS_SKOP_ROTATION_ANGLE {
-            i64::from(self.angle().to_bits())
-        } else {
-            0
+    fn op(&self, c: &Ctx, op: u32, a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
+        match op {
+            EE_SCREENS_SKOP_ROTATION_ANGLE => i64::from(self.angle().to_bits()),
+            EE_SCREENS_SKOP_ROTATION_INDEX => i64::from(self.rotation.get()),
+            EE_SCREENS_SKOP_ROTATION_STEP => {
+                self.direction.set(if a < 0 { -1 } else { 1 });
+                c.call(EE_SCREENS_SH_SELF, i64::from(EE_SCREENS_SV_BUTTON_UP), 0);
+                i64::from(self.rotation.get())
+            }
+            _ => 0,
         }
     }
 }
@@ -501,5 +513,17 @@ mod tests {
         assert_eq!(calls[0].3[0], 3.0 * 1.570_796_4);
         assert!(calls.iter().any(|x| x.0 == EE_SCREENS_SH_ROTATE && x.1 == 0 && x.3[0] == 1.570_796_4));
         assert_eq!(r.direction.get(), 0);
+    }
+
+    #[test]
+    fn a_step_sets_the_direction_and_runs_the_buttons_button_up() {
+        let h = Rec { calls: RefCell::new(Vec::new()), answer: |_, _, _| 0 };
+        let c = Ctx { ctl: core::ptr::null_mut(), host: &h };
+        let r = Rotation { bitmaps: Cell::new([1, 2, 3, 4]), rotation: Cell::new(3), direction: Cell::new(0) };
+        assert_eq!(r.op(&c, EE_SCREENS_SKOP_ROTATION_INDEX, 0, 0, &mut [0.0; 4]), 3);
+        r.op(&c, EE_SCREENS_SKOP_ROTATION_STEP, -1, 0, &mut [0.0; 4]);
+        assert_eq!(r.direction.get(), -1, "the press's direction, for the ButtonUp the host runs");
+        let calls = h.calls.borrow();
+        assert!(calls.iter().any(|x| x.0 == EE_SCREENS_SH_SELF && x.1 == i64::from(EE_SCREENS_SV_BUTTON_UP)));
     }
 }

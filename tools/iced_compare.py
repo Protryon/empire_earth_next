@@ -73,6 +73,7 @@ EXPECTED_EDITOR_STATE = {
     'editor-tech-tab': dict(editor_tab=5, editor_players_page=3),
     'editor-players-options': dict(editor_tab=5, editor_players_page=4),
     'editor-players-options-edited': dict(editor_tab=5, editor_players_page=4),
+    'editor-players-options-pair': dict(editor_tab=5, editor_players_page=4),
     'editor-instructions-tab': dict(editor_tab=6),
 }
 
@@ -333,6 +334,7 @@ EXPECTED_MILESTONES = {
         'editor-players-ai-edited',
         'editor-players-options',
         'editor-players-options-edited',
+        'editor-players-options-pair',
         'editor-players-epoch-list',
         'editor-players-page2',
         'editor-players-tab',
