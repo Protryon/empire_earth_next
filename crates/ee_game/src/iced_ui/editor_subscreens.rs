@@ -851,14 +851,14 @@ impl Snapshot {
             unit_limit_thumb,
             wonders_thumb,
             diplomacy_cells: diplomacy_pairs()
-                .filter_map(|(control, row, col)| {
-                    host.is_visible(control).then(|| DiplomacyCell {
-                        control,
-                        row,
-                        col,
-                        allies: host.diplomacy_stance(row as usize - 1, col as usize - 1)
-                            == Some(DiplomaticStance::Ally),
-                    })
+                .filter(|&(control, _, _)| host.is_visible(control))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|(control, row, col)| DiplomacyCell {
+                    control,
+                    row,
+                    col,
+                    allies: host.diplomacy_stance(row as usize - 1, col as usize - 1) == Some(DiplomaticStance::Ally),
                 })
                 .collect(),
         };
@@ -2213,7 +2213,7 @@ impl EditorSubscreensScreen {
             layers.push(place(726.0, 164.0, 50.0, 12.0, med_label(opt.wonders_text.as_str(), 50.0, 12.0)));
 
             // 5 option checkboxes (`0x166..0x169, 0x17c`: x=600, y=189 + k*25, w=175, h=20)
-            for k in 0..5 {
+            for (k, &control) in CTL_OPT_CHECKS.iter().enumerate() {
                 let y = 189.0 + k as f32 * 25.0;
                 let caption = opt.check_labels[k].as_str();
                 let rect = Rectangle { x: 0.0, y: 0.0, width: 175.0 * sx, height: 20.0 * sy };
@@ -2244,7 +2244,7 @@ impl EditorSubscreensScreen {
                 } else {
                     bg_row.into()
                 };
-                let el = check("esub_players_option_check", CTL_OPT_CHECKS[k], opt.check_values[k], el);
+                let el = check("esub_players_option_check", control, opt.check_values[k], el);
                 layers.push(place(600.0, y, 175.0, 20.0, el));
             }
             return;

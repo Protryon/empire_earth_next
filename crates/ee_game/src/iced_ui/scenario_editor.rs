@@ -2334,11 +2334,10 @@ impl ScenarioEditorScreen {
                         })
                         .into(),
                 ));
-                for i in 0..3 {
+                for (i, &control) in UNIT_SORT_RADIOS.iter().enumerate() {
                     let label = self.snapshot.unit_sort_labels[i].as_str();
                     let radio = make_unit_radio(label, self.snapshot.unit_sort_mode == i, 67.0);
-                    let radio =
-                        press_el("se_unit_sort_radio", label, radio, Message::PressControl(UNIT_SORT_RADIOS[i]));
+                    let radio = press_el("se_unit_sort_radio", label, radio, Message::PressControl(control));
                     layers.push(place(145.0, 47.0 + i as f32 * 21.0, 67.0, 20.0, radio));
                 }
 
