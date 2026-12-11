@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 98
-- **Covered by live parity milestone**: 95
+- **Total reachable iced views**: 99
+- **Covered by live parity milestone**: 96
 - **Explicitly excluded (with reason)**: 3
-- **Backed by snapshot golden**: 97/98
+- **Backed by snapshot golden**: 98/99
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -69,6 +69,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `editor_triggers_objects` | `editor_triggers` | — | Scenario Editor — Triggers > Objects Sub-Tab | `iced:editor-triggers-objects` | `editor_triggers_objects` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_triggers_areas` | `editor_triggers` | — | Scenario Editor — Triggers > Areas Sub-Tab | `iced:editor-triggers-areas` | `editor_triggers_areas` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_players_tab` | `editor_subscreens` | — | Scenario Editor — Players Tab (Page 1: Resources & Epochs) | `iced:editor-players-tab` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_epoch_list` | `editor_subscreens` | — | Scenario Editor — Players Tab, an End Epoch List Open | `iced:editor-players-epoch-list` | `editor_subscreens_players_epoch_list` | `editor_subscreens_tests::golden_snapshots_for_open_combo_boxes` |  |
 | `editor_players_page2` | `editor_subscreens` | — | Scenario Editor — Players > Page 2 (Names, Civilizations, CPU/LOS, AI Engine) | `iced:editor-players-page2` | `editor_subscreens_players_page2` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
 | `editor_players_ai` | `editor_subscreens` | — | Scenario Editor — Players > AI Settings Sub-Page | `iced:editor-players-ai` | `editor_subscreens_players_ai` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
 | `editor_players_options` | `editor_subscreens` | — | Scenario Editor — Players > Game Options & Mutual Diplomacy Sub-Page | `iced:editor-players-options` | `editor_subscreens_players_options` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
