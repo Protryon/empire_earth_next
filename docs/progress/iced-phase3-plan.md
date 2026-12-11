@@ -1211,3 +1211,12 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     loop path, the wait filter (`install_lobby_filter`) and `ModalPumpState`: the remaining nested loops (the ping
     wait, the certificate refresh, the DNS status, AccountLogic's question and box, credits, TOU, the routing
     logic's dialogs) still run them.
+  - Checks (Windows, after merging origin/rust 7fa6b0aad, p3-2b): both builds; clippy `-D warnings` and rustfmt clean;
+    the census ratchet PASS (no unsafe, raw pointer or C type added); `gates.sh` GATES PASS (tour; ai-game time-cap,
+    alive_computers [2, 3], classic_lua both; lan-game); `lan_game.py --password-join` PASS;
+    `iced_compare --reference --exercise won` COMPARE PASS, 33/33; workspace tests all pass but ee_render's
+    `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (the known GPU flake; in the full run the ee_render
+    test binary aborted under load, STATUS_STACK_BUFFER_OVERRUN; alone it fails only that test). New tests:
+    ee_won_gui `a_driven_loop_ends_at_its_exit_with_the_result_and_its_reference`, ee_game
+    `the_driven_pass_is_the_pump_at_its_dialog_depth`.
+  - Item 3 (the still-nested leftovers) not started this round.
