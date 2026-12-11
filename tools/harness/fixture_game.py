@@ -1184,7 +1184,7 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
-                'civ_choice', 'civ_builder')
+                'civ_choice', 'civ_builder', 'random_map')
 # The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
 SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
                      (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}
@@ -1731,7 +1731,7 @@ def iced_tour(g, a, summary):
     random_map_combo(g, a, cov, results)
     # disable Allow Custom Civilizations (control 216) so clicking hud_civ_builder in-game opens form 35 (civ-choice)
     if g.state()['checks'].get(216) != 0:
-        seq_cc = g.command(f'check {LOBBY} 216 0')
+        seq_cc = g.command(f'mcheck {LOBBY} 216 0')
         g.wait(lambda s2: s2['command'] >= seq_cc and s2['checks'].get(216) == 0, 'disable custom civs', 30)
         time.sleep(0.5)
     cmd(f'halt {LOBBY} 0 {ICED_HALT_HUD_PT}', ('halted',))
@@ -1749,7 +1749,7 @@ def iced_tour(g, a, summary):
         start_idx = next(idx for idx, w in st_lobby['iced'].items() if w['key'] == 'start_game')
         seq_start = g.command(f'iclick {LOBBY} {start_idx}')
     else:
-        seq_start = g.command(f'click {LOBBY} 10')
+        seq_start = g.command(f'mclick {LOBBY} 10 0')
     st_load = g.wait(lambda s: s['command'] >= seq_start and s['form'] in (SPLASH, GAME), 'splash or game form', 150)
     if st_load['form'] == SPLASH:
         g.wait(lambda s: 'loadstart 1 1' in g.raw(), 'the load held at its start', 60)
@@ -2090,7 +2090,7 @@ def ai_game(g, a, summary):
             fixture_driver.capture_frame(g, 'ai-lobby')
         except RuntimeError as error:   # evidence only
             g.note(f'CAPTURE ai-lobby skipped: {error}')
-    seq = g.command(f'click {LOBBY} 10')
+    seq = g.command(f'mclick {LOBBY} 10 0')
     g.note('UI ACTION Start Game queued')
     g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form', 600)
     summary['civ_preempt'] = fixture_driver.civ_preempt(g)
@@ -2183,7 +2183,7 @@ def scenes(g, a, summary):
         # the first halt before the start: the game never runs past it, however long the start takes
         first = next(s['halt'] for s in session['steps'] if 'halt' in s)
         command(f'halt {LOBBY} 0 {first}', ('halted',))
-        seq = g.command(f'click {LOBBY} 10')
+        seq = g.command(f'mclick {LOBBY} 10 0')
         g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form', 600)
         g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= first, f'PT {first}', 600)
         summary['civ_preempt'] = fixture_driver.civ_preempt(g)
@@ -2305,7 +2305,7 @@ def scenes(g, a, summary):
             summary['lobby_game2'] = fixture_driver.setup_lobby(g, a)
             first2 = step['restart_game']
             command(f'halt {LOBBY} 0 {first2}', ('halted',))
-            seq = g.command(f'click {LOBBY} 10')
+            seq = g.command(f'mclick {LOBBY} 10 0')
             g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form (game 2)', 600)
             g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= first2,
                    f'PT {first2} (game 2)', 600)

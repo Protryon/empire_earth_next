@@ -383,19 +383,6 @@ pub(crate) fn label_delete_array(label: usize) {
     direct::label_call(ui(label), EeUiLabelCall::DeleteArray, 0, 0);
 }
 
-/// `form->GetControl(control)` as a label: `GetGEText()->SetFgColor(GEColor(red, green, blue))`.
-pub(crate) fn label_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) {
-    let t = direct::label_call(ctl(ui(form), control), EeUiLabelCall::Text, 0, 0).unwrap_or(0);
-    text_set_fg(t, red, green, blue);
-}
-
-/// `form->GetControl(control)` as a combo box: `GetTextLabel()->GetGEText()->SetFgColor(GEColor(red, green, blue))`.
-pub(crate) fn combo_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) {
-    let label = direct::combo_call(ctl(ui(form), control), EeUiComboCall::Part, 4, 0).unwrap_or(0);
-    let t = direct::label_call(label as UiCpp, EeUiLabelCall::Text, 0, 0).unwrap_or(0);
-    text_set_fg(t, red, green, blue);
-}
-
 /// `static_cast<UITextLabel*>(form->GetControl(control))->GetTextAsInt(0)` (`atoi` of line 0).
 pub(crate) fn sc_ds_label_number(form: usize, control: u32) -> u32 {
     atoi(&label_text(ctl(ui(form), control))) as u32
@@ -419,11 +406,6 @@ pub(crate) fn tp_cl_append(t: EeScreensShimText) {
 }
 
 // ---- buttons
-
-/// `static_cast<UICheckBox*>(check)->GetTextLabel()`.
-pub(crate) fn check_box_label(check: usize) -> usize {
-    direct::button_call(ui(check), EeUiButtonCall::TextLabel, 0, 0).unwrap_or(0) as usize
-}
 
 /// `static_cast<UIButton*>(form->GetControl(control))->GetGEText()->GetFont()`.
 pub(crate) fn button_font(form: usize, control: u32) -> usize {
@@ -797,37 +779,6 @@ pub(crate) fn bitmap_set_corners(
             q[3].as_ptr().cast(),
         )
     }
-}
-
-/// `static_cast<UIBitmap*>(form->GetControl(control))->SetBitmap(gUIManager->GetCheckDownOn())` (`on`) or
-/// `GetCheckDownOff()`.
-fn le_bitmap(form: usize, control: u32, on: bool) {
-    let r = bitmap_record(form, control);
-    if r.is_null() {
-        return;
-    }
-    let b = direct::manager_call(manager(), EeUiManagerCall::Bitmap, if on { 14 } else { 12 }, 0, 0);
-    // SAFETY: a live bitmap control's record (its host stored by its Init)
-    unsafe { ee_ui::mediaobj::bitmap_call(r, (*r).mBitmapHost, ee_ui::mediaobj::EeUiBitmapCall::SetBitmap, b) };
-}
-
-pub(crate) fn rc_le_bitmap_on(form: usize, control: u32) {
-    le_bitmap(form, control, true)
-}
-
-pub(crate) fn rc_le_bitmap_off(form: usize, control: u32) {
-    le_bitmap(form, control, false)
-}
-
-/// `static_cast<EEUICPing*>(form->GetControl(control))->SetPing(ping)`.
-pub(crate) fn rc_le_ping(form: usize, control: u32, ping: f32) {
-    let c = ctl(ui(form), control);
-    if !direct::control_is(c, ee_ui::controlobj::EeUiControlKind::Ping) {
-        return;
-    }
-    let r = direct::with_fields(c, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut());
-    // SAFETY: a live ping meter, its record (the kind record) and the control (its host)
-    unsafe { crate::screens::hud_ctl_ffi::ee_screens_ping_set(r.cast(), c, ping) };
 }
 
 /// The delete question's Yes: `((UIFileListBox*)list)->DeleteSelectedFile()`.

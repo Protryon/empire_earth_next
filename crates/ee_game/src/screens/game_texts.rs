@@ -14,8 +14,7 @@ use crate::screens::game_cpp::{
 };
 use crate::screens::lobby_calls::{lobby_load, options_of, LobbyLoad};
 use crate::screens::lobby_form::{
-    EE_SCREENS_TEXT_LE_CHECK_LABEL, EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY,
-    EE_SCREENS_TEXT_LE_OPEN_HEADER,
+    EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY, EE_SCREENS_TEXT_LE_OPEN_HEADER,
 };
 use crate::screens::main_game::EE_SCREENS_TEXT_MG_QUICK_LOAD;
 use crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON;
@@ -52,7 +51,7 @@ fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
 }
 
 /// The text `which` (its argument `arg`): `Some(None)` for a missing one, `None` for a text that is not here.
-pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32) -> Option<Option<Vec<u8>>> {
+pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32) -> Option<Option<Vec<u8>>> {
     Some(match which {
         EE_SCREENS_TEXT_STRING => Some(string(arg)),
         EE_SCREENS_TEXT_STRING_CHECKED => crate::screens::hud_direct::resource_string(arg as i64).map(|s| s.to_vec()),
@@ -72,15 +71,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32
         }
         EE_SCREENS_TEXT_RASTERIZER_NAME => {
             Some(if arg < c.rasterizer_count() { out_text(|o| c.rasterizer_name(arg, o)) } else { vec![] })
-        }
-        // the lobby's (lobby_form.rs): a check box's label (missing without one)
-        EE_SCREENS_TEXT_LE_CHECK_LABEL => {
-            let check = c.form_control(form, arg);
-            if check == 0 || c.check_box_label(check) == 0 {
-                return Some(None);
-            }
-            let label = c.check_box_label(check);
-            Some(out_text(|o| c.label_text(label, o)))
         }
         EE_SCREENS_TEXT_LE_MAP_DISPLAY => {
             // the options' map type's generator display name

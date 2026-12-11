@@ -675,7 +675,8 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::GameTools
         | ScreenId::Campaign
         | ScreenId::CustomCampaign
-        | ScreenId::CampaignScenario => b"sounds\\EEIntro.mp3".to_vec(),
+        | ScreenId::CampaignScenario
+        | ScreenId::RandomMap => b"sounds\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
@@ -728,6 +729,32 @@ pub(crate) fn campaign_form_manager() -> usize {
         }
         m.campaign_form
     })
+}
+
+/// What the fixture reports of model-backed form `form` when it is the top screen of all (the lobby's: its combo
+/// boxes and check boxes), else `None`.
+pub(crate) fn fixture_lobby_view(form: u32) -> Option<LobbyFixtureView> {
+    (form == FORM_RANDOM_MAP && nav_top_form() == Some(form)).then(|| with_lobby(|m| m.fixture_view()))
+}
+
+/// The fixture's combo boxes (index, selection, lines) and check boxes (index, checked) of the lobby's form.
+pub(crate) type LobbyFixtureView = crate::screens::lobby_model::FixtureView;
+
+/// The fixture's act on control `control` of model-backed form `form` (the lobby's), queued for the UI thread as the
+/// screen's action -> whether `form` is the top screen of all.
+pub(crate) fn fixture_lobby_act(form: u32, control: u32, act: crate::screens::lobby_model::LobbyAct) -> bool {
+    if form != FORM_RANDOM_MAP || nav_top_form() != Some(form) {
+        return false;
+    }
+    mailbox(|m| m.outbox.push(actions::SetupAction::LobbyAct { control, act }.into()));
+    true
+}
+
+/// The game lobby's form's model (`screens::lobby_model::LobbyControls`, the iced runtime's) for `f`, under the
+/// mailbox's lock: `f` is a leaf (it must not reach the mailbox), so the fixture's poll may read the model too.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn with_lobby<R>(f: impl FnOnce(&mut crate::screens::lobby_model::LobbyControls) -> R) -> R {
+    mailbox(|m| f(&mut m.lobby))
 }
 
 /// The civilization builder's forms' model (`screens::civ_builder_model::CivBuilderForms`, the iced runtime's) for

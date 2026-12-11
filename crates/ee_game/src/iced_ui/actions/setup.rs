@@ -6,9 +6,25 @@ use crate::iced_ui::{civ_builder, civ_choice, random_map};
 /// A setup screen's action, run by `bridge::setup::run_setup_action` on the sender's form.
 #[derive(Debug, PartialEq)]
 pub(crate) enum SetupAction {
-    LobbyEvent { control: u32, event: u32 },
-    LobbyCombo { control: u32, selection: u32, event: u32 },
-    LobbyCheckbox { control: u32, checked: bool, event: u32 },
+    LobbyEvent {
+        control: u32,
+        event: u32,
+    },
+    LobbyCombo {
+        control: u32,
+        selection: u32,
+        event: u32,
+    },
+    LobbyCheckbox {
+        control: u32,
+        checked: bool,
+        event: u32,
+    },
+    /// The fixture's act on a control of the lobby's form (its model's): picked, checked or clicked, its event run.
+    LobbyAct {
+        control: u32,
+        act: crate::screens::lobby_model::LobbyAct,
+    },
     CivBuilder(civ_builder::Action),
     CivChoice(civ_choice::Action),
 }
