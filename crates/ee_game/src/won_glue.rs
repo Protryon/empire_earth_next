@@ -291,7 +291,7 @@ pub fn ee_app_won_glue_init() {
             ee_won_lobby::resource::init_rust_slots();
             ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
             ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
-            ee_won_gui::compobj::ee_won_comp_host_register(Some(ee_won_gui::compobj::ee_won_comp_game_host));
+            ee_won_gui::compobj::register_game();
             ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
             let alloc_hosts = ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts {
                 ctl: None,

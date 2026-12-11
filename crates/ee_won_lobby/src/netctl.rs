@@ -8,7 +8,7 @@
 //! decision is here. The list rows (RoomListItem, FriendsListItem, UserListItem) stay C++ list rows (LobbyNetCtrlHost.cpp:
 //! their paint, size and order), filled and read by ops.
 
-use ee_won_gui::handles::{StateCell as RefCell, SyncCell as Cell};
+use ee_won_core::handles::{StateCell as RefCell, SyncCell as Cell};
 
 use crate::lobbyctl::{
     EeWonLobbyCtl, EeWonLobbyCtlEvField as EF, EeWonLobbyCtlEvent as Ev, EeWonLobbyCtlItemField as F,

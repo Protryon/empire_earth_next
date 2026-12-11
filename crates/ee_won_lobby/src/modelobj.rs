@@ -27,7 +27,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrd};
 use std::sync::{Arc, Mutex, Weak};
 
-use ee_won_gui::handles::{StateCell as RefCell, SyncCell as Cell};
+use ee_won_core::handles::{StateCell as RefCell, SyncCell as Cell};
 
 use crate::model::{self, EeWonMemberReady, EeWonPopulation, SyncStep};
 use crate::staging;
@@ -732,7 +732,7 @@ impl ModelRef {
         let host = self.0.host;
         drop(self);
         for p in held.into_iter().filter(|p| *p != 0) {
-            if ee_won_gui::compobj::is_game() {
+            if ee_won_core::game::is_game() {
                 crate::hostops::rc(false, p);
                 continue;
             }
@@ -1004,7 +1004,7 @@ impl EeWonModel {
                 return r;
             }
         }
-        if ee_won_gui::compobj::is_game() {
+        if ee_won_core::game::is_game() {
             if let Some(r) = game_op(op, a, b, c) {
                 return r;
             }

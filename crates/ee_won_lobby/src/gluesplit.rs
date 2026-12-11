@@ -39,7 +39,7 @@ fn field(op: Op, a: isize, out: Out) -> Option<isize> {
 }
 
 fn is_game() -> bool {
-    ee_won_gui::compobj::is_game()
+    ee_won_core::game::is_game()
 }
 
 /// The one-call cases answered on the game's Rust objects (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's): a
@@ -288,7 +288,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
         }
         // `aData->mLength`, and with `b` its units copied to the `uint32_t*` `b` (R6 WON round 33)
         // (the game's units read in place since R6 WON GUI round 40; a driver's world answers the two ops)
-        Op::StringUnits if ee_won_gui::compobj::is_game() => {
+        Op::StringUnits if ee_won_core::game::is_game() => {
             let u = crate::lobbytext::units(a);
             if b != 0 {
                 // SAFETY: the caller's buffer of `mLength` units (the op's contract)
@@ -507,7 +507,7 @@ pub mod game {
     /// A text's UTF-8 bytes (`WStringToString(GUIString(data), -1)`; 0 is the empty text).
     pub fn utf8_of(data: isize) -> Vec<u8> {
         let ws = ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32;
-        ee_won_gui::guistring::narrow(&crate::lobbytext::units(data), ws)
+        ee_won_core::guistring::narrow(&crate::lobbytext::units(data), ws)
     }
 
     /// `((LobbyGame*)game)->MAddr(LobbyMF::GameAddress).GetHostString(true)`.

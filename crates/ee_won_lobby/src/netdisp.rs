@@ -241,7 +241,7 @@ fn game_op(o: Op, a: isize) -> Option<isize> {
 /// The game's shell `a`'s member `f` (`None` outside the game).
 fn shell(a: isize, f: crate::modelobj::EeWonModelField) -> Option<isize> {
     // SAFETY: in the game the entry points pass live shells (or NULL: 0)
-    ee_won_gui::compobj::is_game().then(|| crate::modelobj::shell_get(a, f))
+    ee_won_core::game::is_game().then(|| crate::modelobj::shell_get(a, f))
 }
 
 /// One of the network entry points over the host `host`.
@@ -259,7 +259,7 @@ pub(crate) fn ee_won_netdisp_call(host: EeWonNetDispHostFn, call: EeWonNetDispCa
 
 /// One entry point over the game's host (`None` outside the real game).
 pub(crate) fn game_call(call: EeWonNetDispCall, a: isize, b: isize) -> Option<isize> {
-    if ee_won_gui::compobj::is_real_game() {
+    if ee_won_core::game::is_game() {
         return Some(ee_won_netdisp_call(None, call, a, b));
     }
     None

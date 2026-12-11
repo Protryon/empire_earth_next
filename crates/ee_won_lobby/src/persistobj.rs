@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 use std::sync::{Arc, Mutex};
 
-use ee_won_gui::guistring;
+use ee_won_core::guistring;
 use ee_won_net::blowfish::Blowfish;
 use ee_won_net::file::{EeWonFileReader, EeWonFileWriter};
 use ee_won_net::ipobj::{self, EeWonIpAddr};
@@ -285,7 +285,7 @@ impl EeWonPersist {
     }
     fn res(&self, r: EeWonLobbyRes) -> Vec<u32> {
         // the game's resource strings read in place (R6 WON GUI round 40); a driver's world answers the op
-        if ee_won_gui::compobj::is_game() {
+        if ee_won_core::game::is_game() {
             return crate::resource::text(r as usize);
         }
         self.op_units(EeWonPersistOp::ResText, r as isize)
@@ -300,11 +300,11 @@ impl EeWonPersist {
     }
     fn mute_click(&self) {
         // the click sound's mute (R6 WON GUI round 41: soundobj.rs's)
-        if ee_won_gui::compobj::is_game() {
+        if ee_won_core::game::is_game() {
             let mute = isize::from(!self.prefs.flag(F::LobbySoundEffects));
             crate::eesound::res_sound(
                 EeWonLobbyRes::LobbyGlobal_ButtonClick_Sound,
-                ee_won_gui::soundobj::EeWonSoundCall::SetMuted,
+                ee_won_core::sound::SoundCall::SetMuted,
                 mute,
             );
             return;
@@ -1538,7 +1538,7 @@ pub(crate) fn game_text_call(call: EeWonPersistCall, t1: &[u8], t2: &[u8], a: i6
         return None;
     }
     let to_units = |b: &[u8]| -> Vec<u32> {
-        if ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR == 2 {
+        if ee_won_core::guistring::WCHAR == 2 {
             b.as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_ne_bytes(*c))).collect()
         } else {
             b.as_chunks::<4>().0.iter().map(|c| u32::from_ne_bytes(*c)).collect()

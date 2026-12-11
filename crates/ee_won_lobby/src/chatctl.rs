@@ -9,7 +9,7 @@
 //! [`EeWonLobbyCtlFormat`] (`LobbyAppendFormattedText`'s arguments). Texts the original made on the stack are held
 //! data the Rust releases where the original's local went out of scope.
 
-use ee_won_gui::handles::SyncCell as Cell;
+use ee_won_core::handles::SyncCell as Cell;
 
 use crate::lobbyctl::{EeWonLobbyCtl, EeWonLobbyCtlEvField as EF, EeWonLobbyCtlEvent as Ev, EeWonLobbyCtlOp as Op};
 use crate::modelobj::{EeWonModelCall as MC, EeWonModelField as MF};

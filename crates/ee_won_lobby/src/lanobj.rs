@@ -14,7 +14,7 @@ use std::ops::Deref;
 use std::ptr::null_mut;
 use std::sync::Arc;
 
-use ee_won_gui::handles::SyncCell;
+use ee_won_core::handles::SyncCell;
 
 use crate::lan::{self, GameMsg};
 use crate::lanlogic::{self, EeWonLanJoinStep, EeWonLanRoute};
