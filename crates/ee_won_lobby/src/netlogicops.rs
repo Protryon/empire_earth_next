@@ -624,42 +624,6 @@ pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
             5 => out(ROp::ConnIsConnected, &[a]),
             _ => return None,
         },
-        ROp::UserIdLookup => {
-            // GetUserIdFromNameOp: the name's UTF-16 bytes, the op behind the add-friend status box, its id read back
-            let n = out(ROp::TextUnits, &[b, 0]).max(0) as usize;
-            let mut units = vec![0u32; n];
-            if n != 0 {
-                out(ROp::TextUnits, &[b, units.as_mut_ptr() as isize]);
-            }
-            let name = crate::routelogic::utf16le(&units);
-            let op = out(ROp::UserIdOpNew, &[name.as_ptr() as isize, name.len() as isize, a]);
-            let res = |r: Res| r as isize;
-            out(
-                ROp::RunWithStatus,
-                &[op, res(Res::AddFriendDialog_StatusTitle_String), res(Res::AddFriendDialog_StatusDetails_String), 1],
-            );
-            let id = out(ROp::OpUserId, &[op]);
-            let status = out(ROp::OpStatus, &[op]) as i32;
-            // SAFETY: the logic's status slot, live for the call
-            unsafe { *(c as *mut i32) = status };
-            out(ROp::Release, &[op]);
-            id
-        }
-        ROp::DirOpRun => {
-            let dir = lobbyconf::current().map(|c| c.product_directory.clone()).unwrap_or_default();
-            let op = out(ROp::DirOpNew, &[a, dir.as_ptr() as isize, dir.len() as isize]);
-            let res = |r: Res| r as isize;
-            out(
-                ROp::RunWithStatus,
-                &[
-                    op,
-                    res(Res::LobbyContainer_GettingRoomsTitle_String),
-                    res(Res::LobbyContainer_GettingRoomsDetails_String),
-                    1,
-                ],
-            );
-            op
-        }
         ROp::ConnAdvertise => {
             let buffer = out(ROp::BufNew, &[]);
             out(ROp::GameWriteSummary, &[b, buffer]);

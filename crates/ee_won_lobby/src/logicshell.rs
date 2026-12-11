@@ -800,13 +800,6 @@ fn dlg_lcall(
     Some(d.call(call, a, b, 0))
 }
 
-/// `LobbyDoDialog(logic->mDialog[slot].get())` (-1 without a lobby).
-fn dlg_do(logic: *mut c_void, slot: i32) -> Option<isize> {
-    let (_, cpp) = dialog(logic, slot)?;
-    let r = crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::DoDialog, cpp, 0, 0);
-    Some(r.map_or(-1, |r| r as i32 as isize))
-}
-
 /// `LobbyDoDialog(logic->mDialog[slot])` asked instead of run (P3-6 step 2): the dialog shown modal without a
 /// nested loop (shown to an external UI as `kind`; none: the lobby's own dialog only), and `then` given its answer
 /// once it has ended: the external UI's ([`crate::lanview::answer_dialog`]), else read from the dialog's own
@@ -917,6 +910,26 @@ pub(crate) fn ask_tou(logic: usize, then: impl FnOnce(bool) + Send + 'static) {
     );
 }
 
+/// The routing logic's dialog asked: `then` gets its answer once it has ended (an external UI's for the add friend
+/// and password dialogs, else its own controls').
+pub(crate) fn ask_route_dialog(
+    logic: usize,
+    dialog: crate::routelogic::RouteDialog,
+    then: impl FnOnce(crate::lanview::DialogAnswer) + Send + 'static,
+) {
+    use crate::lanview::LobbyDialogKind as K;
+    use crate::routelogic::RouteDialog as D;
+    let (slot, kind) = match dialog {
+        D::AddFriend => (ROUTING_ADD_FRIEND, Some(K::AddFriend)),
+        D::AdminAction => (ROUTING_ADMIN_ACTION, None),
+        D::BadUser => (ROUTING_BAD_USER, None),
+        D::CreateRoom => (ROUTING_CREATE_ROOM, None),
+        D::Password => (ROUTING_PASSWORD, Some(K::Password)),
+        D::Room => (ROUTING_ROOM, None),
+    };
+    ask(logic, slot, kind, then);
+}
+
 /// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
 /// external UI shows it: the LAN screen hosts with its own form): its answer as [`crate::lobbydlg`]'s.
 pub(crate) fn ask_create_game(
@@ -982,12 +995,10 @@ pub(crate) fn route_op(
     a: isize,
     b: isize,
     c: isize,
-    d: isize,
 ) -> Option<isize> {
     use crate::dlglogic::EeWonDlgLogicCall as DC;
     use crate::lobbyprv::{dlg_call, logic_call, staging_call, Logic};
     use crate::logics::EeWonLogicCall as LC;
-    use crate::resource::string_slot as res;
     use crate::routelogic::EeWonRouteLogicOp as R;
     use crate::stagingobj::EeWonStagingCall as SC;
     use EeWonLogicShellDone as D;
@@ -998,7 +1009,6 @@ pub(crate) fn route_op(
     // the lobby's dialog and ping logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network round
     // 41; the texts resource rows)
     match op {
-        R::RunWithStatus => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
         R::BadUserIds => {
             let mut ids = Vec::<u32>::new();
             dlg_lcall(logic, 2, crate::lobbydlg::EeWonLobbyDlgCall::GetIds, &mut ids as *mut Vec<u32> as isize, 0);
@@ -1009,8 +1019,11 @@ pub(crate) fn route_op(
             return Some(0);
         }
         R::UserCanceledLast => return dlg_call(DC::Field, 0, 0, 0).map(|r| (r != 0) as isize),
-        R::MessageBox => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
-        R::YesNo => return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize),
+        // a box shown, not waited for (P3-6: each comes last before its flow's end)
+        R::MessageBox => {
+            crate::lobbyops::begin_message_box_res(a as usize, b as usize);
+            return Some(0);
+        }
         // `LobbyKillPings(NULL)`, `LobbyGetNumPingsToDo()`, `LobbyPingGame(a, false)`
         R::Lobby if a == 1 => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
         R::Lobby if a == 6 => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
@@ -1038,28 +1051,6 @@ pub(crate) fn route_op(
             let p = crate::lobbyprv::servers(crate::lobbyprv::Servers::RoomDir)?;
             net::ref_add(p);
             return Some(p as isize);
-        }
-        // the routing logic's dialogs (`DialogDo` a: 1 add friend, 2 admin action, 3 bad user, 4 create room, 5
-        // password, 6 room)
-        R::DialogDo => {
-            let (slot, kind) = match a {
-                1 => (ROUTING_ADD_FRIEND, Some(crate::lanview::LobbyDialogKind::AddFriend)),
-                2 => (ROUTING_ADMIN_ACTION, None),
-                3 => (ROUTING_BAD_USER, None),
-                4 => (ROUTING_CREATE_ROOM, None),
-                5 => (ROUTING_PASSWORD, Some(crate::lanview::LobbyDialogKind::Password)),
-                6 => (ROUTING_ROOM, None),
-                _ => return Some(0),
-            };
-            let _guard = kind.map(|k| {
-                crate::lanview::push_dialog_with_input(
-                    k,
-                    0,
-                    0,
-                    crate::lanview::DialogInputTarget { logic: logic as isize, slot: slot as usize, member: 0 },
-                )
-            });
-            return dlg_do(logic, slot);
         }
         R::DialogReset => {
             use crate::lobbydlg::EeWonLobbyDlgCall::Reset;

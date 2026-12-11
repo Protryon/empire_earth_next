@@ -16,10 +16,10 @@ fn script_host(_obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize
     SCRIPT.with(|s| s.borrow().as_ref().map_or(0, |f| f(op, [a, b, c, d, e])))
 }
 
-fn with_script(f: Answer) -> EeWonRouteLogic {
+fn with_script(f: Answer) -> RouteLogicRef {
     SCRIPT.with(|s| *s.borrow_mut() = Some(f));
     MADE.with(|m| m.borrow_mut().clear());
-    EeWonRouteLogic::new(std::ptr::null_mut(), script_host)
+    RouteLogicRef::new(std::ptr::null_mut(), script_host)
 }
 
 fn made(op: Op) -> Vec<[isize; 5]> {
