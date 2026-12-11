@@ -601,6 +601,9 @@ pub struct ControlSkins {
     pub radio: ToggleSkin,
     pub slider: SliderSkin,
     pub combo: ComboSkin,
+    /// A scroll bar's up and down arrows (`UIScrollBar`'s normal bitmaps); its thumb is the slider's.
+    pub scroll_up: iced_core::image::Handle,
+    pub scroll_down: iced_core::image::Handle,
 }
 
 /// Border colour of toolkit framed controls (buttons, sliders, combo boxes).
@@ -653,6 +656,8 @@ pub fn control_skins(sheet: &Rgba) -> ControlSkins {
             text_color: Color::WHITE,
             focus_color: BUTTON_FOCUS_COLOR,
         },
+        scroll_up: cell(40, 60, 20, 40),
+        scroll_down: cell(80, 100, 20, 40),
     }
 }
 
