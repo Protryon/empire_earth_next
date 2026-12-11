@@ -4,7 +4,8 @@
    "added": {
     "editor-players-ai-edited": "p3-0f",
     "editor-players-epoch-list": "p3-0f",
-    "editor-players-options-edited": "p3-0f"
+    "editor-players-options-edited": "p3-0f",
+    "editor-players-options-pair": "b3558f53a"
    },
    "milestones": {
     "campaign-editor": {
@@ -1732,6 +1733,69 @@
      "runs": {
       "a": "20261211-015701-s1",
       "a_blank": "20261211-021601-s1",
+      "b": "20261211-080401-s0",
+      "b_blank": "20261211-082459-s0"
+     },
+     "state_a": {
+      "editor_players_page": 4,
+      "editor_tab": 5,
+      "editor_trigger_sub": 0,
+      "editor_ui_hidden": 0,
+      "form": 4294967295,
+      "iced_editor_tab": null,
+      "iced_players_page": null,
+      "iced_top_form": null,
+      "iced_trigger_sub": null,
+      "iced_ui_hidden": null,
+      "pt": 0,
+      "selection": [],
+      "stack": [
+       12,
+       9,
+       4294967295
+      ],
+      "view": null,
+      "won_dialog": null,
+      "won_subview": null
+     },
+     "text_exception": false,
+     "ui_holes": null,
+     "ui_regions": null
+    },
+    "editor-players-options-pair": {
+     "a_base": "editor-instructions-tab",
+     "files": {
+      "a": {
+       "bytes": 499659,
+       "path": "iced/editor-players-options-pair.a.png",
+       "sha256": "c2a4ec6982274f28692a2a177a62ac058bbfc1193e98bf5adf055e753cee421f"
+      },
+      "a_ink": {
+       "bytes": 4567,
+       "path": "iced/editor-players-options-pair.a-ink.png",
+       "sha256": "85be7070afa7f065026f894571f182db7e0fa25d130ad9188e11a9b55bb2e8d7"
+      },
+      "b_delta": {
+       "bytes": 33675,
+       "path": "iced/editor-players-options-pair.b-delta.png",
+       "sha256": "90bd7b6de619c7619b889cd0ca58023d176eaff2c455c384ef86d9d903fb5ebb"
+      },
+      "b_ink": {
+       "bytes": 4346,
+       "path": "iced/editor-players-options-pair.b-ink.png",
+       "sha256": "a6b159294248270eae49c9e9c4abf395bbbe4f3907112c84f81811fde441a558"
+      }
+     },
+     "gameplay": false,
+     "measured": {
+      "non_text_pct": 0.1846,
+      "text_pct": 0.8722,
+      "total_pct": 1.0568,
+      "world_pct": 0.0
+     },
+     "runs": {
+      "a": "20261211-072645-s2",
+      "a_blank": "20261211-073955-s2",
       "b": "20261211-080401-s0",
       "b_blank": "20261211-082459-s0"
      },
