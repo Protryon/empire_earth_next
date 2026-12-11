@@ -779,6 +779,29 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - ee_render `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` fails alone under load. It is a GPU timing
       test in r4ds's crate, so it is left for the flaky-test lane. The gx GPU tests also ran for over 60 s under
       load, but `rust_build.py gate` passed.
+  - Round 3 (after P3-1, ed19a9168, landed on rust):
+    - main-menu's B (tour, iced) re-frozen from the merged tip (5d00111b5, `Owner-approved:`). The new B has the
+      help banner, Multiplayer hovered and Single Player in its focus colour. Against A: total 1.89%, non-text
+      0.32%.
+    - p3-5b's `editor-players-ai-edited` (total 1.32%, non-text 0.85%) and `editor-players-options-edited` (1.75% /
+      0.86%) frozen as additions (7ee27b9a0). No frozen file changed.
+    - P3-1's `pixels_another_button_hovered` golden draws the help line, so its test now rests past the delay
+      (7875e8d54; the golden is unchanged).
+    - The editor exercise's map-tab radios are checked on the combo boxes' count, not after 1.5 s. A loaded run
+      had seen 4, 4, 2.
+    - Every milestone now waits for `wait_iced_synced`. In a gate run the confirm dialog's capture showed the
+      in-game load screen (a stale frame).
+    - `gates.sh --iced` on the merged tip (before the last fix): tour PASS, won PASS, region limits PASS.
+      **iced FAIL, and it is not a flake:**
+      - Every editor milestone drifts from frozen B in non-text: 0.11-0.30% against 0.10%. The milestones are
+        editor, map/units/tech/players/instructions tabs, page 2, AI, options and epoch list. The cause is
+        p3-5b's merged look change (the toolkit's combo arrow and border, the wide-window panels; p3-5b's log:
+        "gates.sh --iced not run").
+      - These frozen Bs need a re-baseline. That changes frozen B, so it needs the owner's `Owner-approved:`.
+      - The confirm dialog's stale frame is fixed above.
+    - Checks on this branch: both builds; `rust_build.py gate` PASS (workspace clippy included); census ratchet
+      PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game);
+      editor exercise PASS; harness selftest fixture and slot PASS; `iced_compare_tests.py` PASS.
 - 2026-12-10, `p3-5b` (P3-5 step 0's rest; branch `p3-5b`, not merged):
   - The Players tab's remaining controls work: the AI, CPU-only and shared-LOS check boxes and the options page's five
     boxes toggle the toolkit's (their virtual ButtonUp); the citizen, unit-limit and wonders sliders drag and page
