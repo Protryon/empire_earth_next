@@ -1834,3 +1834,28 @@ Verification (A = `origin/rust` `5a3dfe52c` built in a clean worktree, B = this 
   failed); the rerun below.
   The second run met `ee_net`'s `tcp_listen_accept_connect_send_recv_close_with_events` (a socket under the
   machine's load; `ee_net` untouched here); the third run: `rust_build.py gate` PASS.
+
+### R4 step 5 (part 6): every kind's draw and build in lists (2026-12-11, branch `r4dl4`)
+
+Done (one commit each):
+1. **A list's model building all at once.** The mesh stored, its material ranges, bounds and normals happen when
+   recorded (logged as `BuildOp`), so a reader after them (the volcano build's `bounding_volumes`) sees them; the
+   units' area rings, refilled between their draws, use `refill_mesh` (stored on replay, in order with the draws).
+2. **Farm** builds and draws into lists.
+3. **The shared planes** (`effect_batch::create_planes`/`release_planes`) and **the ground shadows' quad** made and
+   released through lists.
+4. **The volcano's mesh build** in `ee_game` (`effect_host`) goes through a list.
+
+Every effect kind, scene and media load now records into a `DrawList`. What `Raster` still is:
+- **the production replay target**: `replay` hands items to the raster table, and the table's `sprite`,
+  `ground_quad`, `ground_strip` and `effect_batch::flush`/`flush_all` turn the list's sprites into batch quads with
+  the scene's states (they are the batch recorder);
+- **the tests' log**: `LogRaster` answers the reads (`scene_reads`, `resources`) and prints each replayed item;
+- the generic parameter of the dispatchers (`effect2d`, `effect3d`) and the scenes' entry points, which make the
+  lists and replay them.
+
+Deleting it (next round): `replay` takes the table (and the scene state) concretely; `effect_batch`'s sprite, quad,
+strip and flush become a concrete batch recorder over the scene state (its tests pin the batch quads through a test
+recorder instead of `LogRaster`); `log_lines` formats each item itself (the `BuildOp` lines already are), and
+`LogRaster` shrinks to the tests' answers; the dispatchers take `&mut DrawList` and their callers make it from
+`SceneReads`/`Resources`; `EeGfxRaster` keeps only the entries replay needs.
