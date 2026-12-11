@@ -20,6 +20,7 @@ use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE
 use crate::gfx::raster::{
     BuiltSlot, EeGfxModel, EeGfxTexture, Raster, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
 };
+use crate::renderer::built_models::ModelCounts;
 
 /// `kShadowHeight`: the shadows' lift over the ground (.rdata 0x4413e4).
 const SHADOW_HEIGHT: f32 = 0.01;
@@ -86,8 +87,8 @@ pub struct EeGfxShadowScene<'a> {
 static SHADOW_MODEL: BuiltSlot = BuiltSlot::new();
 
 /// `CreateShadowModel` (0x511df8): a unit square in the ground plane, white, opaque, two triangles.
-pub fn create_shadow_model<R: Raster>(x: &mut R) -> EeGfxModel {
-    let model = x.create_model(2, 4, 0, "StaticShadow", 1);
+pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
+    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "StaticShadow", 1);
     x.model_reference(model);
     let corners = [(-0.5, 0.5, 0.0, 0.0), (0.5, 0.5, 1.0, 0.0), (-0.5, -0.5, 0.0, 1.0), (0.5, -0.5, 1.0, 1.0)];
     let mut vertices = [EeGfxMeshVertex::default(); 4];
@@ -108,7 +109,7 @@ pub fn create_shadow_model<R: Raster>(x: &mut R) -> EeGfxModel {
 }
 
 /// `ReleaseShadowModel` (0x512513).
-pub fn release_shadow_model<R: Raster>(x: &mut R) {
+pub fn release_shadow_model(x: &mut DrawList) {
     let model = SHADOW_MODEL.take();
     if !model.is_null() {
         x.model_dereference(model);
@@ -215,12 +216,16 @@ pub fn shadow_model() -> EeGfxModel {
 
 /// `EEROGroundShadows::CreateShadowModel`.
 pub fn ee_gfx_ground_shadows_create(mut raster: &crate::gfx::raster::EeGfxRaster) {
-    create_shadow_model(&mut raster);
+    let mut list = DrawList::unread(raster.resources());
+    create_shadow_model(&mut list);
+    list.replay(&mut raster);
 }
 
 /// `EEROGroundShadows::ReleaseShadowModel`.
 pub fn ee_gfx_ground_shadows_release(mut raster: &crate::gfx::raster::EeGfxRaster) {
-    release_shadow_model(&mut raster);
+    let mut list = DrawList::unread(raster.resources());
+    release_shadow_model(&mut list);
+    list.replay(&mut raster);
 }
 
 /// `EEROGroundShadows::RenderScene` over the frame's lists.
@@ -255,12 +260,16 @@ mod tests {
     #[test]
     fn the_quad_is_a_white_unit_square() {
         let mut x = LogRaster::default();
-        let q = create_shadow_model(&mut x);
+        let mut l = DrawList::unread(x.resources());
+        let q = create_shadow_model(&mut l);
+        l.replay(&mut x);
         assert_eq!(x.model(q).points[3], Ge3DPoint { x: 0.5, y: -0.5, z: 0.0 });
         assert_eq!(x.model(q).triangles, vec![[0, 3, 1], [0, 2, 3]]);
         assert_eq!(x.calls[0], "create StaticShadow 2 4 0 1");
         assert_eq!(shadow_model(), q);
-        release_shadow_model(&mut x);
+        let mut l = DrawList::unread(x.resources());
+        release_shadow_model(&mut l);
+        l.replay(&mut x);
         assert!(shadow_model().is_null());
         assert_eq!(x.calls.last().unwrap(), "dereference 1");
     }
