@@ -427,7 +427,13 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                     {
                         direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonDown, 0, 0, &mut f);
                     }
-                    direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                    // a button's (a check box's, a shell button's) virtual ButtonUp, as a click ends in: the record's
+                    // ButtonUp op does not reach a check box's toggle
+                    if direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::Button) {
+                        direct::button_virtual_up(ctl);
+                    } else {
+                        direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                    }
                 }
             }
         }
