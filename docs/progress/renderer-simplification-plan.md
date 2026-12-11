@@ -1647,7 +1647,9 @@ Verification (Windows; A = an `origin/rust` `2eac7ab39` test-profile build, same
   `clippy --workspace --all-targets -D warnings`, rustfmt); `RETAIL_GLTF_DIFF: PASS (3 models)`;
 - oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
 - `gates.sh` GATES PASS: tour; ai-game PT 9765, units [5, 28, 27], `alive_computers [2, 3]`, `classic_lua` x2 (the
-  first `--no-render` game with the world passes skipped between key scenes); lan-game PT 3016/3017;
+  first `--no-render` game with the world passes skipped between key scenes; the log's `GX: null 3D device, one
+  scene every 1000 ms`); lan-game PT 3016/3017. The ai-game alone on A and B the same evening: A PT 9713, units
+  [5, 28, 27]; B PT 9936, units [5, 28, 28] (r4del's B: 10082, [5, 28, 28]): the same outcome;
 - `core` A/B: 0% on all 27 shots (crater 0% PASS). Against `20261208-022505-A`, A and B give the same figures, which
   are p3a's (`371d5a075` turned every `ui_iced` switch on: the iced HUD differs from the old one the reference shows,
   0.50-17.91%), not this branch's;
@@ -1659,7 +1661,7 @@ Verification (Windows; A = an `origin/rust` `2eac7ab39` test-profile build, same
   games, 0 rebuilds);
 - an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
 - **Open: an intermittent one-row strip** (row 814, x 0..241, and 8 pixels of row 24: the view's edges under the
-  HUD's left panel) in some B sessions (`ortho` 1 of 4, `procmodels` 2 of 7); A showed it in none of 12 runs. A
+  HUD's left panel) in some B sessions (`ortho` 1 of 4, `procmodels` 2 of 8); A showed it in none of 12 runs. A
   session has it on every shot or on none, and B's other runs are pixel-identical to A. Making the UI scene start
   from the 3D states (a trial) did not remove it (1 of 4). In the same series one B run lost a camera step (another
   session-level timing slip of the harness under load). Not explained: reported, not hidden.
