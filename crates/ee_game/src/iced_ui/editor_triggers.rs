@@ -1494,7 +1494,7 @@ impl EditorTriggersScreen {
     /// when the upper trigger workbench is hidden via Hide UI) so `iced_ui::offer` lets 3D map clicks pass through.
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
-            vec![scale_rect(RECT_BOTTOM_PANEL, size), scale_rect(scenario_editor::RECT_MINIMAP, size)]
+            vec![scale_rect(RECT_BOTTOM_PANEL, size), scenario_editor::editor_rect(scenario_editor::RECT_MINIMAP, size)]
         } else {
             vec![scale_rect(RECT_WORKBENCH, size)]
         }
@@ -1738,6 +1738,8 @@ impl EditorTriggersScreen {
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
         let sx = (size.width / DESIGN.width).max(0.5);
         let sy = (size.height / DESIGN.height).max(0.5);
+        // the toolkit keeps the editor's controls at their 1024-pixel places on a wide window
+        let sx = scenario_editor::editor_x_scale((size.width / DESIGN.width).max(0.5), sy);
         let parchment_skin = parchment_editor_skin(sx, sy);
 
         if self.snapshot.ui_hidden {
@@ -1745,13 +1747,7 @@ impl EditorTriggersScreen {
             // workbench (`y = 447..606`) and trigger detail controls while keeping the bottom panel (`y = 606..768`),
             // icon strip, minimap, and unchecked Hide UI checkbox visible.
             let mut hidden_layers: Vec<Element<'a, Message, R>> = Vec::with_capacity(20);
-            hidden_layers.push(place_rect(
-                scale_rect(RECT_BOTTOM_PANEL, size),
-                image::Image::new(self.assets.chrome.panel_bg.clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .content_fit(ContentFit::Fill),
-            ));
+            hidden_layers.push(scenario_editor::view_panel_tiles::<Message, R>(&self.assets.chrome, size, 606.0, 162.0));
             hidden_layers.extend(scenario_editor::view_editor_icon_strip::<Message, R>(
                 &self.assets.chrome,
                 sx,
@@ -1765,7 +1761,7 @@ impl EditorTriggersScreen {
                 },
             ));
             hidden_layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
-            let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
+            let hide_rect = scenario_editor::editor_rect(RECT_HIDE_UI_CHECKBOX, size);
             let chk = button(
                 image::Image::new(self.assets.chrome.controls.checkbox.unchecked.clone())
                     .width(Length::Fill)
@@ -1864,22 +1860,10 @@ impl EditorTriggersScreen {
 
         // 1. Upper `scenpart.png` panel (`y = 448..610`, exact 162px tile height starting at y=448 per
         //    `editor_trigx.rs:294`; the lower panel drawn next at `y = 606..768` cleanly covers rows 606..610).
-        layers.push(place_rect(
-            Rectangle { x: 0.0, y: 448.0 * sy, width: size.width, height: 162.0 * sy },
-            image::Image::new(self.assets.chrome.panel_bg.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Fill),
-        ));
+        layers.push(scenario_editor::view_panel_tiles::<Message, R>(&self.assets.chrome, size, 448.0, 162.0));
 
         // 2. Lower `scenpart.png` panel (`y = 606..768`)
-        layers.push(place_rect(
-            scale_rect(RECT_BOTTOM_PANEL, size),
-            image::Image::new(self.assets.chrome.panel_bg.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Fill),
-        ));
+        layers.push(scenario_editor::view_panel_tiles::<Message, R>(&self.assets.chrome, size, 606.0, 162.0));
 
         // 3. Five trigger sub-tab buttons (`Trigger`, `Condition`, `Effect`, `Object`, `Area`) at exact
         //    `editor_trigx.rs:1482-1485` coords (`left = k * 60 + 4, y = 458..477`, 58x20, bg 0.4, raised bevel)
@@ -2220,7 +2204,7 @@ impl EditorTriggersScreen {
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(Message::ToggleHideUi);
         layers.push(place_rect(
-            scale_rect(RECT_HIDE_UI_CHECKBOX, size),
+            scenario_editor::editor_rect(RECT_HIDE_UI_CHECKBOX, size),
             ProbeWrap::new("et_chk_hide_ui", self.snapshot.hide_ui_label.as_str(), hide_ui_btn),
         ));
 

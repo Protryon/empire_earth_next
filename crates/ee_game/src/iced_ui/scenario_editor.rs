@@ -882,7 +882,7 @@ pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(
     size: Size,
     minimap: &MinimapSnapshot,
 ) -> Element<'a, M, R> {
-    let rect = scale_rect(RECT_MINIMAP, size);
+    let rect = editor_rect(RECT_MINIMAP, size);
     let handle = minimap.source.to_handle();
     let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines);
     if let Some((view, revision)) = minimap.source.gpu_view() {
@@ -958,6 +958,48 @@ pub fn scale_rect(r: [f32; 4], size: Size) -> Rectangle {
         width: (r[2] - r[0]).max(0.0) * size.width,
         height: (r[3] - r[1]).max(0.0) * size.height,
     }
+}
+
+/// A fractional rectangle of the editor's 1024 x 768 form placed as the toolkit places the editor's controls: y by the
+/// window's height, x by [`editor_x_scale`] (the controls keep their 1024-pixel places on a wide window: the mini
+/// map, the hide-UI box and the units tab's left panel stay where they are at 1024 x 768).
+pub fn editor_rect(r: [f32; 4], size: Size) -> Rectangle {
+    let sy = size.height / DESIGN.height;
+    let sx = editor_x_scale(size.width / DESIGN.width, sy);
+    Rectangle {
+        x: r[0] * DESIGN.width * sx,
+        y: r[1] * size.height,
+        width: (r[2] - r[0]).max(0.0) * DESIGN.width * sx,
+        height: (r[3] - r[1]).max(0.0) * size.height,
+    }
+}
+
+/// The editor's panel art (`scenpart`) from design row `top`, `rows` rows high, across the window's width: the
+/// toolkit's `DrawBackground` tiles its 256-pixel texture from the panel's left edge to the window's right edge
+/// (`editor_form::panel`, `UIForm::DrawBackground`), so a wide window repeats the tiles rather than stretching them.
+/// [`EditorChromeAssets::panel_bg`] is four tiles (1024 pixels); x scales by [`editor_x_scale`], y by the height.
+pub fn view_panel_tiles<'a, M: 'a, R: UiRenderer + 'static>(
+    chrome: &'a EditorChromeAssets,
+    size: Size,
+    top: f32,
+    rows: f32,
+) -> Element<'a, M, R> {
+    let sy = size.height / DESIGN.height;
+    let sx = editor_x_scale(size.width / DESIGN.width, sy);
+    let strip = DESIGN.width * sx;
+    let count = (size.width / strip).ceil().max(1.0) as usize;
+    let tiles: Vec<Element<'a, M, R>> = (0..count)
+        .map(|_| {
+            image::Image::new(chrome.panel_bg.clone())
+                .width(Length::Fixed(strip))
+                .height(Length::Fixed(162.0 * sy))
+                .content_fit(ContentFit::Fill)
+                .into()
+        })
+        .collect();
+    let strip_row = iced_widget::Row::with_children(tiles).width(Length::Shrink).height(Length::Fixed(162.0 * sy));
+    let panel = container(strip_row).width(Length::Fixed(size.width)).height(Length::Fixed(rows * sy)).clip(true);
+    theme::place(panel, 0.0, top * sy, Length::Fixed(size.width), Length::Fixed(rows * sy))
 }
 
 /// Returns `true` if `point` lies inside any Scenario Editor UI chrome rectangle (and NOT in the transparent 3D
@@ -1081,15 +1123,15 @@ impl ScenarioEditorScreen {
     /// terrain canvas (`y = 0..606`) passes mouse clicks, drags, and wheel scrolls straight through to the editor world.
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
-            vec![scale_rect(RECT_HIDE_UI_CHECKBOX, size)]
+            vec![editor_rect(RECT_HIDE_UI_CHECKBOX, size)]
         } else if matches!(self.snapshot.active_tab, EditorTab::Units | EditorTab::Groups) {
             vec![
-                scale_rect(RECT_UNIT_LEFT_PANEL, size),
+                editor_rect(RECT_UNIT_LEFT_PANEL, size),
                 scale_rect(RECT_BOTTOM_PANEL, size),
-                scale_rect(RECT_MINIMAP, size),
+                editor_rect(RECT_MINIMAP, size),
             ]
         } else {
-            vec![scale_rect(RECT_BOTTOM_PANEL, size), scale_rect(RECT_MINIMAP, size)]
+            vec![scale_rect(RECT_BOTTOM_PANEL, size), editor_rect(RECT_MINIMAP, size)]
         }
     }
 
@@ -1211,10 +1253,11 @@ impl ScenarioEditorScreen {
     /// Builds the iced view at `size`, matching the original `EEUIFScenarioEditor` bottom parchment panel (`y = 606..768`)
     /// so the upper 3D viewport (`y = 0..606`) stays 100% transparent.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
-        let sx = size.width / DESIGN.width;
         let sy = size.height / DESIGN.height;
+        // the toolkit keeps the editor's controls at their 1024-pixel places on a wide window
+        let sx = editor_x_scale(size.width / DESIGN.width, sy);
 
-        let hide_rect = scale_rect(RECT_HIDE_UI_CHECKBOX, size);
+        let hide_rect = editor_rect(RECT_HIDE_UI_CHECKBOX, size);
         let hide_ui_icon = if self.snapshot.ui_hidden {
             &self.assets.chrome.controls.checkbox.unchecked
         } else {
@@ -1240,15 +1283,8 @@ impl ScenarioEditorScreen {
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
 
-        // 1. Bottom parchment panel (`scenpart.png` at y = 606..768)
-        let panel_rect = scale_rect(RECT_BOTTOM_PANEL, size);
-        layers.push(place_rect(
-            panel_rect,
-            image::Image::new(self.assets.chrome.panel_bg.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Fill),
-        ));
+        // 1. Bottom parchment panel (`scenpart.png` tiles at y = 606..768, to the window's right edge)
+        layers.push(view_panel_tiles::<Message, R>(&self.assets.chrome, size, 606.0, 162.0));
 
         // 2. Tab-specific controls inside the bottom panel (x = 0..850, y = 614..732)
         self.push_tab_controls::<R>(&mut layers, sx, sy);
