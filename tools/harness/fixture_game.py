@@ -1449,6 +1449,7 @@ def editor_players_page(g, a, coverage, form, page_idx, key, what):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
+        editor_pointer_back(g, form, what, (75 + page_idx * 151, 12))
     else:
         # Top 5 EESETab buttons: x = 0, 151, 302, 453, 604; w = 150, h = 25 (screens/editor_players.rs:678-688).
         lclick(g, form, 75 + page_idx * 151, 12, what, settle=0.5)
@@ -1486,6 +1487,8 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
         if 'et_chk_hide_ui' not in keys or panels == hide:
             raise RuntimeError(f'{what}: the iced triggers screen draws {sorted(keys)} (panels expected {not hide})')
     g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
+    if match and not hide:   # the panels shown again: the pointer where the toolkit run's clicks left it, on the box
+        editor_pointer_back(g, form, what, (851, 728))
 
 
 # The views a forced or opened state shows, from the ui-state text (milestone(view=...)): the toolkit's own state
