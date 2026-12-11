@@ -785,3 +785,21 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     modal_dialog, settings. The campaign's next obstacle: its opens are `SwitchToForm` / `OpenForm` posts that carry
     a form pointer (`ui_objects_ffi` 0x414 / 0x40d), which a model-backed form does not have; they need a nav path
     first, and its mouse-over description (`set_label_lines`, the control triggers) must become model state.
+  - Checks (Windows, merged with rust 7aa612995):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet against origin/rust
+      passes (ee_game: C types 3955 -> 3954, pointer casts 2744 -> 2743, untyped fns 1016 -> 1012, the rest
+      unchanged);
+    - `rust_build.py gate`: ee_game's whole suite passes; across the workspace (`--no-fail-fast`) every test passes
+      but ee_render's `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (on a machine running three
+      lanes' games; no ee_render change here) and, in one run, ee_net's `udp_lan_query_collect_datagrams_real_time_window`
+      (passed in the next);
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game, whose
+      `click 12 1` reaches the formless main menu);
+    - EE-SIM (`tools/sim.py -- --seed 3 --ai 2 --game-seconds 120`): through the formless main and single player
+      menus to the time cap;
+    - `gates.sh --iced`: the ratchet fails on p3-0f's known items (the `editor-players-epoch-list` milestone, a
+      `__file__` NameError in the same test); tour 7/8 and iced (rerun alone: the gate's own blank-glyph run met an
+      overloaded machine's physics tick) all but two: `main-menu` (non-text 0.32%, text drift 0.33%: the help banner
+      p3-0 met, and the Single Player focus colour p3-0f is re-freezing) and `editor-players-epoch-list` (no frozen
+      reference); won 33/33. `single-player` 0.02 / 0.06 drift, `game-tools` 0.00 / 0.00, `settings-closed` (the
+      main menu) 0.02 / 0.00, the four modal dialogs over the main menu 0.02 / 0.00.
