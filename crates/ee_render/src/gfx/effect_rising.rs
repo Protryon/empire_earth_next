@@ -797,7 +797,7 @@ pub unsafe fn effect3d<H: Effect3DHost, R: Raster>(
     // SAFETY: the function's contract
     let kind = unsafe { (*r).kind };
     match kind {
-        EE_GFX_EFFECT_KIND_VOLCANO => unsafe { volcano(op, r, g, h, x) },
+        EE_GFX_EFFECT_KIND_VOLCANO => drawn_into(x, op.draws(), |l| unsafe { volcano(op, r, g, h, l) }),
         k if is_weather(k) => unsafe { weather(op, r, g, h, x) },
         _ => {
             // SAFETY: non-volcano/weather 3D effects do not read `(*head(e).record)` during host callbacks
@@ -830,7 +830,7 @@ pub unsafe fn effect3d<H: Effect3DHost, R: Raster>(
                 }
                 EE_GFX_EFFECT_KIND_TRACER_BEAM => drawn_into(x, op.draws(), |l| tracer(op, r, g, h, l)),
                 EE_GFX_EFFECT_KIND_FARM => farm_effect(op, r, g, h, x),
-                EE_GFX_EFFECT_KIND_EARTHQUAKE => quake(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_EARTHQUAKE => drawn_into(x, op.draws(), |l| quake(op, r, g, h, l)),
                 k if is_smoke(k) => smoke(op, r, g, h),
                 k if is_particle(k) => drawn_into(x, op.draws(), |l| particles(op, r, g, h, l)),
                 _ => 0,
