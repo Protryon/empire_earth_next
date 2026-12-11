@@ -23,6 +23,7 @@ use ee_won_gui::guistrobj::{
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_core::sound::SoundCall as SC;
+use ee_won_core::text::WonText;
 
 // `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
 // record): ee_won_gui records.rs's, one per platform.
@@ -60,11 +61,6 @@ pub(crate) fn len(p: isize) -> isize {
 fn read(op: GRead, a: isize, other: isize, x: i32, y: i32) -> isize {
     // SAFETY: live texts (NULL reads as empty)
     unsafe { ee_won_gstr_read(op, a as *const EeWonGstr, other as *const c_void, x, y) as isize }
-}
-
-/// `GUIString(a) == GUIString(b)` of two texts.
-pub(crate) fn equal(a: isize, b: isize) -> bool {
-    read(GRead::Compare, a, b, 0, 0) == 0
 }
 
 /// `a.findNoCase(b, 0)` of two texts.
@@ -106,6 +102,67 @@ pub(crate) fn narrow_new(bytes: isize, n: usize) -> *mut EeWonGstr {
 /// A new text of the units, one reference.
 pub(crate) fn held_units(u: &[u32]) -> isize {
     held(gs::gstr_from_units(u))
+}
+
+/// A new text of the units with no reference (`NewGUIStringData`: its taker's first release frees it).
+pub(crate) fn new_units(u: &[u32]) -> isize {
+    gs::gstr_from_units(u) as isize
+}
+
+/// The empty text with one reference more.
+pub(crate) fn held_empty() -> isize {
+    held(ee_won_gstr_empty())
+}
+
+/// A held text of a `GUIString*` (`HeldText(GUIString&)`): its data with a reference more.
+pub(crate) fn held_gstring(gstring: isize) -> isize {
+    held(t(of(gstring)))
+}
+
+/// A logic text (the model's, a transfer's: a [`WonText`] value since P3-6b) made a `GUIString` where the GUI takes
+/// one: a new text with one reference, given back when this drops (a taker adds its own).
+pub(crate) struct GuiText(isize);
+
+impl GuiText {
+    pub(crate) fn new(text: &WonText) -> Self {
+        GuiText(held_units(text.units()))
+    }
+    /// The text's `GUIStringData*`, live while this is.
+    pub(crate) fn data(&self) -> isize {
+        self.0
+    }
+}
+
+impl Drop for GuiText {
+    fn drop(&mut self) {
+        release(self.0);
+    }
+}
+
+/// A model text member as a control's text argument: in the game the model's value made a text (given back on
+/// drop); in a driver's world the host's own text (its `MGet`, borrowed).
+pub(crate) enum TextArg {
+    Borrowed(isize),
+    Made(GuiText),
+}
+
+impl TextArg {
+    /// The model's text member `t` of `obj` made a text.
+    pub(crate) fn model(obj: isize, t: crate::modelobj::ModelText) -> Self {
+        TextArg::Made(GuiText::new(&crate::modelobj::text(obj, t)))
+    }
+    /// The text's `GUIStringData*`, live while this is.
+    pub(crate) fn data(&self) -> isize {
+        match self {
+            TextArg::Borrowed(p) => *p,
+            TextArg::Made(t) => t.data(),
+        }
+    }
+}
+
+/// The logic text of a GUI text (NULL: the empty text).
+pub(crate) fn won_text(p: isize) -> WonText {
+    WonText::from_units(&units(p))
 }
 
 /// `slot->append(text, 0, text.length())` (copied first when shared).
@@ -236,7 +293,7 @@ pub(crate) fn format(format: isize, a: isize) -> isize {
 
 /// `((ChatCommandParser*)p)->SetInput(((LobbyClient*)client)->GetName())` (in the game).
 fn set_parser_input(p: isize, client: isize) {
-    let name = units(crate::modelobj::shell_get(client, crate::modelobj::EeWonModelField::ClientName));
+    let name = crate::modelobj::text(client, crate::modelobj::ModelText::ClientName).units().to_vec();
     crate::chatobj::with_parser_mut(p, |cp| cp.set_text(crate::chatobj::EeWonChatParserText::Input, name));
 }
 
@@ -557,10 +614,9 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         }
         // `((GUIString*)a)->append(((LobbyClient*)b)->GetName())` (WONLobbyPrv.cpp's until R6 WON round 54)
         D::TitleAppendName => {
-            let n = crate::modelobj::name_of(b, true, false);
-            let n = if n == 0 { gs::ee_won_gstr_empty() as isize } else { n };
-            // SAFETY: a GUIString TitleNew made; the client's live name
-            unsafe { append(a as *mut *mut EeWonGstr, n) };
+            let n = GuiText::new(&crate::modelobj::name_of(b, true, false));
+            // SAFETY: a GUIString TitleNew made; the name's text, live for the call
+            unsafe { append(a as *mut *mut EeWonGstr, n.data()) };
             0
         }
         D::TitleFree => {
@@ -666,7 +722,6 @@ pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> O
 /// [`gstring_new`]'s, which TextFree gives back.
 pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a: isize, b: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgCall as C;
-    use crate::modelobj::EeWonModelField as F;
     use crate::routelogic::EeWonRouteLogicOp as R;
     if !is_game() {
         return None;
@@ -682,7 +737,11 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
             gstring_free(a);
             0
         }
-        R::GameText => gstring_new(crate::modelobj::shell_get(a, if b == 0 { F::GameName } else { F::GamePassword })),
+        R::GameText => {
+            use crate::modelobj::ModelText as MT;
+            let text = crate::modelobj::text(a, if b == 0 { MT::GameName } else { MT::GamePassword });
+            gstring_new(GuiText::new(&text).data())
+        }
         R::ParserText => {
             let text =
                 crate::chatobj::with_parser(a, |cp| held_units(cp.text(crate::chatobj::EeWonChatParserText::Text)));
@@ -889,10 +948,9 @@ pub(crate) fn lobby_op(
         L::LanNameDialogLength => len(dialog_input(logic, 1, 0)?),
         L::LanDirectInputLength => len(dialog_input(logic, 0, 0)?),
         // `Take(b, LanUtf16(((LobbyClient*)a)->GetName()))`
-        L::ClientNameTake => take(crate::routelogic::utf16le(&units(crate::modelobj::shell_get(
-            game(a)?,
-            crate::modelobj::EeWonModelField::ClientName,
-        )))),
+        L::ClientNameTake => take(crate::routelogic::utf16le(
+            crate::modelobj::text(game(a)?, crate::modelobj::ModelText::ClientName).units(),
+        )),
         // `Take(b, LanUtf16(((ChatCommandParser*)a)->GetText()))`
         L::ParserTextTake => {
             let bytes = crate::chatobj::with_parser(game(a)?, |cp| {
@@ -922,8 +980,8 @@ pub(crate) fn lobby_op(
         }
         // `((LobbyGame*)a)->SetName(the direct connect dialog's InputText(c))`
         L::GameSetDirectName => {
-            let name = dialog_input(logic, 0, c)?;
-            crate::modelobj::shell_set(a, crate::modelobj::EeWonModelField::GameName, name);
+            let name = won_text(dialog_input(logic, 0, c)?);
+            crate::modelobj::set_text(a, crate::modelobj::ModelText::GameName, name);
             0
         }
         // `LobbySetLanName(the LAN name dialog's InputText(0))`

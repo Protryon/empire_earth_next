@@ -504,7 +504,8 @@ impl EeWonLobbyCtl {
             R::FriendsListCtrl_Unknown_Image
         };
         self.op(Op::ItemSetImageRes, item, res(image), 0);
-        self.op(Op::ItemSetText, item, self.mg(friend, MF::FriendName), 0);
+        let name = self.mtext(friend, crate::modelobj::ModelText::FriendName);
+        self.op(Op::ItemSetText, item, name.data(), 0);
         let me = self.ctl as isize;
         if flags() & 3 != 0 && !anonymous() {
             self.is(item, F::Color, 0x8000000e);
@@ -684,7 +685,8 @@ impl EeWonLobbyCtl {
             0
         };
         self.is(item, F::UserSortKey, key);
-        self.op(Op::ItemSetText, item, self.mg(client, MF::ClientName), 0);
+        let name = self.mtext(client, crate::modelobj::ModelText::ClientName);
+        self.op(Op::ItemSetText, item, name.data(), 0);
         let icon = if client == 0 { -1 } else { res(self.client_icon(client, self.net().number.get() & 2 != 0)) };
         self.op(Op::ItemSetImageRes, item, icon, 0);
         let me = self.ctl as isize;

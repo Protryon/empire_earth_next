@@ -673,9 +673,9 @@ impl EeWonLan {
         if self.owned.is_none() || crate::modelobj::of(sender).is_none() {
             return;
         }
-        let name = crate::lobbytext::units(crate::modelobj::get(sender, crate::modelobj::EeWonModelField::ClientName));
+        let name = crate::modelobj::text(sender, crate::modelobj::ModelText::ClientName);
         let line = LanChatLine {
-            sender: name.into_iter().filter_map(char::from_u32).collect(),
+            sender: name.units().iter().copied().filter_map(char::from_u32).collect(),
             text: String::from_utf16_lossy(text),
             whisper: lan::chat_route(flags) == lan::ChatRoute::Whisper,
             team: flags & lan::CHAT_TEAM != 0,
