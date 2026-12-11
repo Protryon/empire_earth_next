@@ -14,9 +14,9 @@ use crate::gameprv::{
     ee_won_lobby_game_screen_type, ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen,
     ee_won_lobby_open_rust_popup, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root,
     ee_won_lobby_root_window, ee_won_lobby_send_event_to, ee_won_lobby_set_client_ignored,
-    ee_won_lobby_set_network_adapter, ee_won_lobby_show_error, ee_won_lobby_show_internet_screen,
-    ee_won_lobby_show_lan_screen, ee_won_lobby_show_lobby_tab, ee_won_lobby_show_login_page,
-    ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes,
+    ee_won_lobby_set_network_adapter, ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen,
+    ee_won_lobby_show_lobby_tab, ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen,
+    ee_won_lobby_staging_bytes,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
@@ -1085,8 +1085,19 @@ pub(crate) fn game_lobbycpp_host(
         O::GameShowStatus => {
             let sd = modelbuf::game_call(a, EeWonModelBufCall::StatusString, (in_c as i16) as isize, 0, 0);
             let title = resource::string_slot(EeWonLobbyRes::GameStagingLogic_JoinGameErrorTitle_String as usize);
-            ee_won_lobby_show_error(title as *const c_void, &sd as *const isize as *const c_void);
-            rc(false, sd);
+            // the box shown, not waited for (P3-6 step 2): its text given back once it has ended
+            match crate::lobbyprv::dialog_logic() {
+                Some(d) => d.begin_error(
+                    title,
+                    &sd as *const isize as isize,
+                    Box::new(move || {
+                        rc(false, sd);
+                    }),
+                ),
+                None => {
+                    rc(false, sd);
+                }
+            }
             0
         }
         O::GameDirectConnect => {

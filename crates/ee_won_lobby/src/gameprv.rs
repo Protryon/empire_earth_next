@@ -1263,11 +1263,6 @@ pub(crate) fn ee_won_lobby_message_box_yes_no(title: *const c_void, text: *const
         .map_or(100002, |r| r as i32)
 }
 
-/// `gLobbyData->mDialogLogic->ShowError(title, text)` (`title`/`text` are `const GUIString*`).
-pub(crate) fn ee_won_lobby_show_error(title: *const c_void, text: *const c_void) {
-    lobbyprv::dlg_call(EeWonDlgLogicCall::ShowError, title as isize, text as isize, 0);
-}
-
 /// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
 /// Finds a dialog of `kind` named `name` inside `config`, holding one reference.
 pub(crate) fn find_dialog_held(
