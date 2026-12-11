@@ -13,6 +13,9 @@ use crate::iced_ui::{
 pub(crate) enum MenuAction {
     /// A menu event (`screens::menus::dispatch`).
     Event(u32),
+    /// A main game form's event a model-backed screen's hot key sends (the main menu's media dump:
+    /// `screens::main_game::dispatch`).
+    MainGameEvent(u32),
     SetEditText {
         control: u32,
         text: String,
