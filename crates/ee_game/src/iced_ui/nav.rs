@@ -32,14 +32,14 @@ pub(crate) struct NavEntry {
 /// What a model-backed screen keeps that its form's controls kept, read and written by its logic through its host
 /// (`screens::menus_ffi::Form` without a form), by control: its edit boxes' texts (the single player screen's player
 /// name, control 8), its list boxes' lines and selections and its text labels' texts (the custom campaign dialog's
-/// campaigns and description), and the events its logic hung on its controls' triggers (the custom campaign list's
-/// selection change). It lives and dies with the screen's entry.
+/// campaigns and description), and the events its logic hung on its lists' selection changes (the custom campaign
+/// list's; a button's trigger is the iced screen's own press). It lives and dies with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
     lists: BTreeMap<u32, ListModel>,
     labels: BTreeMap<u32, Vec<u8>>,
-    triggers: BTreeMap<(u32, u32), u32>,
+    selection_events: BTreeMap<u32, u32>,
 }
 
 /// A list box's lines and its selection (none until one is chosen, as the toolkit's `mHasSelection`).
@@ -48,9 +48,6 @@ struct ListModel {
     lines: Vec<Vec<u8>>,
     selection: Option<u32>,
 }
-
-/// The toolkit's list trigger that fires when the selection changes (`kListSelectionChanged`).
-pub(crate) const TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
 
 impl Model {
     /// Edit box `control`'s text (empty when it was never set, as a new edit box's).
@@ -95,7 +92,7 @@ impl Model {
             return None;
         }
         list.selection = Some(line);
-        fire.then(|| self.triggers.get(&(control, TRIGGER_SELECTION_CHANGED)).copied()).flatten()
+        fire.then(|| self.selection_events.get(&control).copied()).flatten()
     }
 
     /// A text label's lines replaced by `text` (`DeleteArray`, then `AppendText`).
@@ -107,9 +104,9 @@ impl Model {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    /// `SetTriggerEvent(trigger, event)` on control `control`.
-    pub(crate) fn set_trigger(&mut self, control: u32, trigger: u32, event: u32) {
-        self.triggers.insert((control, trigger), event);
+    /// `SetTriggerEvent(kListSelectionChanged, event)` on list `control`.
+    pub(crate) fn set_selection_event(&mut self, control: u32, event: u32) {
+        self.selection_events.insert(control, event);
     }
 }
 

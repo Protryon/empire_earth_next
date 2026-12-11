@@ -78,7 +78,7 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
     nav.push(ScreenId::Campaign, &[]);
     nav.push(ScreenId::CustomCampaign, &[]);
     let m = nav.model_of(34).unwrap();
-    m.set_trigger(2, TRIGGER_SELECTION_CHANGED, 0x2203);
+    m.set_selection_event(2, 0x2203);
     m.list_clear(2);
     assert_eq!((m.list_count(2), m.list_selection(2)), (0, 0));
     m.list_append(2, b"Mine");
