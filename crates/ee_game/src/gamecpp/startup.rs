@@ -257,7 +257,7 @@ fn screen() -> i64 {
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
 /// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
-/// above 0, the water ripple.
+/// above 0, the water ripple: on the rasterizer (the old UI's 2D) and in the 3D scene's draw state.
 fn render_states(screen: i64, projection: bool) {
     use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
     let r = super::rast::rast_on(screen as u32);
@@ -283,7 +283,25 @@ fn render_states(screen: i64, projection: bool) {
     r.set_alpha_compare(GECompareFunction::kCompareGreater as u32);
     r.set_alpha_ref(0.0);
     r.set_wait_for_vsync(settings.mWaitForVSync);
-    r.set_water_ripple(&START_WATER_RIPPLE);
+    // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
+    super::rast::scene(|s| {
+        s.fog_state = 0;
+        s.set_fog_color([0.0; 3]);
+        s.fog.kind = 0;
+        s.set_ambient_color([1.0; 3]);
+        s.set_ambient_intensity(0.0);
+        s.color_keying = 1;
+        s.culling = GECullMode::kCullCW as u32;
+        s.lighting = 1;
+        s.specular = 0;
+        s.z_buffer = GEZBufferMode::kZBufferDisabled as u32;
+        s.z_compare = GECompareFunction::kCompareLessEqual as u32;
+        s.alpha_testing = 1;
+        s.alpha_compare = GECompareFunction::kCompareGreater as u32;
+        s.alpha_ref = 0.0;
+        let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
+        s.ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
+    });
 }
 
 /// Waits for the graphics thread to pause after asking it to.

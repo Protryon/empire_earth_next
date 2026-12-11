@@ -13,6 +13,7 @@ use crate::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster_direct;
+use crate::gfx::raster_direct::scene;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
@@ -274,18 +275,19 @@ pub struct EeGfxRaster {
         vertices: &[crate::renderer::effects::EffectVertex],
         texture: EeGfxTexture,
     ) -> i32,
-    /// `gScreenIndex` (the screen the rasterizer's state is set for: raster_direct.rs)
+    /// `gScreenIndex` (the screen whose card the modulation capability is asked of)
     pub screen: fn() -> u32,
-    /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (raster_direct.rs makes
-    /// the state calls on them)
+    /// `gRasterizer`'s Rust objects: the DX7 rasterizer's (returned) and its base's (`*base`) (the card's
+    /// capabilities; the 3D scene's draw state is the renderer's: raster_direct.rs `scene`)
     pub rasterizer: fn(base: *mut *mut c_void) -> *mut c_void,
 }
 
 impl EeGfxRaster {
-    fn rast(&self) -> raster_direct::Rast {
+    /// The card's `GetCanModulateTextureAlpha` (a capability of the DX7 rasterizer's device, not a render state).
+    fn can_modulate_alpha(&self) -> bool {
         let mut ge = std::ptr::null_mut();
         let dx7 = (self.rasterizer)(&mut ge);
-        raster_direct::Rast { dx7: dx7 as _, ge: ge as _, screen: (self.screen)() }
+        raster_direct::can_modulate_alpha(dx7, (self.screen)())
     }
 }
 
@@ -447,31 +449,32 @@ pub trait Raster {
 
 impl Raster for &EeGfxRaster {
     fn set_alpha_ref(&mut self, value: f32) {
-        self.rast().set_alpha_ref(value)
+        scene(|s| s.alpha_ref = value)
     }
     fn get_fog(&mut self) -> u32 {
-        self.rast().fog()
+        scene(|s| s.fog_state)
     }
     fn set_fog(&mut self, state: u32) {
-        self.rast().set_fog(state)
+        scene(|s| s.fog_state = state)
     }
     fn get_ambient(&mut self) -> EeGfxColor {
-        self.rast().ambient()
+        let [red, green, blue] = scene(|s| s.ambient_color());
+        EeGfxColor { red, green, blue }
     }
     fn set_ambient(&mut self, color: EeGfxColor) {
-        self.rast().set_ambient(color)
+        scene(|s| s.set_ambient_color([color.red, color.green, color.blue]))
     }
     fn set_zbuffer(&mut self, mode: u32) {
-        self.rast().set_zbuffer(mode)
+        scene(|s| s.z_buffer = mode)
     }
     fn set_blending(&mut self, source: u32, destination: u32) {
-        self.rast().set_blending(source, destination)
+        scene(|s| s.blending = (source, destination))
     }
     fn set_shading_source(&mut self, source: u32) {
-        self.rast().set_shading_source(source)
+        scene(|s| s.shading_color_source = source)
     }
     fn set_alpha_testing(&mut self, state: u32) {
-        self.rast().set_alpha_testing(state)
+        scene(|s| s.alpha_testing = state)
     }
     fn lighting(&mut self, kind: EeGfxLighting) {
         (self.lighting)(kind)
@@ -516,7 +519,7 @@ impl Raster for &EeGfxRaster {
         (self.depth_range)(near, far)
     }
     fn set_zcompare(&mut self, mode: u32) {
-        self.rast().set_zcompare(mode)
+        scene(|s| s.z_compare = mode)
     }
     fn model_material_opacity(&mut self, model: EeGfxModel, opacity: f32) {
         raster_direct::material_opacity(model, opacity)
@@ -537,10 +540,10 @@ impl Raster for &EeGfxRaster {
         raster_direct::restore_u(model)
     }
     fn get_culling(&mut self) -> u32 {
-        self.rast().culling()
+        scene(|s| s.culling)
     }
     fn set_culling(&mut self, mode: u32) {
-        self.rast().set_culling(mode)
+        scene(|s| s.culling = mode)
     }
     fn model_shift_v(&mut self, model: EeGfxModel, delta: f32) {
         raster_direct::shift_v(model, delta)
@@ -578,10 +581,10 @@ impl Raster for &EeGfxRaster {
         (self.camera_yaw)()
     }
     fn get_zbuffer(&mut self) -> u32 {
-        self.rast().zbuffer()
+        scene(|s| s.z_buffer)
     }
     fn get_zcompare(&mut self) -> u32 {
-        self.rast().zcompare()
+        scene(|s| s.z_compare)
     }
     fn model_tween(&mut self, model: EeGfxModel, next: u32, fraction: f32) {
         raster_direct::tween(model, next, fraction)
@@ -632,10 +635,10 @@ impl Raster for &EeGfxRaster {
         crate::gfx::effect_batch::sprite(self, kind, position, color, rotation, size, alpha, brightness, alpha_ref)
     }
     fn get_alpha_ref(&mut self) -> f32 {
-        self.rast().alpha_ref()
+        scene(|s| s.alpha_ref)
     }
     fn get_blending(&mut self) -> (u32, u32) {
-        self.rast().blending()
+        scene(|s| s.blending)
     }
     fn create_model(&mut self, polygons: u32, vertices: u32, sub_models: u32, name: &str, flags: u32) -> EeGfxModel {
         raster_direct::create_model(ModelCounts { polygons, vertices, sub_models }, name, flags)
@@ -678,28 +681,36 @@ impl Raster for &EeGfxRaster {
     }
 
     fn get_alpha_testing(&mut self) -> u32 {
-        self.rast().alpha_testing()
+        scene(|s| s.alpha_testing)
     }
     fn texture_32bit(&mut self) -> bool {
         (self.texture_32bit)()
     }
     fn can_modulate_alpha(&mut self) -> bool {
-        self.rast().can_modulate_alpha()
+        EeGfxRaster::can_modulate_alpha(self)
     }
     fn set_ambient_intensity(&mut self, value: f32) {
-        self.rast().set_ambient_intensity(value)
+        scene(|s| s.set_ambient_intensity(value))
     }
     fn get_fog_attributes(&mut self) -> EeGfxFogAttributes {
-        self.rast().fog_attributes()
+        let f = scene(|s| s.fog);
+        let [red, green, blue] = f.color;
+        EeGfxFogAttributes {
+            kind: f.kind,
+            color: EeGfxColor { red, green, blue },
+            start: f.start,
+            end: f.end,
+            scale: f.scale,
+        }
     }
     fn set_fog_type(&mut self, kind: u32) {
-        self.rast().set_fog_type(kind)
+        scene(|s| s.fog.kind = kind)
     }
     fn set_fog_color(&mut self, color: EeGfxColor) {
-        self.rast().set_fog_color(color)
+        scene(|s| s.set_fog_color([color.red, color.green, color.blue]))
     }
     fn set_fog_range(&mut self, start: f32, end: f32) {
-        self.rast().set_fog_range(start, end)
+        scene(|s| s.set_fog_range(start, end))
     }
     fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
         raster_direct::frame_textures(model, texture)

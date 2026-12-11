@@ -30,6 +30,7 @@ pub mod models;
 pub mod plan;
 pub mod pointer;
 pub mod quad;
+pub mod scene_state;
 pub mod shadows;
 pub mod sky;
 pub mod stats;
@@ -97,6 +98,8 @@ pub struct Renderer {
     terrain_lights: terrain::TerrainLights,
     /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
     scene_lights: lights::SceneLights,
+    /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
+    scene_state: scene_state::SceneState,
     /// the water's ripple and clock as `TransformToCamera` last left them
     terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
@@ -513,6 +516,26 @@ impl Renderer {
     /// The scene's light slots, to add, update or remove lights.
     pub fn scene_lights_mut(&mut self) -> &mut lights::SceneLights {
         &mut self.scene_lights
+    }
+
+    /// The 3D scene's draw state.
+    pub fn scene_state(&self) -> &scene_state::SceneState {
+        &self.scene_state
+    }
+
+    /// The 3D scene's draw state, to set.
+    pub fn scene_state_mut(&mut self) -> &mut scene_state::SceneState {
+        &mut self.scene_state
+    }
+
+    /// The state a 3D draw recorded now is drawn in (the scene's draw state, lit by the scene's lights).
+    pub fn model_state(&self) -> models::ModelState {
+        self.scene_state.model_state(&self.scene_lights)
+    }
+
+    /// The terrain's lights from the scene's draw state and lights (`Light(mesh)`), none with no visible tile row.
+    pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
+        self.scene_state.terrain_lights(&self.scene_lights, visible_rows)
     }
 
     /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).

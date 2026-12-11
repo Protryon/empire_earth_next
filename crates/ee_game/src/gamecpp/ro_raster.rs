@@ -27,7 +27,7 @@ fn fog_factor(location: *const Ge3DPoint, fog: u32) -> f32 {
 }
 fn model_draw(model: EeGfxModel, opacity: f32) -> i32 {
     if !super::ro_models::record(model, opacity) {
-        super::ro_models::draw_model(model, opacity, super::rast::screen_index(), super::orthographic());
+        super::ro_models::draw_model(model, opacity, super::orthographic());
     }
     0
 }
