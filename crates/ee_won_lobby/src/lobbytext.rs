@@ -22,7 +22,7 @@ use ee_won_gui::guistrobj::{
 
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
-use ee_won_gui::soundobj::EeWonSoundCall as SC;
+use ee_won_core::sound::SoundCall as SC;
 
 // `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
 // record): ee_won_gui records.rs's, one per platform.
@@ -248,6 +248,11 @@ fn ev(e: isize) -> Option<EeWonCompEventRec> {
     event_rec(e).map(|r| unsafe { *r })
 }
 
+/// A game event's kind (0 outside the game).
+pub(crate) fn event_kind(e: isize) -> i32 {
+    ev(e).map_or(0, |r| r.kind)
+}
+
 /// `((ComponentEvent*)e)->GetControlId()`: the event's component's control id (compmem.rs, read in place).
 pub(crate) fn event_control_id(e: isize) -> Option<isize> {
     Some(ee_won_gui::compmem::control_id(ev(e)?.comp) as isize)
@@ -294,7 +299,7 @@ static FMT_TEXTS: FmtTexts = FmtTexts([FMT[0].0.as_ptr().cast_const(), FMT[1].0.
 /// EeColumn's text (`sEELobbyColumnText`).
 static COLUMN: Slot = Slot::new();
 /// `LOBBY_SOUND(row)->call(a)` (R6 WON GUI round 41: the sounds are soundobj.rs's).
-fn snd(row: crate::resource::EeWonLobbyRes, call: ee_won_gui::soundobj::EeWonSoundCall, a: isize) -> isize {
+fn snd(row: crate::resource::EeWonLobbyRes, call: ee_won_core::sound::SoundCall, a: isize) -> isize {
     crate::eesound::res_sound(row, call, a)
 }
 
@@ -331,7 +336,7 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         // the text's narrow bytes (UTF-8) into the buffer `b` of `c` bytes (as many as fit); their count
         Op::TextBytes => {
-            let bytes = ee_won_gui::guistring::narrow(&units(a), gs::EE_WON_GSTR_WCHAR as u32);
+            let bytes = ee_won_core::guistring::narrow(&units(a), gs::EE_WON_GSTR_WCHAR as u32);
             let n = bytes.len().min(c as usize);
             if n > 0 {
                 // SAFETY: the caller's buffer of `c` bytes
@@ -575,7 +580,7 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
         D::ItemText => {
             // SAFETY: a live text row's text
             let text = unsafe { *item_text(a) } as isize;
-            let mut v = ee_won_gui::guistring::narrow(&units(text), gs::EE_WON_GSTR_WCHAR as u32);
+            let mut v = ee_won_core::guistring::narrow(&units(text), gs::EE_WON_GSTR_WCHAR as u32);
             v.push(0);
             let mut g = ITEM_BYTES.lock().unwrap_or_else(|e| e.into_inner());
             *g = v;
@@ -913,7 +918,7 @@ pub(crate) fn lobby_op(
         L::LanPasswordTake => take(crate::routelogic::utf16le(&units(dialog_input(logic, 3, 0)?))),
         // `Take(b, std::string(the direct connect dialog's InputText(1)))`
         L::LanDirectHostTake => {
-            take(ee_won_gui::guistring::narrow(&units(dialog_input(logic, 0, 1)?), gs::EE_WON_GSTR_WCHAR as u32))
+            take(ee_won_core::guistring::narrow(&units(dialog_input(logic, 0, 1)?), gs::EE_WON_GSTR_WCHAR as u32))
         }
         // `((LobbyGame*)a)->SetName(the direct connect dialog's InputText(c))`
         L::GameSetDirectName => {

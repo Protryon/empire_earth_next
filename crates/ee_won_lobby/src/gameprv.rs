@@ -29,13 +29,14 @@ use crate::resource::{self, EeWonLobbyRes};
 use crate::rootscreen::{ee_won_rootscreen_made_call, EeWonRootScreenCall};
 use crate::routelogic::{EeWonRouteLogicCall, RouteLogicRef};
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
+use ee_won_core::sound::SoundCall;
 use ee_won_gui::cfgkind::EeWonCfgKind;
 use ee_won_gui::compcfg::{ee_won_cc_table_made, ee_won_cfg_made_new, game_config_error, set_resource_folder};
 use ee_won_gui::compobj::{self, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_gui::listenobj::ee_won_listener_func;
-use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound, EeWonSoundCall};
+use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
 use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall, EeWonWmPopup};
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
@@ -899,7 +900,7 @@ pub(crate) fn ee_won_lobby_shutdown() {
     }
     ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Destroy, 0, 0);
     lobby_remove_event_hooks();
-    crate::eesound::res_sound(EeWonLobbyRes::LobbyGlobal_LobbyMusic_Sound, EeWonSoundCall::Stop, 0);
+    crate::eesound::res_sound(EeWonLobbyRes::LobbyGlobal_LobbyMusic_Sound, SoundCall::Stop, 0);
     resource::clear_all();
     let dropped = lock().prv.take();
     if let Some(p) = dropped {
@@ -1236,7 +1237,7 @@ pub(crate) fn ee_won_lobby_is_cdkey_valid() -> bool {
 pub(crate) fn ee_won_lobby_play_sound(sound: *mut c_void) {
     if has_prv() && ee_won_lobbyprv_get(EeWonLobbyPrvField::Suspended) == 0 && !sound.is_null() {
         // SAFETY: `sound` is a live `EeWonSound*`
-        unsafe { ee_won_sound_call(sound as *mut EeWonSound, EeWonSoundCall::Play, 0) };
+        unsafe { ee_won_sound_call(sound as *mut EeWonSound, SoundCall::Play, 0) };
     }
 }
 
@@ -1319,7 +1320,8 @@ pub(crate) fn ee_won_lobby_set_client_ignored(client: *mut c_void, ignored: bool
     // SAFETY: `name_data` is a live `GUIStringData*`
     let units = unsafe { guistrobj::data_units(name_data) };
     persistobj::lobby_call_text1(EeWonPersistCall::SetIgnored, &units, i64::from(ignored));
-    let ev = lobbyevt::new_event(100031, EeWonLobbyEvtKind::ClientChanged, &[client as isize, room_spec as isize, 2]);
+    let ev =
+        crate::ctlgame::new_event(100031, EeWonLobbyEvtKind::ClientChanged, &[client as isize, room_spec as isize, 2]);
     ee_won_lobby_broadcast_event(ev as *mut c_void, true);
 }
 
@@ -1580,7 +1582,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
     Some(match op {
         O::BroadcastWhisper => {
             let name = modelobj::get(a, EeWonModelField::ClientName);
-            let ev = lobbyevt::new_event(
+            let ev = crate::ctlgame::new_event(
                 crate::lobbyids::LobbyEvent_SetChatInput,
                 EeWonLobbyEvtKind::SetChatInput,
                 &[2, name, b as i32 as isize, 0],

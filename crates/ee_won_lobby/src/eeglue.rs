@@ -1253,7 +1253,7 @@ impl EeWonEeGlue {
                 let data = self.op2(Op::OptionsPlayerName, options, i);
                 let name = self.units(data);
                 self.op1(Op::Release, data);
-                if !names.iter().any(|n| ee_won_gui::guistring::compare(n, &name) == 0) {
+                if !names.iter().any(|n| ee_won_core::guistring::compare(n, &name) == 0) {
                     names.push(name);
                 }
             }
@@ -1261,7 +1261,7 @@ impl EeWonEeGlue {
         for i in 0..8 {
             if self.game(game, GC::SlotRawOption, i, 0) == 3 {
                 let name = self.units(self.game(game, GC::SlotGetName, i, 0));
-                if !names.iter().any(|n| ee_won_gui::guistring::compare(n, &name) == 0) {
+                if !names.iter().any(|n| ee_won_core::guistring::compare(n, &name) == 0) {
                     let data = self.game(game, GC::SlotGetName, i, 0);
                     self.op1(Op::BoxNotInGame, data);
                     return false;
@@ -1296,7 +1296,7 @@ impl EeWonEeGlue {
                 let data = self.op2(Op::OptionsPlayerName, options, i);
                 let name = self.units(data);
                 self.op1(Op::Release, data);
-                match names.iter_mut().find(|(n, _)| ee_won_gui::guistring::compare(n, &name) == 0) {
+                match names.iter_mut().find(|(n, _)| ee_won_core::guistring::compare(n, &name) == 0) {
                     Some(e) => e.1 = i,
                     None => names.push((name, i)),
                 }
@@ -1305,7 +1305,7 @@ impl EeWonEeGlue {
         for i in 0..8 {
             if self.game(game, GC::SlotRawOption, i, 0) == 3 {
                 let name = self.units(self.game(game, GC::SlotGetName, i, 0));
-                let index = match names.iter().find(|(n, _)| ee_won_gui::guistring::compare(n, &name) == 0) {
+                let index = match names.iter().find(|(n, _)| ee_won_core::guistring::compare(n, &name) == 0) {
                     Some(e) => e.1,
                     None => {
                         names.push((name, 0));

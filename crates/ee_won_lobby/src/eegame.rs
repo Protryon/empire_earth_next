@@ -25,7 +25,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use ee_won_gui::handles::{StateCell, SyncCell};
+use ee_won_core::handles::{StateCell, SyncCell};
 
 /// The host's ops. `a`..`d` as documented; a read answers `isize::MIN` when it threw.
 #[repr(u32)]
@@ -593,7 +593,7 @@ impl EeWonEeGame {
     /// The transfer `a`'s Rust object: a Rust-made RefCount's in the game (R6 WON round 54: no
     /// EELobbyFileTransfer), the host's elsewhere.
     fn xfer_rust(&self, a: isize) -> *const crate::eexfer::EeWonEeXfer {
-        if ee_won_gui::compobj::is_real_game() {
+        if ee_won_core::game::is_game() {
             // SAFETY: the game's transfers are made by TransferNew below
             return unsafe { ee_won_net::rckind::boxed_data(a as *const c_void) } as *const crate::eexfer::EeWonEeXfer;
         }
@@ -645,7 +645,7 @@ impl EeWonEeGame {
         };
         // SAFETY (the glue's calls): the glue's own calls, as the C++ wrappers made them
         let glue = |call: GL, x: isize, y: isize| unsafe { ee_won_eeglue_call(call, x, y, 0) };
-        if ee_won_gui::compobj::is_real_game() {
+        if ee_won_core::game::is_game() {
             if let Some(r) = self.real_game_op(op, a, b) {
                 return Some(r);
             }

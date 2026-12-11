@@ -135,7 +135,7 @@ fn file_modify_time(path: &[u8]) -> isize {
 }
 
 fn broadcast_event(ty: i32, kind: EK, args: &[isize]) {
-    let ev = lobbyevt::new_event(ty, kind, args);
+    let ev = crate::ctlgame::new_event(ty, kind, args);
     ee_won_lobby_broadcast_event(ev as *mut c_void, true);
 }
 
@@ -533,7 +533,7 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
         O::UpdateAccountNew => {
             let pw_units = lobbytext::units(ev_field(c, EF::NewPassword));
             let email_units = lobbytext::units(ev_field(c, EF::Email));
-            let email = ee_won_gui::guistring::narrow(&email_units, EE_WON_GSTR_WCHAR as u32);
+            let email = ee_won_core::guistring::narrow(&email_units, EE_WON_GSTR_WCHAR as u32);
             // SAFETY: slices are valid; `a` is `ServerContext*`, `b` is `AuthContext*`
             let op_ptr = unsafe {
                 let req = ee_won_reqmake_update_account(
@@ -984,7 +984,7 @@ pub(crate) fn game_routing_host(
             0
         }
         O::EvNotCaptain => {
-            let ev = lobbyevt::new_event(
+            let ev = crate::ctlgame::new_event(
                 lobbyids::LobbyEvent_ChatCommandError,
                 EK::ChatCommandError,
                 &[resource::string_data(EeWonLobbyRes::RoutingLogic_NotCaptain_String as usize)],
@@ -1092,7 +1092,8 @@ pub(crate) fn game_lobbycpp_host(
             0
         }
         O::GameDirectConnect => {
-            let ev = lobbyevt::new_event(lobbyids::LobbyEvent_ChangeDirectConnect, EK::ChangeDirectConnect, &[1, a]);
+            let ev =
+                crate::ctlgame::new_event(lobbyids::LobbyEvent_ChangeDirectConnect, EK::ChangeDirectConnect, &[1, a]);
             ee_won_lobby_dispatch_event(ev as *mut c_void);
             0
         }
@@ -1253,7 +1254,7 @@ pub(crate) fn game_lobbycpp_host(
             0
         }
         O::LanChatCommandError => {
-            let ev = lobbyevt::new_event(
+            let ev = crate::ctlgame::new_event(
                 lobbyids::LobbyEvent_ChatCommandError,
                 EK::ChatCommandError,
                 &[resource::string_data(EeWonLobbyRes::RoutingLogic_InvalidCommand_String as usize)],

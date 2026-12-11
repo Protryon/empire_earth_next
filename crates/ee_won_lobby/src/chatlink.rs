@@ -134,7 +134,7 @@ fn new_link(l: &EeWonLobbyCtlLink) -> isize {
 /// event's link, a link's members and its jump event delivered by the control `ctl`.
 pub(crate) fn ctl_op(ctl: isize, op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlOp as O;
-    if !ee_won_gui::compobj::is_real_game() {
+    if !ee_won_core::game::is_game() {
         return None;
     }
     if op == O::ChatLinkNew {
@@ -192,7 +192,7 @@ pub(crate) fn ctl_op(ctl: isize, op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize,
         }
         // `inCtl->DeliverEvent(JumpToRoomEvent(aLink->mText, aLink->mGroupId, aLink->mAddress), false)`
         _ => {
-            let e = crate::lobbyevt::new_event(
+            let e = crate::ctlgame::new_event(
                 crate::lobbyids::LobbyEvent_JumpToRoom,
                 crate::lobbyevt::EeWonLobbyEvtKind::JumpToRoom,
                 &[k.text, k.group_id as isize, k.address as isize],
