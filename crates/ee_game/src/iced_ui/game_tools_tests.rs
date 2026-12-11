@@ -132,3 +132,29 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = GameTools::new(Assets::synthetic(), sample_texts());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("game_tools", |size| s.view::<Cpu>(size));
 }
+
+#[test]
+fn a_press_is_the_menus_event_and_a_hover_sends_nothing() {
+    use crate::iced_ui::actions::{MenuAction, ScreenAction};
+    let mut s = GameTools::new(Assets::synthetic(), sample_texts());
+    assert_eq!(
+        s.actions(Message::Press(EE_SCREENS_EDITORS_MAIN_MENU)),
+        vec![ScreenAction::Menu(MenuAction::Event(EE_SCREENS_EDITORS_MAIN_MENU))]
+    );
+    assert_eq!(s.actions(Message::Hover(1, true)), Vec::new());
+    assert!(ScreenAction::Menu(MenuAction::Event(EE_SCREENS_EDITORS_CIV_BUILDER)).plays_click_sound());
+}
+
+#[test]
+fn the_menus_open_and_return_push_and_pop_the_screen_not_a_form() {
+    // menus.rs: EDITORS_OPEN pushes form 9, EDITORS_MAIN_MENU pops; with game tools model-backed those are the screen
+    // stack's (iced_ui::nav), and form 9 is never created
+    let mut rec = Rec::default();
+    let menus = std::sync::Mutex::new(crate::screens::menus::Menus::default());
+    crate::screens::menus::dispatch(&mut rec, &menus, crate::screens::menus::EE_SCREENS_EDITORS_OPEN);
+    assert_eq!(rec.calls.last().map(String::as_str), Some("push 9"), "{:?}", rec.calls);
+    crate::screens::menus::dispatch(&mut rec, &menus, EE_SCREENS_EDITORS_MAIN_MENU);
+    assert_eq!(rec.calls.last().map(String::as_str), Some("pop"));
+    assert_eq!(crate::iced_ui::nav::model_backed(9), Some(crate::iced_ui::ScreenId::GameTools));
+    assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_GAME_TOOLS));
+}

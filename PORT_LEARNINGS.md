@@ -46846,6 +46846,29 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Shifted indices in log tests:** removing one logged call shifts `calls[N..]` and `calls.len()` assertions;
   rerun the module's tests rather than only grepping the removed entry.
 
+## iced Phase 3 foundation: frozen references, the split, the screen stack (p3-0, 2026-12-10)
+
+- **A frozen reference needs several runs of B.** The rust tip's iced harness flakes in a loaded machine (three
+  lanes' sessions at once): a settings tab captured before it drew (pixel-identical to the tab before), the HUD drawn
+  with the civilization builder's pictures for a frame after the civilization view closed (tour `gameplay`, 11.9%,
+  then 0.51% in the next run), the WON login captured before it drew, a pause menu whose listing was not up within
+  3 s, the HUD pace check (the server over 900 PTs ahead). `iced_compare --freeze` therefore takes several B runs
+  (`--b-also`, `--b-blank-also`) and freezes per milestone the candidate within the 2% total first, then the least
+  non-text. Ranking by non-text alone picks a flaked capture: a wrong tab's difference is all text, so it hides in
+  the text mask (settings-interface 8.08% total, 0.04% non-text).
+- **The blank-glyph capture to pair with a B is the one closest to it**, not the same run's: any blank run of the
+  build serves, and a flaked one shows up as many differing pixels.
+- **Storage.** A 1024 x 768 menu capture is about 1.2 MB as PNG (retail art). Frozen B as a difference from A, the
+  text masks as grey PNGs and A as a difference from another milestone's A where rows repeat (the settings, editor
+  and post-game tabs) keep it to a few KB for each but the first A of a screen; in-game milestones store their world
+  black, since only the UI regions are compared.
+- **A model-backed screen keeps its form id as its identity** (`iced_ui::nav`): the fixture's `form`/`stack` lines
+  and `iclick 9` are unchanged, so the harness needs no change; but the fixture's commands still run on the
+  toolkit's top form handle (zeroing it stopped every command: `form_handle != 0 && execute(..)`).
+- **The Bash tool's heredoc collapses `\\` to `\`** even inside a quoted `<<'EOF'`: a Python edit script written that
+  way turned `"\\n"` into a real newline inside a Rust string. Write such scripts with the Write tool, or build the
+  backslash with `chr(92)`.
+
 ## ee_won_core: moving the lobby's primitives under the per-crate ratchet (p3-6a, 2026-12-10)
 
 - Problem: P3-6 step 1 moves what the lobby's logic uses from ee_won_gui into a crate below it. The census
@@ -46922,3 +46945,25 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   units tab's left panel keep their 1024-pixel places (`scenario_editor::editor_rect`, `view_panel_tiles`).
 - **A screen-module census counts files.** `mod_tests::every_iced_screen_string_id_resolves...` counts the `.rs`
   files directly in `iced_ui/` as screens; shared widgets of one area go in a subfolder (`editor_widgets/`).
+
+## The lobby model's texts as values: borrowed GUI texts and text goldens (p3-6b, 2026-12-10)
+
+- Problem: the lobby's model kept every name as a `GUIStringData*` with a reference, and handed it out borrowed
+  (`get(ClientName)`, `name_of`, the controls' `MGet`, eegame's `ClientName`, `SlotGetName`, `GetGameFileName`).
+  With a `WonText` value (ee_won_core text.rs) there is no address to borrow, and a text made for each read and
+  never released leaks.
+- What worked: the GUI side converts where it takes a text. `lobbytext::GuiText` is a held GUIString of a value,
+  released on drop; the taker adds its own reference (events, list items, chat links, menu titles, heap
+  GUIStrings all do). `TextArg` keeps a driver's world on its scripted `MGet` text (borrowed) and makes one in the
+  game, so the controls' goldens see the same ops. Where the original's borrowed pointer leaves the call
+  (eegame's `SlotGetName`, `GetGameFileName`), eegame keeps one GUI text per slot, one scratch and the file
+  name (`gui_texts`), remade only when the value changes: live as long as the original's was in practice, and no
+  global state.
+- Trap: the model's cells are `StateCell` (an `RwLock`). `*a.name.borrow_mut() = b.name.borrow().clone()` keeps
+  the read guard to the end of the statement; with `a == b` (a game copied from itself) it deadlocks. Read into a
+  local first.
+- Goldens: the recordings numbered text objects. golden_modelobj's replay gives the model a text whose one unit is
+  the recorded text number (`t0` the empty text) and leaves out `delete tN` (a value has no deletion).
+  golden_routerec's text objects shared the shells' numbering, so its comparison drops the text lines, prints a
+  text as its units (`e` for empty: the empty data and an empty record's text are one value now) and numbers the
+  shells by first appearance on both sides. Every shell's life, count and member is still compared.

@@ -188,130 +188,39 @@ impl Screen {
         }
     }
 
+    /// A message to the screen: its actions (each domain's glue, `actions/`).
     fn update(&mut self, message: ScreenMessage) -> Vec<ScreenAction> {
+        use super::actions::{editor, in_game, lobby, menus, post_game, setup};
         match (self, message) {
-            (Screen::MainMenu(m), ScreenMessage::MainMenu(msg)) => {
-                m.update(msg).map(ScreenAction::Event).into_iter().collect()
-            }
-            (Screen::SinglePlayer(s), ScreenMessage::SinglePlayer(msg)) => s
-                .update(msg)
-                .map(|a| match a {
-                    single_player::Action::Event(ev) => ScreenAction::Event(ev),
-                    single_player::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
-                })
-                .into_iter()
-                .collect(),
-            (Screen::Settings(s), ScreenMessage::Settings(msg)) => {
-                s.update(msg).into_iter().map(ScreenAction::Settings).collect()
-            }
-            (Screen::RandomMap(r), ScreenMessage::RandomMap(msg)) => r
-                .update(msg)
-                .map(|a| match a {
-                    random_map::Action::LobbyEvent { control, event } => ScreenAction::LobbyEvent { control, event },
-                    random_map::Action::LobbyCombo { control, selection, event } => {
-                        ScreenAction::LobbyCombo { control, selection, event }
-                    }
-                    random_map::Action::LobbyCheckbox { control, checked, event } => {
-                        ScreenAction::LobbyCheckbox { control, checked, event }
-                    }
-                })
-                .into_iter()
-                .collect(),
-            (Screen::Campaign(c), ScreenMessage::Campaign(msg)) => {
-                c.update(msg).map(ScreenAction::Event).into_iter().collect()
-            }
-            (Screen::FilePicker(f), ScreenMessage::FilePicker(msg)) => f
-                .update(msg)
-                .into_iter()
-                .map(|a| match a {
-                    file_picker::Action::Event(ev) => ScreenAction::SaveLoadEvent(ev),
-                    file_picker::Action::SelectLine { form, control, line } => {
-                        ScreenAction::ListSelect { form, control, line }
-                    }
-                    file_picker::Action::TriggerControl(control) => ScreenAction::TriggerFormControl(control),
-                })
-                .collect(),
-            (Screen::PauseMenu(p), ScreenMessage::PauseMenu(msg)) => {
-                p.update(msg).map(ScreenAction::PauseMenuEvent).into_iter().collect()
-            }
-            (Screen::ChatLog(c), ScreenMessage::ChatLog(msg)) => {
-                c.update(msg).map(ScreenAction::ChatEvent).into_iter().collect()
-            }
-            (Screen::PostGame(g), ScreenMessage::PostGame(msg)) => {
-                g.update(msg).map(ScreenAction::PostGameEvent).into_iter().collect()
-            }
-            (Screen::CivBuilder(c), ScreenMessage::CivBuilder(msg)) => {
-                let acts = c.update(msg).into_iter().map(ScreenAction::CivBuilder).collect();
-                let syncs = c.take_pending_scroll_syncs();
-                if !syncs.is_empty() {
-                    mailbox(|m| m.civ_scroll_outbox.extend(syncs));
-                }
-                acts
-            }
-            (Screen::Hud(h), ScreenMessage::Hud(msg)) => h.update(msg).map(ScreenAction::Hud).into_iter().collect(),
-            (Screen::SaveGame(s), ScreenMessage::SaveGame(msg)) => s
-                .update(msg)
-                .into_iter()
-                .map(|a| match a {
-                    save_game::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
-                    save_game::Action::SelectLine { form, control, line } => {
-                        ScreenAction::ListSelect { form, control, line }
-                    }
-                    save_game::Action::Event(ev) => ScreenAction::SaveLoadEvent(ev),
-                })
-                .collect(),
-            (Screen::GameTools(g), ScreenMessage::GameTools(msg)) => {
-                g.update(msg).map(ScreenAction::Event).into_iter().collect()
-            }
-            (Screen::ScenarioIntro(s), ScreenMessage::ScenarioIntro(msg)) => {
-                s.update(msg).map(ScreenAction::ScenarioIntroEvent).into_iter().collect()
-            }
-            (Screen::Diplomacy(d), ScreenMessage::Diplomacy(msg)) => {
-                d.update(msg).map(ScreenAction::Diplomacy).into_iter().collect()
-            }
-            (Screen::ScenarioEditor(se), ScreenMessage::ScenarioEditor(msg)) => {
-                se.update(msg).into_iter().map(ScreenAction::ScenarioEditor).collect()
-            }
-            (Screen::CustomCampaign(c), ScreenMessage::CustomCampaign(msg)) => {
-                c.update(msg).map(ScreenAction::CustomCampaign).into_iter().collect()
-            }
-            (Screen::CampaignScenario(c), ScreenMessage::CampaignScenario(msg)) => {
-                c.update(msg).map(ScreenAction::CampaignScenario).into_iter().collect()
-            }
-            (Screen::CivChoice(c), ScreenMessage::CivChoice(msg)) => {
-                c.update(msg).map(ScreenAction::CivChoice).into_iter().collect()
-            }
-            (Screen::ChatInput(c), ScreenMessage::ChatInput(msg)) => {
-                c.update(msg).into_iter().map(ScreenAction::ChatInput).collect()
-            }
-            (Screen::Splash(s), ScreenMessage::Splash(msg)) => {
-                s.update(msg);
-                Vec::new()
-            }
-            (Screen::EditorSubscreens(e), ScreenMessage::EditorSubscreens(msg)) => {
-                e.update(msg).into_iter().map(ScreenAction::EditorSubscreens).collect()
-            }
-            (Screen::CampaignEditor(c), ScreenMessage::CampaignEditor(msg)) => {
-                c.update(msg).into_iter().map(ScreenAction::CampaignEditor).collect()
-            }
-            (Screen::EditorTriggers(et), ScreenMessage::EditorTriggers(msg)) => {
-                et.update(msg).into_iter().map(ScreenAction::EditorTriggers).collect()
-            }
-            (Screen::LanLobby(l), ScreenMessage::LanLobby(msg)) => {
-                l.update(msg).into_iter().map(ScreenAction::LanLobby).collect()
-            }
-            (Screen::WonInternet(w), ScreenMessage::WonInternet(msg)) => {
-                w.update(msg).into_iter().map(ScreenAction::WonInternet).collect()
-            }
-            (Screen::WonDialogs(w), ScreenMessage::WonDialogs(msg)) => {
-                w.update(msg).into_iter().map(ScreenAction::WonDialogs).collect()
-            }
-            (Screen::WonStaging(w), ScreenMessage::WonStaging(msg)) => {
-                w.update(msg).into_iter().map(ScreenAction::WonStaging).collect()
-            }
-            (Screen::ModalDialog(m), ScreenMessage::ModalDialog(msg)) => {
-                m.update(msg).into_iter().map(ScreenAction::ModalDialog).collect()
-            }
+            (Screen::MainMenu(s), ScreenMessage::MainMenu(m)) => menus::main_menu(s, m),
+            (Screen::SinglePlayer(s), ScreenMessage::SinglePlayer(m)) => menus::single_player(s, m),
+            (Screen::Settings(s), ScreenMessage::Settings(m)) => menus::settings(s, m),
+            (Screen::Campaign(s), ScreenMessage::Campaign(m)) => menus::campaign(s, m),
+            (Screen::FilePicker(s), ScreenMessage::FilePicker(m)) => menus::file_picker(s, m),
+            (Screen::SaveGame(s), ScreenMessage::SaveGame(m)) => menus::save_game(s, m),
+            (Screen::ScenarioIntro(s), ScreenMessage::ScenarioIntro(m)) => menus::scenario_intro(s, m),
+            (Screen::CustomCampaign(s), ScreenMessage::CustomCampaign(m)) => menus::custom_campaign(s, m),
+            (Screen::CampaignScenario(s), ScreenMessage::CampaignScenario(m)) => menus::campaign_scenario(s, m),
+            (Screen::Splash(s), ScreenMessage::Splash(m)) => menus::splash(s, m),
+            (Screen::ModalDialog(s), ScreenMessage::ModalDialog(m)) => menus::modal_dialog(s, m),
+            (Screen::GameTools(s), ScreenMessage::GameTools(m)) => s.actions(m),
+            (Screen::RandomMap(s), ScreenMessage::RandomMap(m)) => setup::random_map(s, m),
+            (Screen::CivBuilder(s), ScreenMessage::CivBuilder(m)) => setup::civ_builder(s, m),
+            (Screen::CivChoice(s), ScreenMessage::CivChoice(m)) => setup::civ_choice(s, m),
+            (Screen::PauseMenu(s), ScreenMessage::PauseMenu(m)) => in_game::pause_menu(s, m),
+            (Screen::ChatLog(s), ScreenMessage::ChatLog(m)) => in_game::chat_log(s, m),
+            (Screen::Hud(s), ScreenMessage::Hud(m)) => in_game::hud(s, m),
+            (Screen::Diplomacy(s), ScreenMessage::Diplomacy(m)) => in_game::diplomacy(s, m),
+            (Screen::ChatInput(s), ScreenMessage::ChatInput(m)) => in_game::chat_input(s, m),
+            (Screen::PostGame(s), ScreenMessage::PostGame(m)) => post_game::post_game(s, m),
+            (Screen::ScenarioEditor(s), ScreenMessage::ScenarioEditor(m)) => editor::scenario_editor(s, m),
+            (Screen::EditorSubscreens(s), ScreenMessage::EditorSubscreens(m)) => editor::editor_subscreens(s, m),
+            (Screen::EditorTriggers(s), ScreenMessage::EditorTriggers(m)) => editor::editor_triggers(s, m),
+            (Screen::CampaignEditor(s), ScreenMessage::CampaignEditor(m)) => editor::campaign_editor(s, m),
+            (Screen::LanLobby(s), ScreenMessage::LanLobby(m)) => lobby::lan_lobby(s, m),
+            (Screen::WonInternet(s), ScreenMessage::WonInternet(m)) => lobby::won_internet(s, m),
+            (Screen::WonDialogs(s), ScreenMessage::WonDialogs(m)) => lobby::won_dialogs(s, m),
+            (Screen::WonStaging(s), ScreenMessage::WonStaging(m)) => lobby::won_staging(s, m),
             _ => Vec::new(),
         }
     }
