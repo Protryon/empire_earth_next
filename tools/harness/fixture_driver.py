@@ -115,6 +115,9 @@ class Game:
         for f in self.ui.iterdir():
             f.unlink()
         self.seq = 0
+        # where the fixture's pointer is (the last `pointer` or `lclick` point; None before the first): the toolkit's
+        # mouse, which an iced screen's clicks (iclick) move too where the screen forwards its pointer
+        self.pointer_at = None
         self.log_lines = []
         self.deadline = deadline
         env = dict(env, EE_TEST_UI=str(self.ui))
@@ -176,6 +179,9 @@ class Game:
         return st
 
     def command(self, text):
+        part = text.split()
+        if len(part) >= 4 and part[0] in ('pointer', 'lclick'):
+            self.pointer_at = (int(part[2]), int(part[3]))
         self.seq += 1
         tmp = self.ui / 'test.command.tmp'
         tmp.write_text(f'{self.seq} {text}\n', encoding='ascii')

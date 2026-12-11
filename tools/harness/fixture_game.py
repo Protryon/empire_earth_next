@@ -964,6 +964,17 @@ def editor_diplomacy_help(g, results, form):
         if not any(w['key'] == 'editor_help_label' for w in g.state()['iced'].values()):
             raise RuntimeError('the options page: no help label after resting on the diplomacy pair')
         checks['help'] = 'shown'
+    # the options page's check boxes reach the toolkit's (one more checked box, then one less)
+    for name, x, y in EDITOR_OPTIONS_EDITS:
+        before = checked_boxes(g.raw())
+        pclick(g, form, int(x * s), int(y * s), f'the options page: {name}', settle=1.0)
+        after = checked_boxes(g.raw())
+        if len(after - before) != 1 or before - after:
+            raise RuntimeError(f'the options page: {name} did not check the toolkit box')
+        pclick(g, form, int(x * s), int(y * s), f'the options page: {name} again', settle=1.0)
+        if checked_boxes(g.raw()) != before:
+            raise RuntimeError(f'the options page: a second click did not uncheck {name}')
+    checks['boxes'] = 'checked and unchecked'
     seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
     g.wait(lambda st: st['command'] >= seq, 'the pointer away', 30)
     time.sleep(1.5)
@@ -1285,6 +1296,18 @@ def press(g, a, coverage, form, key, event, then, what, timeout=60):
     return st
 
 
+def editor_pointer_back(g, form, what, at=None):
+    """After an iclick on an iced editor screen (which forwards its pointer to the toolkit form, as a person's mouse
+    moves it): the toolkit's mouse back where the toolkit run's pointer is, `at` (the point its lclick used) or the
+    fixture's pointer, so its mouse-over and help label are the toolkit run's (the frozen references' run A moved no
+    pointer for a scripted tab or a screen event)."""
+    at = at or getattr(g, 'pointer_at', None)
+    if at is None:
+        return
+    seq = g.command(f'pointer {form} {int(at[0])} {int(at[1])} 0')
+    g.wait(lambda s: s['command'] >= seq, f'{what}: the pointer back', 30)
+
+
 def editor_tab(g, a, coverage, form, tab, keys, what):
     """An editor tab: its iced tab button (one of `keys`: the main shell's, the sub-dialogs') when the editor's screen
     lists one, else the scripted editor's `tab N` (editorstep)."""
@@ -1301,6 +1324,7 @@ def editor_tab(g, a, coverage, form, tab, keys, what):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
+        editor_pointer_back(g, form, what)
     else:
         editor_step(g, form, f'tab {tab}')
         g.wait(lambda s: s.get('editor_tab') == tab, what, 30)
@@ -1323,6 +1347,7 @@ def editor_trigger_sub(g, a, coverage, form, sub_idx, key, what):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
+        editor_pointer_back(g, form, what)
     else:
         editor_step(g, form, f'trigger {sub_idx}')
         g.wait(lambda s: s.get('editor_trigger_sub') == sub_idx, what, 30)
@@ -1344,6 +1369,7 @@ def editor_trigger_new_entry(g, a, coverage, form, what):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
+        editor_pointer_back(g, form, what)
     else:
         editor_step(g, form, 'newentry')
     time.sleep(1.0)
@@ -1385,6 +1411,7 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
+        editor_pointer_back(g, form, what, (851, 728))
     else:
         # Click left side of Hide UI checkbox (849..869, 718..738) strictly left of the minimap (x >= 854.16).
         lclick(g, form, 851, 728, what, settle=0.5)
