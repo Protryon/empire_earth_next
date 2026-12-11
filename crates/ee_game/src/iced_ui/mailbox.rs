@@ -187,6 +187,8 @@ pub(super) struct Mailbox {
     pub(super) stack: Vec<ScreenId>,
     /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
     pub(super) nav: nav::Nav,
+    /// the model-backed screens' `SwitchToForm` / `OpenForm` waiting for the UI thread's message, in order
+    pub(super) screen_requests: std::collections::VecDeque<nav::ScreenRequest>,
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,

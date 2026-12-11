@@ -110,6 +110,26 @@ impl Model {
     }
 }
 
+/// `SwitchToForm` or `OpenForm` of a model-backed screen, which has no form for the UI thread's message to carry: the
+/// request waits on the screen stack's queue ([`crate::iced_ui::request_screen`]) and the UI thread's message
+/// (`EE_SCREENS_UI_MSG_SCREEN_REQUEST`) takes it, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScreenRequest {
+    /// pushed over the top screen (`SwitchToForm`: the UI thread's 0x414)
+    SwitchTo(ScreenId),
+    /// swapped in for the top screen (`OpenForm`: the UI thread's 0x40d)
+    Open(ScreenId),
+}
+
+impl ScreenRequest {
+    /// The screen's form id (the screens' push and swap name it so).
+    pub(crate) fn form(self) -> Option<u32> {
+        match self {
+            ScreenRequest::SwitchTo(s) | ScreenRequest::Open(s) => s.toolkit_form(),
+        }
+    }
+}
+
 /// The model-backed screens up or covered, in push order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Nav {
