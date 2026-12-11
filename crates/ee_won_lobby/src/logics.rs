@@ -915,6 +915,15 @@ impl EeWonLogic {
         true
     }
 
+    /// ShowCredits: the credits dialog, scrolling while it is up. In the game it is shown without a nested loop
+    /// (`logicshell::show_credits`); a test's host runs it (`ShowCredits`).
+    fn show_credits(&self) {
+        if ee_won_net::cppnet::bound() {
+            return crate::logicshell::show_credits(self.obj);
+        }
+        self.op0(Op::ShowCredits);
+    }
+
     fn show_tou(&self) -> bool {
         self.op0(Op::ShowTOU) as i32 == 1
     }
@@ -1007,7 +1016,7 @@ impl EeWonLogic {
         }
         let key_mod = self.op1(Op::KeyMod, window) as i32;
         if key_mod & 7 == 7 {
-            self.op0(Op::ShowCredits);
+            self.show_credits();
             return;
         }
         let mut name = self.login_name(event);
@@ -1375,9 +1384,7 @@ impl EeWonLogic {
             C::PingPending => return self.pending.borrow().len() as isize,
             C::AcctControl => self.acct_control(a),
             C::AcctEvent => self.acct_event(a, b),
-            C::AcctCredits => {
-                self.op0(Op::ShowCredits);
-            }
+            C::AcctCredits => self.show_credits(),
             C::AcctShowTOU => return self.show_tou() as isize,
             C::AcctCheckLogin => return self.check_login_status() as isize,
             C::AcctNeedTOU => return self.need_tou.get() as isize,

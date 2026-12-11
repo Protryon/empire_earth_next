@@ -47223,3 +47223,77 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   built model's mesh per unit and draw it at once; `StoreMesh` keeps that order in the list.
 - **Type the census' integer parameters away, don't rename them.** `which: u32` (bars) and `kind: u32` (fog type)
   raised `crust_int_dispatch` by 3: the list names bars by `BarSlot` and restores the fog's attributes as one value.
+
+
+## The lobby driver: the WON lobby ticked from the game's pump (p3-6e, 2026-12-11)
+
+- Problem: EELobbyOpen ran inside a posted action on the UI thread: LobbyRun's nested message loop until the lobby
+  was left, then the launch's connect dialog's loop. The UI thread's own loop (its messages, the interface update)
+  stood still, and iced drew from the platform wait's filter inside the lobby's loop.
+- What worked:
+  - `EeWonWm::begin_loop`: MessageLoop's start without its loop (the depth entered, the manager held); the game's
+    pump runs one pass per UI pass (`gamewin::drive`: the platform pass with no wait, then the ended dialogs, then
+    `run_ended_loop`, which leaves the loop once ExitMessageLoop has left its depth and runs its end).
+  - The run's turns are continuations (eeglue `drive_run`, `run_ended`, `launch`); the open's screen reference is
+    given back when the run it began is over.
+  - The UI thread's event pump (`window_pump::pump`) passes the lobby while it is driven, with the iced screens pumped
+    first as the pump at the lobby's dialog depth (`ModalPumpState::drive`), so a nested loop's waits inside the
+    pass pump only a deeper WonDialogs dialog.
+- Trap: a dialog begun after the lobby's loop has ended (the launch's connect dialog) is never passed: nothing drives
+  the manager. A dialog begun outside a driven loop gets a loop of its own (`lobbyprv::dlg_begin_driven`; the
+  failure dialog's the same), its end exits that loop, and its continuation runs at the loop's end, when the next
+  loop may be begun.
+- Trap: `driving()` must mean a loop is begun, not "dialogs are up": a box left up as the lobby's loop ends would
+  otherwise keep the game's pump driving the lobby during play.
+- Locks: the action that opened the lobby returns with its locks (the UI copy lock, the world's write lock), so the
+  driven run neither releases nor retakes them (the old loop released them for its run and took them back).
+
+## The lobby's last LAN-side waits asked: credits, the ping, the certificate and the DNS waits (p3-6f, 2026-12-11)
+
+- What worked: each wait a begun status (DialogLogic's `begin_op_with_status`) with its continuation: the ping wait
+  as one half-second wait after another (`stagingobj::wait_ping`), the DNS op split into its start and its resolved
+  end (`DirectAddress`, so the test keeps the sync composition over the same two halves).
+- A wait inside a call that must return synchronously to its caller (the certificate refresh inside the network
+  logic's host and join, which return to the staging logic) moves up a level instead of turning the whole host into
+  a pending state: the staging logic makes the certificate current first (`begin_refresh_certificate`), and the
+  network logic's own refresh in the game only checks it (`certificate_current`), never waits.
+- Trap: a game-only step must not ask an op before it knows it is in the game: a driver's world records every op,
+  and an extra `GameType` read before the `bound()` test showed up as a golden op.
+
+## The campaign scenario select screen made model-backed (p3-1b, 2026-12-11)
+
+- **An op that names its control, not its form, cannot be routed by its arguments.** The formless host
+  (`menus_ffi::Form` with no form) sent a list op to the model by its first argument, which list ops use for the
+  form id. `SHOW`, the combo box ops and `REMOVE_BACKGROUND` put the control (or background) there: control 6 of form
+  33 (its difficulty box) reads as form 6, which is model-backed too (single player). Route such ops where the form
+  is named apart: the scenario screens' host (`ScenarioHost::call(form, op, ..)`) maps them to typed `ControlCall`s
+  for a model-backed form, before the formless host sees them.
+- **A combo box's selection is not a list's.** `UIComboBox::SetCurrentSelection` ignores a line past the end, and
+  fires the selection-changed trigger whether or not the line changed (`change_selection`), where a list fires only
+  on a change. The model's `combo_select` does the same, and the difficulty's event (hung on the box by the screen's
+  open) is queued for the UI thread as the toolkit queued it.
+- **A backdrop with no background object.** The map backdrop was a toolkit background (-2) on the form, whose
+  `LoadBackground` decoded the picture for iced. A model-backed form has no background list, so the loader finds the
+  file the same way (the saved game's resources, else the startup path: `tk_direct::map_picture`, over the same
+  scratch spec) and puts the decoded picture into the screen's model; the snapshot reads it from there.
+- **A form's manager outlives the form's screen.** The campaign's state (its name, description, scenario, checksum,
+  the `EECampaign`) was `EECampaignFormManager`, hung on form 33's manager slot and found through the form
+  (`ee_campaign_form_manager`). With no form 33 every call made a new, empty manager: the screen opened on
+  `Campaigns\.ssa` ("The file couldn't be opened") in the iced exercise. The state is set before the screen opens
+  (the play campaign screen, the custom campaign dialog, the post-game screen) and read after it closes (the
+  campaign's load), so the screens' runtime owns it, not the screen's entry, and deletes it with the UI manager (as
+  the manager's destructor deleted the form that held it). Look for a form's manager (`FormManager` /
+  `SetFormManager`) before making a form model-backed.
+- **Own a game object through a typed owner, not an address.** A first fix kept the manager's address in a `usize`,
+  never freed: an address as a handle, and a changed lifetime. A newtype over `NonNull` / `Box` of the record cannot
+  live in the mailbox without an `unsafe impl Send` (the record holds raw pointers), which the ratchet counts; the
+  crate's owner of game objects, `gamecpp::OwnedPtr` (the object and its delete), is `Send` and frees on drop, so
+  `CampaignManager` wraps it.
+- **EE-SIM reads lists through the screen stack too.** `--campaign` waited for form 33's scenario list by the
+  toolkit's control; the campaign list is now the model's (`iced_ui::nav_list` / `nav_list_select` by `ScreenId`),
+  its selection reported only when the list has one, as before.
+- **The census counts op-coded helpers.** A helper `fn model_op(form, op: u32, a: u32, b: u32)` adds an untyped fn and
+  an int-dispatch fn; mapping the op codes inside the host's existing `call` and passing typed `ControlCall`s on
+  keeps both counts flat.
+- **Python on Windows writes CR LF.** A script that rewrites a source with `open(p, 'w')` turns every line ending
+  into CR LF (the diff shows the whole file changed); open with `newline=''`.

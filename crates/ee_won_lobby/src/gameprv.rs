@@ -203,6 +203,18 @@ pub(crate) fn clear_init_failed() {
     lock().init_failed = false;
 }
 
+/// `((Window*)window)->RunDialog(gLobbyFailureDialog)` driven from the game's pump (the lobby driver): a loop begun
+/// on the game's window manager with the failure dialog begun in it; the dialog's end exits the loop, and the loop's
+/// end runs `on_end` (at once without a manager).
+pub(crate) fn begin_failure_dialog(window: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
+    if let Err(on_end) = gamewin::begin_loop(on_end) {
+        return on_end(0);
+    }
+    if gamewin::begin_dialog(window, failure_dialog() as isize, Box::new(|_| gamewin::exit_loop())).is_err() {
+        gamewin::exit_loop();
+    }
+}
+
 pub(crate) fn failure_dialog() -> usize {
     lock().failure_dialog
 }

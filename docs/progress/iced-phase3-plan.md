@@ -1210,3 +1210,105 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `EEAAddChatMessage` (kind 1), its net fields (lobby current, chat scroll, append, to end), the host's chat
     box ops (`N_CHAT`, `_APPEND`, `_BAR`, `_MAX`, `_CURRENT`, `_START_LINE`), `WACT_POST_CHAT`'s action; the game
     actions' golden lost its 12 chat cases and the records' chat flag column (no other case used them).
+- 2026-12-11, `p3-6e` (P3-6 step 3, the lobby driver; branch `p3-6e`, not merged):
+  - The WON lobby is ticked from the game's pump: `EeWonWm::begin_loop` / `gamewin::drive` (ee_won_gui),
+    `lobbyrun::begin_game_run`, eeglue's `drive_run` / `run_ended` / `launch`, `iced_ui::drive_lobby` from
+    `window_pump::pump`. No nested loop runs the lobby, its launch's connect dialog or its init failure dialog.
+  - iced is pumped by the normal frame while the lobby runs; the platform wait's filter pumps only inside a nested
+    loop that is left (a deeper WonDialogs dialog's).
+  - `HostRequest`'s game type is `staging::LobbyGameType`.
+  - Not deleted, still called: `set_dialog_input` (the routing logic's add friend and password dialogs), `EndDialog`'s
+    loop path, the wait filter (`install_lobby_filter`) and `ModalPumpState`: the remaining nested loops (the ping
+    wait, the certificate refresh, the DNS status, AccountLogic's question and box, credits, TOU, the routing
+    logic's dialogs) still run them.
+  - Checks (Windows, after merging origin/rust 7fa6b0aad, p3-2b): both builds; clippy `-D warnings` and rustfmt clean;
+    the census ratchet PASS (no unsafe, raw pointer or C type added); `gates.sh` GATES PASS (tour; ai-game time-cap,
+    alive_computers [2, 3], classic_lua both; lan-game); `lan_game.py --password-join` PASS;
+    `iced_compare --reference --exercise won` COMPARE PASS, 33/33; workspace tests all pass but ee_render's
+    `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (the known GPU flake; in the full run the ee_render
+    test binary aborted under load, STATUS_STACK_BUFFER_OVERRUN; alone it fails only that test). New tests:
+    ee_won_gui `a_driven_loop_ends_at_its_exit_with_the_result_and_its_reference`, ee_game
+    `the_driven_pass_is_the_pump_at_its_dialog_depth`.
+  - Item 3 (the still-nested leftovers) not started this round.
+- 2026-12-11, `p3-6f` (P3-6 step 3's leftovers, part 1; branch `p3-6f`, not merged):
+  - Asked or shown now: AccountLogic's invalid CD key box (shown), the credits dialog
+    (`logicshell::show_credits`), the ping wait before joining an unpinged Internet game (`wait_ping` over
+    `lobbyops::begin_run_wait_op`), the certificate refresh of a direct-connect game with the CD key check (made
+    current by the staging logic before the host or join: `begin_refresh_certificate`; the network logic's in-game
+    refresh only checks it), the direct connect address's DNS wait (`begin_direct_address`).
+  - Goldens unchanged (a driver's world still answers `ShowCredits`, `RunWaitOp`, `LanRefreshCertificate`).
+  - Still nested in the game: AccountLogic's out-of-date question, terms of use and its status waits (GetCert,
+    CreateAccount, UpdateAccount, the lost password and user name, the account query: netlogicops' `RunWithStatusRes`
+    composites), the routing logic's dialogs and its status waits (`R::RunWithStatus`, `R::YesNo`, `R::MessageBox`,
+    add friend, password, create room, admin action, bad users), `leave_game`'s confirming callers (the routing
+    logic's). These keep `set_dialog_input`, `EndDialog`'s loop path, the wait filter and `ModalPumpState`.
+  - Checks (Windows, after merging origin/rust at e095d5d58): both builds; clippy `-D warnings` and rustfmt
+    clean; the census ratchet PASS against the merge base e095d5d58 (against the moved origin/rust it shows ee_game's
+    counts, rust's own removals since, and this branch's 3 C types, which `host_out` then took back); `gates.sh`: tour
+    PASS, ai-game time-cap alive_computers [2, 3] classic_lua both, lan-game FAIL once (the joiner's one Join click
+    landed before the game was joinable: nothing started; the harness's password path retries for this, the plain
+    path does not) and PASS alone; `lan_game.py --password-join` PASS; `iced_compare --reference --exercise won`
+    COMPARE PASS, 33/33; workspace tests all pass.
+- 2026-12-11, `p3-1`: **the LAN game failing in the gate, then passing alone** (for the flaky-test work; each with its
+  log line, the joiner's lobby state as the failure printed it: one game listed, none selected):
+  - p3-1 merge tip a4d1b558b, `build/gates/lan_open.log`:
+    `RESULT FAIL lan-game error: [joiner] timeout waiting for the joined game; the lobby state:` ... `wonlist 0 items
+    1 sel -1`; alone: `RESULT PASS lan-game PT host=3448 joiner=3452`.
+  - p3-1 step 4 tip 86878b09a (merged with rust), `build/gates/lan_open.log`: the same line and state; alone:
+    `RESULT PASS lan-game PT host=3053 joiner=3052`.
+  - (p3-5a's on its branch, its log entry above: "the joiner's list showing the host's game unselected".)
+- 2026-12-11, `p3-1`: the screen stack's requests typed. A model-backed screen's `SwitchToForm` / `OpenForm` queue a
+  `nav::ScreenRequest` (`SwitchTo(ScreenId)` / `Open(ScreenId)`) on the screen stack, and the UI thread's message
+  0x450 (`EE_SCREENS_UI_MSG_SCREEN_REQUEST`) carries nothing: the UI thread takes the oldest request and runs it as
+  0x414 / 0x40d ran theirs. No form id sits in a message's pointer slot (`ptr::without_provenance_mut` is gone).
+- 2026-12-11, `p3-1b` (P3-1 step 5a: campaign_scenario; branch `p3-1b`, not merged; step 0 is p3-1's 1c213507e,
+  merged here):
+  - **campaign_scenario model-backed** (form 33). No form 33: its scenario list, its difficulty combo box (lines,
+    selection, the event the open hangs on it), its controls' display modes and its map backdrop are the screen's
+    model (`nav::Model`). The scenario screens' host names the form apart from the op's arguments, so it maps the ops
+    whose first argument is the control (`SHOW`, `COMBO_CLEAR`, `COMBO_SELECT`, `TEXT_COMBO_APPEND`, the backdrop's
+    `REMOVE_BACKGROUND`) to typed `menus_ffi::ControlCall`s for a model-backed form; the list ops (form id first) go
+    through the formless host as in step 4. A combo box's selection fires its event even when unchanged
+    (`UIComboBox::SetCurrentSelection`). The open (`CS_OPEN`) runs at the push; the row's music; Start and Back are
+    form 33's controls 7 and 8 (`campaign_scenario::control_event`). The scenario screens golden is unchanged.
+  - **The backdrop.** `GAME_CS_MAP_BACKDROP` on a model-backed form finds the campaign's map as the toolkit's map
+    background found its file (the saved game's resources, else the startup path: `tk_direct::map_picture`, the
+    same scratch spec) and puts the decoded picture into the model; the snapshot reads it there
+    (`game_calls::campaign_backdrop` is the one finder for both).
+  - **The campaign's manager** (`EECampaignFormManager`: the campaign, its name, description, scenario, checksum)
+    hung on form 33's manager slot. With no form every `ee_campaign_form_manager()` made a new, empty one (the first
+    reference compare's run met "The file couldn't be opened. Campaigns\.ssa"). It is set before the screen opens and
+    read after it closes (the campaign's load), so the screens' runtime owns it: `form_managers::CampaignManager`, a
+    typed owner over the crate's `gamecpp::OwnedPtr`, made on first use (`iced_ui::campaign_form_manager`) and
+    deleted with the UI manager (`ee_screens_ui_manager_fields_drop`), as the form that held it was. It stays the
+    game's record: its readers (es_direct, ui15a_direct, campaign.rs) take it by pointer at 15 sites with its
+    `EECampaign` and wide strings, too wide a change for this step. Gone: the form-kind delete's campaign arm and the
+    campaign's form lookup (`EeCampaignCpp::SelectForm`). (A first version kept its address in a `usize`, never
+    freed; the coordinator's review replaced it.)
+  - EE-SIM: `--campaign` reads and selects form 33's list on the model (`iced_ui::nav_list` / `nav_list_select` by
+    `ScreenId`); `MODEL_BACKED` has `campaign_scenario`.
+  - Census (ee_game, against origin/rust 3fb6801c0): unsafe blocks 1956 -> 1955, unsafe fns 397 -> 396, unsafe
+    total 2366 -> 2364, extern "C" blocks 19 -> 18, C types 3922 -> 3921; untyped and int-dispatch fns unchanged (a
+    first draft's op-coded helpers became the host's own mapping). The ratchet passes.
+  - Checks (Windows; the final tip, merged with rust 3fb6801c0, with the typed manager):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean; ee_game's 1,701 tests pass;
+    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+      lan-game;
+    - earlier, on the tip merged with 91b676eae, `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 27];
+      lan-game (also on the tip merged with a7c598447). Earlier on the 5a tip (before the manager fix) the LAN game
+      failed once in the gate with the known state (`RESULT FAIL lan-game error: [joiner] timeout waiting for the joined
+      game`, `wonlist 0 items 1 sel -1`) and passed alone (`RESULT PASS lan-game PT host=3350 joiner=3346`);
+    - `iced_compare --reference --exercise iced` (the 5a tip with the manager fix, merged with 0283e1d21):
+      campaign-scenario 2.32% (non-text 0.09%), drift 0.00 / 0.08 (its frozen values); scenario-intro 5.10 / 0.52,
+      -hints 2.75 / 0.52, -history 9.22 / 0.52, -map 0.53 / 0.53, all PASS; campaign-picker 1.25 / 0.04, custom-campaign
+      1.75 / 0.05, single-player 1.35 / 0.05, main-menu 1.89 / 0.32 PASS. The run's FAIL is the editor rows' drift from
+      frozen B (non-text 0.11-0.30% > 0.10%: editor, editor-instructions-tab, -map-tab, -players-ai,
+      -players-epoch-list, -players-options, -players-page2, -players-tab, -tech-tab, -units-tab), as on p3-1's runs
+      (P3-5's merged editor changes);
+    - EE-SIM `--campaign roman --game-seconds 120` (the tip merged with a7c598447): "UI campaign roman scenario 0 of 1:
+      Soldiers for Rome", through the formless menus and screens into the scenario, `SIM time-cap: PT 3206 game s 120`.
+  - Not done: step 5b, scenario_intro (form 19). Its obstacles: the in-game intro (`ui_helpers::display_scenario_intro`
+    finds form 19 by pointer and returns when there is none, then opens it by pointer), the intro's own form manager
+    (`EEUISCIFormManager`, hung on form 19 like the campaign's: `sci_calls.rs`), the UI thread's 0x407 (the current
+    form compared with form 19's pointer), its close event's work at the screen stack's pop, and the backdrop
+    (`GAME_SI_MAP_BACKDROP` compares the current backdrop's file).

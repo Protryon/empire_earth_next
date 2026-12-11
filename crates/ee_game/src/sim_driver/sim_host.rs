@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use ee_base::math::types::GeTransformation;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
+use crate::iced_ui::ScreenId;
 use crate::screens::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
@@ -50,7 +51,6 @@ const TRIGGER_EVENT: i64 = 0x3f0; // kControlTriggerButtonUp
 const FORM_LOBBY: u32 = 26;
 const FORM_LOAD: u32 = 13;
 const FORM_LOAD_SCENARIO: u32 = 4;
-const FORM_CAMPAIGN_SELECT: u32 = 33;
 const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's scenario list
 
 fn form_id(form: usize) -> u32 {
@@ -158,16 +158,15 @@ pub fn combo_select(index: i32, line: u32) -> bool {
     true
 }
 
-/// The load screen's, the play scenario screen's or the campaign scenario select form's file list (0: not on top).
+/// The load screen's or the play scenario screen's file list (0: not on top).
 fn screen_list(which: i32) -> usize {
     let form = gc::server_direct::current_form();
-    let forms = [FORM_LOAD, FORM_LOAD_SCENARIO, FORM_CAMPAIGN_SELECT];
+    let forms = [FORM_LOAD, FORM_LOAD_SCENARIO];
     let controls = [
         EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as u32,
         EELoadGameControl::kLoadGameLoadFileListBox as u32,
-        CAMPAIGN_SCENARIO_LIST,
     ];
-    if form == 0 || !(0..=2).contains(&which) {
+    if form == 0 || !(0..=1).contains(&which) {
         return 0;
     }
     let w = which as usize;
@@ -183,23 +182,31 @@ fn screen_list(which: i32) -> usize {
     }
 }
 
-/// A screen's list's lines and selection (the campaign's list: the selection only when the list gives one; the file
+/// A screen's list's lines and selection (the campaign's list: the selection only when the list has one; the file
 /// lists: as it is written); None when it is not on top.
 pub fn list_lines(which: i32) -> Option<(Vec<String>, u32)> {
     let _lock = UiLock::hold();
+    if which == EE_SIM_DRIVER_LIST_CAMPAIGN {
+        // (the campaign scenario select screen is model-backed: its list is its model's, iced_ui::nav)
+        let (lines, selection) = crate::iced_ui::nav_list(ScreenId::CampaignScenario, CAMPAIGN_SCENARIO_LIST)?;
+        let lines = lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+        return Some((lines, selection.unwrap_or(0xffff_ffff)));
+    }
     let list = screen_list(which);
     if list == 0 {
         return None;
     }
     let mut selection: u32 = 0xffff_ffff;
-    let ok = h(O::ListSelection, list, &[&mut selection as *mut u32 as i64]) == 0;
-    let selection = if which == EE_SIM_DRIVER_LIST_CAMPAIGN && !ok { 0xffff_ffff } else { selection };
+    h(O::ListSelection, list, &[&mut selection as *mut u32 as i64]);
     Some((lines(list), selection))
 }
 
 /// A screen's list's selection changed (as its keys do); false when it is not on top.
 pub fn list_select(which: i32, line: u32) -> bool {
     let _lock = UiLock::hold();
+    if which == EE_SIM_DRIVER_LIST_CAMPAIGN {
+        return crate::iced_ui::nav_list_select(ScreenId::CampaignScenario, CAMPAIGN_SCENARIO_LIST, line);
+    }
     let list = screen_list(which);
     if list == 0 {
         return false;
