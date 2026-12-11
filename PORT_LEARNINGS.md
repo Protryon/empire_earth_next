@@ -47422,3 +47422,29 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   text's lines. Only the in-game briefing's scroll to its end read it, and the iced screen scrolls its own text.
 - **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
   `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.
+
+## The chat log and the pause menu made model-backed (p3-3a, 2026-12-11)
+
+- **An overlay over a toolkit form is a screen entry like any other.** The chat log (29) and the pause menu (28) sit
+  over the main game form (11), which stays the toolkit's. Their entries carry `under = [11]`; `nav::drawn` draws
+  them over the HUD (neither covers), `merged` reports `[12, 11, 28]` as the toolkit's stack read, and a pop
+  activates the main game form as `UIManager::Pop` did.
+- **A swap must not activate the form below.** `SwapForm` replaced the top form without touching the one under it.
+  `nav_pop` activates the screen below, and the main game form's `Activate` resumes a game paused by leaving it: a
+  pause menu swapped for the chat log, the settings or the save screen would resume the game between the two.
+  `nav_pop_swapped` pops without the activation; `OP_SWAP_FORM` and the UI thread's swap use it.
+- **The formless host maps the toolkit ops to the top screen's model.** An open that runs on `Form(null)` used to
+  reach the toolkit with a null form, where its control ops did nothing. Now `Form::op` / `put` turn
+  `SHOW`, `TRIGGER_HERE`, `GO_STRING_ID`, `GO_HOT_KEY`, `GO_REMOVE_HOT_KEYS` and `TEXT_GO_BUTTON` into typed
+  `ControlCall`s on the top screen's model, and the chat log's label ops on form 29's. A host type per screen
+  (`ModelHost(Form)`) was the first draft; its trait `call(op: u32, ...)` and the op-decoding helper each count as an
+  integer-dispatch fn in the census, so the mapping lives in the existing `Form::op` instead.
+- **The view reads what the open wrote, not the game again.** The iced chat log and pause menu read the game
+  themselves (a copy of the open's formatting and visibility rules). Now the open writes the model (the log's
+  lines, centred or not; the buttons' texts, visibility, help strings, events) and the view reads only that.
+- **A form's hot key fires in its slot.** `GO_HOT_KEY` / `CH_HOT_KEY` put the event in the press slot (0), the
+  settings' `OP_HOT_KEY` in the release slot. The pause menu's Escape fires on the press, so its release reaches the
+  main game form under it, as it did.
+- **The overlays never got their form's mouse events under iced.** iced takes every mouse event while a full-screen
+  screen is up, so the chat log's "press outside closes" (`CL_MOUSE_PRESSED`, form events 19 / 20) has not fired
+  since the screen became iced; model-backed, nothing fires it either. A parity gap to close in the screen's view.

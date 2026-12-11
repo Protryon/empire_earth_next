@@ -1480,3 +1480,22 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       `sim capture: PASS (3 digests equal to golden_cpp_effects.txt)`;
     - the harness selftest's fixture and slot parts: ALL PASS. (A full selftest stops in its in-process `probe` part
       on the legacy debugger harness's layout, `no layout for class EEPhysics`, which nothing here touches.)
+- 2026-12-11, `p3-3a` (P3-3 steps 1 and 2: chat_log, pause_menu; branch `p3-3a`, not merged):
+  - **chat_log (form 29) model-backed.** No form 29: opened by the main game form's Previous Messages (SwitchTo) or
+    the pause menu's (Open) through the screen stack, over the main game form. Its open (CL_OPEN at the push: the
+    game paused, the lines) writes the log label on the screen's model: the formless host maps CL_BEGIN, CL_CENTER,
+    CL_END and TEXT_CL_APPEND to typed `ControlCall`s (`LabelClear`, `CenterLabel`, `LabelStartLine`,
+    `AppendLabel`). The dialog reads the model's lines (centred: the empty log's message); its own copy of the
+    lines' formatting is gone. Close is control 2 (`chat_log::control_event`). The chat golden is unchanged.
+  - **pause_menu (form 28) model-backed.** Its opener's open event (GO_OPEN) is the screen's, run at the push on the
+    formless host, which writes the top screen's model: the buttons' texts (Unpause, Return to Editor), display
+    modes, help strings, release events (`ControlCall::Trigger`, `StringId`) and the Escape hot key
+    (`ControlCall::HotKey` / `ClearHotKeys`, `nav::HotKey`). The menu's Texts come from the model (its copy of the
+    open's visibility rules is gone); Escape fires the model's hot key on the press. The save and load screens'
+    `CURRENT_FORM_IS 28` and `SWAP_FORM` go to the screen stack (the ops were nav-aware already). The options golden
+    is unchanged. The fixture's `click` / `clickevent` take the events the open hung on the buttons.
+  - **Swaps leave the form below alone** (`nav_pop_swapped` in `OP_SWAP_FORM` and the UI thread's swap): the main
+    game form's activation between two screens would resume the game the first one paused.
+  - Old code deleted: the toolkit's chat log ops (`chat_log_label`, `K::TK_*`), `scr_direct::tp_cl_append` and its
+    shim and Calls arm, the iced chat log's and pause menu's game reads.
+  - `fixture_game.MODEL_BACKED` lists `chat_log` and `pause_menu`.
