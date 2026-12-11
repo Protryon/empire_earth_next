@@ -332,13 +332,47 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 #[test]
 fn the_model_backed_screens_and_the_others() {
     use ScreenId::*;
-    let backed = [GameTools, CivChoice, CivBuilder, CivName, CivSave, CivLoad];
+    let backed = [MainMenu, GameTools, SinglePlayer, CivChoice, CivBuilder, CivName, CivSave, CivLoad];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
     }
-    assert!(!creates_toolkit_form(FORM_GAME_TOOLS) && !creates_toolkit_form(FORM_CIV_CHOICE));
-    assert!(!creates_toolkit_form(FORM_CIV_BUILDER) && !creates_toolkit_form(FORM_CIV_LOAD));
-    assert!(creates_toolkit_form(FORM_MAIN_MENU));
+    assert!(!creates_toolkit_form(FORM_GAME_TOOLS));
+    assert!(!creates_toolkit_form(FORM_MAIN_MENU));
+    assert!(!creates_toolkit_form(FORM_SINGLE_PLAYER));
+    assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
+    assert!(!creates_toolkit_form(FORM_CIV_LOAD));
+    assert!(creates_toolkit_form(FORM_SETTINGS));
+}
+
+#[test]
+fn a_model_backed_screens_hot_keys_are_its_forms() {
+    use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
+    let released = |key: Key, modifiers: Modifiers| {
+        Event::Keyboard(K::KeyReleased {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: iced_core::keyboard::key::Physical::Unidentified(
+                iced_core::keyboard::key::NativeCode::Unidentified,
+            ),
+            location: Location::Standard,
+            modifiers,
+        })
+    };
+    let d = || Key::Character("d".into());
+    let dump = |code| Some(actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)));
+    // the main menu's media dump on the key's release, Ctrl+D the loaded media, Ctrl+Shift+D all of it
+    assert_eq!(
+        hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL)),
+        dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA)
+    );
+    assert_eq!(
+        hot_key_action(ScreenId::MainMenu, &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT)),
+        dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
+    );
+    // D alone, another key, a press, another screen: none
+    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty())), None);
+    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(Key::Named(Named::Escape), Modifiers::CTRL)), None);
+    assert_eq!(hot_key_action(ScreenId::GameTools, &released(d(), Modifiers::CTRL)), None);
 }
 
 #[test]
@@ -925,13 +959,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn pop(&mut self) {}
         fn switch_to(&mut self, _form: u32) {}
         fn set_open_event(&mut self, _form: u32, _event: u32) {}
-        fn show(&mut self, _control: u32, _mode: u32) {}
-        fn set_label(&mut self, _control: u32, _text: &[u8]) {}
         fn edit_text(&mut self, _control: u32) -> Vec<u8> {
             Vec::new()
         }
         fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-        fn add_hot_key(&mut self, _key: u32, _m1: u32, _m2: u32, _event: u32) {}
         fn set_close_event(&mut self, _form: u32, _event: u32) {}
         fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
         fn open_form(&mut self, _form: u32) {}

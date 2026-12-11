@@ -75,6 +75,13 @@ const PLAYER_NAME_LABEL: u32 = 30216;
 /// Title text colour (`dbuicontrols.csv`: 130, 20, 0).
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
+/// The screen event of form 6's control `control` (the buttons are controls 1..=6; the fixture's `click 6 n`,
+/// EE-SIM's), if it has one.
+pub(crate) fn control_event(control: u32) -> Option<u32> {
+    let n = control.checked_sub(1)?;
+    BUTTONS.get(n as usize).map(|b| b.event)
+}
+
 /// The screen's messages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
@@ -91,7 +98,7 @@ pub enum Message {
 pub enum Action {
     /// Dispatch a screen event (`screens::menus::dispatch`).
     Event(u32),
-    /// Sync the player name edit box text to the toolkit control (`MenuHost::set_edit_text`).
+    /// The player name box's text into the screen's model (`MenuHost::set_edit_text`: iced_ui::nav's model).
     SetEditText { control: u32, text: String },
 }
 

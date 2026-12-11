@@ -171,6 +171,33 @@ fn pixels_plain_and_hovered() {
 }
 
 #[test]
+fn single_player_keeps_its_focus_colour_while_another_button_is_hovered() {
+    let mut m = menu();
+    assert!(m.shows_focus(0));
+    assert!(!(1..BUTTONS.len()).any(|n| m.shows_focus(n)));
+    // Multiplayer hovered, its help up: Single Player still in its focus colour (the toolkit's form)
+    m.update(Message::Hover(1, true));
+    assert!(m.shows_focus(0));
+    assert!(!m.shows_focus(1));
+    // Single Player hovered: drawn hovered
+    m.update(Message::Hover(1, false));
+    m.update(Message::Hover(0, true));
+    assert!(!m.shows_focus(0));
+}
+
+#[test]
+fn pixels_another_button_hovered() {
+    // Multiplayer hovered with its help line, Single Player in its focus colour
+    let mut m = menu();
+    let centre: Point = button_rect(&BUTTONS[1], SIZE).center();
+    m.update(Message::Hover(1, true));
+    let mut ui = simulator(&m);
+    ui.point_at(centre);
+    ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: centre })]);
+    check(&mut ui, "main_menu_multiplayer_hovered");
+}
+
+#[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let m = menu();
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("main_menu", |size| m.view::<Cpu>(size));
