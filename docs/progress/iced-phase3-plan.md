@@ -1060,23 +1060,20 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `LE_BITMAP`, `LE_PING`, `LE_CHECK_LABEL`, the shared arms) and their `Cpp` shims.
   - **Known limits:** lobby chat (`N_CHAT`) still reads the toolkit form's chat list, which no longer exists (the
     lobby's chat is not modelled; single player has none).
-  - Checks (Windows; the last on the merge with origin/rust 270f25351, p3-1's main menu, single player and campaign
-    under the lobby):
+  - Checks (Windows; the last on the merge with origin/rust 1bb786e5d: p3-1's main menu, single player, campaign
+    and custom campaign under the lobby, p3-0f's reference gate fixes):
     - both builds link; workspace clippy `-D warnings` clean; rustfmt clean; the census ratchet against
       `origin/rust` passes (one host with a typed op: no new integer dispatcher);
-    - `cargo test -p ee_game --lib`: 1691 pass;
-    - `gates.sh`: tour and ai-game pass (time-cap, `alive_computers [2, 3]`, classic_lua both, units
-      `[5, 28, 28]`); the LAN game failed once (the joiner's LAN list never had the game selected; the WON lobby,
-      no form 26) and passed when run again alone. On the merge with 855f0a938 all three passed (GATES PASS).
-      The first run there failed the ai-game with the player type combos empty: the server's push had been posted,
-      so its player updates found no current lobby (fixed: the push opens at once);
-    - `iced_compare --reference --exercise iced`: random-map-setup (non-text 0.06%, drift 0.00 / 0.08) and
-      random-map-combo-open (0.10%, 0.00 / 0.08) pass at their frozen values, as do main-menu, single-player,
-      splash, the civ screens and game-tools. Failing: the editor milestones from origin/rust's p3-5b merge (drift
-      from frozen B 0.11-0.30%, three with no frozen reference); no screen of this lane. With the machine at 100%
-      CPU, four runs failed on frame timing (a blank main-menu capture, hud-training-queue past its halt, the
-      server 1,000+ PTs ahead of the halted game twice, post-game-timeline's frame); the last run's iced side
-      passed and was scored with its blank-glyph run (`--b` / `--b-blank`), whose post-game milestones are missing;
+    - `cargo test -p ee_game --lib`: 1698 pass;
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, `alive_computers [2, 3]`, classic_lua both, units
+      `[5, 28, 28]`; LAN game). On earlier merges: the first run failed the ai-game with the player type combos
+      empty (the server's push had been posted, so its player updates found no current lobby; fixed: the push
+      opens at once), and one LAN game failed once in the WON lobby's game list (no form 26) and passed alone;
+    - `iced_compare --reference --exercise iced`: 59 milestones pass, random-map-setup (non-text 0.06%, drift
+      0.00 / 0.08) and random-map-combo-open (0.10%, 0.00 / 0.08) at their frozen values, main-menu, splash, the
+      civ screens and game-tools too. Failing: ten editor milestones (drift from frozen B 0.11-0.30%; no screen of
+      this lane). With the machine at 100% CPU, earlier runs failed on frame timing (a blank capture, HUD halts,
+      post-game) before this clean run;
     - the harness selftest's fixture and slot parts pass.
 - 2026-12-11, `p3-1` (merged origin/rust 855f0a938; P3-1 step 3):
   - **The merge with P3-2's screen stack.** Both lanes' behaviour kept: P3-2's deactivate / activate of the toolkit's
