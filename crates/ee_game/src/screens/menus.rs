@@ -4,7 +4,7 @@
 //! toolkit makes an `EEScreenEvent` (`ee/EEScreenEvent.h`) for each of their controls and form-open events, carrying
 //! one of the codes below, and its `ProcessEvent` comes here ([`dispatch`]). What stays C++ is the registration (the
 //! control-event factory asks [`event_for_control`]) and the [`MenuHost`] calls: the toolkit's (push, pop, a form's
-//! open event, a control's display mode and text, a hot key, a resource string, a message box) and the game's (quit,
+//! open event, an edit box's text, a resource string, a message box) and the game's (quit,
 //! the external lobby, the editors, the civilization builder, the lobby's options, the local server).
 //!
 //! The pattern for every form that moves whole (docs/RUST_PLAN.md "R6 game screens", step 2): the form's events are
@@ -23,7 +23,8 @@ use crate::screens::single_player::{self, EeScreensSinglePlayerSlot};
 
 // ---- the events (EEScreenEvent::mEvent)
 
-/// The main menu's open event (form event 1).
+/// The main menu's open event (form event 1): its screen's open since the main menu is model-backed (iced_ui::nav,
+/// `bridge::menus::nav_opened`).
 pub const EE_SCREENS_MAIN_OPEN: u32 = 0x0c01;
 pub const EE_SCREENS_MAIN_SINGLE_PLAYER: u32 = 0x0c02;
 pub const EE_SCREENS_MAIN_MULTI_PLAYER: u32 = 0x0c03;
@@ -58,9 +59,6 @@ pub const EE_SCREENS_PC_MOUSE_OVER: u32 = 0x0805;
 pub const EE_SCREENS_PC_OPEN: u32 = 0x0806;
 pub const EE_SCREENS_PC_CUSTOM: u32 = 0x0807;
 pub const EE_SCREENS_PC_LEARNING: u32 = 0x0808;
-
-/// The main game form's events the main menu hangs on itself (the media dump's hot keys; main_game.rs).
-use crate::screens::main_game::{EE_SCREENS_MG_DUMP_MEDIA, EE_SCREENS_MG_DUMP_MEDIA_ALL};
 
 // ---- the game's calls (MenuHost::call, call_with)
 
@@ -128,14 +126,7 @@ const PC_CAMPAIGN_BUTTONS: [u32; 3] = [3, 4, 5];
 const TRIGGER_MOUSE_OVER: u32 = 0x3f2;
 const IDS_NO_DESCRIPTION_PROVIDED: u32 = 7124;
 const IDS_PLEASE_WAIT: u32 = 31842;
-const MAIN_BUILD_LABEL: u32 = 5;
-const MAIN_COPYRIGHT_LABEL: u32 = 8;
 const SP_NAME_BOX: u32 = 8;
-const DISPLAY_SHOWN: u32 = 1;
-const KEY_D: u32 = 0x20;
-const KEY_CONTROL: u32 = 0xe0;
-const KEY_SHIFT: u32 = 0xe1;
-const KEY_NONE: u32 = 0x7fff;
 const IDS_PLAYER_NAME_IS_INVALID: u32 = 10004;
 const IDS_SE_HUMAN: u32 = 20552;
 const IDS_COMPUTER: u32 = 30241;
@@ -149,15 +140,9 @@ pub trait MenuHost {
     fn switch_to(&mut self, form: u32);
     /// Form `form`'s open event becomes `event` (a screen event's code or an `EE_SCREENS_CPP_*`).
     fn set_open_event(&mut self, form: u32, event: u32);
-    /// Control `control` of the event's form: `SetDisplayMode(mode)`.
-    fn show(&mut self, control: u32, mode: u32);
-    /// A text label's text.
-    fn set_label(&mut self, control: u32, text: &[u8]);
     /// An edit box's first line, and setting its text.
     fn edit_text(&mut self, control: u32) -> Vec<u8>;
     fn set_edit_text(&mut self, control: u32, text: &[u8]);
-    /// The event's form: `AddHotKey(key, m1, m2, none, NULL, NULL, event, NULL, 0, false)`.
-    fn add_hot_key(&mut self, key: u32, m1: u32, m2: u32, event: u32);
     /// Form `form`'s close event becomes `event`.
     fn set_close_event(&mut self, form: u32, event: u32);
     /// Control `control` of form `form`: `SetTriggerEvent(trigger, event)`.
@@ -328,11 +313,8 @@ fn start_campaign<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, campaign: usi
 pub fn dispatch<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, event: u32) -> bool {
     match event {
         EE_SCREENS_MAIN_OPEN => {
-            host.show(MAIN_COPYRIGHT_LABEL, DISPLAY_SHOWN);
-            let version = host.text(EE_SCREENS_TEXT_VERSION, 0);
-            host.set_label(MAIN_BUILD_LABEL, &version);
-            host.add_hot_key(KEY_D, KEY_CONTROL, KEY_NONE, EE_SCREENS_MG_DUMP_MEDIA);
-            host.add_hot_key(KEY_D, KEY_CONTROL, KEY_SHIFT, EE_SCREENS_MG_DUMP_MEDIA_ALL);
+            // (the copyright label shown, the build label's version and the media dump's two hot keys are the main
+            // menu's screen model's: iced_ui::main_menu)
             host.call(EE_SCREENS_GAME_DELETE_EDITOR);
             host.call(EE_SCREENS_GAME_DELETE_WON);
         }
@@ -450,20 +432,11 @@ pub(crate) mod fake {
         fn set_open_event(&mut self, form: u32, event: u32) {
             self.calls.push(format!("open {form} {event:#x}"));
         }
-        fn show(&mut self, control: u32, mode: u32) {
-            self.calls.push(format!("show {control} {mode}"));
-        }
-        fn set_label(&mut self, control: u32, text: &[u8]) {
-            self.calls.push(format!("label {control} {}", String::from_utf8_lossy(text)));
-        }
         fn edit_text(&mut self, _: u32) -> Vec<u8> {
             self.box_text.clone()
         }
         fn set_edit_text(&mut self, control: u32, text: &[u8]) {
             self.calls.push(format!("edit {control} {}", String::from_utf8_lossy(text)));
-        }
-        fn add_hot_key(&mut self, key: u32, m1: u32, m2: u32, event: u32) {
-            self.calls.push(format!("hotkey {key:#x} {m1:#x} {m2:#x} {event:#x}"));
         }
         fn set_close_event(&mut self, form: u32, event: u32) {
             self.calls.push(format!("close {form} {event:#x}"));
@@ -562,17 +535,7 @@ mod tests {
 
     #[test]
     fn the_main_menu() {
-        assert_eq!(
-            run(EE_SCREENS_MAIN_OPEN, ""),
-            [
-                "show 8 1",
-                "label 5 T1.0",
-                "hotkey 0x20 0xe0 0x7fff 0xb02",
-                "hotkey 0x20 0xe0 0xe1 0xb03",
-                "call 6",
-                "call 7"
-            ]
-        );
+        assert_eq!(run(EE_SCREENS_MAIN_OPEN, ""), ["call 6", "call 7"]);
         assert_eq!(run(EE_SCREENS_MAIN_SINGLE_PLAYER, ""), ["call 3", "call 4", "open 6 0x601", "push 6"]);
         assert_eq!(run(EE_SCREENS_MAIN_MULTI_PLAYER, ""), ["call 3", "call 5", "call 2"]);
         assert_eq!(run(EE_SCREENS_MAIN_GAME_SETTINGS, ""), ["open 5 0x501", "push 5"]);
