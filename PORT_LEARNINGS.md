@@ -47448,3 +47448,35 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **The overlays never got their form's mouse events under iced.** iced takes every mouse event while a full-screen
   screen is up, so the chat log's "press outside closes" (`CL_MOUSE_PRESSED`, form events 19 / 20) has not fired
   since the screen became iced; model-backed, nothing fires it either. A parity gap to close in the screen's view.
+
+## The chat input made model-backed (p3-3a, 2026-12-11)
+
+- **When the host is the model, the screen's reader stays as it was.** The chat input's `Snapshot::read` asks its
+  host for the edit box's text (`TEXT_EDIT`) and the radios (`OP_RADIO`). With the formless host answering those
+  from the top screen's model, the reader, the chat's events and their golden are unchanged: only the host moved.
+- **A radio's check fires its event; do not fire it twice.** `UIRadioButton::Check` fires the event hung on the
+  radio's check, so the old executor (check, then dispatch the event itself) set the chat type twice. The model's
+  `check_radio` fires the hung event once, and only when the radio was not checked; the executor only checks.
+- **`CloseForm(the main game form)` is a pop to that form.** The chat's close posts 0x419 with the main game form,
+  `PopTo`: with the chat input on the screen stack the toolkit's stack is just the main game form, so `PopTo` did
+  nothing and the screen stayed up. `nav_pop_over_toolkit` closes the screens over the toolkit's top form first.
+- **Hot keys while a text input has the focus.** A model-backed screen owns every key, but the hot keys ran only
+  without a focused input; the chat input's Escape and Tab must work while typing. They are checked first now; a
+  focused input's Enter stays its submit (which sends the typed line with it: a hot key from the UI thread could
+  overtake the last character's update from the graphics thread).
+
+## Diplomacy made model-backed: the tribute ledger leaves the buttons' texts (p3-3a, 2026-12-11)
+
+- **The ledger is typed; the logic need not change.** The original kept each pending tribute in its button's text
+  (`SetText("100")`, read back with `atoi`). The diplomacy logic and its golden still write and read those texts
+  through its host (`TEXT_DS_BUTTON`, `OP_DS_BUTTON_NUMBER`); the formless host turns them into the model's
+  `tributes` (an `i32` per button) and back, so no text holds a number any more and the golden is unchanged.
+- **A trigger has a kind.** Diplomacy hangs two events on one control (a tribute button's left and right release, a
+  check box's check and uncheck), so the model's triggers are keyed by (control, `nav::Trigger`); a click is the
+  `ButtonUp` one, a radio's or check box's set fires its `Checked` / `Unchecked` one.
+- **The event's entity is the model's.** A tribute click's logic asks which button fired it (`OP_ENTITY_INDEX`, the
+  event's entity). With no toolkit control to be the entity, the executor names the clicked button on the model
+  (`set_entity`) before the event runs; the formless host answers from it.
+- **Display-only ops stay with the view.** The status icons' texture coordinates, the rows' colours and the locked
+  teams' disabled boxes (`OP_DS_UV`, `_BG`, `_FG`, `_DISABLE`) are drawn by the iced dialog from the players'
+  records; on the formless host they are no-ops rather than model state nothing reads.
