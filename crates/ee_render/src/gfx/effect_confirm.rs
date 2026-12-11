@@ -239,7 +239,6 @@ fn draw<H: Effect2DHost, R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicF
     x.model_transform(model, &t);
     x.model_scale(model, size);
     x.model_opacity(model, value);
-    x.model_prepare(model);
     if c.draw_state == 0 {
         let texture = h.command_texture(1);
         x.model_texture(model, texture);

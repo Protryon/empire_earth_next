@@ -118,7 +118,6 @@ fn draw_splash<H: Effect3DHost, R: Raster>(
     x.model_scale(model, if scale != 0.0 { scale } else { SPLASH_MIN_SCALE });
     x.model_transform_scaled(model, &t, 1.0, 1.0, flatness);
     x.model_opacity(model, if eased >= 0.9 { (1.0 - eased) * 10.0 } else { 1.0 });
-    x.model_prepare(model);
     x.model_draw(model, 1.0)
 }
 
@@ -157,7 +156,6 @@ fn draw_flash<H: Effect3DHost, R: Raster>(
     x.model_scale(model, g.size);
     let texture = h.texture();
     x.model_texture(model, texture);
-    x.model_prepare(model);
     let result = x.model_draw(model, 1.0);
     x.set_fog(fog);
     x.depth_range(0.0, 1.0);

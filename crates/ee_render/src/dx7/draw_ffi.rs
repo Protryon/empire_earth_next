@@ -9,10 +9,9 @@
 
 use core::ffi::{c_char, c_void};
 
-use crate::dx7::digest2d;
 use crate::dx7::draw::*;
 use crate::dx7::draw2d::{self, Draw2DHost, TextHost, TextInfo, TextRect};
-use crate::dx7::gx::{device_light, yield_now, RawDevice, RawGx, RawHost};
+use crate::dx7::gx::{yield_now, RawDevice, RawGx, RawHost};
 use crate::dx7::rastobj::{EeDx7RastOp, EeDx7Rasterizer};
 use crate::dx7::state::ScreenState;
 use crate::dx7::vertex::Dx7StdColorVertex;
@@ -24,10 +23,7 @@ use crate::ge::smallobj::{
     ee_ge_font_os, ee_ge_font_value, ee_ge_text_alignment, ee_ge_text_color, ee_ge_text_font, ee_ge_text_location,
     ee_ge_text_string, ee_ge_text_transparent, EeGeFont, EeGeFontValue, EeGeText,
 };
-use crate::ge::texobj_tex::{
-    ee_ge_tex_corner, ee_ge_tex_frame_uv_size, ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture,
-};
-use core::fmt::Write as _;
+use crate::ge::texobj_tex::{ee_ge_tex_corner, ee_ge_tex_frame_uv_size, ee_ge_tex_stage, EeGeTexture};
 
 /// cbindgen:ignore
 mod cpp {
@@ -156,71 +152,30 @@ impl Draw2DHost for Host {
 
 pub unsafe fn ee_dx7r_draw_bitmap(rast: *mut EeDx7Rasterizer, screen: u32, bitmap: Handle) -> i32 {
     let mut h = Host::new(&mut *rast, screen);
-    let r = draw2d::draw_bitmap(&mut h, bitmap);
-    if digest2d::enabled() {
-        let texture = h.bitmap_texture(bitmap);
-        let mut s = format!("bmp s{screen} r{r}");
-        digest2d::vertices(&mut s, h.bitmap_vertices(bitmap), 4);
-        digest2d::texture(&mut s, digest_texture(&mut h, texture));
-        digest2d::command(&s);
-    }
-    r
-}
-
-/// The digest's view of a texture's frame (none for null).
-fn digest_texture(h: &mut Host, texture: Handle) -> Option<(f32, [f32; 2], isize, isize)> {
-    if texture.is_null() {
-        return None;
-    }
-    let (size, corner) = h.texture_frame(texture);
-    // SAFETY: a live texture
-    let (frame, count) = unsafe {
-        let t: *mut EeGeTexture = cppobj::counted(texture as usize);
-        (ee_ge_tex_get(t, EeGeTexVal::Frame), ee_ge_tex_get(t, EeGeTexVal::FrameCount))
-    };
-    Some((size, corner, frame, count))
+    draw2d::draw_bitmap(&mut h, bitmap)
 }
 
 pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: u32, lines: Handle, count: u32) -> i32 {
     let mut h = Host::new(&mut *rast, screen);
-    let r = draw2d::draw_lines(&mut h, lines, count);
-    if digest2d::enabled() {
-        let texture = h.line_texture(lines);
-        let mut s = format!("lines s{screen} r{r} n{count}");
-        for i in 0..count {
-            digest2d::vertices(&mut s, h.line_vertices(lines, i), 2);
-        }
-        digest2d::texture(&mut s, digest_texture(&mut h, texture));
-        digest2d::command(&s);
-    }
-    r
+    draw2d::draw_lines(&mut h, lines, count)
 }
 
 pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: u32, rhombus: Handle) -> i32 {
     let mut h = Host::new(&mut *rast, screen);
-    let r = draw2d::draw_rhombus(&mut h, rhombus);
-    if digest2d::enabled() {
-        let mut s = format!("rhombus s{screen} r{r}");
-        digest2d::vertices(&mut s, h.rhombus_vertices(rhombus), 4);
-        digest2d::command(&s);
-    }
-    r
+    draw2d::draw_rhombus(&mut h, rhombus)
 }
 
 /// Gathers the computed ambient colour and active directional lights for the wgpu terrain pass (None with no
 /// visible tile row: `visible_rows` is the terrain's count).
 pub unsafe fn ee_dx7r_light_terrain(
     rast: *mut EeDx7Rasterizer,
-    screen: u32,
     visible_rows: usize,
 ) -> Option<crate::renderer::terrain::TerrainLights> {
     if visible_rows == 0 {
         return None;
     }
     let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
-    let device = (&*rast).device_of(screen);
-    let lights: Vec<_> =
-        (0..8u32).filter(|&i| EeDx7Rasterizer::light_in_use(i as usize)).map(|i| device_light(device, i)).collect();
+    let lights = crate::gx::ffi::with_renderer(|r| r.scene_lights().terrain_lights());
     Some(crate::renderer::terrain::TerrainLights::gather([c.red, c.green, c.blue], lights))
 }
 
@@ -322,35 +277,6 @@ pub unsafe fn ee_dx7r_text_bounds(text: Handle, clip: *const TextRect, out: *mut
     let info = text_info(text);
     let bounds = draw2d::text_bounds(&mut TextPlat { target: core::ptr::null() }, &info, clip.as_ref());
     *out = bounds;
-    if digest2d::enabled() {
-        let bytes = core::slice::from_raw_parts(info.text.cast::<u8>(), info.length as usize);
-        let mut s = format!(
-            "text {:?} a{} t{} sh{}",
-            String::from_utf8_lossy(bytes),
-            info.alignment,
-            info.transparent as u8,
-            info.shadow_font as u8
-        );
-        digest2d::floats(&mut s, &[info.x, info.y]);
-        digest2d::floats(&mut s, &info.foreground);
-        digest2d::floats(&mut s, &info.background);
-        let font = ee_ge_text_font(cppobj::plain(text as usize));
-        let font: *mut EeGeFont = cppobj::counted(font as usize);
-        let _ = write!(
-            s,
-            " font{} st{}",
-            ee_ge_font_value(font, EeGeFontValue::Size),
-            ee_ge_font_value(font, EeGeFontValue::Style)
-        );
-        match clip.as_ref() {
-            Some(c) => {
-                let _ = write!(s, " clip {} {} {} {}", c.left, c.top, c.right, c.bottom);
-            }
-            None => s.push_str(" clip -"),
-        }
-        let _ = write!(s, " -> {} {} {} {}", bounds.left, bounds.top, bounds.right, bounds.bottom);
-        digest2d::command(&s);
-    }
 }
 
 /// `DX7DrawTextPlat` (the `GXSurface::DrawText` callback) of a `GEText*`. `target` is the `PlatFontTarget*`. Returns false when the
@@ -454,7 +380,7 @@ pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f3
 // ---- the new renderer's reads of dynamic models and GE screen state
 
 /// The units' scene's state now (what the classic model draw would draw in): GE's screen state (lighting, colour
-/// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and lights in use, the culling and the
+/// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and the scene's lights, the culling and the
 /// viewport's depth range. When `texture` is non-zero, also returns that texture's stage settings
 /// `(mip_map_bias, address_mode, color_mode, alpha_mode)`.
 ///
@@ -468,21 +394,13 @@ pub unsafe fn ge_model_state(
     crate::renderer::models::ModelState,
     (f32, crate::renderer::models::AddressMode, crate::renderer::models::StageOp, crate::renderer::models::StageOp),
 ) {
-    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelLight, ModelState, StageOp};
+    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelState, StageOp};
     let r = &*rast;
     let s = &*r.ge_record(screen);
     let lighting = (s.lighting != 0).then(|| {
         let c = *crate::ge::rastobj::ee_ge_rast_color(r.base(), true);
         let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0).clamp(0, 255) as f32 / 255.0;
-        let device = r.device_of(screen);
-        let lights = (0..8u32)
-            .filter(|&i| EeDx7Rasterizer::light_in_use(i as usize))
-            .map(|i| super::gx::device_light_specular(device, i))
-            .filter(|&(kind, diffuse, specular, _)| {
-                kind == crate::renderer::terrain::LIGHT_DIRECTIONAL && (diffuse != [0.0; 3] || specular != [0.0; 3])
-            })
-            .map(|(_, diffuse, specular, d)| ModelLight { diffuse, specular, to_light: [-d[0], -d[1], -d[2]] })
-            .collect();
+        let lights = crate::gx::ffi::with_renderer(|r| r.scene_lights().model_lights());
         Lighting { ambient: [byte(c.red), byte(c.green), byte(c.blue)], lights }
     });
     let fog = (s.fog_state == 1).then(|| crate::renderer::terrain::Fog {

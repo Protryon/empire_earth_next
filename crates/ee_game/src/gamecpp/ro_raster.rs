@@ -14,7 +14,7 @@ use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxText
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
-    ee_gamecpp_ro_rear_clipping, ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
+    ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
 use super::P;
@@ -44,9 +44,6 @@ fn screen_point(point: *const Ge3DPoint, x: *mut f32, y: *mut f32) {
 }
 fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
     ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
-}
-fn draw_sky(_model: EeGfxModel, _sorted: bool) -> i32 {
-    0
 }
 fn texture_32bit() -> bool {
     super::screen_flag(6, false)
@@ -115,8 +112,6 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     draw_text,
     load_texture: super::ro_models::load_texture,
     screen_line: ee_gamecpp_ro_screen_line,
-    rear_clipping: ee_gamecpp_ro_rear_clipping,
-    draw_sky,
     texture_32bit,
     bar_set,
     bar_draw,

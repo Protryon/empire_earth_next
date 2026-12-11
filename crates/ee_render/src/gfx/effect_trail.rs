@@ -171,7 +171,6 @@ pub fn trail<H: Effect2DHost, R: Raster>(
             t.m[2][3] = p.z;
             x.model_transform(model, &t);
             x.model_scale(model, g.size);
-            x.model_prepare(model);
             let res = x.model_draw(model, 1.0);
             x.set_fog(fog);
             res

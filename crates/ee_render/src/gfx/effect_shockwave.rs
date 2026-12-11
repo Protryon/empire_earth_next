@@ -86,7 +86,6 @@ pub fn shockwave<H: Effect2DHost, R: Raster>(
             let value = x.fog_factor(&p, fog);
             let light = if age < 0.5 { value } else { (1.0 - age) * value * 2.0 };
             x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-            x.model_prepare(model);
             let result = x.model_draw(model, 1.0);
             x.set_fog(fog);
             result

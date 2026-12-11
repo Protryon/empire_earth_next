@@ -95,7 +95,6 @@ enum RastCmd<'a> {
     Screen(Rast, &'a mut *mut EeGeRastScreen),
     ScreenSet(Rast, EeGeRastState, isize),
     GetVal(Rast, EeGeRastVal),
-    RemoveAllLights(Rast),
     WaterRipple(Rast, [f32; 3]),
     ShowScene(Rast),
     Activate(Rast),
@@ -124,10 +123,6 @@ fn exec(cmd: RastCmd<'_>) -> isize {
                 0
             }
             RastCmd::GetVal(r, val) => ee_ge_rast_get(r.ge, val),
-            RastCmd::RemoveAllLights(r) => {
-                ee_render::dx7::rastobj::EeDx7Rasterizer::remove_all_lights(r.dx7, r.screen);
-                0
-            }
             RastCmd::WaterRipple(r, v) => {
                 ee_ge_rast_ripple_values(r.ge, v[0], v[1], v[2]);
                 0
@@ -141,7 +136,7 @@ fn exec(cmd: RastCmd<'_>) -> isize {
                 0
             }
             RastCmd::LightTerrain(r, render, out) => {
-                *out = ee_dx7r_light_terrain(r.dx7, r.screen, render.visible_rows().len());
+                *out = ee_dx7r_light_terrain(r.dx7, render.visible_rows().len());
                 0
             }
             RastCmd::TransformToCamera(r, render, scale, water_only, out) => {
@@ -242,9 +237,9 @@ impl Rast {
     pub(crate) fn alpha_ref(self) -> f32 {
         self.screen_state().alpha_testing_ref_value
     }
-    /// `RemoveAllLights`.
+    /// `RemoveAllLights`: the renderer's scene lights.
     pub(crate) fn remove_all_lights(self) {
-        exec(RastCmd::RemoveAllLights(self));
+        ee_render::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
     }
     /// `SetLighting`.
     pub(crate) fn set_lighting(self, state: u32) {
