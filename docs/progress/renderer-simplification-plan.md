@@ -1796,3 +1796,24 @@ Verification (A = `origin/rust` `a7c598447`, B = this branch with `origin/rust` 
 - oracle and `effects` seed 2 **did not run**: EE-SIM stops at "timed out waiting for the lobby's combos (top form 26
   none)" on A's EE-SIM as well: p3-2b (`7fa6b0aad`) made the random map form model-backed and the headless lobby
   driver still waits for the toolkit's combos. Not the renderer's; reported to the iced lane.
+
+### R4 step 5 (part 5): model building and texture loads in the draw list (2026-12-11, branch `r4dl3`)
+
+Done (one commit each):
+1. **One test table.** The tests' `LogRaster` builds its models in the test thread's built-model table
+   (`raster_direct`'s), which the draw lists use too; its own `BuiltModels` went.
+2. **Model building and texture loads in the list.** `DrawList` carries `Resources`: `Live` (the renderer's built
+   models through `raster_direct`, `load_texture` and the screen's 32-bit support from the raster table, read only
+   when asked) or, in the tests, `Log` (`LogRaster`'s answers: models built in the shared table but neither
+   referenced nor bounded, test texture 0x7700, radius 2, a loaded model's vertices the log's). A model made,
+   referenced or dereferenced, a vertex moved, vertices copied, a texture loaded happen at once (their answers are
+   read) and are kept as `BuildOp` items for the log (`Raster::built`: nothing in production, the line in the
+   tests). Material ranges, bounds and normals are list items in order (after the mesh stored before them), so a
+   stored mesh and its bounds keep their order. `create_model` takes `ModelCounts`.
+3. **Converted:** the terrain's sky and area-effect texture loads (`create_sky_model`, `frame`), earthquake,
+   volcano, weather, and the units' media (`load_media`, `release_media`).
+
+Left on `Raster` (next round): the effect batches (`effect_batch.rs`: the planes, the batch quads and their flush,
+which the table's `sprite`/`ground_quad`/`ground_strip` run), farm, the C++-side builds in `ee_game`
+(`effect_host`'s volcano build); then the dispatchers hand lists straight to `ro_models`, `LogRaster`'s formatting
+moves into `log_lines`, and the trait goes.
