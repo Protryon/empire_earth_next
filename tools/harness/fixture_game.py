@@ -874,12 +874,14 @@ def editor_players(g, results, form):
         raise RuntimeError(f'the players tab: the closed list stays drawn ({stale} of {len(listed)} pixels)')
     results[-1]['checks'] = checks
     g.note(f'EDITOR PLAYERS PASS: {checks}')
+    editor_players_controls(g, results, form)
     # the other tabs' frames, for the eye (elevation, terrain, units, triggers, instructions: 44 pixels apart)
     for tab, name in ((1, 'elevation'), (2, 'terrain'), (3, 'units'), (4, 'triggers'), (6, 'instructions')):
         pclick(g, form, 44 * tab + 15, h - 18, f'the {name} tab')
         milestone(g, results, f'editor-{name}', form)
     pclick(g, form, 15, h - 18, 'the map tab again')
     again = milestone(g, results, 'editor-map-again', form)
+    editor_map_mode(g, results, form)
     if w > 1100:   # the map tab's game view and bottom panel reach the right edge: the tab's picture is gone there
         for name, box in (('right view', (1028, 0, w, 600)), ('right panel', (1080, 620, w, h - 10))):
             n, of = changed(closed, again, box)
@@ -887,6 +889,67 @@ def editor_players(g, results, form):
                 raise RuntimeError(f'the map tab: its {name} was not drawn ({n} of {of} pixels changed)')
             checks[name] = f'{n}/{of}'
         g.note(f'EDITOR MAP PASS: {checks}')
+
+
+def checked_boxes(raw):
+    """The toolkit's checked check boxes and radios of the top form (ui-state `check <index> 1` lines)."""
+    return {line.split()[1] for line in raw.splitlines() if line.startswith('check ') and line.split()[2:3] == ['1']}
+
+
+def editor_players_controls(g, results, form):
+    """The Players tab's AI page as a person uses it (P3-5b): a click on the All Players row's Active box checks the
+    toolkit's box (one more checked box in the form's `check` lines) and clicks on its citizen track page the toolkit's
+    slider (the thumb moves); a click on the box again unchecks it. Then back to page 1."""
+    _, win_h = g.state().get('window') or (1024, 768)
+    s = win_h / 768
+    pclick(g, form, int(375 * s), int(12 * s), 'the AI Settings page')
+    iced_listing(g, form, bool(g.state()['iced']), settle=10, keys=('esub_players_ai_check',))
+    before = checked_boxes(g.raw())
+    frame0 = fixture_driver.capture_frame(g, 'editor-players-ai-before')
+    pclick(g, form, int(192 * s), int(84 * s), 'the Active box')
+    time.sleep(1.0)
+    after = checked_boxes(g.raw())
+    if len(after - before) != 1 or before - after:
+        raise RuntimeError(f'the AI page: the Active box did not check the toolkit box ({sorted(before)} -> '
+                           f'{sorted(after)})')
+    for _ in range(6):
+        pclick(g, form, int(676 * s), int(84 * s), 'the citizen track', settle=0.5)
+    time.sleep(1.0)
+    frame1 = milestone(g, results, 'editor-players-ai-edited', form)
+    n, of = changed(frame0, frame1, (int(570 * s), int(74 * s), int(690 * s), int(94 * s)), step=1)
+    if n < 20:
+        raise RuntimeError(f'the AI page: the citizen slider did not move ({n} of {of} pixels changed)')
+    pclick(g, form, int(192 * s), int(84 * s), 'the Active box again')
+    time.sleep(1.0)
+    if checked_boxes(g.raw()) != before:
+        raise RuntimeError('the AI page: a second click did not uncheck the Active box')
+    results[-1]['checks'] = dict(active='checked and unchecked', slider=f'{n}/{of}')
+    g.note(f'EDITOR AI PASS: {results[-1]["checks"]}')
+    pclick(g, form, int(75 * s), int(12 * s), 'Player Page 1 again')
+    time.sleep(1.0)
+
+
+def editor_map_mode(g, results, form):
+    """The map tab's radios as a person uses them (P3-5b): Random shows the random map's boxes (its size and style
+    in place of the width, height, terrain and elevation file: two combo boxes, not four; captured), Blank shows the
+    blank map's again."""
+    def combos():
+        return sum(1 for w in g.state()['iced'].values() if w['key'] == 'se_map_combo')
+    if not g.state()['iced']:
+        return
+    _, win_h = g.state().get('window') or (1024, 768)
+    s = win_h / 768
+    blank = combos()
+    pclick(g, form, int(60 * s), int(646 * s), 'the Random radio')
+    time.sleep(1.5)
+    random = combos()
+    milestone(g, results, 'editor-map-random', form)
+    pclick(g, form, int(60 * s), int(626 * s), 'the Blank radio')
+    time.sleep(1.5)
+    again = combos()
+    if (blank, random, again) != (4, 2, 4):
+        raise RuntimeError(f'the map tab: the radios did not switch its boxes ({blank}, {random}, {again} boxes)')
+    g.note(f'EDITOR MAP MODE PASS: blank {blank}, random {random} combo boxes')
 
 
 TEST_SCENARIO, RETURN_TO_EDITOR_YES = 0x242a, 0x1c12   # the editor's Test button; the options menu's "yes"
@@ -1417,6 +1480,22 @@ def editor_epoch_list(g, results, form):
     g.note('UI editor-players-epoch-list: opened and closed')
 
 
+# The Players tab's edited states (P3-5b), at 1024 x 768 (the editor keeps its 1024-pixel places): the All Players
+# row's Active box and citizen percentage track on the AI page (a new scenario's player 2 is no computer, so it has
+# no AI row); the Teams Locked box and the 1-2 diplomacy pair on the
+# options page. Each is clicked as a person does (pclick: the iced widget, or the toolkit's control in run A).
+EDITOR_AI_EDITS = (('the Active box', 192, 84), ) + tuple(('the citizen track', 676, 84) for _ in range(6))
+EDITOR_OPTIONS_EDITS = (('the Teams Locked box', 680, 224), ('the 1-2 diplomacy pair', 310, 136))
+
+
+def editor_players_edits(g, form, edits, what):
+    """`edits` (name, x, y at 1024 x 768) clicked in turn on the Players tab, each given a second to draw."""
+    _, win_h = g.state().get('window') or (1024, 768)
+    s = win_h / 768
+    for name, x, y in edits:
+        pclick(g, form, int(x * s), int(y * s), f'{what}: {name}', settle=1.0)
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1476,6 +1555,10 @@ def iced_tour(g, a, summary):
         editor_players_page(g, a, cov, form, page_idx, key, name)
         ms(name, form, differ=prev_pl)
         prev_pl = name
+        edits = {2: EDITOR_AI_EDITS, 4: EDITOR_OPTIONS_EDITS}.get(page_idx)
+        if edits:   # a checked box, a moved slider, a toggled pair: the controls work and draw as the toolkit's
+            editor_players_edits(g, form, edits, f'{name}-edited')
+            ms(f'{name}-edited', form, differ=name)
     editor_tab(g, a, cov, form, 6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')
     ms('editor-instructions-tab', form, differ=prev_pl)
     editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
