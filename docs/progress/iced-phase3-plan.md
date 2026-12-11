@@ -723,3 +723,33 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua for both; the LAN game). A first
       run's LAN game timed out with the joiner's list showing the host's game unselected, on a machine running
       three other lanes' games; the rerun passed.
+- 2026-12-10, `p3-0f` (the reference gate's flakes; branch `p3-0f` from `p3-0-flake`, not merged; **stopped: a
+  frozen capture is wrong**, see main-menu below):
+  - Reviewed p3-0-flake's four commits and changed three of them:
+    - the help delay now counts as the toolkit's form does (`UIFormObj::SetMouseOverControl` starts the help poll
+      when the pointer enters a control; moving within it or pressing it does not restart it; `Deactivate` clears
+      the mouse-over): `PointerRest` is keyed on the top screen and its hovered control (`help_key` on the five
+      help screens), not on the pointer's pixel and button presses;
+    - the start hold reuses one `LoadPoint`-indexed static for both load holds (no new global state);
+    - `--add-milestone` may store the added A as a difference from a frozen A stored whole;
+    - lan_game's create-dialog wait named `WonDialogs`, but the Create Game dialog is LanLobby's: the gate's won run
+      timed out on it. It now waits for `lan_create_name` to be probed, then for frames drawn after it.
+  - The ratchet test `test_ratchet_against_the_branches` failed with a NameError against every base (the base's
+    iced_compare.py reads `__file__`); fixed.
+  - **main-menu (tour, iced): frozen B cannot be met deterministically.** Frozen A (the toolkit) shows the help
+    tooltip "Go to the Multiplayer Menu" with Single Player in its focus colour. Frozen B shows no banner and Single
+    Player in its focus colour. In iced, Single Player loses the focus colour whenever a help is hovered
+    (`main_menu.rs`: `n == 0 && self.help.is_none()`), so frozen B is a run where the Hover message never reached the
+    screen although the button drew hovered. With the delay, every run hovers Multiplayer (the pointer starts there).
+    Single Player then turns white and, depending on whether the capture (about 2.5 s after the menu is seen)
+    falls before or after the 2 s delay, the banner shows: in 3 of 3 `--exercise menu` runs it did; in the gate's
+    tour and iced runs it did not (drift 0.17%, a pass by timing). A hold that hides the banner would not match A,
+    and one that waits for it would not match frozen B. Needs the owner: re-baseline main-menu's B (tour and iced;
+    `Owner-approved:`) to the state with the help hovered, captured after the delay as A is. P3-1 should keep Single
+    Player's focus colour while another button is hovered, as the toolkit does.
+  - splash: with the start hold, 597 px of drift from frozen B (0.08%) in the gate's iced run.
+  - `editor-players-epoch-list` not frozen yet (the main-menu question first); the ratchet's
+    `test_committed_references_match_the_manifest` still fails on it.
+  - Gate run 1 (`gates.sh --iced`): ratchet FAIL (epoch-list), tour PASS 8/8, iced: the blank-glyph run failed on the
+    load (server 1080 PTs ahead of the halted sim, the slow-physics-tick case, with three other lanes' games
+    running), won: the create-dialog wait (fixed above).
