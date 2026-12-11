@@ -1712,6 +1712,40 @@ Left, and who deletes it (the next round of this lane):
   `impl Raster for &EeGfxRaster` and most of `EeGfxRaster` go; `rast.rs` keeps the 2D rasterizer calls and the scene
   accessor, `ro_models.rs` the recorders, `ro_raster.rs` the table's remaining entries.
 
+Census (`origin/rust` -> `r4dl`): ratchet PASS; `ee_render` and `ee_game` unchanged in every column (`ee_render`
+`unsafe_total` 895, `crust_int_dispatch` 100: a `kind: u32` on the list's `sprite` had raised it to 101, fixed by
+`SpriteKind`).
+
+Verification (Windows; A = an `origin/rust` `6b3838013` test-profile build from a clean worktree, B = this branch;
+the main checkout's open tree; iced pinned off by `render_compare`):
+- every `LogRaster` pin unchanged (`ee_render` lib: 779 passed with `gx::gpu` and `renderer::` skipped; the GPU tests
+  ran in `rust_build.py gate`); `rust_build.py gate` PASS (workspace tests, clippy `-D warnings`, rustfmt); both
+  builds link (`tools/build_game.py`, release and `--test-profile`);
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `core` A/B: 0% on every shot but the strip (below), `stone-volcano` (1.45%: A in the volcano's jitter mode, B in
+  the reference's, 0.0044% from `20261208-022505-A`) and `industrial-home-*` (unsteady in both runs). Against
+  `20261208-022505-A`, B's figures are r45j's/r4del's (all `<= 0.0072%`): the pins remove p3a's 0.5-17.9% HUD
+  differences;
+- `extended` A/B (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`): 0% but the strip; against
+  `20261208-024233-A` all `<= 0.0302%` (`world2d-labels`, the same on A). `ui-world2d` fails on A and B alike with
+  the HUD pinned off (the box select's selection stays empty): not this branch's;
+- `procmodels` A/B: 0% but the strip;
+- `gates.sh` GATES PASS (on the tip with `origin/rust` `1bb786e5d` merged): tour; ai-game PT 9814, units [5, 28, 28],
+  `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 3270/3269;
+- harness flakes met (each on A as well): "the frame is blank" at a shot's second capture (`pm-quake` on A and B,
+  `middle-home-near` and `map-coast` on B), passing on rerun.
+
+**The strip** (row 814, x 0..241) is not B-only: with r4ds in `origin/rust` it shows in A's sessions as well (A: 4
+of 10 HUD sessions: `stone`, `revealed`, `nano`, `space`; B: 2 of 10: `industrial`, `procmodels`). It is one HUD image
+row in one of two variants (the reference's red/dark/light row or a lighter one), identical on every shot of a
+session whatever the camera, so the world (the z mask under the panels, the frame viewport, the scissor) is ruled
+out. A throw-away build logging every GX stage-state write and each textured 2D draw's sampler showed a strip
+session and a clean one draw every HUD texture clamped with the same filters, and the blits always sample clamped
+(`GxCore::blit_draw`): the device's sampler states are ruled out too. Not found: the old UI's composition of the two
+HUD images that share that row at session start (their order, or a dirty-rectangle redraw at the first frames). It
+goes with the old HUD in iced Phase 3; until then a renderer comparison reads a 0.0202% `0, 814, 241, 814` box as
+this strip.
+
 #### render_compare and the iced switches: re-baselining before P3-7
 
 P3-7 deletes the toolkit, after which `RENDERER_PINS` cannot draw the old HUD and editor. Before it, the references
