@@ -41,18 +41,40 @@ impl ScenarioHost for Form {
             // a model-backed screen's controls whose op names the control (`a`), not the form: its model's
             use crate::screens::menus::EE_SCREENS_OP_SHOW;
             use crate::screens::menus_ffi::{control_call, model_set_backdrop, ControlCall};
-            use crate::screens::settings_form::{EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT};
+            use crate::screens::settings_form::{
+                EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP,
+            };
             let call = match op {
                 EE_SCREENS_OP_SHOW => Some(ControlCall::DisplayMode(b)),
                 EE_SCREENS_OP_COMBO_CLEAR => Some(ControlCall::ComboClear),
                 EE_SCREENS_OP_COMBO_SELECT => Some(ControlCall::ComboSelect(b)),
-                // (the model keeps no background but the map backdrop, -2; the call names no control)
+                // (the model's backgrounds are by id: the map backdrop, -2, and the others' visibility; the backdrop's
+                // removal names no control)
                 EE_SCREENS_OP_REMOVE_BACKGROUND if a == SC_BACKGROUND_MAP => Some(ControlCall::RemoveBackdrop),
+                EE_SCREENS_OP_BACKGROUND if c == 0 => Some(ControlCall::BackgroundVisible(b != 0)),
+                EE_SCREENS_OP_GROUP if c == 0 => Some(ControlCall::GroupEnabled(b != 0)),
+                EE_SCREENS_OP_TAB_STOP => Some(ControlCall::TabStop(a)),
+                EE_SCREENS_OP_LABEL_CLEAR => Some(ControlCall::LabelClear),
+                EE_SCREENS_OP_LABEL_LINE_COUNT => Some(ControlCall::LabelLineCount),
+                EE_SCREENS_OP_LABEL_START_LINE => Some(ControlCall::LabelStartLine(b)),
                 EE_SCREENS_GAME_CS_MAP_BACKDROP => {
                     // the campaign's map into the screen's model (there is no form to hang a background on)
                     crate::screens::game_calls::campaign_backdrop(&mut crate::screens::game_cpp::Ffi, |_, file| {
                         model_set_backdrop(form, file)
                     });
+                    return 0;
+                }
+                EE_SCREENS_GAME_SI_MAP_BACKDROP => {
+                    // the scenario's map into the screen's model, unless its backdrop already is that file
+                    use crate::screens::game_cpp::Cpp;
+                    let mut c = crate::screens::game_cpp::Ffi;
+                    let file = crate::screens::game_calls::intro_map_file(&mut c);
+                    if crate::screens::menus_ffi::model_backdrop_file(form).as_deref() != Some(file.as_slice()) {
+                        control_call(form, 0, ControlCall::RemoveBackdrop);
+                        if c.intro_open_map() {
+                            model_set_backdrop(form, &file);
+                        }
+                    }
                     return 0;
                 }
                 _ => None,
@@ -67,9 +89,17 @@ impl ScenarioHost for Form {
         self.on(form).get(which, arg)
     }
     fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8]) -> u32 {
-        if model_backed(form) && which == crate::screens::settings_form::EE_SCREENS_TEXT_COMBO_APPEND {
+        if model_backed(form) {
             use crate::screens::menus_ffi::{control_call, ControlCall};
-            return control_call(form, arg, ControlCall::ComboAppend(text)).value();
+            let call = match which {
+                crate::screens::settings_form::EE_SCREENS_TEXT_COMBO_APPEND => Some(ControlCall::ComboAppend(text)),
+                // a one-line label's text (the intro's title)
+                crate::screens::menus::EE_SCREENS_TEXT_LABEL => Some(ControlCall::SetLabel(text)),
+                _ => None,
+            };
+            if let Some(call) = call {
+                return control_call(form, arg, call).value();
+            }
         }
         self.on(form).put(which, arg, text)
     }

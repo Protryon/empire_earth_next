@@ -47404,3 +47404,21 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - Removing op variants from an enum whose numbers goldens and hosts know: give the survivors explicit discriminants
   and pin them in a test (`the_ops_after_the_removed_ones_keep_their_numbers`).
 
+
+## The scenario intro made model-backed (p3-1b, 2026-12-11)
+
+- **A form compared by pointer is a form id now.** The UI thread's 0x407 chose between swapping the splash in and
+  pushing it by comparing the current form with form 19's pointer; the in-game intro (`EEDisplayScenarioIntro`)
+  returned when `GetFormByID(19)` was NULL and opened the form by pointer. With no form 19 the first never matches
+  and the second never opens. Both ask by form id now (`CURRENT_FORM_IS`, the screens' `OPEN_FORM` / `SWITCH`), which
+  the screen stack answers for a model-backed screen.
+- **A golden of the old compare stays.** `golden_ui_thread.txt` recorded 0x407's `CURRENT_FORM` and `FORM_BY_ID`
+  ops. The file is unchanged: the replay rewrites each 0x407 line's compares into the `CURRENT_FORM_IS` answers they
+  made, so the decision (swap or push) is still pinned against the original's recording.
+- **A close event belongs to the pop.** The toolkit ran a form's close event when it was popped or swapped out; the
+  intro's (`SI_CLOSE`: the briefing's sound stopped, the blinking off, the backdrop dropped) runs in `nav_pop`, which
+  every pop and swap of a model-backed screen goes through.
+- **A label's line count without a renderer.** `GetLineCount` counted the label's wrapped lines; the model counts its
+  text's lines. Only the in-game briefing's scroll to its end read it, and the iced screen scrolls its own text.
+- **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
+  `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.
