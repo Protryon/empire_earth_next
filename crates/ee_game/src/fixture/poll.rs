@@ -339,6 +339,11 @@ fn poll(dir: &str, last: &mut u64) {
                 out.push_str(&format!("range {i} {value}\n"));
             }
         }
+        // a model-backed form's list boxes (the load and save screens' file lists, ...: their models')
+        for (i, sel, lines) in crate::iced_ui::fixture_nav_lists(form_id as u32) {
+            out.push_str(&format!("list {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+            out.push_str(&text::lines(&lines));
+        }
         #[cfg(not(test))]
         if form_id == i64::from(crate::iced_ui::FORM_SCENARIO_EDITOR) {
             let tab = crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB);
@@ -634,6 +639,14 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
     } else if op == "editorstep" && on_form {
         result = editor_step(seq, line);
     } else if has_control && op == "lselect" && five && control_op(Op::ListSelect, c) {
+        result = "list-selected";
+    } else if op == "lselect"
+        && five
+        && on_form
+        && crate::iced_ui::nav::model_backed(a as u32)
+            .is_some_and(|screen| crate::iced_ui::fixture_nav_list_select(screen, b as u32, c as u32))
+    {
+        // a model-backed screen's list (its model's), its selection changed as its keys change it
         result = "list-selected";
     } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {
         result = "edit-set";

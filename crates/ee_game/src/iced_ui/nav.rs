@@ -17,8 +17,9 @@ use std::collections::BTreeMap;
 
 use super::{
     ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
-    FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP,
-    FORM_SCENARIO_INTRO, FORM_SETTINGS, FORM_SINGLE_PLAYER,
+    FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_IN_GAME_LOAD, FORM_MAIN_MENU, FORM_MODAL_DIALOG,
+    FORM_RANDOM_MAP, FORM_SAVE_GAME, FORM_SCENARIO_INTRO, FORM_SCENARIO_LOAD, FORM_SETTINGS, FORM_SINGLE_PLAYER,
+    FORM_SP_LOAD,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -37,7 +38,9 @@ pub(crate) struct NavEntry {
 /// list's; a button's trigger is the iced screen's own press), its combo boxes' lines and selections, its controls'
 /// display modes and its map backdrop (the campaign scenario select screen's difficulty, progress line and campaign
 /// map), its other backgrounds' and entity groups' visibility, its labels' first shown lines and its tab stop (the
-/// scenario intro's text panel, buttons and pages). It lives and dies with the screen's entry.
+/// scenario intro's text panel, buttons and pages), the folder its file lists were filled from and the events hung on
+/// its buttons by the screen's opener (the load and save screens': the lobby's load screen hangs its own on form 4's).
+/// It lives and dies with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
@@ -51,6 +54,24 @@ pub(crate) struct Model {
     groups: BTreeMap<u32, bool>,
     tab_stop: Option<u32>,
     backdrop: Option<Backdrop>,
+    files: BTreeMap<u32, FileSource>,
+    triggers: BTreeMap<(u32, u32), u32>,
+}
+
+/// An event hung on a control's trigger (`SetTriggerEvent`): the trigger (`kControlTriggerButtonUp`, ...) and its
+/// screen event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Hung {
+    pub(crate) trigger: u32,
+    pub(crate) event: u32,
+}
+
+/// Where a file list's lines came from (`UIFileListBox`'s search path and valid extension): the folder, in the game's
+/// form, and the extension its files have and its lines lack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileSource {
+    pub(crate) directory: Vec<u8>,
+    pub(crate) extension: Vec<u8>,
 }
 
 /// A form's map backdrop (the toolkit's background -2, `EEUIBMapBackground`): its file and the picture decoded from
@@ -123,9 +144,68 @@ impl Model {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
+    /// A file list filled (`CreateEntries` over `source`): its lines, its source; its selection gone with its old
+    /// lines.
+    pub(crate) fn fill_files(&mut self, control: u32, lines: Vec<Vec<u8>>, source: FileSource) {
+        self.lists.insert(control, ListModel { lines, selection: None });
+        self.files.insert(control, source);
+    }
+
+    /// The selected line of the screen's file list: its control, its line and its file (the folder, the line and the
+    /// extension), if it has one.
+    pub(crate) fn selected_file(&self) -> Option<(u32, u32, Vec<u8>)> {
+        self.files.iter().find_map(|(&control, source)| {
+            let line = self.list_selection_checked(control)?;
+            let name = self.lists.get(&control)?.lines.get(line as usize)?;
+            Some((control, line, [&source.directory[..], name, &source.extension].concat()))
+        })
+    }
+
+    /// The first line of list `control` equal to `line` (`FindString`).
+    pub(crate) fn list_find(&self, control: u32, line: &[u8]) -> Option<u32> {
+        self.lists.get(&control)?.lines.iter().position(|l| l == line).map(|i| i as u32)
+    }
+
+    /// Line `line` of list `control` deleted (`UIListBox::DeleteLine`, `DeletedLine`): a selection after it, or on the
+    /// line past the new end, moves up one.
+    pub(crate) fn list_delete(&mut self, control: u32, line: u32) {
+        let Some(list) = self.lists.get_mut(&control) else { return };
+        if line as usize >= list.lines.len() {
+            return;
+        }
+        list.lines.remove(line as usize);
+        let count = list.lines.len() as u32;
+        if let Some(selection) = list.selection.as_mut() {
+            if *selection > line || count > 0 && *selection == count {
+                *selection -= 1;
+            }
+        }
+    }
+
+    /// `SetTriggerEvent(trigger, event)` on a button or a list of the screen (by its opener: the lobby's load screen on
+    /// form 4's Load, Cancel and list).
+    pub(crate) fn set_trigger(&mut self, control: u32, hung: Hung) {
+        self.triggers.insert((control, hung.trigger), hung.event);
+    }
+
+    /// The event hung on control `control`'s trigger `trigger`, if its opener hung one.
+    pub(crate) fn trigger(&self, control: u32, trigger: u32) -> Option<u32> {
+        self.triggers.get(&(control, trigger)).copied()
+    }
+
     /// The selection when the list has one (`GetCurrentSelection` succeeded).
     pub(crate) fn list_selection_checked(&self, control: u32) -> Option<u32> {
         self.lists.get(&control).and_then(|l| l.selection)
+    }
+
+    /// The list boxes: each one's control, selection and lines (the fixture's `list` lines).
+    pub(crate) fn lists(&self) -> Vec<(u32, Option<u32>, Vec<Vec<u8>>)> {
+        self.lists.iter().map(|(&c, l)| (c, l.selection, l.lines.clone())).collect()
+    }
+
+    /// Whether control `control` is one of the screen's list boxes.
+    pub(crate) fn has_list(&self, control: u32) -> bool {
+        self.lists.contains_key(&control)
     }
 
     /// The lines of list `control`.
@@ -273,10 +353,13 @@ impl ScreenRequest {
     }
 }
 
-/// The model-backed screens up or covered, in push order.
+/// The model-backed screens up or covered, in push order, and the open events set on their forms.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Nav {
     entries: Vec<NavEntry>,
+    /// the events set to run when a model-backed form opens (`SetEvent(kFormOpen, ..)` by its opener: the lobby's on
+    /// the load screen), by form id; kept across its pushes, as the form kept its event
+    open_events: BTreeMap<u32, u32>,
 }
 
 /// The model-backed screen of toolkit form id `form`: its form is never created, and pushing it pushes the screen
@@ -297,13 +380,28 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CIV_NAME => Some(ScreenId::CivName),
         FORM_CIV_SAVE => Some(ScreenId::CivSave),
         FORM_CIV_LOAD => Some(ScreenId::CivLoad),
+        FORM_SP_LOAD => Some(ScreenId::LoadSave),
+        FORM_IN_GAME_LOAD => Some(ScreenId::InGameLoad),
+        FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
+        FORM_SAVE_GAME => Some(ScreenId::SaveGame),
         _ => None,
     }
 }
 
+/// What a control's event depends on in the game when it is pressed (the load and save screens' factory made their
+/// Load and Save events for the scenario editor's or the game's files).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GameState {
+    /// the game screen is up (`gGameScreenActive`)
+    pub(crate) screen_active: bool,
+    /// the scenario editor runs (the manager's `mInScenarioEditor`)
+    pub(crate) in_editor: bool,
+}
+
 /// The screen event of a model-backed screen's toolkit control `control` (its form's control index: the fixture's
-/// `click`, EE-SIM's), if the control has one.
-pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
+/// `click`, EE-SIM's), if the control has one, in the game's state `game`.
+pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> Option<u32> {
+    use super::file_picker::FilePickerKind;
     match screen {
         ScreenId::MainMenu => super::main_menu::control_event(control),
         ScreenId::GameTools => super::game_tools::control_event(control),
@@ -312,14 +410,18 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
+        ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game),
+        ScreenId::InGameLoad => FilePickerKind::InGameLoad.control_event(control, game),
+        ScreenId::ScenarioPicker => FilePickerKind::Scenario.control_event(control, game),
+        ScreenId::SaveGame => super::save_game::control_event(control, game),
         _ => None,
     }
 }
 
 /// The first toolkit control of a model-backed screen whose event is `event` (the fixture's `clickevent`, EE-SIM's
-/// control search).
-pub(crate) fn event_control(screen: ScreenId, event: u32) -> Option<u32> {
-    (0..MAX_CONTROLS).find(|&c| control_event(screen, c) == Some(event))
+/// control search), as `event_of` names a control's event.
+pub(crate) fn event_control(event: u32, event_of: impl Fn(u32) -> Option<u32>) -> Option<u32> {
+    (0..MAX_CONTROLS).find(|&c| event_of(c) == Some(event))
 }
 
 /// More controls than a model-backed screen's form had.
@@ -376,6 +478,26 @@ impl Nav {
     /// The model of the screen pushed last (whose logic runs: the top screen's, or its open's at its push).
     pub(crate) fn model_mut(&mut self) -> Option<&mut Model> {
         self.entries.last_mut().map(|e| &mut e.model)
+    }
+
+    /// The open event set on form `form` (0: none).
+    pub(crate) fn set_open_event(&mut self, form: u32, event: u32) {
+        if event == 0 {
+            self.open_events.remove(&form);
+        } else {
+            self.open_events.insert(form, event);
+        }
+    }
+
+    /// The open event set on form `form`, if any.
+    pub(crate) fn open_event(&self, form: u32) -> Option<u32> {
+        self.open_events.get(&form).copied()
+    }
+
+    /// The form id of the screen pushed last: the "event's form" of the logic that runs with no form (its open, its
+    /// controls' events).
+    pub(crate) fn last_form(&self) -> Option<u32> {
+        self.entries.last().and_then(|e| e.screen.toolkit_form())
     }
 
     /// The model of the screen of form `form` pushed last (the logic names its form's controls by the form's id).

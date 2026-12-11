@@ -482,12 +482,6 @@ shims! {
     fn spec_set_volume_startup(spec: usize) = fs_direct::spec_set_volume_startup;
     fn spec_set_directory_startup(spec: usize, directory: EeScreensShimText) = fs_direct::spec_set_directory_startup;
     fn path_add_directory(path: usize, spec: usize) = fs_direct::path_add_directory;
-    fn file_list_add_extension(list: usize, extension: EeScreensShimText) = scr_direct::file_list_add_extension;
-    fn file_list_set_paths(list: usize, path: usize) = scr_direct::file_list_set_paths;
-    fn file_list_create(list: usize) = scr_direct::file_list_create;
-    fn file_list_find(list: usize, name: EeScreensShimText, index: EeScreensShimULongOut) -> bool = scr_direct::file_list_find;
-    fn list_select(list: usize, index: u32) = scr_direct::list_select;
-    fn list_scroll_to(list: usize, index: u32) = scr_direct::list_scroll_to;
     fn spec_open_read(spec: usize) -> i32 = fs_direct::spec_open_read;
     fn spec_close(spec: usize) = fs_direct::spec_close;
     fn shim_message_reset() = str_direct::shim_message_reset;
@@ -1864,7 +1858,6 @@ shims! {
     fn tp_campaign_first(text: EeScreensShimText) = es_direct::tp_campaign_first;
     fn tp_load_saved_name(text: EeScreensShimText) = es_direct::tp_load_saved_name;
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
-    fn tp_question_delete(form: usize, control: u32, text: EeScreensShimText) = scr_direct::tp_question_delete;
     fn tp_save_message(text: EeScreensShimText) = es_direct::tp_save_message;
     fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) = ui15a_direct::tp_save_action;
     fn tp_save_question(post: u32, text: EeScreensShimText) = scr_direct::tp_save_question;

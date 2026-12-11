@@ -548,9 +548,64 @@ fn nav_top_screen(form: u32) -> Option<ScreenId> {
 /// no event.
 pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
     let screen = nav_top_screen(form)?;
-    let Some(event) = nav::control_event(screen, control) else { return Some(false) };
+    let Some(event) = nav_control_event(screen, control) else { return Some(false) };
     queue_nav_event(event);
     Some(true)
+}
+
+/// The toolkit's button trigger (`kControlTriggerButtonUp`).
+const TRIGGER_BUTTON_UP: u32 = 0x3f0;
+
+/// The event of control `control` of the model-backed `screen`: the one its opener hung on the button (its model's),
+/// else the one its form's factory made, in the game's state now.
+fn nav_control_event(screen: ScreenId, control: u32) -> Option<u32> {
+    let form = screen.toolkit_form()?;
+    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control, TRIGGER_BUTTON_UP)));
+    hung.or_else(|| nav::control_event(screen, control, game_state()))
+}
+
+/// A button of the model-backed screen pushed last pressed (its iced press): its event queued as its trigger queued
+/// it -> whether it has one.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn nav_press(control: u32) -> bool {
+    let Some(screen) = mailbox(|m| m.nav.last_form()).and_then(nav::model_backed) else { return false };
+    let Some(event) = nav_control_event(screen, control) else { return false };
+    queue_nav_event(event);
+    true
+}
+
+/// What the load and save screens' events depend on in the game now ([`nav::GameState`]).
+#[cfg(not(test))]
+fn game_state() -> nav::GameState {
+    use crate::screens::save_load::{EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_SCREEN_ACTIVE};
+    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    nav::GameState {
+        screen_active: host.op(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0, 0) != 0,
+        in_editor: host.op(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0, 0) != 0,
+    }
+}
+
+#[cfg(test)]
+fn game_state() -> nav::GameState {
+    nav::GameState::default()
+}
+
+/// The form of the model-backed screen pushed last: the event's form of the logic that runs without a form (its
+/// open, its controls' events), as the toolkit handed an event its form.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn nav_event_form() -> Option<u32> {
+    mailbox(|m| m.nav.last_form())
+}
+
+/// The open event set on model-backed form `form` (0: none), run when it is pushed.
+pub(crate) fn set_nav_open_event(form: u32, event: u32) {
+    mailbox(|m| m.nav.set_open_event(form, event));
+}
+
+/// The open event set on model-backed form `form`, if any.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn nav_open_event(form: u32) -> Option<u32> {
+    mailbox(|m| m.nav.open_event(form))
 }
 
 /// `SwitchToForm` (`open` false) or `OpenForm` of form `form` when it is a model-backed screen's: the request queued
@@ -570,7 +625,6 @@ pub(crate) fn take_screen_request() -> Option<(u32, bool)> {
 }
 
 /// `f` on the model of the model-backed screen of form `form` (its controls' state), if one is on the stack.
-#[cfg(not(test))]
 pub(crate) fn with_nav_model<R>(form: u32, f: impl FnOnce(&mut nav::Model) -> R) -> Option<R> {
     mailbox(|m| m.nav.model_of(form).map(f))
 }
@@ -628,7 +682,8 @@ pub(crate) fn queue_nav_event(event: u32) {
 /// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
 /// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
 pub(crate) fn nav_event_control(form: u32, event: u32) -> Option<u32> {
-    nav::event_control(nav_top_screen(form)?, event)
+    let screen = nav_top_screen(form)?;
+    nav::event_control(event, |control| nav_control_event(screen, control))
 }
 
 /// The screen event `event` on form `form` when that is the model-backed top screen of all (the fixture's
@@ -819,6 +874,21 @@ pub(crate) fn with_lobby<R>(f: impl FnOnce(&mut crate::screens::lobby_model::Lob
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn with_settings<R>(f: impl FnOnce(&mut crate::screens::settings_model::SettingsControls) -> R) -> R {
     mailbox(|m| f(&mut m.settings))
+}
+
+/// The fixture's `list` lines of model-backed form `form` when it is the top screen of all: its list boxes (index,
+/// selection, lines), from its model.
+pub(crate) fn fixture_nav_lists(form: u32) -> Vec<(u32, Option<u32>, Vec<Vec<u8>>)> {
+    if nav_top_form() != Some(form) {
+        return Vec::new();
+    }
+    with_nav_model(form, |m| m.lists()).unwrap_or_default()
+}
+
+/// The fixture's `lselect` on list `control` of the model-backed `screen`, the top screen of all -> whether it was.
+pub(crate) fn fixture_nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool {
+    let has_list = screen.toolkit_form().and_then(|form| with_nav_model(form, |m| m.has_list(control)));
+    has_list == Some(true) && nav_list_select(screen, control, line)
 }
 
 /// The fixture's view of the settings form's model when it is the top screen (its form id).

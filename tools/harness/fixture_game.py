@@ -1248,7 +1248,8 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
-                'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings')
+                'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'load_save', 'scenario_picker',
+                'save_game')
 # The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
 SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
                      (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}

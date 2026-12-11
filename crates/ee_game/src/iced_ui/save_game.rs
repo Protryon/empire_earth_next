@@ -19,6 +19,26 @@ use crate::screens::save_load::{
 pub const FORM_SAVE_GAME: u32 = 3;
 pub const CONTROL_FILE_LIST: u32 = 4;
 pub const CONTROL_SAVE_NAME: u32 = 5;
+/// The Delete, Save and Cancel buttons' controls and their control events (`dbuicontrolevents`).
+const BUTTONS: [(u32, u32); 3] = [(7, 12), (8, 14), (9, 16)];
+/// The file list's selection-changed event (`save_game_change_focused_file`).
+#[cfg_attr(test, allow(dead_code))]
+const LIST_SELECTION_EVENT: u32 = 20;
+
+/// The screen event of button `control` of form 3 as its factory made it (`EECreateGameEvent`): Save saves a scenario
+/// in the editor (the fixture's `click`, EE-SIM's; the form is model-backed).
+pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option<u32> {
+    let &(_, id) = BUTTONS.iter().find(|(c, _)| *c == control)?;
+    let event = crate::screens::factories::control_event_for(id as _, game.screen_active, game.in_editor);
+    (event != 0).then_some(event)
+}
+
+/// The event the form's factory hung on its file list's selection change (the selected file's name into the name
+/// box: `EE_SCREENS_SL_DISPLAY_NEW_FILE`).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn list_selection_event() -> u32 {
+    crate::screens::factories::control_event_for(LIST_SELECTION_EVENT as _, false, false)
+}
 
 /// String IDs (`dbuicontrols.csv`).
 const STR_TITLE_SAVE: u32 = 7001;

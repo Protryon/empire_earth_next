@@ -408,8 +408,37 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 crate::screens::scenario_screens::EE_SCREENS_SI_OPEN,
             );
         }
+        // the single player load screen's and the scenario load screen's opens (their fills posted)
+        ScreenId::LoadSave => run_save_load_event(crate::screens::save_load::EE_SCREENS_SPL_OPEN),
+        ScreenId::ScenarioPicker => run_save_load_event(crate::screens::save_load::EE_SCREENS_SCL_OPEN),
+        // the open event its opener set (the lobby's load screens: the list filled, Load and Cancel hung, the title)
+        ScreenId::InGameLoad => {
+            if let Some(event) = super::super::nav_open_event(super::super::FORM_IN_GAME_LOAD) {
+                if !crate::screens::lobby_form_ffi::dispatch_on_load_screen(event) {
+                    super::super::debug_out(&format!(
+                        "iced: the load screen's open event {event:#x} is no lobby's
+"
+                    ));
+                }
+            }
+        }
+        // the event its factory hung on its file list's selection change (the selected name into the name box), then
+        // its activation (`SL_ACTIVATE`: a save may be handed on again)
+        ScreenId::SaveGame => {
+            super::super::with_nav_model(super::super::FORM_SAVE_GAME, |m| {
+                m.set_selection_event(save_game::CONTROL_FILE_LIST, save_game::list_selection_event())
+            });
+            run_save_load_event(crate::screens::save_load::EE_SCREENS_SL_ACTIVATE);
+        }
         _ => {}
     }
+}
+
+/// A load or save screen's event run now (no form: the event's form is the screen pushed last).
+#[cfg(not(test))]
+fn run_save_load_event(event: u32) {
+    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    crate::screens::save_load_ffi::dispatch(&mut host, event);
 }
 
 /// A menus' event run now (no form: the host reaches the manager without one).
@@ -460,12 +489,9 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::save_load_ffi::dispatch(&mut host, event);
         }
-        MenuAction::TriggerFormControl(control) => {
-            const TRIGGER_BUTTON_UP: isize = 0x3f0; // kControlTriggerButtonUp
-            let ctl = direct::control(form, control);
-            if !ctl.is_null() {
-                direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::FireTrigger, TRIGGER_BUTTON_UP, 0);
-            }
+        MenuAction::Press(control) => {
+            // (a model-backed screen's button: the event its opener hung on it, else its form's)
+            super::super::nav_press(control);
         }
         MenuAction::ListSelect { form: form_id, control, line } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());

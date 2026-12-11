@@ -10,7 +10,7 @@ use crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON;
 use crate::screens::game_calls::{new_local_server, string};
 use crate::screens::game_cpp::{
     Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
-    EeScreensShimText as Text, EeScreensShimULongOut as OutUL,
+    EeScreensShimText as Text,
 };
 use crate::screens::lobby_calls::{lobby_load, options_of, LobbyLoad};
 use crate::screens::lobby_form::{
@@ -24,7 +24,7 @@ use crate::screens::menus::{
 };
 use crate::screens::post_game::EE_SCREENS_TEXT_PGS_SEND;
 use crate::screens::save_load::{
-    EE_SCREENS_TEXT_FILE_EXISTS, EE_SCREENS_TEXT_FILE_LIST, EE_SCREENS_TEXT_LOAD_POST, EE_SCREENS_TEXT_LOAD_SAVED_GAME,
+    EE_SCREENS_TEXT_FILE_EXISTS, EE_SCREENS_TEXT_LOAD_POST, EE_SCREENS_TEXT_LOAD_SAVED_GAME,
     EE_SCREENS_TEXT_SCENARIO_INTRO,
 };
 use crate::screens::scenario_screens::{
@@ -182,30 +182,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             // the random map's local server (the old communications deleted) and the human's connection request
             new_local_server(c);
             c.send_connection_request(t);
-            0
-        }
-        EE_SCREENS_TEXT_FILE_LIST => {
-            // a file list from a directory below the startup one with an extension, the name selected when listed
-            let p = parts(text);
-            let list = c.manager_form_control(arg >> 16, arg & 0xffff);
-            if list == 0 {
-                return Some(0);
-            }
-            let directory = c.spec_new();
-            let path = c.path_new();
-            c.file_list_add_extension(list, Text::of(p[0]));
-            c.spec_set_volume_startup(directory);
-            c.spec_set_directory_startup(directory, Text::of(p[1]));
-            c.path_add_directory(path, directory);
-            c.file_list_set_paths(list, path);
-            c.file_list_create(list);
-            let mut index: u32 = 0;
-            if c.file_list_find(list, Text::of(p[2]), OutUL::of(&mut index)) {
-                c.list_select(list, index);
-                c.list_scroll_to(list, index);
-            }
-            c.path_dereference(path);
-            c.spec_delete(directory);
             0
         }
         EE_SCREENS_TEXT_LOAD_POST => {

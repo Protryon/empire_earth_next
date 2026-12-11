@@ -1,6 +1,16 @@
 use super::*;
 
 const MAIN: u32 = 12;
+
+/// A control's event outside a game (`super::control_event` before the game screen and the editor).
+fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
+    super::control_event(screen, control, GameState::default())
+}
+
+/// The first control of `screen` with event `event`.
+fn event_control(screen: ScreenId, event: u32) -> Option<u32> {
+    super::event_control(event, |c| control_event(screen, c))
+}
 const CIV_BUILDER: u32 = 7;
 const EDITOR: u32 = u32::MAX;
 
@@ -341,4 +351,79 @@ fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
     assert_eq!(control_event(ScreenId::Campaign, 7), Some(EE_SCREENS_PC_CUSTOM));
     assert_eq!(control_event(ScreenId::Campaign, 9), Some(EE_SCREENS_PC_BACK));
     assert_eq!(event_control(ScreenId::Campaign, EE_SCREENS_SP_LOAD_GAME), Some(8));
+}
+
+#[test]
+fn the_load_and_save_screens_are_model_backed() {
+    assert_eq!(model_backed(FORM_SP_LOAD), Some(ScreenId::LoadSave));
+    assert_eq!(model_backed(FORM_IN_GAME_LOAD), Some(ScreenId::InGameLoad));
+    assert_eq!(model_backed(FORM_SCENARIO_LOAD), Some(ScreenId::ScenarioPicker));
+    assert_eq!(model_backed(FORM_SAVE_GAME), Some(ScreenId::SaveGame));
+    // full-screen: they cover the screens under them
+    for form in [FORM_SP_LOAD, FORM_IN_GAME_LOAD, FORM_SCENARIO_LOAD, FORM_SAVE_GAME] {
+        assert!(covers(form));
+    }
+    // their buttons' events, as their factories made them (Load, Cancel, Delete; the save form's Delete, Save, Cancel)
+    use crate::screens::save_load::*;
+    let load: Vec<Option<u32>> = (0..4).map(|c| control_event(ScreenId::LoadSave, c)).collect();
+    assert_eq!(load, [None, Some(EE_SCREENS_SPL_LOAD), Some(EE_SCREENS_SPL_CANCEL), Some(EE_SCREENS_SPL_DELETE)]);
+    let picker: Vec<Option<u32>> = (0..4).map(|c| control_event(ScreenId::ScenarioPicker, c)).collect();
+    assert_eq!(picker, [Some(EE_SCREENS_SCL_LOAD), Some(EE_SCREENS_SCL_CANCEL), Some(EE_SCREENS_SCL_DELETE), None]);
+    let save: Vec<Option<u32>> = (6..10).map(|c| control_event(ScreenId::SaveGame, c)).collect();
+    assert_eq!(
+        save,
+        [None, Some(EE_SCREENS_SL_DELETE), Some(EE_SCREENS_SL_SAVE_GAME), Some(EE_SCREENS_SL_CANCEL_SAVE)]
+    );
+    let editor = GameState { screen_active: false, in_editor: true };
+    assert_eq!(super::control_event(ScreenId::SaveGame, 8, editor), Some(EE_SCREENS_SL_SAVE_SCENARIO));
+    assert_eq!(event_control(ScreenId::LoadSave, EE_SCREENS_SPL_LOAD), Some(1));
+}
+
+#[test]
+fn a_file_list_is_its_models() {
+    let mut m = Model::default();
+    let source = FileSource { directory: br"data\Saved Games\".to_vec(), extension: b".ees".to_vec() };
+    m.set_selection_event(4, 0x306);
+    m.fill_files(4, vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()], source.clone());
+    assert_eq!(m.list_count(4), 3);
+    assert_eq!(m.list_selection_checked(4), None, "filled: nothing selected");
+    assert_eq!(m.selected_file(), None);
+    // the last name chosen: its selection event fires (the save screen's name box)
+    let line = m.list_find(4, b"b").unwrap();
+    assert_eq!(m.list_select(4, line, true), Some(0x306));
+    assert_eq!(m.list_find(4, b"z"), None);
+    assert_eq!(m.selected_file(), Some((4, 1, br"data\Saved Games\b.ees".to_vec())));
+    assert_eq!(m.lists(), vec![(4, Some(1), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])]);
+    assert!(m.has_list(4) && !m.has_list(5));
+    // DeleteLine: the selection stays on its line, moves up past the new end
+    m.list_delete(4, 1);
+    assert_eq!((m.list_count(4), m.list_selection_checked(4)), (2, Some(1)));
+    m.list_delete(4, 0);
+    assert_eq!((m.list_lines(4), m.list_selection_checked(4)), (vec![b"c".to_vec()], Some(0)));
+    m.list_delete(4, 0);
+    assert_eq!((m.list_count(4), m.list_selection_checked(4)), (0, Some(0)));
+    m.list_delete(4, 3);
+    assert_eq!(m.list_count(4), 0);
+}
+
+#[test]
+fn an_openers_triggers_and_open_event_are_kept() {
+    // the lobby's load screen hangs its Load and Cancel on form 4's buttons, for that push only
+    let mut nav = Nav::default();
+    nav.push(ScreenId::InGameLoad, &[]);
+    nav.model_mut().unwrap().set_trigger(1, Hung { trigger: 0x3f0, event: 0x1a04 });
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, 0x3f0), Some(0x1a04));
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, 0x3ec), None);
+    assert_eq!(nav.last_form(), Some(FORM_IN_GAME_LOAD));
+    assert_eq!(nav.pop(&[]), Some(ScreenId::InGameLoad));
+    nav.push(ScreenId::InGameLoad, &[]);
+    assert_eq!(nav.model_mut().unwrap().trigger(1, 0x3f0), None, "a new push, a new model");
+    // its open event stays across pushes, as the form kept it, until its setter clears it
+    nav.set_open_event(FORM_IN_GAME_LOAD, 0x1a0b);
+    assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), Some(0x1a0b));
+    nav.pop(&[]);
+    assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), Some(0x1a0b));
+    nav.set_open_event(FORM_IN_GAME_LOAD, 0);
+    assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), None);
+    assert_eq!(Nav::default().last_form(), None);
 }

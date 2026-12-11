@@ -44,7 +44,7 @@ fn civilizations_directory() -> Vec<u8> {
 }
 
 /// A game-form path on the native file system.
-fn native(path: &[u8]) -> Option<std::path::PathBuf> {
+pub(crate) fn native(path: &[u8]) -> Option<std::path::PathBuf> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
