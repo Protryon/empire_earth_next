@@ -46997,3 +46997,8 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   golden_routerec's text objects shared the shells' numbering, so its comparison drops the text lines, prints a
   text as its units (`e` for empty: the empty data and an empty record's text are one value now) and numbers the
   shells by first appearance on both sides. Every shell's life, count and member is still compared.
+- **A help balloon is state too.** A click on a toolkit control with a help string writes it into the editor form's
+  help label, which stays drawn over the following tabs; a milestone after such a click captured it in run A only
+  (iced shows no help label). Parity milestones click controls without help, and move the pointer away.
+- **A model-backed screen has no toolkit control to `clickevent`.** After p3-0 the game tools has no form 9 controls;
+  the editor exercise's `screen_click` iclicks the screen's iced button for model-backed screens.
