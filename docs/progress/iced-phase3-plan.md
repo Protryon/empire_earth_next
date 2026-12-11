@@ -753,6 +753,24 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     fixture's model-backed equivalents first.
   - **Known limits:** a modal dialog the builder or the choice opens (a question, an error) is the toolkit's form,
     pushed over them, so the screen stack shows them covered until it closes (the modal dialog is P3-1's).
+  - The harness dismisses the in-game builder and choice by their Exit / Cancel screen events
+    (`ai_game.DISMISS`; the selftest's stand-in follows).
+  - Checks (Windows, merged with origin/rust 1d6757196 and its successor):
+    - both builds link; workspace clippy `-D warnings` clean; rustfmt clean; the census ratchet against
+      `origin/rust` passes (the choice's game calls typed, `ChoiceCalls`, so the model adds no integer dispatcher
+      on balance);
+    - `cargo test --workspace`: all pass but ee_render's `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`
+      and ee_net's `udp_lan_query_collect_datagrams_real_time_window` under load; both pass alone;
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, `alive_computers [2, 3]`, classic_lua both; LAN game). One
+      earlier run's tour failed "no new frame presented" after the in-game builder was opened and dismissed at
+      PT 30 (three gate runs at once on the machine); it did not reproduce in the next two tours;
+    - `iced_compare --reference --exercise iced`: civ-builder, civ-name, civ-save, civ-load, civ-choice and
+      game-tools pass at **0.00 drift** (non-text 0.12 / 0.18 / 0.21 / 0.32 / 0.01 / 0.08, at their frozen
+      values); random-map-setup and -combo-open pass. The failures are p3-0f's known ones: main-menu (help
+      banner), splash (capture timing), editor-players-epoch-list (no frozen reference). `gates.sh --iced`'s
+      ratchet fails on the same missing milestone; its won run failed host-create-dialog, host-lobby-open and
+      host-internet-login (the lobby's init state and capture timing; no screen of this lane);
+    - the harness selftest's fixture and slot parts pass.
 - 2026-12-10, `p3-6b` (P3-6 step 1's text values; branch `p3-6b`, not merged):
   - `ee_won_core::text::WonText`: the logic's text, `wchar_t` units shared by clones (census zeros).
   - The model holds `WonText` values for its seven `GUIString` members (`modelobj::text` / `set_text`,
