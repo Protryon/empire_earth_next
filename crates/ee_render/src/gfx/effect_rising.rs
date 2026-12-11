@@ -825,12 +825,14 @@ pub unsafe fn effect3d<H: Effect3DHost, R: Raster>(
                 EE_GFX_EFFECT_KIND_MULTI_EFFECT => drawn_into(x, op.draws(), |l| multi(op, r, g, h, l)),
                 EE_GFX_EFFECT_KIND_ENERGY_WALL => drawn_into(x, op.draws(), |l| wall(op, r, g, h, l)),
                 EE_GFX_EFFECT_KIND_DAMAGE_VENT => drawn_into(x, op.draws(), |l| damage_vent(op, r, g, h, l)),
-                EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => icon(op, r, g, h, x),
+                EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => {
+                    drawn_into(x, op.draws(), |l| icon(op, r, g, h, l))
+                }
                 EE_GFX_EFFECT_KIND_TRACER_BEAM => drawn_into(x, op.draws(), |l| tracer(op, r, g, h, l)),
                 EE_GFX_EFFECT_KIND_FARM => farm_effect(op, r, g, h, x),
                 EE_GFX_EFFECT_KIND_EARTHQUAKE => quake(op, r, g, h, x),
                 k if is_smoke(k) => smoke(op, r, g, h),
-                k if is_particle(k) => particles(op, r, g, h, x),
+                k if is_particle(k) => drawn_into(x, op.draws(), |l| particles(op, r, g, h, l)),
                 _ => 0,
             }
         }

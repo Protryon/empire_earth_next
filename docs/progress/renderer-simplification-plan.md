@@ -1761,3 +1761,38 @@ are taken again with the iced screens on, and the new ones are proved equal to t
    the scene script (the iced HUD's drag) before the re-baseline, not masked.
 4. The `--iced` runs become the references (`build/render_compare/runs/<date>-A-iced`), named in this document with
    the build they came from; `RENDERER_PINS` and `--iced` go with the toolkit in P3-7 (iced on is then the only way).
+
+### R4 step 5 (part 4): screen-space reads, icon/goal and particles, the units' scene on draw lists (2026-12-11, branch `r4dl2`)
+
+Done (one commit each):
+1. **The list's screen-space reads and the units' scene parts.** `SceneReads` gains `screen` (`ScreenAnswer`: the
+   main viewport and the orthographic flag, projected by `units::screen_point` as `GetScreenPoint` does),
+   `can_modulate_alpha` and `models` (`ModelAnswer`: a loaded model's sub-model offset read from the cache). New items:
+   `ScreenPoint` (kept for the log), `ScreenLine`, `Text`, `Label`, `BarSet`/`BarDraw`, `ScreenLines`, `GroupColor`,
+   `SubModelOffset`, `StoreMesh` (a built mesh stored in the list's order, the units' rings), the fog type, colour and
+   range and the ambient intensity; `ModelOp::FrameTextures`. Bars are named by `BarSlot`, the fog's attributes set back
+   as one value (`set_fog_attributes`). The raster table's `screen_point` (raw pointers) became
+   `frame_view` (the viewport by value); `ee_gamecpp_ro_screen_point` went.
+2. **Icon/goal and particles** draw into lists (`effect3d` replays them).
+3. **The units' scene** (`ro_units::render_scene`): three lists around its two hosts' calls (the models' recording
+   begun and ended, the effects' pass 5), and the labels (`draw_labels`) one list. `load_media`/`release_media` stay
+   on `Raster` (model building).
+
+Left on `Raster` (next round): model building as list values on `BuiltModels` for the effect batches' planes, farm,
+earthquake, volcano and weather, `ro_units`' media and `ro_terrain`'s sky model and texture loads; then the
+dispatchers hand lists straight to `ro_models`, `LogRaster`'s formatting moves into `log_lines`, and the trait goes.
+
+Census: ratchet PASS; `ee_render` unchanged in every column (`crust_int_dispatch` 100, `crust_raw_ptr_fns` 653: the
+table's raw-pointer `screen_point` went, the list's typed `frame_view` came).
+
+Verification (A = `origin/rust` `a7c598447`, B = this branch with `origin/rust` merged; iced pinned off):
+- `ee_render` lib 779 passed (`gx::gpu`/`renderer::` skipped; the GPU tests in the gate); `rust_build.py gate` PASS;
+  both builds link;
+- `core` A/B: 0% but the strip (`middle`), `stone-volcano` (the jitter mode, 1.43%) and `industrial-home-near`
+  (unsteady in both runs, 1 pixel); `procmodels` and `extended` (`labels`, `ortho`, `editor-grid`, `space`,
+  `trilinear`) A/B: 0% but the strip. A's `ortho` and `space` met "the frame is blank" once each and passed on rerun;
+- `gates.sh` GATES PASS: tour; ai-game PT 9944, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3005/3006;
+- oracle and `effects` seed 2 **did not run**: EE-SIM stops at "timed out waiting for the lobby's combos (top form 26
+  none)" on A's EE-SIM as well: p3-2b (`7fa6b0aad`) made the random map form model-backed and the headless lobby
+  driver still waits for the toolkit's combos. Not the renderer's; reported to the iced lane.
