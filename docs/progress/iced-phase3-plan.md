@@ -1083,3 +1083,21 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - On the final tip: both builds link; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
     classic_lua both; lan-game); EE-SIM `--campaign roman` through the formless main menu, single player and
     campaign screens to the scenario's time cap.
+- 2026-12-11, `p3-1` (P3-1 step 4: custom_campaign):
+  - **custom_campaign model-backed** (form 34). Its list's lines and selection, its description label and the event
+    hung on the list's selection change are the screen's model (`nav::Model`), reached by the form's id through the
+    formless host's typed control calls (`menus_ffi::ControlCall`: the form list ops, the list's lines, the label's
+    text and lines, the trigger). A selection that changes fires the list's event as the toolkit list did (queued for
+    the UI thread); a button's trigger is the iced screen's own press. The dialog's open runs at the push (opened by
+    SwitchToForm through the screen stack); the iced dialog shows the description label (the campaign's description
+    or its load error, `EE_SCREENS_TEXT_FORM_LABEL`). The custom campaign golden is unchanged.
+  - The screen stack: a dialog-sized model-backed screen leaves the screens under it drawn (the campaign screen under
+    the dialog); OpenForm over a model-backed top screen swaps it out (`EE_SCREENS_UI_OP_SWAP`).
+  - Checks: both builds link; clippy `-D warnings` and rustfmt clean; the census ratchet passes (the first draft's
+    op-coded helpers and pointer cast became typed calls and `ptr::without_provenance_mut`); ee_game's 1,689 tests
+    pass; the reference compare (iced, one session, first try): custom-campaign 1.75% (non-text 0.05%), drift
+    0.00 / 0.08, with campaign-picker, campaign-scenario, single-player, game-tools, the modal dialogs and civ-* as
+    before; main-menu still awaits p3-0f's re-freeze.
+  - `gates.sh` on the step 4 tip (merged with rust after step 3): tour and ai-game PASS (alive_computers [2, 3],
+    classic_lua both); the LAN game failed with the joiner's list showing the host's game unselected (the second
+    time on this branch; the failure p3-5a met on a loaded machine) and passed alone.
