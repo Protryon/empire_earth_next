@@ -2156,12 +2156,13 @@ impl EditorSubscreensScreen {
             ));
             layers.push(place(600.0, 50.0, 175.0, 25.0, title_hdr(opt.options_title.as_str(), 175.0)));
 
-            // Diplomacy grid headers: columns 2..=player_count, rows 1..player_count
+            // Diplomacy grid headers: columns 2..=player_count, rows 1..player_count (23 x 23 and the names 125 x 23
+            // as the toolkit draws them: its rectangles hold their last pixel)
             let count = opt.player_count.clamp(2, 16);
             for c in 0..(count - 1) {
                 let x = (c + 1) as f32 * 25.0 + 274.0;
                 let num_s = format!("{}", c + 2);
-                let rect = Rectangle { x: 0.0, y: 0.0, width: 22.0 * sx, height: 22.0 * sy };
+                let rect = Rectangle { x: 0.0, y: 0.0, width: 23.0 * sx, height: 23.0 * sy };
                 let inner: Element<'a, Message, R> = if let Some(placed) =
                     text_layout.label(num_s.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
                 {
@@ -2172,8 +2173,8 @@ impl EditorSubscreensScreen {
                 layers.push(place(
                     x,
                     100.0,
-                    22.0,
-                    22.0,
+                    23.0,
+                    23.0,
                     container(inner)
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2190,7 +2191,7 @@ impl EditorSubscreensScreen {
             for i in 0..(count - 1) {
                 let y = i as f32 * 25.0 + 125.0;
                 let num_s = format!("{}", i + 1);
-                let rect = Rectangle { x: 0.0, y: 0.0, width: 22.0 * sx, height: 22.0 * sy };
+                let rect = Rectangle { x: 0.0, y: 0.0, width: 23.0 * sx, height: 23.0 * sy };
                 let inner: Element<'a, Message, R> = if let Some(placed) =
                     text_layout.label(num_s.as_str(), rect, large_font, 0.0, Align::Center, false, gold)
                 {
@@ -2201,8 +2202,8 @@ impl EditorSubscreensScreen {
                 layers.push(place(
                     249.0,
                     y,
-                    22.0,
-                    22.0,
+                    23.0,
+                    23.0,
                     container(inner)
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2216,7 +2217,7 @@ impl EditorSubscreensScreen {
                         .into(),
                 ));
                 let pname = opt.player_names.get(i).map(String::as_str).unwrap_or("");
-                layers.push(place(7.0, y, 124.0, 22.0, dark_label(pname, 124.0, 22.0)));
+                layers.push(place(7.0, y, 125.0, 23.0, dark_label(pname, 125.0, 23.0)));
             }
 
             // the grid's buttons (`EESEUIBDiplomacy`): the allies or enemies sprite, a click toggles the pair
@@ -2257,21 +2258,22 @@ impl EditorSubscreensScreen {
                     })
                     .into()
             };
-            layers.push(place(600.0, 100.0, 175.0, 12.0, med_label(opt.unit_limit_label.as_str(), 175.0, 12.0)));
+            layers.push(place(600.0, 100.0, 175.0, 14.0, med_label(opt.unit_limit_label.as_str(), 175.0, 14.0)));
             let unit_limit =
                 horiz_slider(CTL_OPT_UNIT_LIMIT, 600.0, 125.0, opt.unit_limit_value, (100, 1200), opt.unit_limit_thumb);
-            layers.push(place(600.0, 113.0, 125.0, 20.0, unit_limit));
-            layers.push(place(726.0, 113.0, 50.0, 12.0, med_label(opt.unit_limit_text.as_str(), 50.0, 12.0)));
-            layers.push(place(600.0, 134.0, 125.0, 12.0, med_label(opt.per_player_label.as_str(), 125.0, 12.0)));
-            layers.push(place(726.0, 134.0, 50.0, 12.0, med_label(opt.per_player_text.as_str(), 50.0, 12.0)));
-            layers.push(place(600.0, 151.0, 175.0, 12.0, med_label(opt.wonders_label.as_str(), 175.0, 12.0)));
+            layers.push(place(600.0, 114.0, 125.0, 20.0, unit_limit));
+            layers.push(place(725.0, 114.0, 50.0, 14.0, med_label(opt.unit_limit_text.as_str(), 50.0, 14.0)));
+            layers.push(place(600.0, 134.0, 125.0, 14.0, med_label(opt.per_player_label.as_str(), 125.0, 14.0)));
+            layers.push(place(725.0, 134.0, 50.0, 14.0, med_label(opt.per_player_text.as_str(), 50.0, 14.0)));
+            layers.push(place(600.0, 152.0, 175.0, 14.0, med_label(opt.wonders_label.as_str(), 175.0, 14.0)));
             let wonders = horiz_slider(CTL_OPT_WONDERS, 600.0, 125.0, opt.wonders_value, (0, 6), opt.wonders_thumb);
-            layers.push(place(600.0, 164.0, 125.0, 20.0, wonders));
-            layers.push(place(726.0, 164.0, 50.0, 12.0, med_label(opt.wonders_text.as_str(), 50.0, 12.0)));
+            layers.push(place(600.0, 166.0, 125.0, 20.0, wonders));
+            layers.push(place(725.0, 166.0, 50.0, 14.0, med_label(opt.wonders_text.as_str(), 50.0, 14.0)));
 
-            // 5 option checkboxes (`0x166..0x169, 0x17c`: x=600, y=189 + k*25, w=175, h=20)
+            // 5 option checkboxes (`0x166..0x169, 0x17c`: x=600, each 5 below the one before: y=190 + k*24, w=175,
+            // h=20; the labels above are the font's 14 high, each at the one before's bottom + 1, as `make_game_page`)
             for (k, &control) in CTL_OPT_CHECKS.iter().enumerate() {
-                let y = 189.0 + k as f32 * 25.0;
+                let y = 190.0 + k as f32 * 24.0;
                 let caption = opt.check_labels[k].as_str();
                 let rect = Rectangle { x: 0.0, y: 0.0, width: 175.0 * sx, height: 20.0 * sy };
                 let bg_row = container(
