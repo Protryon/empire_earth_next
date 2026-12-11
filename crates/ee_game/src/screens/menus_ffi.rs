@@ -224,12 +224,15 @@ impl Form {
             let top = || crate::iced_ui::nav_top_form();
             let call = match op {
                 EE_SCREENS_OP_CL_BEGIN => {
-                    control_call(LOG.0, LOG.1, ControlCall::SetLabel(b""));
+                    control_call(LOG.0, LOG.1, ControlCall::LabelClear);
                     Some((LOG.0, LOG.1, ControlCall::CenterLabel(false)))
                 }
                 EE_SCREENS_OP_CL_CENTER => Some((LOG.0, LOG.1, ControlCall::CenterLabel(true))),
-                // the label's start line at its last: the iced log is a scrollable (no start line kept)
-                EE_SCREENS_OP_CL_END => return 0,
+                // the label shows its last line
+                EE_SCREENS_OP_CL_END => {
+                    let lines = control_call(LOG.0, LOG.1, ControlCall::LabelLineCount).value();
+                    Some((LOG.0, LOG.1, ControlCall::LabelStartLine(lines.wrapping_sub(1))))
+                }
                 EE_SCREENS_OP_SHOW => top().map(|f| (f, a, ControlCall::DisplayMode(b))),
                 // (control, the trigger, event): the buttons' release
                 EE_SCREENS_OP_TRIGGER_HERE => top().map(|f| (f, a, ControlCall::Trigger(c))),
