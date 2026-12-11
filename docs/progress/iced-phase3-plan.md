@@ -596,3 +596,26 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
   - **`fixture_game.py --exercise editor` fails with the defaults** on the Players tab's display-only epoch combo
     (P3-5 step 0). With that step stubbed out locally (not committed), the rest of the exercise passes: the
     editor, the placements, the test play and the return, and the campaign editor and its reload.
+- 2026-12-10, `p3-5a` (P3-5 step 0; branch `p3-5a`, not merged):
+  - The Players tab's 11 display-only controls and the Instructions tab's 3 file combos work: the max players,
+    start / end epoch, civilization and AI engine combos open a drop-down drawn as the toolkit's list and commit
+    through the toolkit's combo box (`EeUiComboCall::CommitLine`: the virtual `ChangeSelection`, so the start epoch
+    event and the max players count run); the resource cells and names type into the toolkit's edit boxes.
+  - The tab strip and the full-view tabs keep the toolkit's 1024-pixel places on a wide window
+    (`scenario_editor::editor_x_scale`).
+  - The editor exercise clicks as a person does (`fixture_game.pclick`): the fixture's lclick reaches only the
+    toolkit, under any iced screen, which is why the exercise failed with every switch on.
+  - New compare milestone `editor-players-epoch-list` (combo_open view; iced-views inventory row).
+  - Not covered by step 0 and still display-only: the Players tab's check boxes and sliders (AI flags, CPU only,
+    shared LOS, citizen percentage, the options page), Set All Players, the diplomacy grid, and the Instructions
+    tab's text boxes and localization file name.
+  - Checks (Windows, after merging origin/rust 2eac7ab39):
+    - both builds link; workspace clippy `-D warnings` clean; the census ratchet against `origin/rust` passes;
+    - `rust_build.py gate`: one failure under the machine's load, ee_render's
+      `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (a GPU timing test; it passes alone); everything
+      else passes, the new editor tests and goldens included;
+    - `fixture_game.py --exercise editor` with the defaults passes at 1226 x 768 and at 1024 x 768;
+    - `iced_compare --exercise iced --all-switches --text-mask` (tolerance 8, 1024 x 768): 67 compared, 59 pass;
+      the same 8 over 2% at the same values as before, text-only with non-text at most 0.52;
+      `editor-players-epoch-list` 1.89% (non-text 0.28%);
+    - the selftest's fixture and slot parts pass.
