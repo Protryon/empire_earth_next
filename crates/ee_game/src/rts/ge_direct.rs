@@ -311,20 +311,6 @@ pub fn frame_call(m: usize, op: u32, surface: usize, origin: *const Ge2DPoint, f
     }
 }
 
-const ORIGIN: Ge2DPoint = Ge2DPoint { x: 0.0, y: 0.0 };
-
-/// `inMouse->SaveUnder(inSurface, GE2DPoint(0, 0))`.
-pub fn mouse_save_under(m: usize, surface: usize) {
-    frame_call(m, 1, surface, &ORIGIN, false);
-}
-/// `inMouse->Draw(inSurface, GE2DPoint(0, 0))`.
-pub fn mouse_draw(m: usize, surface: usize) {
-    frame_call(m, 2, surface, &ORIGIN, false);
-}
-/// `inMouse->RestoreUnder(inSurface, GE2DPoint(0, 0), true)`.
-pub fn mouse_restore_under(m: usize, surface: usize) {
-    frame_call(m, 3, surface, &ORIGIN, true);
-}
 /// `inMouse->SaveUnder(inSurface, *inOrigin)`.
 pub fn mouse_save_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
     frame_call(m, 1, surface, origin, false);

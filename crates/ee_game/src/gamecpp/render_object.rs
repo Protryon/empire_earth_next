@@ -31,9 +31,7 @@ use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use ee_render::geval::values::ee_ge_viewport_copy;
-use ee_render::geval::viewport_ffi::{
-    ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range, ee_ge_viewport_set_rear,
-};
+use ee_render::geval::viewport_ffi::{ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range};
 
 use super::music_io::EeGamecppMusicMembers;
 use super::rast::{
@@ -809,14 +807,6 @@ pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green:
 /// opacity per vertex.
 pub fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
     super::gfxops_direct::draw_screen_line(x0, y0, x1, y1, opacity0, opacity1)
-}
-
-/// The raster table's rear_clipping: the main viewport's rear clipping distance set, the old one answered.
-pub fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
-    let viewport = super::rast::frame_viewport_mut();
-    let old = viewport.rear_clipping_distance;
-    ee_ge_viewport_set_rear(viewport, distance);
-    old
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the

@@ -22,6 +22,7 @@ pub mod effects;
 pub mod frame;
 pub mod gltf_mesh;
 pub mod ids;
+pub mod lights;
 pub mod minimap;
 pub mod model_pass;
 pub mod model_store;
@@ -94,6 +95,8 @@ pub struct Renderer {
     points: terrain::PointCache,
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
+    /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
+    scene_lights: lights::SceneLights,
     /// the water's ripple and clock as `TransformToCamera` last left them
     terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
@@ -500,6 +503,16 @@ impl Renderer {
     /// The terrain's lights as last set.
     pub fn terrain_lights(&self) -> &terrain::TerrainLights {
         &self.terrain_lights
+    }
+
+    /// The scene's light slots.
+    pub fn scene_lights(&self) -> &lights::SceneLights {
+        &self.scene_lights
+    }
+
+    /// The scene's light slots, to add, update or remove lights.
+    pub fn scene_lights_mut(&mut self) -> &mut lights::SceneLights {
+        &mut self.scene_lights
     }
 
     /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).

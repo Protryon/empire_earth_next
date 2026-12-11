@@ -372,7 +372,6 @@ fn turned(yaw: f32, pitch: f32) -> GeTransformation {
 fn draw_ring<R: Raster>(x: &mut R, model: EeGfxModel, t: &GeTransformation, scale: f32) {
     x.model_transform(model, t);
     x.model_scale(model, scale);
-    x.model_prepare(model);
     x.model_draw(model, 1.0);
 }
 
@@ -481,7 +480,6 @@ fn draw_object_model<R: Raster>(x: &mut R, t: &mut GeTransformation, o: &EeGfxRe
     t.m[1][3] = o.location.y;
     t.m[2][3] = o.location.z;
     x.model_transform(o.model, t);
-    x.model_prepare(o.model);
     x.model_draw(o.model, o.object_opacity);
 }
 
@@ -565,7 +563,6 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
     x.model_tween(model, u.next_frame, if s.interpolate_frames { u.fraction } else { 0.0 });
     x.model_scale(model, u.scale);
     x.model_transform(model, &u.transformation);
-    x.model_prepare(model);
     if u.waypoint {
         x.model_color(model, u.tint_color);
     }
@@ -587,7 +584,6 @@ fn draw_unit_model<R: Raster>(x: &mut R, s: &EeGfxUnitsScene, u: &EeGfxRenderUni
     second.m[2][3] = p.z;
     x.model_transform(model2, &second);
     x.model_scale(model2, u.scale);
-    x.model_prepare(model2);
     x.model_opacity(model2, if u.second_full_opacity { 1.0 } else { u.opacity });
     x.model_draw(model2, u.object_opacity);
 }

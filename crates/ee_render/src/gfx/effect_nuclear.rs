@@ -201,9 +201,7 @@ fn draw_explosion<H: Effect3DHost, R: Raster>(
     x.model_shift_v(cloud, scroll);
     // v - scroll (the same bits as v + -scroll)
     x.model_shift_v(stem, -scroll);
-    x.model_prepare(cloud);
     x.model_draw(cloud, 1.0);
-    x.model_prepare(stem);
     x.model_draw(stem, 1.0);
     x.lighting(EeGfxLighting::White);
     let mut light = x.fog_factor(&position, fog);
@@ -224,7 +222,6 @@ fn draw_explosion<H: Effect3DHost, R: Raster>(
     x.model_scale(flash, flash_scale);
     let texture = h.texture();
     x.model_texture(flash, texture);
-    x.model_prepare(flash);
     let result = x.model_draw(flash, 1.0);
     x.set_fog(fog);
     x.depth_range(0.0, 1.0);

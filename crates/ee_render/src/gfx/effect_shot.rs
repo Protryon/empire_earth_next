@@ -150,7 +150,6 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
             let result = if ball {
                 x.model_scale(model, scale * s.draw_scale);
                 x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-                x.model_prepare(model);
                 x.model_draw(model, 1.0);
                 glow_t.m[0][3] = location.x;
                 glow_t.m[1][3] = location.y;
@@ -159,13 +158,11 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
                 x.model_scale(glow, scale * s.draw_glow_scale);
                 let texture = h.texture();
                 x.model_texture(glow, texture);
-                x.model_prepare(glow);
                 x.model_draw(glow, 1.0)
             } else {
                 x.model_scale(model, scale);
                 let light = if s.draw_position >= 0.5 { (1.0 - s.draw_position) * value * 2.0 } else { value };
                 x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-                x.model_prepare(model);
                 x.model_draw(model, 1.0)
             };
             x.set_fog(fog);
@@ -187,7 +184,6 @@ pub(crate) fn shot<H: Effect3DHost, R: Raster>(
             x.model_transform(model, &t);
             x.model_scale(model, g.size);
             x.model_opacity(model, if s.draw_position >= 0.5 { (1.0 - s.draw_position) * 2.0 } else { 1.0 });
-            x.model_prepare(model);
             let result = x.model_draw(model, 1.0);
             x.model_opacity(model, 1.0);
             result
