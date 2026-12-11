@@ -332,8 +332,19 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 #[test]
 fn the_model_backed_screens_and_the_others() {
     use ScreenId::*;
-    let backed =
-        [MainMenu, GameTools, SinglePlayer, Campaign, CustomCampaign, CivChoice, CivBuilder, CivName, CivSave, CivLoad];
+    let backed = [
+        MainMenu,
+        GameTools,
+        SinglePlayer,
+        Campaign,
+        CustomCampaign,
+        CampaignScenario,
+        CivChoice,
+        CivBuilder,
+        CivName,
+        CivSave,
+        CivLoad,
+    ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
     }
@@ -341,6 +352,7 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_MAIN_MENU));
     assert!(!creates_toolkit_form(FORM_SINGLE_PLAYER));
     assert!(!creates_toolkit_form(FORM_CAMPAIGN) && !creates_toolkit_form(FORM_CUSTOM_CAMPAIGN));
+    assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && creates_toolkit_form(FORM_SCENARIO_INTRO));
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD));
     assert!(creates_toolkit_form(FORM_SETTINGS));

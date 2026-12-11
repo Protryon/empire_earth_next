@@ -697,7 +697,7 @@ pub fn scale_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
 
 /// A form's dynamic map backdrop (`EEUIBMapBackground`, id -2): the picture its `LoadBackground` decoded and the
 /// picture's size in pixels.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapBackdrop {
     pub handle: iced_core::image::Handle,
     pub width: u32,

@@ -60,7 +60,7 @@ mod bridge;
 mod mailbox;
 #[cfg(test)]
 mod mod_tests;
-mod nav;
+pub(crate) mod nav;
 mod runtime;
 
 pub(crate) use mailbox::{clear_hud_box_visuals, record_hud_attr_icon, record_hud_bar_color, record_hud_bar_icon};
@@ -574,6 +574,41 @@ pub(crate) fn with_nav_model<R>(form: u32, f: impl FnOnce(&mut nav::Model) -> R)
     mailbox(|m| m.nav.model_of(form).map(f))
 }
 
+/// List `control` of `screen` when it is the model-backed top screen of all: its lines and its selection, if it has
+/// one (EE-SIM's list reads); `None` when it is not.
+pub(crate) fn nav_list(screen: ScreenId, control: u32) -> Option<(Vec<Vec<u8>>, Option<u32>)> {
+    let toolkit = toolkit_stack();
+    mailbox(|m| {
+        if m.nav.top(&toolkit) != Some(screen) {
+            return None;
+        }
+        let model = m.nav.model_of(screen.toolkit_form()?)?;
+        Some((model.list_lines(control), model.list_selection_checked(control)))
+    })
+}
+
+/// List `control` of `screen`, the model-backed top screen of all, changed to line `line` as its keys changed it
+/// (`ChangeSelectionIndex(line, true, ..)`: the event hung on its selection change queued when it changed) -> whether
+/// `screen` is that screen.
+pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool {
+    let toolkit = toolkit_stack();
+    let selected = mailbox(|m| {
+        if m.nav.top(&toolkit) != Some(screen) {
+            return None;
+        }
+        m.nav.model_of(screen.toolkit_form()?).map(|model| model.list_select(control, line, true))
+    });
+    match selected {
+        Some(fired) => {
+            if let Some(event) = fired {
+                queue_nav_event(event);
+            }
+            true
+        }
+        None => false,
+    }
+}
+
 /// A model-backed screen's event on the manager's event queue (as its form's control triggers added theirs), for the
 /// UI thread's update: it runs without the iced pump too (EE-SIM has none).
 pub(crate) fn queue_nav_event(event: u32) {
@@ -639,7 +674,8 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::SinglePlayer
         | ScreenId::GameTools
         | ScreenId::Campaign
-        | ScreenId::CustomCampaign => b"sounds\\EEIntro.mp3".to_vec(),
+        | ScreenId::CustomCampaign
+        | ScreenId::CampaignScenario => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
