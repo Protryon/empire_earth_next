@@ -46365,7 +46365,6 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   game (four crashes, one dead button) found each. Symbolize a fault's frames with `llvm-symbolizer
   --obj=build/clang-test/exe/EE-AOC.exe 0xADDR` (the staged copy has no PDB); a panic's backtrace there is unknown
   frames, so a temporary NULL read in the panicking spot gives the fault handler's frame list instead.
-||||||| 6a841526c
 
 ### Phase 3 WP0 (2026-12-05)
 - **`unsafe_census.py` scans comments too**: regexes run over full `.rs` text without stripping comments, so mentioning `unsafe`, `static mut`, `#[repr(C)]`, or filenames containing `unsafe` in doc comments trips `--ratchet`.
