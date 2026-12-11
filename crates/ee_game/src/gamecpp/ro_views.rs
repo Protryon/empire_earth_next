@@ -30,7 +30,7 @@ use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::globals;
 use super::rast::{
-    frame_viewport, rast, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
+    frame_viewport, rast, scene, view_rectangle, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA,
     BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::ee_gamecpp_ro_lighting;
@@ -106,7 +106,8 @@ pub fn ee_gamecpp_gu_scene_starting() {
 }
 
 /// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
-/// z buffer off, the fog and alpha reference restored (lighting stays off).
+/// z buffer off, the fog and alpha reference restored (lighting stays off). The states are the rasterizer's (the
+/// polygons' 2D) and the 3D scene's (the command units' arrow drawn among them).
 pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     let r = rast();
     let fog = r.fog();
@@ -117,6 +118,16 @@ pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     r.set_alpha_ref(0.0);
     r.set_z_buffer(Z_BUFFER_DISABLED);
     r.set_culling(CULL_NONE);
+    let (scene_fog, scene_alpha_ref) = scene(|s| {
+        let kept = (s.fog_state, s.alpha_ref);
+        s.fog_state = 0;
+        s.shading_color_source = 1;
+        s.lighting = 0;
+        s.alpha_ref = 0.0;
+        s.z_buffer = Z_BUFFER_DISABLED;
+        s.culling = CULL_NONE;
+        kept
+    });
     let rectangle = GeRectangle {
         left: 0.0,
         top: 0.0,
@@ -130,10 +141,15 @@ pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
         &rectangle,
     );
     r.set_viewport(viewport);
+    super::rast::scene_viewport(super::records::ref_of(viewport));
     let _ = ro;
     ui_manager(ee_ui::managerobj::EeUiManagerCall::DrawPolygons);
     r.set_fog(fog);
     r.set_alpha_ref(alpha_ref);
+    scene(|s| {
+        s.fog_state = scene_fog;
+        s.alpha_ref = scene_alpha_ref;
+    });
 }
 
 /// `gUIViewport` (0x529518): the UI's viewport, default-made at its first use (graphics thread only).
@@ -153,14 +169,16 @@ fn ui_viewport() -> *mut GeViewport {
 /// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6); the alpha
 /// reference restored.
 pub fn ee_gamecpp_wa_render_scene() {
-    let r = rast();
-    let alpha_ref = r.alpha_ref();
-    r.set_alpha_ref(0.0);
-    r.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    r.set_z_buffer(Z_BUFFER_TEST_ONLY);
-    r.set_z_compare(COMPARE_LESS_EQUAL);
-    r.set_shading_color_source(1);
-    r.set_culling(CULL_NONE);
+    let alpha_ref = scene(|s| {
+        let alpha_ref = s.alpha_ref;
+        s.alpha_ref = 0.0;
+        s.blending = (BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        s.z_buffer = Z_BUFFER_TEST_ONLY;
+        s.z_compare = COMPARE_LESS_EQUAL;
+        s.shading_color_source = 1;
+        s.culling = CULL_NONE;
+        alpha_ref
+    });
     ee_gamecpp_ro_lighting(EeGfxLighting::Off as u32);
     ee_gamecpp_ro_lighting(EeGfxLighting::SceneFog as u32);
     let render = snapshot().render();
@@ -168,7 +186,7 @@ pub fn ee_gamecpp_wa_render_scene() {
         draw_water(render);
     }
     draw_effect_queue(6);
-    r.set_alpha_ref(alpha_ref);
+    scene(|s| s.alpha_ref = alpha_ref);
 }
 
 /// Draws the water through the wgpu terrain pass, from the frame's terrain.
