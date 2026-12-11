@@ -47192,3 +47192,19 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   CONTROL VALUE` queue the act as the screen's action (the UI thread runs it: the control set as a person sets it,
   its trigger's event run); the `combo` and `check` lines come from the model in the toolkit's format. The harness
   (ai_game.py, fixture_driver.py, fixture_game.py, scenario_game.py) uses them on form 26.
+
+## The multiplayer lobby's chat: proven unreachable, deleted (p3-2c, 2026-12-11)
+
+- **Before modelling a toolkit control, check that a game reaches it.** The lobby's form (26) kept a chat list for
+  the multiplayer lobby; making the form model-backed left `N_CHAT` reading a control that no longer existed. The
+  path was dead before that:
+  - the session opens the lobby only when the game is not multiplayer (the connection response's `OPEN_FORM`,
+    the player joined's `PUSH_FORM`; ee_sim `netmsg/session.rs`); in multiplayer it reports the connection to the
+    WON glue, and WON staging starts the game straight into the loading screen;
+  - a LAN game's logged screen stacks (`iced: stack [...] published`) show no RandomMap on either end;
+  - the lobby's chat line (`EEMChat`, `kMessageChat`) is sent only by the lobby's chat box (`tp_le_chat` from the
+    `LE_CHAT` event), whose Enter trigger only the multiplayer activation sets; the single player lobby hides it;
+  - EE-SIM's, the scenario's and the saved game's lobbies are single player.
+- So the receive side went whole: the action (`EEAAddChatMessage`), its net fields and the host's chat box ops,
+  and the game actions' golden cases that only it drove (12 cases and the record's chat flag column). The
+  in-game chat (`EEMInGameChat`, the chat log) is a separate path and is unchanged.
