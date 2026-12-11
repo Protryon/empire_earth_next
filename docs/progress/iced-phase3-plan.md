@@ -1230,3 +1230,22 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     ee_won_gui `a_driven_loop_ends_at_its_exit_with_the_result_and_its_reference`, ee_game
     `the_driven_pass_is_the_pump_at_its_dialog_depth`.
   - Item 3 (the still-nested leftovers) not started this round.
+- 2026-12-11, `p3-6f` (P3-6 step 3's leftovers, part 1; branch `p3-6f`, not merged):
+  - Asked or shown now: AccountLogic's invalid CD key box (shown), the credits dialog
+    (`logicshell::show_credits`), the ping wait before joining an unpinged Internet game (`wait_ping` over
+    `lobbyops::begin_run_wait_op`), the certificate refresh of a direct-connect game with the CD key check (made
+    current by the staging logic before the host or join: `begin_refresh_certificate`; the network logic's in-game
+    refresh only checks it), the direct connect address's DNS wait (`begin_direct_address`).
+  - Goldens unchanged (a driver's world still answers `ShowCredits`, `RunWaitOp`, `LanRefreshCertificate`).
+  - Still nested in the game: AccountLogic's out-of-date question, terms of use and its status waits (GetCert,
+    CreateAccount, UpdateAccount, the lost password and user name, the account query: netlogicops' `RunWithStatusRes`
+    composites), the routing logic's dialogs and its status waits (`R::RunWithStatus`, `R::YesNo`, `R::MessageBox`,
+    add friend, password, create room, admin action, bad users), `leave_game`'s confirming callers (the routing
+    logic's). These keep `set_dialog_input`, `EndDialog`'s loop path, the wait filter and `ModalPumpState`.
+  - Checks (Windows, after merging origin/rust at e095d5d58): both builds; clippy `-D warnings` and rustfmt
+    clean; the census ratchet PASS against the merge base e095d5d58 (against the moved origin/rust it shows ee_game's
+    counts, rust's own removals since, and this branch's 3 C types, which `host_out` then took back); `gates.sh`: tour
+    PASS, ai-game time-cap alive_computers [2, 3] classic_lua both, lan-game FAIL once (the joiner's one Join click
+    landed before the game was joinable: nothing started; the harness's password path retries for this, the plain
+    path does not) and PASS alone; `lan_game.py --password-join` PASS; `iced_compare --reference --exercise won`
+    COMPARE PASS, 33/33; workspace tests all pass.
