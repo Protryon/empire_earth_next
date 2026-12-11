@@ -798,7 +798,7 @@ pub unsafe fn effect3d<H: Effect3DHost, R: Raster>(
     let kind = unsafe { (*r).kind };
     match kind {
         EE_GFX_EFFECT_KIND_VOLCANO => drawn_into(x, op.draws(), |l| unsafe { volcano(op, r, g, h, l) }),
-        k if is_weather(k) => unsafe { weather(op, r, g, h, x) },
+        k if is_weather(k) => drawn_into(x, op.draws(), |l| unsafe { weather(op, r, g, h, l) }),
         _ => {
             // SAFETY: non-volcano/weather 3D effects do not read `(*head(e).record)` during host callbacks
             let r = unsafe { &mut *r };

@@ -11,6 +11,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW};
@@ -19,7 +20,7 @@ use crate::gfx::ffi_effect::{on_storm, put_storm, take_storm};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::raster::{
-    EeGfxModel, EeGfxTextureLoad, Raster, ADDRESSING_CLAMP, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
+    EeGfxModel, EeGfxTextureLoad, ADDRESSING_CLAMP, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
 };
 
 const OK: i32 = 0;
@@ -87,7 +88,7 @@ unsafe fn place<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H, p: Ge3DPo
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn settings<H: Effect3DHost, R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut R) {
+unsafe fn settings<H: Effect3DHost>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) {
     // SAFETY (every access below): the function's contract; no reference is kept across a host call
     let rain = unsafe {
         let rec = &mut *r;
@@ -130,7 +131,7 @@ fn triangle(a: u32, b: u32, c: u32) -> EeGfxMeshTriangle {
 
 /// The raindrop (`EEE3DRain::Virtual64`, 0xf7792): one triangle standing up, 0.04 wide and 0.6 long, light blue at
 /// 0.47, with textures\raindrop.
-fn rain_model<R: Raster>(x: &mut R) -> EeGfxModel {
+fn rain_model(x: &mut DrawList) -> EeGfxModel {
     let texture = x.load_texture("textures\\raindrop", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
     let model = x.create_model(1, 3, 0, "EEE3DRainDropModel", 1);
     let v = [
@@ -150,7 +151,7 @@ fn rain_model<R: Raster>(x: &mut R) -> EeGfxModel {
 
 /// The snowflake (`EEE3DSnow::Virtual64`, 0xf9ef5): a quad standing up, 0.054 wide and 0.047 high, at 0.8, with
 /// textures\snowflake.
-fn snow_model<R: Raster>(x: &mut R) -> EeGfxModel {
+fn snow_model(x: &mut DrawList) -> EeGfxModel {
     let texture = x.load_texture("textures\\snowflake", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
     let model = x.create_model(2, 4, 0, "EEE3DSnowFlakeModel", 1);
     let (w, hgt) = (SNOW_FLAKE_WIDTH, SNOW_FLAKE_HEIGHT);
@@ -201,7 +202,7 @@ unsafe fn queue<H: Effect3DHost>(r: *mut EeGfxEffectRecord, h: &mut H) -> i32 {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-unsafe fn draw<R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut R) -> i32 {
+unsafe fn draw(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> i32 {
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.set_zbuffer(ZBUFFER_TEST_ONLY);
     x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
@@ -247,12 +248,12 @@ unsafe fn draw<R: Raster>(r: *mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub unsafe fn weather<H: Effect3DHost, R: Raster>(
+pub unsafe fn weather<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
     r: *mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     // (the storm host's calls read nothing of it)
