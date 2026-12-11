@@ -1340,3 +1340,13 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `R::MessageBox`, add friend, password, create room, admin action, bad users) and `leave_game`'s confirming
     callers (the routing logic's). These keep `set_dialog_input`, `EndDialog`'s loop path, the wait filter and
     `ModalPumpState`.
+  - Census (ee_won_lobby, against origin/rust): unsafe blocks 580 -> 579, unsafe total 661 -> 660; the crust counts
+    unchanged (a first draft's `begin_account_wait(op: isize, ..)` counted as an integer dispatcher: the op is a
+    typed `HeldOp` now). The ratchet passes.
+  - Checks (Windows): both builds on the final tip (after merging origin/rust efedbc6db); `rust_build.py gate` PASS
+    (7,630 tests, workspace clippy `-D warnings`, rustfmt) on the tip before that merge, which brought no WON or
+    harness change; `gates.sh` GATES PASS on both tips (tour; ai-game time-cap, alive_computers [2, 3], classic_lua
+    both, units [5, 28, 28]; lan-game, its joiner logging "the selected game is joinable"); `lan_game.py
+    --password-join` PASS (alone, and inside the won compare); `iced_compare --reference --exercise won` COMPARE PASS,
+    33/33 (host-internet-tou 0.68%, asked through `ask_tou` now); the harness selftest's fixture and slot parts pass
+    (its probe part fails as on rust). EE-SIM's oracle was not run: this lane changes no screen or path EE-SIM drives.
