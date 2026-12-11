@@ -329,12 +329,12 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // `aGame->SetName(((InputBox*)b)->GetText())`, `SetPassword(..)`: the box's real text set on the game
         DOp::GameSetName | DOp::GameSetPassword => {
             let field = if op == DOp::GameSetName {
-                crate::modelobj::EeWonModelField::GameName
+                crate::modelobj::ModelText::GameName
             } else {
-                crate::modelobj::EeWonModelField::GamePassword
+                crate::modelobj::ModelText::GamePassword
             };
-            let text = crate::lobbytext::of(input(b)?.real_text_ptr() as isize);
-            crate::modelobj::set(a, field, text);
+            let text = crate::lobbytext::won_text(crate::lobbytext::of(input(b)?.real_text_ptr() as isize));
+            crate::modelobj::set_text(a, field, text);
             Some(0)
         }
         // the labels' and buttons' texts: a number, a resource string, a text (NULL: the empty one); the label's
