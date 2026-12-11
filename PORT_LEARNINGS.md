@@ -46941,3 +46941,25 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   narrower than 4:3) places the strip and the full-view tabs' controls; Scenfull still stretches.
 - **Fake host string tables.** A test host built from `with_strings` panics on any string the snapshot reads that
   it lacks (`tr` in tests); a new read needs its string in the fake first.
+
+## The lobby model's texts as values: borrowed GUI texts and text goldens (p3-6b, 2026-12-10)
+
+- Problem: the lobby's model kept every name as a `GUIStringData*` with a reference, and handed it out borrowed
+  (`get(ClientName)`, `name_of`, the controls' `MGet`, eegame's `ClientName`, `SlotGetName`, `GetGameFileName`).
+  With a `WonText` value (ee_won_core text.rs) there is no address to borrow, and a text made for each read and
+  never released leaks.
+- What worked: the GUI side converts where it takes a text. `lobbytext::GuiText` is a held GUIString of a value,
+  released on drop; the taker adds its own reference (events, list items, chat links, menu titles, heap
+  GUIStrings all do). `TextArg` keeps a driver's world on its scripted `MGet` text (borrowed) and makes one in the
+  game, so the controls' goldens see the same ops. Where the original's borrowed pointer leaves the call
+  (eegame's `SlotGetName`, `GetGameFileName`), eegame keeps one GUI text per slot, one scratch and the file
+  name (`gui_texts`), remade only when the value changes: live as long as the original's was in practice, and no
+  global state.
+- Trap: the model's cells are `StateCell` (an `RwLock`). `*a.name.borrow_mut() = b.name.borrow().clone()` keeps
+  the read guard to the end of the statement; with `a == b` (a game copied from itself) it deadlocks. Read into a
+  local first.
+- Goldens: the recordings numbered text objects. golden_modelobj's replay gives the model a text whose one unit is
+  the recorded text number (`t0` the empty text) and leaves out `delete tN` (a value has no deletion).
+  golden_routerec's text objects shared the shells' numbering, so its comparison drops the text lines, prints a
+  text as its units (`e` for empty: the empty data and an empty record's text are one value now) and numbers the
+  shells by first appearance on both sides. Every shell's life, count and member is still compared.

@@ -774,7 +774,7 @@ pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize, c: isize) -> O
         }
         POp::MenuTitleClient | POp::MenuTitleGame | POp::MenuTitleFriend => {
             let name = crate::modelobj::name_of(b, op == POp::MenuTitleClient, op == POp::MenuTitleGame);
-            menu_title(a, name);
+            menu_title(a, crate::lobbytext::GuiText::new(&name).data());
             0
         }
         POp::MenuTitleNumber => {

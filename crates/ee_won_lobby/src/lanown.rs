@@ -576,19 +576,9 @@ mod tests {
         let s = Box::into_raw(Box::new(Shell { vt: 0, rc: 0, model: None }));
         if let Some(k) = kind {
             // SAFETY: a new shell
-            unsafe { (*s).model = Some(ModelRef::new(s as *mut c_void, k, model_host, empty() as *mut c_void)) };
+            unsafe { (*s).model = Some(ModelRef::new(s as *mut c_void, k, model_host)) };
         }
         s as isize
-    }
-    fn empty() -> isize {
-        thread_local!(static E: Cell<isize> = const { Cell::new(0) });
-        E.with(|e| {
-            if e.get() == 0 {
-                let s = Box::into_raw(Box::new(Shell { vt: 0, rc: 1000, model: None }));
-                e.set(s as isize);
-            }
-            e.get()
-        })
     }
     fn rc(p: isize) -> i32 {
         // SAFETY: a live shell

@@ -323,3 +323,7 @@ the GUI crate can go in Phase 3's deletion:
 
 It has no unsafe and no C forms (census: all zeros). `guistrobj` (the GUIString objects) did not move; see the
 plan's log.
+
+P3-6b added `text` (`WonText`, the logic's text value): the lobby's model, the transfers' file names and the
+directory reads hold values, and the GUI makes a `GUIString` of one where a window takes it. The lobby's logic
+modules no longer name `ee_won_gui`; `guistrobj` stays in the GUI crate with the GUI's texts.
