@@ -901,6 +901,22 @@ pub(crate) fn show_credits(logic: usize) {
     );
 }
 
+/// AccountLogic's terms of use asked (`Reset`, then the dialog, which an external UI shows as the lobby's Terms of
+/// Use): `then` gets whether they were accepted (the dialog's 1) once it has ended; without the dialog at once, not.
+pub(crate) fn ask_tou(logic: usize, then: impl FnOnce(bool) + Send + 'static) {
+    let shell = std::ptr::with_exposed_provenance_mut(logic);
+    let _ = dlg_lcall(shell, ACCOUNT_TOU, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
+    let Some((_, cpp)) = dialog(shell, ACCOUNT_TOU) else { return then(false) };
+    let shown = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::TermsOfUse, 0, 0);
+    crate::lobbyprv::dlg_begin(
+        cpp,
+        Box::new(move |result| {
+            drop(shown);
+            then(result == 1);
+        }),
+    );
+}
+
 /// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
 /// external UI shows it: the LAN screen hosts with its own form): its answer as [`crate::lobbydlg`]'s.
 pub(crate) fn ask_create_game(
@@ -1140,12 +1156,8 @@ pub(crate) fn logic_op(
     a: isize,
     b: isize,
     c: isize,
-    d: isize,
 ) -> Option<isize> {
-    use crate::dlglogic::EeWonDlgLogicCall as DC;
-    use crate::lobbyprv::dlg_call;
     use crate::logics::EeWonLogicOp as O;
-    use crate::resource::string_slot as res;
     use EeWonLogicShellDone as D;
     if !is_made(logic) {
         return None;
@@ -1172,15 +1184,11 @@ pub(crate) fn logic_op(
             };
             return Some(net::new_request(q, c as *mut c_void) as isize);
         }
-        O::YesNoRes => {
-            return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize)
-        }
         // a box shown, not waited for (P3-6 step 2: AccountLogic's invalid CD key box comes last before its return)
         O::MessageBoxRes => {
             crate::lobbyops::begin_message_box_res(a as usize, b as usize);
             return Some(0);
         }
-        O::RunWithStatusRes => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
         // `LobbyEnterInternetScreen(a != 0)` (AccountLogic's), `LobbyNotifyPingChange(a)` (PingLogic's)
         O::EnterInternet => {
             use crate::routelogic::EeWonRouteLogicCall as RC;
@@ -1194,17 +1202,6 @@ pub(crate) fn logic_op(
         O::MyGame => return crate::lobbyprv::my_game(),
         // `LobbyGetUDPManager()`
         O::UdpManager => return crate::lobbyprv::udp_manager(),
-        // AccountLogic's credits and terms dialogs (a call `a` on one, its run), InitLogic's adapter dialog
-        O::CreditsLCall | O::TouLCall => {
-            let slot = if op == O::CreditsLCall { ACCOUNT_CREDITS } else { ACCOUNT_TOU };
-            // SAFETY: the host's contract: `a` is one of the dialog's calls
-            let call = unsafe { std::mem::transmute::<u32, crate::lobbydlg::EeWonLobbyDlgCall>(a as u32) };
-            return dlg_lcall(logic, slot, call, 0, 0).map(|_| 0);
-        }
-        O::TouDo => {
-            let _guard = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::TermsOfUse, 0, 0);
-            return dlg_do(logic, ACCOUNT_TOU);
-        }
         _ => {}
     }
     let p = a as *mut c_void;
