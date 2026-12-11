@@ -191,6 +191,7 @@ fn pixels_another_button_hovered() {
     let mut m = menu();
     let centre: Point = button_rect(&BUTTONS[1], SIZE).center();
     m.update(Message::Hover(1, true));
+    m.set_pointer_rest(HELP_DELAY_JUST_SHORT + std::time::Duration::from_millis(1)); // its help line: the delay passed
     let mut ui = simulator(&m);
     ui.point_at(centre);
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: centre })]);
