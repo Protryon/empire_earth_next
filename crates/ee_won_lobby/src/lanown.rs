@@ -320,9 +320,18 @@ impl LanOwned {
             return;
         }
         let host = ee_won_core::text::WonText::from_units(&answer.units(1)).narrow();
-        let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| h.op(op, a, b, c, d);
-        let new_dns = |host: &[u8]| ee_won_net::cppnet::new_dns_test(host) as isize;
-        let Some(mut address) = crate::lobbyops::direct_address(&host, &new_dns, &out) else { return };
+        // the address resolved behind the status box (asked: the game's), then the game added
+        let answer = answer.clone();
+        crate::lobbyops::begin_direct_address(&host, *h, move |address| {
+            if let (Some(address), Some(lan)) = (address, crate::gameprv::lan_logic()) {
+                lan.direct_address_resolved(&answer, address);
+            }
+        });
+    }
+
+    /// The direct connect dialog's game after its address resolved: added or renamed (its name the typed name, else
+    /// the address as typed) and saved.
+    pub(crate) fn direct_resolved(&self, h: &Host, answer: &crate::lanview::DialogAnswer, mut address: EeWonIpAddr) {
         let addr = &mut address as *mut EeWonIpAddr;
         let mut existed = false;
         let game = modelobj::call(

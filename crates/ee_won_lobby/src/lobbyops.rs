@@ -257,6 +257,9 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
             }
         }
         Op::ConfigAllowJoinWithoutPing => return Some(num_of(a as isize, N::AllowJoinGameWithoutPing)),
+        // the certificate made current by the staging logic before the host or join (`begin_refresh_certificate`):
+        // only checked here, never waited for
+        Op::LanRefreshCertificate => return Some(certificate_current(out)),
         Op::ConfigLobbyPortTest => {
             return Some(num_of(a as isize, N::LobbyPort) + crate::lobbyconf::test_port_offset() as isize)
         }
@@ -596,9 +599,15 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
 }
 
 /// HandleChangeDirectConnect's address after its dialog's OK with the address text `host`: the default port (the
-/// config's, else the lobby's) unless the text has one, resolved by a DNS op (`new_dns`, held) run behind the status
-/// box when the text is no dotted address. None when it does not resolve.
-pub(crate) fn direct_address(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out: Out) -> Option<EeWonIpAddr> {
+/// config's, else the lobby's) unless the text has one; a text that is no dotted address resolved by a DNS op
+/// (`new_dns`, held) to wait on.
+pub(crate) enum DirectAddress {
+    Ready(EeWonIpAddr),
+    Resolve { dns: isize, port: u16 },
+}
+
+/// [`DirectAddress`] of the text `host`.
+fn direct_address_start(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out: Out) -> DirectAddress {
     let on = |op: Op, x: *mut c_void| out(op, x, null_mut(), 0, 0);
     let config = on(Op::LobbyConfigGet, null_mut());
     let config_port = if config != 0 { on(Op::ConfigLobbyPortTest, p(config)) } else { 0 };
@@ -607,21 +616,137 @@ pub(crate) fn direct_address(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out:
             as u16;
     let mut address = EeWonIpAddr::default();
     address.set_no_dns(host, port);
-    if !address.valid {
-        let dns = new_dns(host);
-        let r = rows(Res::LANLogic_CheckingAddressTitle_String, Res::LANLogic_CheckingAddressDetails_String);
-        out(Op::RunOpWithStatusRows, p(dns), null_mut(), r, 0);
-        if on(Op::OpSucceededOf, p(dns)) == 0 {
-            on(Op::RefRelease, p(dns));
-            return None;
-        }
-        out(Op::DnsOpAddrAssign, &mut address as *mut EeWonIpAddr as *mut c_void, p(dns), 0, 0);
-        if address.port() == 0 {
-            address.set_port(port);
-        }
-        on(Op::RefRelease, p(dns));
+    if address.valid {
+        return DirectAddress::Ready(address);
     }
+    DirectAddress::Resolve { dns: new_dns(host), port }
+}
+
+/// The address the DNS op `dns` resolved after its wait (its port the default `port` unless it has one), the op
+/// given back. None when it did not resolve.
+fn direct_address_resolved(dns: isize, port: u16, out: Out) -> Option<EeWonIpAddr> {
+    let on = |op: Op, x: *mut c_void| out(op, x, null_mut(), 0, 0);
+    if on(Op::OpSucceededOf, p(dns)) == 0 {
+        on(Op::RefRelease, p(dns));
+        return None;
+    }
+    let mut address = EeWonIpAddr::default();
+    out(Op::DnsOpAddrAssign, &mut address as *mut EeWonIpAddr as *mut c_void, p(dns), 0, 0);
+    if address.port() == 0 {
+        address.set_port(port);
+    }
+    on(Op::RefRelease, p(dns));
     Some(address)
+}
+
+/// The direct connect address of the text `host`, the DNS op run behind the status box in a nested wait (a test's
+/// world: its `out` answers the wait at once).
+#[cfg(test)]
+pub(crate) fn direct_address(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out: Out) -> Option<EeWonIpAddr> {
+    match direct_address_start(host, new_dns, out) {
+        DirectAddress::Ready(address) => Some(address),
+        DirectAddress::Resolve { dns, port } => {
+            let r = rows(Res::LANLogic_CheckingAddressTitle_String, Res::LANLogic_CheckingAddressDetails_String);
+            out(Op::RunOpWithStatusRows, p(dns), null_mut(), r, 0);
+            direct_address_resolved(dns, port, out)
+        }
+    }
+}
+
+/// The direct connect address of the text `host` in the game: a DNS op's wait behind the status box begun, not
+/// run; `then` gets the address (None: it did not resolve).
+pub(crate) fn begin_direct_address(
+    host: &[u8],
+    h: crate::lobbyhost::Host,
+    then: impl FnOnce(Option<EeWonIpAddr>) + Send + 'static,
+) {
+    let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| h.op(op, a, b, c, d);
+    let new_dns = |host: &[u8]| ee_won_net::cppnet::new_dns_test(host) as isize;
+    match direct_address_start(host, &new_dns, &out) {
+        DirectAddress::Ready(address) => then(Some(address)),
+        DirectAddress::Resolve { dns, port } => begin_with_status_rows(
+            WonObj::from_addr(dns as usize),
+            Res::LANLogic_CheckingAddressTitle_String,
+            Res::LANLogic_CheckingAddressDetails_String,
+            Box::new(move || {
+                let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| h.op(op, a, b, c, d);
+                then(direct_address_resolved(dns, port, &out));
+            }),
+        ),
+    }
+}
+
+/// `RunWaitOp` without its nested loop: the status wait of the text code `text`, a new timer op run behind the
+/// status box in the mode `mode` for half a second, begun; `then` gets whether it was killed (the box cancelled).
+pub(crate) fn begin_run_wait_op(
+    h: crate::lobbyhost::Host,
+    text: crate::lobbyhost::EeWonLobbyText,
+    mode: i32,
+    then: impl FnOnce(bool) + Send + 'static,
+) {
+    let wait = WonObj::from_addr(h.op(Op::LanTimerAlloc, null_mut(), null_mut(), 0, 0) as usize);
+    let rows = crate::lobbyhost::lobby_text(text as isize);
+    let (title_row, details_row) = ((rows & 0xffff) as usize, ((rows >> 16) & 0xffff) as usize);
+    let shown = crate::lanview::push_dialog_rows(
+        crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
+        title_row,
+        details_row,
+    );
+    let end: Box<dyn FnOnce() + Send> = Box::new(move || {
+        drop(shown);
+        let killed = h.op(Op::OpIsKilled, wait.ptr(), null_mut(), 0, 0) != 0;
+        h.op(Op::RefRelease, wait.ptr(), null_mut(), 0, 0);
+        then(killed);
+    });
+    let Some(d) = crate::lobbyprv::dialog_logic() else { return end() };
+    let (t, s) = (crate::resource::string_slot(title_row), crate::resource::string_slot(details_row));
+    d.begin_op_with_status(wait, t, s, mode, 500, end);
+}
+
+/// `LanRefreshCertificate` in the game, its wait begun (the staging logic's step before a direct-connect game's host
+/// or join with the CD key check): a current login certificate (anonymous) unless the one held is still valid;
+/// `then` gets whether there is one (false on a bad CD key, after its box, or when the refresh failed).
+pub(crate) fn begin_refresh_certificate(h: crate::lobbyhost::Host, then: impl FnOnce(bool) + Send + 'static) {
+    let on = |op: Op, x: isize| h.op(op, p(x), null_mut(), 0, 0);
+    let auth = on(Op::AuthGet, 0);
+    if auth == 0 {
+        return then(false);
+    }
+    if on(Op::CdKeyValid, 0) == 0 {
+        let r = rows(Res::AccountLogic_InvalidCDKeyTitle_String, Res::AccountLogic_InvalidCDKeyDetails_String);
+        return begin_message_box(r, Box::new(move || then(false)));
+    }
+    if h.op(Op::AuthIsExpired, p(auth), null_mut(), 120, 0) == 0 {
+        h.op(Op::AuthSetAutoRefresh, p(auth), null_mut(), 1, 0);
+        return then(true);
+    }
+    on(Op::AuthClearUserName, auth);
+    on(Op::AuthClearPassword, auth);
+    let cert = WonObj::from_addr(on(Op::GetCertNew, auth) as usize);
+    begin_with_status_rows(
+        cert,
+        Res::LobbyContainer_LoginTitle_String,
+        Res::LobbyContainer_LoginDetails_String,
+        Box::new(move || {
+            let ok = h.op(Op::OpStatusOf, cert.ptr(), null_mut(), 0, 0) == WS_SUCCESS;
+            if ok {
+                h.op(Op::AuthSetAutoRefresh, p(auth), null_mut(), 1, 0);
+            }
+            h.op(Op::RefRelease, cert.ptr(), null_mut(), 0, 0);
+            then(ok);
+        }),
+    );
+}
+
+/// `LanRefreshCertificate` in the game, after the staging logic made the certificate current
+/// ([`begin_refresh_certificate`]): checked only, never waited for (1: a current one, its auto refresh on).
+fn certificate_current(out: Out) -> isize {
+    let auth = out(Op::AuthGet, null_mut(), null_mut(), 0, 0);
+    if auth == 0 || out(Op::AuthIsExpired, p(auth), null_mut(), 120, 0) != 0 {
+        return 0;
+    }
+    out(Op::AuthSetAutoRefresh, p(auth), null_mut(), 1, 0);
+    1
 }
 
 #[cfg(test)]
