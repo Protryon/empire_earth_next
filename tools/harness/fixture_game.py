@@ -1464,8 +1464,8 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
     seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
     match = [(i, w['key']) for i, w in listing.items() if w['key'] in ('et_chk_hide_ui', 'se_chk_hide_ui')]
     if match:
-        # the pointer on the box first, as the toolkit run's click puts it there (the editor shows its hidden panels
-        # again when the pointer comes onto them)
+        # the pointer on the box first, as the toolkit run's click puts it there, and not moved after (the editor
+        # shows its hidden panels again when the pointer moves over them)
         editor_pointer_back(g, form, what, (851, 728))
         seq = g.command(f'iclick {form} {match[0][0]}')
         g.wait(lambda s: s['command'] >= seq, what, 30)
@@ -1473,7 +1473,6 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
             raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
         seen['clicked'].append(match[0][1])
         g.note(f'UI {what}: iclick {match[0][1]}')
-        editor_pointer_back(g, form, what, (851, 728))
     else:
         # Click left side of Hide UI checkbox (849..869, 718..738) strictly left of the minimap (x >= 854.16).
         lclick(g, form, 851, 728, what, settle=0.5)
