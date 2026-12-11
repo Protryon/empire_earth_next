@@ -718,6 +718,18 @@ fn toolkit_top_call(member: u32) {
 #[cfg(test)]
 fn toolkit_top_call(_: u32) {}
 
+/// The campaign scenario selection screen's manager (an `EECampaignFormManager*`), made on first use: the screens'
+/// runtime keeps it for the program's life (the screen is model-backed, so no form holds it).
+#[cfg(not(test))]
+pub(crate) fn campaign_form_manager() -> usize {
+    mailbox(|m| {
+        if m.campaign_form == 0 {
+            m.campaign_form = crate::screens::form_managers::campaign_new();
+        }
+        m.campaign_form
+    })
+}
+
 /// The civilization builder's forms' model (`screens::civ_builder_model::CivBuilderForms`, the iced runtime's) for
 /// `f`: taken out of the mailbox for the call, so that `f` may reach the mailbox (the screen stack) itself.
 #[cfg_attr(test, allow(dead_code))]

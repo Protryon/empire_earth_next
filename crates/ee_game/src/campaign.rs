@@ -131,8 +131,6 @@ pub enum EeCampaignCpp {
     BuiltInName,
     /// built-in campaign a0's checksum (gAOCRomanChecksum ..)
     BuiltInChecksum,
-    /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)`
-    SelectForm,
 }
 
 use EeCampaignCpp as O;
@@ -1083,18 +1081,11 @@ pub fn built_in_campaign(name: &[u8]) -> u32 {
     result
 }
 
-/// `EECampaignFormManager::Get`: the campaign scenario selection form's manager (a `UIFormManager*`), made and
-/// attached on first use.
+/// `EECampaignFormManager::Get`: the campaign scenario selection screen's manager (a `UIFormManager*`), made on
+/// first use; the screens' runtime owns it (the screen is model-backed: no form holds it).
 #[cfg(not(test))]
 pub fn ee_campaign_form_manager() -> *mut c_void {
-    use crate::screens::scr_direct::{sci_form_manager as form_manager, sci_form_set_manager as set_form_manager};
-    let form = h(O::SelectForm, 0, &[]) as P;
-    let mut manager = form_manager(form);
-    if manager == 0 {
-        manager = crate::screens::form_managers::campaign_new();
-        set_form_manager(form, manager);
-    }
-    manager as *mut c_void
+    crate::iced_ui::campaign_form_manager() as *mut c_void
 }
 
 /// # Safety

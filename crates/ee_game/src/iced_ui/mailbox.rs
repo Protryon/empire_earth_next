@@ -192,6 +192,10 @@ pub(super) struct Mailbox {
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,
+    /// the campaign scenario selection screen's manager (the campaign chosen and its texts: `campaign_form_manager`;
+    /// 0 before its first use), kept for the program's life as the form that held it was
+    #[cfg(not(test))]
+    pub(super) campaign_form: usize,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_choice: crate::screens::civ_choice::CivChoice,
