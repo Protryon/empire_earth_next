@@ -1504,10 +1504,12 @@ def editor_epoch_list(g, results, form):
 
 # The Players tab's edited states (P3-5b), at 1024 x 768 (the editor keeps its 1024-pixel places): the All Players
 # row's Active box and citizen percentage track on the AI page (a new scenario's player 2 is no computer, so it has
-# no AI row); the Teams Locked box and the 1-2 diplomacy pair on the
-# options page. Each is clicked as a person does (pclick: the iced widget, or the toolkit's control in run A).
+# no AI row); the Teams Locked and Use Carbon Resource boxes on
+# the options page. Each is clicked as a person does (pclick: the iced widget, or the toolkit's control in run A).
 EDITOR_AI_EDITS = (('the Active box', 192, 84), ) + tuple(('the citizen track', 676, 84) for _ in range(6))
-EDITOR_OPTIONS_EDITS = (('the Teams Locked box', 680, 224), ('the 1-2 diplomacy pair', 310, 136))
+# (Not the diplomacy pair: the toolkit's button shows its help in the editor form's help label, which stays drawn
+# over the next tabs in run A; iced shows no help label.)
+EDITOR_OPTIONS_EDITS = (('the Teams Locked box', 680, 224), ('the Use Carbon Resource box', 680, 299))
 
 
 def editor_players_edits(g, form, edits, what):
