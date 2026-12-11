@@ -138,6 +138,126 @@ fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
     direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
 }
 
+/// The editor form's help label (0x10), while the form shows it: its rectangle and text.
+#[cfg(not(test))]
+fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
+    let ctl = control_by_id(form, scenario_editor::CTL_HELP_LABEL);
+    if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false) {
+        return None;
+    }
+    let rect =
+        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])?;
+    let rect = rect.map(|v| v.round() as i32);
+    editor_subscreens::help::HelpPopup::new(rect, read_control_text(form, scenario_editor::CTL_HELP_LABEL))
+}
+
+/// The address answered by a toolkit call as the control it names (null for 0).
+#[cfg(not(test))]
+fn control_at(address: Option<isize>) -> Cpp {
+    core::ptr::with_exposed_provenance_mut(address.unwrap_or(0) as usize)
+}
+
+/// List or multi-line edit box `id`'s scroll bar and that bar's slider (null where there is none).
+#[cfg(not(test))]
+fn list_bar(form: Cpp, id: u32) -> (Cpp, Cpp) {
+    let ctl = control_by_id(form, id);
+    let bar = control_at(
+        direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ScrollBar, 0, 0)
+            .or_else(|| direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ScrollBar, 0, 0)),
+    );
+    let slider =
+        control_at(direct::scroll_bar_call_f(bar, ee_ui::scrollbarobj::EeUiScrollBarCall::Slider, 0, 0, &[0.0; 4]));
+    (bar, slider)
+}
+
+/// List `id`'s window and its bar's thumb, as the toolkit holds them.
+#[cfg(not(test))]
+fn read_list_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+    use ee_ui::listobj::EeUiListCall as L;
+    let list = control_by_id(form, id);
+    let top = direct::list_call(list, L::DisplayLine, 0, 0)?;
+    let shown = direct::list_call(list, L::NumberLinesDisplayed, 0, 0).unwrap_or(0);
+    let (bar, slider) = list_bar(form, id);
+    let bar_shown = !bar.is_null() && direct::with_fields(bar, |f| f.mDisplayMode == 1).unwrap_or(false);
+    let mut f = [0.0f32; 4];
+    let thumb = (bar_shown
+        && direct::slider_call_f(slider, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f).is_some())
+    .then(|| [f[1] as i32, f[3] as i32, f[2] as i32, f[0] as i32]);
+    Some(editor_subscreens::scroll::ListScroll { top: top.max(0) as usize, shown: shown.max(0) as usize, thumb })
+}
+
+/// Multi-line edit box `id`'s lines and scroll bar, as the toolkit's box holds them (none for another control).
+#[cfg(not(test))]
+pub(crate) fn read_edit_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::scroll::EditScroll> {
+    use ee_ui::editobj::EeUiEditCall as E;
+    let edit = control_by_id(form, id);
+    let lines = direct::edit_lines(edit)?;
+    let lines = lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+    let (bar, slider) = list_bar(form, id);
+    let rect =
+        direct::with_fields(bar, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])
+            .unwrap_or_default()
+            .map(|v| v.round() as i32);
+    let shown = direct::edit_call(edit, E::ScrollBarVisible, 0, 0).unwrap_or(0) != 0;
+    let top = direct::slider_call(slider, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0);
+    let visible = direct::edit_call(edit, E::VisibleLineCount, 0, 0).unwrap_or(0);
+    let mut f = [0.0f32; 4];
+    let thumb = (shown
+        && direct::slider_call_f(slider, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f).is_some())
+    .then(|| [f[1] as i32, f[3] as i32, f[2] as i32, f[0] as i32]);
+    let scroll = editor_subscreens::scroll::ListScroll {
+        top: top.unwrap_or(0).max(0) as usize,
+        shown: visible.max(0) as usize,
+        thumb,
+    };
+    Some(editor_subscreens::scroll::EditScroll { lines, scroll, bar: rect })
+}
+
+/// A multi-line edit box's scroll bar input on the toolkit box's bar.
+#[cfg(not(test))]
+pub(crate) fn dispatch_edit_scroll(form: Cpp, call: editor_subscreens::scroll::ListScrollCall) {
+    dispatch_list_scroll(form, call);
+}
+
+/// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`: its mouse-over control
+/// and help label follow the iced pointer).
+#[cfg(not(test))]
+fn pointer_at(form: Cpp, x: i32, y: i32) {
+    let mut f = [x as f32, y as f32, 0.0, 0.0];
+    direct::form_call_f(form, ee_ui::formobj::EeUiFormCall::UpdateMouseLocation, 0, 0, &mut f);
+}
+
+/// A list's scroll bar input on the toolkit's bar.
+#[cfg(not(test))]
+fn dispatch_list_scroll(form: Cpp, call: editor_subscreens::scroll::ListScrollCall) {
+    use editor_subscreens::scroll::ListScrollCall as C;
+    use ee_ui::sliderobj::EeUiSliderCall as S;
+    match call {
+        C::Step { control, by } => {
+            let (bar, _) = list_bar(form, control);
+            direct::scroll_bar_call_f(
+                bar,
+                ee_ui::scrollbarobj::EeUiScrollBarCall::IncrementBy,
+                by as isize,
+                0,
+                &[0.0; 4],
+            );
+        }
+        C::Drag { control, x, y } => {
+            let (_, slider) = list_bar(form, control);
+            direct::slider_call_f(slider, S::DragTo, 0, 0, &mut [x as f32, y as f32, 0.0, 0.0]);
+        }
+        C::Release { control, x, y } => {
+            let (_, slider) = list_bar(form, control);
+            direct::slider_call_f(slider, S::ButtonUpAt, 0, 0, &mut [x as f32, y as f32, 0.0, 0.0]);
+        }
+        C::Wheel { control, by } => {
+            let list = control_by_id(form, control);
+            direct::list_call(list, ee_ui::listobj::EeUiListCall::MouseWheelTurned, by as isize, 0);
+        }
+    }
+}
+
 /// The slider's thumb rectangle (left, top, right, bottom), if `id` is a slider.
 #[cfg(not(test))]
 fn read_slider_thumb(form: Cpp, id: u32) -> Option<[i32; 4]> {
@@ -227,6 +347,23 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
         read_slider_thumb(self.0, control)
     }
+
+    fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
+        read_help_popup(self.0)
+    }
+
+    fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        read_list_scroll(self.0, control)
+    }
+
+    fn unit_rotation(&mut self) -> u32 {
+        let ctl = control_by_id(self.0, scenario_editor::CTL_UNIT_ROTATION);
+        if ctl.is_null() {
+            return 0;
+        }
+        let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_INDEX;
+        crate::sim_driver::sed_host::shell_op(ctl as usize, op, 0, 0) as u32
+    }
 }
 
 #[cfg(not(test))]
@@ -289,6 +426,15 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             let mut f = [x as f32, y as f32, 0.0, 0.0];
             direct::slider_call_f(control_by_id(form, control), ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
         }
+        scenario_editor::Action::ListScroll(call) => dispatch_list_scroll(form, call),
+        scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
+        scenario_editor::Action::RotateStep(step) => {
+            let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);
+            if !ctl.is_null() {
+                let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_STEP;
+                crate::sim_driver::sed_host::shell_op(ctl as usize, op, i64::from(step), 0);
+            }
+        }
         scenario_editor::Action::SliderReleaseAt { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];
             let call = ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt;
@@ -337,6 +483,14 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
         read_slider_thumb(self.0, control)
+    }
+
+    fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
+        read_help_popup(self.0)
+    }
+
+    fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        read_list_scroll(self.0, control)
     }
 
     fn players_page(&mut self) -> usize {
@@ -417,9 +571,14 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                     0,
                 );
             } else if editor_subscreens::CTL_PLAYERS_TABS.contains(&control) {
+                // the tab's own `Check()` (`EESETab`'s: it selects the page, then checks the radio, as a click on the
+                // tab does; without it the toolkit's page stays, and its hit test and help with it)
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
-                    direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+                    let check = crate::screens::shells::EE_SCREENS_SV_CHECK;
+                    if crate::screens::shells_ffi::virt_of_f(ctl, check, 0, 0, &mut [0.0; 4]).is_none() {
+                        direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+                    }
                 }
             } else {
                 let ctl = control_by_id(form, control);
@@ -494,6 +653,8 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 );
             }
         }
+        editor_subscreens::Action::ListScroll(call) => dispatch_list_scroll(form, call),
+        editor_subscreens::Action::PointerAt { x, y } => pointer_at(form, x, y),
         editor_subscreens::Action::EnterKey(control) => {
             let ctl = control_by_id(form, control);
             direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
@@ -547,6 +708,10 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
 
     fn detail_controls(&mut self, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
         read_detail_controls(self.0, sub)
+    }
+
+    fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
+        read_help_popup(self.0)
     }
 
     fn active_sub_index(&mut self) -> Option<usize> {
@@ -740,6 +905,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                 }
             }
         },
+        editor_triggers::Action::PointerAt { x, y } => pointer_at(form, x, y),
         editor_triggers::Action::ClickListLine { control, line } => {
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
