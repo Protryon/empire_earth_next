@@ -18,8 +18,84 @@ pub(crate) static MENUS: Mutex<Menus> = Mutex::new(Menus {
 /// The event's form and entity (`UIForm*`, `UIEntity*`).
 pub(crate) struct Form(pub(crate) *mut c_void, pub(crate) *mut c_void);
 
+/// A model-backed screen's form (`iced_ui::nav`): never created; its controls are its screen's model's.
+fn model_backed(form: u32) -> bool {
+    !crate::iced_ui::creates_toolkit_form(form)
+}
+
 impl Form {
+    /// An op on the controls of a model-backed screen's form (`a` the form): its model's lists and triggers. A list's
+    /// selection fires the event hung on its trigger as the toolkit list did (queued for the UI thread). None for
+    /// another op or form.
+    fn model_op(op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
+        use crate::screens::custom_campaign::*;
+        if !matches!(
+            op,
+            EE_SCREENS_OP_FORM_LIST_CLEAR
+                | EE_SCREENS_OP_FORM_LIST_COUNT
+                | EE_SCREENS_OP_FORM_LIST_SELECT
+                | EE_SCREENS_OP_FORM_LIST_SELECTION
+                | EE_SCREENS_OP_TRIGGER
+        ) || !model_backed(a)
+        {
+            return None;
+        }
+        let (r, fired) = crate::iced_ui::with_nav_model(a, |m| match op {
+            EE_SCREENS_OP_FORM_LIST_CLEAR => {
+                m.list_clear(b);
+                (0, None)
+            }
+            EE_SCREENS_OP_FORM_LIST_COUNT => (m.list_count(b), None),
+            EE_SCREENS_OP_FORM_LIST_SELECT => (0, m.list_select(b, c, true)),
+            EE_SCREENS_OP_FORM_LIST_SELECTION => (m.list_selection(b), None),
+            _ => {
+                m.set_trigger(b, c, d);
+                (0, None)
+            }
+        })
+        .unwrap_or((0, None));
+        if let Some(event) = fired {
+            crate::iced_ui::queue_nav_event(event);
+        }
+        Some(r)
+    }
+
+    /// A text of a model-backed screen's form's controls (a list's line, a label's text); None for another.
+    fn model_text(which: u32, arg: u32) -> Option<Vec<u8>> {
+        use crate::screens::custom_campaign::{EE_SCREENS_TEXT_FORM_LABEL, EE_SCREENS_TEXT_FORM_LIST_DATA};
+        match which {
+            EE_SCREENS_TEXT_FORM_LIST_DATA if model_backed(arg >> 24) => {
+                let (control, line) = (arg >> 16 & 0xff, arg & 0xffff);
+                Some(crate::iced_ui::with_nav_model(arg >> 24, |m| m.list_line(control, line)).unwrap_or_default())
+            }
+            EE_SCREENS_TEXT_FORM_LABEL => {
+                Some(crate::iced_ui::with_nav_model(arg >> 16, |m| m.label(arg & 0xffff)).unwrap_or_default())
+            }
+            _ => None,
+        }
+    }
+
+    /// A text into a model-backed screen's form's controls (a list's new line, a label's text) -> handled.
+    fn model_put(which: u32, arg: u32, text: &[u8]) -> bool {
+        use crate::screens::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_APPEND;
+        let (form, control) = (arg >> 16, arg & 0xffff);
+        if !matches!(which, EE_SCREENS_TEXT_FORM_LIST_APPEND | EE_SCREENS_TEXT_LABEL_LINES) || !model_backed(form) {
+            return false;
+        }
+        crate::iced_ui::with_nav_model(form, |m| {
+            if which == EE_SCREENS_TEXT_LABEL_LINES {
+                m.set_label(control, text);
+            } else {
+                m.list_append(control, text);
+            }
+        });
+        true
+    }
+
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+        if let Some(r) = Self::model_op(op, a, b, c, d) {
+            return r;
+        }
         if let Some(r) = crate::screens::ui_objects_ffi::screens(op, a, b) {
             return r;
         }
@@ -68,6 +144,9 @@ impl Form {
     }
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
+        if let Some(t) = Self::model_text(which, arg) {
+            return Some(t);
+        }
         if let Some(t) = crate::screens::toolkit::text(self.0, which, arg) {
             return Some(t);
         }
@@ -91,6 +170,9 @@ impl Form {
         self.get_checked(which, arg).unwrap_or_default()
     }
     pub(crate) fn put(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+        if Self::model_put(which, arg, text) {
+            return 0;
+        }
         if let Some(r) = crate::screens::toolkit::put_text(self.0, which, arg, text) {
             return r;
         }

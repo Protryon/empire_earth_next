@@ -552,9 +552,15 @@ pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
     Some(true)
 }
 
+/// `f` on the model of the model-backed screen of form `form` (its controls' state), if one is on the stack.
+#[cfg(not(test))]
+pub(crate) fn with_nav_model<R>(form: u32, f: impl FnOnce(&mut nav::Model) -> R) -> Option<R> {
+    mailbox(|m| m.nav.model_of(form).map(f))
+}
+
 /// A model-backed screen's event on the manager's event queue (as its form's control triggers added theirs), for the
 /// UI thread's update: it runs without the iced pump too (EE-SIM has none).
-fn queue_nav_event(event: u32) {
+pub(crate) fn queue_nav_event(event: u32) {
     #[cfg(not(test))]
     crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut()).op(
         crate::screens::scenario_screens::EE_SCREENS_OP_ADD_TRIGGER,
@@ -613,9 +619,11 @@ pub(crate) fn nav_pop() -> bool {
 /// "none" to stop the music (the builder's row as the game set it: cleared while the builder opens in game).
 fn row_music(screen: ScreenId) -> Vec<u8> {
     match screen {
-        ScreenId::MainMenu | ScreenId::SinglePlayer | ScreenId::GameTools | ScreenId::Campaign => {
-            b"sounds\\EEIntro.mp3".to_vec()
-        }
+        ScreenId::MainMenu
+        | ScreenId::SinglePlayer
+        | ScreenId::GameTools
+        | ScreenId::Campaign
+        | ScreenId::CustomCampaign => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
