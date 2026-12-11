@@ -785,7 +785,7 @@ const FD_LIST: usize = 0;
 const FD_DELETE: usize = 1;
 const FD_LOAD: usize = 2;
 /// The dialogs' OK (100001) and Cancel (100002) results.
-const DIALOG_OK: isize = 100001;
+pub(crate) const DIALOG_OK: isize = 100001;
 const DIALOG_CANCEL: isize = 100002;
 /// `HTTPDocType_TOU` (WONRouting.h): the terms of use document.
 const HTTPDOC_TYPE_TOU: isize = 1;

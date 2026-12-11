@@ -305,7 +305,8 @@ pub enum EeWonLogicOp {
     KillHttp,
     /// `LobbyShowInternetScreen()`.
     ShowInternet,
-    /// `mNetworkAdapterDialog->Reset(); LobbyDoDialog(it)`: the result.
+    /// `mNetworkAdapterDialog->Reset(); LobbyDoDialog(it)`: the result (a test's host answers it; the game asks the
+    /// dialog: logicshell's `ask_adapter`).
     AdapterDialog,
     /// `LobbySetNetworkAdapter(mNetworkAdapterDialog->GetSelectedAddress())`.
     SetAdapter,
@@ -459,12 +460,9 @@ pub enum EeWonLogicOp {
     AcceptOpHasSocket,
     /// `mAcceptOp->GetSocket()->Close()`.
     AcceptOpCloseSocket,
-    /// `mNetworkAdapterDialog->LCall(Reset)`.
-    AdapterReset,
-    /// `LobbyDoDialog(mNetworkAdapterDialog)`: the result.
-    AdapterDo,
+    // 289, 290: the adapter dialog's reset and run, gone (P3-6 step 2: the dialog is asked, logicshell's `ask_adapter`)
     /// `((ServerContext*)a)->AddAddress(IPAddr(std::string((const char*)b, c)))` (a config server's name).
-    ServerAddAddress,
+    ServerAddAddress = 291,
     /// `RustServerOp::NewRequest((EeWonReqOp*)b, (ServerContext*)a)`, held.
     RequestNew,
 }
@@ -1336,6 +1334,9 @@ impl EeWonLogic {
             2 => {
                 self.op0(Op::ShowInternet);
             }
+            // the adapter dialog: asked in the game (its OK sets the adapter: `logicshell::ask_adapter`); a test's
+            // host runs it
+            3 if ee_won_net::cppnet::bound() => crate::logicshell::ask_adapter(self.obj),
             3 if self.op0(Op::AdapterDialog) == DIALOG_OK => {
                 self.op0(Op::SetAdapter);
             }

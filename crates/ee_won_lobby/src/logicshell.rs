@@ -864,6 +864,25 @@ pub(crate) fn ask_lan_password(logic: usize, then: impl FnOnce(crate::lanview::D
     ask(logic, LAN_PASSWORD, Some(crate::lanview::LobbyDialogKind::Password), then);
 }
 
+/// InitLogic's network adapter dialog asked (`Reset`, then the dialog, which an external UI reads and presses as
+/// the lobby's own: `lanview::adapter_dialog`): on its OK the adapter it has selected set.
+pub(crate) fn ask_adapter(logic: usize) {
+    let shell = std::ptr::with_exposed_provenance_mut(logic);
+    let _ = dlg_lcall(shell, INIT_ADAPTER, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
+    let Some((d, cpp)) = dialog(shell, INIT_ADAPTER) else { return };
+    let shown = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ChooseAdapter, Some(d.clone()));
+    crate::lobbyprv::dlg_begin(
+        cpp,
+        Box::new(move |result| {
+            drop(shown);
+            if result as isize == crate::lobbydlg::DIALOG_OK {
+                let address = d.call(crate::lobbydlg::EeWonLobbyDlgCall::SelectedAddress, 0, 0, 0) as u32 as i32;
+                crate::gameprv::ee_won_lobby_set_network_adapter(address);
+            }
+        }),
+    );
+}
+
 /// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
 /// external UI shows it: the LAN screen hosts with its own form): its answer as [`crate::lobbydlg`]'s.
 pub(crate) fn ask_create_game(
@@ -1167,16 +1186,6 @@ pub(crate) fn logic_op(
         O::TouDo => {
             let _guard = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::TermsOfUse, 0, 0);
             return dlg_do(logic, ACCOUNT_TOU);
-        }
-        O::AdapterReset => {
-            return dlg_lcall(logic, INIT_ADAPTER, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0).map(|_| 0)
-        }
-        O::AdapterDo => {
-            let _guard = crate::lanview::push_dialog_on(
-                crate::lanview::LobbyDialogKind::ChooseAdapter,
-                dialog(logic, INIT_ADAPTER).map(|(d, _)| d),
-            );
-            return dlg_do(logic, INIT_ADAPTER);
         }
         _ => {}
     }
