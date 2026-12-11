@@ -46976,6 +46976,44 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **A screen-module census counts files.** `mod_tests::every_iced_screen_string_id_resolves...` counts the `.rs`
   files directly in `iced_ui/` as screens; shared widgets of one area go in a subfolder (`editor_widgets/`).
 
+## The civilization choice and builder made model-backed (p3-2, 2026-12-10)
+
+- **A toolkit list box class as a model.** The choice's two lists and the builder's two upgrade lists were
+  `EECBUIListBox` controls; the class's logic (`civ_list.rs`: sorting, headers, the selection kept on upgrade
+  lines, the points) reaches its list only through the host's `EE_SCREENS_CBW_L_*` ops on a handle `p`. So the
+  model (`civ_list_state::CivListBox`: lines, selection, the class's members) answers those ops itself, and the
+  logic runs unchanged: on the choice through `OwnList` (a host whose list ops are one list's), on the builder by
+  the list's control id as its handle (203, 204; never an address). Its base semantics are `UIListBox`'s
+  (`ChangeSelectionIndex` clamps to the last line and fires only on a change; `DeleteLine` keeps the selection on
+  its line; `DeleteAllEntries` clears the selection). The whole toolkit class went: its constructor
+  (`ct_new_cb_list_box`), its overrides, its drawing, 75 shims.
+- **Keep the decisions' goldens by keeping the host.** The choice's events (`civ_choice.rs`) still call their
+  host; a `FormHost` answers the form's control ops from the model and hands the game's on. `golden_civ_choice.txt`
+  (2,000 cases against the original) is unchanged and passes; the model's own tests pin what the controls did.
+- **A model-backed screen over a toolkit form must deactivate and reactivate it.** `UIManager::Push` deactivated
+  the form below and `Pop` activated it again. The main game form's `Activate` resumes a game its leaving paused:
+  without it, the civilization choice (which pauses the game) left the game paused for good. `nav_push` /
+  `nav_pop` now call the toolkit top form's `Deactivate` / `Activate` (its kind's override, through
+  `list_kinds::shell_form_self`) when it is the top of all, and play a model-backed screen's row music (the
+  builder's "none" stops the menus' music as its form did; game tools starts it again).
+- **`CloseForm(NULL)` must reach the screen stack.** The choice's Ok and the builder's close post 0x419, whose
+  handler popped the manager's top form: the main game form under the choice. `EE_SCREENS_UI_OP_POP` pops a
+  model-backed top screen first; its close event (the builder's clean-up) runs from `nav_pop`.
+- **A model taken out of the mailbox, not borrowed.** The screens' logic re-enters the iced runtime (a push, the
+  screen stack's top) while it holds its model, so `with_civ_choice` / `with_civ_builder` take the model out of
+  the mailbox for the call and put it back. Only the UI thread may do that: a second thread would put back a
+  stale model. The builder's scroll bars therefore became an action (`Action::Scroll`) run on the UI thread, which
+  also retired the scroll sync into the toolkit's list bars.
+- **The event's form is an id now.** The builder's ops took the event's form object (`IS_FORM`, `FORM_ID`, a
+  question's data); a model-backed form has none, so the event's form is its id (the screen stack's top), and the
+  model answers `IS_FORM(p, a)` as `p == a`.
+- **A model-backed screen needs its own hot keys.** It owns the keyboard (no toolkit form under it may see a key),
+  so the choice's Enter (its open event's `AddHotKey`) is the screen's: `ee_iced::KeyShortcuts` wraps a screen and
+  publishes a message per named key that no inner widget took.
+- **A test driver of the forms dies with them.** `sim_driver/sed_civ.rs` (`tools/sim_editor.py --civbuilder`)
+  drove the builder's toolkit controls; it went with them. The builder's decisions stay pinned by
+  `civ_whole/tests.rs`, the events' golden (`civ_builder/golden.rs`) and the model's tests.
+
 ## The lobby model's texts as values: borrowed GUI texts and text goldens (p3-6b, 2026-12-10)
 
 - Problem: the lobby's model kept every name as a `GUIStringData*` with a reference, and handed it out borrowed

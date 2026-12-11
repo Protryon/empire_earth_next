@@ -774,6 +774,54 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       1.08, hidden UI 0.25, campaign editor 1.57; the civilization screens over 2% are the known text-only ones;
     - `gates.sh --iced` not run: the frozen references have no `editor-players-epoch-list` (p3-5a) nor this lane's
       two milestones, and adding them needs p3-0-flake's `--freeze --add-milestone`.
+- 2026-12-10, `p3-2` (P3-2 steps 1 and 2; branch `p3-2`, not merged):
+  - **civ_choice (form 35) is model-backed.** Its state is `screens::civ_choice::CivChoice` (the posted loads, and
+    `CivChoiceForm`: the two lists and the label), the iced runtime's (`with_civ_choice`). `FormHost` answers the
+    form's control ops from it and hands the game's on, so the events' logic and `golden_civ_choice.txt` are
+    unchanged. The list is clicked as the toolkit's was (the class's `ChangeSelectionIndex`, firing, then the
+    button-down event); Enter and the keypad's Enter are Ok (`ee_iced::KeyShortcuts`, new). Opened by the HUD's
+    builder button and the civilization timer through `civ_choice_ffi::push`.
+  - **civ_builder (forms 7, 15, 16, 17) is model-backed.** `screens::civ_builder_model::CivBuilderForms` holds the
+    upgrade lists (named by their control ids 203 / 204 in the builder's host ops), the save and load dialogs' file
+    lists (`Users\default\Civilizations\*.civ`, filled and deleted in Rust), the labels, the edit boxes, the display
+    modes, the forms' open and close events and the builder's music; `form_op` answers the builder's host ops on
+    the four forms from it. The event's form is its id. **The scroll sync is gone**: the lists' first lines are the
+    model's, set by an `Action::Scroll` on the UI thread (the mailbox's `civ_scroll_outbox` and the toolkit list
+    bars' sync in `bridge/mod.rs` went).
+  - **The screen stack, for screens over a toolkit form** (shared, small): `nav_push` / `nav_pop` deactivate and
+    activate the toolkit's top form as `UIManager::Push` / `Pop` did (the main game form resumes the game the choice
+    paused), run a builder form's close event, and play a model-backed screen's row music. `CloseForm(NULL)`
+    (`EE_SCREENS_UI_OP_POP`, `hud_views.rs`) pops a model-backed top screen.
+  - **Old code deleted:** the toolkit `EECBUIListBox` class (its constructor `ct_new_cb_list_box`, its overrides in
+    `civ_whole_ffi`, `list_kinds` and `hud_bodies`, the address-keyed list state, its drawing in `civ_list.rs`),
+    the builder host's toolkit form, control and list ops (`civ_host.rs`), the choice's toolkit ops
+    (`screens_calls`, `game_calls_more`, `game_texts`, `texts_calls`, `toolkit.rs`), 75 `Cpp` shims and their
+    bodies. The test driver of the builder's forms, `sim_driver/sed_civ.rs` with `tools/sim_editor.py --civbuilder`
+    and its script and expected output, went with the forms (the decisions stay pinned by `civ_whole/tests.rs`, the
+    events' golden and the model's tests). `fixture_game.MODEL_BACKED` lists both screens.
+  - **Not done: random_map (step 3).** `lobby_form.rs`'s combos and checks are still the toolkit's; the iced
+    exercise also drives form 26 with toolkit commands (`check 26 216 0`, the combo's `select`), which need the
+    fixture's model-backed equivalents first.
+  - **Known limits:** a modal dialog the builder or the choice opens (a question, an error) is the toolkit's form,
+    pushed over them, so the screen stack shows them covered until it closes (the modal dialog is P3-1's).
+  - The harness dismisses the in-game builder and choice by their Exit / Cancel screen events
+    (`ai_game.DISMISS`; the selftest's stand-in follows).
+  - Checks (Windows, merged with origin/rust 1d6757196 and its successor):
+    - both builds link; workspace clippy `-D warnings` clean; rustfmt clean; the census ratchet against
+      `origin/rust` passes (the choice's game calls typed, `ChoiceCalls`, so the model adds no integer dispatcher
+      on balance);
+    - `cargo test --workspace`: all pass but ee_render's `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`
+      and ee_net's `udp_lan_query_collect_datagrams_real_time_window` under load; both pass alone;
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, `alive_computers [2, 3]`, classic_lua both; LAN game). One
+      earlier run's tour failed "no new frame presented" after the in-game builder was opened and dismissed at
+      PT 30 (three gate runs at once on the machine); it did not reproduce in the next two tours;
+    - `iced_compare --reference --exercise iced`: civ-builder, civ-name, civ-save, civ-load, civ-choice and
+      game-tools pass at **0.00 drift** (non-text 0.12 / 0.18 / 0.21 / 0.32 / 0.01 / 0.08, at their frozen
+      values); random-map-setup and -combo-open pass. The failures are p3-0f's known ones: main-menu (help
+      banner), splash (capture timing), editor-players-epoch-list (no frozen reference). `gates.sh --iced`'s
+      ratchet fails on the same missing milestone; its won run failed host-create-dialog, host-lobby-open and
+      host-internet-login (the lobby's init state and capture timing; no screen of this lane);
+    - the harness selftest's fixture and slot parts pass.
 - 2026-12-10, `p3-6b` (P3-6 step 1's text values; branch `p3-6b`, not merged):
   - `ee_won_core::text::WonText`: the logic's text, `wchar_t` units shared by clones (census zeros).
   - The model holds `WonText` values for its seven `GUIString` members (`modelobj::text` / `set_text`,

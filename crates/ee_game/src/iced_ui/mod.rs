@@ -504,8 +504,14 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
 pub(crate) fn nav_push(form: u32) -> bool {
     let Some(screen) = nav::model_backed(form) else { return false };
     let toolkit = toolkit_stack();
+    // the toolkit's top form loses the input as it did under a pushed form (`UIManager::Push` deactivated it), when
+    // it is the top of all
+    if mailbox(|m| m.nav.top(&toolkit)).is_none() {
+        toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_DEACTIVATE);
+    }
     mailbox(|m| m.nav.push(screen, &toolkit));
     debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
+    play_row_music(screen);
     true
 }
 
@@ -516,10 +522,90 @@ pub(crate) fn nav_pop() -> bool {
     match mailbox(|m| m.nav.pop(&toolkit)) {
         Some(screen) => {
             debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
+            // its form's close event (the toolkit's Pop closed the form)
+            #[cfg(not(test))]
+            if screen.is_civ_builder() {
+                if let Some(form) = screen.toolkit_form() {
+                    crate::screens::civ_builder_ffi::closed(form);
+                }
+            }
+            // the screen below activated as `UIManager::Pop` activated the form below: a model-backed one's music, or
+            // the toolkit's top form (the main game form resumes the game its leaving paused)
+            match mailbox(|m| m.nav.top(&toolkit)) {
+                Some(below) => play_row_music(below),
+                None => toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_ACTIVATE),
+            }
             true
         }
         None => false,
     }
+}
+
+/// A model-backed screen's form row's music (`dbuiforms` `mMusicFile`), as `UIForm::Activate` played it: a track, or
+/// "none" to stop the music (the builder's row as the game set it: cleared while the builder opens in game).
+fn row_music(screen: ScreenId) -> Vec<u8> {
+    match screen {
+        ScreenId::GameTools => b"sounds\\EEIntro.mp3".to_vec(),
+        ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
+        _ => b"none".to_vec(),
+    }
+}
+
+/// [`row_music`] played (the manager's `StartMusic` / `StopMusic`; nothing for an empty name).
+#[cfg(not(test))]
+fn play_row_music(screen: ScreenId) {
+    let music = row_music(screen);
+    let manager = ui_manager();
+    if music.is_empty() || manager.is_null() {
+        return;
+    }
+    if music == b"none" {
+        direct::manager_call(manager, EeUiManagerCall::StopMusic, 0, 0, 0);
+    } else if let Ok(name) = std::ffi::CString::new(music) {
+        direct::manager_call(manager, EeUiManagerCall::StartMusic, name.as_ptr() as isize, 0, 0);
+    }
+}
+
+#[cfg(test)]
+fn play_row_music(screen: ScreenId) {
+    let _ = row_music(screen);
+}
+
+/// The virtual member `member` (`EE_SCREENS_SV_*`: the form's kind's override, else `UIForm`'s) on the toolkit's top
+/// form, if any.
+#[cfg(not(test))]
+fn toolkit_top_call(member: u32) {
+    let manager = ui_manager();
+    if manager.is_null() {
+        return;
+    }
+    let top = direct::manager_call(manager, EeUiManagerCall::CurrentForm, 0, 0, 0) as Cpp;
+    if !top.is_null() {
+        crate::screens::list_kinds::shell_form_self(top, member);
+    }
+}
+
+#[cfg(test)]
+fn toolkit_top_call(_: u32) {}
+
+/// The civilization builder's forms' model (`screens::civ_builder_model::CivBuilderForms`, the iced runtime's) for
+/// `f`: taken out of the mailbox for the call, so that `f` may reach the mailbox (the screen stack) itself.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn with_civ_builder<R>(f: impl FnOnce(&mut crate::screens::civ_builder_model::CivBuilderForms) -> R) -> R {
+    let mut model = mailbox(|m| std::mem::take(&mut m.civ_builder));
+    let r = f(&mut model);
+    mailbox(|m| m.civ_builder = model);
+    r
+}
+
+/// The civilization choice's model (`screens::civ_choice::CivChoice`, the iced runtime's) for `f`: taken out of the
+/// mailbox for the call, so that `f` may reach the mailbox (the screen stack) itself.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn with_civ_choice<R>(f: impl FnOnce(&mut crate::screens::civ_choice::CivChoice) -> R) -> R {
+    let mut model = mailbox(|m| std::mem::take(&mut m.civ_choice));
+    let r = f(&mut model);
+    mailbox(|m| m.civ_choice = model);
+    r
 }
 
 /// The form id of the top screen of all when it is a model-backed one (`EE_SCREENS_OP_CURRENT_FORM_IS`, the

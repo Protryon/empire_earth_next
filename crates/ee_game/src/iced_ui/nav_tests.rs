@@ -5,10 +5,13 @@ const CIV_BUILDER: u32 = 7;
 const EDITOR: u32 = u32::MAX;
 
 #[test]
-fn game_tools_is_the_only_model_backed_form() {
+fn the_model_backed_forms() {
     assert_eq!(model_backed(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
+    assert_eq!(model_backed(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
+    let builder = [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD].map(model_backed);
+    assert_eq!(builder, [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad].map(Some));
     assert_eq!(model_backed(MAIN), None);
-    assert_eq!(model_backed(CIV_BUILDER), None);
+    assert_eq!(model_backed(EDITOR), None);
 }
 
 #[test]
