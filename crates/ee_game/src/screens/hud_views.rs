@@ -573,6 +573,15 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         }
         EE_SCREENS_UI_OP_HAS_MANAGER => (!manager().is_null()) as i64,
         EE_SCREENS_UI_OP_CURRENT_FORM => call(EeUiManagerCall::CurrentForm, 0),
+        // a model-backed form (iced_ui::nav) has no object: while its screen is the top one, the toolkit's current
+        // form stands for it (the loading screen swaps the lobby's screen as it swapped its form)
+        EE_SCREENS_UI_OP_FORM_BY_ID if !crate::iced_ui::creates_toolkit_form(a as u32) => {
+            if crate::iced_ui::nav_top_form() == Some(a as u32) {
+                call(EeUiManagerCall::CurrentForm, 0)
+            } else {
+                0
+            }
+        }
         EE_SCREENS_UI_OP_FORM_BY_ID => direct::form_by_id(manager(), a as u32) as i64,
         EE_SCREENS_UI_OP_SWAP => {
             // a model-backed screen on top of all is swapped out (the screen stack's), the form pushed in its place

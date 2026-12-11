@@ -508,9 +508,8 @@ fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: 
         }
         EE_SCREENS_GA_N_LOBBY_EVENT => {
             let kind = if i[1] != 0 { EE_SCREENS_LE_ACTIVATE_CLIENT } else { EE_SCREENS_LE_ACTIVATE_SERVER };
-            let event = h.k(EE_SCREENS_GAH_N_EVENT, 0, i64::from(kind)) as usize;
-            h.net_on(EE_SCREENS_GAH_N_OPEN_EVENT, event);
-            h.net_on(EE_SCREENS_GAH_N_EVENT_RELEASE, event);
+            // the lobby's form is model-backed: its open event is the model's (an event code, no event object)
+            h.net_on(EE_SCREENS_GAH_N_OPEN_EVENT, kind as usize);
             0
         }
         EE_SCREENS_GA_N_SET_NAME => {

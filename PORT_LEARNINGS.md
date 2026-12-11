@@ -47120,3 +47120,43 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   would be released before the asked question ended. Use the guard itself in the closure (`drop(list)` after).
 - A press that asks a question (the file dialog's Delete) cannot be handed on to the dialog after a No that comes
   later: the asked press counts as handled.
+
+
+## The game lobby's form made model-backed (p3-2b, 2026-12-11)
+
+- **A generic control model keeps a big form's logic and golden.** The lobby (`lobby_form.rs`, 2,000 lines, its
+  golden against the original) drives about 250 controls of form 26 through some 30 host ops. Its model
+  (`lobby_model::LobbyControls`) keeps, per control index, what the toolkit's controls held and the lobby reads back:
+  a combo box's lines and its list's selection, a check, a label's or the edit box's text, the trigger events. The
+  drawing ops (colours, bitmaps, pings, blinking, backgrounds, groups, the tab stop) are no-ops: the iced screen
+  draws from the lobby options. The lobby's host (`lobby_form_ffi::LobbyFormHost`, which replaced the host on the
+  toolkit `Form`) decodes the form's ops (the lobby's form, and the event's when the event is the lobby's, not the
+  toolkit load screen's form 4) into a typed `ControlOp` once (`TryFrom<(u32, [u32; 4])>`) and applies it to the
+  model; the rest goes to the game. A second host wrapping the first would have added four integer-dispatch
+  signatures for the census; one host with a typed op adds none.
+- **Copy the toolkit's quirks that the logic relies on.** `UIComboBox::SetCurrentSelection` fires the box's
+  selection-changed trigger even when the line does not change (and nothing for a line out of range);
+  `LobbySelectPlayerType` takes the trigger off around it; `DeleteLine` keeps the selection on its line; the events
+  a trigger fires are queued by the manager and run after the event that fired them. The model does the same: its
+  fired events are drained after each lobby call.
+- **The event's control is an index now.** The toolkit handed an event its control object (`ENTITY_INDEX` read its
+  index); the screen's actions and the fixture's commands name the control's index, which the host answers.
+- **A model the poll reads must not be taken out of the mailbox.** The fixture's poll thread reports the lobby's
+  combo boxes and check boxes (the harness waits on them). The civilization screens take their model out of the
+  mailbox for a call; a second thread would then see the empty default. The lobby's model is reached one leaf op at
+  a time under the mailbox's lock, never across a host call, so the poll may read it.
+- **A form opened by its id needs a new way in, by every path.** The session opens the lobby two ways: the
+  client's `OpenForm(GetFormByID(26))` (posted) and, in single player, the local server's `Push(GetFormByID(26))`
+  on the player-joined response (a direct manager call). The second is the one a single player game takes; missing
+  it pushed a null toolkit form ("form 0" in the fixture's state). With no form object the first posts the
+  lobby's own event (`EE_SCREENS_LE_OPEN_FORM`) and the second opens it at once; either resets the model, pushes
+  the screen and runs the stored open event (single player's, a host's or a client's). The push must not be posted:
+  the server's player updates follow it at once and are dropped while the lobby is not the current form (a posted
+  push left the player type combos empty). The session's "is the lobby the
+  current form" fact asks the screen stack for a model-backed form (`server_direct::form_is_current`). The
+  loading screen's "swap the lobby" asks `FormByID(26)`; for a model-backed form on top it answers the toolkit's
+  current form, so the swap pops the screen and pushes the splash (the UI thread's golden unchanged).
+- **The fixture's toolkit commands stay; model-backed forms get their own.** `mselect`, `mcheck` and `mclick FORM
+  CONTROL VALUE` queue the act as the screen's action (the UI thread runs it: the control set as a person sets it,
+  its trigger's event run); the `combo` and `check` lines come from the model in the toolkit's format. The harness
+  (ai_game.py, fixture_driver.py, fixture_game.py, scenario_game.py) uses them on form 26.

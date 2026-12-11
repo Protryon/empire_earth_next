@@ -34,14 +34,6 @@ fn the_reads() {
     let mut f = Fake::default();
     f.answer("rasterizer_count", &[1]).text("rasterizer_name", b"GX");
     assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_RASTERIZER_NAME, 0), Some(Some(b"GX".to_vec())));
-    // a check box without a label: missing
-    let mut f = Fake::default();
-    f.answer("form_control", &[40]);
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_LE_CHECK_LABEL, 7), Some(None));
-    let mut f = Fake::default();
-    f.answer("form_control", &[40]).answer("check_box_label", &[41, 41]).text("label_text", b"Reveal");
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_LE_CHECK_LABEL, 7), Some(Some(b"Reveal".to_vec())));
-    assert_eq!(f.calls(), "form_control(256, 7)\ncheck_box_label(40)\ncheck_box_label(40)\nlabel_text(41, out)");
 }
 
 #[test]

@@ -825,9 +825,10 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             ee_net::net::ffi_client::ee_net_cl_send_start_connect_message((*c).client, p as usize);
             0
         }
+        // the lobby's form (kFormLobby) is model-backed: its open event's code into its model
         EE_SCREENS_GAH_N_OPEN_EVENT => {
-            let lobby = ee_ui::direct::form_by_id(ee_ui::direct::manager_of(null_mut()), 26); // kFormLobby
-            ee_ui::direct::form_call(lobby, ee_ui::formobj::EeUiFormCall::SetEvent, 0, p as isize);
+            #[cfg(not(test))]
+            crate::screens::lobby_form_ffi::set_open_event(p as u32);
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED_COUNT) => {
