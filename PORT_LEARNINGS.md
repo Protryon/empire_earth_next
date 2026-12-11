@@ -46862,3 +46862,30 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - Not moved: `guistrobj`, the GUIString objects (88 unsafe, two `#[repr(C)]` blocks). Its free is also every GUI
   RefCount kind's free (window events, sounds, wrapped texts, listeners, text items). The lobby's model, chat parser,
   transfers, prefs and directory reads still hold texts as `GUIStringData*`; that needs a safe text type, not a move.
+
+## The iced editor's Players tab made live; the fixture's lclick never reaches an iced screen (p3-5a, 2026-12-10)
+
+- **Display-only controls hid behind a pixel gate.** The iced sub-dialogs drew the Players tab's combo boxes and
+  cells (and the Instructions tab's file combos) with no message: iced_compare passed, the editor exercise failed.
+  They now open a drop-down drawn as the toolkit's list (measured: from the box's left right under its 19-pixel
+  text box, a 2 px sunken bevel round a black list, a line every 17 px, the selection pure blue for 16 px, the
+  text 3 px in) and commit through the toolkit's combo box, and the cells type into the toolkit's edit boxes.
+- **Commit through the virtual.** `UIComboBox::SetCurrentSelection` calls the base `change_selection` directly, so
+  a subclass's override never runs (the max players box's `EESECBMaxPlayer` sets the player count there). The new
+  `EeUiComboCall::CommitLine` is the click's commit (`MouseLButtonUp` over the open list): the list's selection,
+  the combo box's, then the host's virtual `ChangeSelection`, which fires the selection-changed trigger (the
+  start epoch's event keeps the end epoch after it).
+- **A cell that looks like the toolkit's and types.** A transparent `text_input` (background, value, caret and
+  selection all clear) over the toolkit-laid-out text takes the keys; each change is filtered as `AddChar` does
+  (digits only, the box's character limit) and written to the toolkit's edit box, which the tab stores on leaving.
+- **The fixture's lclick is the toolkit's click only.** It injects at `ee_input_handle_event`, after the window
+  pump's `iced_ui::offer`, so an iced screen never sees it; the hidden toolkit form under it does. The editor
+  exercise's tab clicks therefore worked through the toolkit's tabs (at their 1024-pixel places), and its epoch
+  click opened the toolkit's list under the iced tab ("no epoch list opened"). `fixture_game.pclick` is a person's
+  click: the iced widget probed under the point (the game's pointer moved there, then iclick), else lclick.
+- **A wide window keeps the editor's places.** The toolkit runs the menus at 768 lines with the window's aspect and
+  keeps the editor's controls where they are at 1024 x 768; the iced strip scaled x by the window's width (the
+  Players tab at 263 on 1226). `scenario_editor::editor_x_scale` (the height's scale, the width's only on a window
+  narrower than 4:3) places the strip and the full-view tabs' controls; Scenfull still stretches.
+- **Fake host string tables.** A test host built from `with_strings` panics on any string the snapshot reads that
+  it lacks (`tr` in tests); a new read needs its string in the fake first.
