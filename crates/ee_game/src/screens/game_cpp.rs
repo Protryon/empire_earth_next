@@ -328,9 +328,6 @@ macro_rules! shims {
 
 shims! {
     // EEScreens.cpp's (game_calls.rs)
-    fn slider_event_new(form: usize, label: u32) -> usize = ui_make::slider_event_new;
-    fn control_set_range_trigger(form: usize, control: u32, event: usize) = scr_direct::control_set_range_trigger;
-    fn slider_event_add_string(event: usize, text: EeScreensShimText) = scr_direct::slider_event_add_string;
     fn event_dereference(event: usize) = obj_direct::ref_release;
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
     fn sound_object(id: u32) -> usize = ui15a_direct::sound_object;
@@ -1873,7 +1870,6 @@ shims! {
     fn tp_save_question(post: u32, text: EeScreensShimText) = scr_direct::tp_save_question;
     fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
-    fn tp_le_chat(text: EeScreensShimText) = es_direct::tp_le_chat;
     fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(manager: usize, yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;

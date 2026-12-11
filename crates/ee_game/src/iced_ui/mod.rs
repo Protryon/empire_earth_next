@@ -511,10 +511,11 @@ pub(crate) fn nav_push(form: u32) -> bool {
     }
     mailbox(|m| m.nav.push(screen, &toolkit));
     debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
-    play_row_music(screen);
-    // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock
+    // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock, before its row's
+    // music (`UIManager::Push` opened the form, then activated it)
     #[cfg(not(test))]
     bridge::menus::nav_opened(screen);
+    play_row_music(screen);
     true
 }
 
@@ -678,6 +679,8 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::CampaignScenario
         | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
+        // its events set it while it is open (silent in a game)
+        ScreenId::Settings => with_settings(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
 }
@@ -743,13 +746,49 @@ pub(crate) fn fixture_lobby_view(form: u32) -> Option<LobbyFixtureView> {
 /// The fixture's combo boxes (index, selection, lines) and check boxes (index, checked) of the lobby's form.
 pub(crate) type LobbyFixtureView = crate::screens::lobby_model::FixtureView;
 
-/// The fixture's act on control `control` of model-backed form `form` (the lobby's), queued for the UI thread as the
-/// screen's action -> whether `form` is the top screen of all.
-pub(crate) fn fixture_lobby_act(form: u32, control: u32, act: crate::screens::lobby_model::LobbyAct) -> bool {
-    if form != FORM_RANDOM_MAP || nav_top_form() != Some(form) {
+/// The fixture's model-backed commands: a control's line picked, checked (a radio button: clicked), clicked or set to
+/// a value (a slider).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FixtureAct {
+    Pick(u32),
+    Check(bool),
+    Click,
+    Range(i32),
+}
+
+/// The fixture's act on control `control` of model-backed form `form` (the lobby's or the settings form's), queued for
+/// the UI thread as the screen's action -> whether `form` is the top screen of all and has such a control.
+pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> bool {
+    use crate::screens::lobby_model::LobbyAct;
+    use crate::screens::settings_model::{Kind, SettingsAct};
+    if nav_top_form() != Some(form) {
         return false;
     }
-    mailbox(|m| m.outbox.push(actions::SetupAction::LobbyAct { control, act }.into()));
+    let action: actions::SetupAction = match form {
+        FORM_RANDOM_MAP => {
+            let act = match act {
+                FixtureAct::Pick(line) => LobbyAct::Pick(line),
+                FixtureAct::Check(checked) => LobbyAct::Check(checked),
+                FixtureAct::Click => LobbyAct::Click,
+                FixtureAct::Range(_) => return false,
+            };
+            actions::SetupAction::LobbyAct { control, act }
+        }
+        FORM_SETTINGS => {
+            let radio = with_settings(|m| m.controls.get(&control).is_some_and(|c| c.kind == Kind::Radio));
+            let act = match act {
+                FixtureAct::Pick(line) => SettingsAct::Pick(line),
+                FixtureAct::Check(true) if radio => SettingsAct::Radio,
+                FixtureAct::Check(_) if radio => return false,
+                FixtureAct::Check(checked) => SettingsAct::Check(checked),
+                FixtureAct::Click => SettingsAct::Click,
+                FixtureAct::Range(value) => SettingsAct::Range(value),
+            };
+            actions::SetupAction::SettingsAct { control, act }
+        }
+        _ => return false,
+    };
+    mailbox(|m| m.outbox.push(action.into()));
     true
 }
 
@@ -758,6 +797,18 @@ pub(crate) fn fixture_lobby_act(form: u32, control: u32, act: crate::screens::lo
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn with_lobby<R>(f: impl FnOnce(&mut crate::screens::lobby_model::LobbyControls) -> R) -> R {
     mailbox(|m| f(&mut m.lobby))
+}
+
+/// The game settings form's model (`screens::settings_model::SettingsControls`, the iced runtime's) for `f`, under
+/// the mailbox's lock for the one leaf op (never across a host call), so the fixture's poll may read it too.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn with_settings<R>(f: impl FnOnce(&mut crate::screens::settings_model::SettingsControls) -> R) -> R {
+    mailbox(|m| f(&mut m.settings))
+}
+
+/// The fixture's view of the settings form's model when it is the top screen (its form id).
+pub(crate) fn fixture_settings_view(form: u32) -> Option<crate::screens::settings_model::FixtureView> {
+    (form == FORM_SETTINGS && nav_top_form() == Some(form)).then(|| with_settings(|m| m.fixture_view()))
 }
 
 /// The civilization builder's forms' model (`screens::civ_builder_model::CivBuilderForms`, the iced runtime's) for
@@ -1163,7 +1214,7 @@ fn offer_mouse(event: Event) -> bool {
 }
 
 /// A line to the debugger (`!`: past the debug filters).
-fn debug_out(text: &str) {
+pub(crate) fn debug_out(text: &str) {
     ee_base::error::debug_out_str(&format!("!{text}"));
 }
 

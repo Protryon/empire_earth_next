@@ -534,10 +534,7 @@ case 0 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -641,7 +638,7 @@ case 3 action 16
   combo 286 4 3
  updateform
   server 0 1 0 0 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps -----------------------
-case 4 action 18
+case 6 action 0
   options 4 1 5 3 3 1 291 0 2 3 1 0100001 'M4'
   p0 3 1 'Bob' 205 0 13 1 2 0 1 0 0 5
   p2 2 3 'Bob' 292 2 1 1 9 1 0 1 0 1
@@ -673,10 +670,6 @@ case 4 action 18
   combo 201 4 0
   combo 279 2 7
   combo 285 4 6
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 0 1 0 0 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps -----------------------
-case 5 action 18
   options 1 1 4 3 5 15 350 6 7 3 0 1110101 'M3'
   world 0 1 0 1 stack 26
   check 19 0
@@ -702,9 +695,6 @@ case 5 action 18
   combo 201 4 0
   combo 207 3 4
   combo 277 -1 5
- focus class EEUIELEChatKeyboardFocus
-  server 0 1 0 0 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps -----------------------
-case 6 action 0
   p10 5 4 'Max' 7 10 15 0 4 0 0 0 0 2
   world 0 1 0 1 stack 26
   check 12 1
@@ -1457,10 +1447,7 @@ case 12 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -1469,7 +1456,7 @@ case 12 action 9
   blinking 273 1
   mode 273 0
   server 0 1 0 0 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps -----------------------
-case 13 action 5
+case 14 action 6
   options 0 1 2 0 3 0 206 0 4 2 2 1100011 'M1'
   p3 4 4 'Zoë' 148 3 4 3 2 0 0 1 0 1
   p8 2 1 '' 283 8 0 2 2 0 0 1 1 1
@@ -1495,11 +1482,6 @@ case 13 action 5
   combo 191 0 0
   combo 195 -1 0
   combo 199 3 0
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 0 1 0 0 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps -----------------------
-case 14 action 6
   p11 2 2 '' 221 11 4 0 13 0 1 0 1 1
   p14 0 1 'Bob' 296 14 0 3 10 0 0 0 0 0
   world 1 0 1 0 stack 26
@@ -1533,7 +1515,7 @@ case 14 action 6
   display 'S10041' 1 999 0 1
   readunlock
   server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 15 action 0
+case 16 action 13
   options 4 1 0 3 2 3 350 1 5 1 3 0101000 'X3'
   p0 1 2 'Computer' 190 0 12 3 17 0 1 0 1 2
   p2 1 5 'Computer' 32 2 7 3 4 1 1 0 1 3
@@ -1563,11 +1545,6 @@ case 15 action 0
   combo 285 0 6
   combo 288 2 7
   list 0 1 'My Scenario'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 16 action 13
   options 2 0 3 0 4 2 350 8 3 0 1 1000010 'M1'
   p5 1 2 '' 217 5 11 2 9 0 0 0 0 3
   p6 4 3 'Zoë' 24 6 7 0 1 3 0 1 0 3
@@ -1696,7 +1673,7 @@ case 18 action 5
   mode 271 0
   readunlock
   server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 19 action 7
+case 20 action 6
   p5 5 5 'Zoë' 336 5 9 1 4 0 0 1 1 2
   p12 0 3 'Zoë' 29 12 10 3 4 0 0 0 0 2
   p15 0 2 'Computer' 338 15 0 4 5 0 0 0 1 4
@@ -1716,11 +1693,6 @@ case 19 action 7
   combo 195 3 0
   combo 278 2 1
   combo 284 -1 7
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 20 action 6
   options 1 1 1 2 3 0 167 2 1 1 2 0011001 'M4'
   p0 5 0 'Zoë' 148 0 14 1 6 0 1 1 0 0
   p1 4 4 'Computer' 314 1 3 4 5 0 0 1 1 5
@@ -2361,10 +2333,7 @@ case 22 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -2373,7 +2342,7 @@ case 22 action 10
   blinking 273 1
   mode 273 0
   server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 23 action 6
+case 25 action 8
   options 1 0 4 0 5 4 350 1 4 3 3 1101000 'M0'
   p2 0 3 'Bob' 36 2 0 1 7 0 0 1 0 1
   p8 4 5 'Long player name' 209 8 14 3 0 0 0 1 0 4
@@ -2396,11 +2365,6 @@ case 23 action 6
   combo 209 2 12
   combo 278 3 7
   combo 280 0 6
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 24 action 7
   options 2 1 1 0 6 3 200 0 3 3 1 0001111 'M2'
   p0 4 0 'Max' 46 0 7 0 9 0 1 1 1 5
   p1 0 0 '' 185 1 0 4 15 0 0 0 1 2
@@ -2427,11 +2391,6 @@ case 24 action 7
   combo 199 2 0
   combo 276 4 5
   combo 282 0 5
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 0 1 0 0 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps -----------------------
-case 25 action 8
   p9 4 5 'Bob' 263 9 0 4 13 0 0 0 0 5
   world 1 0 1 1 stack 26
   check 13 0
@@ -3449,10 +3408,7 @@ case 34 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -3461,7 +3417,7 @@ case 34 action 10
   blinking 273 1
   mode 273 0
   server 0 1 0 0 levels 3 3 forms 2 names 'x' 'My Scenario' bitmaps 000111-----------------
-case 35 action 5
+case 36 action 1
   p3 1 2 '' 375 3 1 1 13 3 0 1 0 1
   p4 4 5 'Computer' 76 4 8 3 12 0 1 1 0 3
   p6 1 4 'Zoë' 138 6 11 0 0 0 0 1 0 2
@@ -3491,11 +3447,6 @@ case 35 action 5
   combo 280 1 3
   combo 283 -1 4
   combo 284 4 3
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 0 1 0 0 levels 3 3 forms 2 names 'x' 'My Scenario' bitmaps 000111-----------------
-case 36 action 1
   p6 5 5 '' 192 6 9 2 0 0 0 1 1 5
   p7 0 2 'Long player name' 249 7 0 3 0 0 0 1 1 0
   p9 0 1 'Computer' 298 9 3 0 18 5 0 0 1 2
@@ -5332,10 +5283,7 @@ case 50 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -7044,10 +6992,7 @@ case 67 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -7812,10 +7757,7 @@ case 72 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -7952,7 +7894,7 @@ case 76 action 6
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 000111-1101111101000100
-case 77 action 18
+case 78 action 10
   p12 1 1 'Computer' 337 12 7 0 0 5 0 0 0 1
   p15 4 2 'Bob' 324 15 6 1 13 0 1 0 1 1
   world 0 1 1 1 stack
@@ -7986,9 +7928,6 @@ case 77 action 18
   combo 287 -1 2
   combo 288 1 0
   edit 'Long player name'
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 000111-1101111101000100
-case 78 action 10
   options 0 1 0 2 6 5 150 0 7 4 3 0000011 'X2'
   p2 5 2 '' 342 2 0 3 2 0 0 0 1 1
   p5 1 4 'Bob' 7 5 14 3 0 0 0 0 0 3
@@ -8512,10 +8451,7 @@ case 78 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -9161,10 +9097,7 @@ case 81 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -10593,10 +10526,7 @@ case 104 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -10649,7 +10579,7 @@ case 105 action 8
   writeunlock
   after 0 1 5 3 4 11 100 3 3 4 2 1111001 'M2'
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 000111-1101101001000000
-case 106 action 18
+case 107 action 0
   p6 2 0 'Zoë' 62 6 11 2 2 0 0 0 1 5
   p9 2 3 'Long player name' 303 9 14 3 2 0 0 0 1 3
   p13 5 5 'Long player name' 332 13 12 3 10 2 0 0 0 1
@@ -10671,10 +10601,6 @@ case 106 action 18
   combo 282 -1 5
   combo 284 0 6
   combo 287 1 5
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 000111-1101101001000000
-case 107 action 0
   p2 3 2 'Zoë' 291 2 3 3 7 0 0 0 0 4
   world 1 0 1 1 stack 26
   check 13 1
@@ -11691,7 +11617,7 @@ case 112 action 4
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 111001-0000001100000000
-case 113 action 5
+case 114 action 2
   p11 1 1 'Long player name' 238 11 11 1 3 0 0 1 1 3
   world 1 0 1 1 stack 26
   check 12 1
@@ -11719,11 +11645,6 @@ case 113 action 5
   combo 276 -1 6
   combo 282 1 0
   combo 284 2 2
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Computer'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 111001-0000001100000000
-case 114 action 2
   p2 3 0 'Long player name' 265 3 3 3 1 0 1 0 1 4
   p6 4 2 'Bob' 130 6 6 1 8 0 0 1 1 2
   p14 3 3 '' 362 14 15 1 13 0 0 0 0 1
@@ -11868,7 +11789,7 @@ case 117 action 4
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 111001-0000001100000000
-case 118 action 2
+case 119 action 14
   p1 2 0 'Zoë' 195 1 7 4 13 0 0 1 0 3
   p9 4 3 'Max' 330 9 9 1 10 0 0 0 0 1
   p10 3 4 '' 276 10 3 1 0 0 0 1 0 2
@@ -11907,11 +11828,6 @@ case 118 action 2
   combo 288 0 6
   list 0 1 'autosave' 'My Scenario'
   names 'x' 'Bob'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'Bob' bitmaps 111001-0000001100000000
-case 119 action 14
   p2 2 4 '' 122 2 7 2 18 0 0 0 1 5
   p5 3 5 'Zoë' 43 5 10 0 6 0 0 0 1 5
   p9 3 3 'Max' 239 10 8 3 1 0 0 0 0 3
@@ -13569,10 +13485,7 @@ case 137 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -15019,7 +14932,7 @@ case 149 action 6
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 111001-0000001100010000
-case 150 action 2
+case 151 action 7
   p1 1 4 '' 283 1 5 2 17 0 1 0 0 2
   p3 3 4 'Bob' 360 3 9 3 13 4 1 1 1 4
   p5 0 0 'Computer' 18 5 2 4 18 0 0 1 1 3
@@ -15048,11 +14961,6 @@ case 150 action 2
   combo 286 -1 7
   combo 289 2 3
   list 3 1 'Bob' 'Game 1' 'Bob' 'Game 1'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Max'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 111001-0000001100010000
-case 151 action 7
   p4 4 5 '' 146 4 15 2 3 0 0 1 1 1
   world 1 0 1 1 stack 26
   check 13 1
@@ -15700,10 +15608,7 @@ case 155 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -16030,7 +15935,7 @@ case 162 action 2
   text 406 'S7082' 1
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 111001-0000001100010000
-case 163 action 4
+case 164 action 12
   options 1 0 5 5 3 0 116 2 3 0 0 1100000 'X4'
   p2 2 4 'Bob' 160 2 6 3 0 0 0 1 1 3
   p3 3 4 'Long player name' 204 4 6 4 4 0 0 1 0 5
@@ -16066,11 +15971,6 @@ case 163 action 4
   combo 287 1 6
   combo 288 4 7
   combo 290 -1 7
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 111001-0000001100010000
-case 164 action 12
   p0 0 0 '' 191 0 3 0 17 0 0 1 0 1
   p8 1 1 'Computer' 6 8 5 3 14 0 0 0 0 1
   p9 1 2 '' 112 9 15 2 0 0 0 1 0 2
@@ -16269,7 +16169,7 @@ case 169 action 7
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 111001-0000001100010000
-case 170 action 5
+case 171 action 12
   p1 5 4 'Zoë' 381 1 11 3 12 5 0 0 1 2
   p3 1 1 'Long player name' 221 3 4 1 14 0 0 0 1 0
   p8 0 1 '' 63 8 9 1 20 0 0 0 0 3
@@ -16309,11 +16209,6 @@ case 170 action 5
   combo 276 2 6
   combo 286 2 6
   list 0 1 'x'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 111001-0000001100010000
-case 171 action 12
   p1 0 3 'Computer' 57 1 13 0 3 4 0 0 0 5
   p3 4 0 '' 312 3 12 4 3 0 0 0 0 4
   p4 2 0 'Bob' 264 4 8 0 15 0 0 1 1 4
@@ -16887,10 +16782,7 @@ case 172 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -17601,10 +17493,7 @@ case 178 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -17858,7 +17747,7 @@ case 185 action 15
   readlock
   readunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'My Scenario' bitmaps 111001-0000001100010000
-case 186 action 0
+case 187 action 6
   p5 3 4 'Max' 370 5 11 4 3 4 0 1 1 4
   p8 4 0 'Computer' 280 8 13 1 10 4 0 0 0 5
   p9 0 0 'Zoë' 275 9 2 2 9 0 0 1 0 2
@@ -17883,11 +17772,6 @@ case 186 action 0
   combo 205 -1 90
   combo 209 0 72
   combo 283 4 5
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Max'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'My Scenario' bitmaps 111001-0000001100010000
-case 187 action 6
   options 1 1 5 1 3 0 50 0 2 1 0 1110100 'X4'
   p0 2 5 'Long player name' 191 0 10 3 12 0 1 1 1 1
   p1 2 5 'Zoë' 176 1 14 4 19 0 0 0 1 3
@@ -17955,7 +17839,7 @@ case 188 action 5
   writeunlock
   after 1 1 5 1 3 0 50 0 2 1 0 1110101 'X4'
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 111001-0000001100010000
-case 189 action 3
+case 190 action 12
   options 0 0 4 1 4 1 50 1 4 0 3 1011110 'M4'
   p4 5 3 'Bob' 224 4 4 4 8 0 0 0 0 1
   p5 2 1 'Long player name' 217 5 11 1 8 4 0 1 0 2
@@ -17993,11 +17877,6 @@ case 189 action 3
   combo 282 -1 0
   combo 283 3 2
   names 'Game 1' 'Bob'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 111001-0000001100010000
-case 190 action 12
   p4 4 0 'Bob' 316 4 1 3 14 4 0 0 0 1
   p5 4 4 'Long player name' 103 5 6 0 17 0 0 1 0 0
   p9 1 4 'Zoë' 270 9 11 3 0 0 0 0 0 5
@@ -18621,10 +18500,7 @@ case 193 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -20745,10 +20621,7 @@ case 212 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -23323,10 +23196,7 @@ case 254 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -25871,10 +25741,7 @@ case 269 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -27593,10 +27460,7 @@ case 282 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -29605,7 +29469,7 @@ case 294 action 4
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'Bob' bitmaps 001101-1001001000001100
-case 295 action 3
+case 297 action 7
   p1 2 2 'Long player name' 215 1 8 0 12 0 0 0 1 2
   p12 1 5 'Long player name' 74 12 7 2 19 0 1 1 1 5
   world 0 1 1 1 stack 26 4
@@ -29634,11 +29498,6 @@ case 295 action 3
   combo 283 -1 0
   combo 287 2 4
   list 2 0 'Game 1' 'My Scenario' 'autosave' 'autosave'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'Bob' bitmaps 001101-1001001000001100
-case 296 action 3
   options 2 0 0 5 2 0 151 0 7 3 3 0010101 'M2'
   p2 2 2 'Long player name' 33 2 3 1 1 0 0 0 0 3
   p3 1 5 '' 352 3 15 1 17 5 0 1 0 5
@@ -29664,11 +29523,6 @@ case 296 action 3
   combo 276 -1 0
   combo 280 0 5
   combo 289 0 0
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 0 names 'Game 1' 'Bob' bitmaps 001101-1001001000001100
-case 297 action 7
   p5 2 1 'Max' 109 5 0 4 17 0 0 0 1 3
   p8 2 5 'Bob' 83 8 0 1 8 0 0 0 0 0
   p9 2 5 'Bob' 266 9 5 0 15 0 0 0 1 3
@@ -30025,7 +29879,7 @@ case 306 action 7
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 001101-1001001000001100
-case 307 action 18
+case 308 action 12
   p0 2 0 '' 371 0 4 2 12 0 1 0 1 2
   p11 1 5 'Zoë' 342 11 3 2 11 0 1 1 1 1
   world 0 1 1 1 stack 26 4
@@ -30049,9 +29903,6 @@ case 307 action 18
   combo 287 0 0
   combo 289 4 4
   names 'Game 1' 'Bob'
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'Bob' bitmaps 001101-1001001000001100
-case 308 action 12
   p1 2 2 'Long player name' 357 1 12 1 7 0 0 0 1 2
   p2 1 0 'Max' 35 2 10 2 13 0 1 0 0 2
   p6 3 1 'Long player name' 5 6 6 3 10 0 0 1 0 5
@@ -30396,7 +30247,7 @@ case 315 action 1
   text 406 'S7082' 1
   writeunlock
   server 1 1 0 1 levels 0 0 forms 3 names 'Game 1' 'Bob' bitmaps 001101-1001001000001100
-case 316 action 18
+case 317 action 0
   options 1 1 4 0 1 2 577 2 5 2 2 0010010 'M4'
   p3 4 5 'Bob' 72 3 0 3 17 0 0 0 1 3
   p6 0 5 'Bob' 332 6 2 1 20 0 0 1 0 5
@@ -30432,10 +30283,6 @@ case 316 action 18
   combo 280 2 2
   combo 282 0 1
   combo 284 1 5
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 0 0 forms 3 names 'Game 1' 'Bob' bitmaps 001101-1001001000001100
-case 317 action 0
   p6 1 1 'Long player name' 150 6 13 0 15 5 0 1 0 1
   p7 4 5 'Max' 261 7 10 1 18 0 0 1 0 2
   p9 2 3 'Max' 289 9 4 1 17 0 0 0 1 5
@@ -31938,10 +31785,7 @@ case 329 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -33024,10 +32868,7 @@ case 339 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -35016,7 +34857,7 @@ case 356 action 6
   writelock
   writeunlock
   server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'My Scenario' bitmaps 010100-0011001100010000
-case 357 action 3
+case 358 action 8
   options 2 1 3 0 4 5 100 1 0 3 3 1110111 'X1'
   p0 5 4 'Bob' 259 0 11 2 20 0 1 0 0 0
   p12 4 3 'Max' 304 12 12 1 7 0 0 1 0 1
@@ -35043,11 +34884,6 @@ case 357 action 3
   combo 275 1 7
   combo 288 -1 7
   names 'x' 'My Scenario'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Computer'
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 0 names 'x' 'My Scenario' bitmaps 010100-0011001100010000
-case 358 action 8
   options 1 1 3 3 4 4 300 3 1 3 1 1110011 'M1'
   p7 1 2 'Computer' 337 7 13 1 4 0 0 0 1 5
   p8 2 0 '' 244 8 14 4 2 0 0 1 0 4
@@ -36054,10 +35890,7 @@ case 373 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -40358,10 +40191,7 @@ case 430 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -40915,10 +40745,7 @@ case 432 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -43242,10 +43069,7 @@ case 459 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -43847,10 +43671,7 @@ case 462 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -44894,10 +44715,7 @@ case 475 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -47138,7 +46956,7 @@ case 498 action 1
   readunlock
   after 1 1 1 3 2 5 350 0 0 2 4 0010010 'M3'
   server 1 1 0 1 levels 3 3 forms 1 names 'Game 1' 'Bob' bitmaps 010001-0100100100100001
-case 499 action 2
+case 500 action 4
   p0 4 2 '' 224 0 4 3 18 0 1 0 1 3
   p7 3 3 'Bob' 45 7 0 1 9 0 0 0 1 3
   p10 0 5 'Max' 307 10 0 1 20 0 0 0 0 4
@@ -47169,11 +46987,6 @@ case 499 action 2
   combo 283 2 2
   combo 287 2 1
   combo 290 4 5
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Computer: Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 1 names 'Game 1' 'Bob' bitmaps 010001-0100100100100001
-case 500 action 4
   p4 4 3 'Bob' 120 4 10 4 8 0 0 0 0 2
   p5 2 5 'Max' 17 5 11 1 19 2 1 1 1 1
   p12 1 0 'Zoë' 34 12 3 1 18 0 0 0 0 1
@@ -47818,10 +47631,7 @@ case 503 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -48550,7 +48360,7 @@ case 509 action 3
   postaction remove 254
   closeform 999
   server 1 1 0 1 levels 3 3 forms 1 names 'Game 1' 'Bob' bitmaps 010001-0100100100100001
-case 510 action 0
+case 511 action 5
   p0 1 3 'Zoë' 222 0 5 2 7 0 0 0 1 4
   p2 3 5 'Bob' 54 2 5 2 13 2 1 0 0 4
   p8 5 4 '' 348 9 4 0 20 0 0 0 1 4
@@ -48580,11 +48390,6 @@ case 510 action 0
   combo 197 2 0
   combo 209 2 152
   combo 275 1 7
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 1 names 'Game 1' 'Bob' bitmaps 010001-0100100100100001
-case 511 action 5
   options 3 0 3 0 4 1 200 1 3 1 1 0100111 'X3'
   p6 2 5 'Max' 198 6 9 0 13 0 0 1 1 1
   p9 2 5 'Long player name' 126 9 5 1 3 5 0 1 0 1
@@ -51725,10 +51530,7 @@ case 539 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -52059,7 +51861,7 @@ case 549 action 4
   writeunlock
   after 3 0 1 0 6 0 150 3 5 2 3 1010111 'M1'
   server 1 1 0 1 levels 3 3 forms 0 names 'Game 1' 'Bob' bitmaps 010001-1101101011111111
-case 550 action 8
+case 552 action 3
   p3 4 5 'Zoë' 232 3 6 2 19 0 0 0 1 1
   p12 3 3 'Bob' 273 12 7 1 0 2 0 0 0 3
   p15 0 2 'Bob' 132 15 6 1 5 0 0 0 1 1
@@ -52082,11 +51884,6 @@ case 550 action 8
   list 0 0
   edit 'Max'
   names 'Game 1' 'Bob'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Max'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 0 names 'Game 1' 'Bob' bitmaps 010001-1101101011111111
-case 551 action 4
   options 1 1 0 2 6 5 300 8 0 0 2 0000011 'M2'
   p4 0 3 'Computer' 19 4 0 0 15 0 1 0 0 0
   p8 3 4 'Max' 32 8 6 2 3 0 0 1 1 2
@@ -52121,11 +51918,6 @@ case 551 action 4
   combo 276 2 4
   combo 280 3 3
   combo 284 1 7
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Max'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 2 names 'Game 1' 'Bob' bitmaps 010001-1101101011111111
-case 552 action 3
   options 0 1 3 3 3 3 300 2 0 1 1 1111010 'M2'
   p0 0 3 'Long player name' 57 0 1 1 16 0 1 1 1 3
   p4 0 4 'Bob' 376 4 5 0 20 1 0 1 1 3
@@ -52822,10 +52614,7 @@ case 557 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -56093,10 +55882,7 @@ case 595 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -56812,10 +56598,7 @@ case 601 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -58258,7 +58041,7 @@ case 616 action 4
   writeunlock
   after 0 0 4 5 5 5 150 1 3 2 0 0100011 'M2'
   server 1 1 0 1 levels 1 1 forms 0 names 'x' 'Bob' bitmaps 010000-0000100001100010
-case 617 action 5
+case 618 action 3
   p0 2 3 '' 359 0 1 2 16 0 1 0 0 1
   p1 0 0 'Long player name' 291 1 3 1 19 3 0 0 1 3
   p7 4 4 'Long player name' 247 7 7 1 3 0 0 0 0 2
@@ -58284,10 +58067,6 @@ case 617 action 5
   combo 205 1 225
   combo 287 0 7
   combo 288 0 1
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 0 names 'x' 'Bob' bitmaps 010000-0000100001100010
-case 618 action 3
   options 2 0 1 1 4 3 350 0 5 1 0 1010100 'M4'
   p1 0 0 'Max' 340 1 5 4 9 5 0 1 1 4
   p3 0 4 'Computer' 30 3 14 4 6 0 0 1 1 1
@@ -60774,7 +60553,7 @@ case 642 action 2
   writelock
   writeunlock
   server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'Bob' bitmaps 011010-0000100100011110
-case 643 action 18
+case 644 action 0
   options 0 0 5 4 5 2 300 0 0 3 0 1010111 'M3'
   p1 2 5 'Long player name' 226 1 10 4 13 0 0 0 1 4
   world 1 0 0 0 stack
@@ -60809,10 +60588,6 @@ case 643 action 18
   combo 284 1 4
   combo 287 1 3
   combo 290 -1 4
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'Bob' bitmaps 011010-0000100100011110
-case 644 action 0
   p4 1 5 'Zoë' 394 4 10 2 20 0 0 1 0 0
   p7 1 4 'Bob' 375 7 9 3 17 0 0 0 1 5
   p9 4 3 '' 253 9 10 0 8 0 0 0 0 2
@@ -64134,10 +63909,7 @@ case 679 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -66054,7 +65826,7 @@ case 690 action 11
   blinking 273 1
   mode 273 0
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 000001-0011000001011010
-case 691 action 4
+case 692 action 12
   p1 2 3 'Long player name' 308 1 13 2 7 1 0 1 1 2
   p2 1 2 'Computer' 100 2 10 1 0 0 0 1 1 3
   p3 0 0 'Zoë' 192 3 10 1 16 0 1 1 0 1
@@ -66081,11 +65853,6 @@ case 691 action 4
   combo 136 9 960
   combo 287 0 0
   edit 'Bob'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Max: Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 000001-0011000001011010
-case 692 action 12
   options 0 1 3 4 6 3 150 1 5 4 0 0110000 'M0'
   p0 2 5 '' 319 0 5 3 16 1 1 1 1 5
   p6 1 5 'Bob' 394 6 9 1 2 0 0 0 0 5
@@ -66157,7 +65924,7 @@ case 693 action 1
   trigger 404 1004 class EEUIELELoadSavedGame
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 000001-0011000001011010
-case 694 action 8
+case 695 action 8
   p7 4 5 '' 288 7 14 4 15 0 0 0 1 3
   world 1 0 0 1 stack 26
   check 18 0
@@ -66193,11 +65960,6 @@ case 694 action 8
   combo 290 1 6
   list 0 0 'Game 1' 'Game 1' 'My Scenario'
   names 'Game 1' 'Bob'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Max: Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 000001-0011000001011010
-case 695 action 8
   p3 1 0 'Bob' 374 3 6 1 10 0 0 1 1 5
   p5 1 5 'Max' 363 5 8 2 11 0 0 0 0 4
   p9 4 0 'Computer' 24 9 14 3 0 0 0 1 1 1
@@ -68064,10 +67826,7 @@ case 709 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -68111,7 +67870,7 @@ case 710 action 1
   send 255 255
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 000001-1111111011000110
-case 711 action 6
+case 712 action 12
   options 3 1 5 0 2 0 305 3 6 3 4 1110010 'X1'
   p7 0 4 'Zoë' 378 7 11 2 10 0 0 0 0 3
   p13 3 2 'Long player name' 337 13 8 4 17 0 0 0 1 5
@@ -68136,11 +67895,6 @@ case 711 action 6
   combo 203 4 0
   combo 281 4 4
   combo 290 3 4
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 000001-1111111011000110
-case 712 action 12
   p1 0 5 'Zoë' 26 1 10 0 0 0 1 1 1 2
   p2 2 2 'Bob' 217 2 4 2 2 0 0 0 1 5
   p7 0 3 'Zoë' 365 7 10 1 4 0 0 0 0 4
@@ -68765,10 +68519,7 @@ case 715 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -68777,7 +68528,7 @@ case 715 action 9
   blinking 273 1
   mode 273 0
   server 1 1 0 1 levels 1 1 forms 2 names 'x' 'Bob' bitmaps 000001-1111111011000110
-case 716 action 7
+case 717 action 3
   p1 2 3 '' 300 1 15 2 17 5 0 0 1 2
   p3 2 4 'Max' 280 3 4 1 13 0 0 0 1 2
   p5 2 4 'Long player name' 305 5 14 1 17 0 1 0 0 0
@@ -68806,11 +68557,6 @@ case 716 action 7
   combo 276 2 7
   combo 279 1 0
   list 0 0
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'x' 'Bob' bitmaps 000001-1111111011000110
-case 717 action 3
   p2 3 4 'Zoë' 59 2 15 2 0 0 0 1 0 3
   p3 3 4 'Max' 103 3 5 2 3 0 0 1 1 1
   p13 0 1 '' 242 13 15 3 14 0 0 1 1 5
@@ -70362,10 +70108,7 @@ case 732 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -71204,10 +70947,7 @@ case 740 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -71970,10 +71710,7 @@ case 746 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -72505,10 +72242,7 @@ case 747 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -72650,7 +72384,7 @@ case 751 action 3
   writeunlock
   after 1 1 1 5 3 1 200 1 6 2 3 0000111 'M0'
   server 1 1 0 1 levels 2 2 forms 2 names 'x' 'Bob' bitmaps 000001-1111111011000110
-case 752 action 18
+case 753 action 3
   p2 4 0 'Long player name' 153 2 0 0 7 0 0 0 1 0
   p3 5 5 'Computer' 238 3 0 0 18 4 1 0 0 0
   p7 0 1 'Long player name' 249 7 10 0 18 0 0 1 0 5
@@ -72679,9 +72413,6 @@ case 752 action 18
   combo 283 4 2
   combo 286 4 1
   combo 290 2 0
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 2 2 forms 2 names 'x' 'Bob' bitmaps 000001-1111111011000110
-case 753 action 3
   options 2 0 4 2 3 -1 0 1 4 1 3 0011001 'M1'
   p1 3 3 'Max' 13 1 0 4 1 0 0 0 1 5
   p4 4 1 'Computer' 323 4 0 4 12 0 0 0 0 2
@@ -73978,10 +73709,7 @@ case 754 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -76648,10 +76376,7 @@ case 784 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -76660,7 +76385,7 @@ case 784 action 9
   blinking 273 1
   mode 273 0
   server 1 1 0 1 levels 2 2 forms 1 names 'Game 1' 'Bob' bitmaps 001110-1001001110100000
-case 785 action 18
+case 786 action 6
   options 0 0 0 5 6 1 47 0 4 4 2 1011101 'M3'
   p1 3 1 'Computer' 98 1 1 3 6 0 1 0 0 5
   p2 1 4 '' 364 2 11 4 11 0 0 0 0 0
@@ -76690,9 +76415,6 @@ case 785 action 18
   combo 289 3 1
   list 0 1 'Zoë' 'Game 1'
   edit 'Long player name'
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 2 2 forms 1 names 'Game 1' 'Bob' bitmaps 001110-1001001110100000
-case 786 action 6
   p2 1 3 'Computer' 142 2 13 3 0 0 0 0 1 2
   p5 4 5 'Computer' 106 5 13 1 9 0 0 1 1 3
   p8 4 1 '' 194 8 9 0 11 2 0 1 0 1
@@ -77640,10 +77362,7 @@ case 795 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -80197,10 +79916,7 @@ case 813 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -82847,10 +82563,7 @@ case 831 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -83409,10 +83122,7 @@ case 833 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -84015,10 +83725,7 @@ case 836 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -85360,7 +85067,7 @@ case 872 action 7
   writeunlock
   after 2 1 3 1 1 5 0 2 2 2 2 0101111 'M3'
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'My Scenario' bitmaps 001100-1001101000101011
-case 873 action 18
+case 874 action 15
   options 1 1 2 3 0 1 154 6 0 4 1 1001000 'M0'
   p2 0 3 'Zoë' 295 2 7 3 8 4 0 0 0 1
   p10 0 4 'Bob' 354 10 5 3 16 0 0 0 0 1
@@ -85384,10 +85091,6 @@ case 873 action 18
   combo 181 0 390
   combo 277 0 7
   combo 280 -1 5
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'My Scenario' bitmaps 001100-1001101000101011
-case 874 action 15
   options 2 0 0 3 4 4 250 1 2 0 2 0100111 'M0'
   p1 1 5 'Max' 31 1 1 3 4 3 0 0 0 4
   p2 0 4 'Zoë' 332 2 15 4 14 5 0 0 1 2
@@ -85565,7 +85268,7 @@ case 877 action 6
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 3 names 'x' 'My Scenario' bitmaps 001100-1001101000101011
-case 878 action 0
+case 879 action 4
   p1 4 5 '' 77 1 5 4 0 0 0 0 1 5
   p6 3 2 'Max' 108 6 9 0 20 1 0 1 1 1
   p7 0 2 'Zoë' 34 7 15 0 8 0 0 1 0 0
@@ -85595,11 +85298,6 @@ case 878 action 0
   combo 282 2 7
   combo 283 3 2
   combo 288 1 6
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 001100-1001101000101011
-case 879 action 4
   p1 0 0 '' 199 1 12 1 11 0 0 1 0 2
   p3 0 4 'Zoë' 44 3 6 0 8 0 0 0 1 3
   p4 3 2 'Computer' 184 4 13 1 18 3 0 0 0 1
@@ -86563,10 +86261,7 @@ case 891 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -87617,10 +87312,7 @@ case 904 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -87697,7 +87389,7 @@ case 906 action 8
   writeunlock
   after 1 0 4 2 2 2 100 0 1 4 3 0000010 'M0'
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 010010-1001101000101011
-case 907 action 18
+case 908 action 3
   p1 3 2 '' 329 1 0 2 13 0 0 0 1 5
   p4 2 1 'Bob' 36 4 12 2 18 0 0 0 0 2
   p6 0 2 'Computer' 298 6 5 1 17 3 0 0 0 0
@@ -87729,9 +87421,6 @@ case 907 action 18
   combo 285 0 2
   combo 288 2 5
   edit 'Computer'
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 010010-1001101000101011
-case 908 action 3
   p0 2 1 'Bob' 351 0 7 1 0 0 1 1 1 2
   p5 1 1 'Long player name' 382 5 11 4 7 0 0 1 1 5
   world 1 0 1 1 stack 26
@@ -89035,7 +88724,7 @@ case 920 action 14
   text 296 'S33170' 1
   readunlock
   server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 010010-1000010010010000
-case 921 action 18
+case 922 action 1
   options 1 1 2 3 1 2 350 1 6 4 3 1111110 'M4'
   p5 3 1 'Zoë' 146 5 15 3 2 0 0 1 1 1
   p12 5 0 'Long player name' 177 12 1 1 1 0 0 0 0 1
@@ -89062,10 +88751,6 @@ case 921 action 18
   combo 275 4 6
   combo 282 -1 6
   combo 284 1 1
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 010010-1000010010010000
-case 922 action 1
   p1 2 1 'Long player name' 166 2 11 2 5 0 0 0 0 1
   p4 1 0 'Long player name' 384 4 3 4 3 4 0 1 0 4
   p12 1 5 'Max' 99 12 10 4 1 0 0 0 0 2
@@ -89205,7 +88890,7 @@ case 925 action 2
   writeunlock
   a10 1 3 'Long player name' 73 10 9 3 2 0 0 0 1 3
   server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 010010-1000010010010000
-case 926 action 18
+case 927 action 3
   options 3 1 4 2 2 3 150 0 0 2 0 1011101 'X3'
   p1 1 5 'Bob' 70 1 5 3 18 0 0 0 0 5
   p2 0 0 '' 96 2 15 4 3 0 0 0 0 0
@@ -89238,9 +88923,6 @@ case 926 action 18
   combo 281 -1 0
   combo 290 0 0
   list 0 1 'My Scenario'
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 010010-1000010010010000
-case 927 action 3
   p1 1 3 'Bob' 354 1 1 4 18 0 0 1 0 5
   p3 5 3 'Zoë' 74 3 5 3 10 4 0 1 1 3
   p6 5 3 'Long player name' 317 6 9 2 4 0 1 0 1 5
@@ -92060,7 +91742,7 @@ case 941 action 15
   mode 255 0
   readunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 111100-1001101001100110
-case 942 action 0
+case 943 action 16
   options 1 1 4 2 2 5 378 2 1 1 3 0100001 'M4'
   p0 2 0 'Computer' 52 0 4 4 8 0 1 1 1 4
   p2 2 0 'Max' 311 2 0 0 4 0 0 0 1 3
@@ -92082,11 +91764,6 @@ case 942 action 0
   combo 136 10 1340
   combo 185 0 7
   combo 191 3 0
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Long player name: Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 111100-1001101001100110
-case 943 action 16
   p1 0 1 '' 393 1 1 4 12 0 1 1 1 1
   p5 3 4 'Max' 312 5 5 2 8 4 0 1 1 5
   p6 0 4 'Long player name' 62 6 11 0 20 0 0 1 0 2
@@ -92218,7 +91895,7 @@ case 943 action 16
   groupenable 1
   readunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 111100-1001101001100110
-case 944 action 18
+case 945 action 1
   p1 4 2 'Bob' 398 1 3 4 14 1 0 0 1 0
   p4 3 5 '' 166 4 1 4 15 1 1 0 1 1
   p5 2 5 'Max' 168 5 15 3 7 5 0 0 0 3
@@ -92248,9 +91925,6 @@ case 944 action 18
   combo 279 1 4
   combo 280 4 1
   combo 284 0 0
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'My Scenario' bitmaps 111100-1001101001100110
-case 945 action 1
   p0 1 5 'Computer' 154 0 14 1 14 0 1 0 0 3
   p3 2 1 'Bob' 197 3 11 4 17 0 0 0 0 1
   p6 0 0 'Max' 344 6 10 1 13 0 0 0 1 5
@@ -93598,10 +93272,7 @@ case 966 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -94240,10 +93911,7 @@ case 970 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -94773,10 +94441,7 @@ case 971 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -96312,7 +95977,7 @@ case 989 action 3
   writeunlock
   a10 1 1 'Computer' 150 10 7 0 11 0 0 0 1 2
   server 1 1 0 1 levels 3 3 forms 0 names 'Game 1' 'My Scenario' bitmaps 110001-0100000000000000
-case 990 action 4
+case 991 action 5
   options 2 0 1 3 6 0 150 0 2 0 2 1111000 'X4'
   p0 5 2 'Zoë' 199 0 2 1 3 0 1 1 0 1
   p1 1 3 'Bob' 64 1 13 3 14 1 0 0 0 3
@@ -96341,11 +96006,6 @@ case 990 action 4
   combo 288 1 5
   combo 290 -1 0
   names 'Game 1' 'Bob'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Max'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 0 names 'Game 1' 'Bob' bitmaps 110001-0100000000000000
-case 991 action 5
   p12 0 5 'Max' 13 12 0 1 5 0 0 0 1 3
   p15 2 1 'Bob' 195 15 0 1 8 0 0 0 0 0
   world 1 0 1 0 stack
@@ -96933,10 +96593,7 @@ case 993 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -97646,10 +97303,7 @@ case 999 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -97721,7 +97375,7 @@ case 1001 action 0
   writeunlock
   after 1 1 4 1 4 3 250 5 1 4 1 1111010 'X3'
   server 1 1 0 1 levels 3 3 forms 1 names 'x' 'My Scenario' bitmaps 110001-0100000000000000
-case 1002 action 18
+case 1004 action 7
   p2 2 1 'Zoë' 375 2 11 3 6 0 0 0 0 2
   p6 4 3 'Zoë' 16 6 10 0 3 0 0 0 0 1
   p10 5 3 'Long player name' 208 10 9 1 12 0 0 1 1 2
@@ -97744,9 +97398,6 @@ case 1002 action 18
   combo 287 0 6
   combo 288 1 7
   combo 290 2 7
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 3 3 forms 1 names 'x' 'My Scenario' bitmaps 110001-0100000000000000
-case 1003 action 8
   p1 0 0 'Zoë' 247 1 11 4 5 0 0 1 0 5
   p9 4 5 'Max' 222 9 13 1 0 0 0 0 0 2
   p11 0 0 '' 40 11 7 4 7 0 0 0 0 0
@@ -97776,10 +97427,6 @@ case 1003 action 8
   combo 207 1 288
   combo 278 1 6
   combo 286 -1 6
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 1 names 'x' 'My Scenario' bitmaps 110001-0100000000000000
-case 1004 action 7
   options 0 0 4 3 1 2 289 1 6 0 3 0011010 'X4'
   p0 0 0 'Computer' 218 0 13 0 7 0 1 0 0 0
   p7 2 4 'Long player name' 318 7 11 2 0 0 0 0 0 5
@@ -98584,10 +98231,7 @@ case 1010 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -99222,10 +98866,7 @@ case 1013 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -99884,10 +99525,7 @@ case 1018 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -100922,7 +100560,7 @@ case 1026 action 7
   writeunlock
   after 0 1 0 2 1 9 50 4 5 4 0 0011010 'M4'
   server 1 1 0 1 levels 4 4 forms 0 names 'x' 'Bob' bitmaps 100100-1011000000010010
-case 1027 action 18
+case 1028 action 3
   p3 1 2 '' 233 3 0 3 1 0 0 0 1 1
   p6 2 3 'Max' 244 6 12 3 2 0 0 0 0 2
   p8 0 4 'Computer' 378 8 5 3 5 2 0 0 0 0
@@ -100949,9 +100587,6 @@ case 1027 action 18
   combo 277 3 3
   combo 278 2 4
   combo 281 2 3
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 4 4 forms 0 names 'x' 'Bob' bitmaps 100100-1011000000010010
-case 1028 action 3
   options 1 0 1 5 0 2 100 2 3 3 2 1110111 'M4'
   p2 0 5 'Long player name' 54 2 3 0 6 0 0 1 1 1
   p9 5 0 'Zoë' 37 9 5 3 17 0 0 0 0 5
@@ -101687,10 +101322,7 @@ case 1034 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -102482,10 +102114,7 @@ case 1043 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -103856,10 +103485,7 @@ case 1052 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -104421,10 +104047,7 @@ case 1054 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -105366,10 +104989,7 @@ case 1063 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -107116,10 +106736,7 @@ case 1074 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -108483,7 +108100,7 @@ case 1096 action 6
   writeunlock
   after 0 1 3 5 3 4 681 6 0 3 4 0100001 'M0'
   server 1 0 0 1 levels 4 4 forms 1 names 'x' 'Bob' bitmaps 111101-1101001111000101
-case 1097 action 2
+case 1098 action 12
   p0 1 5 'Long player name' 381 0 14 2 0 0 1 1 1 4
   p2 0 4 'Bob' 255 2 1 1 10 1 0 1 1 0
   p3 1 3 'Computer' 263 3 6 3 17 0 0 1 0 4
@@ -108511,11 +108128,6 @@ case 1097 action 2
   combo 290 0 4
   list 0 0 'Game 1'
   names 'Game 1' 'My Scenario'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Computer'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'My Scenario' bitmaps 111101-1101001111000101
-case 1098 action 12
   p6 2 1 'Max' 209 6 4 2 1 0 0 0 1 5
   p9 3 3 'Computer' 87 9 4 1 20 0 0 0 0 2
   p10 1 3 'Max' 174 10 9 4 11 0 0 0 1 3
@@ -108695,7 +108307,7 @@ case 1100 action 6
   mode 11 0
   writeunlock
   server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'My Scenario' bitmaps 001000-1101001111000101
-case 1101 action 4
+case 1102 action 6
   p3 0 1 'Computer' 74 3 9 3 0 0 0 0 0 2
   p5 4 2 'Zoë' 212 5 3 4 0 0 0 1 0 0
   p6 0 4 'Computer' 234 6 2 3 8 0 0 0 0 5
@@ -108729,11 +108341,6 @@ case 1101 action 4
   combo 205 3 415
   combo 275 0 5
   combo 284 1 2
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Computer'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'My Scenario' bitmaps 001000-1101001111000101
-case 1102 action 6
   p8 5 3 'Long player name' 168 8 8 1 2 5 0 0 0 1
   world 1 0 0 0 stack 26
   check 13 0
@@ -109364,7 +108971,7 @@ case 1105 action 7
   writelock
   writeunlock
   server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'My Scenario' bitmaps 001000-1101001111000101
-case 1106 action 1
+case 1107 action 2
   p0 4 2 'Long player name' 317 0 5 4 9 4 1 0 0 0
   p1 4 4 'Max' 17 1 12 0 0 0 1 0 1 5
   p3 4 2 'Zoë' 110 3 11 0 10 0 0 0 1 5
@@ -109389,11 +108996,6 @@ case 1106 action 1
   combo 177 4 420
   combo 280 1 6
   combo 284 1 5
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'My Scenario' bitmaps 001000-1101001111000101
-case 1107 action 2
   p5 4 1 'Long player name' 148 5 2 4 7 0 0 0 1 1
   p14 3 5 'Bob' 269 14 3 1 9 0 0 0 0 1
   world 0 1 0 1 stack 26
@@ -110851,10 +110453,7 @@ case 1110 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -110954,7 +110553,7 @@ case 1112 action 8
   writeunlock
   after 1 0 4 4 5 0 350 3 3 0 0 0101101 'M0'
   server 1 0 0 1 levels 4 4 forms 0 names 'x' 'Bob' bitmaps 001000-0000101010001110
-case 1113 action 7
+case 1115 action 2
   p7 5 2 'Zoë' 309 7 5 4 1 0 0 0 0 1
   p13 0 5 'Max' 271 13 1 4 20 5 0 0 0 2
   p14 3 4 'Zoë' 348 14 15 0 10 3 0 0 1 2
@@ -110982,11 +110581,6 @@ case 1113 action 7
   combo 209 3 340
   combo 277 3 1
   list 0 1 'x'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 0 names 'x' 'Bob' bitmaps 001000-0000101010001110
-case 1114 action 2
   p4 3 5 'Computer' 39 4 14 4 9 0 0 0 0 4
   p13 1 2 'Computer' 46 14 2 2 5 0 0 0 1 3
   p14 2 5 '' 212 14 8 4 9 0 0 0 1 5
@@ -111011,11 +110605,6 @@ case 1114 action 2
   combo 201 1 0
   combo 209 1 340
   combo 282 -1 1
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 0 names 'x' 'Bob' bitmaps 001000-0000101010001110
-case 1115 action 2
   p0 2 3 'Computer' 357 0 5 2 2 0 0 0 0 3
   p2 3 3 'Computer' 172 2 9 4 17 4 0 1 0 1
   p6 0 0 '' 340 6 4 0 10 0 0 1 0 5
@@ -111985,7 +111574,7 @@ case 1118 action 6
   a1 0 1 'Long player name' 295 1 2 2 20 0 0 0 1 3
   a4 3 1 'Long player name' 201 4 6 1 0 0 1 0 0 0
   server 1 0 0 1 levels 4 4 forms 1 names 'x' 'My Scenario' bitmaps 001110-0000000000011100
-case 1119 action 18
+case 1120 action 0
   options 2 1 4 0 6 5 350 0 4 3 1 1100110 'X2'
   p3 4 5 'Bob' 85 3 8 3 9 0 0 0 1 1
   p6 1 1 'Computer' 235 6 8 1 20 0 0 0 0 2
@@ -112017,10 +111606,6 @@ case 1119 action 18
   combo 207 1 340
   combo 285 0 3
   edit ''
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 0 0 1 levels 4 4 forms 1 names 'x' 'My Scenario' bitmaps 001110-0000000000011100
-case 1120 action 0
   p5 5 1 'Computer' 19 5 9 1 14 0 0 0 1 4
   p15 1 4 '' 218 15 11 2 18 0 0 0 0 5
   world 1 0 1 0 stack 26
@@ -112050,7 +111635,7 @@ case 1120 action 0
   writelock
   writeunlock
   server 1 0 0 1 levels 4 4 forms 1 names 'x' 'My Scenario' bitmaps 001110-0000000000011100
-case 1121 action 18
+case 1122 action 16
   p4 0 0 'Long player name' 71 4 12 1 16 0 0 0 0 5
   p15 2 1 'Computer' 256 15 12 0 7 0 0 1 0 3
   world 1 0 1 1 stack 26
@@ -112078,9 +111663,6 @@ case 1121 action 18
   combo 284 2 3
   list 0 0 'Zoë' 'My Scenario'
   edit 'Long player name'
- focus class EEUIELEChatKeyboardFocus
-  server 1 0 0 1 levels 4 4 forms 1 names 'x' 'My Scenario' bitmaps 001110-0000000000011100
-case 1122 action 16
   p0 4 5 '' 329 0 8 4 12 0 1 1 1 2
   p5 4 1 'Computer' 366 5 13 3 18 0 0 0 0 5
   p6 2 4 'Zoë' 8 6 7 1 11 0 0 0 0 0
@@ -113684,7 +113266,7 @@ case 1143 action 2
   writeunlock
   after 1 0 5 0 0 0 300 2 3 3 2 1000010 'M0'
   server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'Bob' bitmaps 001110-0000000000011100
-case 1144 action 0
+case 1145 action 8
   p2 3 0 'Long player name' 397 2 15 1 7 0 1 1 0 4
   p11 0 5 'Max' 250 11 5 0 15 0 0 0 1 3
   p12 0 5 'Long player name' 340 12 14 2 5 0 0 1 1 4
@@ -113715,11 +113297,6 @@ case 1144 action 0
   combo 281 2 6
   combo 288 1 3
   edit 'Long player name'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Bob: Long player name'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 1 names 'Game 1' 'Bob' bitmaps 001110-0000000000011100
-case 1145 action 8
   p3 2 2 'Zoë' 239 3 9 3 9 3 0 1 0 1
   p4 2 1 'Computer' 4 4 0 4 8 0 0 1 0 5
   p6 0 0 'Zoë' 194 6 3 3 0 0 0 1 0 2
@@ -116230,7 +115807,7 @@ case 1185 action 0
   writelock
   writeunlock
   server 1 0 0 1 levels 4 4 forms 2 names 'x' 'Bob' bitmaps 001110-0000100001011100
-case 1186 action 1
+case 1187 action 3
   p0 4 4 '' 69 0 7 0 7 0 0 1 0 0
   p9 2 3 'Bob' 2 9 13 1 7 0 0 0 1 1
   p10 1 5 'Long player name' 44 10 6 4 0 4 0 1 1 2
@@ -116255,10 +115832,6 @@ case 1186 action 1
   combo 205 3 440
   combo 279 -1 6
   combo 282 0 2
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 2 names 'x' 'Bob' bitmaps 001110-0000100001011100
-case 1187 action 3
   p0 1 3 'Bob' 187 0 14 0 7 0 1 0 0 1
   p2 1 4 'Long player name' 86 2 8 1 1 0 0 1 0 1
   p6 1 3 'Long player name' 299 6 2 2 14 0 0 0 1 2
@@ -116327,7 +115900,7 @@ case 1188 action 15
   readlock
   readunlock
   server 1 0 0 1 levels 4 4 forms 2 names 'x' 'Bob' bitmaps 001110-0000100001011100
-case 1189 action 3
+case 1190 action 17
   options 2 0 4 2 2 14 206 1 7 2 4 0010000 'M0'
   p2 0 1 'Long player name' 399 2 15 1 0 0 0 0 0 5
   p7 2 0 'Computer' 25 7 10 2 7 0 0 0 1 0
@@ -116357,11 +115930,6 @@ case 1189 action 3
   combo 209 0 352
   combo 286 -1 3
   list 1 1 'autosave' 'My Scenario'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Bob: Computer'
-  deletetext 9
-  server 1 0 0 1 levels 4 4 forms 2 names 'x' 'Bob' bitmaps 001110-0000100001011100
-case 1190 action 17
   options 0 1 5 5 2 3 150 2 6 2 4 1110111 'M0'
   p0 5 3 'Long player name' 300 0 12 4 18 5 1 0 0 5
   p8 1 3 'Computer' 233 8 12 4 9 0 0 0 1 5
@@ -116943,10 +116511,7 @@ case 1192 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -117049,7 +116614,7 @@ case 1194 action 14
   text 298 'S33170' 1
   readunlock
   server 1 1 0 1 levels 4 4 forms 2 names 'x' 'Bob' bitmaps 001110-0000100001011101
-case 1195 action 18
+case 1196 action 2
   options 0 0 3 3 5 5 350 0 4 1 1 1001011 'X2'
   p6 4 1 'Bob' 177 6 7 2 9 0 0 0 0 5
   p9 1 4 'Max' 132 9 6 4 5 0 0 0 1 1
@@ -117075,10 +116640,6 @@ case 1195 action 18
   combo 278 4 4
   combo 290 1 2
   list 1 1 'Game 1' 'Bob' 'autosave' 'My Scenario'
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 4 4 forms 2 names 'x' 'Bob' bitmaps 001110-0000100001011101
-case 1196 action 2
   p1 0 1 'Long player name' 144 1 9 2 15 5 0 1 1 2
   p2 4 4 'Bob' 336 2 6 4 0 0 0 1 1 5
   p3 3 4 'Long player name' 396 3 6 3 16 0 0 1 0 1
@@ -120183,10 +119744,7 @@ case 1213 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -120728,10 +120286,7 @@ case 1214 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -122930,7 +122485,7 @@ case 1228 action 2
   display 'S10016' 1 999 0 1
   readunlock
   server 1 1 0 1 levels 4 4 forms 2 names 'Game 1' 'My Scenario' bitmaps 011000-1111111101000001
-case 1229 action 8
+case 1230 action 7
   p3 1 2 'Long player name' 178 3 3 4 2 0 0 0 0 3
   p9 4 0 'Zoë' 105 9 0 4 1 0 0 0 1 5
   p12 2 3 'Computer' 52 12 12 2 6 0 0 0 0 4
@@ -122959,11 +122514,6 @@ case 1229 action 8
   combo 285 3 1
   combo 289 3 7
   edit 'Long player name'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Zoë: Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 4 4 forms 2 names 'Game 1' 'My Scenario' bitmaps 011000-1111111101000001
-case 1230 action 7
   options 1 0 1 3 3 3 350 9 0 1 1 1101000 'M1'
   p0 4 4 'Long player name' 375 0 3 3 1 2 1 0 0 0
   p5 3 2 'Zoë' 335 5 3 1 15 0 0 0 1 4
@@ -123676,10 +123226,7 @@ case 1235 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -124026,7 +123573,7 @@ case 1245 action 3
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 011000-1111111101000001
-case 1246 action 5
+case 1247 action 4
   p0 0 5 'Max' 267 0 3 4 8 1 1 1 1 4
   p5 1 4 '' 178 5 3 3 0 0 0 1 0 2
   p12 0 4 'Zoë' 105 12 0 3 13 0 1 0 1 5
@@ -124052,11 +123599,6 @@ case 1246 action 5
   combo 133 12 1880
   combo 140 7 1880
   combo 191 4 0
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 011000-1111111101000001
-case 1247 action 4
   p3 2 5 'Bob' 56 3 4 1 11 0 0 1 0 1
   p9 4 5 '' 69 9 2 4 20 0 0 0 0 4
   p12 0 4 'Max' 10 12 8 1 0 3 0 0 1 0
@@ -124724,10 +124266,7 @@ case 1250 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -126018,10 +125557,7 @@ case 1256 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -127280,10 +126816,7 @@ case 1275 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -127519,7 +127052,7 @@ case 1281 action 7
   display 'S10041' 1 999 0 1
   readunlock
   server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 011000-1111111101000001
-case 1282 action 5
+case 1283 action 2
   p3 1 1 'Zoë' 211 3 2 0 15 0 0 0 1 3
   p8 1 1 'Computer' 191 8 1 2 12 4 0 0 0 4
   p9 4 2 '' 172 9 15 0 18 2 0 0 1 0
@@ -127545,11 +127078,6 @@ case 1282 action 5
   combo 203 0 0
   combo 275 3 1
   list 0 1 'Game 1'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 0 names 'x' 'Bob' bitmaps 011000-1111111101000001
-case 1283 action 2
   options 1 1 1 4 0 0 200 2 6 4 4 1000001 'M2'
   p3 0 0 'Computer' 142 3 2 4 9 0 0 0 1 3
   p4 0 1 'Zoë' 4 4 8 1 1 0 0 0 1 3
@@ -129409,7 +128937,7 @@ case 1296 action 8
   a14 0 3 'Long player name' 222 14 3 4 13 1 1 1 1 3
   a15 0 1 'Computer' 43 15 13 3 8 2 0 1 0 4
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 001010-1110001001010110
-case 1297 action 1
+case 1298 action 3
   p0 4 0 'Max' 241 0 1 3 8 1 1 1 0 5
   p2 1 1 'Bob' 243 2 6 2 10 0 0 0 0 1
   p4 4 1 'Bob' 378 4 9 2 19 0 0 0 1 2
@@ -129430,11 +128958,6 @@ case 1297 action 1
   combo 193 1 0
   combo 201 -1 0
   combo 288 0 6
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Computer: Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 001010-1110001001010110
-case 1298 action 3
   p0 2 3 'Bob' 259 0 6 3 3 0 1 0 0 3
   p2 2 4 'Long player name' 46 2 0 4 13 0 0 1 0 1
   p6 4 5 '' 99 6 10 3 10 0 0 0 1 2
@@ -129581,7 +129104,7 @@ case 1300 action 7
   postaction remove 254
   closeform 999
   server 1 1 0 1 levels 0 0 forms 0 names 'x' 'My Scenario' bitmaps 001010-1110001001010110
-case 1301 action 0
+case 1302 action 2
   p4 1 5 'Bob' 62 4 1 0 17 0 0 1 1 3
   p7 1 3 'Zoë' 38 7 13 1 15 3 0 1 0 1
   p8 3 3 'Bob' 325 8 10 0 18 0 0 1 0 0
@@ -129616,11 +129139,6 @@ case 1301 action 0
   combo 285 2 0
   combo 288 1 2
   list 2 1 'autosave' 'autosave' 'Bob' 'autosave'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Computer: Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 0 names 'x' 'My Scenario' bitmaps 001010-1110001001010110
-case 1302 action 2
   p3 2 2 'Zoë' 137 3 6 3 11 0 0 0 0 3
   p5 2 0 '' 340 5 6 0 13 0 1 0 1 5
   p10 1 4 '' 138 10 0 4 8 0 1 1 0 1
@@ -130397,10 +129915,7 @@ case 1310 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -131053,7 +130568,7 @@ case 1328 action 7
   writeunlock
   a5 4 1 'Computer' 79 5 2 0 19 0 0 0 0 5
   server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'My Scenario' bitmaps 001010-1110001001010110
-case 1329 action 0
+case 1330 action 0
   p0 5 1 'Long player name' 387 0 14 3 18 0 1 0 0 2
   p5 3 1 'Long player name' 148 5 14 2 19 0 0 0 0 5
   p9 0 1 'Max' 180 9 0 4 3 0 0 1 0 5
@@ -131074,11 +130589,6 @@ case 1329 action 0
   combo 275 1 7
   combo 285 2 2
   combo 288 -1 7
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'My Scenario' bitmaps 001010-1110001001010110
-case 1330 action 0
   options 1 1 5 1 6 3 263 4 7 1 3 0111011 'M3'
   p2 3 4 '' 268 2 11 3 0 0 0 1 0 4
   p3 0 2 'Bob' 162 3 10 4 8 0 1 0 0 5
@@ -133805,7 +133315,7 @@ case 1343 action 1
   a15 4 4 'Zoë' 362 15 1 3 7 5 0 1 0 3
   after 1 0 3 2 3 3 100 1 1 0 0 1001001 'x.scn'
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 100100-1000001001100111
-case 1344 action 18
+case 1345 action 7
   options 2 0 1 4 5 0 350 1 3 3 0 1011110 'M3'
   p1 3 0 'Max' 229 1 14 3 0 0 0 0 1 4
   p3 3 3 'Computer' 45 3 13 4 6 0 0 0 0 5
@@ -133838,9 +133348,6 @@ case 1344 action 18
   combo 275 4 1
   combo 279 2 7
   edit ''
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 100100-1000001001100111
-case 1345 action 7
   options 1 0 0 3 1 1 350 3 6 1 4 0111101 'M4'
   p1 0 4 'Long player name' 158 1 15 0 2 0 0 0 0 3
   p7 4 2 'Zoë' 373 7 12 1 13 0 0 0 1 1
@@ -134220,7 +133727,7 @@ case 1351 action 16
   groupenable 1
   readunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 100100-1000001001100111
-case 1352 action 2
+case 1353 action 1
   p1 4 2 'Long player name' 337 1 3 1 11 0 0 1 0 0
   p10 0 1 'Computer' 62 10 9 3 15 0 0 0 1 3
   p11 2 3 'Long player name' 56 11 2 2 5 0 0 1 1 2
@@ -134257,11 +133764,6 @@ case 1352 action 2
   combo 284 2 7
   combo 290 4 6
   list 1 1 'Game 1' 'Game 1'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Long player name: Max'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 100100-1000001001100111
-case 1353 action 1
   p1 3 1 'Computer' 127 1 7 4 16 4 0 1 1 2
   p6 1 4 '' 54 6 7 1 10 0 0 0 0 1
   p12 4 2 'Long player name' 253 12 4 2 13 0 1 0 1 1
@@ -134321,7 +133823,7 @@ case 1354 action 8
   writeunlock
   a0 1 3 'Max' 186 0 9 1 3 0 1 0 1 2
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 100100-1000001001100111
-case 1355 action 3
+case 1356 action 0
   p1 2 1 'Bob' 162 1 1 4 1 2 0 0 0 2
   p7 0 1 'Max' 256 7 6 2 12 0 0 1 0 1
   p10 3 2 'Long player name' 65 10 8 1 3 0 0 0 1 0
@@ -134350,11 +133852,6 @@ case 1355 action 3
   combo 185 3 4
   combo 203 3 0
   combo 283 0 6
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Long player name: Bob'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 100100-1000001001100111
-case 1356 action 0
   p1 2 0 'Long player name' 90 1 7 2 18 0 0 0 1 1
   p4 1 3 '' 171 4 10 0 18 0 0 0 1 1
   p8 3 3 'Max' 255 8 8 2 9 0 0 0 0 3
@@ -134955,10 +134452,7 @@ case 1358 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -137495,7 +136989,7 @@ case 1381 action 2
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 010010-1110010110001000
-case 1382 action 18
+case 1383 action 13
   options 0 1 4 4 1 9 50 2 5 1 2 0011010 'M4'
   p0 2 3 'Long player name' 196 0 8 4 7 0 0 1 1 0
   p3 0 3 'Max' 329 3 13 0 8 4 0 1 1 1
@@ -137524,10 +137018,6 @@ case 1382 action 18
   combo 203 4 0
   combo 278 1 5
   combo 281 3 7
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'Game 1' 'Bob' bitmaps 010010-1110010110001000
-case 1383 action 13
   options 1 0 4 3 5 14 200 0 4 2 0 0101010 'X3'
   p0 1 3 'Bob' 296 0 4 1 17 0 1 0 0 0
   p5 1 0 'Computer' 158 5 14 1 18 0 0 1 1 3
@@ -138657,10 +138147,7 @@ case 1385 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -140456,10 +139943,7 @@ case 1403 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -140468,7 +139952,7 @@ case 1403 action 9
   blinking 273 1
   mode 273 0
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 000110-1110110110001000
-case 1404 action 8
+case 1405 action 6
   options 0 1 0 3 5 4 300 1 4 0 3 0100101 'M0'
   p7 0 1 'Max' 389 7 11 2 1 0 0 0 0 5
   p10 3 4 'Bob' 392 10 10 3 1 0 0 0 1 5
@@ -140495,11 +139979,6 @@ case 1404 action 8
   combo 280 2 6
   combo 286 0 6
   combo 287 4 4
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'My Scenario' bitmaps 000110-1110110110001000
-case 1405 action 6
   p3 0 0 'Bob' 162 3 12 3 6 0 0 1 0 4
   p4 2 4 'Zoë' 228 4 13 4 20 4 0 0 1 0
   p8 0 2 'Long player name' 154 8 6 0 14 0 0 0 0 3
@@ -142284,10 +141763,7 @@ case 1418 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -142402,7 +141878,7 @@ case 1421 action 5
   writeunlock
   after 2 1 5 5 0 1 200 3 7 3 3 1100100 'M2'
   server 1 1 0 1 levels 0 0 forms 1 names 'x' 'Bob' bitmaps 101010-0000000100001000
-case 1422 action 3
+case 1423 action 11
   p4 2 4 '' 48 4 9 3 2 5 1 1 0 0
   p6 1 1 'Max' 332 6 8 2 13 0 0 0 0 2
   p11 5 2 'Computer' 174 11 4 3 10 0 0 1 1 1
@@ -142432,11 +141908,6 @@ case 1422 action 3
   combo 284 3 1
   combo 290 4 4
   edit 'Long player name'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Long player name'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 1 names 'x' 'Bob' bitmaps 101010-0000000100001000
-case 1423 action 11
   options 1 1 2 0 3 0 350 2 3 2 3 0011110 'X3'
   p2 4 5 'Long player name' 146 2 15 2 11 0 0 1 1 3
   p14 4 1 'Long player name' 74 14 7 3 2 0 0 1 1 5
@@ -143903,10 +143374,7 @@ case 1433 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -149267,10 +148735,7 @@ case 1461 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -149666,7 +149131,7 @@ case 1469 action 1
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'My Scenario' bitmaps 111101-0001011101010000
-case 1470 action 6
+case 1471 action 0
   p2 4 2 'Computer' 8 3 5 0 4 2 0 1 1 1
   p3 2 2 'Zoë' 174 3 11 0 4 0 0 1 0 2
   p6 0 5 'Long player name' 86 6 13 1 19 0 0 0 1 0
@@ -149699,10 +149164,6 @@ case 1470 action 6
   combo 275 0 0
   combo 282 4 6
   list 0 1 'Game 1' 'My Scenario'
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'Game 1' 'My Scenario' bitmaps 111101-0001011101010000
-case 1471 action 0
   options 0 1 4 3 6 7 50 2 1 0 3 1000001 'X1'
   p1 3 4 'Computer' 207 1 2 3 0 0 0 0 0 1
   p3 2 1 'Bob' 2 3 1 3 2 0 0 1 0 3
@@ -150271,10 +149732,7 @@ case 1472 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -151701,10 +151159,7 @@ case 1483 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -152267,10 +151722,7 @@ case 1485 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -152947,10 +152399,7 @@ case 1490 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -156072,10 +155521,7 @@ case 1504 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -156644,10 +156090,7 @@ case 1506 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -159741,7 +159184,7 @@ case 1548 action 4
   writelock
   writeunlock
   server 1 1 0 1 levels 0 0 forms 0 names 'Game 1' 'My Scenario' bitmaps 101000-0100101110010110
-case 1549 action 18
+case 1550 action 7
   options 1 1 2 3 0 -3 250 2 6 2 2 0010010 'M3'
   p4 2 2 'Computer' 173 4 13 1 4 2 0 1 0 1
   p6 4 3 'Max' 207 6 2 3 18 0 0 0 0 5
@@ -159770,9 +159213,6 @@ case 1549 action 18
   combo 209 0 480
   combo 285 -1 6
   names 'Game 1' 'My Scenario'
- focus class EEUIELEChatKeyboardFocus
-  server 1 1 0 1 levels 0 0 forms 0 names 'Game 1' 'My Scenario' bitmaps 101000-0100101110010110
-case 1550 action 7
   p5 0 1 'Max' 255 5 2 1 11 0 0 0 0 1
   p7 1 0 'Long player name' 362 7 12 4 9 0 0 1 0 1
   p11 3 1 'Zoë' 15 11 6 3 6 0 0 0 1 0
@@ -161464,10 +160904,7 @@ case 1562 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -163489,10 +162926,7 @@ case 1568 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -166530,10 +165964,7 @@ case 1597 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -167422,7 +166853,7 @@ case 1608 action 3
   text 406 'S7082' 1
   writeunlock
   server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 011110-0010100001000111
-case 1609 action 4
+case 1610 action 6
   p0 5 5 'Bob' 155 0 12 3 18 0 1 0 0 4
   p1 3 4 'Max' 66 1 5 4 6 0 0 1 0 2
   p3 2 5 '' 324 3 13 0 11 1 1 1 1 0
@@ -167455,11 +166886,6 @@ case 1609 action 4
   combo 187 2 762
   combo 201 4 0
   combo 282 4 7
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Computer'
-  deletetext 9
-  server 1 1 0 1 levels 0 0 forms 2 names 'x' 'Bob' bitmaps 011110-0010100001000111
-case 1610 action 6
   options 1 1 1 4 4 5 100 3 3 4 1 1001101 'M0'
   p3 3 4 'Computer' 92 3 9 1 0 0 0 1 1 3
   p6 1 4 'Zoë' 386 6 15 1 0 0 0 1 1 2
@@ -171942,10 +171368,7 @@ case 1662 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -172543,10 +171966,7 @@ case 1665 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -173474,10 +172894,7 @@ case 1678 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -173984,7 +173401,7 @@ case 1689 action 2
   writeunlock
   after 2 1 2 0 4 2 250 0 5 1 0 1011101 'M0'
   server 1 1 0 1 levels 1 1 forms 1 names 'x' 'My Scenario' bitmaps 011110-0010100001000111
-case 1690 action 18
+case 1691 action 5
   p1 3 1 '' 234 1 7 4 5 0 0 1 1 0
   p7 0 2 'Long player name' 111 7 4 2 16 0 0 0 0 3
   world 1 0 1 0 stack 26
@@ -174007,10 +173424,6 @@ case 1690 action 18
   combo 129 8 2680
   combo 133 6 2680
   combo 205 -1 670
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'x' 'My Scenario' bitmaps 011110-0010100001000111
-case 1691 action 5
   p1 2 0 'Bob' 303 1 7 2 6 2 0 1 0 3
   p7 3 0 'Computer' 24 7 5 3 8 4 0 1 1 3
   p8 0 2 '' 46 8 11 0 8 0 0 1 0 0
@@ -174600,10 +174013,7 @@ case 1693 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -174646,7 +174056,7 @@ case 1694 action 1
   writelock
   writeunlock
   server 1 1 0 1 levels 1 1 forms 1 names 'x' 'My Scenario' bitmaps 011110-0010100001000111
-case 1695 action 3
+case 1696 action 11
   options 0 1 2 5 5 2 350 1 5 4 2 1111100 'M0'
   p0 3 5 'Long player name' 151 0 6 3 15 0 0 0 1 1
   p5 0 1 'Max' 195 5 5 2 16 1 0 0 0 0
@@ -174675,11 +174085,6 @@ case 1695 action 3
   combo 205 4 675
   combo 280 3 5
   list 1 0 'x' 'My Scenario'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Computer'
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'x' 'My Scenario' bitmaps 011110-0010100001000111
-case 1696 action 11
   p4 3 2 'Computer' 66 4 6 3 9 0 0 0 1 5
   p5 3 5 'Zoë' 72 5 12 0 13 0 0 0 1 3
   p6 0 0 'Computer' 162 6 7 1 10 5 0 0 1 2
@@ -175214,7 +174619,7 @@ case 1696 action 11
   blinking 273 1
   mode 273 0
   server 1 1 0 1 levels 1 1 forms 1 names 'x' 'My Scenario' bitmaps 011110-0010100001000111
-case 1697 action 8
+case 1698 action 4
   options 4 0 2 2 5 5 0 2 0 3 0 0111111 'X0'
   p7 0 5 'Long player name' 336 7 14 4 11 0 0 0 1 1
   world 1 0 1 0 stack 26
@@ -175240,10 +174645,6 @@ case 1697 action 8
   combo 287 3 7
   list 2 1 'Zoë' 'autosave' 'Bob' 'x'
   edit ''
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'x' 'My Scenario' bitmaps 011110-0010100001000111
-case 1698 action 4
   p1 1 1 'Computer' 268 1 4 1 6 0 0 0 0 2
   p3 1 0 'Max' 322 3 13 1 9 2 1 0 0 0
   p5 2 2 '' 167 5 3 0 0 0 0 1 0 5
@@ -176648,7 +176049,7 @@ case 1711 action 2
   writeunlock
   after 2 1 3 2 6 4 250 0 2 2 0 1001111 'M2'
   server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'Bob' bitmaps 100110-0000001011000010
-case 1712 action 3
+case 1713 action 2
   p2 0 5 'Zoë' 55 2 6 3 7 0 0 0 1 1
   p7 0 5 'Bob' 243 7 5 0 8 2 0 0 0 4
   p8 4 0 'Zoë' 48 8 3 0 14 4 0 0 1 2
@@ -176677,11 +176078,6 @@ case 1712 action 3
   combo 278 1 3
   combo 285 3 4
   list 1 0 'Game 1' 'Zoë' 'x'
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 'Bob: Bob'
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'Bob' bitmaps 100110-0000001011000010
-case 1713 action 2
   p0 3 4 'Bob' 91 0 13 3 7 5 1 0 0 2
   p3 3 2 'Computer' 222 3 7 0 18 0 0 0 0 2
   p6 3 4 'Zoë' 391 6 12 4 11 0 0 1 0 2
@@ -179321,10 +178717,7 @@ case 1734 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -180338,7 +179731,7 @@ case 1741 action 2
   text 406 'S7082' 1
   writeunlock
   server 1 1 0 1 levels 3 3 forms 3 names 'Game 1' 'Bob' bitmaps 100110-1101010011110100
-case 1742 action 1
+case 1743 action 3
   p7 3 5 'Long player name' 362 7 15 1 9 0 0 0 0 5
   p10 5 1 'Max' 353 10 7 1 5 0 1 1 1 5
   p12 0 1 'Computer' 174 12 1 1 3 0 0 1 0 2
@@ -180371,10 +179764,6 @@ case 1742 action 1
   combo 283 3 1
   combo 286 0 2
   list 0 1 'Game 1' 'autosave'
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 3 names 'Game 1' 'Bob' bitmaps 100110-1101010011110100
-case 1743 action 3
   p4 1 3 'Computer' 62 4 9 1 19 0 0 0 1 3
   p5 0 3 '' 360 5 2 0 17 0 0 1 1 4
   p6 5 5 'Zoë' 314 6 6 3 13 0 0 0 1 2
@@ -188183,10 +187572,7 @@ case 1809 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -189736,7 +189122,7 @@ case 1836 action 17
   combo 290 0 0
  transfer 1 0
   server 1 1 0 1 levels 3 3 forms 1 names 'x' 'Bob' bitmaps 001001-1000010001001100
-case 1837 action 8
+case 1838 action 5
   options 2 0 4 4 3 13 59 0 2 2 0 0001100 'M1'
   p0 1 1 'Max' 314 0 9 4 18 0 1 1 0 5
   p2 3 1 'Bob' 38 2 9 2 17 0 0 1 1 3
@@ -189767,11 +189153,6 @@ case 1837 action 8
   combo 280 0 1
   combo 287 2 1
   combo 288 -1 0
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 1 names 'x' 'Bob' bitmaps 001001-1000010001001100
-case 1838 action 5
   options 3 0 1 5 0 3 250 1 6 2 2 0110011 'M4'
   p3 4 3 'Max' 132 3 6 4 4 0 0 0 0 2
   p4 4 5 'Computer' 93 4 7 1 3 1 0 1 1 1
@@ -190374,7 +189755,7 @@ case 1840 action 11
   blinking 273 1
   mode 273 0
   server 1 1 0 1 levels 3 3 forms 2 names 'Game 1' 'My Scenario' bitmaps 001001-1000010001001100
-case 1841 action 2
+case 1842 action 6
   options 1 0 2 2 0 0 350 3 5 2 0 0000101 'M1'
   p2 2 4 'Max' 202 2 15 4 10 4 0 0 1 2
   p5 1 5 'Zoë' 274 5 13 0 11 2 0 0 1 3
@@ -190400,11 +189781,6 @@ case 1841 action 2
   combo 277 4 5
   combo 280 3 3
   combo 285 4 1
- fire 9 1009 class EEUIELEChat
-  send 90 255 chat 0 ': Zoë'
-  deletetext 9
-  server 1 1 0 1 levels 3 3 forms 2 names 'Game 1' 'My Scenario' bitmaps 001001-1000010001001100
-case 1842 action 6
   options 0 0 1 5 5 5 0 2 4 2 4 1111001 'M3'
   p4 2 5 'Zoë' 216 4 6 1 19 0 0 0 1 5
   p13 0 3 'Max' 65 13 7 0 0 1 0 0 0 5
@@ -192910,10 +192286,7 @@ case 1858 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -196578,10 +195951,7 @@ case 1913 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -197314,10 +196684,7 @@ case 1920 action 10
   mode 274 1
   mode 6 0
   trigger 11 1008 class EEUIELECancel
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 0
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -197979,10 +197346,7 @@ case 1924 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -199231,10 +198595,7 @@ case 1941 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -199939,10 +199300,7 @@ case 1946 action 9
   mode 6 0
   trigger 11 1008 class EEUIELECancel
   trigger 10 1008 class EEUIELEStart
-  trigger 9 1009 class EEUIELEChat
-  keyboardevent 26 class EEUIELEChatKeyboardFocus
   mode 10 1
-  tabstop 26 9
   visibility 0x89 1
   visibility 0xa2 0
   mode 219 0
@@ -201116,7 +200474,7 @@ case 1953 action 6
   a12 0 4 'Long player name' 245 12 12 3 3 0 0 1 1 0
   a15 1 3 'Max' 242 15 13 3 19 0 1 1 1 1
   server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'My Scenario' bitmaps 011001-1101111100111001
-case 1954 action 18
+case 1955 action 0
   p0 1 2 'Bob' 161 0 12 2 12 0 1 1 1 3
   p1 4 2 'Zoë' 190 1 11 0 0 0 0 0 0 1
   p5 2 5 'Long player name' 207 5 14 1 0 0 0 1 0 1
@@ -201144,10 +200502,6 @@ case 1954 action 18
   combo 276 0 6
   combo 279 0 5
   combo 290 3 5
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'My Scenario' bitmaps 011001-1101111100111001
-case 1955 action 0
   p4 2 2 '' 278 4 13 0 18 0 0 1 0 4
   p8 0 5 'Max' 365 8 3 0 17 0 0 0 0 5
   p11 4 4 'Max' 304 11 2 0 9 0 0 0 1 1
@@ -201351,7 +200705,7 @@ case 1959 action 3
   writeunlock
   a13 3 3 'Long player name' 238 13 5 4 17 0 0 0 0 5
   server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'My Scenario' bitmaps 011001-1101111100111001
-case 1960 action 18
+case 1961 action 2
   options 4 1 0 2 6 5 50 2 3 4 1 0011010 'M1'
   p2 1 2 'Max' 141 2 8 4 9 0 0 1 0 2
   p3 1 1 'Bob' 322 3 0 2 15 0 0 0 0 5
@@ -201379,10 +200733,6 @@ case 1960 action 18
   combo 283 3 4
   combo 284 1 3
   combo 287 4 3
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'My Scenario' bitmaps 011001-1101111100111001
-case 1961 action 2
   p3 0 2 'Long player name' 79 3 3 2 15 0 0 0 1 0
   p7 4 1 'Max' 277 7 11 0 14 0 0 0 1 5
   p13 4 3 'Zoë' 390 13 3 4 18 0 0 1 1 3
@@ -202758,7 +202108,7 @@ case 1974 action 5
   writelock
   writeunlock
   server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'My Scenario' bitmaps 000101-0010100010010101
-case 1975 action 18
+case 1976 action 7
   p4 3 3 'Bob' 151 4 0 1 1 0 0 0 0 3
   p12 4 1 'Max' 333 12 0 2 5 0 0 0 1 3
   p15 1 5 'Max' 387 15 0 1 12 0 0 0 0 4
@@ -202783,10 +202133,6 @@ case 1975 action 18
   combo 209 -1 620
   combo 277 4 6
   edit 'Long player name'
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'My Scenario' bitmaps 000101-0010100010010101
-case 1976 action 7
   p1 4 0 'Computer' 233 1 3 2 4 4 0 1 0 4
   p3 0 0 'Zoë' 73 3 12 3 11 0 0 0 1 0
   p5 3 1 'Zoë' 109 5 6 2 12 0 0 0 0 1
@@ -202873,7 +202219,7 @@ case 1977 action 2
   mode 271 0
   readunlock
   server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'My Scenario' bitmaps 000101-0010100010010101
-case 1978 action 18
+case 1979 action 2
   options 0 1 4 0 6 3 0 0 1 3 2 1100101 'M4'
   p7 3 1 'Computer' 342 7 5 3 18 0 1 0 0 5
   p8 3 0 '' 144 8 15 1 11 0 0 0 0 2
@@ -202911,10 +202257,6 @@ case 1978 action 18
   combo 280 2 3
   combo 285 0 5
   list 0 0 'Game 1' 'autosave'
- focus class EEUIELEChatKeyboardFocus
-  tabstop 26 9
-  server 1 1 0 1 levels 1 1 forms 1 names 'Game 1' 'My Scenario' bitmaps 000101-0010100010010101
-case 1979 action 2
   p1 2 4 'Bob' 393 1 4 2 12 0 0 1 1 1
   p2 4 2 '' 390 2 3 0 14 0 0 0 1 1
   p5 0 5 '' 135 5 6 3 0 0 0 1 0 1
@@ -204043,7 +203385,7 @@ case 1988 action 6
   question 'S10006' 1 slot 12 type 4 name 'Long player name' 1 1
   writeunlock
   server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'My Scenario' bitmaps 000101-0110010101000010
-case 1989 action 3
+case 1990 action 19
   p0 2 0 'Zoë' 289 0 14 1 11 0 1 0 0 5
   p2 1 4 'Long player name' 76 2 14 2 1 0 0 0 1 3
   p7 3 0 'Zoë' 194 7 8 0 4 0 0 1 0 3
@@ -204077,10 +203419,6 @@ case 1989 action 3
   combo 282 0 4
   list 0 0
   edit ''
- fire 9 1009 class EEUIELEChat
-  deletetext 9
-  server 1 1 0 1 levels 1 1 forms 0 names 'Game 1' 'My Scenario' bitmaps 000101-0110010101000010
-case 1990 action 19
   p0 3 1 '' 94 0 15 3 18 2 0 0 1 3
   p2 0 3 'Zoë' 244 2 14 4 15 0 1 0 0 3
   p6 2 1 'Bob' 4 6 0 3 7 0 0 1 0 5

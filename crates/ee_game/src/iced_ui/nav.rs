@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use super::{
     ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
     FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP,
-    FORM_SINGLE_PLAYER,
+    FORM_SETTINGS, FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -222,6 +222,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CAMPAIGN_SCENARIO => Some(ScreenId::CampaignScenario),
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
         FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
+        FORM_SETTINGS => Some(ScreenId::Settings),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
         FORM_CIV_NAME => Some(ScreenId::CivName),
         FORM_CIV_SAVE => Some(ScreenId::CivSave),

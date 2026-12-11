@@ -25,6 +25,11 @@ pub(crate) enum SetupAction {
         control: u32,
         act: crate::screens::lobby_model::LobbyAct,
     },
+    /// The fixture's act on a control of the settings form (its model's): set as a person sets it, its events run.
+    SettingsAct {
+        control: u32,
+        act: crate::screens::settings_model::SettingsAct,
+    },
     CivBuilder(civ_builder::Action),
     CivChoice(civ_choice::Action),
 }

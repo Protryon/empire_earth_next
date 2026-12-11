@@ -168,6 +168,17 @@ pub(crate) fn settings_control_template(form_index: u32) -> Option<u32> {
     PORT_CONTROLS.iter().find(|c| c.1 as u32 == form_index).map(|c| c.0 as u32)
 }
 
+/// The settings controls the port adds past the database: (form index, template row, first and last string), the
+/// texture resolution box first, then [`PORT_CONTROLS`] (the settings form's model makes them as the toolkit did).
+pub(crate) fn settings_port_controls() -> impl Iterator<Item = (u32, u32, [i32; 2])> {
+    let texture = (
+        EE_SCREENS_UM_TEXTURE_RESOLUTION_INDEX as u32,
+        TEXTURE_RESOLUTION_TEMPLATE as u32,
+        [EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING, EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING + 2],
+    );
+    core::iter::once(texture).chain(PORT_CONTROLS.iter().map(|c| (c.1 as u32, c.0 as u32, [c.7, c.8])))
+}
+
 /// The texture resolution box's template: the video card combo box.
 const TEXTURE_RESOLUTION_TEMPLATE: i32 = 151;
 

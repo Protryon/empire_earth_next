@@ -162,6 +162,11 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         EE_SCREENS_OP_OPEN_EVENT if a == crate::screens::lobby_form::LE_FORM_LOBBY => {
             crate::screens::lobby_form_ffi::set_open_event(b);
         }
+        // the settings form's too (settings_model.rs)
+        #[cfg(not(test))]
+        EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_SETTINGS => {
+            crate::screens::settings_form_ffi::set_open_event(b);
+        }
         EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT | EE_SCREENS_OP_TRIGGER => {
             let event = new_event(if op == EE_SCREENS_OP_TRIGGER { d } else { b });
             let target = form_by_id(form, a);
@@ -334,10 +339,6 @@ fn control_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
 /// The list and combo ops.
 fn list_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
     let r = match op {
-        EE_SCREENS_OP_LIST_SELECT => {
-            list_select(ctl(form, a), b, false, true);
-            0
-        }
         EE_SCREENS_OP_LIST_CLEAR => {
             list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
             0
@@ -658,20 +659,9 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         }
         // ---- a control's (UIControl's)
         EE_SCREENS_OP_ENTITY_INDEX => direct::with_fields(entity, |r| r.mIndex as u32).unwrap_or(0),
-        EE_SCREENS_OP_ENTITY_ID => {
-            if entity.is_null() {
-                0xffff_ffff
-            } else {
-                id_of(entity).unwrap_or(0)
-            }
-        }
         EE_SCREENS_OP_CONTROL_ID => id_of(ctl(form, a)).unwrap_or(0),
         EE_SCREENS_OP_SHOW => {
             virt(ctl(form, a), EeUiOp::SetDisplayMode, b as isize);
-            0
-        }
-        EE_SCREENS_OP_RELEASE_MOUSE => {
-            virt(ctl(form, a), EeUiOp::ReleaseMouse, 0);
             0
         }
         EE_SCREENS_OP_CH_TABBED_TO => {
@@ -699,13 +689,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             0
         }
         // ---- the sliders'
-        EE_SCREENS_OP_RANGE => {
-            direct::slider_call(ctl(form, a), EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as u32
-        }
-        EE_SCREENS_OP_SET_RANGE => {
-            direct::slider_call(ctl(form, a), EeUiSliderCall::SetCurrentRangeValue, b as i32 as isize, 0);
-            0
-        }
         EE_SCREENS_OP_ENTITY_RANGE => {
             direct::slider_call(entity, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as u32
         }
@@ -769,11 +752,6 @@ pub(crate) fn text(form: *mut c_void, which: u32, arg: u32) -> Option<Vec<u8>> {
         return Some(t);
     }
     match which {
-        EE_SCREENS_TEXT_MUSIC_FILE => {
-            let p = direct::form_call(form, EeUiFormCall::MusicFileName, 0, 0) as *const c_void;
-            // SAFETY: the form's NUL-terminated name (or NULL for an unknown form)
-            Some(unsafe { direct::c_bytes(p) })
-        }
         EE_SCREENS_TEXT_EDIT => {
             let p = direct::edit_call(ctl(form, arg), EeUiEditCall::Line, 0, 0).unwrap_or(0) as *const c_void;
             // SAFETY: the edit box's NUL-terminated first line
@@ -794,9 +772,6 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
     let t = direct::c_text(text);
     let p = t.as_ptr() as isize;
     match which {
-        EE_SCREENS_TEXT_MUSIC_FILE => {
-            direct::form_call(form, EeUiFormCall::SetMusicFileName, p, 0);
-        }
         EE_SCREENS_TEXT_EDIT => {
             direct::edit_call(ctl(form, arg), EeUiEditCall::SetText, p, 0);
         }
@@ -816,9 +791,6 @@ pub(crate) fn put_text(form: *mut c_void, which: u32, arg: u32, text: &[u8]) -> 
         }
         EE_SCREENS_TEXT_COMBO_INSERT => {
             direct::combo_call(ctl(form, arg >> 16), EeUiComboCall::InsertLine, p, (arg & 0xffff) as isize);
-        }
-        EE_SCREENS_TEXT_LIST_APPEND => {
-            list_op(ctl(form, arg), EeUiOp::ListAppendText, p, 0, 0);
         }
         EE_SCREENS_TEXT_FORM_LIST_APPEND => {
             let target = form_by_id(core::ptr::null_mut(), arg >> 16);

@@ -1289,11 +1289,6 @@ pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
     }
 }
 
-pub(crate) fn slider_event_new(form: usize, label: u32) -> usize {
-    let ctl = direct::form_call(form as Cpp, EeUiFormCall::Control, label as isize, 0) as *mut c_void;
-    ee_ui::slider_change::slider_change_event_new(ctl, 1.0, 0) as usize
-}
-
 pub(crate) fn um_new_cancel(form: usize) -> usize {
     ee_ui::eventobj::event_new(
         ee_ui::eventobj::EeUiEventKind::Screen,

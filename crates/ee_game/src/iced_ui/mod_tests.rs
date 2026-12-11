@@ -345,6 +345,7 @@ fn the_model_backed_screens_and_the_others() {
         CivSave,
         CivLoad,
         RandomMap,
+        Settings,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
@@ -355,14 +356,14 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_CAMPAIGN) && !creates_toolkit_form(FORM_CUSTOM_CAMPAIGN));
     assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && creates_toolkit_form(FORM_SCENARIO_INTRO));
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
-    assert!(!creates_toolkit_form(FORM_CIV_LOAD));
-    assert!(creates_toolkit_form(FORM_SETTINGS));
+    assert!(!creates_toolkit_form(FORM_CIV_LOAD) && !creates_toolkit_form(FORM_SETTINGS));
+    assert!(creates_toolkit_form(FORM_PAUSE_MENU));
 }
 
 #[test]
 fn a_model_backed_screens_requests_queue_in_order() {
     // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
-    assert!(!request_screen(FORM_SETTINGS, false));
+    assert!(!request_screen(FORM_PAUSE_MENU, false));
     assert!(request_screen(FORM_CAMPAIGN, false));
     assert!(request_screen(FORM_CUSTOM_CAMPAIGN, true));
     assert_eq!(take_screen_request(), Some((FORM_CAMPAIGN, false)));
