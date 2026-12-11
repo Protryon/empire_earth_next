@@ -254,7 +254,7 @@ pub(crate) fn ui_open_form(id: i64) {
     // the lobby's form is model-backed: it has no form object; its own posted event opens it
     #[cfg(not(test))]
     if id == i64::from(crate::screens::lobby_form::LE_FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::post_open(true);
+        crate::screens::lobby_form_ffi::post_open();
         return;
     }
     post(0x40d, form_by_id(id) as usize, 0);
@@ -351,10 +351,10 @@ pub(crate) fn form_visible(id: i64) -> bool {
 
 /// `gUIManager->Push(gUIManager->GetFormByID(id))`.
 pub(crate) fn push_form(id: i64) {
-    // the lobby's form is model-backed: it has no form object; its own posted event opens it
+    // the lobby's form is model-backed: it has no form object; its screen is pushed at once
     #[cfg(not(test))]
     if id == i64::from(crate::screens::lobby_form::LE_FORM_LOBBY) {
-        crate::screens::lobby_form_ffi::post_open(false);
+        crate::screens::lobby_form_ffi::push();
         return;
     }
     manager(ee_ui::managerobj::EeUiManagerCall::Push, form_by_id(id) as isize);

@@ -357,7 +357,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         }
         // the lobby's form is model-backed: it has no form object; its own posted event opens it
         EE_SCREENS_OP_OPEN_FORM if a == crate::screens::lobby_form::LE_FORM_LOBBY => {
-            crate::screens::lobby_form_ffi::post_open(true);
+            crate::screens::lobby_form_ffi::post_open();
             0
         }
         EE_SCREENS_OP_OPEN_FORM => ui_post(0x40d, by_id(a), null) as u32,

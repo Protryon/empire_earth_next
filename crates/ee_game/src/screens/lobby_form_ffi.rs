@@ -18,10 +18,9 @@ use crate::screens::settings_form::{EE_SCREENS_TEXT_COMBO_APPEND, EE_SCREENS_TEX
 /// The lobby's state (the UI thread's; locked only around its own reads and writes).
 static LOBBY: Mutex<LobbyForm> = Mutex::new(LobbyForm::new());
 
-/// The posted events that open the lobby's form: the session's `OpenForm(kFormLobby)` (the top form swapped for
-/// it) and `Push` (pushed on it); the form is model-backed, so it has no form object to post.
+/// The posted event that opens the lobby's form (the session's `OpenForm(kFormLobby)`: the top form swapped for it;
+/// the form is model-backed, so it has no form object to post).
 pub(crate) const EE_SCREENS_LE_OPEN_FORM: u32 = 0x1a28;
-pub(crate) const EE_SCREENS_LE_PUSH_FORM: u32 = 0x1a29;
 
 /// The form's events' runs at most a call (a fired event may fire another).
 const FIRED_LIMIT: usize = 256;
@@ -47,8 +46,8 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> bool {
 
 /// One of the lobby's events from its control `entity` (an index); false for another form's.
 pub(crate) fn dispatch_on(host: &mut Form, event: u32, entity: u32) -> bool {
-    if event == EE_SCREENS_LE_OPEN_FORM || event == EE_SCREENS_LE_PUSH_FORM {
-        open(event == EE_SCREENS_LE_OPEN_FORM);
+    if event == EE_SCREENS_LE_OPEN_FORM {
+        open(true);
         return true;
     }
     is_lobby_event(event) && on_model(host, entity, |h| crate::screens::lobby_form::dispatch(h, &LOBBY, event))
@@ -59,12 +58,16 @@ pub(crate) fn set_open_event(event: u32) {
     crate::iced_ui::with_lobby(|m| m.open_event = event);
 }
 
-/// The session's `OpenForm(kFormLobby)` (`swap`) or `Push(kFormLobby)`, posted to the UI thread (the form has no
-/// object to post).
-pub(crate) fn post_open(swap: bool) {
-    let event = if swap { EE_SCREENS_LE_OPEN_FORM } else { EE_SCREENS_LE_PUSH_FORM };
+/// The session's `OpenForm(kFormLobby)`, posted to the UI thread (the form has no object to post).
+pub(crate) fn post_open() {
     let mut host = Form(core::ptr::null_mut(), core::ptr::null_mut());
-    host.op(crate::screens::save_load::EE_SCREENS_OP_POST_EVENT, event, 0, 0, 0);
+    host.op(crate::screens::save_load::EE_SCREENS_OP_POST_EVENT, EE_SCREENS_LE_OPEN_FORM, 0, 0, 0);
+}
+
+/// The single player server's `Push(kFormLobby)`: at once, as the manager's push was (the server's lobby updates
+/// that follow find the form current).
+pub(crate) fn push() {
+    open(false);
 }
 
 /// The form opened (`OpenForm`: the toolkit's top form swapped for it; `Push`: pushed on it): its controls as their
