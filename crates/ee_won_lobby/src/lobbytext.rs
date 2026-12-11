@@ -257,6 +257,11 @@ pub(crate) fn gstring_new(p: isize) -> isize {
     Box::into_raw(Box::new(text)) as isize
 }
 
+/// A new `GUIString` of the units (the routing logic's text of a dialog's answer), freed by [`gstring_free`].
+pub(crate) fn gstring_of_units(u: &[u32]) -> isize {
+    gstring_new(new_units(u))
+}
+
 /// `delete (GUIString*)g` of one [`gstring_new`] made.
 pub(crate) fn gstring_free(g: isize) {
     if g != 0 {
@@ -838,21 +843,6 @@ fn input_text(input: isize) -> isize {
 fn dialog_input(logic: isize, k: usize, member: isize) -> Option<isize> {
     let input = dlg_call(logic_dialog(logic, k), crate::lobbydlg::EeWonLobbyDlgCall::Slot, member, 0, 0)?;
     Some(input_text(input))
-}
-
-/// Sets `L->mDialog[k]->InputText(member)` to `text` (`false` outside the game or if the control has no Rust box).
-pub(crate) fn set_dialog_input(target: crate::lanview::DialogInputTarget, text: &str) -> bool {
-    let Some(input) = dlg_call(
-        logic_dialog(target.logic, target.slot),
-        crate::lobbydlg::EeWonLobbyDlgCall::Slot,
-        target.member,
-        0,
-        0,
-    ) else {
-        return false;
-    };
-    let units: Vec<u32> = text.chars().map(u32::from).collect();
-    ee_won_gui::inputobj::game_set_text(input, &units)
 }
 
 /// The game's lobby dialog `d`'s Rust object (`None` outside the game, unregistered or not a lobby dialog).

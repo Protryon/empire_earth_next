@@ -1106,13 +1106,6 @@ pub struct LobbyDialog {
     pub details: String,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DialogInputTarget {
-    pub logic: isize,
-    pub slot: usize,
-    pub member: isize,
-}
-
 /// A lobby dialog's answer: whether it was accepted (its OK) and the texts of its inputs, in the dialog's order.
 /// The lobby logic takes it where it asked ([`answer_dialog`]): from an external UI's model, or read from the lobby's
 /// own dialog when that one was answered.
@@ -1160,7 +1153,6 @@ const DIALOG_CANCEL: i32 = 100_002;
 #[derive(Clone)]
 struct DialogEntry {
     dialog: LobbyDialog,
-    input: Option<DialogInputTarget>,
     /// asked with an answer ([`push_dialog_asked`]): the external UI's answer, once given
     asked: bool,
     answer: Option<DialogAnswer>,
@@ -1171,8 +1163,8 @@ struct DialogEntry {
 }
 
 impl DialogEntry {
-    fn new(dialog: LobbyDialog, input: Option<DialogInputTarget>) -> DialogEntry {
-        DialogEntry { dialog, input, asked: false, answer: None, lobby_dialog: None, adapter_names: Vec::new() }
+    fn new(dialog: LobbyDialog) -> DialogEntry {
+        DialogEntry { dialog, asked: false, answer: None, lobby_dialog: None, adapter_names: Vec::new() }
     }
 }
 
@@ -1196,14 +1188,14 @@ impl Drop for DialogGuard {
 /// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call.
 pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, None)));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog)));
     DialogGuard { _private: () }
 }
 
 /// Pushes the active modal dialog with its title and details as texts.
 pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: String) -> DialogGuard {
     let dialog = LobbyDialog { kind, title, details };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, None)));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog)));
     DialogGuard { _private: () }
 }
 
@@ -1212,7 +1204,7 @@ pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: S
 /// [`file_dialog`]).
 pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
-    let mut entry = DialogEntry::new(dialog, None);
+    let mut entry = DialogEntry::new(dialog);
     entry.lobby_dialog = lobby_dialog;
     if kind == LobbyDialogKind::ChooseAdapter {
         entry.adapter_names = crate::ctlgame::adapter_list()
@@ -1224,24 +1216,11 @@ pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::
     DialogGuard { _private: () }
 }
 
-/// Pushes the active modal dialog along with the `InputBox` slot that receives text
-/// submitted from an external UI (`submit_add_friend` / `submit_password`).
-pub(crate) fn push_dialog_with_input(
-    kind: LobbyDialogKind,
-    title_ptr: isize,
-    details_ptr: isize,
-    target: DialogInputTarget,
-) -> DialogGuard {
-    let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, Some(target))));
-    DialogGuard { _private: () }
-}
-
 /// Pushes the dialog the lobby logic asked for an answer (`logicshell.rs`'s `ask`) until it ends: an external UI
 /// answers it with [`answer_dialog`].
 pub(crate) fn push_dialog_asked(kind: LobbyDialogKind) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
-    let mut entry = DialogEntry::new(dialog, None);
+    let mut entry = DialogEntry::new(dialog);
     entry.asked = true;
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
     DialogGuard { _private: () }
@@ -1275,7 +1254,7 @@ pub fn answer_dialog(kind: LobbyDialogKind, answer: DialogAnswer) -> bool {
 pub(crate) fn push_dialog_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> DialogGuard {
     let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
     let dialog = LobbyDialog { kind, title: read(title_row), details: read(details_row) };
-    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog, None)));
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry::new(dialog)));
     DialogGuard { _private: () }
 }
 
@@ -1408,29 +1387,10 @@ pub fn choose_game_type(selection: u32) {
     }
 }
 
-/// A text typed into the lobby's dialog `expected` that is still run by its nested loop (the routing logic's add
-/// friend and password dialogs): the text set into its input, the dialog ended with OK, the answer kept on the entry.
+/// A text typed into the lobby's asked dialog `expected` (the routing logic's add friend and password dialogs): its
+/// answer, an OK with the text.
 fn submit_dialog_text(expected: LobbyDialogKind, value: &str) -> bool {
-    let entry = DIALOG_STACK.with(|s| s.borrow().last().cloned());
-    let Some(entry) = entry else {
-        return false;
-    };
-    if entry.dialog.kind != expected {
-        return false;
-    }
-    if entry.asked {
-        return answer_dialog(expected, DialogAnswer::ok(vec![value.to_owned()]));
-    }
-    if let Some(target) = entry.input {
-        let _ = crate::lobbytext::set_dialog_input(target, value);
-    }
-    DIALOG_STACK.with(|s| {
-        if let Some(e) = s.borrow_mut().last_mut() {
-            e.answer = Some(DialogAnswer::ok(vec![value.to_owned()]));
-        }
-    });
-    end_dialog(true);
-    true
+    answer_dialog(expected, DialogAnswer::ok(vec![value.to_owned()]))
 }
 
 /// Submits the entered friend name to the active `AddFriendDialog` and ends the modal loop with `DIALOG_OK`.
@@ -1654,24 +1614,14 @@ mod tests {
         assert_eq!(top_answer(), None);
 
         {
-            let _g = push_dialog_with_input(
-                LobbyDialogKind::AddFriend,
-                0,
-                0,
-                DialogInputTarget { logic: 0, slot: 0, member: 0 },
-            );
+            let _g = push_dialog_asked(LobbyDialogKind::AddFriend);
             assert!(!submit_password("wrong-dialog"));
             assert!(submit_add_friend("Alice"));
             assert_eq!(top_answer(), Some((LobbyDialogKind::AddFriend, DialogAnswer::ok(vec!["Alice".into()]))));
         }
 
         {
-            let _g = push_dialog_with_input(
-                LobbyDialogKind::Password,
-                0,
-                0,
-                DialogInputTarget { logic: 0, slot: 5, member: 0 },
-            );
+            let _g = push_dialog_asked(LobbyDialogKind::Password);
             assert!(!submit_add_friend("wrong-dialog"));
             assert!(submit_password("hunter2"));
             assert_eq!(top_answer(), Some((LobbyDialogKind::Password, DialogAnswer::ok(vec!["hunter2".into()]))));
