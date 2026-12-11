@@ -949,18 +949,26 @@ def editor_map_mode(g, results, form):
     blank map's again."""
     def combos():
         return sum(1 for w in g.state()['iced'].values() if w['key'] == 'se_map_combo')
+
+    def combos_become(want, timeout=30):
+        """The boxes once they number `want` (a loaded machine shows the switch seconds late), or as they stand then."""
+        end = time.monotonic() + timeout
+        n = combos()
+        while n != want and time.monotonic() < end:
+            time.sleep(0.25)
+            n = combos()
+        return n
     if not g.state()['iced']:
         return
     _, win_h = g.state().get('window') or (1024, 768)
     s = win_h / 768
     blank = combos()
     pclick(g, form, int(60 * s), int(646 * s), 'the Random radio')
-    time.sleep(1.5)
-    random = combos()
+    random = combos_become(2)
+    time.sleep(0.5)
     milestone(g, results, 'editor-map-random', form)
     pclick(g, form, int(60 * s), int(626 * s), 'the Blank radio')
-    time.sleep(1.5)
-    again = combos()
+    again = combos_become(4)
     if (blank, random, again) != (4, 2, 4):
         raise RuntimeError(f'the map tab: the radios did not switch its boxes ({blank}, {random}, {again} boxes)')
     g.note(f'EDITOR MAP MODE PASS: blank {blank}, random {random} combo boxes')
