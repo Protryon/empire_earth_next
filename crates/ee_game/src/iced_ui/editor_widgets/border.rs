@@ -22,9 +22,9 @@ pub struct BorderLine {
     pub light: bool,
 }
 
-/// The border's lines of a control `w` x `h` design pixels, in the toolkit's drawing order: the inclusive
+/// The border's lines of a control `(w, h)` design pixels, in the toolkit's drawing order: the inclusive
 /// rectangle (0, 0, w - 1, h - 1); a raised border is light top and left, a sunken one dark.
-pub fn border_lines(w: i32, h: i32, thickness: i32, sunken: bool) -> Vec<BorderLine> {
+pub fn border_lines((w, h): (i32, i32), thickness: i32, sunken: bool) -> Vec<BorderLine> {
     let (r, b) = (w - 1, h - 1);
     let top_left_light = !sunken;
     let mut out = Vec::with_capacity(4 * thickness.max(0) as usize);
@@ -95,7 +95,7 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for ToolkitBorder {
             quad(b, self.background);
         }
         let (w, h) = ((b.width / sx).round() as i32, (b.height / sy).round() as i32);
-        for line in border_lines(w, h, self.thickness, self.sunken) {
+        for line in border_lines((w, h), self.thickness, self.sunken) {
             let [x0, y0, x1, y1] = line.rect;
             let r = Rectangle {
                 x: b.x + x0 as f32 * sx,

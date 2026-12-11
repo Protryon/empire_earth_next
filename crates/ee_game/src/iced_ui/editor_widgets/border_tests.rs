@@ -11,7 +11,7 @@ type Cpu = iced_tiny_skia::Renderer;
 /// Each pixel's last colour: `Some(true)` light, `Some(false)` dark, `None` the inside.
 fn painted(w: i32, h: i32, thickness: i32, sunken: bool) -> Vec<Vec<Option<bool>>> {
     let mut px = vec![vec![None; w as usize]; h as usize];
-    for l in border_lines(w, h, thickness, sunken) {
+    for l in border_lines((w, h), thickness, sunken) {
         for y in l.rect[1]..l.rect[3] {
             for x in l.rect[0]..l.rect[2] {
                 px[y as usize][x as usize] = Some(l.light);
@@ -41,7 +41,7 @@ fn a_sunken_box_cuts_its_corners_as_the_toolkit_draws_them() {
 
 #[test]
 fn the_lines_follow_the_toolkits_order() {
-    let lines = border_lines(4, 3, 1, true);
+    let lines = border_lines((4, 3), 1, true);
     assert_eq!(
         lines,
         vec![
@@ -51,7 +51,7 @@ fn the_lines_follow_the_toolkits_order() {
             BorderLine { rect: [3, 0, 4, 3], light: true },
         ]
     );
-    assert!(border_lines(1, 1, 3, true).iter().all(|l| l.rect[2] > l.rect[0] && l.rect[3] > l.rect[1]));
+    assert!(border_lines((1, 1), 3, true).iter().all(|l| l.rect[2] > l.rect[0] && l.rect[3] > l.rect[1]));
 }
 
 #[test]
