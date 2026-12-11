@@ -47092,6 +47092,14 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **The rotation button.** `EEUIFSEBRotation` turns on `ButtonUp` in the direction its left or right press set;
   `SKOP_ROTATION_STEP` sets the direction and runs the button-up, `SKOP_ROTATION_INDEX` reads the step (even: the
   straight arrow, odd: the diagonal one, turned by `(r >> 1)` quarter turns).
+- **A forwarded pointer moves the reference captures.** Once the iced pointer reaches the toolkit form, a harness
+  iclick moves the toolkit's mouse to the widget's centre, so its mouse-over, help label and the frame's drawn cursor
+  differ from the frozen run A (whose tab changes were scripted, its clicks at other points). The harness puts the
+  toolkit's pointer back where run A's is (`editor_pointer_back`); moving it over the hidden editor's panels shows
+  them again, so the hide-UI box is not touched while hidden. Measure a row's drift against frozen B per 32-pixel
+  cell (closer to or further from A) before calling it iced's: one drawn cursor is 0.04% of the frame.
+- **Toolkit rectangles hold their last pixel.** A label made 22 x 22 draws 23 x 23, and rows placed at the one
+  before's bottom + 5 step by 24, not 25 (`make_game_page`); the iced options page was a pixel off on every row.
 - **The Simulator and `on_move`.** A `CursorMoved` event alone does not move the Simulator's cursor: `point_at` first.
   A pointer layer over a whole screen makes every simulated click also report the move, so the screens' tests drop
   `PointerMoved` from their message lists.
