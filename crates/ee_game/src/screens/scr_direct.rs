@@ -159,14 +159,10 @@ pub(crate) fn manager_form_control(form: u32, control: u32) -> usize {
     ctl(form_by_id(form), control) as usize
 }
 
-/// `gUIManager->GetFormByID(id)`.
-pub(crate) fn uh_form(id: u32) -> usize {
-    form_by_id(id) as usize
-}
-
-/// `gUIManager->GetFormByID(kFormScenarioIntro)`.
-pub(crate) fn sci_form() -> usize {
-    form_by_id(EEFormID::kFormScenarioIntro as u32) as usize
+/// The scenario intro's manager (`EEUISCIFormManager::Get()`'s: the screens' runtime owns it, the intro screen being
+/// model-backed), as the shims take it.
+pub(crate) fn sci_manager() -> usize {
+    crate::iced_ui::sci_form_manager()
 }
 
 /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)` (the answer unused).
@@ -922,11 +918,6 @@ pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShim
     question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
 }
 
-/// `static_cast<EEUISCIFormManager*>(form->GetFormManager())` (UIFormManager its first base).
-pub(crate) fn sci_form_manager(form: usize) -> usize {
-    direct::form_call(ui(form), EeUiFormCall::FormManager, 0, 0) as usize
-}
-
 /// `form->SetFormManager(new EEPGSFormManager)` (a Rust-made manager: ee_ui direct.rs).
 pub(crate) fn pgs_new_manager(form: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetFormManager, direct::post_game_manager_new() as isize, 0);
@@ -938,11 +929,6 @@ pub(crate) fn control_delete(control: usize) {
 /// `delete key` (a `UIHotKey*`).
 pub(crate) fn hot_key_delete(key: usize) {
     direct::hot_key_delete(ui(key));
-}
-
-/// `form->SetFormManager(m)`.
-pub(crate) fn sci_form_set_manager(form: usize, m: usize) {
-    direct::form_call(ui(form), EeUiFormCall::SetFormManager, m as isize, 0);
 }
 
 /// `background->Open()` (UIBackground's record is its first base).

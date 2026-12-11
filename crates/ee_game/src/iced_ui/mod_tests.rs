@@ -339,6 +339,7 @@ fn the_model_backed_screens_and_the_others() {
         Campaign,
         CustomCampaign,
         CampaignScenario,
+        ScenarioIntro,
         CivChoice,
         CivBuilder,
         CivName,
@@ -353,7 +354,7 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_MAIN_MENU));
     assert!(!creates_toolkit_form(FORM_SINGLE_PLAYER));
     assert!(!creates_toolkit_form(FORM_CAMPAIGN) && !creates_toolkit_form(FORM_CUSTOM_CAMPAIGN));
-    assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && creates_toolkit_form(FORM_SCENARIO_INTRO));
+    assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && !creates_toolkit_form(FORM_SCENARIO_INTRO));
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD));
     assert!(creates_toolkit_form(FORM_SETTINGS));

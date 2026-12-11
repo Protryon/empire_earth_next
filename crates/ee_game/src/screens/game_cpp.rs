@@ -2151,10 +2151,7 @@ shims! {
     fn sci_map_null(m: usize) = scr_rec::sci_map_null;
     fn sci_file_null(m: usize) = scr_rec::sci_file_null;
     fn sci_sound_null(m: usize) = scr_rec::sci_sound_null;
-    fn sci_form() -> usize = scr_direct::sci_form;
-    fn sci_form_manager(form: usize) -> usize = scr_direct::sci_form_manager;
-    fn sci_new() -> usize = form_managers::sci_new;
-    fn sci_form_set_manager(form: usize, m: usize) = scr_direct::sci_form_set_manager;
+    fn sci_manager() -> usize = scr_direct::sci_manager;
     fn sci_map_name(m: usize, out: EeScreensShimOut) = form_managers::sci_map_name;
     fn sci_sound_name(m: usize, out: EeScreensShimOut) = form_managers::sci_sound_name;
     fn sci_file_name(m: usize, out: EeScreensShimOut) = scr_rec::sci_file_name;
@@ -2377,7 +2374,6 @@ shims! {
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
     fn cbh_form(id: u32) -> usize = civ_direct::cbh_form;
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
-    fn cbh_current_form() -> usize = civ_direct::cbh_current_form;
     fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
     fn cbh_string_out(out: EeScreensShimOut) = str_direct::cbh_string_out;
     fn cbh_format_percent() = str_direct::cbh_format_percent;
@@ -3049,7 +3045,6 @@ shims! {
     fn mff_error_leave(form: usize) = obj_direct::mff_error_leave;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = str_direct::uh_translate;
-    fn uh_form(id: u32) -> usize = scr_direct::uh_form;
     fn uh_comms_started() -> bool = es_direct::uh_comms_started;
     fn uh_comms_multiplayer() -> bool = es_direct::uh_comms_multiplayer;
     fn uh_has_scenario() -> bool = es_direct::uh_has_scenario;
@@ -3059,7 +3054,9 @@ shims! {
     fn uh_intro_has_media() -> bool = es_direct::uh_intro_has_media;
     fn uh_intro_set_loading_from_game(value: bool) = es_direct::uh_intro_set_loading_from_game;
     fn uh_intro_set_in_game(value: bool) = es_direct::uh_intro_set_in_game;
-    fn uh_switch_to_form(form: usize) = es_direct::uh_switch_to_form;
+    fn uh_switch_to_form(id: u32) = es_direct::uh_switch_to_form;
+    fn uh_open_form(id: u32) = es_direct::uh_open_form;
+    fn uh_current_form_is(id: u32) -> bool = es_direct::uh_current_form_is;
     fn uh_in_game_form() -> bool = ui15a_direct::uh_in_game_form;
     fn uh_post_screen_shot(size: i32, plain: bool) = ui_make::uh_post_screen_shot;
 }

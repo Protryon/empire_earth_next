@@ -70,8 +70,9 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
         }
         ScreenId::GameTools => OpenedTexts::GameTools(game_tools::Texts::read(&mut host)),
         ScreenId::ScenarioIntro => {
+            // (model-backed: the scenario's map backdrop is the screen's model's)
             let mut snap = scenario_intro::Snapshot::read(&mut host);
-            snap.backdrop = read_form_backdrop(form);
+            snap.backdrop = super::super::with_nav_model(super::super::FORM_SCENARIO_INTRO, |m| m.backdrop()).flatten();
             OpenedTexts::ScenarioIntro(snap)
         }
         ScreenId::Diplomacy => {
@@ -362,25 +363,6 @@ fn read_campaign_scenario() -> campaign_scenario::Snapshot {
     snap
 }
 
-/// The live dynamic map/campaign backdrop (`id = -2`, `EEUIBMapBackground`) of `form`: the picture its
-/// `LoadBackground` kept (decoded once from the toolkit's own image file, `backgrounds_calls::load_map`), while the
-/// toolkit shows it (`mIsVisible && mBitmapCount > 0`). No file is read here.
-#[cfg(not(test))]
-fn read_form_backdrop(form: Cpp) -> Option<super::super::theme::MapBackdrop> {
-    const BACKDROP_ID: u32 = 0xffff_fffe;
-    let bg = direct::form_background_by_id(form, BACKDROP_ID);
-    if bg.is_null() {
-        return None;
-    }
-    direct::with_background(bg, |r| {
-        if !(r.mIsVisible && r.mBitmapCount > 0) {
-            return None;
-        }
-        r.mPicture.as_ref()?.downcast_ref::<super::super::theme::MapBackdrop>().cloned()
-    })
-    .flatten()
-}
-
 /// Reads the live WON Internet snapshot directly from `ee_won_lobby` logic state.
 #[cfg(not(test))]
 fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
@@ -411,6 +393,15 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
             crate::screens::scenario_screens_ffi::dispatch(
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
+            );
+        }
+        // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
+        // the intro form's open event (its factory's)
+        ScreenId::ScenarioIntro => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::scenario_screens_ffi::dispatch(
+                &mut host,
+                crate::screens::scenario_screens::EE_SCREENS_SI_OPEN,
             );
         }
         _ => {}
