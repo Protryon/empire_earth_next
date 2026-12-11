@@ -89,6 +89,20 @@ pub enum EeGfxEffect3DOp {
     Rebuild = 16,
 }
 
+impl EeGfxEffect3DOp {
+    /// Whether the operation is a draw pass (2..6): the one whose draw list reads the scene (`draw_list.rs`).
+    pub fn draws(self) -> bool {
+        matches!(
+            self,
+            EeGfxEffect3DOp::DrawPass2
+                | EeGfxEffect3DOp::DrawPass3
+                | EeGfxEffect3DOp::DrawPass4
+                | EeGfxEffect3DOp::DrawPass5
+                | EeGfxEffect3DOp::DrawPass6
+        )
+    }
+}
+
 /// What the effects read of their graphic effect and the tick, gathered by the C++ for each call.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGraphicFacts {
