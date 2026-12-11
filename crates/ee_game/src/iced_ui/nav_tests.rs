@@ -8,6 +8,7 @@ const EDITOR: u32 = u32::MAX;
 fn the_model_backed_forms() {
     assert_eq!(model_backed(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
     assert_eq!(model_backed(MAIN), Some(ScreenId::MainMenu));
+    assert_eq!(model_backed(6), Some(ScreenId::SinglePlayer));
     assert_eq!(model_backed(CIV_BUILDER), None);
 }
 
@@ -34,6 +35,23 @@ fn the_main_menu_is_the_root_under_every_form() {
     assert_eq!(nav.merged(&[CIV_BUILDER]), vec![MAIN, FORM_GAME_TOOLS, CIV_BUILDER]);
     assert_eq!(nav.pop(&[]), Some(ScreenId::GameTools));
     assert_eq!(nav.top(&[]), Some(ScreenId::MainMenu));
+}
+
+#[test]
+fn a_screens_model_lives_with_its_entry() {
+    // the single player screen's player name box: set by its open, read by its events, gone with it
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push(ScreenId::SinglePlayer, &[]);
+    let model = nav.model_mut().unwrap();
+    assert_eq!(model.edit_text(8), b"");
+    model.set_edit_text(8, b"Max");
+    assert_eq!(nav.model_mut().unwrap().edit_text(8), b"Max");
+    assert_eq!(nav.pop(&[]), Some(ScreenId::SinglePlayer));
+    assert_eq!(nav.model_mut().unwrap().edit_text(8), b"");
+    nav.push(ScreenId::SinglePlayer, &[]);
+    assert_eq!(nav.model_mut().unwrap().edit_text(8), b"", "a new screen, a new model");
+    assert_eq!(Nav::default().model_mut(), None);
 }
 
 #[test]
@@ -92,6 +110,11 @@ fn the_controls_events_and_music_of_the_model_backed_screens() {
     assert_eq!(event_control(ScreenId::MainMenu, EE_SCREENS_SP_OPEN), None);
     assert_eq!(music(ScreenId::MainMenu).map(|m| m.to_bytes()), Some(&b"sounds\\eeintro.mp3"[..]));
     assert_eq!(music(ScreenId::Settings), None);
+    // form 6's buttons, controls 1..6 (its title and name box: none)
+    assert_eq!(control_event(ScreenId::SinglePlayer, 0), None);
+    assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(EE_SCREENS_SP_RANDOM_MAP));
+    assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(EE_SCREENS_SP_MAIN_MENU));
+    assert_eq!(control_event(ScreenId::SinglePlayer, 8), None);
 }
 
 #[test]

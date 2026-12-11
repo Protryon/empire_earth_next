@@ -13,13 +13,36 @@
 //! The stack keeps no toolkit pointer: only form ids. It is the mailbox's, written by the UI thread (the screen
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
-use super::{ScreenId, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG};
+use std::collections::BTreeMap;
 
-/// One model-backed screen on the stack: the screen, and the toolkit's form ids under it when it was pushed.
+use super::{ScreenId, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_SINGLE_PLAYER};
+
+/// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
+/// model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NavEntry {
     pub(crate) screen: ScreenId,
     pub(crate) under: Vec<u32>,
+    pub(crate) model: Model,
+}
+
+/// What a model-backed screen keeps that its form's controls kept, read and written by its logic through its host
+/// (`screens::menus_ffi::Form` without a form): its edit boxes' texts, by control (the single player screen's player
+/// name, control 8). It lives and dies with the screen's entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Model {
+    edits: BTreeMap<u32, Vec<u8>>,
+}
+
+impl Model {
+    /// Edit box `control`'s text (empty when it was never set, as a new edit box's).
+    pub(crate) fn edit_text(&self, control: u32) -> Vec<u8> {
+        self.edits.get(&control).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+        self.edits.insert(control, text.to_vec());
+    }
 }
 
 /// The model-backed screens up or covered, in push order.
@@ -34,6 +57,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
     match form {
         FORM_MAIN_MENU => Some(ScreenId::MainMenu),
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
+        FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
         _ => None,
     }
 }
@@ -44,6 +68,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
     match screen {
         ScreenId::MainMenu => super::main_menu::control_event(control),
         ScreenId::GameTools => super::game_tools::control_event(control),
+        ScreenId::SinglePlayer => super::single_player::control_event(control),
         _ => None,
     }
 }
@@ -61,7 +86,7 @@ const MAX_CONTROLS: u32 = 64;
 /// as the toolkit's form kept it): the form's activation started it.
 pub(crate) const fn music(screen: ScreenId) -> Option<&'static core::ffi::CStr> {
     match screen {
-        ScreenId::MainMenu | ScreenId::GameTools => Some(c"sounds\\eeintro.mp3"),
+        ScreenId::MainMenu | ScreenId::GameTools | ScreenId::SinglePlayer => Some(c"sounds\\eeintro.mp3"),
         _ => None,
     }
 }
@@ -82,7 +107,7 @@ impl Nav {
     /// `screen` pushed over the toolkit's stack `toolkit` (and over the screens up on it).
     pub(crate) fn push(&mut self, screen: ScreenId, toolkit: &[u32]) {
         self.prune(toolkit);
-        self.entries.push(NavEntry { screen, under: toolkit.to_vec() });
+        self.entries.push(NavEntry { screen, under: toolkit.to_vec(), model: Model::default() });
     }
 
     /// The screens up over `toolkit`, bottom first (none while a toolkit form covers them).
@@ -101,6 +126,11 @@ impl Nav {
             .last()
             .into_iter()
             .collect()
+    }
+
+    /// The model of the screen pushed last (whose logic runs: the top screen's, or its open's at its push).
+    pub(crate) fn model_mut(&mut self) -> Option<&mut Model> {
+        self.entries.last_mut().map(|e| &mut e.model)
     }
 
     /// The top screen of all, when it is a model-backed one.

@@ -330,14 +330,15 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 }
 
 #[test]
-fn the_model_backed_screens_are_the_main_menu_and_game_tools() {
-    const MODEL_BACKED: [ScreenId; 2] = [ScreenId::MainMenu, ScreenId::GameTools];
+fn the_model_backed_screens() {
+    const MODEL_BACKED: [ScreenId; 3] = [ScreenId::MainMenu, ScreenId::GameTools, ScreenId::SinglePlayer];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), MODEL_BACKED.contains(&screen), "{screen:?}");
     }
     assert!(!creates_toolkit_form(FORM_GAME_TOOLS));
     assert!(!creates_toolkit_form(FORM_MAIN_MENU));
-    assert!(creates_toolkit_form(FORM_SINGLE_PLAYER));
+    assert!(!creates_toolkit_form(FORM_SINGLE_PLAYER));
+    assert!(creates_toolkit_form(FORM_SETTINGS));
 }
 
 #[test]

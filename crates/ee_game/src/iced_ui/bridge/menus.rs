@@ -424,11 +424,15 @@ fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
 
 /// What the form of a model-backed screen did when the toolkit pushed it (its open event), now that it is pushed on
 /// the screen stack (`nav_push`, on the pusher's UI lock): the main menu's open (the editor and the WON lobby
-/// deleted; its labels and hot keys are its model's: `iced_ui::main_menu`).
+/// deleted; its labels and hot keys are its model's: `iced_ui::main_menu`), the single player screen's (the player
+/// name into its box). The open event the menus set on such a form goes nowhere: there is no form.
 #[cfg(not(test))]
 pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
-    if screen == ScreenId::MainMenu {
-        run_nav_event(crate::screens::menus::EE_SCREENS_MAIN_OPEN);
+    match screen {
+        ScreenId::MainMenu => run_nav_event(crate::screens::menus::EE_SCREENS_MAIN_OPEN),
+        // the player name into its box (the model's)
+        ScreenId::SinglePlayer => run_nav_event(crate::screens::menus::EE_SCREENS_SP_OPEN),
+        _ => {}
     }
 }
 

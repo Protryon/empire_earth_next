@@ -512,6 +512,21 @@ pub(crate) fn nav_push(form: u32) -> bool {
     true
 }
 
+/// Edit box `control`'s text in the model of the model-backed screen whose logic runs (its host has no form:
+/// `screens::menus_ffi::Form`); empty when there is none.
+pub(crate) fn nav_edit_text(control: u32) -> Vec<u8> {
+    mailbox(|m| m.nav.model_mut().map(|model| model.edit_text(control))).unwrap_or_default()
+}
+
+/// Edit box `control`'s text set in that model.
+pub(crate) fn nav_set_edit_text(control: u32, text: &[u8]) {
+    mailbox(|m| {
+        if let Some(model) = m.nav.model_mut() {
+            model.set_edit_text(control, text);
+        }
+    });
+}
+
 /// The model-backed top screen of all, if it is form `form`'s.
 fn nav_top_screen(form: u32) -> Option<ScreenId> {
     let toolkit = toolkit_stack();
