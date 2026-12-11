@@ -250,7 +250,7 @@ fn vertex(set: u32) -> EeGfxMeshVertex {
 
 /// `LoadMedia` (0x516a97) but the rhombi and the line batch (the C++'s): the line texture, the command textures, the
 /// selection and area-effect textures, the area-effect ring and the three selection rings at `detail`.
-pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
+pub fn load_media(x: &mut DrawList, detail: i32) {
     let dotted = EeGfxTextureLoad {
         has_alpha: false,
         mip_maps: false,
@@ -316,7 +316,7 @@ pub fn load_media<R: Raster>(x: &mut R, detail: i32) {
 
 /// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch. (The textures are the renderer's, kept by it: the
 /// original's texture dereferences have nothing to drop.)
-pub fn release_media<R: Raster>(x: &mut R) {
+pub fn release_media(x: &mut DrawList) {
     *textures() = [EeGfxTexture::NONE; 6];
     for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
         let m = MODELS[i].take();
@@ -860,12 +860,16 @@ fn labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
 
 /// `EEROUnits::LoadMedia`'s textures and models.
 pub fn ee_gfx_ro_units_load(mut raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
-    load_media(&mut raster, detail);
+    let mut list = DrawList::unread(raster.resources());
+    load_media(&mut list, detail);
+    list.replay(&mut raster);
 }
 
 /// `EEROUnits::ReleaseMedia`'s textures and models.
 pub fn ee_gfx_ro_units_release(mut raster: &crate::gfx::raster::EeGfxRaster) {
-    release_media(&mut raster);
+    let mut list = DrawList::unread(raster.resources());
+    release_media(&mut list);
+    list.replay(&mut raster);
 }
 
 #[cfg(test)]
