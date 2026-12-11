@@ -382,6 +382,20 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, idx as isize, 0);
             }
         }
+        editor_subscreens::Action::CommitComboLine { control, line } => {
+            let ctl = control_by_id(form, control);
+            if !ctl.is_null() {
+                direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
+            }
+        }
+        editor_subscreens::Action::SetEditText { control, text } => {
+            use crate::screens::menus::MenuHost;
+            let ctl = control_by_id(form, control);
+            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.set_edit_text(idx, text.as_bytes());
+            }
+        }
     }
 }
 
