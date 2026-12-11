@@ -47382,6 +47382,20 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Python on Windows writes CR LF.** A script that rewrites a source with `open(p, 'w')` turns every line ending
   into CR LF (the diff shows the whole file changed); open with `newline=''`.
 
+## R4 step 5, part 5: model building in the draw lists (r4dl3, 2026-12-11)
+
+- **Build at once what is read, defer what only follows.** A model's handle, its vertices and a loaded texture are
+  read right after they are made, so the list makes them at once and keeps a log item; material ranges, bounds and
+  normals return nothing and must come after the mesh they measure, which the list stores in order. Making bounds
+  immediate while the store was a deferred item would have measured an empty mesh in production while every test
+  (whose log does not compute bounds) still passed.
+- **One table for the old and the new test path.** While some kinds still built through `LogRaster` and others
+  through lists, two tables would have handed out different ids; moving `LogRaster`'s models into the test thread's
+  shared table first kept every `create sub … of N` line and every `x.model(..)` read the same.
+- **Read capabilities lazily.** Taking the screen's 32-bit support eagerly for every list hit a test world whose
+  table answers that read with a panic; the list keeps the function and asks when a load needs it.
+
+
 ## AccountLogic's flows as continuations; the LAN join's race read from the screen (p3-6g, 2026-12-11)
 
 - The plain LAN join's intermittent gate failure was the harness's: one Join click while the iced Join was still

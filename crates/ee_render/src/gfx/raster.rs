@@ -9,7 +9,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 
-use crate::gfx::draw_list::{FogAnswer, ModelAnswer, SceneReads, ScreenAnswer};
+use crate::gfx::draw_list::{BuildOp, FogAnswer, Resources, SceneReads, ScreenAnswer};
 use crate::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -439,6 +439,10 @@ pub trait Raster {
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32;
     /// What a draw list answers (`draw_list.rs`), taken now.
     fn scene_reads(&mut self) -> SceneReads;
+    /// How a draw list builds models and loads textures.
+    fn resources(&mut self) -> Resources;
+    /// A model built or a texture loaded by a draw list (done already: the log's line).
+    fn built(&mut self, op: &BuildOp);
 }
 
 impl Raster for &EeGfxRaster {
@@ -775,9 +779,12 @@ impl Raster for &EeGfxRaster {
                 ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
             },
             can_modulate_alpha: (self.can_modulate_alpha)(),
-            models: ModelAnswer::Cache,
         }
     }
+    fn resources(&mut self) -> Resources {
+        Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
+    }
+    fn built(&mut self, _op: &BuildOp) {}
 }
 
 /// A rasterizer that logs every call (the tests').
@@ -794,8 +801,8 @@ pub struct LogRaster {
     pub vertices: Vec<Ge3DPoint>,
     /// the alpha reference `get_alpha_ref` answers
     pub alpha_ref: f32,
-    /// the models made (`create_model`, `create_sub_model`), built in Rust, and in the order made
-    pub built: crate::renderer::built_models::BuiltModels,
+    /// the models made (`create_model`, `create_sub_model`) in the order made; they are built in the test thread's
+    /// table (`raster_direct`), which the draw lists share
     pub made: Vec<EeGfxModel>,
     /// what `get_alpha_testing`, `texture_32bit`, `can_modulate_alpha`, `get_fog_attributes` answer
     pub alpha_testing: u32,
@@ -809,7 +816,7 @@ impl LogRaster {
     /// The model behind a handle `create_model` or `create_sub_model` gave.
     pub fn model(&self, model: EeGfxModel) -> crate::renderer::built_models::BuiltView {
         match model {
-            EeGfxModel::Built(id) => self.built.view(id).expect("a live built model"),
+            EeGfxModel::Built(id) => raster_direct::built_view(id).expect("a live built model"),
             EeGfxModel::None | EeGfxModel::Loaded(_) => panic!("not a built model"),
         }
     }
@@ -826,7 +833,7 @@ impl LogRaster {
 /// A model's number in the log: a built one's slot + 1 (the order made, while none went), a loaded one's index (0 for
 /// none).
 #[cfg(test)]
-pub fn log_id(model: EeGfxModel) -> usize {
+pub(crate) fn log_id(model: EeGfxModel) -> usize {
     match model {
         EeGfxModel::Built(id) => id.index() as usize + 1,
         EeGfxModel::Loaded(h) => h.index() as usize,
@@ -1000,19 +1007,19 @@ impl Raster for LogRaster {
     // a made model's own points; `vertices` for any other (a GE) model
     fn vertex_count(&mut self, model: EeGfxModel) -> u32 {
         match model {
-            EeGfxModel::Built(id) => self.built.vertex_count(id),
+            EeGfxModel::Built(_) => raster_direct::vertex_count(model),
             EeGfxModel::None | EeGfxModel::Loaded(_) => self.vertices.len() as u32,
         }
     }
     fn vertex_point(&mut self, model: EeGfxModel, index: u32) -> Ge3DPoint {
         match model {
-            EeGfxModel::Built(id) => self.built.vertex_point(id, index),
+            EeGfxModel::Built(_) => raster_direct::vertex_point(model, index),
             EeGfxModel::None | EeGfxModel::Loaded(_) => self.vertices[index as usize],
         }
     }
     fn set_vertex_point(&mut self, model: EeGfxModel, index: u32, p: &Ge3DPoint) {
         match model {
-            EeGfxModel::Built(id) => self.built.set_vertex_point(id, index, p),
+            EeGfxModel::Built(_) => raster_direct::set_vertex_point(model, index, p),
             EeGfxModel::None | EeGfxModel::Loaded(_) => self.vertices[index as usize] = *p,
         }
         self.calls.push(format!("point {index} {} {} {}", p.x, p.y, p.z));
@@ -1047,15 +1054,14 @@ impl Raster for LogRaster {
     }
     fn create_model(&mut self, polygons: u32, vertices: u32, sub_models: u32, name: &str, flags: u32) -> EeGfxModel {
         self.calls.push(format!("create {name} {polygons} {vertices} {sub_models} {flags}"));
-        let counts = ModelCounts { polygons, vertices, sub_models };
-        let model = EeGfxModel::Built(self.built.create(counts, name, flags == 1));
+        let model = raster_direct::create_model(ModelCounts { polygons, vertices, sub_models }, name, flags);
         self.made.push(model);
         model
     }
     fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
         self.calls.push(format!("create sub {polygons} {vertices} of {}", log_id(parent)));
-        let EeGfxModel::Built(parent) = parent else { return EeGfxModel::NULL };
-        let model = self.built.create_sub(polygons, vertices, parent).map_or(EeGfxModel::NULL, EeGfxModel::Built);
+        let EeGfxModel::Built(_) = parent else { return EeGfxModel::NULL };
+        let model = raster_direct::create_sub_model(polygons, vertices, parent);
         self.made.push(model);
         model
     }
@@ -1067,15 +1073,13 @@ impl Raster for LogRaster {
     }
     fn sub_model(&mut self, model: EeGfxModel, index: u32) -> EeGfxModel {
         match model {
-            EeGfxModel::Built(id) => self.built.sub_model(id, index).map_or(EeGfxModel::NULL, EeGfxModel::Built),
+            EeGfxModel::Built(_) => raster_direct::sub_model(model, index),
             EeGfxModel::None | EeGfxModel::Loaded(_) => EeGfxModel::NULL,
         }
     }
     fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
         self.calls.push(format!("store {} {} {}", log_id(model), vertices.len(), triangles.len()));
-        if let EeGfxModel::Built(id) = model {
-            self.built.store_mesh(id, vertices, triangles);
-        }
+        raster_direct::store_mesh(model, vertices, triangles);
     }
     fn material_ranges(&mut self, model: EeGfxModel, polygons: u32, vertices: u32) {
         self.calls.push(format!("ranges {} {polygons} {vertices}", log_id(model)));
@@ -1086,14 +1090,14 @@ impl Raster for LogRaster {
     }
     fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<ModelVolumes> {
         match model {
-            EeGfxModel::Built(id) => self.built.bounding_volumes(id),
+            EeGfxModel::Built(_) => raster_direct::bounding_volumes(model),
             EeGfxModel::None | EeGfxModel::Loaded(_) => None,
         }
     }
     fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool) {
         self.calls.push(format!("copy {} {} {normals}", log_id(from), log_id(to)));
-        if let (EeGfxModel::Built(from), EeGfxModel::Built(to)) = (from, to) {
-            self.built.copy_vertices(from, to, normals);
+        if let (EeGfxModel::Built(_), EeGfxModel::Built(_)) = (from, to) {
+            raster_direct::copy_vertices(from, to, normals);
         }
     }
     fn texture_wrap(&mut self, _texture: EeGfxTexture) {
@@ -1219,7 +1223,22 @@ impl Raster for LogRaster {
             fog: FogAnswer::Fixed(self.fog_value),
             screen: ScreenAnswer::Scaled(10.0),
             can_modulate_alpha: self.can_modulate,
-            models: ModelAnswer::Identity,
         }
+    }
+    fn resources(&mut self) -> Resources {
+        Resources::Log { texture_32bit: self.texture_32bit, vertices: self.vertices.clone() }
+    }
+    fn built(&mut self, op: &BuildOp) {
+        // a loaded model's vertex is the log's own (a built one's is in the shared table already)
+        if let BuildOp::Point { model: EeGfxModel::None | EeGfxModel::Loaded(_), index, point } = op {
+            self.vertices[*index as usize] = *point;
+        }
+        // the models made, as `create_model` keeps them (only the ones made, as a sub-model of a built one)
+        match op {
+            BuildOp::Create { model, .. } => self.made.push(*model),
+            BuildOp::CreateSub { model, parent: EeGfxModel::Built(_), .. } => self.made.push(*model),
+            _ => {}
+        }
+        self.calls.push(op.to_string());
     }
 }
