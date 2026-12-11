@@ -106,6 +106,11 @@ pub fn top_form_class() -> String {
 /// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32) -> i32 {
     let _lock = UiLock::hold();
+    // the model-backed lobby's button: released on its model, its event run
+    if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
+        crate::screens::lobby_form_ffi::act(index, crate::screens::lobby_model::LobbyAct::Click);
+        return 0;
+    }
     // a model-backed screen's control: its event, as the form's trigger ran it
     if let Some(clicked) = crate::iced_ui::nav_click(form, index) {
         return if clicked { 0 } else { 2 };
@@ -129,9 +134,20 @@ fn combo(form: usize, index: i32) -> usize {
     h(O::ComboOf, control(form, index as u32), &[]) as usize
 }
 
-/// The lobby combo's lines and selection; None when the control is not a combo on the lobby.
+/// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
+/// model-backed (`screens::lobby_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     let _lock = UiLock::hold();
+    if crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
+        let control = u32::try_from(index).ok()?;
+        // (a control the lobby has not filled yet: an empty combo, as the toolkit's was before its first fill)
+        return crate::iced_ui::with_lobby(|m| {
+            let c = m.control(control);
+            let lines = c.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
+            let (ok, selection) = c.current();
+            Some((lines, if ok { selection as i32 } else { -1 }))
+        });
+    }
     let form = gc::server_direct::current_form();
     if form == 0 || form_id(form) != FORM_LOBBY {
         return None;
@@ -147,9 +163,15 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     Some((lines, selection as u32 as i32 as i32))
 }
 
-/// The lobby combo's selection set; false when the lobby went away.
+/// The lobby combo's selection set (`SetCurrentSelection`: its selection event run); false when the lobby went away.
 pub fn combo_select(index: i32, line: u32) -> bool {
     let _lock = UiLock::hold();
+    // the model-backed lobby: the line picked on its model as a person picks it, its event run
+    if crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
+        let Ok(control) = u32::try_from(index) else { return false };
+        crate::screens::lobby_form_ffi::act(control, crate::screens::lobby_model::LobbyAct::Pick(line));
+        return true;
+    }
     let c = combo(gc::server_direct::current_form(), index);
     if c == 0 {
         return false;
