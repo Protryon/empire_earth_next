@@ -18,6 +18,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{
     emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
@@ -27,7 +28,7 @@ use crate::gfx::effect_state::{
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::ffi_effect::Ground;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
+use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
 
 const OK: i32 = 0;
 /// The end of an effect (`kErrorNoMore`).
@@ -117,12 +118,12 @@ impl<H: Effect3DHost> EmitterHost for Lines<'_, H> {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-fn particle<H: Effect3DHost, R: Raster>(
+fn particle<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
@@ -186,11 +187,11 @@ fn particle<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-fn particle_draw<H: Effect3DHost, R: Raster>(
+fn particle_draw<H: Effect3DHost>(
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY: the function's contract
     let p = r.particle;
@@ -386,12 +387,12 @@ fn on_burst<H: Effect3DHost>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-fn march<H: Effect3DHost, R: Raster>(
+fn march<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
@@ -464,12 +465,12 @@ fn march<H: Effect3DHost, R: Raster>(
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub fn particles<H: Effect3DHost, R: Raster>(
+pub fn particles<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY: the function's contract
     match r.kind {

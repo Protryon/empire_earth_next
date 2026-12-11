@@ -47252,6 +47252,22 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   without them. The ready column, the ping column and the lag indicator stay as well: the single player lobby runs
   the same lines (it hides them).
 
+## R4 step 5, part 4: screen reads and the units' scene on draw lists (r4dl2, 2026-12-11)
+
+- **A read that only projects can be answered from a value.** `GetScreenPoint` read the frame viewport through a raw
+  pointer table entry; the list takes the viewport by value (`ScreenAnswer::Viewport`, 0x288 bytes copied once per
+  draw) and projects with the same `units::screen_point`. The table entry became `frame_view` (no raw pointers), and the
+  read still appears in the log as an item (`ScreenPoint`) so the pins keep their `screen` lines.
+- **A scene that hands off to its host mid-way needs a list per segment, and fresh reads per segment.** The units'
+  scene begins and ends the models' recording (`s.models(true/false)`) between its draws: its models must be replayed
+  while the recording is on. Each segment takes new `SceneReads` after the previous one was replayed, so a getter in
+  a later segment sees what the earlier one set (as the rasterizer did).
+- **Model building inside a draw is an item too when it only feeds the next draw.** The units' area rings refill one
+  built model's mesh per unit and draw it at once; `StoreMesh` keeps that order in the list.
+- **Type the census' integer parameters away, don't rename them.** `which: u32` (bars) and `kind: u32` (fog type)
+  raised `crust_int_dispatch` by 3: the list names bars by `BarSlot` and restores the fog's attributes as one value.
+
+
 ## The lobby driver: the WON lobby ticked from the game's pump (p3-6e, 2026-12-11)
 
 - Problem: EELobbyOpen ran inside a posted action on the UI thread: LobbyRun's nested message loop until the lobby

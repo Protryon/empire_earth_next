@@ -1376,12 +1376,20 @@ pub fn draw_frame() {
             Screen::EditorSubscreens(e) => e.hit_rects(logical_size),
             _ => Vec::new(),
         };
+        let lan_selection = match screen {
+            Screen::LanLobby(l) => {
+                let selected = l.snapshot().selected();
+                Some((selected.is_some(), selected.is_some_and(|g| g.joinable)))
+            }
+            _ => None,
+        };
         let drawn_top = stack.last().copied();
         let drawn: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();
         mailbox(|m| {
             m.drawn = drawn;
             m.drawn_frames += 1;
             m.help_shown = help_shown;
+            m.lan_selection = lan_selection;
             if m.stack.last().copied() == drawn_top {
                 m.outbox.extend(sent);
                 // Preserve synchronous focus update if a newer left-click arrived while this frame was drawing.

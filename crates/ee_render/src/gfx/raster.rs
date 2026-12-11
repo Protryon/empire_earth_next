@@ -9,7 +9,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 
-use crate::gfx::draw_list::{FogAnswer, SceneReads};
+use crate::gfx::draw_list::{FogAnswer, ModelAnswer, SceneReads, ScreenAnswer};
 use crate::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -230,7 +230,7 @@ pub struct EeGfxRaster {
     /// the camera's yaw (`gRenderSnapshot.mCameraYaw`)
     pub camera_yaw: fn() -> f32,
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
-    pub screen_point: fn(point: *const Ge3DPoint, x: *mut f32, y: *mut f32),
+    pub frame_view: fn() -> (crate::geval::viewport::GeViewport, bool),
     /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the NUL-terminated UTF-8
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
@@ -584,9 +584,9 @@ impl Raster for &EeGfxRaster {
         raster_direct::tween(model, next, fraction)
     }
     fn screen_point(&mut self, point: &Ge3DPoint) -> (f32, f32) {
-        let (mut x, mut y) = (0.0, 0.0);
-        (self.screen_point)(point, &mut x, &mut y);
-        (x, y)
+        let (viewport, orthographic) = (self.frame_view)();
+        let p = crate::gfx::units::screen_point(&viewport, orthographic, *point);
+        (p.x, p.y)
     }
     fn draw_text(&mut self, x: f32, y: f32, text: &str, color: EeGfxColor) {
         let mut bytes = Vec::with_capacity(text.len() + 1);
@@ -770,6 +770,12 @@ impl Raster for &EeGfxRaster {
             standing_plane: crate::gfx::effect_batch::plane_model(true),
             lighting: (self.lighting_inputs)(),
             fog: FogAnswer::Computed,
+            screen: {
+                let (viewport, orthographic) = (self.frame_view)();
+                ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
+            },
+            can_modulate_alpha: (self.can_modulate_alpha)(),
+            models: ModelAnswer::Cache,
         }
     }
 }
@@ -1211,6 +1217,9 @@ impl Raster for LogRaster {
             standing_plane: self.standing_plane(),
             lighting: EeGfxLightingInputs::default(),
             fog: FogAnswer::Fixed(self.fog_value),
+            screen: ScreenAnswer::Scaled(10.0),
+            can_modulate_alpha: self.can_modulate,
+            models: ModelAnswer::Identity,
         }
     }
 }
