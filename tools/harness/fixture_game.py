@@ -1516,6 +1516,11 @@ def editor_players_edits(g, form, edits, what):
     s = win_h / 768
     for name, x, y in edits:
         pclick(g, form, int(x * s), int(y * s), f'{what}: {name}', settle=1.0)
+    # the pointer off the controls (on the toolkit's side a pointer left on a control shows its help balloon, which
+    # the next milestones would capture in run A only)
+    seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
+    g.wait(lambda st: st['command'] >= seq, f'{what}: the pointer away', 30)
+    time.sleep(1.5)
 
 
 def iced_tour(g, a, summary):
