@@ -1210,3 +1210,22 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `EEAAddChatMessage` (kind 1), its net fields (lobby current, chat scroll, append, to end), the host's chat
     box ops (`N_CHAT`, `_APPEND`, `_BAR`, `_MAX`, `_CURRENT`, `_START_LINE`), `WACT_POST_CHAT`'s action; the game
     actions' golden lost its 12 chat cases and the records' chat flag column (no other case used them).
+- 2026-12-11, `p3-2c` step 2 (settings) and the multiplayer lobby's chat box (branch `p3-2c`, not merged):
+  - **settings (form 5) is model-backed.** `screens::settings_model::SettingsControls` (the iced runtime's,
+    `with_settings`) is made from the table rows the first time the form opens (`dbuicontrols` kinds, visibility,
+    start checks, slider ranges and `dbuicontrolevents`, read by UiDb; the port's controls from `ui_manager.rs`), and
+    behaves as the toolkit's setters did (check boxes fire, radios uncheck their adjacent checked neighbour and fire,
+    sliders clamp and fire on a change, combo picks fire; the events run after the call with their control as the
+    entity). The formless host is the settings screen's (`settings_form_ffi`); `settings_form.rs` and its golden are
+    unchanged. The open event (main menu or game) is the model's; `nav_push` runs a screen's open event before its
+    row's music, as the toolkit did. Fixture: the model's combos, checks and slider values (`range` lines) and
+    `mselect` / `mcheck` / `mclick` / `mrange`. `MODEL_BACKED` lists settings.
+  - **Old code deleted:** the toolkit arms of the ops only settings used (`RANGE`, `SET_RANGE`, `LIST_SELECT`,
+    `ENTITY_ID`, `RELEASE_MOUSE`, `SLIDER_LABEL`, `TEXT_MUSIC_FILE`, `TEXT_LIST_APPEND`) and their shims (the slider
+    change event's maker, its range trigger and its string).
+  - **The multiplayer lobby's chat box deleted** (`LE_CHAT`, `LE_CHAT_FOCUS`, the chat prefix, `tp_le_chat`,
+    `TEXT_LE_CHAT`, `t::CHAT`'s body, `WACT_POST_CHAT`); the lobby golden lost its 56 chat and 27 focus cases (their
+    header deltas carried into the next case) and the multiplayer activations' chat trigger, focus event and tab stop.
+    **Kept:** `ACTIVATE_SERVER` / `ACTIVATE_CLIENT`, the ping start and the WON room leave (the golden's later cases
+    depend on the state those activations set; dropping them fails the replay), and the ready, ping and lag columns
+    (the single player lobby runs the same lines).

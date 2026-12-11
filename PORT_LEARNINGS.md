@@ -47176,3 +47176,46 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - So the receive side went whole: the action (`EEAAddChatMessage`), its net fields and the host's chat box ops,
   and the game actions' golden cases that only it drove (12 cases and the record's chat flag column). The
   in-game chat (`EEMInGameChat`, the chat log) is a separate path and is unchanged.
+
+## The settings form made model-backed (p3-2c, 2026-12-11)
+
+- **A model that starts from the table rows.** The settings form (5) reads controls it never set first: the hidden
+  quality radios and checks, the sliders' start values, the radios checked by their rows, the port's combo boxes
+  whose lines are their string tables. So `settings_model::specs` makes each control as the toolkit's form did:
+  `dbuicontrols`' kind, visibility, start check and slider range (UiDb now reads them, and `dbuicontrolevents`),
+  each control event as the form's event (`event_for_control`), then the port's controls from `ui_manager.rs`'s
+  table (a copy of their template row, their own strings, no events). The model is built the first time the form
+  opens, as the toolkit built the form once; it is not reset per opening (the open event sets every control).
+- **The toolkit's setters fire; copy that.** `UICheckBox::SetChecked` fires its checked or unchecked trigger even
+  from code, `UIRadioButton::Check` unchecks the adjacent checked radio (`RemoveOtherChecks`: the neighbours by form
+  index while they are radio buttons) and fires, a slider's set is clamped and fires its range trigger only on a
+  change, `SetCurrentSelection` fires changed or not, a list's select does not. The events are queued and run after
+  the call with their control as the entity (`entity_id`, `entity_range` read it), as the manager ran them.
+- **A screen's open event before its music.** `UIManager::Push` opened the form (its open event) and then activated
+  it (its row's music); `nav_push` played the music first. The in-game settings' open event silences the form's
+  music, so the order matters: `nav_push` now runs the open event, then the row music.
+- **Host ops that only one form had go to the model only.** `SettingsHost` on the toolkit `Form` stays (the campaign
+  screens use its `combo_select`), but the ops only the settings form used (ranges, list select and append, slider
+  labels, the entity's id, the music file, the mouse release) answer from the model, and their toolkit arms and
+  shims are gone; the shared ones go to the model when the host has no form.
+
+## The multiplayer lobby's chat box gone too; its activation kept for the golden (p3-2c, 2026-12-11)
+
+- **The sending side, by the same proof.** The lobby's chat box (Enter: `LE_CHAT`, the line sent as `EEMChat` by
+  `tp_le_chat`) and its keyboard focus event (`LE_CHAT_FOCUS`) are wired only by the multiplayer activation, which no
+  game runs (the step 1 proof: the session opens form 26 only when the game is not multiplayer; a LAN game's screen
+  stacks never show it; EE-SIM's, the scenario's and the saved game's lobbies are single player). Gone: both events,
+  the chat line's prefix (`LobbyForm::chat_prefix`), the activation's chat trigger, focus event and tab stop,
+  `tp_le_chat`, `TEXT_LE_CHAT`, `EEMChat`'s body (`t::CHAT` now does nothing; the message class stays in the
+  decoder) and `WACT_POST_CHAT`.
+- **A golden that is one session: carry a dropped case's deltas.** The lobby golden is a 2,000-case session whose
+  case headers set only what changed (options, slots, world, checks). Dropping the 56 chat and 27 focus cases
+  outright broke case 4; carrying each dropped case's header lines into the next kept case keeps the session's
+  state, and the replay passes on the 1,917 cases left. The multiplayer activations lost only the three lines the
+  chat drove.
+- **Where it stops: the activation itself.** Dropping the 98 multiplayer activation cases the same way fails the
+  replay at once ("no entry found for key"): the later cases fire triggers that only those activations set (their
+  `lobby_open`, the Start and Cancel buttons), and the server's ping state they set prints in every later case. So
+  `ACTIVATE_SERVER` / `ACTIVATE_CLIENT`, the ping start and the WON room leave stay until the golden is re-recorded
+  without them. The ready column, the ping column and the lag indicator stay as well: the single player lobby runs
+  the same lines (it hides them).
