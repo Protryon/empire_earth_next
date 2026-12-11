@@ -116,7 +116,10 @@ impl<'a> Frame<'a> {
 fn the_media_are_loaded_and_released() {
     let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
-    load_media(&mut x, 2);
+    drawn_into(&mut x, false, |d| {
+        load_media(d, 2);
+        0
+    });
     let made = x.made_names();
     assert_eq!(made, ["area effect", "unit selection", "unit selection", "unit selection"]);
     let textures: Vec<_> = x.calls.iter().filter(|c| c.starts_with("texture ")).cloned().collect();
@@ -126,7 +129,10 @@ fn the_media_are_loaded_and_released() {
     assert_eq!(x.model(get(RING_MODEL)).triangles.len(), 10);
     assert_eq!(x.model(get(SELECTION0 + 2)).opacities, vec![1.0; 20]);
     assert!(!command_texture(1).is_none() && !line_texture().is_none());
-    release_media(&mut x);
+    drawn_into(&mut x, false, |d| {
+        release_media(d);
+        0
+    });
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
     assert!(command_texture(0).is_none());
 }
@@ -160,7 +166,10 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
 fn the_area_effect_ring_colours_one_segment_per_strength_point() {
     let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
-    load_media(&mut x, 0);
+    drawn_into(&mut x, false, |d| {
+        load_media(d, 0);
+        0
+    });
     let mut u = unit();
     u.area_effect_strength = 3;
     let mut f = Frame::new(vec![u, unit()]);
@@ -173,7 +182,10 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
     });
     assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(get(RING_MODEL)))));
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
-    release_media(&mut x);
+    drawn_into(&mut x, false, |d| {
+        release_media(d);
+        0
+    });
 }
 
 #[test]

@@ -124,7 +124,7 @@ pub fn render_scene<R: Raster>(
     units: &[EeGfxUnitShadow],
     s: &EeGfxShadowScene,
 ) {
-    let mut l = DrawList::new(x.scene_reads());
+    let mut l = DrawList::new(x.resources(), x.scene_reads());
     l.lighting(EeGfxLighting::White);
     l.lighting(EeGfxLighting::SceneFog);
     let alpha_ref = l.get_alpha_ref();
