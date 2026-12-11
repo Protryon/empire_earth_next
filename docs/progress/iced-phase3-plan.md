@@ -991,12 +991,12 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     `ModalPumpState` stay. Step 3 is not started.
   - Census (ee_won_lobby, against origin/rust 855f0a938): raw pointer fns 304 -> 302, ptr casts 825 -> 822, C types
     876 -> 874; unsafe (661), untyped and int dispatch unchanged. The ratchet passes.
-  - Checks (Windows; origin/rust had no new commits to merge):
+  - Checks (Windows), before and again after merging origin/rust ed19a9168 (p3-1; no WON crate change):
     - both builds;
-    - workspace tests `--no-fail-fast`: all pass but the two known flakes (ee_net
-      `udp_lan_query_collect_datagrams_real_time_window`, ee_render
-      `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`); clippy `-D warnings` and rustfmt clean;
-    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game;
+    - workspace tests `--no-fail-fast`: all pass but the known flakes (ee_render
+      `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` both times; ee_net
+      `udp_lan_query_collect_datagrams_real_time_window` the first time); clippy `-D warnings` and rustfmt clean;
+    - `gates.sh` GATES PASS both times: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game;
     - `lan_game.py --password-join` PASS (the iced join: the wrong password's box, the join ended, the right one);
     - `iced_compare --reference --exercise won` (`gates.sh --iced`'s won part): COMPARE PASS, 33/33 against the frozen
-      references (host-staging-ready 2.13% non-text as on rust).
+      references both times (host-staging-ready 2.13% non-text as on rust).
