@@ -34,9 +34,7 @@ use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::{ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range};
 
 use super::music_io::EeGamecppMusicMembers;
-use super::rast::{
-    game_viewport, rast, rear_clipping, view_rectangle, world_render_terrain, world_render_terrain_mut, world_terrain,
-};
+use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
 use super::records::dop;
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{set_position, P};
@@ -476,7 +474,7 @@ pub fn restart_frame_clocks(now: u32) {
     });
     super::globals::set!(gU4E9330, 0.0);
     ee_render::renderer::terrain_state::TerrainRender::restart_water_animation();
-    ee_render::dx7::rastobj::EeDx7Rasterizer::restart_water_time();
+    super::rast::scene(|s| s.restart_water_time());
     // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
     SWAY_CLOCK.store(0, Relaxed);
     SWAY_LAST.store(now, Relaxed);
@@ -542,6 +540,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let (game, r) = (game_viewport(), rast());
     ee_ge_viewport_set_camera(super::records::ref_mut(game), &super::records::g_rts().mTransformation);
     r.set_viewport(game);
+    super::rast::scene_viewport(super::records::ref_of(game));
     ee_ge_viewport_copy(super::rast::frame_viewport_mut(), super::records::ref_of(game));
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
@@ -589,7 +588,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     }
     if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
         apply_lighting(EeGfxLighting::Terrain);
-        let lights = rast().light_terrain(world_render_terrain());
+        let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
     let hidden = *super::records::at_head_mut::<i32>(super::global_objects::gHiddenUnitsMode.0 as P, 0);
@@ -604,7 +603,7 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         let mut s = TERRAIN_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
     };
-    let viewport = rast().viewport();
+    let viewport = game_viewport();
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !super::globals::get!(gCameraFollowing) {
@@ -623,12 +622,12 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         }
         render.update_visible_terrain(world_terrain(), super::records::ref_of(viewport), orthographic());
         apply_lighting(EeGfxLighting::Terrain);
-        let lights = rast().light_terrain(world_render_terrain());
+        let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
     if !super::globals::get!(gCameraFollowing) || elapsed >= 100 {
         let following = super::globals::get!(gCameraFollowing);
-        let ripple = rast().transform_to_camera(world_render_terrain(), elapsed as f32 / 1000.0, following);
+        let ripple = super::rast::transform_to_camera(world_render_terrain(), elapsed as f32 / 1000.0, following);
         super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
@@ -749,20 +748,23 @@ fn lighting_inputs() -> EeGfxLightingInputs {
     })
 }
 
+/// The lighting set-up `kind` applied to the 3D scene's draw state and lights.
 fn apply_lighting(kind: EeGfxLighting) {
+    use super::rast::scene;
     let ops = lighting(kind, &lighting_inputs());
-    let r = rast();
     for op in ops.as_slice() {
-        let (v, f) = (op.value, &op.f[..]);
+        let (v, f) = (op.value, op.f);
         match op.kind {
-            EeGfxRasterOpKind::Fog => r.set_fog(v),
-            EeGfxRasterOpKind::FogColor => r.set_fog_color(f),
-            EeGfxRasterOpKind::FogRange => r.set_fog_range(f[0], f[1]),
-            EeGfxRasterOpKind::FogType => r.set_fog_type(v),
-            EeGfxRasterOpKind::AmbientColor => r.set_ambient_color(f),
-            EeGfxRasterOpKind::AmbientIntensity => r.set_ambient_intensity(f[0]),
-            EeGfxRasterOpKind::RemoveLights => r.remove_all_lights(),
-            EeGfxRasterOpKind::Lighting => r.set_lighting(v),
+            EeGfxRasterOpKind::Fog => scene(|s| s.fog_state = v),
+            EeGfxRasterOpKind::FogColor => scene(|s| s.set_fog_color(f)),
+            EeGfxRasterOpKind::FogRange => scene(|s| s.set_fog_range(f[0], f[1])),
+            EeGfxRasterOpKind::FogType => scene(|s| s.fog.kind = v),
+            EeGfxRasterOpKind::AmbientColor => scene(|s| s.set_ambient_color(f)),
+            EeGfxRasterOpKind::AmbientIntensity => scene(|s| s.set_ambient_intensity(f[0])),
+            EeGfxRasterOpKind::RemoveLights => {
+                ee_render::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
+            }
+            EeGfxRasterOpKind::Lighting => scene(|s| s.lighting = v),
             EeGfxRasterOpKind::LightColor => super::gfxops_direct::light_set_color([f[0], f[1], f[2]]),
             EeGfxRasterOpKind::LightIntensity => super::gfxops_direct::light_set_intensity(f[0]),
             EeGfxRasterOpKind::LightDirection => super::gfxops_direct::light_set_direction([f[0], f[1], f[2]]),
@@ -787,6 +789,7 @@ pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
     let viewport = super::rast::frame_viewport_mut();
     ee_ge_viewport_set_depth_range(viewport, near_z, far_z);
     rast().set_viewport(viewport);
+    super::rast::scene_viewport(viewport);
 }
 
 /// The raster table's screen_point: EEROUnits.cpp's GetScreenPoint.
@@ -798,7 +801,7 @@ pub fn ee_gamecpp_ro_screen_point(point: Ge3DPoint) -> (f32, f32) {
 /// The raster table's draw_text (EEE3DGoal::DrawPass3, 0xf13db): centred transparent Tahoma 10 at a point, clipped
 /// to the viewport.
 pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
-    let rect = view_rectangle(rast().viewport());
+    let rect = super::rast::scene(|s| s.view_rectangle);
     let text_bytes = super::cstr_bytes(text.cast());
     super::ro_models::record_label(text_bytes, x, y, [red, green, blue], 3, &[rect]);
 }

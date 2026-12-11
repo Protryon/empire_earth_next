@@ -46846,6 +46846,36 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Shifted indices in log tests:** removing one logged call shifts `calls[N..]` and `calls.len()` assertions;
   rerun the module's tests rather than only grepping the removed entry.
 
+## R4 step 5, part 2: the 3D scene's draw state in the renderer; the null 3D device in the renderer (r4ds, 2026-12-10)
+
+- **Split a shared state record by proving the split, not by reading the callers.** GE's per-screen records were
+  written by 3D setters (the lighting set-ups, the effects' raster table, the render objects' scenes, the command
+  units' arrow) and 2D ones (the UI's polygons scene, the 2D draws' own shading source, the old UI's blending), and
+  read by both. Before deleting the 3D writes to DX7, a throw-away build kept a third record written by *every*
+  writer (the old shared semantics) and compared it at each read: at every 3D read (`Renderer::model_state`, the
+  terrain lights, each `scene(...)` closure's result) against the new 3D state, at each 2D draw (`Host::new` of the
+  DX7 draws) against GE's record. Over `core`, `extended` and the orders exercise: no 3D read differed; the 2D
+  bitmaps differed only in fog attributes and ambient (GX's 2D pipeline reads neither: its uniform takes the alpha
+  test, colour key and stage states, its pipeline key the blend, cull, depth and shade mode); one 2D draw differed
+  where it mattered: the effects' marching order lines (`Raster::screen_line`) are drawn by DX7's 2D lines *inside*
+  the effects' scene, in the blend, depth and alpha test the effects set. They now set the scene's states on the
+  rasterizer first (`Rast::set_scene_states`).
+- **A scene that hosts both keeps writing both.** The UI's polygons scene (`EEROUserInterface::RenderScene`) sets
+  fog, lighting, alpha reference, depth and culling for its 2D polygons and the command units' arrow (a 3D model)
+  is drawn inside it: it writes the rasterizer and the scene state.
+- **The viewport is read by the old UI too** (the minimap's `GetViewport`, the pointer's view-rectangle test), so
+  the 3D scenes keep setting it on the rasterizer and also give the scene state its view rectangle and depth range.
+- **The diagnostic's own ordering can lie:** a read that the old code made *before* a 2D write (the UI scene's kept
+  fog) showed as a difference because the diagnostic's record took the 2D write first. Check each reported site
+  against the code's order before acting on it.
+- **Python on Windows writes CRLF in text mode** (`open(p, 'w')` translates `\n`): every edit script must use
+  `newline=''` on both read and write, LF files included; `git diff --stat` showing whole files is the sign.
+- **The null 3D device moved with the 3D world.** `EE_GX_NULL3D` was GX's: between key scenes its device skipped
+  `DrawPrimitive` and `Clear`. Once the passes drew straight into the frame's targets, only the old UI's 2D was
+  skipped and `--no-render` games drew the whole world. GX still decides the key scenes (at `BeginScene`) and now
+  tells the renderer (`Renderer::set_world_drawn`), which skips its world passes (`Pass::draws_world`) and drops
+  their recorded draws so nothing piles up until the next key scene.
+
 ## iced Phase 3 foundation: frozen references, the split, the screen stack (p3-0, 2026-12-10)
 
 - **A frozen reference needs several runs of B.** The rust tip's iced harness flakes in a loaded machine (three

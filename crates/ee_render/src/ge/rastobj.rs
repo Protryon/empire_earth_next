@@ -1,5 +1,5 @@
 //! `GERasterizer`'s base state as a whole Rust object (R4.3, twelfth part): the ambient colours, the per-screen
-//! render state records, the debug font and text, the drawing lock, the water ripple, the culling, the flags, the
+//! render state records, the debug font and text, the drawing lock, the culling, the flags, the
 //! name and the screen id, with every method of GERasterizer.cpp (the constructor's debug text, the destructor,
 //! `Activate`, `AddValidScreen`, `CreateFontBitmap`, `Deactivate`, the two `GetPixelSize`s, the two model visibility
 //! tests and the state setters) and the statics (the rasterizer list and the active rasterizer).
@@ -260,7 +260,6 @@ pub struct EeGeRasterizer {
     debug_text: usize,
     drawing_access: usize,
     ambient_intensity: f32,
-    water_ripple: [f32; 3],
     culling: u32,
     is_poly_area_profiling: bool,
     is_activated: bool,
@@ -481,7 +480,7 @@ impl EeGeRasterizer {
     }
 
     /// `GERasterizer(inName)`: the name, the drawing lock, the white-on-black Arial 9 debug text; not activated,
-    /// culling counter-clockwise, screen 1, no ripple.
+    /// culling counter-clockwise, screen 1.
     ///
     /// # Safety
     /// `host` answers every operation for `owner`; `name` is a C++ `UString`.
@@ -496,7 +495,6 @@ impl EeGeRasterizer {
             debug_text: 0,
             drawing_access: 0,
             ambient_intensity: 0.0,
-            water_ripple: [0.0; 3],
             culling: 0,
             is_poly_area_profiling: false,
             is_activated: false,
@@ -524,7 +522,6 @@ impl EeGeRasterizer {
         r.is_poly_area_profiling = false;
         r.culling = CULL_CCW;
         r.screen_id = 1;
-        r.water_ripple = [0.0; 3];
         Box::into_raw(r)
     }
 
@@ -710,26 +707,6 @@ pub unsafe fn ee_ge_rast_set_ambient_intensity(p: *mut EeGeRasterizer, intensity
     let r = rs(p);
     r.ambient_intensity = intensity;
     r.compute_ambient();
-}
-
-/// `SetWaterRippleEffect` (`set`) or `GetWaterRippleEffect`: the three ripple values.
-///
-/// # Safety
-/// `p` is live; `ripple` points at three floats.
-pub unsafe fn ee_ge_rast_ripple(p: *mut EeGeRasterizer, ripple: *mut [f32; 3], set: bool) {
-    if set {
-        rs(p).water_ripple = *ripple;
-    } else {
-        *ripple = rs(p).water_ripple;
-    }
-}
-
-/// `SetWaterRippleEffect(r0, r1, r2)`: the three ripple values.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f32, r1: f32, r2: f32) {
-    rs(p).water_ripple = [r0, r1, r2];
 }
 
 /// One of the base's render state setters on screen `screen` (floats as their bits).
