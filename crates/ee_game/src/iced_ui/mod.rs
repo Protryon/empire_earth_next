@@ -48,9 +48,9 @@ pub mod theme;
 pub mod toolkit_text;
 pub mod ui_db;
 mod won;
-#[cfg(not(test))]
-pub use won::install_lobby_filter;
 pub use won::lobby_covered;
+#[cfg(not(test))]
+pub use won::{drive_lobby, install_lobby_filter};
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;

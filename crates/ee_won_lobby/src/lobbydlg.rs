@@ -1759,6 +1759,49 @@ impl EeWonLobbyDlg {
         if self.running.get() {
             return false;
         }
+        if self.connect_list(game) {
+            return true;
+        }
+        self.on(CN_LIST, Op::RequestFocus, 0, 0);
+        self.ended.set(false);
+        self.running.set(true);
+        let _guard =
+            crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
+        let result = self.me(Op::DoDialog, 0, 0);
+        self.running.set(false);
+        result == DIALOG_OK
+    }
+
+    /// EELobbyConnectDialog::Run without its nested loop (the lobby driver, P3-6 step 3): the lines listed as Run
+    /// lists them; unless all are ready the dialog is begun, and `then` gets whether every player connected (its OK)
+    /// once it has ended (false while a run is under way).
+    pub(crate) fn connect_begin(&self, game: isize, then: Box<dyn FnOnce(bool) + Send>) {
+        if self.kind != EeWonLobbyDlgKind::Connect || self.running.get() {
+            return then(false);
+        }
+        if self.connect_list(game) {
+            return then(true);
+        }
+        self.on(CN_LIST, Op::RequestFocus, 0, 0);
+        self.ended.set(false);
+        self.running.set(true);
+        let id = self.id as isize;
+        let shown = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(id));
+        crate::lobbyprv::dlg_begin_driven(
+            self.dialog as isize,
+            Box::new(move |result| {
+                drop(shown);
+                if let Some(d) = lookup(id) {
+                    d.running.set(false);
+                }
+                then(result as isize == DIALOG_OK);
+            }),
+        );
+    }
+
+    /// The connect dialog's lines for `game`'s seated players (the host ready, the others searching) and its button
+    /// (Abort Launch for the host, else Leave Game): whether every listed player is ready already.
+    fn connect_list(&self, game: isize) -> bool {
         let mut all = true;
         let host = self.op(Op::GameIsHost, game, 0, 0) != 0;
         let text = if host { EeWonLobbyDlgString::AbortLaunch } else { EeWonLobbyDlgString::LeaveGame };
@@ -1778,17 +1821,7 @@ impl EeWonLobbyDlg {
             }
         }
         self.on(CN_LIST, Op::ListEndUpdate, 0, 0);
-        if all {
-            return true;
-        }
-        self.on(CN_LIST, Op::RequestFocus, 0, 0);
-        self.ended.set(false);
-        self.running.set(true);
-        let _guard =
-            crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
-        let result = self.me(Op::DoDialog, 0, 0);
-        self.running.set(false);
-        result == DIALOG_OK
+        all
     }
 
     /// EELobbyConnectDialog::End: the dialog closed as launched or cancelled.

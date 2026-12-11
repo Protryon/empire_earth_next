@@ -47209,6 +47209,29 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   and the game actions' golden cases that only it drove (12 cases and the record's chat flag column). The
   in-game chat (`EEMInGameChat`, the chat log) is a separate path and is unchanged.
 
+## The lobby driver: the WON lobby ticked from the game's pump (p3-6e, 2026-12-11)
+
+- Problem: EELobbyOpen ran inside a posted action on the UI thread: LobbyRun's nested message loop until the lobby
+  was left, then the launch's connect dialog's loop. The UI thread's own loop (its messages, the interface update)
+  stood still, and iced drew from the platform wait's filter inside the lobby's loop.
+- What worked:
+  - `EeWonWm::begin_loop`: MessageLoop's start without its loop (the depth entered, the manager held); the game's
+    pump runs one pass per UI pass (`gamewin::drive`: the platform pass with no wait, then the ended dialogs, then
+    `run_ended_loop`, which leaves the loop once ExitMessageLoop has left its depth and runs its end).
+  - The run's turns are continuations (eeglue `drive_run`, `run_ended`, `launch`); the open's screen reference is
+    given back when the run it began is over.
+  - The UI thread's event pump (`window_pump::pump`) passes the lobby while it is driven, with the iced screens pumped
+    first as the pump at the lobby's dialog depth (`ModalPumpState::drive`), so a nested loop's waits inside the
+    pass pump only a deeper WonDialogs dialog.
+- Trap: a dialog begun after the lobby's loop has ended (the launch's connect dialog) is never passed: nothing drives
+  the manager. A dialog begun outside a driven loop gets a loop of its own (`lobbyprv::dlg_begin_driven`; the
+  failure dialog's the same), its end exits that loop, and its continuation runs at the loop's end, when the next
+  loop may be begun.
+- Trap: `driving()` must mean a loop is begun, not "dialogs are up": a box left up as the lobby's loop ends would
+  otherwise keep the game's pump driving the lobby during play.
+- Locks: the action that opened the lobby returns with its locks (the UI copy lock, the world's write lock), so the
+  driven run neither releases nor retakes them (the old loop released them for its run and took them back).
+
 ## The campaign scenario select screen made model-backed (p3-1b, 2026-12-11)
 
 - **An op that names its control, not its form, cannot be routed by its arguments.** The formless host
