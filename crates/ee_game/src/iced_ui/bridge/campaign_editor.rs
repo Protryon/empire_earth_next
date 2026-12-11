@@ -70,6 +70,10 @@ impl campaign_editor::CampaignEditorUiHost for LiveCampaignEditorHost {
         let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
         host.call(crate::screens::campaign_editor::EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0) != 0
     }
+
+    fn description_scroll(&mut self) -> Option<super::super::editor_subscreens::scroll::EditScroll> {
+        super::editor::read_edit_scroll(self.0, campaign_editor::CTL_DESCRIPTION_EDIT)
+    }
 }
 
 #[cfg(not(test))]
@@ -99,5 +103,6 @@ pub(crate) fn dispatch_campaign_editor_action(form: Cpp, action: campaign_editor
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::campaign_editor_ffi::dispatch(&mut host, event);
         }
+        campaign_editor::Action::DescriptionScroll(call) => super::editor::dispatch_edit_scroll(form, call),
     }
 }

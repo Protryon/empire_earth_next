@@ -123,6 +123,12 @@ const BUTTONS: [ButtonDef; 7] = [
     },
 ];
 
+/// The screen event of form 19's control `control` (its buttons, controls 0..=6 in [`BUTTONS`]' order: the fixture's
+/// `click 19 n`, EE-SIM's), if it has one.
+pub(crate) fn control_event(control: u32) -> Option<u32> {
+    BUTTONS.get(control as usize).map(|b| b.event)
+}
+
 /// Messages produced by the Scenario Intro dialog widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {

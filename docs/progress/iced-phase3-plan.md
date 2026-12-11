@@ -946,6 +946,49 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both;
     lan-game); `iced_compare --exercise won --all-switches --text-mask`: 31/33, host-lobby-help 2.35 and
     host-staging-ready 2.13, as on rust.
+- 2026-12-11, `p3-5c` (P3-5 step 0's parity follow-ups; branch `p3-5c`, not merged):
+  - **The help label.** The editor form's help label (control 0x10, `editor_widgets/help.rs`): drawn where and while
+    the toolkit form shows it (its display mode, rectangle and text; white, `gU531934`, the tool tip's shadow), on
+    the main editor, the sub-dialogs and the trigger tab. The iced pointer goes to the form
+    (`UpdateMouseLocation`), so the form's mouse-over, 600 ms tool tip and `UpdateHelpString` work as in run A.
+  - **The Players tab's pages switch the toolkit's page.** The iced page buttons now run `EESETab`'s `Check()`
+    (`SelectPage`); before, the toolkit stayed on Player Page 1, so its hit test (and its help) found page 1's
+    controls under every other page.
+  - **Diplomacy buttons** draw blank until clicked (the toolkit sets their bitmaps on the click).
+  - **Scroll bars.** The units, terrain type and terrain colour lists and the tech page's two lists draw the
+    toolkit's window and bar (hidden while the lines fit; arrows, thumb drag and paging, wheel;
+    `editor_widgets/scroll.rs`). The campaign description box draws its own wrapped lines from its bar's value and
+    its bar while the lines overflow (`EeUiEditCall::ScrollBar`, `ScrollBarVisible`, `VisibleLineCount`,
+    `direct::edit_lines`).
+  - **The rotation button** turns left on a left click and right on a right click (`SKOP_ROTATION_STEP`), drawn
+    straight or diagonal and turned as the toolkit's.
+  - **Harness.** The editor exercise clicks the diplomacy pair (its sprite, and on iced its help label), the rotation
+    button and the unit list's arrows. The iced tour has a new compare milestone, `editor-players-options-pair` (the
+    pair clicked, its help label; iced-views row), not frozen (p3-0f's `--freeze --add-milestone` is not on rust),
+    like `editor-players-ai-edited` and `editor-players-options-edited`.
+  - p3-0 files touched (one-line additions): `bridge/campaign_editor.rs` (the host's `description_scroll`, the
+    action's arm), `tools/iced_compare.py` (the milestone's two lines).
+  - **The editor rows' frozen B (owner-approved 2026-12-11: "approve if no worse vs A").** After merging p3-0f,
+    each editor row's non-text distance to frozen A was measured for the old frozen B and the tip:
+    - first the tip was further from A on `editor` (0.59 -> 0.61), `editor-tech-tab` (0.28 -> 0.32) and
+      `editor-players-options-edited` (0.86 -> 0.90). Causes: the iced pointer now reaches the toolkit form, so
+      iclicks left the toolkit's mouse (and help label, and drawn cursor) where run A's never was; the map tab's
+      combo boxes (a 16-pixel arrow, no bevel); the diplomacy pair drawn only once clicked, while the toolkit draws it
+      once its state is set (checking Teams Locked sets every pair's).
+    - fixed: the harness puts the toolkit's pointer back where run A's is after the editor's iclicks
+      (`editor_pointer_back`: the fixture's last pointer, run A's tab click on the Players pages, the hide-UI box
+      after its second click); the map tab's combo boxes are the toolkit's closed combo (`closed_combo`); a pair
+      draws while the toolkit button has a copied bitmap; a list bar's thumb is placed down the toolkit slider's own
+      track; the options page's labels, sliders and boxes and the grid's labels take the toolkit's places (labels
+      14 high, boxes 24 apart from 190, labels 23 x 23).
+    - then no row was further from A, and the rows whose drift failed were re-frozen in two commits with the
+      `Owner-approved:` line and the table (non-text to A, old -> new): editor 0.5868 -> 0.4837, instructions
+      0.3174 -> 0.2918, map 0.6294 -> 0.4503, players AI 0.9632 -> 0.4700, AI edited 0.8527 -> 0.4691, epoch list
+      0.2785 -> 0.0244, options 0.9225 -> 0.1134, options edited 0.8581 -> 0.0684, page 2 1.3716 -> 0.5601,
+      players tab 0.3961 -> 0.1623, tech 0.2848 -> 0.2452, terrain 1.1138 -> 1.0517, units 0.5770 -> 0.5179 (not
+      re-frozen, drift within limits: elevation 0.3602 -> 0.2842, hidden UI 0.1951, the trigger tabs and the
+      campaign editor unchanged).
+    - `editor-players-options-pair` frozen as an addition (total 1.06%, non-text 0.18%).
 - 2026-12-10, `p3-1` (P3-1 steps 1 and 2; branch `p3-1`, not merged):
   - **main_menu model-backed, the screen stack's root.** No form 12: `entry.rs` pushes the screen (`nav_push`), and
     `host_or_join` runs the main menu's Multiplayer over the formless host. The open event at the push
@@ -1391,3 +1434,49 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     --password-join` PASS (alone, and inside the won compare); `iced_compare --reference --exercise won` COMPARE PASS,
     33/33 (host-internet-tou 0.68%, asked through `ask_tou` now); the harness selftest's fixture and slot parts pass
     (its probe part fails as on rust). EE-SIM's oracle was not run: this lane changes no screen or path EE-SIM drives.
+  - Step 5b followed on this branch (the entry below).
+- 2026-12-11, `p3-1b` (P3-1 step 5b: scenario_intro):
+  - **scenario_intro model-backed** (form 19). No form 19: its title and text labels (their text, line count and
+    first shown line), its backgrounds' visibility (the text panel 0x49, 0x81), its buttons' group, its tab stop, its
+    display modes and its map backdrop are the screen's model, through the scenario screens' host's typed
+    `ControlCall`s (`BackgroundVisible`, `GroupEnabled`, `TabStop`, `LabelClear`, `LabelLineCount`,
+    `LabelStartLine`; the title's `TEXT_LABEL` as `SetLabel`). The backdrop keeps its file: `GAME_SI_MAP_BACKDROP`
+    keeps a backdrop of the same file and otherwise replaces it (`game_calls::intro_map_file` is the one finder). A
+    label's line count is its text's lines (the toolkit counted wrapped lines; only the in-game briefing's scroll to
+    its end read it, and the iced screen scrolls its own). The open (`SI_OPEN`) runs at the push, the close
+    (`SI_CLOSE`: the blinking and sound stopped, the backdrop dropped) at the screen stack's pop, a swap's included.
+    Buttons are form 19's controls 0..6 (`scenario_intro::control_event`). The scenario screens golden is unchanged.
+  - **Its manager** (`EEUISCIFormManager`: the media, files and flags) hung on form 19 like the campaign's:
+    `form_managers::SciManager`, the same typed owner over `gamecpp::OwnedPtr`, made on first use
+    (`iced_ui::sci_form_manager`) and deleted with the UI manager (`drop_form_managers`). `sci_calls::get` asks it
+    (`Cpp::sci_manager`); `sci_form`, `sci_form_manager`, `sci_form_set_manager`, `sci_new` and the form-kind delete's
+    intro arm are gone.
+  - **The in-game intro** (`ui_helpers::display_scenario_intro`) opens the intro by its form id over the screen stack
+    (`uh_open_form` / `uh_switch_to_form` / `uh_current_form_is`, through the screens' `OPEN_FORM` / `SWITCH` /
+    `CURRENT_FORM_IS`); there is always an intro to open, so its "no form" return is gone (`uh_form` gone).
+  - **0x407** asks whether the top screen of all is the lobby's, the single player load screen's or the intro's form
+    by id (`EE_SCREENS_UI_OP_CURRENT_FORM_IS`), not by comparing form pointers. `golden_ui_thread.txt` is unchanged:
+    the replay turns each 0x407 line's recorded `CURRENT_FORM` and `FORM_BY_ID` compares into the
+    `CURRENT_FORM_IS` answers they made (`current_form_compares`).
+  - EE-SIM's `si_start` click reaches the model-backed intro by its control table; `MODEL_BACKED` has
+    `scenario_intro`.
+  - Census (ee_game, the ratchet against origin/rust 93f7fffc1 passes): unsafe blocks and fns down by one each
+    (`sci_free` folded into `SciManager`'s delete), the rest unchanged.
+  - Checks (Windows; merged with rust 93f7fffc1):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean;
+    - `iced_compare --reference --exercise iced`: scenario-intro 5.10% (non-text 0.52%), drift 0.00 / 0.08;
+      -hints 2.75 / 0.52, 0.00 / 0.08; -history 9.22 / 0.52, 0.03 / 0.05; -map 0.53 / 0.53, 0.00 / 0.08, all at
+      their frozen values; campaign-scenario 2.32 / 0.09, campaign-picker 1.25 / 0.04, custom-campaign 1.75 / 0.05,
+      single-player 1.35 / 0.05, main-menu 1.88 / 0.32 PASS. Its FAIL is the editor rows' drift only (p3-5c's
+      re-freeze);
+    - EE-SIM `--campaign roman --game-seconds 120`: "UI campaign roman scenario 0 of 1: Soldiers for Rome", through
+      the model-backed campaign scenario and intro screens, `SIM time-cap: PT 3206 game s 120`;
+    - on the tip merged with rust efedbc6db: both builds link, workspace clippy and rustfmt clean, the ratchet
+      passes; ee_game's 1,702 tests pass; `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3],
+      classic_lua both, units [5, 28, 28]; lan-game;
+    - EE-SIM (the plan's new check for lanes that touch screens EE-SIM drives): the oracle, seed 2, against the main
+      checkout's `ref`: every line identical but the first (the `Data\ai` folder hash: `ref` is from 2026-12-04,
+      before data/ai's last change) and the `EE-AIPROF` timing lines; `sim_capture check --profile effects --seeds 2`:
+      `sim capture: PASS (3 digests equal to golden_cpp_effects.txt)`;
+    - the harness selftest's fixture and slot parts: ALL PASS. (A full selftest stops in its in-process `probe` part
+      on the legacy debugger harness's layout, `no layout for class EEPhysics`, which nothing here touches.)

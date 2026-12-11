@@ -11,6 +11,7 @@ fn the_model_backed_forms() {
     assert_eq!(model_backed(6), Some(ScreenId::SinglePlayer));
     assert_eq!(model_backed(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
     assert_eq!(model_backed(33), Some(ScreenId::CampaignScenario));
+    assert_eq!(model_backed(19), Some(ScreenId::ScenarioIntro));
     let builder = [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD].map(model_backed);
     assert_eq!(builder, [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad].map(Some));
     assert_eq!(model_backed(EDITOR), None);
@@ -125,11 +126,11 @@ fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
     assert_eq!((m.shown(10), m.shown(5), m.shown(4)), (Some(false), Some(true), None));
     // the map backdrop: a picture that did not decode is no picture
     assert_eq!(m.backdrop(), None);
-    m.set_backdrop(None);
-    assert_eq!(m.backdrop(), None);
+    m.set_backdrop(b"map.jpg", None);
+    assert_eq!((m.backdrop(), m.backdrop_file()), (None, Some(b"map.jpg".as_slice())));
     let picture =
         super::super::theme::MapBackdrop { handle: super::super::theme::synthetic_background(9), width: 4, height: 3 };
-    m.set_backdrop(Some(picture.clone()));
+    m.set_backdrop(b"map.jpg", Some(picture.clone()));
     assert_eq!(m.backdrop(), Some(picture));
     m.remove_backdrop();
     assert_eq!(m.backdrop(), None);
@@ -138,6 +139,34 @@ fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
     m.list_append(2, b"One");
     m.list_select(2, 0, false);
     assert_eq!((m.list_selection_checked(2), m.list_lines(2)), (Some(0), vec![b"One".to_vec()]));
+}
+
+#[test]
+fn the_intros_labels_backgrounds_groups_and_tab_stop_are_its_models() {
+    let mut nav = Nav::default();
+    nav.push(ScreenId::ScenarioIntro, &[11]);
+    let m = nav.model_of(19).unwrap();
+    // the page's text and its line count (none for no text), the first line shown
+    assert_eq!(m.label_line_count(7), 0);
+    m.set_label(7, b"one\ntwo\nthree");
+    assert_eq!(m.label_line_count(7), 3);
+    m.set_label_start_line(7, 2);
+    assert_eq!(m.label_start_line(7), 2);
+    m.label_clear(7);
+    assert_eq!((m.label(7), m.label_line_count(7), m.label_start_line(7)), (Vec::new(), 0, 0));
+    // the text panel's background, the buttons' group, the tab stop
+    assert_eq!(m.background_visible(0x49), None);
+    m.set_background_visible(0x49, true);
+    m.set_background_visible(0x81, false);
+    assert_eq!((m.background_visible(0x49), m.background_visible(0x81)), (Some(true), Some(false)));
+    m.set_group_enabled(0, true);
+    assert_eq!((m.group_enabled(0), m.group_enabled(1)), (Some(true), None));
+    assert_eq!(m.tab_stop(), None);
+    m.set_tab_stop(1);
+    assert_eq!(m.tab_stop(), Some(1));
+    // the backdrop keeps its file: the intro keeps a backdrop of the same file
+    m.set_backdrop(b"map.jpg", None);
+    assert_eq!(m.backdrop_file(), Some(b"map.jpg".as_slice()));
 }
 
 #[test]
@@ -212,6 +241,23 @@ fn the_controls_events_of_the_model_backed_screens() {
     assert_eq!(control_event(ScreenId::CampaignScenario, 6), None);
     assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(EE_SCREENS_CS_START));
     assert_eq!(event_control(ScreenId::CampaignScenario, EE_SCREENS_CS_BACK), Some(8));
+    // form 19's buttons, controls 0..6: map, briefing, history, hints, movie, start, back (its labels: none)
+    use crate::screens::scenario_screens::*;
+    let intro: Vec<Option<u32>> = (0..8).map(|c| control_event(ScreenId::ScenarioIntro, c)).collect();
+    assert_eq!(
+        intro,
+        [
+            Some(EE_SCREENS_SI_MAP),
+            Some(EE_SCREENS_SI_BRIEFING),
+            Some(EE_SCREENS_SI_HISTORY),
+            Some(EE_SCREENS_SI_HINTS),
+            Some(EE_SCREENS_SI_MOVIE),
+            Some(EE_SCREENS_SI_START),
+            Some(EE_SCREENS_SI_BACK),
+            None
+        ]
+    );
+    assert_eq!(event_control(ScreenId::ScenarioIntro, EE_SCREENS_SI_START), Some(5));
 }
 
 #[test]

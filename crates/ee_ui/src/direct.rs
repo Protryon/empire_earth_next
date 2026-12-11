@@ -484,6 +484,18 @@ pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
     control_call_f(control, call, 0, 0, &mut v);
 }
 
+/// One of `UIScrollBar`'s methods with the float buffer `f`; `None` when `control` is not a scroll bar.
+pub fn scroll_bar_call_f(
+    control: Cpp,
+    call: crate::scrollbarobj::EeUiScrollBarCall,
+    a: isize,
+    b: isize,
+    f: &[f32; 4],
+) -> Option<isize> {
+    let bar = get_ref::<crate::scrollbarobj::EeUiScrollBar>(Kind::ScrollBar, control)?;
+    Some(crate::scrollbarobj::ee_ui_scroll_bar_call_f(&bar, call, a, b, f))
+}
+
 /// One of `UITextLabel`'s methods with the float buffer `f`; `None` when `control` is not a label.
 pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
     let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
@@ -508,6 +520,11 @@ pub fn edit_call(control: Cpp, call: EeUiEditCall, a: isize, b: isize) -> Option
     let mut f = buf();
     // SAFETY: a live edit box
     Some(unsafe { ee_ui_edit_call(&o, call, a, b, 0, 0, f.as_mut_ptr()) })
+}
+
+/// The edit box `control`'s lines as it wrapped them (`mLines`), `None` for another control.
+pub fn edit_lines(control: Cpp) -> Option<Vec<Vec<u8>>> {
+    get_ref::<EeUiEdit>(Kind::Edit, control).map(|o| o.line_texts())
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.

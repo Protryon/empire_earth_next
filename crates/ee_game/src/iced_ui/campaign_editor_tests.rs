@@ -21,6 +21,7 @@ struct FakeCampaignEditorHost {
     combos: BTreeMap<u32, Vec<String>>,
     combo_sel: BTreeMap<u32, usize>,
     unlocked: bool,
+    description_scroll: Option<EditScroll>,
 }
 
 impl FakeCampaignEditorHost {
@@ -102,6 +103,10 @@ impl CampaignEditorUiHost for FakeCampaignEditorHost {
 
     fn is_unlocked(&mut self) -> bool {
         self.unlocked
+    }
+
+    fn description_scroll(&mut self) -> Option<EditScroll> {
+        self.description_scroll.clone()
     }
 }
 
@@ -313,4 +318,58 @@ fn the_assets_list_selects_a_line_as_the_toolkits_list_does() {
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let label = &probed.iter().find(|p| p.key == "ce_list_assets").expect("the assets list").label;
     assert_eq!(label, "1 items");
+}
+
+/// The description box's toolkit state with 30 lines, lines 4..19 shown, and its bar at the box's right (the
+/// thumb a third down).
+fn overflowing_description() -> EditScroll {
+    EditScroll {
+        lines: (1..=30).map(|i| format!("Description line {i}")).collect(),
+        scroll: edit_scroll::ListScroll { top: 4, shown: 15, thumb: Some([994, 200, 1012, 260]), track_top: None },
+        bar: [993, 137, 1012, 382],
+    }
+}
+
+#[test]
+fn the_description_box_shows_the_toolkits_lines_and_bar() {
+    theme::load_test_fonts();
+    let mut host = FakeCampaignEditorHost::sample();
+    // the lines fit: no bar, the box keeps the bar's 20 pixels
+    host.description_scroll = Some(EditScroll {
+        lines: vec!["A three-part Bronze Age campaign.".into()],
+        scroll: edit_scroll::ListScroll { top: 0, shown: 15, thumb: None, track_top: None },
+        bar: [993, 137, 1012, 382],
+    });
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let fitted = probed.iter().find(|p| p.key == "ce_input_description").expect("the description box").bounds;
+    assert!(!probed.iter().any(|p| p.key == "list_scroll_slider"), "no bar while the lines fit");
+
+    host.description_scroll = Some(overflowing_description());
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    let wide = probed.iter().find(|p| p.key == "ce_input_description").expect("the description box").bounds;
+    assert!(wide.width > fitted.width + 15.0, "the box widens over the bar: {fitted:?} -> {wide:?}");
+    assert!(probed.iter().any(|p| p.key == "list_scroll_slider"), "the bar shows while the lines overflow");
+
+    // the arrows step the toolkit's bar
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    for at in [iced_core::Point::new(1002.0, 145.0), iced_core::Point::new(1002.0, 375.0)] {
+        ui.point_at(at);
+        ui.simulate(ee_iced::events::click_at(at));
+    }
+    let msgs: Vec<Message> = ui.into_messages().collect();
+    let calls: Vec<Message> =
+        [-1, 1].map(|by| Message::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by })).into();
+    assert_eq!(msgs, calls);
+    assert_eq!(
+        screen.update(calls[1].clone()),
+        vec![Action::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by: 1 })]
+    );
+
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    check_snapshot(&mut ui, "campaign_editor_description_scrolled");
 }

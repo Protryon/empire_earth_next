@@ -164,6 +164,9 @@ pub const EE_SCREENS_UI_OP_QUEUE_DONE: u32 = 77;
 /// The screen stack's oldest queued request run (`iced_ui::take_screen_request`: a model-backed screen pushed or
 /// swapped in).
 pub const EE_SCREENS_UI_OP_SCREEN_REQUEST: u32 = 78;
+/// `gUIManager->GetCurrentForm() == GetFormByID(a)`: the top screen of all is form a's (a model-backed screen by its
+/// form id, the screen stack's top).
+pub const EE_SCREENS_UI_OP_CURRENT_FORM_IS: u32 = 79;
 
 /// `SwitchToForm` or `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form for the message to carry,
 /// so the request waits on the screen stack's queue and the message has no parameter; the UI thread runs it as 0x414
@@ -250,10 +253,10 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
         0x407 => {
             h.o(EE_SCREENS_UI_OP_PAUSE);
             h.o(EE_SCREENS_UI_OP_RESIZE_GAME);
-            let current = h.o(EE_SCREENS_UI_OP_CURRENT_FORM);
-            let swap = current == h.form(SCREENS_UI_FORM_LOBBY)
-                || current == h.form(SCREENS_UI_FORM_SINGLE_PLAYER_LOAD)
-                || current == h.form(SCREENS_UI_FORM_SCENARIO_INTRO);
+            // (by form id: the scenario intro is a screen of the screen stack, no form)
+            let swap = h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_LOBBY) != 0
+                || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SINGLE_PLAYER_LOAD) != 0
+                || h.a(EE_SCREENS_UI_OP_CURRENT_FORM_IS, SCREENS_UI_FORM_SCENARIO_INTRO) != 0;
             let splash = h.form(SCREENS_UI_FORM_SPLASH);
             h.a(if swap { EE_SCREENS_UI_OP_SWAP } else { EE_SCREENS_UI_OP_PUSH }, splash);
             h.lock(SCREENS_UI_LOCK_WRITE);
