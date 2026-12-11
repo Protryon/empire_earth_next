@@ -883,6 +883,24 @@ pub(crate) fn ask_adapter(logic: usize) {
     );
 }
 
+/// AccountLogic's ShowCredits without its nested loop: the credits reset and scrolling, the dialog begun (an
+/// external UI shows it as the lobby's Credits), its scrolling stopped once it has ended.
+pub(crate) fn show_credits(logic: usize) {
+    use crate::lobbydlg::EeWonLobbyDlgCall as LD;
+    let shell = std::ptr::with_exposed_provenance_mut(logic);
+    let _ = dlg_lcall(shell, ACCOUNT_CREDITS, LD::ResetScrolling, 0, 0);
+    let _ = dlg_lcall(shell, ACCOUNT_CREDITS, LD::StartScrolling, 0, 0);
+    let Some((d, cpp)) = dialog(shell, ACCOUNT_CREDITS) else { return };
+    let shown = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::Credits, 0, 0);
+    crate::lobbyprv::dlg_begin(
+        cpp,
+        Box::new(move |_| {
+            drop(shown);
+            d.call(LD::StopScrolling, 0, 0, 0);
+        }),
+    );
+}
+
 /// StagingLogic's create game dialog asked for the game type `game_type` (`SetGameType`, `Reset`, then the dialog; no
 /// external UI shows it: the LAN screen hosts with its own form): its answer as [`crate::lobbydlg`]'s.
 pub(crate) fn ask_create_game(
@@ -1157,7 +1175,11 @@ pub(crate) fn logic_op(
         O::YesNoRes => {
             return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize)
         }
-        O::MessageBoxRes => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
+        // a box shown, not waited for (P3-6 step 2: AccountLogic's invalid CD key box comes last before its return)
+        O::MessageBoxRes => {
+            crate::lobbyops::begin_message_box_res(a as usize, b as usize);
+            return Some(0);
+        }
         O::RunWithStatusRes => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
         // `LobbyEnterInternetScreen(a != 0)` (AccountLogic's), `LobbyNotifyPingChange(a)` (PingLogic's)
         O::EnterInternet => {
@@ -1178,10 +1200,6 @@ pub(crate) fn logic_op(
             // SAFETY: the host's contract: `a` is one of the dialog's calls
             let call = unsafe { std::mem::transmute::<u32, crate::lobbydlg::EeWonLobbyDlgCall>(a as u32) };
             return dlg_lcall(logic, slot, call, 0, 0).map(|_| 0);
-        }
-        O::CreditsDo => {
-            let _guard = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::Credits, 0, 0);
-            return dlg_do(logic, ACCOUNT_CREDITS);
         }
         O::TouDo => {
             let _guard = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::TermsOfUse, 0, 0);

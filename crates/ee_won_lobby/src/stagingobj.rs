@@ -112,11 +112,22 @@ struct HostRequest {
     preset: Option<(Vec<u32>, Vec<u32>)>,
 }
 
-/// The ping check's verdict: join, stop, or ask the join's question first.
+/// In the game, a direct-connect game of the raw type `game_type` with the CD key check on authenticates its peers:
+/// its certificate is made current before the network logic's host or join (which only checks it then).
+fn needs_certificate(game_type: isize) -> bool {
+    ee_won_net::cppnet::bound()
+        && crate::lanlogic::needs_peer_auth(
+            game_type as i32,
+            crate::lobbyconf::current().is_some_and(|c| c.cd_key_check),
+        )
+}
+
+/// The ping check's verdict: join, stop, ask the join's question first, or wait for the ping's reply.
 enum PingVerdict {
     Join,
     Stop,
     Ask,
+    Wait,
 }
 
 /// The list's game a join started from, held while the join's questions are asked (in the game; a driver's world's
@@ -617,6 +628,19 @@ impl EeWonStaging {
 
     /// Host after its warnings: the preset game hosted, or the create game dialog asked.
     fn host_warned(&self, request: HostRequest) {
+        // a direct-connect game with the CD key check: the certificate made current first (its wait asked)
+        if needs_certificate(request.game_type.raw()) {
+            return crate::lobbyops::begin_refresh_certificate(*self.h(), move |current| {
+                if let (true, Some(staging)) = (current, crate::lobbyprv::staging()) {
+                    staging.host_certified(request);
+                }
+            });
+        }
+        self.host_certified(request);
+    }
+
+    /// Host with a current certificate: the preset game hosted, or the create game dialog asked.
+    fn host_certified(&self, request: HostRequest) {
         let game_type = request.game_type.raw();
         match request.preset {
             Some((name, password)) => self.host_with(self.preset_game(game_type, &name, &password)),
@@ -691,8 +715,30 @@ impl EeWonStaging {
         match self.verify_ping_before_join(game) {
             PingVerdict::Join => then(self),
             PingVerdict::Ask => self.yes_then(EeWonLobbyText::ConnectWarning3, then),
+            PingVerdict::Wait => self.wait_ping(game.expose_provenance() as isize, then),
             PingVerdict::Stop => {}
         }
+    }
+
+    /// The ping wait without its nested loop (the game's): while the game pings, a half-second status wait asked
+    /// (`RunWaitOp`'s; its cancel stops the join), then the reply checked; `then` runs when it replied.
+    fn wait_ping(&self, game: isize, then: impl FnOnce(&EeWonStaging) + Send + 'static) {
+        let g = std::ptr::with_exposed_provenance_mut(game as usize);
+        if self.h().on_bool(Op::GameIsPinging, g) {
+            return crate::lobbyops::begin_run_wait_op(*self.h(), EeWonLobbyText::VerifyingPing, 2, move |killed| {
+                if killed {
+                    return;
+                }
+                if let Some(staging) = crate::lobbyprv::staging() {
+                    staging.wait_ping(game, then);
+                }
+            });
+        }
+        if !self.h().on_bool(Op::GamePingReplied, g) {
+            self.message_box(EeWonLobbyText::NoPingReply);
+            return;
+        }
+        then(self);
     }
 
     /// For an Internet game not yet pinged, waits for a ping reply (a nested status wait), or the join's question
@@ -709,6 +755,10 @@ impl EeWonStaging {
         match flow::verify_ping(kind, replied, allow >= 0, allow == 1, show) {
             1 => {
                 self.h().on(Op::GamePingAndNotify, game);
+                // the game's waits are asked (`wait_ping`); a driver's world answers RunWaitOp at once
+                if ee_won_net::cppnet::bound() {
+                    return PingVerdict::Wait;
+                }
                 while self.h().on_bool(Op::GameIsPinging, game) {
                     let text = EeWonLobbyText::VerifyingPing as isize;
                     if self.h().op(Op::RunWaitOp, null_mut(), null_mut(), text, 2) != 0 {
@@ -753,10 +803,22 @@ impl EeWonStaging {
             return;
         }
         // the whole hold moves into the continuation (a field alone would be captured and the hold dropped here)
-        self.leave_game_then(true, move |s| {
-            s.join_left(list.game);
-            drop(list);
-        });
+        self.leave_game_then(true, move |s| s.join_certified(list));
+    }
+
+    /// The join after the leave: for a direct-connect game with the CD key check the certificate made current first
+    /// (its wait asked), then the join.
+    fn join_certified(&self, list: ListGameHold) {
+        // (the game's type read in the game only: a driver's world records no op here)
+        if ee_won_net::cppnet::bound() && needs_certificate(self.h().on(Op::GameType, list.ptr())) {
+            return crate::lobbyops::begin_refresh_certificate(*self.h(), move |current| {
+                if let (true, Some(staging)) = (current, crate::lobbyprv::staging()) {
+                    staging.join_left(list.game);
+                }
+                drop(list);
+            });
+        }
+        self.join_left(list.game);
     }
 
     /// The join after the current game was left: a copy of the list's game `in_game` made the room's, then the
