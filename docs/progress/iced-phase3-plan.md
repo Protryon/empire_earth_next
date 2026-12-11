@@ -1354,7 +1354,7 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       passes; ee_game's 1,702 tests pass; `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3],
       classic_lua both, units [5, 28, 28]; lan-game;
     - EE-SIM (the plan's new check for lanes that touch screens EE-SIM drives): the oracle, seed 2, against the main
-      checkout's `ref`: every line identical but the first (the `Datai` folder hash: `ref` is from 2026-12-04,
+      checkout's `ref`: every line identical but the first (the `Data\ai` folder hash: `ref` is from 2026-12-04,
       before data/ai's last change) and the `EE-AIPROF` timing lines; `sim_capture check --profile effects --seeds 2`:
       `sim capture: PASS (3 digests equal to golden_cpp_effects.txt)`;
     - the harness selftest's fixture and slot parts: ALL PASS. (A full selftest stops in its in-process `probe` part
