@@ -193,6 +193,9 @@ pub(super) struct Mailbox {
     /// the game lobby's form's model (the UI thread's, read by the fixture's poll: `with_lobby`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) lobby: crate::screens::lobby_model::LobbyControls,
+    /// the game settings form's model (the UI thread's, read by the fixture's poll: `with_settings`)
+    #[cfg_attr(test, allow(dead_code))]
+    pub(super) settings: crate::screens::settings_model::SettingsControls,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_choice: crate::screens::civ_choice::CivChoice,

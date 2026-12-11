@@ -95,17 +95,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             crate::screens::lobby_calls::boot_free(c);
             0
         }
-        EE_SCREENS_OP_SLIDER_LABEL => {
-            // the slider's range event on its label b (with string cc at 0.0)
-            let event = c.slider_event_new(form, b);
-            c.control_set_range_trigger(form, a, event);
-            if cc != 0 {
-                let s = string(cc);
-                c.slider_event_add_string(event, Text::of(&s));
-            }
-            c.event_dereference(event);
-            0
-        }
         EE_SCREENS_GAME_VIEW => {
             // the game view rectangle the settings reset (left, top, right, bottom)
             c.set_game_view(0.0, 35.0, 1600.0, 1085.0);

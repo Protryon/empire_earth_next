@@ -17,20 +17,6 @@ fn an_op_that_is_not_here_goes_on() {
 }
 
 #[test]
-fn the_slider_label_event() {
-    let mut f = Fake::default();
-    f.answer("slider_event_new", &[0x55]);
-    assert_eq!(run(&mut f, EE_SCREENS_OP_SLIDER_LABEL, 7, 8, 0), Some(0));
-    assert_eq!(f.calls(), "slider_event_new(256, 8)\ncontrol_set_range_trigger(256, 7, 85)\nevent_dereference(85)");
-    // with a string id: the (missing, so empty) string added at 0.0 before the event is dropped
-    let mut f = Fake::default();
-    f.answer("slider_event_new", &[0x55]);
-    run(&mut f, EE_SCREENS_OP_SLIDER_LABEL, 7, 8, 9);
-    assert_eq!(f.log[2], "slider_event_add_string(85, \"\")");
-    assert_eq!(f.log[3], "event_dereference(85)");
-}
-
-#[test]
 fn the_window_mode() {
     // no window: nothing
     let mut f = Fake::default();

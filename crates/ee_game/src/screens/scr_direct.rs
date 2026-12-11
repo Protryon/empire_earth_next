@@ -307,12 +307,6 @@ pub(crate) fn cbh_main_alert_button() -> usize {
 
 // ---- controls
 
-/// `form->GetControl(control)->SetTriggerEvent(kControlTriggerRangeChanged, event)`.
-pub(crate) fn control_set_range_trigger(form: usize, control: u32, event: usize) {
-    let trigger = ee_ui::ids::UIControlTriggerID::kControlTriggerRangeChanged as isize;
-    direct::control_call(ctl(ui(form), control), EeUiControlCall::SetTrigger, trigger, event as isize);
-}
-
 /// `form->GetControl(kChatTextEditBox)->SetTriggerEvent(kControlTriggerEnterPressed, event)`.
 pub(crate) fn chat_set_enter_trigger(form: usize, event: usize) {
     let trigger = ee_ui::ids::UIControlTriggerID::kControlTriggerEnterPressed as isize;
@@ -711,18 +705,6 @@ pub(crate) fn event_process(event: usize, entity: usize) {
     let rec = crate::gamecpp::records::ui_event(event);
     // SAFETY: a live event (the caller's)
     unsafe { ee_ui::eventobj::ee_ui_event_process(rec, core::ptr::null_mut(), entity as *mut c_void) };
-}
-
-/// `((UIESliderChange*)event)->AddString(0.0f, text)`: the slider change's string for the value 0.
-pub(crate) fn slider_event_add_string(event: usize, text: crate::screens::game_cpp::EeScreensShimText) {
-    // SAFETY: a live slider change event (the caller's); the text's bytes
-    unsafe {
-        if let Some(sc) = ee_ui::slider_change::from_ui_event(event as *mut c_void) {
-            let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            sc.add(0.0, &bytes[..end]);
-        }
-    }
 }
 
 /// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
