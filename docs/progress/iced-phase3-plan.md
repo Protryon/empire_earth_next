@@ -1232,7 +1232,7 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     composites), the routing logic's dialogs and its status waits (`R::RunWithStatus`, `R::YesNo`, `R::MessageBox`,
     add friend, password, create room, admin action, bad users), `leave_game`'s confirming callers (the routing
     logic's). These keep `set_dialog_input`, `EndDialog`'s loop path, the wait filter and `ModalPumpState`.
-  - Checks (Windows, on origin/rust 270-odd commits merged at e095d5d58): both builds; clippy `-D warnings` and rustfmt
+  - Checks (Windows, after merging origin/rust at e095d5d58): both builds; clippy `-D warnings` and rustfmt
     clean; the census ratchet PASS against the merge base e095d5d58 (against the moved origin/rust it shows ee_game's
     counts, rust's own removals since, and this branch's 3 C types, which `host_out` then took back); `gates.sh`: tour
     PASS, ai-game time-cap alive_computers [2, 3] classic_lua both, lan-game FAIL once (the joiner's one Join click
