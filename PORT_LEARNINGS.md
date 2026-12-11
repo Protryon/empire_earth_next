@@ -47082,3 +47082,28 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - Goldens: a scripted driver's world has no dialog, so an asked dialog ends at once with a cancel; the goldens'
   LAN sequences (golden_lanobj Control 1 and 2, golden_stagingobj's create dialog runs) end where the dialog is
   asked, and the continuations have their own tests over the golden's ops (LAN-reachable code: no golden needed).
+
+## The campaign scenario select screen made model-backed (p3-1b, 2026-12-11)
+
+- **An op that names its control, not its form, cannot be routed by its arguments.** The formless host
+  (`menus_ffi::Form` with no form) sent a list op to the model by its first argument, which list ops use for the
+  form id. `SHOW`, the combo box ops and `REMOVE_BACKGROUND` put the control (or background) there: control 6 of form
+  33 (its difficulty box) reads as form 6, which is model-backed too (single player). Route such ops where the form
+  is named apart: the scenario screens' host (`ScenarioHost::call(form, op, ..)`) maps them to typed `ControlCall`s
+  for a model-backed form, before the formless host sees them.
+- **A combo box's selection is not a list's.** `UIComboBox::SetCurrentSelection` ignores a line past the end, and
+  fires the selection-changed trigger whether or not the line changed (`change_selection`), where a list fires only
+  on a change. The model's `combo_select` does the same, and the difficulty's event (hung on the box by the screen's
+  open) is queued for the UI thread as the toolkit queued it.
+- **A backdrop with no background object.** The map backdrop was a toolkit background (-2) on the form, whose
+  `LoadBackground` decoded the picture for iced. A model-backed form has no background list, so the loader finds the
+  file the same way (the saved game's resources, else the startup path: `tk_direct::map_picture`, over the same
+  scratch spec) and puts the decoded picture into the screen's model; the snapshot reads it from there.
+- **EE-SIM reads lists through the screen stack too.** `--campaign` waited for form 33's scenario list by the
+  toolkit's control; the campaign list is now the model's (`iced_ui::nav_list` / `nav_list_select` by `ScreenId`),
+  its selection reported only when the list has one, as before.
+- **The census counts op-coded helpers.** A helper `fn model_op(form, op: u32, a: u32, b: u32)` adds an untyped fn and
+  an int-dispatch fn; mapping the op codes inside the host's existing `call` and passing typed `ControlCall`s on
+  keeps both counts flat.
+- **Python on Windows writes CR LF.** A script that rewrites a source with `open(p, 'w')` turns every line ending
+  into CR LF (the diff shows the whole file changed); open with `newline=''`.
