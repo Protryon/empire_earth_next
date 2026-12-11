@@ -69,6 +69,22 @@ pub(crate) fn begin_message_box(rows: isize, then: Box<dyn FnOnce() + Send>) {
     );
 }
 
+/// `StJoinOpRun` without its nested loop: the join op run behind the status dialog; once it has ended the op
+/// cleared and `then` run.
+pub(crate) fn begin_st_join_op_run(h: crate::lobbyhost::Host, then: impl FnOnce() + Send + 'static) {
+    let r =
+        rows(Res::GameStagingLogic_GettingGameInfoTitle_String, Res::GameStagingLogic_GettingGameInfoDetails_String);
+    let op = h.op(Op::StJoinOpGet, null_mut(), null_mut(), 0, 0);
+    begin_with_status_rows(
+        op,
+        r,
+        Box::new(move || {
+            h.op(Op::StJoinOpClear, null_mut(), null_mut(), 0, 0);
+            then();
+        }),
+    );
+}
+
 /// `LanConnectTo` without its nested loop: a PeerAuthOp (`peer`) or ConnectOp to the game on the socket `server`
 /// run behind the status dialog; `then` gets whether it succeeded once the dialog has ended.
 pub(crate) fn begin_lan_connect(
