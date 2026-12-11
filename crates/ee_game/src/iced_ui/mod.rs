@@ -676,7 +676,7 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::Campaign
         | ScreenId::CustomCampaign
         | ScreenId::CampaignScenario
-        | ScreenId::RandomMap => b"sounds\EEIntro.mp3".to_vec(),
+        | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
