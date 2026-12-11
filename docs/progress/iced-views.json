@@ -928,6 +928,21 @@
       ]
     },
     {
+      "id": "editor_players_epoch_list",
+      "screen": "editor_subscreens",
+      "form_id": null,
+      "view": "Scenario Editor — Players Tab, an End Epoch List Open",
+      "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Players tab -> the Human row's End Epoch combo box opened by a click (the iced drop-down, else the toolkit's list), then closed",
+      "milestone": "editor-players-epoch-list",
+      "exercise": "iced",
+      "golden": "editor_subscreens_players_epoch_list",
+      "simulator_test": "editor_subscreens_tests::golden_snapshots_for_open_combo_boxes",
+      "exclusion_reason": null,
+      "code": [
+        "screen:EditorSubscreens"
+      ]
+    },
+    {
       "id": "editor_players_page2",
       "screen": "editor_subscreens",
       "form_id": null,
