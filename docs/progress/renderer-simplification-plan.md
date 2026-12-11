@@ -1781,3 +1781,18 @@ Done (one commit each):
 Left on `Raster` (next round): model building as list values on `BuiltModels` for the effect batches' planes, farm,
 earthquake, volcano and weather, `ro_units`' media and `ro_terrain`'s sky model and texture loads; then the
 dispatchers hand lists straight to `ro_models`, `LogRaster`'s formatting moves into `log_lines`, and the trait goes.
+
+Census: ratchet PASS; `ee_render` unchanged in every column (`crust_int_dispatch` 100, `crust_raw_ptr_fns` 653: the
+table's raw-pointer `screen_point` went, the list's typed `frame_view` came).
+
+Verification (A = `origin/rust` `a7c598447`, B = this branch with `origin/rust` merged; iced pinned off):
+- `ee_render` lib 779 passed (`gx::gpu`/`renderer::` skipped; the GPU tests in the gate); `rust_build.py gate` PASS;
+  both builds link;
+- `core` A/B: 0% but the strip (`middle`), `stone-volcano` (the jitter mode, 1.43%) and `industrial-home-near`
+  (unsteady in both runs, 1 pixel); `procmodels` and `extended` (`labels`, `ortho`, `editor-grid`, `space`,
+  `trilinear`) A/B: 0% but the strip. A's `ortho` and `space` met "the frame is blank" once each and passed on rerun;
+- `gates.sh` GATES PASS: tour; ai-game PT 9944, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3005/3006;
+- oracle and `effects` seed 2 **did not run**: EE-SIM stops at "timed out waiting for the lobby's combos (top form 26
+  none)" on A's EE-SIM as well: p3-2b (`7fa6b0aad`) made the random map form model-backed and the headless lobby
+  driver still waits for the toolkit's combos. Not the renderer's; reported to the iced lane.
