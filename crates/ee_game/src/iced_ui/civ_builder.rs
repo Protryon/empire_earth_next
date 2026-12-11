@@ -1333,6 +1333,11 @@ impl CivBuilderScreen {
         self.pointer_rest = rested;
     }
 
+    /// The hovered medallion whose help waits (the runtime's help delay).
+    pub fn help_key(&self) -> Option<theme::HelpKey> {
+        self.help.map(|t| t as theme::HelpKey)
+    }
+
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }

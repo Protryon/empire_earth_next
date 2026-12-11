@@ -782,6 +782,16 @@ impl PostGameScreen {
         self.pointer_rest = rested;
     }
 
+    /// The hovered control whose help waits (the runtime's help delay): its help text names it.
+    pub fn help_key(&self) -> Option<theme::HelpKey> {
+        use std::hash::{Hash, Hasher};
+        self.help.as_ref().map(|h| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            h.hash(&mut hasher);
+            hasher.finish()
+        })
+    }
+
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }

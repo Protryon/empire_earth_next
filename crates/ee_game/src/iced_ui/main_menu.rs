@@ -142,6 +142,11 @@ impl MainMenu {
         self.pointer_rest = rested;
     }
 
+    /// The hovered button whose help waits (the runtime's help delay).
+    pub fn help_key(&self) -> Option<theme::HelpKey> {
+        self.help.map(|n| n as theme::HelpKey)
+    }
+
     pub fn new(assets: Assets, texts: Texts) -> MainMenu {
         MainMenu { assets, texts, help: None, pointer_rest: std::time::Duration::ZERO }
     }

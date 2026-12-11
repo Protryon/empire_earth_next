@@ -200,6 +200,18 @@ impl Screen {
         }
     }
 
+    /// The hovered control whose help banner waits, for the screens with one.
+    fn help_key(&self) -> Option<super::theme::HelpKey> {
+        match self {
+            Screen::MainMenu(s) => s.help_key(),
+            Screen::SinglePlayer(s) => s.help_key(),
+            Screen::GameTools(s) => s.help_key(),
+            Screen::PostGame(s) => s.help_key(),
+            Screen::CivBuilder(s) => s.help_key(),
+            _ => None,
+        }
+    }
+
     /// A message to the screen: its actions (each domain's glue, `actions/`).
     fn update(&mut self, message: ScreenMessage) -> Vec<ScreenAction> {
         use super::actions::{editor, in_game, lobby, menus, post_game, setup};
@@ -276,31 +288,32 @@ pub(super) struct Runtime {
     modal_dialog_assets: Option<modal_dialog::Assets>,
     /// the screens up, bottom first (as the mailbox's stack)
     pub(super) layers: Vec<Screen>,
-    /// the pointer at rest: where, over which top screen, and since when (the platform's clock, ms)
+    /// the hovered control and since when (the help banners' delay)
     rest: PointerRest,
 }
 
-/// Where the game's pointer rests and since when: the help banners' delay counts from it, as the toolkit's form
-/// counts its `mHelpTextTimeDelay` (a move, a button or a new top screen starts the wait again).
+/// The control the game's pointer is over and since when: the help banners' delay counts from it, as the toolkit's
+/// form runs its help poll from `SetMouseOverControl` (`theme::HelpDelay`). Another control (or none), or a new top
+/// screen (the form under was deactivated, its mouse-over cleared), starts the wait again; moving within the control
+/// or pressing it does not.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct PointerRest {
-    at: Option<Point>,
     top: Option<ScreenId>,
+    over: Option<super::theme::HelpKey>,
     since_ms: u64,
 }
 
 impl PointerRest {
-    /// The frame at `now_ms` with the pointer at `at`, `top` the top screen, `pressed` a mouse button pressed or
-    /// released since the last frame -> how long the pointer has rested.
+    /// The frame at `now_ms` (the platform's clock), `top` the top screen and `over` the control it hovers ->
+    /// how long the pointer has rested over that control.
     pub(super) fn frame(
         &mut self,
-        at: Point,
         top: Option<ScreenId>,
-        pressed: bool,
+        over: Option<super::theme::HelpKey>,
         now_ms: u64,
     ) -> std::time::Duration {
-        if self.at != Some(at) || self.top != top || pressed {
-            *self = PointerRest { at: Some(at), top, since_ms: now_ms };
+        if self.top != top || self.over != over {
+            *self = PointerRest { top, over, since_ms: now_ms };
         }
         std::time::Duration::from_millis(now_ms.saturating_sub(self.since_ms))
     }
@@ -1236,16 +1249,9 @@ pub fn draw_frame() {
         for (key, handles) in preloads {
             rt.overlay.sync_preload(key, handles);
         }
-        let pressed = events.iter().any(|(e, _)| {
-            matches!(
-                e,
-                Event::Mouse(iced_core::mouse::Event::ButtonPressed(_) | iced_core::mouse::Event::ButtonReleased(_))
-            )
-        });
         let rested = rt.rest.frame(
-            Point::new(pointer.x, pointer.y),
             stack.last().copied(),
-            pressed,
+            rt.layers.last().and_then(Screen::help_key),
             ee_base::plat_core::time::PlatTimeMilliseconds64(),
         );
         for screen in rt.layers.iter_mut() {

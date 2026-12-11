@@ -191,3 +191,16 @@ fn the_help_waits_for_the_pointer_to_rest_the_forms_delay() {
     m.set_pointer_rest(std::time::Duration::from_millis(2500));
     simulator(&m).find("Help 2").expect("the banner after the delay");
 }
+
+#[test]
+fn the_help_key_names_the_hovered_button() {
+    // the runtime's help wait runs while this key stays the same (PointerRest)
+    let mut m = menu();
+    assert_eq!(m.help_key(), None);
+    m.update(Message::Hover(2, true));
+    assert_eq!(m.help_key(), Some(2));
+    m.update(Message::Hover(3, true));
+    assert_eq!(m.help_key(), Some(3));
+    m.update(Message::Hover(3, false));
+    assert_eq!(m.help_key(), None);
+}

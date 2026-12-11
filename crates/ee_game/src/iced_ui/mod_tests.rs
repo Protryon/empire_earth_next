@@ -1847,22 +1847,26 @@ fn await_pump_waits_for_two_ui_thread_passes_after_the_call() {
 }
 
 #[test]
-fn the_pointer_rests_until_it_moves_a_button_is_pressed_or_the_top_screen_changes() {
+fn the_help_wait_runs_while_the_pointer_stays_over_one_control_of_the_top_screen() {
     use super::runtime::PointerRest;
     use std::time::Duration;
+    let main = Some(ScreenId::MainMenu);
     let mut rest = PointerRest::default();
-    let at = Point::new(500.0, 300.0);
-    assert_eq!(rest.frame(at, Some(ScreenId::MainMenu), false, 1000), Duration::ZERO);
-    assert_eq!(rest.frame(at, Some(ScreenId::MainMenu), false, 2500), Duration::from_millis(1500));
-    // a move starts the wait again
-    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 2600), Duration::ZERO);
-    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 3000), Duration::from_millis(400));
-    // so do a button and a new top screen (the settings closed over a pointer that stays on a menu button)
-    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), true, 3100), Duration::ZERO);
-    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::Settings), false, 3300), Duration::ZERO);
-    assert_eq!(rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 3400), Duration::ZERO);
-    assert_eq!(
-        rest.frame(Point::new(501.0, 300.0), Some(ScreenId::MainMenu), false, 5399),
-        Duration::from_millis(1999)
-    );
+    // nothing hovered: the wait runs, but there is no help to show
+    assert_eq!(rest.frame(main, None, 500), Duration::ZERO);
+    // the pointer enters button 1: the wait starts there (the toolkit's SetMouseOverControl starts its help poll)
+    assert_eq!(rest.frame(main, Some(1), 1000), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(1), 2500), Duration::from_millis(1500));
+    // moving within the button or pressing it keeps the wait (the same control)
+    assert_eq!(rest.frame(main, Some(1), 3000), Duration::from_millis(2000));
+    // another button starts it again, and so does leaving every button
+    assert_eq!(rest.frame(main, Some(2), 3100), Duration::ZERO);
+    assert_eq!(rest.frame(main, None, 3200), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 3300), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 3400), Duration::from_millis(100));
+    // a new top screen starts it again, and so does the screen under coming back to the top (the settings closed
+    // over a pointer that stays on a menu button: the toolkit's Deactivate cleared the form's mouse-over)
+    assert_eq!(rest.frame(Some(ScreenId::Settings), None, 3500), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 9000), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 10_999), Duration::from_millis(1999));
 }
