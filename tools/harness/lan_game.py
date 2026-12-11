@@ -757,6 +757,8 @@ def scaled(g, at):
 
 def host_game_iced(g, name, launch_key='lan_launch', password=None):
     g.iclick('lan_host', 'Host Game')
+    # the capture waits for frames that drew the dialog (a capture taken at once can show the LAN screen without it)
+    wait_iced_drawn(g, 'WonDialogs', 'the Create Game dialog drawn')
     g.capture('create-dialog')
     g.itype('lan_create_name', name, 'the game name')
     if password:
