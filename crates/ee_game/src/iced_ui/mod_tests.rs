@@ -1874,3 +1874,41 @@ fn await_pump_waits_for_two_ui_thread_passes_after_the_call() {
     assert!(await_pump(Duration::from_secs(10)));
     ui.join().unwrap();
 }
+
+#[test]
+fn the_help_wait_runs_while_the_pointer_stays_over_one_control_of_the_top_screen() {
+    use super::runtime::PointerRest;
+    use std::time::Duration;
+    let main = Some(ScreenId::MainMenu);
+    let mut rest = PointerRest::default();
+    // nothing hovered: the wait runs, but there is no help to show
+    assert_eq!(rest.frame(main, None, 500), Duration::ZERO);
+    // the pointer enters button 1: the wait starts there (the toolkit's SetMouseOverControl starts its help poll)
+    assert_eq!(rest.frame(main, Some(1), 1000), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(1), 2500), Duration::from_millis(1500));
+    // moving within the button or pressing it keeps the wait (the same control)
+    assert_eq!(rest.frame(main, Some(1), 3000), Duration::from_millis(2000));
+    // another button starts it again, and so does leaving every button
+    assert_eq!(rest.frame(main, Some(2), 3100), Duration::ZERO);
+    assert_eq!(rest.frame(main, None, 3200), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 3300), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 3400), Duration::from_millis(100));
+    // a new top screen starts it again, and so does the screen under coming back to the top (the settings closed
+    // over a pointer that stays on a menu button: the toolkit's Deactivate cleared the form's mouse-over)
+    assert_eq!(rest.frame(Some(ScreenId::Settings), None, 3500), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 9000), Duration::ZERO);
+    assert_eq!(rest.frame(main, Some(2), 10_999), Duration::from_millis(1999));
+}
+
+#[test]
+fn the_top_screen_shows_its_help_once_its_forms_delay_passed() {
+    // the fixture's `iced_help` line: a capture waits for the banner the toolkit's capture shows
+    use std::time::Duration;
+    let (mut rt, _, _) = runtime_with_menus();
+    rt.open(OpenedTexts::MainMenu(main_menu::Texts::default())).expect("opens");
+    assert!(!rt.layers[0].help_shown(Duration::from_secs(9)), "nothing hovered: no help");
+    let Some(Screen::MainMenu(m)) = rt.layers.last_mut() else { panic!("the main menu") };
+    let _ = m.update(main_menu::Message::Hover(1, true));
+    assert!(!rt.layers[0].help_shown(Duration::from_millis(1999)), "the main menu's delay is 2 s");
+    assert!(rt.layers[0].help_shown(Duration::from_millis(2000)));
+}

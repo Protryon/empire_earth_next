@@ -19,6 +19,9 @@ use crate::screens::menus::{
     EE_SCREENS_MAIN_MULTI_PLAYER, EE_SCREENS_MAIN_SINGLE_PLAYER, EE_SCREENS_MAIN_TEST, EE_SCREENS_TEXT_VERSION,
 };
 
+/// The help banner's delay (`dbuiforms.csv` main_menu_screen: `mHelpTextTimeDelay` 2000).
+pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(2000);
+
 /// One button (form 12's controls 0..4, in order): the fixture's key, its label and help strings, its screen event and
 /// its rectangle at 1024 x 768.
 struct Button {
@@ -176,6 +179,8 @@ pub struct MainMenu {
     assets: Assets,
     texts: Texts,
     help: Option<usize>,
+    /// the pointer's rest (the help banner's delay)
+    pointer_rest: std::time::Duration,
 }
 
 /// Button `b`'s rectangle in a menu of `size` (the toolkit's fraction offsets: x with the width, y with the height).
@@ -189,8 +194,19 @@ impl MainMenu {
         self.assets.preload_images()
     }
 
+    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
+    /// [`HELP_DELAY`].
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+        self.pointer_rest = rested;
+    }
+
+    /// The hovered button whose help waits (the runtime's help delay).
+    pub fn help_key(&self) -> Option<theme::HelpKey> {
+        self.help.map(|n| n as theme::HelpKey)
+    }
+
     pub fn new(assets: Assets, texts: Texts) -> MainMenu {
-        MainMenu { assets, texts, help: None }
+        MainMenu { assets, texts, help: None, pointer_rest: std::time::Duration::ZERO }
     }
 
     /// The texts again (the menu opened again; the language or version may differ).
@@ -262,7 +278,8 @@ impl MainMenu {
             Length::Fill,
             Length::Shrink,
         ));
-        if let Some(help) = self.help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
+        let help = HELP_DELAY.shown(self.help, self.pointer_rest);
+        if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
             layers.push(theme::place(
                 theme::help_banner(help, sx, sy),
                 0.0,
