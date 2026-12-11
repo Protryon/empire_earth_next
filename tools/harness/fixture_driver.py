@@ -231,7 +231,7 @@ class Game:
                     raise RuntimeError(f'{error} (after waiting {timeout} s for its lines)') from None
             time.sleep(0.25)
         if combo['sel'] != index:
-            seq = self.command(f'select {LOBBY} {control} {index}')
+            seq = self.command(f'mselect {LOBBY} {control} {index}')
             self.wait(lambda s: s['command'] >= seq and s['combos'].get(control, {}).get('sel') == index,
                       f'{label} = {value}', 30)
             time.sleep(0.5)
@@ -449,7 +449,7 @@ def setup_lobby(g, a):
         control, _, value = item.partition('=')
         control, value = int(control), int(value)
         if g.state()['checks'].get(control) != value:
-            seq = g.command(f'check {LOBBY} {control} {value}')
+            seq = g.command(f'mcheck {LOBBY} {control} {value}')
             g.wait(lambda s2: s2['command'] >= seq and s2['checks'].get(control) == value, f'check {control}', 30)
         g.note(f'LOBBY check {control} = {value}')
     time.sleep(2)
