@@ -621,3 +621,37 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
     and host-staging-ready 2.13 as on rust. Two earlier runs on a loaded machine also failed host-create-dialog
     (10.61%: run B captured the frame before the lobby redrew with its dialog, which the blank-glyph run B shows);
     the base (rust 2eac7ab39) had its own load failure (joiner-staging-joiner 25%).
+- 2026-12-10, `p3-6b` (P3-6 step 1's text values; branch `p3-6b`, not merged):
+  - `ee_won_core::text::WonText`: the logic's text, `wchar_t` units shared by clones (census zeros).
+  - The model holds `WonText` values for its seven `GUIString` members (`modelobj::text` / `set_text`,
+    `ModelText`); `get` / `set` leave them. Gone with the addresses: the texts' reference counting, the
+    `EMPTY_TEXT` static and the empty-text argument of every dispatch, the `TextOfUnits` host op (the routing
+    records' names are made in the model). eexfer keeps its file name as a `WonText`.
+  - The GUI converts where it takes a text: `lobbytext::GuiText` (a held GUIString of a value, released on drop),
+    `TextArg` for the controls (a driver's world keeps its scripted `MGet` text), `EeWonLobbyCtl::mtext`.
+    eegame hands out GUI texts it keeps per slot (`gui_texts`), as the original's borrowed `GetName()`.
+  - Result: none of the logic modules listed in the census names `ee_won_gui` (chatobj, dirread, eexfer,
+    modelbuf, modelobj, persistobj were the last). guistrobj did not move. The logic still reaches the GUI half
+    through lobbytext, hostops, logicshell, ... (step 7's split).
+  - Goldens: golden_modelobj's replay numbers its texts as recorded and leaves out the text deletions;
+    golden_routerec compares the text objects as values (PORT_LEARNINGS "The lobby model's texts as values").
+  - Census (ee_won_lobby): unsafe 673 -> 663, `#[repr(C)]` 52 -> 51, ptr casts 852 -> 837, C types 891 -> 880,
+    test unsafe 109 -> 107; the other WON crates unchanged.
+  - Steps 2 and 3 not started. The inventory for step 2:
+    - The one blocking primitive is `wmobj::do_dialog` (a nested `message_loop` until `end_dialog`). It is
+      reached through `dlglogic::do_dialog` (`Op::RunDialog`), gameprv's `WmCall::DoDialog` (the shell's
+      `RunDialog` and the init failure dialog), gamewin's `MsgRunDialog` and the shell's message boxes.
+    - The lobby's runs: logicshell's `dlg_do` / `dlg_reset_do` (LAN port, LAN name, LAN password, direct connect,
+      create game, the account's credits and TOU, the init adapter: 10 sites), hostops' `ChooseSavedGame` (the
+      file dialog), lobbydlg's connect dialog (`connect_run`), gameprv's `ee_won_lobby_do_dialog`.
+    - Each caller continues synchronously with the result (and logicshell's read the inputs back from the dialog's
+      boxes: `set_dialog_input` is how iced fills them). Proposed order: the input dialogs first (the logic takes
+      a `DialogAnswer { accepted, inputs }` and its continuation; the WON GUI path answers the same way at its
+      `EndDialog`), then the file dialog, the connect dialog, DialogLogic's status and OK/Cancel dialogs, the
+      message boxes. `set_dialog_input` goes with the input dialogs, `EndDialog` with the last nested loop.
+  - Checks (Windows): both builds; workspace tests (`--no-fail-fast`) pass but for `ee_net`'s
+    `udp_lan_query_collect_datagrams_real_time_window` (failed in three workspace runs, passes alone; ee_net does
+    not depend on the WON crates; p3-6a met it too), clippy `-D warnings` and rustfmt clean; census ratchet against
+    origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both;
+    lan-game); `iced_compare --exercise won --all-switches --text-mask`: 31/33, host-lobby-help 2.35 and
+    host-staging-ready 2.13, as on rust.
