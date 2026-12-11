@@ -3,8 +3,6 @@
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
-#[cfg(not(test))]
-use ee_ui::managerobj::EeUiManagerCall;
 
 #[cfg(not(test))]
 use super::super::actions::MenuAction;
@@ -12,9 +10,9 @@ use super::super::actions::MenuAction;
 use super::super::mailbox::{mailbox, OpenedTexts};
 #[cfg(not(test))]
 use super::super::{
-    campaign, campaign_scenario, chat_input, chat_log, civ_builder, custom_campaign, diplomacy, file_picker,
-    form_id_of, game_tools, main_menu, modal_dialog, pause_menu, post_game, save_game, scenario_intro, settings,
-    single_player, splash, ui_manager, won, ScreenId,
+    campaign, campaign_scenario, chat_input, chat_log, custom_campaign, diplomacy, file_picker, form_id_of, game_tools,
+    main_menu, modal_dialog, pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash, won,
+    ScreenId,
 };
 #[cfg(not(test))]
 use super::campaign_editor::read_campaign_editor_snapshot;
@@ -59,9 +57,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
         ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
-            let mut snap = read_civ_builder_snapshot(form_id_of(form));
-            read_civ_builder_scroll_offsets(&mut snap);
-            OpenedTexts::CivBuilder(Box::new(snap))
+            OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
         }
         ScreenId::Hud => {
             let snap = read_hud_snapshot(form);
@@ -162,8 +158,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen.is_civ_builder() {
-        let mut snap = read_civ_builder_snapshot(form_id_of(form));
-        read_civ_builder_scroll_offsets(&mut snap);
+        let snap = read_civ_builder_snapshot(form_id_of(form));
         mailbox(|m| {
             if m.last_civ_builder.as_ref() != Some(&snap) {
                 m.last_civ_builder = Some(snap.clone());
@@ -382,40 +377,6 @@ fn read_form_backdrop(form: Cpp) -> Option<super::super::theme::MapBackdrop> {
     .flatten()
 }
 
-/// Reads the live toolkit list scrollbar offsets (`EeUiListCall::DisplayLine` -> `Op::BarValue`)
-/// into `snap.scroll` so iced starts and stays synced with the toolkit's scrollbars.
-#[cfg(not(test))]
-fn read_civ_builder_scroll_offsets(snap: &mut civ_builder::Snapshot) {
-    let mgr = ui_manager();
-    if mgr.is_null() {
-        return;
-    }
-    let read_one = |list: civ_builder::ScrollList| -> usize {
-        let (form_id, control_id) = list.toolkit_target();
-        let form = direct::form_by_id(mgr, form_id);
-        if form.is_null() {
-            return 0;
-        }
-        let ctl = direct::form_control_by_id(form, control_id);
-        if ctl.is_null() {
-            return 0;
-        }
-        direct::list_call(ctl, ee_ui::listobj::EeUiListCall::DisplayLine, 0, 0).unwrap_or(0).max(0) as usize
-    };
-    snap.scroll.available = read_one(civ_builder::ScrollList::Available);
-    snap.scroll.purchased = read_one(civ_builder::ScrollList::Purchased);
-    snap.scroll.save_files = if matches!(snap.dialog, civ_builder::DialogSnapshot::Save { .. }) {
-        read_one(civ_builder::ScrollList::SaveFiles)
-    } else {
-        0
-    };
-    snap.scroll.load_files = if matches!(snap.dialog, civ_builder::DialogSnapshot::Load { .. }) {
-        read_one(civ_builder::ScrollList::LoadFiles)
-    } else {
-        0
-    };
-}
-
 /// Reads the live WON Internet snapshot directly from `ee_won_lobby` logic state.
 #[cfg(not(test))]
 fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
@@ -433,16 +394,6 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         // the player name into its box (the model's)
         ScreenId::SinglePlayer => run_nav_event(crate::screens::menus::EE_SCREENS_SP_OPEN),
         _ => {}
-    }
-}
-
-/// A model-backed screen come to the top (its form's activation): its form row's music (the manager's, which keeps a
-/// track already playing).
-#[cfg(not(test))]
-pub(in crate::iced_ui) fn nav_activated(screen: ScreenId) {
-    let manager = ui_manager();
-    if let (Some(music), false) = (super::super::nav::music(screen), manager.is_null()) {
-        direct::manager_call(manager, EeUiManagerCall::StartMusic, music.as_ptr() as isize, 0, 0);
     }
 }
 

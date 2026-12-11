@@ -207,6 +207,14 @@ struct Entry {
 
 use EeWonDlgLogicOp as Op;
 
+/// A dialog DoDialog runs: its stack entry and the root and window it holds over the run.
+#[derive(Clone, Copy)]
+struct DialogRun {
+    id: u64,
+    root: isize,
+    window: isize,
+}
+
 /// DialogLogic's Rust half.
 pub struct EeWonDlgLogic {
     logic: usize,
@@ -419,13 +427,38 @@ impl EeWonDlgLogic {
     }
 
     fn do_dialog(&self, dialog: isize) -> i32 {
+        let Some(run) = self.enter_dialog(dialog) else { return -1 };
+        let result = self.op(Op::RunDialog, run.window, dialog, 0, 0) as i32;
+        self.leave_dialog(run);
+        result
+    }
+
+    /// DoDialog without its nested loop: the dialog set up on the stack as DoDialog sets it up and shown modal by
+    /// the window manager (`begin_dialog`); this returns at once, and `on_end` runs with the dialog's result once
+    /// it has ended and its entry is out of the modal state, as DoDialog returned it. Without a window `on_end` runs
+    /// at once with -1 (DoDialog's), without a window manager with 0 (`RunDialog`'s).
+    pub(crate) fn begin_dialog(self: &Arc<Self>, dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
+        let Some(run) = self.enter_dialog(dialog) else { return on_end(-1) };
+        let me = Arc::clone(self);
+        let end: ee_won_gui::wmobj::DialogEnd = Box::new(move |result| {
+            me.leave_dialog(run);
+            on_end(result);
+        });
+        if let Err(end) = ee_won_gui::gamewin::begin_dialog(run.window, dialog, end) {
+            end(0);
+        }
+    }
+
+    /// DoDialog up to its run: the stack's entry (reused or new) given the window and the dialog, laid out and
+    /// marked modal. None (nothing held) without a window or a root.
+    fn enter_dialog(&self, dialog: isize) -> Option<DialogRun> {
         let (reuse, size_changed) = self.check_dialog(dialog);
         if !reuse {
             self.clear_dialogs();
         }
         let window = self.get_dialog_window(reuse);
         if window == 0 {
-            return -1;
+            return None;
         }
         let popup = self.popup_windows.load(Ordering::Relaxed);
         let root = if popup {
@@ -441,7 +474,7 @@ impl EeWonDlgLogic {
         }
         if root == 0 {
             self.op1(Op::ReleaseWindow, window);
-            return -1;
+            return None;
         }
         if size_changed {
             if popup {
@@ -467,11 +500,14 @@ impl EeWonDlgLogic {
         if popup {
             self.op1(Op::WindowShow, window);
         }
-        let result = self.op(Op::RunDialog, window, dialog, 0, 0) as i32;
-        self.with_entry(id, |e| e.in_modal = false);
-        self.op1(Op::ReleaseComponent, root);
-        self.op1(Op::ReleaseWindow, window);
-        result
+        Some(DialogRun { id, root, window })
+    }
+
+    /// DoDialog after its run: the entry no longer modal, the root and the window given back.
+    fn leave_dialog(&self, run: DialogRun) {
+        self.with_entry(run.id, |e| e.in_modal = false);
+        self.op1(Op::ReleaseComponent, run.root);
+        self.op1(Op::ReleaseWindow, run.window);
     }
 
     fn with_entry(&self, id: u64, f: impl FnOnce(&mut Entry)) {
@@ -674,6 +710,12 @@ pub(crate) fn ee_won_dlglogic_new(logic: *mut c_void, host: EeWonDlgLogicHostFn)
         g.len()
     };
     idx as *mut EeWonDlgLogic
+}
+
+/// The DialogLogic object `id` (`ee_won_dlglogic_new`'s; None when freed).
+pub(crate) fn dlg_logic(id: usize) -> Option<Arc<EeWonDlgLogic>> {
+    let g = dlg_logics();
+    id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
 }
 
 /// Releases what the object holds and frees it.

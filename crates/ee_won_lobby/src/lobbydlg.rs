@@ -1337,6 +1337,32 @@ impl EeWonLobbyDlg {
         self.on(CG_ASK, Op::SetVisible, internet as isize, 0);
     }
 
+    /// The dialog's answer as its own controls hold it, after a run that gave `result` (the lobby logic's asked
+    /// dialogs, `logicshell.rs`'s `ask`; an external UI answers with its own): the inputs the logic reads after the
+    /// run, in order. LanName, LanPort, Password, AddFriend: the input; DirectConnect: the name and the address;
+    /// CreateGame: the name, the password (empty unless its radio is checked), ask to join and invite only ("1" or
+    /// "0") and the skill combo's selection.
+    pub(crate) fn answer(&self, result: i32) -> crate::lanview::DialogAnswer {
+        use EeWonLobbyDlgKind as K;
+        let text = |i: usize| {
+            let units = ee_won_gui::inputobj::game_text(self.ctl(i)).unwrap_or_default();
+            ee_won_core::text::WonText::from_units(&units).to_string()
+        };
+        let checked = |i: usize| if self.flag(i, Op::ButtonIsChecked) { "1" } else { "0" }.to_owned();
+        let inputs = match self.kind {
+            K::LanName | K::LanPort | K::Password | K::AddFriend => vec![text(S_INPUT)],
+            K::DirectConnect => vec![text(S_INPUT), text(DC_ADDRESS)],
+            K::CreateGame => {
+                let password =
+                    if self.flag(CG_PASSWORD_RADIO, Op::ButtonIsChecked) { text(CG_PASSWORD) } else { String::new() };
+                let skill = self.on(CG_SKILL, Op::ComboGetSel, 0, 0) as i32;
+                vec![text(S_INPUT), password, checked(CG_ASK), checked(CG_INVITE), skill.to_string()]
+            }
+            _ => Vec::new(),
+        };
+        crate::lanview::DialogAnswer { accepted: result as isize == DIALOG_OK, inputs }
+    }
+
     fn get_game(&self) -> isize {
         let game = self.op(Op::GameCreate, 0, self.game_type.get() as isize, 0);
         self.op(Op::GameSetName, game, self.ctl(S_INPUT), 0);

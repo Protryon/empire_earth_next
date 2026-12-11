@@ -9,7 +9,10 @@ fn the_model_backed_forms() {
     assert_eq!(model_backed(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
     assert_eq!(model_backed(MAIN), Some(ScreenId::MainMenu));
     assert_eq!(model_backed(6), Some(ScreenId::SinglePlayer));
-    assert_eq!(model_backed(CIV_BUILDER), None);
+    assert_eq!(model_backed(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
+    let builder = [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD].map(model_backed);
+    assert_eq!(builder, [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad].map(Some));
+    assert_eq!(model_backed(EDITOR), None);
 }
 
 #[test]
@@ -85,7 +88,7 @@ fn merge_puts_each_screen_under_the_forms_stacked_over_it() {
 }
 
 #[test]
-fn the_controls_events_and_music_of_the_model_backed_screens() {
+fn the_controls_events_of_the_model_backed_screens() {
     use crate::screens::menus::*;
     // form 12's controls 0..4 and its test button; form 9's 1..4
     let main: Vec<Option<u32>> = (0..8).map(|c| control_event(ScreenId::MainMenu, c)).collect();
@@ -108,8 +111,6 @@ fn the_controls_events_and_music_of_the_model_backed_screens() {
     assert_eq!(event_control(ScreenId::GameTools, EE_SCREENS_EDITORS_SCENARIO_EDITOR), Some(2));
     assert_eq!(event_control(ScreenId::MainMenu, EE_SCREENS_EDITORS_OPEN), Some(2));
     assert_eq!(event_control(ScreenId::MainMenu, EE_SCREENS_SP_OPEN), None);
-    assert_eq!(music(ScreenId::MainMenu).map(|m| m.to_bytes()), Some(&b"sounds\\eeintro.mp3"[..]));
-    assert_eq!(music(ScreenId::Settings), None);
     // form 6's buttons, controls 1..6 (its title and name box: none)
     assert_eq!(control_event(ScreenId::SinglePlayer, 0), None);
     assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(EE_SCREENS_SP_RANDOM_MAP));

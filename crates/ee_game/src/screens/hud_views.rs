@@ -583,7 +583,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_OP_POP => {
-            // (a model-backed screen on top of all is the screen stack's: iced_ui::nav)
+            // `CloseForm(NULL)`: the top screen of all, a model-backed one's (iced_ui::nav) when it is
             if !crate::iced_ui::nav_pop() {
                 call(EeUiManagerCall::Pop, 0);
             }

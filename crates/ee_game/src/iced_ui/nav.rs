@@ -15,7 +15,10 @@
 
 use std::collections::BTreeMap;
 
-use super::{ScreenId, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_SINGLE_PLAYER};
+use super::{
+    ScreenId, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_GAME_TOOLS,
+    FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_SINGLE_PLAYER,
+};
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
 /// model.
@@ -52,12 +55,17 @@ pub(crate) struct Nav {
 }
 
 /// The model-backed screen of toolkit form id `form`: its form is never created, and pushing it pushes the screen
-/// here. The pilot (the plan's "P3-0" step 4) and the main menu, the root (P3-1 step 1).
+/// here.
 pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
     match form {
         FORM_MAIN_MENU => Some(ScreenId::MainMenu),
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
         FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
+        FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
+        FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
+        FORM_CIV_NAME => Some(ScreenId::CivName),
+        FORM_CIV_SAVE => Some(ScreenId::CivSave),
+        FORM_CIV_LOAD => Some(ScreenId::CivLoad),
         _ => None,
     }
 }
@@ -81,15 +89,6 @@ pub(crate) fn event_control(screen: ScreenId, event: u32) -> Option<u32> {
 
 /// More controls than a model-backed screen's form had.
 const MAX_CONTROLS: u32 = 64;
-
-/// The music a model-backed screen plays when it comes up (its form's row, `dbuiforms.csv` `mMusicFile`, lower-cased
-/// as the toolkit's form kept it): the form's activation started it.
-pub(crate) const fn music(screen: ScreenId) -> Option<&'static core::ffi::CStr> {
-    match screen {
-        ScreenId::MainMenu | ScreenId::GameTools | ScreenId::SinglePlayer => Some(c"sounds\\eeintro.mp3"),
-        _ => None,
-    }
-}
 
 /// Whether toolkit form `form`, stacked over a model-backed screen, covers it (the toolkit's full-screen forms); the
 /// modal dialog's box does not: the screen stays drawn under it.

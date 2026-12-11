@@ -288,13 +288,27 @@ impl LanOwned {
         h.on(Op::LanSyncGameList, self.direct_games as *mut c_void);
     }
 
-    /// `HandleChangeDirectConnect`'s add: an address asked for (and resolved), the game added or renamed and saved.
+    /// `HandleChangeDirectConnect`'s add: the direct connect dialog asked; [`LanOwned::direct_answered`] adds the
+    /// game.
     fn direct_add(&self, h: &Host) {
-        let mut address = EeWonIpAddr::default();
-        let addr = &mut address as *mut EeWonIpAddr;
-        if h.on(Op::LanDirectAsk, addr as *mut c_void) == 0 {
+        crate::logicshell::ask_direct_connect(h.logic, |answer| {
+            if let Some(lan) = crate::gameprv::lan_logic() {
+                lan.direct_connect_answered(&answer);
+            }
+        });
+    }
+
+    /// The direct connect dialog's answer: on its OK the address resolved, the game added or renamed (its name the
+    /// typed name, else the address as typed) and saved.
+    pub(crate) fn direct_answered(&self, h: &Host, answer: &crate::lanview::DialogAnswer) {
+        if !answer.accepted {
             return;
         }
+        let host = ee_won_core::text::WonText::from_units(&answer.units(1)).narrow();
+        let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| h.op(op, a, b, c, d);
+        let new_dns = |host: &[u8]| ee_won_net::cppnet::new_dns_test(host) as isize;
+        let Some(mut address) = crate::lobbyops::direct_address(&host, &new_dns, &out) else { return };
+        let addr = &mut address as *mut EeWonIpAddr;
         let mut existed = false;
         let game = modelobj::call(
             self.direct_games,
@@ -303,7 +317,10 @@ impl LanOwned {
             &mut existed as *mut bool as isize,
             0,
         );
-        h.op(Op::LanDirectSave, game as *mut c_void, addr as *mut c_void, 0, 0);
+        let field = usize::from(lanlogic::direct_name_is_address(answer.units(0).len()));
+        let name = answer.units(field);
+        modelobj::set_text(game, modelobj::ModelText::GameName, ee_won_core::text::WonText::from_units(&name));
+        crate::persistobj::add_direct(&address, name);
         h.op(Op::LanGameChanged, game as *mut c_void, null_mut(), lanlogic::direct_event(existed) as isize, 0);
     }
 

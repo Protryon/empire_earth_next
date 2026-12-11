@@ -173,7 +173,7 @@ pub enum ScrollList {
 }
 
 impl ScrollList {
-    /// Toolkit `(form_id, control_id)` owning this list's scrollbar (`EeUiListCall::DisplayLine` / `SetScrollValue`).
+    /// The `(form_id, control_id)` of the list (its first line shown is the model's: `CivListBox::scroll`).
     pub const fn toolkit_target(self) -> (u32, u32) {
         match self {
             ScrollList::Available => (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
@@ -182,14 +182,6 @@ impl ScrollList {
             ScrollList::LoadFiles => (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST),
         }
     }
-}
-
-/// Pending toolkit scrollbar sync (`EeUiListCall::SetScrollValue` -> `Op::BarSetValue`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScrollSync {
-    pub form: u32,
-    pub control: u32,
-    pub offset: usize,
 }
 
 /// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine` / `EeUiListCall::DisplayLine`).
@@ -908,7 +900,8 @@ pub enum UpgradeRow {
     Upgrade { line: u32, upgrade_id: u32, label: String, points: String, selected: bool },
 }
 
-/// Parses raw `'/'`-separated `EECBUIListBox` lines into display rows (matching `civ_list::draw_text`).
+/// Parses raw `'/'`-separated `EECBUIListBox` lines into display rows (as the toolkit's `EECBUIListBox::DrawTextA`
+/// drew them).
 pub fn parse_upgrade_rows(
     host: &mut impl CivUiHost,
     raw_lines: &[Vec<u8>],
@@ -1151,10 +1144,29 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Event(u32),
-    BuyUpgrade { line: u32 },
-    ReturnUpgrade { line: u32 },
-    SetEditText { form: u32, control: u32, text: String },
-    SelectFile { form: u32, control: u32, line: u32, event: Option<u32> },
+    BuyUpgrade {
+        line: u32,
+    },
+    ReturnUpgrade {
+        line: u32,
+    },
+    SetEditText {
+        form: u32,
+        control: u32,
+        text: String,
+    },
+    SelectFile {
+        form: u32,
+        control: u32,
+        line: u32,
+        event: Option<u32>,
+    },
+    /// The list's first line shown (form, control) set (its scroll bar moved).
+    Scroll {
+        form: u32,
+        control: u32,
+        offset: usize,
+    },
 }
 
 /// Builds a single-image [`ButtonSkin`] from a 256 x 256 icon sheet row (`0..128` normal, `128..256` pressed).
@@ -1287,9 +1299,8 @@ pub struct CivBuilderScreen {
     assets: Assets,
     snap: Snapshot,
     help: Option<HelpTarget>,
-    /// Current toolkit scrollbar offsets (`EeUiListCall::DisplayLine`) for the four lists.
+    /// The four lists' first lines shown.
     scroll: ScrollOffsets,
-    pending_scrolls: Vec<ScrollSync>,
     /// True while Form 15 (`DialogSnapshot::Name`) has its initial all-selected text (`UIEditBox` focus highlight).
     name_all_selected: bool,
     /// The toolkit's fonts for the labels (`toolkit_text`; every civ builder text control scales to its rectangle).
@@ -1339,20 +1350,7 @@ impl CivBuilderScreen {
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
         let scroll = snap.scroll;
         let name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
-        CivBuilderScreen {
-            assets,
-            snap,
-            help: None,
-            scroll,
-            pending_scrolls: Vec::new(),
-            name_all_selected,
-            fonts: FontCache::default(),
-        }
-    }
-
-    /// Drains any pending toolkit scrollbar syncs produced by `Message::ScrollSet`.
-    pub fn take_pending_scroll_syncs(&mut self) -> Vec<ScrollSync> {
-        std::mem::take(&mut self.pending_scrolls)
+        CivBuilderScreen { assets, snap, help: None, scroll, name_all_selected, fonts: FontCache::default() }
     }
 
     /// Current scroll offset (first visible row index) for `list`.
@@ -1382,7 +1380,6 @@ impl CivBuilderScreen {
         self.name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
         self.snap = snap;
         self.help = None;
-        self.pending_scrolls.clear();
     }
 
     /// Refreshes the snapshot on live state changes (e.g. after buying/returning an upgrade).
@@ -1479,8 +1476,7 @@ impl CivBuilderScreen {
             Message::ScrollSet { list, offset } => {
                 self.scroll.set(list, offset);
                 let (form, control) = list.toolkit_target();
-                self.pending_scrolls.push(ScrollSync { form, control, offset });
-                Vec::new()
+                vec![Action::Scroll { form, control, offset }]
             }
         }
     }

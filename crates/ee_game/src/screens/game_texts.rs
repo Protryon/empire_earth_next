@@ -4,7 +4,7 @@
 //! [`text`] and [`put`] before the C++ host; a text that is not here goes on to it.
 
 use crate::screens::chat::EE_SCREENS_TEXT_CH_CHEAT;
-use crate::screens::civ_choice::{EE_SCREENS_TEXT_PDCS_LINE, EE_SCREENS_TEXT_PDCS_LOAD};
+use crate::screens::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
 use crate::screens::debug_sound::EE_SCREENS_TEXT_DSU_LABEL;
 use crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON;
 use crate::screens::game_calls::{new_local_server, string};
@@ -56,14 +56,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32
     Some(match which {
         EE_SCREENS_TEXT_STRING => Some(string(arg)),
         EE_SCREENS_TEXT_STRING_CHECKED => crate::screens::hud_direct::resource_string(arg as i64).map(|s| s.to_vec()),
-        // the civilization choice form's (civ_choice.rs): its list's selected line
-        EE_SCREENS_TEXT_PDCS_LINE => {
-            let mut selection: u32 = 0;
-            if c.pdcs_selection(OutUL::of(&mut selection)) != 0 {
-                return Some(None);
-            }
-            Some(out_text(|o| c.pdcs_line(selection, o)))
-        }
         // the settings' (settings_form.rs): the display devices' and the rasterizers' names ("" past the lists)
         EE_SCREENS_TEXT_DISPLAY_RASTERIZER => Some(if arg < c.display_rasterizer_count() {
             out_text(|o| c.display_rasterizer_name(arg, o))
