@@ -178,3 +178,25 @@ fn screens_pushed_over_one_another_pop_in_turn() {
     assert_eq!(nav.pop(&[MAIN]), Some(ScreenId::GameTools));
     assert_eq!(nav, Nav::default());
 }
+
+#[test]
+fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
+    use crate::screens::menus::*;
+    // the play campaign screen (form 8) over the single player screen; the custom campaign dialog (34) over it leaves
+    // it drawn, the campaign scenario screen (33) covers it
+    assert_eq!(model_backed(8), Some(ScreenId::Campaign));
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push(ScreenId::SinglePlayer, &[]);
+    nav.push(ScreenId::Campaign, &[]);
+    assert_eq!(nav.merged(&[]), vec![MAIN, 6, 8]);
+    assert_eq!(nav.drawn(&[34]), vec![(ScreenId::Campaign, 0)]);
+    assert!(nav.drawn(&[33]).is_empty());
+    assert!(!covers(34) && !covers(28) && covers(33) && covers(26));
+    // its buttons: controls 3, 4, 5 (the campaigns), 7, 8, 9
+    assert_eq!(control_event(ScreenId::Campaign, 3), Some(EE_SCREENS_PC_CAMPAIGN_1));
+    assert_eq!(control_event(ScreenId::Campaign, 6), None);
+    assert_eq!(control_event(ScreenId::Campaign, 7), Some(EE_SCREENS_PC_CUSTOM));
+    assert_eq!(control_event(ScreenId::Campaign, 9), Some(EE_SCREENS_PC_BACK));
+    assert_eq!(event_control(ScreenId::Campaign, EE_SCREENS_SP_LOAD_GAME), Some(8));
+}

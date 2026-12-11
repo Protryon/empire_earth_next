@@ -332,13 +332,14 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 #[test]
 fn the_model_backed_screens_and_the_others() {
     use ScreenId::*;
-    let backed = [MainMenu, GameTools, SinglePlayer, CivChoice, CivBuilder, CivName, CivSave, CivLoad];
+    let backed = [MainMenu, GameTools, SinglePlayer, Campaign, CivChoice, CivBuilder, CivName, CivSave, CivLoad];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
     }
     assert!(!creates_toolkit_form(FORM_GAME_TOOLS));
     assert!(!creates_toolkit_form(FORM_MAIN_MENU));
     assert!(!creates_toolkit_form(FORM_SINGLE_PLAYER));
+    assert!(!creates_toolkit_form(FORM_CAMPAIGN));
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD));
     assert!(creates_toolkit_form(FORM_SETTINGS));
@@ -964,11 +965,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
         fn set_close_event(&mut self, _form: u32, _event: u32) {}
-        fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
         fn open_form(&mut self, _form: u32) {}
-        fn entity_index(&mut self) -> u32 {
-            0
-        }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
@@ -977,7 +974,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             (!s.is_empty()).then(|| s.into_bytes())
         }
         fn message(&mut self, _text: &[u8], _last: bool) {}
-        fn set_label_lines(&mut self, _form: u32, _control: u32, _text: &[u8]) {}
         fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
             Vec::new()
         }
@@ -1281,7 +1277,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = post_game::Texts::read(&mut host);
 
     // 9-12. Campaign Selection, Campaign Scenario, Scenario Intro, Custom Campaign
-    let _ = campaign::Texts::read(&mut host);
+    let _ = campaign::Texts::read(&mut host, &Default::default());
     let _ = campaign_scenario::Snapshot::read(&mut host);
     let _ = scenario_intro::Snapshot::read(&mut host);
     let _ = custom_campaign::Snapshot::read(&mut host);
