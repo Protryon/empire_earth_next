@@ -743,7 +743,19 @@ def campaign_editor(g, results, form):
 
 
 def screen_click(g, form, code, then, what, timeout=60):
-    """The fixture's clickevent (the control whose button-up event is the screen event code), then a form of then."""
+    """The fixture's clickevent (the control whose button-up event is the screen event code), then a form of then.
+    A model-backed screen has no toolkit control: its iced button (SCREEN_CLICK_KEYS) is clicked instead."""
+    key = SCREEN_CLICK_KEYS.get((form, code))
+    if key is not None:
+        listing = iced_listing(g, form, True, settle=10, keys=(key,))
+        match = [i for i, w in listing.items() if w['key'] == key]
+        if match:
+            seq = g.command(f'iclick {form} {match[0]}')
+            st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
+            if g.verdict(seq) not in (None, 'iced-clicked'):
+                raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r}')
+            g.note(f'UI {what}: form {form} iclick {key} -> form {st["form"]}')
+            return st
     seq = g.command(f'clickevent {form} {code}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in then, what, timeout)
     if g.verdict(seq) not in (None, 'triggered'):
@@ -1154,6 +1166,9 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('game_tools',)
+# The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
+SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
+                     (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}
 
 
 def iced_switches(a):
