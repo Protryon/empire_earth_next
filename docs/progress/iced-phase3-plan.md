@@ -753,3 +753,5 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Gate run 1 (`gates.sh --iced`): ratchet FAIL (epoch-list), tour PASS 8/8, iced: the blank-glyph run failed on the
     load (server 1080 PTs ahead of the halted sim, the slow-physics-tick case, with three other lanes' games
     running), won: the create-dialog wait (fixed above).
+  - won alone after the lan_game fix (`iced_compare --reference --exercise won`): PASS 33/33 (host-create-dialog
+    and joiner-lobby-open at 0.00 / 0.00 drift).
