@@ -404,8 +404,6 @@ shims! {
     fn set_difficulty_level(level: i32) = es_direct::set_difficulty_level;
     fn set_difficulty_level2(level: i32) = es_direct::set_difficulty_level2;
     fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
-    fn combo_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) = scr_direct::combo_text_colour;
-    fn label_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) = scr_direct::label_text_colour;
     fn remove_player_new(slot: u8) -> usize = fs_direct::remove_player_new;
     fn post_action(action: usize) = es_direct::post_action;
     fn action_dereference(action: usize) = obj_direct::ref_release;
@@ -449,7 +447,6 @@ shims! {
     fn rasterizer_count() -> u32 = es_direct::rasterizer_count;
     fn rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::rasterizer_name;
     fn form_control(form: usize, control: u32) -> usize = scr_direct::form_control;
-    fn check_box_label(check: usize) -> usize = scr_direct::check_box_label;
     fn label_text(label: usize, out: EeScreensShimOut) = scr_direct::label_text_out;
     fn archive_new() -> usize = fs_direct::archive_new;
     fn archive_set(archive: usize, spec: usize) = fs_direct::archive_set;
@@ -1958,9 +1955,6 @@ shims! {
     fn rc_si_get_scenario() -> u32 = es_direct::rc_si_get_scenario;
     fn rc_si_post_load() = ui15a_direct::rc_si_post_load;
     fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
-    fn rc_le_bitmap_on(form: usize, control: u32) = scr_direct::rc_le_bitmap_on;
-    fn rc_le_bitmap_off(form: usize, control: u32) = scr_direct::rc_le_bitmap_off;
-    fn rc_le_ping(form: usize, control: u32, ping: f32) = scr_direct::rc_le_ping;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
     fn rc_le_start_ping() = es_direct::rc_le_start_ping;

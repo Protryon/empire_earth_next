@@ -315,6 +315,17 @@ fn poll(dir: &str, last: &mut u64) {
                 _ => {}
             }
         }
+        // a model-backed form's combo boxes and check boxes (the lobby's: iced_ui::fixture_lobby_view), as the
+        // toolkit's controls' lines
+        if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view(form_id as u32) {
+            for (i, sel, lines) in combos {
+                out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+                out.push_str(&text::lines(&lines));
+            }
+            for (i, checked) in checks {
+                out.push_str(&format!("check {i} {}\n", checked as u32));
+            }
+        }
         #[cfg(not(test))]
         if form_id == i64::from(crate::iced_ui::FORM_SCENARIO_EDITOR) {
             let tab = crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB);
@@ -515,6 +526,19 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
             }
         });
         result = "wheeled";
+    } else if let Some(act) = (on_form && five)
+        .then(|| match op {
+            // a model-backed form's control picked, checked or clicked (the lobby's: its model's control)
+            "mselect" => Some(crate::screens::lobby_model::LobbyAct::Pick(c as u32)),
+            "mcheck" => Some(crate::screens::lobby_model::LobbyAct::Check(c != 0)),
+            "mclick" => Some(crate::screens::lobby_model::LobbyAct::Click),
+            _ => None,
+        })
+        .flatten()
+    {
+        if crate::iced_ui::fixture_lobby_act(a as u32, b as u32, act) {
+            result = "model-queued";
+        }
     } else if op == "iclick" && (on_form || crate::iced_ui::lobby_covered()) {
         // an iced screen standing in for the WON lobby's windows is not the toolkit's top form
         if crate::iced_ui::fixture_click(a as u32, b as usize) {
@@ -591,6 +615,18 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
     // while an iced screen covers the WON lobby: the lobby's own wait filter pumps those.
     verdict(result, op, b, c, a, seq, form_id);
     result != "rejected"
-        && matches!(op, "click" | "clickevent" | "screenevent" | "iclick" | "itype" | "select" | "check")
+        && matches!(
+            op,
+            "click"
+                | "clickevent"
+                | "screenevent"
+                | "iclick"
+                | "itype"
+                | "select"
+                | "check"
+                | "mselect"
+                | "mcheck"
+                | "mclick"
+        )
         && !crate::iced_ui::lobby_covered()
 }

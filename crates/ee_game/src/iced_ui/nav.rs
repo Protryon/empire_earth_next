@@ -14,6 +14,7 @@
 
 use super::{
     ScreenId, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_GAME_TOOLS,
+    FORM_RANDOM_MAP,
 };
 
 /// One model-backed screen on the stack: the screen, and the toolkit's form ids under it when it was pushed.
@@ -35,6 +36,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
     match form {
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
+        FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
         FORM_CIV_NAME => Some(ScreenId::CivName),
         FORM_CIV_SAVE => Some(ScreenId::CivSave),

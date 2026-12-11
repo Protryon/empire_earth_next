@@ -279,16 +279,8 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
             crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
         }
         EE_NETMSG_SESS_FACT_ENGINE_CHOICES => crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64,
-        EE_NETMSG_SESS_FACT_FORM_IS_CURRENT => {
-            // the form looked up first (v2 0) or the current form first
-            if v[2] == 0 {
-                let form = sd::form_by_id(v[1]);
-                (sd::current_form() == form) as i64
-            } else {
-                let current = sd::current_form();
-                (current == sd::form_by_id(v[1])) as i64
-            }
-        }
+        // the original looked the form up first (v2 0) or the current form first: the same answer
+        EE_NETMSG_SESS_FACT_FORM_IS_CURRENT => sd::form_is_current(v[1]) as i64,
         EE_NETMSG_SESS_FACT_FORM_VISIBLE => sd::form_visible(v[1]) as i64,
         EE_NETMSG_SESS_FACT_SEND_TO_SLOT => ee_gamecpp_server_send_to_slot(v[1] as u8) as i64,
         // GetPlayerSendToSlot: the world player's network slot, 0xff when the player is not present
