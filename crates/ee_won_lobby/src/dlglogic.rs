@@ -564,13 +564,13 @@ impl EeWonDlgLogic {
         self.op_with_status_ended();
     }
 
-    /// RunOpWithStatus without its nested loop: the operation run behind the status dialog, which is shown modal
-    /// (`begin_dialog`); `then` runs once the dialog has ended (the operation done, or the dialog cancelled: a
-    /// pending operation then killed), as RunOpWithStatus returned. With the status already up the operation is
+    /// RunOpWithStatus without its nested loop: the AsyncOp `wait_op` (a WON RefCount object) run behind the status
+    /// dialog, which is shown modal (`begin_dialog`); `then` runs once the dialog has ended (the operation done, or
+    /// the dialog cancelled: a pending operation then killed), as RunOpWithStatus returned. With the status already up the operation is
     /// finished as killed and `then` runs at once.
     pub(crate) fn begin_op_with_status(
         self: &Arc<Self>,
-        wait_op: isize,
+        wait_op: ee_won_net::rc::WonObj,
         title: isize,
         status: isize,
         mode: i32,
@@ -578,10 +578,10 @@ impl EeWonDlgLogic {
         then: Box<dyn FnOnce() + Send>,
     ) {
         if self.status_visible.load(Ordering::Relaxed) {
-            self.op1(Op::OpForceFinishKilled, wait_op);
+            self.op1(Op::OpForceFinishKilled, wait_op.addr() as isize);
             return then();
         }
-        self.assign(&self.status_op, wait_op, Op::AddRefOp, Op::ReleaseOp);
+        self.assign(&self.status_op, wait_op.addr() as isize, Op::AddRefOp, Op::ReleaseOp);
         self.status_cancelled.store(false, Ordering::Relaxed);
         self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
         self.status_mode.store(mode, Ordering::Relaxed);

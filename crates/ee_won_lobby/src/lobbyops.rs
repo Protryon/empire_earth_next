@@ -9,6 +9,7 @@
 use crate::lobbyhost::EeWonLobbyOp as Op;
 use crate::resource::EeWonLobbyRes as Res;
 use ee_won_net::ipobj::EeWonIpAddr;
+use ee_won_net::rc::WonObj;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -28,10 +29,10 @@ fn p(v: isize) -> *mut c_void {
     v as *mut c_void
 }
 
-/// `RunOpWithStatusRows` without its nested loop: the operation `wait_op` run behind the status dialog with the
+/// `RunOpWithStatusRows` without its nested loop: the AsyncOp `wait_op` run behind the status dialog with the
 /// resource strings `title` and `details`, `then` run once the dialog has ended (at once without a lobby: the
 /// operation not run).
-pub(crate) fn begin_with_status_rows(wait_op: isize, title: Res, details: Res, then: Box<dyn FnOnce() + Send>) {
+pub(crate) fn begin_with_status_rows(wait_op: WonObj, title: Res, details: Res, then: Box<dyn FnOnce() + Send>) {
     let shown = crate::lanview::push_dialog_rows(
         crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
         title as usize,
@@ -68,7 +69,7 @@ pub(crate) fn begin_message_box(rows: isize, then: Box<dyn FnOnce() + Send>) {
 /// `StJoinOpRun` without its nested loop: the join op run behind the status dialog; once it has ended the op
 /// cleared and `then` run.
 pub(crate) fn begin_st_join_op_run(h: crate::lobbyhost::Host, then: impl FnOnce() + Send + 'static) {
-    let join_op = h.op(Op::StJoinOpGet, null_mut(), null_mut(), 0, 0);
+    let join_op = WonObj::from_addr(h.op(Op::StJoinOpGet, null_mut(), null_mut(), 0, 0) as usize);
     begin_with_status_rows(
         join_op,
         Res::GameStagingLogic_GettingGameInfoTitle_String,
@@ -109,19 +110,19 @@ pub(crate) fn begin_lan_connect(
     peer: bool,
     then: impl FnOnce(bool) + Send + 'static,
 ) {
-    let connect = if peer {
+    let connect = WonObj::from_addr(if peer {
         let auth = h.op(Op::AuthGet, null_mut(), null_mut(), 0, 0);
         h.op(Op::LanNewPeerAuthConnect, p(game), p(server), auth, 0)
     } else {
         h.op(Op::LanNewConnect, p(game), p(server), 0, 0)
-    };
+    } as usize);
     begin_with_status_rows(
         connect,
         Res::LANLogic_ConnectToGameTitle_String,
         Res::LANLogic_ConnectToGameDetails_String,
         Box::new(move || {
-            let ok = h.op(Op::OpStatusOf, p(connect), null_mut(), 0, 0) == WS_SUCCESS;
-            h.op(Op::RefRelease, p(connect), null_mut(), 0, 0);
+            let ok = h.op(Op::OpStatusOf, connect.ptr(), null_mut(), 0, 0) == WS_SUCCESS;
+            h.op(Op::RefRelease, connect.ptr(), null_mut(), 0, 0);
             then(ok);
         }),
     );
@@ -134,20 +135,20 @@ pub(crate) fn begin_lan_recv_reply(
     server: isize,
     then: impl FnOnce(isize, Vec<u8>) + Send + 'static,
 ) {
-    let reply = h.op(Op::LanNewRecvMsg, p(server), null_mut(), 0, 0);
+    let reply = WonObj::from_addr(h.op(Op::LanNewRecvMsg, p(server), null_mut(), 0, 0) as usize);
     begin_with_status_rows(
         reply,
         Res::LANLogic_RegisterTitle_String,
         Res::LANLogic_RegisterDetails_String,
         Box::new(move || {
             let mut bytes: Vec<u8> = Vec::new();
-            let result = if h.op(Op::OpStatusOf, p(reply), null_mut(), 0, 0) != WS_SUCCESS {
+            let result = if h.op(Op::OpStatusOf, reply.ptr(), null_mut(), 0, 0) != WS_SUCCESS {
                 -1
             } else {
                 let sink = std::ptr::from_mut(&mut bytes).cast();
-                (h.op(Op::LanRecvMsgTake, p(reply), sink, 0, 0) != 0) as isize
+                (h.op(Op::LanRecvMsgTake, reply.ptr(), sink, 0, 0) != 0) as isize
             };
-            h.op(Op::RefRelease, p(reply), null_mut(), 0, 0);
+            h.op(Op::RefRelease, reply.ptr(), null_mut(), 0, 0);
             then(result, bytes);
         }),
     );
