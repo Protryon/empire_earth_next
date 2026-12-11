@@ -961,3 +961,29 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - host-lobby-help 2.35 and host-staging-ready 2.13, as on rust;
     - joiner-lobby-open 2.89: run A's joiner showed the Internet init failure ("Unable to locate master servers")
       where B reached Login. That is a network-init timing difference, not a dialog.
+- 2026-12-11, `p3-1` (merged origin/rust 855f0a938; P3-1 step 3):
+  - **The merge with P3-2's screen stack.** Both lanes' behaviour kept: P3-2's deactivate / activate of the toolkit's
+    top form, the civilization builder's close and model; p3-1's main menu root, screen models, drawn screens under
+    the dialog forms and control tables. One music rule, P3-2's `play_row_music`: the main menu's, single player's and
+    campaign's rows added; it plays at a push, at a pop to a model-backed screen and when a toolkit form over one
+    closes (the pump). `MODEL_BACKED` has all six.
+  - **SwitchToForm / OpenForm of a model-backed screen** (`ui_objects_ffi` `EE_SCREENS_OP_SWITCH` / `_OPEN_FORM`) post
+    UI thread messages 0x450 / 0x451 carrying the screen's form id, not a form pointer; the UI thread runs them as
+    0x414 / 0x40d did (paused, under the UI's and the read locks) through `EE_SCREENS_UI_OP_SCREEN_PUSH` / `_SWAP`,
+    which take the screens' push and swap to the screen stack.
+  - **campaign model-backed** (form 8). Its open (PC_OPEN at the push) loads the campaigns' descriptions into the
+    menus' state; the screen shows `menus::campaign_description` for the hovered campaign. The mouse-over event
+    (0x0805), its triggers on the buttons and the description label's lines are gone, with `MenuHost::{set_trigger,
+    entity_index, set_label_lines}`; the campaign golden's trigger and label lines are checked against the model
+    (`Driver::campaign_triggers`, `campaign_mouse_over`). Buttons are form 8's controls 3..5 and 7..9.
+  - `nav::covers`: the dialog forms (2, 15..18, 22, 27..29, 34, 36..38) and the modal box leave a model-backed screen
+    drawn, as the toolkit kept the form under them visible (the custom campaign dialog over the campaign picker).
+  - Checks (Windows; the machine at 100% from other lanes): both builds link; clippy `-D warnings` and rustfmt clean;
+    the census ratchet passes; ee_game's 1,687 tests pass (the menus and campaign goldens included). The merge tip:
+    `gates.sh` tour and ai-game PASS, its LAN game failed with the joiner's list unselected (the load failure
+    p3-5a met) and passed alone. The iced exercise (1226 x 768) reaches every menu milestone, civ-builder and
+    civ-choice, and the campaign screens with the toolkit's stacks (`12 6 8`, `12 6 8 34` with Campaign drawn under
+    the dialog, `12 6 8 33`), but each run then failed one of the harness's load checks in game (the PT drift at a
+    halt); the reference compare's runs failed on frame timing (a blank main menu after the startup's video mode
+    change once, p3-5b's `editor-players-options-edited` "no new frame presented" once) before reaching the campaign
+    milestones. The campaign's reference compare is still to run on a quieter machine.
