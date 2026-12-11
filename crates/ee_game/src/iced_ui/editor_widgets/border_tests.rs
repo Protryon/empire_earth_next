@@ -36,7 +36,10 @@ fn a_sunken_box_cuts_its_corners_as_the_toolkit_draws_them() {
     assert_eq!(px[16][152], None);
     // a raised box swaps the colours
     let raised = painted(10, 10, 1, false);
-    assert_eq!((raised[0][0], raised[9][9], raised[0][9], raised[9][0]), (Some(true), Some(false), Some(false), Some(true)));
+    assert_eq!(
+        (raised[0][0], raised[9][9], raised[0][9], raised[9][0]),
+        (Some(true), Some(false), Some(false), Some(true))
+    );
 }
 
 #[test]
@@ -59,8 +62,10 @@ fn golden_snapshot_of_a_toolkit_border() {
     let border = ToolkitBorder::new(Color::from_rgba(0.0, 0.0, 0.0, 0.4), 2, true, (1.0, 1.0));
     let boxed: Element<'_, (), Theme, Cpu> =
         container(Element::from(border)).width(Length::Fixed(155.0)).height(Length::Fixed(19.0)).into();
-    let view: Element<'_, (), Theme, Cpu> =
-        container(boxed).padding(4).style(|_| container::Style { background: Some(Color::WHITE.into()), ..Default::default() }).into();
+    let view: Element<'_, (), Theme, Cpu> = container(boxed)
+        .padding(4)
+        .style(|_| container::Style { background: Some(Color::WHITE.into()), ..Default::default() })
+        .into();
     let mut ui: Simulator<'_, (), Theme, Cpu> = Simulator::with_size(Settings::default(), Size::new(163.0, 27.0), view);
     crate::iced_ui::golden::check(&mut ui, "editor_widgets_toolkit_border");
 }

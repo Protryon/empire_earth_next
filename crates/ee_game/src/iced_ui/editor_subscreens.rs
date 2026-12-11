@@ -1243,14 +1243,31 @@ pub enum Message {
     // (it only closes it, as the toolkit's list takes that click), a line picked, a cell's new text
     ToggleCombo(u32),
     CloseCombo,
-    SelectComboLine { control: u32, line: usize },
-    EditCell { control: u32, text: String },
+    SelectComboLine {
+        control: u32,
+        line: usize,
+    },
+    EditCell {
+        control: u32,
+        text: String,
+    },
     // Check boxes, sliders and buttons the toolkit's controls handle (Players, the options page)
     ToggleCheck(u32),
-    SliderDrag { control: u32, x: i32, y: i32 },
-    SliderRelease { control: u32, x: i32, y: i32 },
+    SliderDrag {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
+    SliderRelease {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     SetAllPlayers,
-    CycleColor { control: u32, back: bool },
+    CycleColor {
+        control: u32,
+        back: bool,
+    },
     ToggleDiplomacy(u32),
     /// Enter in a text box or the localization file name.
     SubmitText(u32),
@@ -1377,12 +1394,16 @@ impl EditorSubscreensScreen {
     /// Shows `text` in the snapshot's field for edit cell `control` (until the next read).
     fn show_cell_text(&mut self, control: u32, text: String) {
         let s = &mut self.snapshot;
-        match control {
-            CTL_INSTR_TEXT => return s.instr_full.instructions_text = text,
-            CTL_INSTR_HINTS => return s.instr_full.hints_text = text,
-            CTL_INSTR_HISTORY => return s.instr_full.history_text = text,
-            CTL_INSTR_LOCALIZATION => return s.instr_full.localization_text = text,
-            _ => {}
+        let instructions = match control {
+            CTL_INSTR_TEXT => Some(&mut s.instr_full.instructions_text),
+            CTL_INSTR_HINTS => Some(&mut s.instr_full.hints_text),
+            CTL_INSTR_HISTORY => Some(&mut s.instr_full.history_text),
+            CTL_INSTR_LOCALIZATION => Some(&mut s.instr_full.localization_text),
+            _ => None,
+        };
+        if let Some(field) = instructions {
+            *field = text;
+            return;
         }
         if let Some(i) = control.checked_sub(CTL_PLAYERS_ALL_RES_BASE).filter(|&i| i < 5) {
             s.all_players_resources[i as usize] = text;
@@ -1400,8 +1421,7 @@ impl EditorSubscreensScreen {
     /// Shows check box `control` toggled (until the next read); whether it is one the tabs show.
     fn show_check_toggled(&mut self, control: u32) -> bool {
         let s = &mut self.snapshot;
-        let flag: Option<&mut bool> = if let Some(k) =
-            control.checked_sub(CTL_PLAYERS_ALL_AI_FIRST).filter(|&k| k < 8)
+        let flag: Option<&mut bool> = if let Some(k) = control.checked_sub(CTL_PLAYERS_ALL_AI_FIRST).filter(|&k| k < 8)
         {
             Some(&mut s.all_players_ai_flags[k as usize])
         } else if let Some(k) = CTL_OPT_CHECKS.iter().position(|&c| c == control) {
@@ -1410,7 +1430,9 @@ impl EditorSubscreensScreen {
             match control - r.control_base {
                 ROW_CPU_ONLY => Some(&mut r.cpu_only),
                 ROW_SHARED_LOS => Some(&mut r.shared_los),
-                o if (ROW_AI_FIRST..ROW_AI_FIRST + 8).contains(&o) => Some(&mut r.ai_flags[(o - ROW_AI_FIRST) as usize]),
+                o if (ROW_AI_FIRST..ROW_AI_FIRST + 8).contains(&o) => {
+                    Some(&mut r.ai_flags[(o - ROW_AI_FIRST) as usize])
+                }
                 _ => None,
             }
         } else {
@@ -2154,7 +2176,8 @@ impl EditorSubscreensScreen {
                     .content_fit(ContentFit::Fill)
                     .into();
                 let label = if cell.allies { "allies" } else { "enemies" };
-                let el = clickable("esub_players_diplomacy_cell", label, picture, Message::ToggleDiplomacy(cell.control));
+                let el =
+                    clickable("esub_players_diplomacy_cell", label, picture, Message::ToggleDiplomacy(cell.control));
                 layers.push(place(x, y, w, h, el));
             }
 
@@ -2178,14 +2201,8 @@ impl EditorSubscreensScreen {
                     .into()
             };
             layers.push(place(600.0, 100.0, 175.0, 12.0, med_label(opt.unit_limit_label.as_str(), 175.0, 12.0)));
-            let unit_limit = horiz_slider(
-                CTL_OPT_UNIT_LIMIT,
-                600.0,
-                125.0,
-                opt.unit_limit_value,
-                (100, 1200),
-                opt.unit_limit_thumb,
-            );
+            let unit_limit =
+                horiz_slider(CTL_OPT_UNIT_LIMIT, 600.0, 125.0, opt.unit_limit_value, (100, 1200), opt.unit_limit_thumb);
             layers.push(place(600.0, 113.0, 125.0, 20.0, unit_limit));
             layers.push(place(726.0, 113.0, 50.0, 12.0, med_label(opt.unit_limit_text.as_str(), 50.0, 12.0)));
             layers.push(place(600.0, 134.0, 125.0, 12.0, med_label(opt.per_player_label.as_str(), 125.0, 12.0)));
@@ -3424,7 +3441,8 @@ pub fn toolkit_dropdown<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     let (top, height) = dropdown_rect(cy, combo.lines.len(), max);
     let shown = ((height - 2.0 * LIST_BORDER - 2.0) / LIST_LINE_PITCH).floor().max(0.0) as usize;
     let gold = Color::from_rgb8(255, 248, 32);
-    let text_layout = TextLayout { fonts, window_height: sy * theme::DESIGN.height, designed_height: theme::DESIGN.height };
+    let text_layout =
+        TextLayout { fonts, window_height: sy * theme::DESIGN.height, designed_height: theme::DESIGN.height };
     let font = text_layout.font(ControlFont::global(FONT_U531938), Rectangle::default(), 0.0);
     let mut layers: Vec<Element<'a, M, R>> = vec![BevelRect::new(Color::BLACK, LIST_BORDER * sy, false).into()];
     for (i, line) in combo.lines.iter().enumerate().take(shown) {

@@ -1370,16 +1370,33 @@ pub enum Message {
     CenterCameraOnArea,
     // Interactive parchment combo boxes & live detail controls
     ToggleCombo(u32),
-    SelectDetailCombo { control: u32, line: usize },
+    SelectDetailCombo {
+        control: u32,
+        line: usize,
+    },
     ClickDetailControl(u32),
     /// A toolbar button (the editor form's own: the same call as on the other tabs).
     Toolbar(ToolbarAction),
     /// An edit box's new text: the entry's name or description, or a detail control's edit box.
-    EditText { control: u32, text: String },
+    EditText {
+        control: u32,
+        text: String,
+    },
     /// A detail list's line clicked.
-    SelectDetailListLine { control: u32, line: usize },
-    SliderDrag { control: u32, x: i32, y: i32 },
-    SliderRelease { control: u32, x: i32, y: i32 },
+    SelectDetailListLine {
+        control: u32,
+        line: usize,
+    },
+    SliderDrag {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
+    SliderRelease {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Converts a fractional `[left, top, right, bottom]` rectangle into logical pixels at `size`.
@@ -1807,7 +1824,12 @@ impl EditorTriggersScreen {
             // workbench (`y = 447..606`) and trigger detail controls while keeping the bottom panel (`y = 606..768`),
             // icon strip, minimap, and unchecked Hide UI checkbox visible.
             let mut hidden_layers: Vec<Element<'a, Message, R>> = Vec::with_capacity(20);
-            hidden_layers.push(scenario_editor::view_panel_tiles::<Message, R>(&self.assets.chrome, size, 606.0, 162.0));
+            hidden_layers.push(scenario_editor::view_panel_tiles::<Message, R>(
+                &self.assets.chrome,
+                size,
+                606.0,
+                162.0,
+            ));
             hidden_layers.extend(scenario_editor::view_editor_icon_strip::<Message, R>(
                 &self.assets.chrome,
                 sx,

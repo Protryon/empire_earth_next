@@ -217,7 +217,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
     }
 
-    fn controls(&mut self, wanted: &[(u32, editor_triggers::DetailControlKind)]) -> Vec<editor_triggers::DetailControl> {
+    fn controls(
+        &mut self,
+        wanted: &[(u32, editor_triggers::DetailControlKind)],
+    ) -> Vec<editor_triggers::DetailControl> {
         wanted.iter().filter_map(|&(id, kind)| read_control(self.0, id, kind, false)).collect()
     }
 

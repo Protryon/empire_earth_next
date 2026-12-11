@@ -1007,7 +1007,9 @@ fn simulator_clicks_checks_the_slider_set_all_and_the_colour() {
     // the slider: a press on its thumb (600..619), a drag, the release
     ui.point_at(iced_core::Point::new(605.0, 165.0));
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Left))]);
-    ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: iced_core::Point::new(630.0, 166.0) })]);
+    ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved {
+        position: iced_core::Point::new(630.0, 166.0),
+    })]);
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::ButtonReleased(iced_core::mouse::Button::Left))]);
     // the colour swatch (110, 156): a right click is the previous colour
     ui.point_at(iced_core::Point::new(120.0, 166.0));

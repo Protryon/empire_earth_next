@@ -16,8 +16,11 @@ enum Msg {
 /// A slider at (570, 130), 116 x 20, its thumb at 600..619, on a window `scale` times 1024 x 768.
 fn view<'a>(scale: f32) -> Element<'a, Msg, Theme, Cpu> {
     let input = EditorSliderInput::new("slider", "30", (600.0, 619.0), (scale, scale), Msg::Drag, Msg::Release);
-    let placed = container(Element::from(input)).width(Length::Fixed(116.0 * scale)).height(Length::Fixed(20.0 * scale));
-    container(placed).padding(iced_core::Padding { top: 130.0 * scale, left: 570.0 * scale, ..Default::default() }).into()
+    let placed =
+        container(Element::from(input)).width(Length::Fixed(116.0 * scale)).height(Length::Fixed(20.0 * scale));
+    container(placed)
+        .padding(iced_core::Padding { top: 130.0 * scale, left: 570.0 * scale, ..Default::default() })
+        .into()
 }
 
 fn sim<'a>(scale: f32) -> Simulator<'a, Msg, Theme, Cpu> {
@@ -86,7 +89,8 @@ fn a_vertical_slider_drags_along_y() {
     let placed = container(Element::from(input)).width(Length::Fixed(20.0)).height(Length::Fixed(80.0));
     let view: Element<'_, Msg, Theme, Cpu> =
         container(placed).padding(iced_core::Padding { top: 640.0, left: 297.0, ..Default::default() }).into();
-    let mut ui: Simulator<'_, Msg, Theme, Cpu> = Simulator::with_size(Settings::default(), Size::new(1024.0, 768.0), view);
+    let mut ui: Simulator<'_, Msg, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), Size::new(1024.0, 768.0), view);
     press(&mut ui, Point::new(305.0, 652.0));
     move_to(&mut ui, Point::new(306.0, 690.0));
     release(&mut ui);

@@ -812,7 +812,8 @@ impl EditorChromeAssets {
             (cut_wh(nx, ny, 37, 25), cut_wh(px, py, 37, 25))
         });
         let rotation_arrow = cut_wh(0, 0, 50, 50);
-        let diplomacy = core::array::from_fn(|i| (cut_wh(46 * i as u32, 230, 23, 23), cut_wh(46 * i as u32 + 23, 230, 23, 23)));
+        let diplomacy =
+            core::array::from_fn(|i| (cut_wh(46 * i as u32, 230, 23, 23), cut_wh(46 * i as u32 + 23, 230, 23, 23)));
 
         let panel_bg = if panel_rgba.width >= 256 && panel_rgba.height >= 162 {
             let tiled =
@@ -1039,11 +1040,25 @@ pub enum Message {
     // one (it only closes it), a line picked
     ToggleCombo(u32),
     CloseCombo,
-    SelectComboLine { control: u32, line: usize },
+    SelectComboLine {
+        control: u32,
+        line: usize,
+    },
     /// An edit box's new text (the map tab's seed and depth boxes).
-    EditText { control: u32, text: String },
-    SliderDrag { control: u32, x: i32, y: i32 },
-    SliderRelease { control: u32, x: i32, y: i32 },
+    EditText {
+        control: u32,
+        text: String,
+    },
+    SliderDrag {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
+    SliderRelease {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// A terrain colour line clicked.
     SelectTerrainColor(usize),
 }
@@ -1603,12 +1618,9 @@ impl ScenarioEditorScreen {
                     let el: Element<'a, Message, R> = match c.kind {
                         DetailControlKind::Label if c.id == 0x71 => make_white_box(c.text.as_str()),
                         DetailControlKind::Label => make_header(c.text.as_str()),
-                        DetailControlKind::Combo => combo_button_el(
-                            "se_map_combo",
-                            c.id,
-                            c.text.as_str(),
-                            make_combo(c.text.as_str()),
-                        ),
+                        DetailControlKind::Combo => {
+                            combo_button_el("se_map_combo", c.id, c.text.as_str(), make_combo(c.text.as_str()))
+                        }
                         DetailControlKind::Radio => {
                             // the mode's radio (the blank map's when neither other is checked, as the toolkit
                             // reads them)
@@ -1633,13 +1645,7 @@ impl ScenarioEditorScreen {
                                     Length::Fixed(16.0 * sx),
                                     Length::Fixed(16.0 * sy),
                                 ),
-                                theme::place(
-                                    lbl,
-                                    20.0 * sx,
-                                    0.0,
-                                    Length::Fixed(80.0 * sx),
-                                    Length::Fixed(19.0 * sy),
-                                ),
+                                theme::place(lbl, 20.0 * sx, 0.0, Length::Fixed(80.0 * sx), Length::Fixed(19.0 * sy)),
                             ])
                             .width(Length::Fill)
                             .height(Length::Fill)
@@ -2146,14 +2152,13 @@ impl ScenarioEditorScreen {
                 let track_bevel = theme::bevel_frame(track.into(), 2.0, true);
                 let frac = (self.snapshot.elevation_slider_value as f32 / 64.0).clamp(0.0, 1.0);
                 // the thumb where the toolkit's is (its value's place before the first read)
-                let thumb = self
-                    .snapshot
-                    .elevation_slider_thumb
-                    .map(|[_, t, _, b]| (t as f32, b as f32))
-                    .unwrap_or_else(|| {
-                        let at = 640.0 + (frac * (slider_h - 20.0)).round();
-                        (at, at + 19.0)
-                    });
+                let thumb =
+                    self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
+                        || {
+                            let at = 640.0 + (frac * (slider_h - 20.0)).round();
+                            (at, at + 19.0)
+                        },
+                    );
                 let thumb_y = (thumb.0 - 640.0) * sy;
                 let input = EditorSliderInput::new(
                     "se_elevation_slider",
@@ -2224,8 +2229,10 @@ impl ScenarioEditorScreen {
                     };
                     // the palette's radio (`editor_seunx::type_button`: id 0x406 + the palette); its click
                     // checks it and shows the palette's units
-                    let shown =
-                        image::Image::new(icon.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill);
+                    let shown = image::Image::new(icon.clone())
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .content_fit(ContentFit::Fill);
                     let control = CTL_UNIT_TYPE_FIRST + i as u32;
                     let el = press_el("se_unit_type", "", shown.into(), Message::PressControl(control));
                     layers.push(place(i as f32 * 35.0, 0.0, 37.0, 25.0, el));
@@ -2330,7 +2337,8 @@ impl ScenarioEditorScreen {
                 for i in 0..3 {
                     let label = self.snapshot.unit_sort_labels[i].as_str();
                     let radio = make_unit_radio(label, self.snapshot.unit_sort_mode == i, 67.0);
-                    let radio = press_el("se_unit_sort_radio", label, radio, Message::PressControl(UNIT_SORT_RADIOS[i]));
+                    let radio =
+                        press_el("se_unit_sort_radio", label, radio, Message::PressControl(UNIT_SORT_RADIOS[i]));
                     layers.push(place(145.0, 47.0 + i as f32 * 21.0, 67.0, 20.0, radio));
                 }
 

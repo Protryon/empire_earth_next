@@ -711,7 +711,10 @@ fn the_map_tab_reads_the_shown_controls_only_while_it_shows() {
 #[test]
 fn map_tab_radios_combos_boxes_and_create_reach_the_toolkit() {
     let mut screen = map_screen(false);
-    assert_eq!(screen.update(Message::PressControl(CTL_MAP_RANDOM_RADIO)), vec![Action::TriggerControl(CTL_MAP_RANDOM_RADIO)]);
+    assert_eq!(
+        screen.update(Message::PressControl(CTL_MAP_RANDOM_RADIO)),
+        vec![Action::TriggerControl(CTL_MAP_RANDOM_RADIO)]
+    );
     assert_eq!(screen.update(Message::PressControl(CTL_MAP_CREATE)), vec![Action::TriggerControl(CTL_MAP_CREATE)]);
     // a combo box opens, picks a line and commits it; a second click closes it; another message closes it
     assert_eq!(screen.update(Message::ToggleCombo(CTL_MAP_WIDTH)), vec![]);
@@ -750,7 +753,10 @@ fn units_tab_list_radios_player_box_and_colours_reach_the_toolkit() {
         vec![Action::SelectListLine { control: CTL_UNIT_LIST, line: 1 }],
         "the unit to place is the toolkit list's line"
     );
-    assert_eq!(screen.update(Message::PressControl(CTL_UNIT_PLAYERS_RADIO)), vec![Action::TriggerControl(CTL_UNIT_PLAYERS_RADIO)]);
+    assert_eq!(
+        screen.update(Message::PressControl(CTL_UNIT_PLAYERS_RADIO)),
+        vec![Action::TriggerControl(CTL_UNIT_PLAYERS_RADIO)]
+    );
     screen.update(Message::ToggleCombo(CTL_PLAYER_COMBO));
     assert_eq!(screen.open_combo(), Some(CTL_PLAYER_COMBO));
     assert_eq!(
