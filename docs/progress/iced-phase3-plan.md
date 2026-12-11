@@ -1239,6 +1239,24 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     **Kept:** `ACTIVATE_SERVER` / `ACTIVATE_CLIENT`, the ping start and the WON room leave (the golden's later cases
     depend on the state those activations set; dropping them fails the replay), and the ready, ping and lag columns
     (the single player lobby runs the same lines).
+  - The multiplayer activations carry a comment (unreachable, kept for `golden_lobby_form`; P3-7 deletes them).
+  - **EE-SIM's lobby driver** (`p3-2c-sim`, merged into rust as 3e7664e1e and into this branch): `sim_host` reads and
+    drives the lobby's model while form 26 tops the screen stack (p3-2b had left it on the toolkit's combos).
+  - Checks (Windows, merged with origin/rust efedbc6db):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet against `origin/rust`
+      passes;
+    - `cargo test -p ee_game -p ee_sim --lib`: 1708 (with one upstream test moved to the pause menu as its toolkit
+      form) and 2696 pass;
+    - EE-SIM oracle seed 2: plays to the time cap; report-2.json equals the reference in all 6,200 fields but the
+      wall-clock ones, the trace in every line but the AI timing lines and the AI folder hash (data/ai changed after
+      the reference); `effects` seed 2: PASS (3 digests equal to golden_cpp_effects.txt);
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, `alive_computers [2, 3]`, classic_lua both, units
+      `[5, 28, 28]`; LAN game);
+    - `iced_compare --reference --exercise iced`: 59 pass, settings-video / audio / interface / in-game,
+      random-map-setup and -combo-open, campaign-scenario and chat-log among them; the ten editor rows fail (drift
+      from frozen B, p3-5c's). An earlier run's chat-log capture was stale (the fixture reported form 29 while the
+      window still showed the chat input) under load; it did not recur in the two runs after;
+    - the harness selftest's fixture and slot parts pass.
 - 2026-12-11, `p3-6e` (P3-6 step 3, the lobby driver; branch `p3-6e`, not merged):
   - The WON lobby is ticked from the game's pump: `EeWonWm::begin_loop` / `gamewin::drive` (ee_won_gui),
     `lobbyrun::begin_game_run`, eeglue's `drive_run` / `run_ended` / `launch`, `iced_ui::drive_lobby` from
