@@ -1499,3 +1499,23 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Old code deleted: the toolkit's chat log ops (`chat_log_label`, `K::TK_*`), `scr_direct::tp_cl_append` and its
     shim and Calls arm, the iced chat log's and pause menu's game reads.
   - `fixture_game.MODEL_BACKED` lists `chat_log` and `pause_menu`.
+- 2026-12-11, `p3-3a` (P3-3 steps 3 and 4: chat_input, diplomacy; branch `p3-3a`, not merged):
+  - **The formless host is the model.** Both screens' readers (`Snapshot::read`), their logic (`screens::chat`,
+    `screens::diplomacy`) and their goldens are unchanged: the host with no form answers the toolkit ops from the top
+    screen's model (`menus_ffi::Form::op` / `put` / `get_checked`).
+  - **chat_input (form 18) model-backed.** Its open (CH_OPEN at the push) hangs Enter, Escape, Tab and Shift+Tab as
+    the model's hot keys (`nav::HotKey` with its modifier) and checks the player's recipients' radio (`check_radio`,
+    one radio group per screen; hidden for an observer). The radios' check fires the event hung on it once (the old
+    executor dispatched it a second time). The hot keys fire on the press, also while the text input has the focus
+    (Enter then stays the input's submit). Its close, `CloseForm(the main game form)` (0x419 with a form, PopTo),
+    closes the screens over the toolkit's top form (`nav_pop_over_toolkit`). The fixture's `chat_input observer`
+    line reads the model.
+  - **diplomacy (form 27) model-backed.** The pending tributes are the model's typed ledger (`tributes`, an `i32` per
+    tribute button), not the buttons' texts; the check boxes (`set_checked` fires the check or uncheck event), the
+    labels as numbers and the clicked button as the event's entity (`set_entity`) are the model's too. The icons'
+    texture coordinates, the rows' colours and the locked teams' disabled boxes are drawn by the iced dialog from the
+    players' records (no-ops on the formless host).
+  - The model's triggers are keyed by kind (`nav::Trigger`). `fixture_game.MODEL_BACKED` lists both screens.
+  - Old code deleted: `bridge::menus::control_shown`, the chat input's and diplomacy's toolkit-control executors
+    (`form_control_by_id` entities, the radio's second dispatch), `ToggleCheckbox`'s and `SelectRecipient`'s event
+    fields.
