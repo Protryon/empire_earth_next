@@ -47137,6 +47137,13 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `LoadBackground` decoded the picture for iced. A model-backed form has no background list, so the loader finds the
   file the same way (the saved game's resources, else the startup path: `tk_direct::map_picture`, over the same
   scratch spec) and puts the decoded picture into the screen's model; the snapshot reads it from there.
+- **A form's manager outlives the form's screen.** The campaign's state (its name, description, scenario, checksum,
+  the `EECampaign`) was `EECampaignFormManager`, hung on form 33's manager slot and found through the form
+  (`ee_campaign_form_manager`). With no form 33 every call made a new, empty manager: the screen opened on
+  `Campaigns\.ssa` ("The file couldn't be opened") in the iced exercise. The state is set before the screen opens
+  (the play campaign screen, the custom campaign dialog, the post-game screen) and read after it closes (the
+  campaign's load), so the screens' runtime keeps it for the program's life, not the screen's entry. Look for a
+  form's manager (`FormManager` / `SetFormManager`) before making a form model-backed.
 - **EE-SIM reads lists through the screen stack too.** `--campaign` waited for form 33's scenario list by the
   toolkit's control; the campaign list is now the model's (`iced_ui::nav_list` / `nav_list_select` by `ScreenId`),
   its selection reported only when the list has one, as before.
