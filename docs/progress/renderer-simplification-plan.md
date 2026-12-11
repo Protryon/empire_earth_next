@@ -1817,3 +1817,20 @@ Left on `Raster` (next round): the effect batches (`effect_batch.rs`: the planes
 which the table's `sprite`/`ground_quad`/`ground_strip` run), farm, the C++-side builds in `ee_game`
 (`effect_host`'s volcano build); then the dispatchers hand lists straight to `ro_models`, `LogRaster`'s formatting
 moves into `log_lines`, and the trait goes.
+
+Census: ratchet PASS; `ee_render` unchanged in every column (a four-`u32` `create_model` had raised
+`crust_untyped_fns` to 189: the list's takes `ModelCounts`).
+
+Verification (A = `origin/rust` `5a3dfe52c` built in a clean worktree, B = this branch; iced pinned off):
+- `ee_render` lib 779 passed (`gx::gpu`/`renderer::` skipped); both builds link;
+- oracle seed 2 PASS (106 digests, 4 without a golden; the game to the 2700 s cap: units 5/105/108) and `effects`
+  seed 2 PASS (3 digests), on the tip with `origin/rust` `3e7664e1e` (the EE-SIM lobby fix) merged;
+- `core` A/B: 0% but the strip (`middle`, and `industrial`, unsteady in both runs); `stone-volcano` 0% (the volcano
+  now builds and draws through lists); `procmodels` A/B: 0% on every shot (earthquake, weather, farm); `extended`
+  (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`) A/B: 0% but the strip;
+- `gates.sh` GATES PASS: tour; ai-game PT 9906, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3160/3159;
+- `rust_build.py gate`: the known flake `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (930 passed, 1
+  failed); the rerun below.
+  The second run met `ee_net`'s `tcp_listen_accept_connect_send_recv_close_with_events` (a socket under the
+  machine's load; `ee_net` untouched here); the third run: `rust_build.py gate` PASS.
