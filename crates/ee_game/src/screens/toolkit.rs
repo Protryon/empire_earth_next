@@ -28,7 +28,6 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::graphobj::UiGraph;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
-use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 use ee_ui::sliderobj::EeUiSliderCall;
@@ -42,7 +41,6 @@ use crate::screens::campaign_editor::{
     EE_SCREENS_OP_CE_LIST_SELECT, EE_SCREENS_TEXT_CE_ALL_TEXT,
 };
 use crate::screens::chat::*;
-use crate::screens::civ_choice::EE_SCREENS_OP_PDCS_HAS_SELECTION;
 use crate::screens::custom_campaign::*;
 use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
 use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_DISABLE};
@@ -386,9 +384,6 @@ fn list_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32) -> Option<u32> {
                 Some((ERROR_OK, s)) => s,
                 _ => 0xffff_ffff,
             }
-        }
-        EE_SCREENS_OP_PDCS_HAS_SELECTION => {
-            (direct::list_call(ctl(form, a), EeUiListCall::HasSelection, 0, 0).unwrap_or(0) != 0) as u32
         }
         _ => return None,
     };
