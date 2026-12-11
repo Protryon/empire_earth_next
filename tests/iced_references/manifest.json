@@ -3660,28 +3660,28 @@
        "sha256": "d741f18b884bb98fbc5e1dba777d7201c0aec271afef3776a671be5759872481"
       },
       "b_delta": {
-       "bytes": 65306,
+       "bytes": 64888,
        "path": "iced/main-menu.b-delta.png",
-       "sha256": "4860011216eeff0c100aa7025ade6f2b84db5b14aa0577a2abedc0eeaa82b823"
+       "sha256": "00d29e0fb38d699a345fc22dbbc7ab647ff1477ca17ab5494f11f201a57d3aff"
       },
       "b_ink": {
-       "bytes": 3675,
+       "bytes": 3685,
        "path": "iced/main-menu.b-ink.png",
-       "sha256": "fc562be02db8d848c56cfd8977891ed09443dd88904bdd5fe410ae18cb0c8a4c"
+       "sha256": "0970378f055fba442ea70182d01b040242829ce0464deb6ee9368b00732ad6dd"
       }
      },
      "gameplay": false,
      "measured": {
       "non_text_pct": 0.3229,
-      "text_pct": 1.6165,
-      "total_pct": 1.9394,
+      "text_pct": 1.5634,
+      "total_pct": 1.8862,
       "world_pct": 0.0
      },
      "runs": {
       "a": "20261210-151512-s1",
       "a_blank": "20261210-155408-s1",
-      "b": "20261210-212821-s1",
-      "b_blank": "20261210-215831-s1"
+      "b": "20261211-020735-s1",
+      "b_blank": "20261211-022635-s1"
      },
      "state_a": {
       "editor_players_page": null,
@@ -5598,28 +5598,28 @@
        "sha256": "d741f18b884bb98fbc5e1dba777d7201c0aec271afef3776a671be5759872481"
       },
       "b_delta": {
-       "bytes": 65306,
+       "bytes": 64888,
        "path": "tour/main-menu.b-delta.png",
-       "sha256": "4860011216eeff0c100aa7025ade6f2b84db5b14aa0577a2abedc0eeaa82b823"
+       "sha256": "00d29e0fb38d699a345fc22dbbc7ab647ff1477ca17ab5494f11f201a57d3aff"
       },
       "b_ink": {
-       "bytes": 3675,
+       "bytes": 3685,
        "path": "tour/main-menu.b-ink.png",
-       "sha256": "fc562be02db8d848c56cfd8977891ed09443dd88904bdd5fe410ae18cb0c8a4c"
+       "sha256": "0970378f055fba442ea70182d01b040242829ce0464deb6ee9368b00732ad6dd"
       }
      },
      "gameplay": false,
      "measured": {
       "non_text_pct": 0.3229,
-      "text_pct": 1.6165,
-      "total_pct": 1.9394,
+      "text_pct": 1.5634,
+      "total_pct": 1.8862,
       "world_pct": 0.0
      },
      "runs": {
       "a": "20261210-151509-s0",
       "a_blank": "20261210-151755-s0",
-      "b": "20261210-211558-s2",
-      "b_blank": "20261210-211652-s2"
+      "b": "20261211-015442-s1",
+      "b_blank": "20261211-015541-s1"
      },
      "state_a": {
       "editor_players_page": null,
