@@ -924,15 +924,8 @@ pub(crate) fn eegame_op(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize) ->
 
 /// The LAN logic's event member and its dialogs' texts (lanobj.rs, in the game, for the shell `logic`; its dialog
 /// slots: 0 direct connect, 1 LAN name, 3 password).
-pub(crate) fn lobby_op(
-    op: crate::lobbyhost::EeWonLobbyOp,
-    logic: isize,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> Option<isize> {
+pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, logic: isize, a: isize, b: isize) -> Option<isize> {
     use crate::lobbyhost::EeWonLobbyOp as L;
-    use crate::persistobj::EeWonPersistCall as P;
     // an object argument, read only in the game (a driver's world passes made-up values)
     let game = |p: isize| is_game().then_some(p);
     // `Take(b, bytes)`: the bytes given to the sink `b`
@@ -944,9 +937,6 @@ pub(crate) fn lobby_op(
     let r = match op {
         L::EventComponent => ev(a)?.comp,
         L::LogonSoundStop => is_game().then(|| snd(R::LobbyGlobal_SierraLogon_Sound, SC::Stop, 0))?,
-        // `l->mDialog[kLanName]->InputText(0).length()`
-        L::LanNameDialogLength => len(dialog_input(logic, 1, 0)?),
-        L::LanDirectInputLength => len(dialog_input(logic, 0, 0)?),
         // `Take(b, LanUtf16(((LobbyClient*)a)->GetName()))`
         L::ClientNameTake => take(crate::routelogic::utf16le(
             crate::modelobj::text(game(a)?, crate::modelobj::ModelText::ClientName).units(),
@@ -974,22 +964,6 @@ pub(crate) fn lobby_op(
         }
         // `Take(b, LanUtf16(the password dialog's InputText(0)))`
         L::LanPasswordTake => take(crate::routelogic::utf16le(&units(dialog_input(logic, 3, 0)?))),
-        // `Take(b, std::string(the direct connect dialog's InputText(1)))`
-        L::LanDirectHostTake => {
-            take(ee_won_core::guistring::narrow(&units(dialog_input(logic, 0, 1)?), gs::EE_WON_GSTR_WCHAR as u32))
-        }
-        // `((LobbyGame*)a)->SetName(the direct connect dialog's InputText(c))`
-        L::GameSetDirectName => {
-            let name = won_text(dialog_input(logic, 0, c)?);
-            crate::modelobj::set_text(a, crate::modelobj::ModelText::GameName, name);
-            0
-        }
-        // `LobbySetLanName(the LAN name dialog's InputText(0))`
-        L::LanSetLanNameFromDialog => crate::persistobj::game_call_text(P::SetLanName, dialog_input(logic, 1, 0)?, 0)?,
-        // `LobbyAddDirectConnect(Addr(b), the direct connect dialog's InputText(c))`
-        L::AddDirectConnectNamed => {
-            crate::persistobj::game_call_text(P::AddDirect, dialog_input(logic, 0, c)?, b as i64)?
-        }
         _ => return None,
     };
     Some(r)

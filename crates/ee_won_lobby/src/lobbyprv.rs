@@ -376,6 +376,15 @@ pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: is
     Some(crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a, b, c, 0, 0))
 }
 
+/// `LobbyDoDialog(dialog)` without its nested loop (`EeWonDlgLogic::begin_dialog`): `on_end` runs with the result
+/// once the dialog has ended; without a lobby at once with -1 (`LobbyDoDialog`'s).
+pub(crate) fn dlg_begin(dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
+    match logic(Logic::Dialog).and_then(|p| crate::dlglogic::dlg_logic(p.addr())) {
+        Some(d) => d.begin_dialog(dialog, on_end),
+        None => on_end(-1),
+    }
+}
+
 /// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
 /// strings (None: the host's).
 pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {

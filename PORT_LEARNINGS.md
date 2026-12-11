@@ -46942,6 +46942,40 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Fake host string tables.** A test host built from `with_strings` panics on any string the snapshot reads that
   it lacks (`tr` in tests); a new read needs its string in the fake first.
 
+## The iced editor's remaining display-only controls; drawn but dead is the common failure (p3-5b, 2026-12-10)
+
+- **An audit by message, not by pixel.** After p3-5a, an audit of the four iced editor screens for widgets that
+  draw a toolkit control but send no message found some 25 more: the Players tab's check boxes, sliders, Set All
+  Players, colour buttons and the whole diplomacy grid (not even drawn: its options page passed the gate with two
+  players because the one missing 23-pixel button was under 2%); the Instructions tab's text boxes; the main
+  editor's map tab (radios, combo boxes, Create Map, and a layout that never changed with the radios), its
+  elevation slider, the units tab's palette, owner and sort radios and its player box; the unit list (a click
+  selected the iced row only: the unit to place never changed); the trigger tab's name and description boxes and
+  its detail edit boxes, sliders and lists; the campaign editor's assets list; and every toolbar button on the
+  full-view and trigger tabs, which all returned to the map tab. iced_compare passes all of these. Grep a screen for
+  each drawn control's message before calling it done.
+- **Sliders: the toolkit does the arithmetic.** `EeUiSliderCall::DragTo` (a press on the thumb and a move to a
+  point: `slider::drag_to`) and `ButtonUpAt` (the release that pages toward a click on the track) let an iced layer
+  (`editor_widgets/slider.rs`: press on the thumb keeps its offset, design pixels floored as the toolkit floors the
+  mouse) drive the toolkit's slider, so the value, its `ChangeRange` override (the elevation strength), the trigger
+  and the count label are the toolkit's own. The thumb is drawn where the toolkit's `ThumbRectangle` says.
+- **Duplicate control ids.** `GetControlByID` searches from the last control, and the Instructions tab's hints and
+  history boxes share 0x457 (as the original): the iced hints box read the history box. The bridge names them as
+  the first and second control of the id (`CTL_INSTR_HISTORY`, a pseudo id).
+- **A layout that follows the toolkit's state.** The map tab's controls are read with their live rectangles and
+  visibility (`ScenarioEditorHost::controls`, the trigger tab's detail-control reader made shared), so the random
+  map's size and style boxes replace the blank map's width, height and terrain as in the toolkit. The radios'
+  checked state reads false through `is_checked`; the drawn radio follows the mode the snapshot already derives.
+- **Corners and arrows.** The toolkit draws a border as four sides of lines in order (top, bottom, left, right), so
+  the later sides cut the top-right and bottom-left corners diagonally (`ee_ui::draw::border_line`); a frame of four
+  bars does not. `editor_widgets/border.rs` draws it line by line. The closed combo box's arrow is `uicontrols`
+  100..120 x 20..40 (the trigger tab's), not the scroll bar's 80..100 the Players tab used.
+- **Wide windows: tiles, not stretch.** The editor's panels are `scenpart`'s 256-pixel tiles from the left edge to
+  the window's right edge (`UIForm::DrawBackground` over `editor_form::panel`); the mini map, hide-UI box and the
+  units tab's left panel keep their 1024-pixel places (`scenario_editor::editor_rect`, `view_panel_tiles`).
+- **A screen-module census counts files.** `mod_tests::every_iced_screen_string_id_resolves...` counts the `.rs`
+  files directly in `iced_ui/` as screens; shared widgets of one area go in a subfolder (`editor_widgets/`).
+
 ## The civilization choice and builder made model-backed (p3-2, 2026-12-10)
 
 - **A toolkit list box class as a model.** The choice's two lists and the builder's two upgrade lists were
@@ -47001,3 +47035,28 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   golden_routerec's text objects shared the shells' numbering, so its comparison drops the text lines, prints a
   text as its units (`e` for empty: the empty data and an empty record's text are one value now) and numbers the
   shells by first appearance on both sides. Every shell's life, count and member is still compared.
+- **A help balloon is state too.** A click on a toolkit control with a help string writes it into the editor form's
+  help label, which stays drawn over the following tabs; a milestone after such a click captured it in run A only
+  (iced shows no help label). Parity milestones click controls without help, and move the pointer away.
+- **A model-backed screen has no toolkit control to `clickevent`.** After p3-0 the game tools has no form 9 controls;
+  the editor exercise's `screen_click` iclicks the screen's iced button for model-backed screens.
+
+## The lobby's dialogs asked instead of run: begin_dialog and the answer (p3-6c, 2026-12-10)
+
+- Problem: every lobby dialog ran a nested `WindowManager::message_loop` (`DoDialog`) and its caller carried on
+  with the result, reading the dialog's input boxes after the run; iced WonDialogs answered by writing those boxes
+  (`set_dialog_input`) and ending the loop.
+- What worked: `EeWonWm::begin_dialog` is `DoDialog`'s first half; the `EndDialog` that names the dialog keeps its
+  result, and the loop runs the dialog's end after the event that ended it (`run_ended_dialogs`, right after
+  `WmNextEvent`: where `DoDialog`'s loop stopped, so no queued event runs first), the previous dialog restored before
+  the end runs. DialogLogic's `DoDialog` split the same way (`enter_dialog` / `leave_dialog`). The lobby logic asks
+  (`logicshell::ask_*`) with a continuation that takes a `DialogAnswer { accepted, inputs }`: the external UI's
+  (`lanview::answer_dialog`, kept on the dialog's stack entry) or, when the lobby's own dialog was answered, what
+  its controls hold (`lobbydlg::answer`). The continuation finds its logic again (`gameprv::lan_logic`,
+  `lobbyprv::staging`): no logic object is captured, so a lobby closed meanwhile is no lobby.
+- Trap: removing variants from a host op enum renumbers every later op, and the goldens record op numbers
+  (golden_lanobj failed on op 251 for 256). Keep the numbers: the variant after a removed run gets an explicit
+  discriminant.
+- Goldens: a scripted driver's world has no dialog, so an asked dialog ends at once with a cancel; the goldens'
+  LAN sequences (golden_lanobj Control 1 and 2, golden_stagingobj's create dialog runs) end where the dialog is
+  asked, and the continuations have their own tests over the golden's ops (LAN-reachable code: no golden needed).
