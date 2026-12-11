@@ -100,6 +100,9 @@ pub struct Renderer {
     scene_lights: lights::SceneLights,
     /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
     scene_state: scene_state::SceneState,
+    /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the
+    /// harness's `--no-render`)
+    world_skipped: bool,
     /// the water's ripple and clock as `TransformToCamera` last left them
     terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
@@ -318,6 +321,9 @@ impl Renderer {
 
     /// Runs `pass` into `targets` when both `targets` and an active frame are present.
     pub fn run_pass(&mut self, pass: Pass, targets: Option<&FrameTargets<'_>>) -> bool {
+        if self.skips(pass) {
+            return true;
+        }
         let Some(targets) = targets else { return false };
         self.last_size = targets.logical;
         let Some(frame) = self.frame.as_mut() else { return false };
@@ -325,6 +331,31 @@ impl Renderer {
         let draws = self.draw_pass(pass, targets);
         self.current.new_passes += 1;
         self.current.draws += draws;
+        true
+    }
+
+    /// Whether this scene draws the 3D world: false between the null 3D device's key scenes (`EE_GX_NULL3D`), as
+    /// GX's device skipped its draws and clears there before the 3D world moved to the renderer.
+    pub fn set_world_drawn(&mut self, drawn: bool) {
+        self.world_skipped = !drawn;
+    }
+
+    /// Whether `pass` is skipped this scene (a 3D world pass of an undrawn scene): its recorded draws are dropped.
+    fn skips(&mut self, pass: Pass) -> bool {
+        if !self.world_skipped || !pass.draws_world() {
+            return false;
+        }
+        if let Some(frame) = self.frame.as_mut() {
+            match pass {
+                Pass::Shadows => drop(frame.shadows.take_draws()),
+                Pass::Models => {
+                    frame.models.pieces.clear();
+                    frame.models.states.clear();
+                }
+                Pass::Effects => drop(frame.effects.take_draws()),
+                _ => {}
+            }
+        }
         true
     }
 
