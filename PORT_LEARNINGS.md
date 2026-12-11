@@ -47253,8 +47253,14 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (`ee_campaign_form_manager`). With no form 33 every call made a new, empty manager: the screen opened on
   `Campaigns\.ssa` ("The file couldn't be opened") in the iced exercise. The state is set before the screen opens
   (the play campaign screen, the custom campaign dialog, the post-game screen) and read after it closes (the
-  campaign's load), so the screens' runtime keeps it for the program's life, not the screen's entry. Look for a
-  form's manager (`FormManager` / `SetFormManager`) before making a form model-backed.
+  campaign's load), so the screens' runtime owns it, not the screen's entry, and deletes it with the UI manager (as
+  the manager's destructor deleted the form that held it). Look for a form's manager (`FormManager` /
+  `SetFormManager`) before making a form model-backed.
+- **Own a game object through a typed owner, not an address.** A first fix kept the manager's address in a `usize`,
+  never freed: an address as a handle, and a changed lifetime. A newtype over `NonNull` / `Box` of the record cannot
+  live in the mailbox without an `unsafe impl Send` (the record holds raw pointers), which the ratchet counts; the
+  crate's owner of game objects, `gamecpp::OwnedPtr` (the object and its delete), is `Send` and frees on drop, so
+  `CampaignManager` wraps it.
 - **EE-SIM reads lists through the screen stack too.** `--campaign` waited for form 33's scenario list by the
   toolkit's control; the campaign list is now the model's (`iced_ui::nav_list` / `nav_list_select` by `ScreenId`),
   its selection reported only when the list has one, as before.

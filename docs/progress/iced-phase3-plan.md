@@ -1258,18 +1258,24 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     (`game_calls::campaign_backdrop` is the one finder for both).
   - **The campaign's manager** (`EECampaignFormManager`: the campaign, its name, description, scenario, checksum)
     hung on form 33's manager slot. With no form every `ee_campaign_form_manager()` made a new, empty one (the first
-    reference compare's run met "The file couldn't be opened. Campaigns\.ssa"). The screens' runtime now keeps it
-    for the program's life (`iced_ui::campaign_form_manager`, made on first use): it is set before the screen opens
-    and read after it closes (the campaign's load). Gone: the form-kind delete's campaign arm, `campaign_free` and the
-    campaign's form lookup (`EeCampaignCpp::SelectForm`).
+    reference compare's run met "The file couldn't be opened. Campaigns\.ssa"). It is set before the screen opens and
+    read after it closes (the campaign's load), so the screens' runtime owns it: `form_managers::CampaignManager`, a
+    typed owner over the crate's `gamecpp::OwnedPtr`, made on first use (`iced_ui::campaign_form_manager`) and
+    deleted with the UI manager (`ee_screens_ui_manager_fields_drop`), as the form that held it was. It stays the
+    game's record: its readers (es_direct, ui15a_direct, campaign.rs) take it by pointer at 15 sites with its
+    `EECampaign` and wide strings, too wide a change for this step. Gone: the form-kind delete's campaign arm and the
+    campaign's form lookup (`EeCampaignCpp::SelectForm`). (A first version kept its address in a `usize`, never
+    freed; the coordinator's review replaced it.)
   - EE-SIM: `--campaign` reads and selects form 33's list on the model (`iced_ui::nav_list` / `nav_list_select` by
     `ScreenId`); `MODEL_BACKED` has `campaign_scenario`.
-  - Census (ee_game, against origin/rust 91b676eae): unsafe blocks 1956 -> 1953, unsafe fns 397 -> 396, unsafe
-    total 2366 -> 2362, extern "C" blocks 19 -> 18, pointer casts 2715 -> 2714; untyped and int-dispatch fns
-    unchanged (a first draft's op-coded helpers became the host's own mapping). The ratchet passes.
-  - Checks (Windows; the final tip, merged with rust 91b676eae):
-    - both builds link; workspace clippy `-D warnings` and rustfmt clean; ee_game's 1,700 tests pass;
-    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 27];
+  - Census (ee_game, against origin/rust 3fb6801c0): unsafe blocks 1956 -> 1955, unsafe fns 397 -> 396, unsafe
+    total 2366 -> 2364, extern "C" blocks 19 -> 18, C types 3922 -> 3921; untyped and int-dispatch fns unchanged (a
+    first draft's op-coded helpers became the host's own mapping). The ratchet passes.
+  - Checks (Windows; the final tip, merged with rust 3fb6801c0, with the typed manager):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean; ee_game's 1,701 tests pass;
+    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+      lan-game;
+    - earlier, on the tip merged with 91b676eae, `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 27];
       lan-game (also on the tip merged with a7c598447). Earlier on the 5a tip (before the manager fix) the LAN game
       failed once in the gate with the known state (`RESULT FAIL lan-game error: [joiner] timeout waiting for the joined
       game`, `wonlist 0 items 1 sel -1`) and passed alone (`RESULT PASS lan-game PT host=3350 joiner=3346`);
