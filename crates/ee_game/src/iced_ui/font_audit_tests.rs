@@ -69,13 +69,10 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
     fn pop(&mut self) {}
     fn switch_to(&mut self, _form: u32) {}
     fn set_open_event(&mut self, _form: u32, _event: u32) {}
-    fn show(&mut self, _control: u32, _mode: u32) {}
-    fn set_label(&mut self, _control: u32, _text: &[u8]) {}
     fn edit_text(&mut self, _control: u32) -> Vec<u8> {
         b"Augustus".to_vec()
     }
     fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-    fn add_hot_key(&mut self, _key: u32, _m1: u32, _m2: u32, _event: u32) {}
     fn set_close_event(&mut self, _form: u32, _event: u32) {}
     fn set_trigger(&mut self, _form: u32, _control: u32, _trigger: u32, _event: u32) {}
     fn open_form(&mut self, _form: u32) {}

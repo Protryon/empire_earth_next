@@ -3,6 +3,8 @@
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
+#[cfg(not(test))]
+use ee_ui::managerobj::EeUiManagerCall;
 
 #[cfg(not(test))]
 use super::super::actions::MenuAction;
@@ -420,6 +422,33 @@ fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
     won::read_won_internet_snapshot()
 }
 
+/// What the form of a model-backed screen did when the toolkit pushed it (its open event), now that it is pushed on
+/// the screen stack (`nav_push`, on the pusher's UI lock): the main menu's open (the editor and the WON lobby
+/// deleted; its labels and hot keys are its model's: `iced_ui::main_menu`).
+#[cfg(not(test))]
+pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
+    if screen == ScreenId::MainMenu {
+        run_nav_event(crate::screens::menus::EE_SCREENS_MAIN_OPEN);
+    }
+}
+
+/// A model-backed screen come to the top (its form's activation): its form row's music (the manager's, which keeps a
+/// track already playing).
+#[cfg(not(test))]
+pub(in crate::iced_ui) fn nav_activated(screen: ScreenId) {
+    let manager = ui_manager();
+    if let (Some(music), false) = (super::super::nav::music(screen), manager.is_null()) {
+        direct::manager_call(manager, EeUiManagerCall::StartMusic, music.as_ptr() as isize, 0, 0);
+    }
+}
+
+/// A menus' event run now (no form: the host reaches the manager without one).
+#[cfg(not(test))]
+fn run_nav_event(event: u32) {
+    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
+}
+
 /// One front-end action on `form` (the UI's lock held; a null `form` for a model-backed screen: the host reaches the
 /// manager without one).
 #[cfg(not(test))]
@@ -429,6 +458,10 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
         MenuAction::Event(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
+        }
+        MenuAction::MainGameEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::main_game_ffi::dispatch(&mut host, event);
         }
         MenuAction::SetEditText { control, text } => {
             use crate::screens::menus::MenuHost;

@@ -1090,7 +1090,7 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 
 # The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
 # toolkit form, so iced always draws them, whatever their switch says.
-MODEL_BACKED = ('game_tools',)
+MODEL_BACKED = ('main_menu', 'game_tools')
 
 
 def iced_switches(a):

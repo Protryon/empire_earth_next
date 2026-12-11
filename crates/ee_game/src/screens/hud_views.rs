@@ -583,7 +583,10 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_OP_POP => {
-            call(EeUiManagerCall::Pop, 0);
+            // (a model-backed screen on top of all is the screen stack's: iced_ui::nav)
+            if !crate::iced_ui::nav_pop() {
+                call(EeUiManagerCall::Pop, 0);
+            }
             0
         }
         EE_SCREENS_UI_OP_POP_TO => {

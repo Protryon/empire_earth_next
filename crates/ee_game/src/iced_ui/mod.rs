@@ -506,6 +506,57 @@ pub(crate) fn nav_push(form: u32) -> bool {
     let toolkit = toolkit_stack();
     mailbox(|m| m.nav.push(screen, &toolkit));
     debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
+    // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock
+    #[cfg(not(test))]
+    bridge::menus::nav_opened(screen);
+    true
+}
+
+/// The model-backed top screen of all, if it is form `form`'s.
+fn nav_top_screen(form: u32) -> Option<ScreenId> {
+    let toolkit = toolkit_stack();
+    mailbox(|m| m.nav.top(&toolkit)).filter(|s| s.toolkit_form() == Some(form))
+}
+
+/// A click of control `control` of form `form` when that is the model-backed top screen of all (the fixture's
+/// `click`, EE-SIM's), as the toolkit's trigger fired it: the control's event on the manager's event queue, which the
+/// UI thread's update runs (with no form). `None` when `form` is not that screen; `Some(false)` when the control has
+/// no event.
+pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
+    let screen = nav_top_screen(form)?;
+    let Some(event) = nav::control_event(screen, control) else { return Some(false) };
+    queue_nav_event(event);
+    Some(true)
+}
+
+/// A model-backed screen's event on the manager's event queue (as its form's control triggers added theirs), for the
+/// UI thread's update: it runs without the iced pump too (EE-SIM has none).
+fn queue_nav_event(event: u32) {
+    #[cfg(not(test))]
+    crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut()).op(
+        crate::screens::scenario_screens::EE_SCREENS_OP_ADD_TRIGGER,
+        event,
+        0,
+        0,
+        0,
+    );
+    #[cfg(test)]
+    let _ = event;
+}
+
+/// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
+/// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
+pub(crate) fn nav_event_control(form: u32, event: u32) -> Option<u32> {
+    nav::event_control(nav_top_screen(form)?, event)
+}
+
+/// The screen event `event` on form `form` when that is the model-backed top screen of all (the fixture's
+/// `screenevent`), on the manager's event queue -> whether it was.
+pub(crate) fn nav_screen_event(form: u32, event: u32) -> bool {
+    if nav_top_screen(form).is_none() {
+        return false;
+    }
+    queue_nav_event(event);
     true
 }
 
@@ -618,6 +669,10 @@ fn pump_pass() {
     });
     let _ = toolkit_drawn;
     let top_changed = was.last() != ids.last();
+    if let Some(&top) = ids.last().filter(|s| top_changed && s.is_model_backed()) {
+        // its form's activation: the form row's music
+        bridge::menus::nav_activated(top);
+    }
     let redraw = !opened.is_empty() || ids.len() < was.len();
     mailbox(|m| {
         if top_changed {
@@ -686,24 +741,25 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
         return (Vec::new(), Vec::new());
     }
     let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0) as usize;
-    let visible: Vec<(u32, Cpp)> = (0..count)
+    let visible: Vec<(u32, Cpp, usize)> = (0..count)
         .filter_map(|i| {
             let form = direct::manager_stacked_form(manager, i);
             let shown = !form.is_null() && direct::manager_is_form_visible(manager, form);
-            shown.then(|| (direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32, form))
+            shown.then(|| (direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32, form, i))
         })
         .collect();
-    let split = split_stack(&visible, |&(id, form)| screen_for(id, form));
-    let mut iced: Vec<(ScreenId, Cpp)> = split.iced.into_iter().map(|(screen, (_, form))| (screen, form)).collect();
-    // the model-backed screens up, over everything: no toolkit form (a null one; their hosts reach the manager
-    // without it)
+    let split = split_stack(&visible, |&(id, form, _)| screen_for(id, form));
+    let toolkit_iced: Vec<(ScreenId, Cpp, usize)> =
+        split.iced.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
+    // the model-backed screens drawn, each under the toolkit's forms stacked over it: no toolkit form (a null one;
+    // their hosts reach the manager without it)
     let toolkit = toolkit_stack();
-    let up = mailbox(|m| {
+    let drawn = mailbox(|m| {
         m.nav.prune(&toolkit);
-        m.nav.up(&toolkit)
+        m.nav.drawn(&toolkit)
     });
-    iced.extend(up.into_iter().map(|screen| (screen, std::ptr::null_mut())));
-    (iced, split.toolkit_drawn.into_iter().map(|(id, _)| id).collect())
+    let iced = nav::merge(&toolkit_iced, &drawn, std::ptr::null_mut());
+    (iced, split.toolkit_drawn.into_iter().map(|(id, _, _)| id).collect())
 }
 
 /// The iced screen of the visible toolkit form `id` (`form`), if iced draws it: the scenario editor's form is one
@@ -837,8 +893,25 @@ pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &P
     if !route.deliver {
         return false;
     }
+    if owns_keys && !focused {
+        if let Some(action) = mailbox(|m| m.stack.last().copied()).and_then(|top| hot_key_action(top, &event)) {
+            // a hot key of its form's: its event on the key's release, as the toolkit's hot keys
+            mailbox(|m| m.outbox.push(action));
+            return true;
+        }
+    }
     deliver_key(event, focused);
     route.consume
+}
+
+/// The action of a hot key of the model-backed screen `screen` (what its form's hot keys did) for a key event.
+fn hot_key_action(screen: ScreenId, event: &Event) -> Option<actions::ScreenAction> {
+    let Event::Keyboard(iced_core::keyboard::Event::KeyReleased { key, modifiers, .. }) = event else { return None };
+    match screen {
+        ScreenId::MainMenu => main_menu::hot_key_event(key, *modifiers)
+            .map(|code| actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code))),
+        _ => None,
+    }
 }
 
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the

@@ -58,6 +58,13 @@ const BUTTONS: [ButtonDef; 4] = [
     },
 ];
 
+/// The screen event of form 9's control `control` (the buttons are controls 1..=4; the fixture's `click 9 n`,
+/// EE-SIM's), if it has one.
+pub(crate) fn control_event(control: u32) -> Option<u32> {
+    let n = control.checked_sub(1)?;
+    BUTTONS.get(n as usize).map(|b| b.event)
+}
+
 /// Messages produced by the Game Tools menu widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {

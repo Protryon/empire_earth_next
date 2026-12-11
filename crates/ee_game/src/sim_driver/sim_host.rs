@@ -75,6 +75,10 @@ pub fn top_form() -> u32 {
         return 0;
     }
     let _lock = UiLock::hold();
+    // (a model-backed screen on top of all: its form id, as when it was a toolkit form; iced_ui::nav)
+    if let Some(form) = crate::iced_ui::nav_top_form() {
+        return form;
+    }
     let form = gc::server_direct::current_form();
     if form != 0 {
         form_id(form) as u32
@@ -102,6 +106,10 @@ pub fn top_form_class() -> String {
 /// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32) -> i32 {
     let _lock = UiLock::hold();
+    // a model-backed screen's control: its event, as the form's trigger ran it
+    if let Some(clicked) = crate::iced_ui::nav_click(form, index) {
+        return if clicked { 0 } else { 2 };
+    }
     let top = gc::server_direct::current_form();
     if top == 0 || form_id(top) != form as u32 || index as u32 >= control_count(top) {
         return 1;
@@ -203,6 +211,9 @@ pub fn list_select(which: i32, line: u32) -> bool {
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
 pub fn control_with_event(form: u32, code: u32) -> i32 {
     let _lock = UiLock::hold();
+    if crate::iced_ui::nav_top_form() == Some(form) {
+        return crate::iced_ui::nav_event_control(form, code).map_or(-1, |control| control as i32);
+    }
     let top = gc::server_direct::current_form();
     if top == 0 || form_id(top) != form as u32 {
         return -1;
