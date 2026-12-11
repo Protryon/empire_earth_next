@@ -52,7 +52,9 @@ impl OptionsHost for FakeOptionsHost {
         let m = &mut self.model;
         match op {
             crate::screens::menus::EE_SCREENS_OP_SHOW => m.set_display_mode(a, b),
-            crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE => m.set_trigger(a, c),
+            crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE => {
+                m.set_trigger(a, crate::iced_ui::nav::Trigger::of(b).expect("a trigger"), c)
+            }
             EE_SCREENS_OP_GO_STRING_ID => m.set_string_id(a, b),
             EE_SCREENS_OP_GO_HOT_KEY => m.add_hot_key(HotKey { key: a, modifier: HotKey::NO_MODIFIER, event: b }),
             EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => m.clear_hot_keys(),
@@ -137,8 +139,12 @@ fn texts_read_single_player_host() {
         Some(EE_SCREENS_GO_RETURN_TO_GAME),
         "Escape returns to the game"
     );
-    assert_eq!(model.trigger(10), Some(EE_SCREENS_GO_EXIT));
-    assert_eq!(model.trigger(7), Some(EE_SCREENS_GO_SAVE_GAME), "the host saves");
+    assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_GO_EXIT));
+    assert_eq!(
+        model.trigger(7, crate::iced_ui::nav::Trigger::ButtonUp),
+        Some(EE_SCREENS_GO_SAVE_GAME),
+        "the host saves"
+    );
     assert_eq!(t.labels[0], "S7129");
     assert_eq!(t.labels[2], "S7131");
     assert_eq!(t.labels[10], "S7134");
@@ -158,7 +164,7 @@ fn texts_read_paused_multiplayer_client_and_editor() {
 
     let editor = FakeOptionsHost { is_server: true, in_editor: true, hide_resign: true, ..Default::default() };
     let (te, model) = editor.opened();
-    assert_eq!(model.trigger(10), Some(EE_SCREENS_GO_RETURN_TO_EDITOR));
+    assert_eq!(model.trigger(10, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_GO_RETURN_TO_EDITOR));
     assert!(te.in_editor);
     assert!(!te.visible[1]); // Resign hidden
     assert_eq!(te.labels[10], "S31257"); // Return to Editor

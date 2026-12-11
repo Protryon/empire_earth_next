@@ -621,6 +621,11 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_OP_POP_TO => {
+            // the form the toolkit's top: the model-backed screens over it close (the chat input over the main game
+            // form), as the toolkit's forms over it did
+            if call(EeUiManagerCall::CurrentForm, 0) == a {
+                crate::iced_ui::nav_pop_over_toolkit();
+            }
             call(EeUiManagerCall::PopTo, a as isize);
             0
         }

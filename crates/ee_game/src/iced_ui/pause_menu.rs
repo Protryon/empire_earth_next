@@ -203,7 +203,8 @@ impl Texts {
             .collect();
         let helps = BUTTONS.iter().map(|b| string(model.string_id(b.control).unwrap_or(b.help_id))).collect();
         let visible = BUTTONS.map(|b| model.shown(b.control).unwrap_or(b.default_visible));
-        let in_editor = model.trigger(BUTTONS[10].control) == Some(EE_SCREENS_GO_RETURN_TO_EDITOR);
+        let in_editor =
+            model.trigger(BUTTONS[10].control, super::nav::Trigger::ButtonUp) == Some(EE_SCREENS_GO_RETURN_TO_EDITOR);
         let user_paused = !model.label(BUTTONS[2].control).is_empty();
         Texts { labels, helps, visible, in_editor, user_paused }
     }

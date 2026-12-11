@@ -309,13 +309,6 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
     }
 }
 
-/// Whether the toolkit `form`'s control `control` is shown (its display mode 1).
-#[cfg(not(test))]
-pub(crate) fn control_shown(form: Cpp, control: u32) -> bool {
-    let ctl = direct::control(form, control);
-    !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
-}
-
 #[cfg(not(test))]
 struct LiveSplashHost(Cpp);
 
@@ -412,6 +405,16 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         }
         // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
         ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),
+        // its hot keys, the player's recipients checked (hidden for an observer), the radios' events (the model's)
+        ScreenId::ChatInput => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN);
+        }
+        // the players' rows: names, stances, check boxes, the pending tributes at 0, the buttons' events (the model's)
+        ScreenId::Diplomacy => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::diplomacy_ffi::dispatch(&mut host, crate::screens::diplomacy::EE_SCREENS_DS_OPEN);
+        }
         // the game paused, the log's lines into its label (the screen's model's)
         ScreenId::ChatLog => {
             let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());

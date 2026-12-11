@@ -349,6 +349,8 @@ fn the_model_backed_screens_and_the_others() {
         Settings,
         ChatLog,
         PauseMenu,
+        ChatInput,
+        Diplomacy,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
@@ -361,7 +363,8 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD) && !creates_toolkit_form(FORM_SETTINGS));
     assert!(!creates_toolkit_form(FORM_PAUSE_MENU) && !creates_toolkit_form(FORM_CHAT_LOG));
-    assert!(creates_toolkit_form(FORM_MAIN_GAME) && creates_toolkit_form(FORM_DIPLOMACY));
+    assert!(!creates_toolkit_form(FORM_CHAT_INPUT) && !creates_toolkit_form(FORM_DIPLOMACY));
+    assert!(creates_toolkit_form(FORM_MAIN_GAME));
 }
 
 #[test]
@@ -393,17 +396,21 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
     let dump = |code| Some(actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)));
     // the main menu's media dump on the key's release, Ctrl+D the loaded media, Ctrl+Shift+D all of it
     assert_eq!(
-        hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL)),
+        hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL), false),
         dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA)
     );
     assert_eq!(
-        hot_key_action(ScreenId::MainMenu, &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT)),
+        hot_key_action(
+            ScreenId::MainMenu,
+            &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT),
+            false
+        ),
         dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
     );
     // D alone, another key, a press, another screen: none
-    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty())), None);
-    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(Key::Named(Named::Escape), Modifiers::CTRL)), None);
-    assert_eq!(hot_key_action(ScreenId::GameTools, &released(d(), Modifiers::CTRL)), None);
+    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty()), false), None);
+    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(Key::Named(Named::Escape), Modifiers::CTRL), false), None);
+    assert_eq!(hot_key_action(ScreenId::GameTools, &released(d(), Modifiers::CTRL), false), None);
 }
 
 #[test]
