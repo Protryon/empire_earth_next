@@ -47114,8 +47114,6 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   device's stage states are ruled out; the world (z mask, frame viewport, scissor) is ruled out by the content being
   fixed across camera positions. Left: the old UI's own composition at session start (two HUD images sharing the
   edge row, their order or a dirty-rectangle redraw at the first frames).
-||||||| 1bb786e5d
-
 
 ## The lobby's waits asked: a join as a state machine, the pending join, boxes shown (p3-6d, 2026-12-11)
 
