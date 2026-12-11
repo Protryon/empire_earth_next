@@ -908,6 +908,11 @@ pub fn game_real_text(widget: isize) -> Option<isize> {
     Some(b.real_gstr.load(Ordering::Acquire) as isize)
 }
 
+/// The game's input box `widget`'s real text (`InputBox::GetText()`), None if `widget` has no Rust box.
+pub fn game_text(widget: isize) -> Option<Vec<u32>> {
+    Some(crate::registry::lookup_arc::<EeWonInput>(widget)?.real_text())
+}
+
 /// Sets the game's input box `widget`'s text (`InputBox::SetText(text, true)`). Returns `false` if `widget` has no
 /// Rust box.
 pub fn game_set_text(widget: isize, text: &[u32]) -> bool {
