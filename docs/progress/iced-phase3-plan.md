@@ -1141,3 +1141,9 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       - AccountLogic's out-of-date question and invalid CD key box, the account's credits and TOU, the ping wait
         (`RunWaitOp`), the certificate refresh and the direct connect's DNS status waits, and the routing logic's.
     - Goldens unchanged (a driver's world still answers `YesNo`, `FileAskDelete`, `AdapterDialog`, `SetAdapter`).
+    - Checks after merging origin/rust 6b3838013 (p3-1 step 3, p3-0f): both builds; clippy `-D warnings` and rustfmt
+      clean; the census ratchet PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+      classic_lua both; lan-game); `iced_compare --reference --exercise won` COMPARE PASS, 33/33; workspace tests all
+      pass but ee_won_net `golden_asyncop` (its "wait time below an hour+1" line, a wall-clock check; passes alone;
+      no ee_won_net change here). Round 1's tip after the ed19a9168 merge: the gates' tour met a blank frame once
+      (view-moved) and passed alone.
