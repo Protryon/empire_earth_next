@@ -586,7 +586,7 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
                 p.key
             );
         }
-        // Check non-overlap for all sibling pairs (but a list's bar) except `se_chk_hide_ui` (849..869, 718..738), which intentionally
+        // Check non-overlap for all sibling pairs except `se_chk_hide_ui` (849..869, 718..738), which intentionally
         // sits on the toolkit's bottom-left minimap corner over `hud_minimap` and the corner of `se_btn_exit`.
         for i in 0..probed.len() {
             for j in (i + 1)..probed.len() {
