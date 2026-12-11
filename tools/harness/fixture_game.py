@@ -1464,6 +1464,9 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
     seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
     match = [(i, w['key']) for i, w in listing.items() if w['key'] in ('et_chk_hide_ui', 'se_chk_hide_ui')]
     if match:
+        # the pointer on the box first, as the toolkit run's click puts it there (the editor shows its hidden panels
+        # again when the pointer comes onto them)
+        editor_pointer_back(g, form, what, (851, 728))
         seq = g.command(f'iclick {form} {match[0][0]}')
         g.wait(lambda s: s['command'] >= seq, what, 30)
         if g.verdict(seq) not in (None, 'iced-clicked'):
