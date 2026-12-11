@@ -47040,3 +47040,23 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (iced shows no help label). Parity milestones click controls without help, and move the pointer away.
 - **A model-backed screen has no toolkit control to `clickevent`.** After p3-0 the game tools has no form 9 controls;
   the editor exercise's `screen_click` iclicks the screen's iced button for model-backed screens.
+
+## The lobby's dialogs asked instead of run: begin_dialog and the answer (p3-6c, 2026-12-10)
+
+- Problem: every lobby dialog ran a nested `WindowManager::message_loop` (`DoDialog`) and its caller carried on
+  with the result, reading the dialog's input boxes after the run; iced WonDialogs answered by writing those boxes
+  (`set_dialog_input`) and ending the loop.
+- What worked: `EeWonWm::begin_dialog` is `DoDialog`'s first half; the `EndDialog` that names the dialog keeps its
+  result, and the loop runs the dialog's end after the event that ended it (`run_ended_dialogs`, right after
+  `WmNextEvent`: where `DoDialog`'s loop stopped, so no queued event runs first), the previous dialog restored before
+  the end runs. DialogLogic's `DoDialog` split the same way (`enter_dialog` / `leave_dialog`). The lobby logic asks
+  (`logicshell::ask_*`) with a continuation that takes a `DialogAnswer { accepted, inputs }`: the external UI's
+  (`lanview::answer_dialog`, kept on the dialog's stack entry) or, when the lobby's own dialog was answered, what
+  its controls hold (`lobbydlg::answer`). The continuation finds its logic again (`gameprv::lan_logic`,
+  `lobbyprv::staging`): no logic object is captured, so a lobby closed meanwhile is no lobby.
+- Trap: removing variants from a host op enum renumbers every later op, and the goldens record op numbers
+  (golden_lanobj failed on op 251 for 256). Keep the numbers: the variant after a removed run gets an explicit
+  discriminant.
+- Goldens: a scripted driver's world has no dialog, so an asked dialog ends at once with a cancel; the goldens'
+  LAN sequences (golden_lanobj Control 1 and 2, golden_stagingobj's create dialog runs) end where the dialog is
+  asked, and the continuations have their own tests over the golden's ops (LAN-reachable code: no golden needed).

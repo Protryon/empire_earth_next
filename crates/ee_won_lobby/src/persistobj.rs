@@ -953,14 +953,6 @@ impl EeWonPersist {
                 &self.out_addr as *const EeWonIpAddr as isize
             }
             C::DirectNameAt => return self.give(self.direct.at(a as usize).clone(), out),
-            C::AddDirect => {
-                // SAFETY: a live address (the caller's)
-                let addr = unsafe { &*(a as isize as *const EeWonIpAddr) };
-                let (i, _) = self.direct.insert(addr_key(addr));
-                *self.direct.at_mut(i) = t1;
-                self.prefs.set_flag(F::UserDirty, true);
-                0
-            }
             C::RemoveDirect => {
                 // SAFETY: as AddDirect
                 let addr = unsafe { &*(a as isize as *const EeWonIpAddr) };
@@ -1021,6 +1013,22 @@ impl EeWonPersist {
         *out = t.len();
         self.out_text = t;
         self.out_text.as_ptr() as isize
+    }
+}
+
+impl EeWonPersist {
+    /// `LobbyAddDirectConnect(addr, name)`: the direct connect game at `addr` added (or renamed) as `name`.
+    pub(crate) fn add_direct(&mut self, addr: &EeWonIpAddr, name: Vec<u32>) {
+        let (i, _) = self.direct.insert(addr_key(addr));
+        *self.direct.at_mut(i) = name;
+        self.prefs.set_flag(F::UserDirty, true);
+    }
+}
+
+/// `LobbyAddDirectConnect(addr, name)` on the lobby's object (nothing without it).
+pub(crate) fn add_direct(addr: &EeWonIpAddr, name: Vec<u32>) {
+    if let Some(p) = lobby() {
+        p.0.lock().unwrap_or_else(|e| e.into_inner()).add_direct(addr, name);
     }
 }
 
@@ -1170,8 +1178,6 @@ pub enum EeWonPersistCall {
     DirectAddrAt,
     /// `LobbyGetDirectConnectNameAt(a)`: a text.
     DirectNameAt,
-    /// `LobbyAddDirectConnect(*(EeWonIpAddr*)a, t1)`.
-    AddDirect,
     /// `LobbyRemoveDirectConnect(*(EeWonIpAddr*)a)`.
     RemoveDirect,
     /// `LobbyGetReconnectId(*(EeWonIpAddr*)a)`.

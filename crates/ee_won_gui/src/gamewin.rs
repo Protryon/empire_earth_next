@@ -865,6 +865,30 @@ pub fn modal_open() -> bool {
     wm_field(EeWonWmField::ModalComponent).is_some_and(|component| component != 0)
 }
 
+/// `DoDialog(window, component)` of the game's window manager without its message loop
+/// ([`crate::wmobj::EeWonWm::begin_dialog`]): `on_end` runs with the result once the dialog has ended. Without a
+/// manager nothing is shown and `on_end` comes back (`DoDialog` there was 0).
+pub fn begin_dialog(
+    window: isize,
+    component: isize,
+    on_end: crate::wmobj::DialogEnd,
+) -> Result<(), crate::wmobj::DialogEnd> {
+    match made::wm_obj(ee_won_wm_default() as isize) {
+        Some(wm) => {
+            wm.begin_dialog(window, component, on_end);
+            Ok(())
+        }
+        None => Err(on_end),
+    }
+}
+
+/// The game's window manager's ended dialogs run ([`crate::wmobj::EeWonWm::run_ended_dialogs`]).
+pub fn run_ended_dialogs() {
+    if let Some(wm) = made::wm_obj(ee_won_wm_default() as isize) {
+        wm.run_ended_dialogs();
+    }
+}
+
 /// The window's entry gone (its Rust window freed).
 pub(crate) fn unbind(window: isize) {
     let old = WINDOWS.lock().ok().and_then(|mut m| m.remove(&window));
