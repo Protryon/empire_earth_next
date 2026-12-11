@@ -7,8 +7,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::ts::{ee_ts_section_new, EeTsSection};
-#[cfg(test)]
-use ee_render::ge::rastobj::{EeGeRastColor, EeGeRastFog};
 use ee_render::ge::viewport::GeViewport;
 use ee_render::geval::viewport_ffi::{ee_ge_viewport_default, ee_ge_viewport_frustum_planes};
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickUnit};
@@ -20,7 +18,6 @@ use ee_render::model_cache::set_placed_model;
 use ee_sim::geom::collision::CollisionModelId;
 use ee_sim::geom::model_handle::ModelHandle;
 
-use super::rast::rast;
 use super::P;
 
 /// `EEUnitPicker`'s storage.
@@ -241,22 +238,11 @@ pub fn fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
     if fog != 1 {
         return 1.0;
     }
-    #[cfg(not(test))]
-    let attributes = {
-        let rast_p = super::globals::get!(gRasterizer) as usize;
-        let screen_idx = *super::records::at_head_mut::<u32>(super::global_objects::gScreenIndex.0 as P, 0);
-        crate::rts::ge_direct::rs(rast_p, screen_idx).fog
-    };
-    #[cfg(test)]
-    let attributes = EeGeRastFog {
-        color: EeGeRastColor { red: 0.0, green: 0.0, blue: 0.0 },
-        kind: 0,
-        density: 0.0,
-        start: 0.0,
-        end: 0.0,
-        scale: 0.0,
-    };
-    rast().set_fog(0);
+    // the 3D scene's fog, turned off
+    let attributes = super::rast::scene(|s| {
+        s.fog_state = 0;
+        s.fog
+    });
     let ci = super::records::at_head_mut::<GeViewport>(super::rast::frame_viewport() as P, 0).camera_inverse;
     let distance = location.y * ci.m[1][1] + location.z * ci.m[1][2] + location.x * ci.m[1][0] + ci.m[1][3];
     if distance <= attributes.start {

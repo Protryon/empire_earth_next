@@ -1579,3 +1579,95 @@ Verification (Windows; A = an `origin/rust` `05b3b3a04` test-profile build, same
 - `extended` vs `20261208-024233-A`: all `<= 0.0100%` (`world2d-labels` 0.0100%, `world2d-placement` 0.0071%);
 - `procmodels` A/B 0% on every shot; `two-games` PASS (static share 0.5 in both games, 0 rebuilds);
 - an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
+
+### R4 step 5 (part 2): the 3D scene's draw state in the renderer; `--no-render` in the renderer (2026-12-10, branch `r4ds`)
+
+Done (one commit each):
+1. **The 3D scene's draw state is the renderer's** (`renderer::scene_state::SceneState`, a field of `Renderer`): the
+   lighting flag, the ambient colour and intensity (and their product), the fog (state, kind, colour, range and
+   scale), the blend pair, depth mode and compare, the alpha test (on, compare, reference), the shading colour source,
+   culling, specular, colour keying, the 3D viewport's view rectangle and depth range, and the water's ripple and
+   clock. Each field holds the last value set, as GE's record did.
+   - Writers: the lighting set-ups (`render_object::apply_lighting`), the effects' and units' raster table (its
+     setters, `raster_direct::scene`), the water scene, the picker's `GetFogFactor`, the depth range, the camera's
+     viewport, the command units' arrow (`cu_direct`), the start-up states and the render objects' alpha reset.
+   - Readers: `Renderer::model_state` (the models', effects' and shadows' recorders; was `ge_model_state` over GE's
+     record), `Renderer::gather_terrain_lights` (was `ee_dx7r_light_terrain`), `SceneState::transform_to_camera`
+     (was `ee_dx7r_transform_to_camera` with DX7's `WATER_TIME` static), the raster table's getters, the 3D goal
+     text's clip.
+   - Both: the UI's polygons scene (its 2D polygons, and the command units' arrow, a 3D model drawn among them) and
+     the start-up states write the rasterizer and the scene state. The 3D scenes keep setting the viewport on the
+     rasterizer too: the old UI reads it (the minimap, the pointer's view test).
+   - The effects' screen lines (`Raster::screen_line`: the marching order lines) are still drawn by DX7's 2D lines
+     inside the effects' scene: they set the scene's states on the rasterizer first (`Rast::set_scene_states`).
+   - Deleted: `ge_model_state`, `ee_dx7r_light_terrain`, `ee_dx7r_transform_to_camera`, DX7's water clock static,
+     GE's water ripple, DX7's unread debug colour, the forwarders the raster table used (`ee_dx7r_set`,
+     `ee_dx7r_set_float`, `ee_dx7r_set_color`, `ee_dx7r_set_culling`, `ee_dx7r_set_fog_range`, `EeDx7RastSet`,
+     `EeDx7RastColor`), `raster_direct::Rast`, the gamecpp `Rast` getters and setters only the 3D world used, and
+     the raster table's rasterizer/screen entries (one `can_modulate_alpha` entry: a card capability, not a state).
+   - **Proof:** a throw-away diagnostic build kept a third record written by every writer, as the shared one was,
+     and compared it at each 3D read with the scene state and at each DX7 2D draw with GE's record, over `core`,
+     `extended` and the orders exercise. No 3D read differed. The 2D bitmaps differed only in fog attributes and
+     ambient, which GX's 2D pipeline never reads (its uniform takes the alpha test, colour key and stage states; its
+     pipeline key the blend, cull, depth and shade mode). The marching lines differed in blend, depth and alpha test:
+     hence `set_scene_states`. PORT_LEARNINGS "R4 step 5, part 2".
+2. **`EE_GX_NULL3D` (`--no-render`) in the renderer.** GX still decides the key scenes at `BeginScene` and tells the
+   renderer (`Renderer::set_world_drawn`); between key scenes the renderer skips its world passes
+   (`Pass::draws_world`: sky, terrain, water, shadows, models, effects) and drops their recorded draws. The in-world
+   2D and the pointer still draw; a key scene draws everything, as before.
+3. **`ge/golden_model_geom`'s three functions deleted** (`scale_removal`, `tag_point_order`, `frame_is_sound`; their
+   class `GEModel` went in r45j) with their golden cases: the golden lines keep the C++'s first three digests (the
+   volumes, the normals, the graphics transform; the four printed lines' columns are the C++'s, the header digest
+   recomputed over the 500 truncated lines).
+
+Left, and who deletes it:
+- **The `Raster` trait and typed draw lists (not started here).** The effects (~30 `gfx/effect_*.rs` kinds), the
+  units' scene (`gfx/ro_units.rs`), the ground shadows and the terrain's scene still draw through the trait's 88
+  methods; `LogRaster` pins each effect's call sequence. The next step (a lane of its own): an effect draw list type
+  (model draws with their `ModelDrawState`, quad batches, sprites, screen lines, labels, the state changes as
+  values) that the effects push into and the renderer's recorders consume; first a test helper turning such a list
+  into today's `LogRaster` lines, so the pins carry over unchanged; then the effects kind by kind; then the trait.
+- **The render glue** shrinks with that: `rast.rs` keeps the 2D rasterizer calls and the scene accessor,
+  `ro_models.rs` the recorders, `ro_raster.rs` the table.
+- **DX7's state filters, GE's screen records and the GX device's render states** serve the old UI's 2D only: iced
+  Phase 3 deletes them with `ee_ui`; `set_scene_states` goes when the marching lines move to `Pass::World2d` (a port
+  with its own captures).
+- `ge/rastobj.rs` keeps the base's ambient and culling (DX7's filters read them), `geval::vertarr::float_to_long`
+  (the ambient's byte rounding) and `ge/light.rs` (the light record).
+
+Census (origin/rust `2eac7ab39` -> `r4ds`; ratchet PASS, nothing rose; `[world]` unchanged):
+
+| Crate | `unsafe_blocks` | `unsafe_fn` | `unsafe_total` | `raw_ptr_fns` | `c_named_fns` | `int_dispatch` | `untyped_fns` | `c_types` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ee_render` | 428 -> 415 | 493 -> 476 | 925 -> 895 | 670 -> 653 | 366 -> 350 | 101 -> 100 | 189 -> 188 | 1158 -> 1156 |
+| `ee_game` | 1987 -> 1983 | 399 | 2399 -> 2395 | 1405 -> 1404 | 1197 | | | 3957 -> 3954 |
+
+Verification (Windows; A = an `origin/rust` `2eac7ab39` test-profile build, same data: the main checkout's open tree):
+- both builds link (`tools/build_game.py`, release and `--test-profile`); `rust_build.py gate` PASS (workspace tests,
+  `clippy --workspace --all-targets -D warnings`, rustfmt); `RETAIL_GLTF_DIFF: PASS (3 models)`;
+- oracle seed 2 PASS (106 digests, 4 without a golden); `effects` seed 2 PASS (3 digests);
+- `gates.sh` GATES PASS: tour; ai-game PT 9765, units [5, 28, 27], `alive_computers [2, 3]`, `classic_lua` x2 (the
+  first `--no-render` game with the world passes skipped between key scenes; the log's `GX: null 3D device, one
+  scene every 1000 ms`); lan-game PT 3016/3017. The ai-game alone on A and B the same evening: A PT 9713, units
+  [5, 28, 27]; B PT 9936, units [5, 28, 28] (r4del's B: 10082, [5, 28, 28]): the same outcome;
+- `core` A/B: 0% on all 27 shots (crater 0% PASS). Against `20261208-022505-A`, A and B give the same figures, which
+  are p3a's (`371d5a075` turned every `ui_iced` switch on: the iced HUD differs from the old one the reference shows,
+  0.50-17.91%), not this branch's;
+- `extended`: with the iced HUD on, `ui-world2d`'s box select does not settle on A either (p3a); with
+  `--config ui_iced.hud=false` every session passes. Against `20261208-024233-A`: all `<= 0.0100%` but `editor-grid`
+  17.64% (the iced scenario editor's panel, p3a, the same on A) and `ortho` 0.0266%/0.0205% (the strip below). A/B
+  (HUD off): 0% on every shot but that strip in B's first `ortho` run; three reruns of `ortho` on B: 0% vs A;
+- `procmodels` A/B: 0% on every shot in most runs (the strip below); `two-games` PASS (static share 0.5 in both
+  games, 0 rebuilds);
+- an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
+- On the tip with `origin/rust` `1d6757196` merged (p3-0, p3-5a, p3-6a, p3-6b): both builds link, `rust_build.py
+  gate` PASS, the census ratchet PASS, `gates.sh` GATES PASS (ai-game PT 9944, units [5, 28, 28], `alive_computers
+  [2, 3]`; lan-game PT 2998/2998). Flakes met on the way, each passing on its rerun: the tour's view-move frame
+  byte-identical to the one before (a stale read-back: no null 3D device in its log), the lan-game joiner's time-out
+  (twice), `ee_net` `udp_lan_query_collect_datagrams_real_time_window` and `ee_won_net` `golden_asyncop`'s
+  "wait time below an hour+1" under load.
+- **Open: an intermittent one-row strip** (row 814, x 0..241, and 8 pixels of row 24: the view's edges under the
+  HUD's left panel) in some B sessions (`ortho` 1 of 4, `procmodels` 2 of 8); A showed it in none of 12 runs. A
+  session has it on every shot or on none, and B's other runs are pixel-identical to A. Making the UI scene start
+  from the 3D states (a trial) did not remove it (1 of 4). In the same series one B run lost a camera step (another
+  session-level timing slip of the harness under load). Not explained: reported, not hidden.

@@ -11,25 +11,17 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
-#[cfg(not(test))]
-use crate::dx7::rastobj::{
-    ee_dx7r_card_flag, ee_dx7r_set, ee_dx7r_set_blending, ee_dx7r_set_color, ee_dx7r_set_culling, ee_dx7r_set_float,
-    ee_dx7r_set_fog_range, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
-};
-use crate::ge::rastobj::{
-    ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen,
-    EeGeRastState, EeGeRastVal, EeGeRasterizer,
-};
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel, EeGfxObject, EeGfxTexture, ModelVolumes};
+use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxTexture, ModelVolumes};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags};
 use crate::model_cache::cache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::ModelDrawState;
 use crate::renderer::models::AddressMode;
+use crate::renderer::scene_state::SceneState;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture};
 
 /// A loaded model's record (its facts as loaded: R4.5b step 4; a stale handle's, a model as constructed).
@@ -508,167 +500,21 @@ pub(crate) fn group_color(object: EeGfxObject, c: EeGfxColor, part: u32) {
     }
 }
 
-// ---- the rasterizer's state (the DX7 rasterizer's overrides and the base's inline getters: the game's only
-// rasterizer is the DX7 one, its two Rust objects given by the table's `rasterizer`)
+// ---- the 3D scene's draw state (the renderer's, R4 step 5 part 2)
 
-/// The current rasterizer's Rust objects and the screen.
-#[derive(Clone, Copy)]
-pub(crate) struct Rast {
-    pub(crate) dx7: *mut EeDx7Rasterizer,
-    pub(crate) ge: *mut EeGeRasterizer,
-    pub(crate) screen: u32,
+/// The 3D scene's draw state, to read or set (the effects' and units' render states, ambient and fog).
+#[cfg(not(test))]
+pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
+    crate::gx::ffi::with_renderer(|r| f(r.scene_state_mut()))
 }
 
-impl Rast {
-    fn screen_state(self) -> &'static EeGeRastScreen {
-        // SAFETY: the live rasterizer's screen record (read before the next state call)
-        unsafe { &*ee_ge_rast_screen(self.ge, self.screen) }
-    }
-    fn set(self, which: EeDx7RastSet, value: u32) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_set(self.dx7, which, value as u32, self.screen) }
-    }
-    pub(crate) fn set_fog(self, state: u32) {
-        self.set(EeDx7RastSet::Fog, state)
-    }
-    pub(crate) fn set_zbuffer(self, mode: u32) {
-        self.set(EeDx7RastSet::ZBuffer, mode)
-    }
-    pub(crate) fn set_zcompare(self, mode: u32) {
-        self.set(EeDx7RastSet::ZCompare, mode)
-    }
-    pub(crate) fn set_shading_source(self, source: u32) {
-        self.set(EeDx7RastSet::ShadingColorSource, source)
-    }
-    pub(crate) fn set_alpha_testing(self, state: u32) {
-        self.set(EeDx7RastSet::AlphaTesting, state)
-    }
-    pub(crate) fn set_ambient(self, c: EeGfxColor) {
-        self.set_color(EeDx7RastColor::Ambient, c)
-    }
-    pub(crate) fn set_fog_color(self, c: EeGfxColor) {
-        self.set_color(EeDx7RastColor::Fog, c)
-    }
-    pub(crate) fn set_alpha_ref(self, value: f32) {
-        // SAFETY: as above
-        unsafe { ee_dx7r_set_float(self.dx7, false, value, self.screen) }
-    }
-    pub(crate) fn set_ambient_intensity(self, value: f32) {
-        // SAFETY: as above
-        unsafe { ee_dx7r_set_float(self.dx7, true, value, self.screen) }
-    }
-    fn set_color(self, which: EeDx7RastColor, c: EeGfxColor) {
-        let color = EeGeRastColor { red: c.red, green: c.green, blue: c.blue };
-        // SAFETY: as above
-        unsafe { ee_dx7r_set_color(self.dx7, which, &color, self.screen) }
-    }
-    pub(crate) fn set_blending(self, source: u32, destination: u32) {
-        // SAFETY: as above
-        unsafe { ee_dx7r_set_blending(self.dx7, source as u32, destination as u32, self.screen) }
-    }
-    pub(crate) fn set_culling(self, mode: u32) {
-        // SAFETY: as above
-        unsafe { ee_dx7r_set_culling(self.dx7, mode as u32) }
-    }
-    pub(crate) fn set_fog_range(self, start: f32, end: f32) {
-        // SAFETY: as above
-        unsafe { ee_dx7r_set_fog_range(self.dx7, start, end, self.screen) }
-    }
-    /// `SetFogType`: the base's (the DX7 rasterizer does not override it).
-    pub(crate) fn set_fog_type(self, kind: u32) {
-        // SAFETY: as above
-        unsafe { ee_ge_rast_screen_set(self.ge, self.screen, EeGeRastState::FogType, kind as isize) }
-    }
-    pub(crate) fn can_modulate_alpha(self) -> bool {
-        // SAFETY: as above
-        unsafe { ee_dx7r_card_flag(self.dx7, self.screen, false) }
-    }
-    pub(crate) fn ambient(self) -> EeGfxColor {
-        // SAFETY: the rasterizer's ambient colour
-        let c = unsafe { *ee_ge_rast_color(self.ge, false) };
-        EeGfxColor { red: c.red, green: c.green, blue: c.blue }
-    }
-    pub(crate) fn culling(self) -> u32 {
-        // SAFETY: the live rasterizer
-        unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::Culling) as u32 }
-    }
-    pub(crate) fn fog(self) -> u32 {
-        self.screen_state().fog_state as u32
-    }
-    pub(crate) fn zbuffer(self) -> u32 {
-        self.screen_state().z_buffer as u32
-    }
-    pub(crate) fn zcompare(self) -> u32 {
-        self.screen_state().z_compare as u32
-    }
-    pub(crate) fn alpha_testing(self) -> u32 {
-        self.screen_state().alpha_testing as u32
-    }
-    pub(crate) fn alpha_ref(self) -> f32 {
-        self.screen_state().alpha_testing_ref_value
-    }
-    pub(crate) fn blending(self) -> (u32, u32) {
-        let s = self.screen_state();
-        (s.blend_source as u32, s.blend_destination as u32)
-    }
-    pub(crate) fn fog_attributes(self) -> EeGfxFogAttributes {
-        let f = self.screen_state().fog;
-        EeGfxFogAttributes {
-            kind: f.kind as u32,
-            color: EeGfxColor { red: f.color.red, green: f.color.green, blue: f.color.blue },
-            start: f.start,
-            end: f.end,
-            scale: f.scale,
-        }
-    }
-}
-
-// the test builds have no DX7 rasterizer (rastobj.rs imports the C++): its calls are never made there
+// the test builds have no GX: the scene's draw state is the test thread's
 #[cfg(test)]
-use no_dx7::*;
-#[cfg(test)]
-mod no_dx7 {
-    use super::*;
-    pub(crate) struct EeDx7Rasterizer;
-    #[derive(Clone, Copy)]
-    pub(crate) enum EeDx7RastSet {
-        AlphaTesting,
-        Fog,
-        ShadingColorSource,
-        ZBuffer,
-        ZCompare,
+pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
+    thread_local! {
+        static SCENE: std::cell::RefCell<SceneState> = std::cell::RefCell::default();
     }
-    #[derive(Clone, Copy)]
-    pub(crate) enum EeDx7RastColor {
-        Ambient,
-        Fog,
-    }
-    pub(crate) unsafe fn ee_dx7r_set(_: *mut EeDx7Rasterizer, _: EeDx7RastSet, _: u32, _: u32) {
-        unreachable!()
-    }
-    pub(crate) unsafe fn ee_dx7r_set_float(_: *mut EeDx7Rasterizer, _: bool, _: f32, _: u32) {
-        unreachable!()
-    }
-    pub(crate) unsafe fn ee_dx7r_set_color(
-        _: *mut EeDx7Rasterizer,
-        _: EeDx7RastColor,
-        _: *const EeGeRastColor,
-        _: u32,
-    ) {
-        unreachable!()
-    }
-    pub(crate) unsafe fn ee_dx7r_set_blending(_: *mut EeDx7Rasterizer, _: u32, _: u32, _: u32) {
-        unreachable!()
-    }
-    pub(crate) unsafe fn ee_dx7r_set_culling(_: *mut EeDx7Rasterizer, _: u32) {
-        unreachable!()
-    }
-    pub(crate) unsafe fn ee_dx7r_set_fog_range(_: *mut EeDx7Rasterizer, _: f32, _: f32, _: u32) {
-        unreachable!()
-    }
-    pub(crate) unsafe fn ee_dx7r_card_flag(_: *mut EeDx7Rasterizer, _: u32, _: bool) -> bool {
-        unreachable!()
-    }
+    SCENE.with(|s| f(&mut s.borrow_mut()))
 }
 
 #[cfg(test)]
