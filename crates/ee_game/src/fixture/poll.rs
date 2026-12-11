@@ -410,7 +410,9 @@ fn poll(dir: &str, last: &mut u64) {
             FRAME_WANTED.store(true, Ordering::SeqCst); // the driver asks for the next presented frame
         }
         text::replace_with(&temporary, &format!("{dir}/ui-state.txt"));
-        form_handle != 0 && execute(dir, form_handle, form_id as u64, count as u64, last)
+        // (a model-backed screen on top of all has no toolkit form: its commands run on the screen)
+        (form_handle != 0 || crate::iced_ui::nav_top_form().is_some())
+            && execute(dir, form_handle, form_id as u64, count as u64, last)
     });
     // the iced screens synced with the command's effect before the next ui-state: one pump of the UI thread's waited
     // for, outside the UI's copy lock (the pump's screen actions take it)
@@ -480,7 +482,21 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
     let has_trigger = control.as_ref().is_some_and(|c| c.i(1) != 0);
     let mut result = "rejected";
     let control_op = |op: Op, value: u64| Call::new(op).h(form).i(&[b as i64, value as i64]).go() != 0;
-    if has_trigger && op == "click" {
+    // a model-backed screen on top of all (no toolkit form): its controls' events, as its form's were
+    let nav = |op: &str| match op {
+        "click" => crate::iced_ui::nav_click(a as u32, b as u32),
+        "clickevent" => crate::iced_ui::nav_event_control(a as u32, b as u32)
+            .map(|control| crate::iced_ui::nav_click(a as u32, control) == Some(true)),
+        "screenevent" => crate::iced_ui::nav_screen_event(a as u32, b as u32).then_some(true),
+        _ => None,
+    };
+    if on_form && crate::iced_ui::nav_top_form().is_some() && matches!(op, "click" | "clickevent" | "screenevent") {
+        result = match nav(op) {
+            Some(true) if op == "screenevent" => "screen-event",
+            Some(true) => "triggered",
+            _ => "rejected",
+        };
+    } else if has_trigger && op == "click" {
         control_op(Op::Click, 0);
         result = "triggered";
     } else if has_control && op == "select" && five {

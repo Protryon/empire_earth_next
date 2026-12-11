@@ -144,20 +144,18 @@ impl MenuHost for Form {
     fn set_open_event(&mut self, form: u32, event: u32) {
         self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0);
     }
-    fn show(&mut self, control: u32, mode: u32) {
-        self.op(EE_SCREENS_OP_SHOW, control, mode, 0, 0);
-    }
-    fn set_label(&mut self, control: u32, text: &[u8]) {
-        self.put(EE_SCREENS_TEXT_LABEL, control, text);
-    }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
+        // no form: a model-backed screen's, whose edit boxes are its model's (iced_ui::nav)
+        if self.0.is_null() {
+            return crate::iced_ui::nav_edit_text(control);
+        }
         self.get(EE_SCREENS_TEXT_EDIT, control)
     }
     fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+        if self.0.is_null() {
+            return crate::iced_ui::nav_set_edit_text(control, text);
+        }
         self.put(EE_SCREENS_TEXT_EDIT, control, text);
-    }
-    fn add_hot_key(&mut self, key: u32, m1: u32, m2: u32, event: u32) {
-        self.op(EE_SCREENS_OP_HOT_KEY, key, m1, m2, event);
     }
     fn set_close_event(&mut self, form: u32, event: u32) {
         self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0);

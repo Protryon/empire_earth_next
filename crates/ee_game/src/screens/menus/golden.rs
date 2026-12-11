@@ -66,6 +66,20 @@ impl Driver {
     fn line(&mut self, text: String) {
         self.out.push(format!("  {text}").into_bytes());
     }
+
+    /// The main menu's open as the toolkit form did it: the copyright label shown, the build label's version and the
+    /// media dump's two hot keys, now the main menu's screen model's (`iced_ui::main_menu`: no form 12), as the
+    /// driver's lines; the rest of the open is [`dispatch`]'s.
+    fn main_menu_model(&mut self) {
+        use crate::iced_ui::main_menu::{BUILD_LABEL, COPYRIGHT_LABEL, HOT_KEYS};
+        self.line(format!("mode {COPYRIGHT_LABEL} 1"));
+        let version = self.text(EE_SCREENS_TEXT_VERSION, 0);
+        self.out.push(cat(&[format!("  label {BUILD_LABEL} '").as_bytes(), &version, b"' 1"]));
+        let form = self.form;
+        for k in &HOT_KEYS {
+            self.line(format!("hotkey {form} {} {} {} null null {} null 0 0", k.key, k.m1, k.m2, event_name(k.event)));
+        }
+    }
 }
 
 impl MenuHost for Driver {
@@ -81,12 +95,6 @@ impl MenuHost for Driver {
     fn set_open_event(&mut self, form: u32, event: u32) {
         self.line(format!("openevent {form} {}", event_name(event)));
     }
-    fn show(&mut self, control: u32, mode: u32) {
-        self.line(format!("mode {control} {mode}"));
-    }
-    fn set_label(&mut self, control: u32, text: &[u8]) {
-        self.out.push(cat(&[format!("  label {control} '").as_bytes(), text, b"' 1"]));
-    }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         assert_eq!(control, SP_NAME_BOX);
         self.typed.clone()
@@ -94,10 +102,6 @@ impl MenuHost for Driver {
     fn set_edit_text(&mut self, control: u32, text: &[u8]) {
         self.typed = text.to_vec();
         self.out.push(cat(&[format!("  edit {control} '").as_bytes(), text, b"'"]));
-    }
-    fn add_hot_key(&mut self, key: u32, m1: u32, m2: u32, event: u32) {
-        let form = self.form;
-        self.line(format!("hotkey {form} {key} {m1} {m2} null null {} null 0 0", event_name(event)));
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
@@ -265,6 +269,9 @@ fn replays_the_menus_golden() {
             civ_max,
             ..Default::default()
         };
+        if event == EE_SCREENS_MAIN_OPEN {
+            d.main_menu_model();
+        }
         assert!(dispatch(&mut d, &Mutex::default(), event));
         civ_max = d.civ_max;
         let state = format!(
