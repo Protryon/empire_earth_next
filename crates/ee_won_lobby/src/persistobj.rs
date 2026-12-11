@@ -22,6 +22,7 @@ use std::ffi::{c_void, CString};
 use std::sync::{Arc, Mutex};
 
 use ee_won_core::guistring;
+use ee_won_core::text::WonText;
 use ee_won_net::blowfish::Blowfish;
 use ee_won_net::file::{EeWonFileReader, EeWonFileWriter};
 use ee_won_net::ipobj::{self, EeWonIpAddr};
@@ -256,7 +257,7 @@ impl EeWonPersist {
                     // SAFETY: `a` is `b` u32 code units from `persistobj.rs`
                     let slice =
                         if b > 0 { unsafe { std::slice::from_raw_parts(a as *const u32, b as usize) } } else { &[] };
-                    return crate::modelobj::made_new_friend_held(slice, c as usize);
+                    return crate::modelobj::made_new_friend_held(WonText::from_units(slice), c as usize);
                 }
                 EeWonPersistOp::FriendRef => {
                     crate::hostops::rc(b != 0, a);
@@ -273,10 +274,7 @@ impl EeWonPersist {
     /// Units a host op gave (its count through `b`).
     fn op_units(&self, op: EeWonPersistOp, a: isize) -> Vec<u32> {
         if in_game() && op == EeWonPersistOp::FriendName {
-            // SAFETY: `a` is a live `LobbyFriend` shell; `FriendName` is a `GUIStringData*`
-            let data = crate::modelobj::shell_get(a, crate::modelobj::EeWonModelField::FriendName);
-            // SAFETY: `data` is a live `EeWonGstr*`
-            return unsafe { ee_won_gui::guistrobj::data_units(data as *const c_void) };
+            return crate::modelobj::text(a, crate::modelobj::ModelText::FriendName).units().to_vec();
         }
         let mut n = 0usize;
         let p = self.op(op, a, &mut n as *mut usize as isize, 0);
@@ -1392,10 +1390,14 @@ pub(crate) fn game_model_op(op: crate::modelobj::EeWonModelOp, a: isize) -> isiz
     use EeWonPersistCall as C;
     let p = lobby();
     match op {
-        O::NameIgnored => isize::from(text_call(p.as_ref(), C::IsIgnored, a, 0, 0) != 0),
         O::CdKeyBlocked => isize::from(num_call(p.as_ref(), C::IsCDKeyBlocked, a as u32 as i64, 0) != 0),
         _ => num_call(p.as_ref(), C::FindFriend, a as u32 as i64, 0),
     }
+}
+
+/// `LobbyIsNameIgnored(name)` on the lobby's object (the game's model asks it).
+pub(crate) fn game_name_ignored(name: &WonText) -> bool {
+    call_on(lobby().as_ref(), EeWonPersistCall::IsIgnored, name.units().to_vec(), Vec::new(), 0, 0).0 != 0
 }
 
 /// [`ctl_op`] on the lobby's object, in the game only.
