@@ -462,7 +462,7 @@ The foundation lane splits them first, so each later lane edits only its own fil
   6. file_picker + save_game;
   7. splash (the load progress writes the model; find the bars' writers);
   8. modal_dialog (callbacks go with the dialog request; wide fan-in, last);
-  9. settings (L).
+  9. settings (L): moved to P3-2 (2026-12-11, `p3-2c`); p3-1b keeps steps 5-8.
 - Owns:
   - `screens/{menus,menus_ffi,single_player,custom_campaign,scenario_screens,save_load,splash,dialog,shells_dialog,
     settings_form,settings_form_ffi}.rs`;
@@ -475,10 +475,11 @@ The foundation lane splits them first, so each later lane edits only its own fil
 - Order:
   1. civ_choice;
   2. civ_builder (the four forms and the scroll sync);
-  3. random_map (`lobby_form.rs`: the combos and checks into the model).
+  3. random_map (`lobby_form.rs`: the combos and checks into the model);
+  4. settings (`settings_form.rs`, form 5; P3-1's step 9, moved here 2026-12-11).
 - Owns:
   - `screens/{civ_whole,civ_whole_ffi,civ_list,civ_list_state,civ_builder,civ_builder_ffi,civ_edit,civ_choice,
-    lobby_form,lobby_form_ffi}.rs`;
+    lobby_form,lobby_form_ffi,settings_form,settings_form_ffi}.rs`;
   - `iced_ui/{civ_builder,civ_choice,random_map}*`;
   - `bridge/setup.rs`.
 - Depends on: P3-0. It can run beside P3-1.
@@ -1200,3 +1201,12 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       pass but ee_won_net `golden_asyncop` (its "wait time below an hour+1" line, a wall-clock check; passes alone;
       no ee_won_net change here). Round 1's tip after the ed19a9168 merge: the gates' tour met a blank frame once
       (view-moved) and passed alone.
+- 2026-12-11, `p3-2c` step 1 (branch `p3-2c`, not merged):
+  - **The multiplayer lobby's chat deleted, not modelled.** Form 26 never opens in multiplayer: the session opens it
+    only when `!multiplayer` (OPEN_FORM on the connection response, PUSH_FORM on the player joined), and a LAN
+    game's screen stacks are MainMenu, WonInternet, LanLobby (+ WonDialogs), WonStaging, Splash, Hud on both ends
+    (`lan_game.py`, PASS). The lobby's chat line (`EEMChat`) was sent only by the lobby's chat box, wired by the
+    multiplayer activation; EE-SIM, the scenario and saved-game lobbies are single player. Gone: the action
+    `EEAAddChatMessage` (kind 1), its net fields (lobby current, chat scroll, append, to end), the host's chat
+    box ops (`N_CHAT`, `_APPEND`, `_BAR`, `_MAX`, `_CURRENT`, `_START_LINE`), `WACT_POST_CHAT`'s action; the game
+    actions' golden lost its 12 chat cases and the records' chat flag column (no other case used them).
