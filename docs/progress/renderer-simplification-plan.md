@@ -1660,6 +1660,12 @@ Verification (Windows; A = an `origin/rust` `2eac7ab39` test-profile build, same
 - `procmodels` A/B: 0% on every shot in most runs (the strip below); `two-games` PASS (static share 0.5 in both
   games, 0 rebuilds);
 - an EE-SIM headless game (seed 2, 1,200 game seconds, release `EE-SIM.exe`): exit 0, both computers at 49 units.
+- On the tip with `origin/rust` `1d6757196` merged (p3-0, p3-5a, p3-6a, p3-6b): both builds link, `rust_build.py
+  gate` PASS, the census ratchet PASS, `gates.sh` GATES PASS (ai-game PT 9944, units [5, 28, 28], `alive_computers
+  [2, 3]`; lan-game PT 2998/2998). Flakes met on the way, each passing on its rerun: the tour's view-move frame
+  byte-identical to the one before (a stale read-back: no null 3D device in its log), the lan-game joiner's time-out
+  (twice), `ee_net` `udp_lan_query_collect_datagrams_real_time_window` and `ee_won_net` `golden_asyncop`'s
+  "wait time below an hour+1" under load.
 - **Open: an intermittent one-row strip** (row 814, x 0..241, and 8 pixels of row 24: the view's edges under the
   HUD's left panel) in some B sessions (`ortho` 1 of 4, `procmodels` 2 of 8); A showed it in none of 12 runs. A
   session has it on every shot or on none, and B's other runs are pixel-identical to A. Making the UI scene start
