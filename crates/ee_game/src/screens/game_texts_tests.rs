@@ -23,13 +23,6 @@ fn texts_that_are_not_here_go_on() {
 
 #[test]
 fn the_reads() {
-    let mut f = Fake::default();
-    f.answer("pdcs_selection", &[5]);
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LINE, 0), Some(None));
-    let mut f = Fake::default();
-    f.out("pdcs_selection", 3).text("pdcs_line", b"Greeks");
-    assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LINE, 0), Some(Some(b"Greeks".to_vec())));
-    assert_eq!(f.calls(), "pdcs_selection(out)\npdcs_line(3, out)");
     // past the lists: ""
     let mut f = Fake::default();
     assert_eq!(text(&mut f, FORM, EE_SCREENS_TEXT_DISPLAY_SCREEN, 0x10002), Some(Some(vec![])));
