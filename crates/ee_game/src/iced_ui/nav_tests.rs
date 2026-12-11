@@ -58,6 +58,48 @@ fn a_screens_model_lives_with_its_entry() {
 }
 
 #[test]
+fn a_model_backed_dialog_leaves_the_screen_under_it_drawn() {
+    // the custom campaign dialog (form 34) over the campaign screen: both drawn, the dialog on top
+    let mut nav = Nav::default();
+    for screen in [ScreenId::MainMenu, ScreenId::SinglePlayer, ScreenId::Campaign, ScreenId::CustomCampaign] {
+        nav.push(screen, &[]);
+    }
+    assert_eq!(model_backed(34), Some(ScreenId::CustomCampaign));
+    assert_eq!(nav.drawn(&[]), vec![(ScreenId::Campaign, 0), (ScreenId::CustomCampaign, 0)]);
+    assert_eq!(nav.top(&[]), Some(ScreenId::CustomCampaign));
+    assert_eq!(nav.merged(&[]), vec![MAIN, 6, 8, 34]);
+    assert_eq!(nav.pop(&[]), Some(ScreenId::CustomCampaign));
+    assert_eq!(nav.drawn(&[]), vec![(ScreenId::Campaign, 0)]);
+}
+
+#[test]
+fn a_screens_lists_labels_and_triggers_are_its_models() {
+    let mut nav = Nav::default();
+    nav.push(ScreenId::Campaign, &[]);
+    nav.push(ScreenId::CustomCampaign, &[]);
+    let m = nav.model_of(34).unwrap();
+    m.set_selection_event(2, 0x2203);
+    m.list_clear(2);
+    assert_eq!((m.list_count(2), m.list_selection(2)), (0, 0));
+    m.list_append(2, b"Mine");
+    m.list_append(2, b"Yours");
+    assert_eq!((m.list_count(2), m.list_line(2, 1), m.list_line(2, 7)), (2, b"Yours".to_vec(), Vec::new()));
+    // a change fires the list's trigger (when asked to), the same line again does not; past the end: the last line
+    assert_eq!(m.list_select(2, 0, true), Some(0x2203));
+    assert_eq!(m.list_select(2, 0, true), None);
+    assert_eq!(m.list_select(2, 9, false), None);
+    assert_eq!(m.list_selection(2), 1);
+    m.set_label(1, b"desc");
+    assert_eq!((m.label(1), m.label(5)), (b"desc".to_vec(), Vec::new()));
+    // the clear drops the selection
+    m.list_clear(2);
+    assert_eq!(m.list_select(2, 0, true), Some(0x2203));
+    // the campaign screen's model is its own
+    assert_eq!(nav.model_of(8).unwrap().list_count(2), 0);
+    assert!(nav.model_of(6).is_none());
+}
+
+#[test]
 fn the_modal_dialog_leaves_the_screen_drawn_under_it() {
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);

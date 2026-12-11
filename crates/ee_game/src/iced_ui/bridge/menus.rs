@@ -395,6 +395,11 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         ScreenId::SinglePlayer => run_nav_event(crate::screens::menus::EE_SCREENS_SP_OPEN),
         // the campaigns' descriptions loaded (the menus' state, which the screen shows on hover)
         ScreenId::Campaign => run_nav_event(crate::screens::menus::EE_SCREENS_PC_OPEN),
+        // its controls' triggers, the campaign list filled and its first line chosen (the dialog's model's)
+        ScreenId::CustomCampaign => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::custom_campaign::dispatch(&mut host, crate::screens::custom_campaign::EE_SCREENS_CC_OPEN);
+        }
         _ => {}
     }
 }

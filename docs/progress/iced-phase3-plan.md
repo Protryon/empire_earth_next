@@ -723,6 +723,85 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua for both; the LAN game). A first
       run's LAN game timed out with the joiner's list showing the host's game unselected, on a machine running
       three other lanes' games; the rerun passed.
+- 2026-12-10, `p3-0f` (the reference gate's flakes; branch `p3-0f` from `p3-0-flake`, not merged; **stopped: a
+  frozen capture is wrong**, see main-menu below):
+  - Reviewed p3-0-flake's four commits and changed three of them:
+    - the help delay now counts as the toolkit's form does (`UIFormObj::SetMouseOverControl` starts the help poll
+      when the pointer enters a control; moving within it or pressing it does not restart it; `Deactivate` clears
+      the mouse-over): `PointerRest` is keyed on the top screen and its hovered control (`help_key` on the five
+      help screens), not on the pointer's pixel and button presses;
+    - the start hold reuses one `LoadPoint`-indexed static for both load holds (no new global state);
+    - `--add-milestone` may store the added A as a difference from a frozen A stored whole;
+    - lan_game's create-dialog wait named `WonDialogs`, but the Create Game dialog is LanLobby's: the gate's won run
+      timed out on it. It now waits for `lan_create_name` to be probed, then for frames drawn after it.
+  - The ratchet test `test_ratchet_against_the_branches` failed with a NameError against every base (the base's
+    iced_compare.py reads `__file__`); fixed.
+  - **main-menu (tour, iced): frozen B cannot be met deterministically.** Frozen A (the toolkit) shows the help
+    tooltip "Go to the Multiplayer Menu" with Single Player in its focus colour. Frozen B shows no banner and Single
+    Player in its focus colour. In iced, Single Player loses the focus colour whenever a help is hovered
+    (`main_menu.rs`: `n == 0 && self.help.is_none()`), so frozen B is a run where the Hover message never reached the
+    screen although the button drew hovered. With the delay, every run hovers Multiplayer (the pointer starts there).
+    Single Player then turns white and, depending on whether the capture (about 2.5 s after the menu is seen)
+    falls before or after the 2 s delay, the banner shows: in 3 of 3 `--exercise menu` runs it did; in the gate's
+    tour and iced runs it did not (drift 0.17%, a pass by timing). A hold that hides the banner would not match A,
+    and one that waits for it would not match frozen B. Needs the owner: re-baseline main-menu's B (tour and iced;
+    `Owner-approved:`) to the state with the help hovered, captured after the delay as A is. P3-1 should keep Single
+    Player's focus colour while another button is hovered, as the toolkit does.
+  - splash: with the start hold, 597 px of drift from frozen B (0.08%) in the gate's iced run.
+  - `editor-players-epoch-list` not frozen yet (the main-menu question first); the ratchet's
+    `test_committed_references_match_the_manifest` still fails on it.
+  - Gate run 1 (`gates.sh --iced`): ratchet FAIL (epoch-list), tour PASS 8/8, iced: the blank-glyph run failed on the
+    load (server 1080 PTs ahead of the halted sim, the slow-physics-tick case, with three other lanes' games
+    running), won: the create-dialog wait (fixed above).
+  - won alone after the lan_game fix (`iced_compare --reference --exercise won`): PASS 33/33 (host-create-dialog
+    and joiner-lobby-open at 0.00 / 0.00 drift).
+  - Round 2 (the owner approved re-freezing main-menu's B, 2026-12-10):
+    - The fixture's `iced_help` line (the last frame drew the top screen's help banner). The main-menu milestone
+      waits for it, not for 2.5 s, so every run captures the banner state, which the toolkit's frozen A shows.
+      main-menu's B (tour, iced) was re-frozen to it in 26bb0d1ae (`Owner-approved:`). It is re-frozen again from
+      the tip with P3-1 (the model-backed main menu, Single Player's focus colour kept while another button is
+      hovered).
+    - `editor-players-epoch-list` frozen as an addition (a7453c9af): total 1.89%, non-text 0.28%; its A is stored
+      as a difference from editor-instructions-tab's.
+    - The fixes for the flakes the gate runs met:
+      - the iced exercise's server lead: `ICED_LEAD_CAP`, the communications ticks held 600 PTs past each HUD halt.
+        A 16 s halt had put the server 985 PTs ahead with a 1 ms tick.
+      - `iced_listing` waits up to 60 s for the form's listing (it returns at the listing). The UI thread's pump was
+        held back more than 10 s after the pause menu opened.
+      - the `iced_pumps` line and `wait_iced_synced`: a pump begun after the call, then frames drawn after it. Used
+        before the tour's gameplay (a stale frame showed the closed civilization builder's pictures), the LAN host's
+        file dialog (captured before it drew) and the multiplayer loading screen (drawn without its full bars).
+    - `gates.sh --iced`, on the merged tip with these fixes: GATES PASS (tour 8/8, iced, region limits, won).
+  - Test flakes on this machine:
+    - ee_net `udp_lan_query_collect_datagrams_real_time_window` failed about one run in five, even run alone: the
+      tokio task sending during the 120 ms window was scheduled too late. Fixed (aebe15140): the datagrams are sent
+      before the window opens.
+    - ee_render `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` fails alone under load. It is a GPU timing
+      test in r4ds's crate, so it is left for the flaky-test lane. The gx GPU tests also ran for over 60 s under
+      load, but `rust_build.py gate` passed.
+  - Round 3 (after P3-1, ed19a9168, landed on rust):
+    - main-menu's B (tour, iced) re-frozen from the merged tip (5d00111b5, `Owner-approved:`). The new B has the
+      help banner, Multiplayer hovered and Single Player in its focus colour. Against A: total 1.89%, non-text
+      0.32%.
+    - p3-5b's `editor-players-ai-edited` (total 1.32%, non-text 0.85%) and `editor-players-options-edited` (1.75% /
+      0.86%) frozen as additions (7ee27b9a0). No frozen file changed.
+    - P3-1's `pixels_another_button_hovered` golden draws the help line, so its test now rests past the delay
+      (7875e8d54; the golden is unchanged).
+    - The editor exercise's map-tab radios are checked on the combo boxes' count, not after 1.5 s. A loaded run
+      had seen 4, 4, 2.
+    - Every milestone now waits for `wait_iced_synced`. In a gate run the confirm dialog's capture showed the
+      in-game load screen (a stale frame).
+    - `gates.sh --iced` on the merged tip (before the last fix): tour PASS, won PASS, region limits PASS.
+      **iced FAIL, and it is not a flake:**
+      - Every editor milestone drifts from frozen B in non-text: 0.11-0.30% against 0.10%. The milestones are
+        editor, map/units/tech/players/instructions tabs, page 2, AI, options and epoch list. The cause is
+        p3-5b's merged look change (the toolkit's combo arrow and border, the wide-window panels; p3-5b's log:
+        "gates.sh --iced not run").
+      - These frozen Bs need a re-baseline. That changes frozen B, so it needs the owner's `Owner-approved:`.
+      - The confirm dialog's stale frame is fixed above.
+    - Checks on this branch: both builds; `rust_build.py gate` PASS (workspace clippy included); census ratchet
+      PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game);
+      editor exercise PASS; harness selftest fixture and slot PASS; `iced_compare_tests.py` PASS.
 - 2026-12-10, `p3-5b` (P3-5 step 0's rest; branch `p3-5b`, not merged):
   - The Players tab's remaining controls work: the AI, CPU-only and shared-LOS check boxes and the options page's five
     boxes toggle the toolkit's (their virtual ButtonUp); the citizen, unit-limit and wonders sliders drag and page
@@ -1042,3 +1121,21 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - On the final tip: both builds link; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
     classic_lua both; lan-game); EE-SIM `--campaign roman` through the formless main menu, single player and
     campaign screens to the scenario's time cap.
+- 2026-12-11, `p3-1` (P3-1 step 4: custom_campaign):
+  - **custom_campaign model-backed** (form 34). Its list's lines and selection, its description label and the event
+    hung on the list's selection change are the screen's model (`nav::Model`), reached by the form's id through the
+    formless host's typed control calls (`menus_ffi::ControlCall`: the form list ops, the list's lines, the label's
+    text and lines, the trigger). A selection that changes fires the list's event as the toolkit list did (queued for
+    the UI thread); a button's trigger is the iced screen's own press. The dialog's open runs at the push (opened by
+    SwitchToForm through the screen stack); the iced dialog shows the description label (the campaign's description
+    or its load error, `EE_SCREENS_TEXT_FORM_LABEL`). The custom campaign golden is unchanged.
+  - The screen stack: a dialog-sized model-backed screen leaves the screens under it drawn (the campaign screen under
+    the dialog); OpenForm over a model-backed top screen swaps it out (`EE_SCREENS_UI_OP_SWAP`).
+  - Checks: both builds link; clippy `-D warnings` and rustfmt clean; the census ratchet passes (the first draft's
+    op-coded helpers and pointer cast became typed calls and `ptr::without_provenance_mut`); ee_game's 1,689 tests
+    pass; the reference compare (iced, one session, first try): custom-campaign 1.75% (non-text 0.05%), drift
+    0.00 / 0.08, with campaign-picker, campaign-scenario, single-player, game-tools, the modal dialogs and civ-* as
+    before; main-menu still awaits p3-0f's re-freeze.
+  - `gates.sh` on the step 4 tip (merged with rust after step 3): tour and ai-game PASS (alive_computers [2, 3],
+    classic_lua both); the LAN game failed with the joiner's list showing the host's game unselected (the second
+    time on this branch; the failure p3-5a met on a loaded machine) and passed alone.

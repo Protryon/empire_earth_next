@@ -336,12 +336,6 @@ pub(crate) fn post_if_ui(message: u32) {
     ui_post(message, core::ptr::null_mut(), core::ptr::null_mut());
 }
 
-/// A model-backed screen's form id as a UI thread message's parameter (the message's slots are pointer-sized; this one
-/// carries a number, not an address).
-fn screen_id(form: u32) -> *mut c_void {
-    form as usize as *mut c_void
-}
-
 /// `gUserInterface`'s post of `message` -> Post's result (0 without the UI object).
 fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
     // SAFETY: the registered live UI object's record
@@ -363,7 +357,8 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             if crate::iced_ui::creates_toolkit_form(a) {
                 ui_post(0x414, by_id(a), null);
             } else {
-                ui_post(EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN, screen_id(a), null);
+                // (the message names the screen by its form id: a number, not an address)
+                ui_post(EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN, core::ptr::without_provenance_mut(a as usize), null);
             }
             0
         }
@@ -376,7 +371,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             if crate::iced_ui::creates_toolkit_form(a) {
                 ui_post(0x40d, by_id(a), null) as u32
             } else {
-                ui_post(EE_SCREENS_UI_MSG_OPEN_SCREEN, screen_id(a), null) as u32
+                ui_post(EE_SCREENS_UI_MSG_OPEN_SCREEN, core::ptr::without_provenance_mut(a as usize), null) as u32
             }
         }
         EE_SCREENS_OP_CLOSE_FORM => ui_post(0x419, null, null) as u32,

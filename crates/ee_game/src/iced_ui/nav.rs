@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use super::{
     ScreenId, FORM_CAMPAIGN, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE,
-    FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP, FORM_SINGLE_PLAYER,
+    FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP, FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -30,11 +30,23 @@ pub(crate) struct NavEntry {
 }
 
 /// What a model-backed screen keeps that its form's controls kept, read and written by its logic through its host
-/// (`screens::menus_ffi::Form` without a form): its edit boxes' texts, by control (the single player screen's player
-/// name, control 8). It lives and dies with the screen's entry.
+/// (`screens::menus_ffi::Form` without a form), by control: its edit boxes' texts (the single player screen's player
+/// name, control 8), its list boxes' lines and selections and its text labels' texts (the custom campaign dialog's
+/// campaigns and description), and the events its logic hung on its lists' selection changes (the custom campaign
+/// list's; a button's trigger is the iced screen's own press). It lives and dies with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
+    lists: BTreeMap<u32, ListModel>,
+    labels: BTreeMap<u32, Vec<u8>>,
+    selection_events: BTreeMap<u32, u32>,
+}
+
+/// A list box's lines and its selection (none until one is chosen, as the toolkit's `mHasSelection`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ListModel {
+    lines: Vec<Vec<u8>>,
+    selection: Option<u32>,
 }
 
 impl Model {
@@ -45,6 +57,56 @@ impl Model {
 
     pub(crate) fn set_edit_text(&mut self, control: u32, text: &[u8]) {
         self.edits.insert(control, text.to_vec());
+    }
+
+    /// List `control`'s lines deleted (`DeleteAllEntries`: the selection with them).
+    pub(crate) fn list_clear(&mut self, control: u32) {
+        self.lists.insert(control, ListModel::default());
+    }
+
+    pub(crate) fn list_append(&mut self, control: u32, line: &[u8]) {
+        self.lists.entry(control).or_default().lines.push(line.to_vec());
+    }
+
+    pub(crate) fn list_count(&self, control: u32) -> u32 {
+        self.lists.get(&control).map_or(0, |l| l.lines.len() as u32)
+    }
+
+    /// Line `line` of list `control` (empty past its end).
+    pub(crate) fn list_line(&self, control: u32, line: u32) -> Vec<u8> {
+        self.lists.get(&control).and_then(|l| l.lines.get(line as usize)).cloned().unwrap_or_default()
+    }
+
+    /// The selection (`GetCurrentSelection`; 0 before one).
+    pub(crate) fn list_selection(&self, control: u32) -> u32 {
+        self.lists.get(&control).and_then(|l| l.selection).unwrap_or(0)
+    }
+
+    /// `ChangeSelectionIndex(line, fire, ..)`: the line (the last one past the end) selected; the event hung on the
+    /// list's selection change when it changed and `fire` (the caller queues it, as the trigger queued its event).
+    pub(crate) fn list_select(&mut self, control: u32, line: u32, fire: bool) -> Option<u32> {
+        let list = self.lists.entry(control).or_default();
+        let count = list.lines.len() as u32;
+        let line = if count > 0 && line >= count { count - 1 } else { line };
+        if list.selection == Some(line) {
+            return None;
+        }
+        list.selection = Some(line);
+        fire.then(|| self.selection_events.get(&control).copied()).flatten()
+    }
+
+    /// A text label's lines replaced by `text` (`DeleteArray`, then `AppendText`).
+    pub(crate) fn set_label(&mut self, control: u32, text: &[u8]) {
+        self.labels.insert(control, text.to_vec());
+    }
+
+    pub(crate) fn label(&self, control: u32) -> Vec<u8> {
+        self.labels.get(&control).cloned().unwrap_or_default()
+    }
+
+    /// `SetTriggerEvent(kListSelectionChanged, event)` on list `control`.
+    pub(crate) fn set_selection_event(&mut self, control: u32, event: u32) {
+        self.selection_events.insert(control, event);
     }
 }
 
@@ -62,6 +124,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
         FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
         FORM_CAMPAIGN => Some(ScreenId::Campaign),
+        FORM_CUSTOM_CAMPAIGN => Some(ScreenId::CustomCampaign),
         FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
         FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
@@ -80,6 +143,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::GameTools => super::game_tools::control_event(control),
         ScreenId::SinglePlayer => super::single_player::control_event(control),
         ScreenId::Campaign => super::campaign::control_event(control),
+        ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         _ => None,
     }
 }
@@ -120,22 +184,35 @@ impl Nav {
         self.entries.iter().filter(|e| e.under == toolkit).map(|e| e.screen).collect()
     }
 
-    /// The screen drawn with `toolkit` stacked, with its depth (how many of the toolkit's forms lie under it): the
-    /// last one pushed of those up and those under forms that do not cover them ([`covers`]); the model-backed screens
-    /// are full-screen, so the last covers the ones pushed before it (the main menu under the game tools).
+    /// The screens drawn with `toolkit` stacked, bottom first, each with its depth (how many of the toolkit's forms
+    /// lie under it): of those up and those under forms that do not cover them ([`covers`]), the last one pushed and,
+    /// while that one is a dialog that does not cover the screen either (the custom campaign dialog), the ones under
+    /// it down to the first that does (the campaign screen under the dialog; the main menu under the game tools is not).
     pub(crate) fn drawn(&self, toolkit: &[u32]) -> Vec<(ScreenId, usize)> {
-        self.entries
+        let mut drawn = Vec::new();
+        let live = self
+            .entries
             .iter()
-            .filter(|e| toolkit.starts_with(&e.under) && toolkit[e.under.len()..].iter().all(|&f| !covers(f)))
-            .map(|e| (e.screen, e.under.len()))
-            .next_back()
-            .into_iter()
-            .collect()
+            .rev()
+            .filter(|e| toolkit.starts_with(&e.under) && toolkit[e.under.len()..].iter().all(|&f| !covers(f)));
+        for e in live {
+            drawn.push((e.screen, e.under.len()));
+            if e.screen.toolkit_form().is_none_or(covers) {
+                break;
+            }
+        }
+        drawn.reverse();
+        drawn
     }
 
     /// The model of the screen pushed last (whose logic runs: the top screen's, or its open's at its push).
     pub(crate) fn model_mut(&mut self) -> Option<&mut Model> {
         self.entries.last_mut().map(|e| &mut e.model)
+    }
+
+    /// The model of the screen of form `form` pushed last (the logic names its form's controls by the form's id).
+    pub(crate) fn model_of(&mut self, form: u32) -> Option<&mut Model> {
+        self.entries.iter_mut().rev().find(|e| e.screen.toolkit_form() == Some(form)).map(|e| &mut e.model)
     }
 
     /// The top screen of all, when it is a model-backed one.
