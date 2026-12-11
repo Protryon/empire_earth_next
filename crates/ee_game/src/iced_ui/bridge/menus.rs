@@ -102,10 +102,8 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = read_editor_subscreens_snapshot(form);
             OpenedTexts::EditorSubscreens(Box::new(snap))
         }
-        ScreenId::CampaignEditor => {
-            let snap = read_campaign_editor_snapshot(form);
-            OpenedTexts::CampaignEditor(Box::new(snap))
-        }
+        // model-backed: its controls are the model's
+        ScreenId::CampaignEditor => OpenedTexts::CampaignEditor(Box::new(read_campaign_editor_snapshot())),
         ScreenId::EditorTriggers => {
             let snap = read_editor_triggers_snapshot(form);
             OpenedTexts::EditorTriggers(Box::new(snap))
@@ -239,7 +237,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::CampaignEditor {
-        let snap = read_campaign_editor_snapshot(form);
+        let snap = read_campaign_editor_snapshot();
         mailbox(|m| {
             if m.last_campaign_editor.as_ref() != Some(&snap) {
                 m.last_campaign_editor = Some(snap.clone());
@@ -398,6 +396,18 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
             );
+        }
+        // the background files, a new campaign and the form filled from the editor's model (the screen's model's), the
+        // campaign list's selection event hung as the form row's trigger hung it: the editor form's open event
+        ScreenId::CampaignEditor => {
+            use crate::screens::campaign_editor::{EE_SCREENS_CE_OPEN, EE_SCREENS_CE_SELECTED, FORM_CAMPAIGN_EDITOR};
+            crate::screens::menus_ffi::control_call(
+                FORM_CAMPAIGN_EDITOR,
+                super::super::campaign_editor::CTL_FILE_LIST,
+                crate::screens::menus_ffi::ControlCall::SetSelectionEvent(EE_SCREENS_CE_SELECTED),
+            );
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::campaign_editor::dispatch(&mut host, EE_SCREENS_CE_OPEN);
         }
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)

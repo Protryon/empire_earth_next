@@ -16,9 +16,9 @@
 use std::collections::BTreeMap;
 
 use super::{
-    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME,
-    FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_RANDOM_MAP,
-    FORM_SCENARIO_INTRO, FORM_SETTINGS, FORM_SINGLE_PLAYER,
+    ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_EDITOR, FORM_CAMPAIGN_SCENARIO, FORM_CIV_BUILDER, FORM_CIV_CHOICE,
+    FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN, FORM_GAME_TOOLS, FORM_MAIN_MENU,
+    FORM_MODAL_DIALOG, FORM_RANDOM_MAP, FORM_SCENARIO_INTRO, FORM_SETTINGS, FORM_SINGLE_PLAYER,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -37,10 +37,12 @@ pub(crate) struct NavEntry {
 /// list's; a button's trigger is the iced screen's own press), its combo boxes' lines and selections, its controls'
 /// display modes and its map backdrop (the campaign scenario select screen's difficulty, progress line and campaign
 /// map), its other backgrounds' and entity groups' visibility, its labels' first shown lines and its tab stop (the
-/// scenario intro's text panel, buttons and pages). It lives and dies with the screen's entry.
+/// scenario intro's text panel, buttons and pages), and its multi-line edit boxes' bar values (the campaign editor's
+/// description). It lives and dies with the screen's entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Model {
     edits: BTreeMap<u32, Vec<u8>>,
+    edit_tops: BTreeMap<u32, u32>,
     lists: BTreeMap<u32, ListModel>,
     labels: BTreeMap<u32, Vec<u8>>,
     label_start_lines: BTreeMap<u32, u32>,
@@ -74,8 +76,19 @@ impl Model {
         self.edits.get(&control).cloned().unwrap_or_default()
     }
 
+    /// Edit box `control`'s text set (`SetText`: the caret at the start, so a multi-line box's bar back at the top).
     pub(crate) fn set_edit_text(&mut self, control: u32, text: &[u8]) {
         self.edits.insert(control, text.to_vec());
+        self.edit_tops.remove(&control);
+    }
+
+    /// Multi-line edit box `control`'s bar value: its first line shown (0 until scrolled).
+    pub(crate) fn edit_top(&self, control: u32) -> u32 {
+        self.edit_tops.get(&control).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn set_edit_top(&mut self, control: u32, top: u32) {
+        self.edit_tops.insert(control, top);
     }
 
     /// List `control`'s lines deleted (`DeleteAllEntries`: the selection with them).
@@ -128,6 +141,19 @@ impl Model {
         self.lists.get(&control).and_then(|l| l.selection)
     }
 
+    /// Each list box's control, selection (when it has lines and one) and lines, by control (the fixture's view).
+    pub(crate) fn list_view(&self) -> Vec<(u32, Option<u32>, Vec<Vec<u8>>)> {
+        let selected = |l: &ListModel| l.selection.filter(|_| !l.lines.is_empty());
+        self.lists.iter().map(|(&control, l)| (control, selected(l), l.lines.clone())).collect()
+    }
+
+    /// `ClearSelection`: the list has no selection.
+    pub(crate) fn list_clear_selection(&mut self, control: u32) {
+        if let Some(list) = self.lists.get_mut(&control) {
+            list.selection = None;
+        }
+    }
+
     /// The lines of list `control`.
     pub(crate) fn list_lines(&self, control: u32) -> Vec<Vec<u8>> {
         self.lists.get(&control).map(|l| l.lines.clone()).unwrap_or_default()
@@ -163,9 +189,26 @@ impl Model {
         self.combos.get(&control).and_then(|c| c.selection).unwrap_or(0)
     }
 
-    #[cfg(test)]
+    /// The combo box's selection when it has one.
+    pub(crate) fn combo_selection_checked(&self, control: u32) -> Option<u32> {
+        self.combos.get(&control).and_then(|c| c.selection)
+    }
+
+    /// The combo box's lines.
     pub(crate) fn combo_lines(&self, control: u32) -> Vec<Vec<u8>> {
         self.combos.get(&control).map(|c| c.lines.clone()).unwrap_or_default()
+    }
+
+    /// `InsertLine(line, index)` into combo box `control`'s list (at its end past the end).
+    pub(crate) fn combo_insert(&mut self, control: u32, line: &[u8], index: u32) {
+        let combo = self.combos.entry(control).or_default();
+        let at = (index as usize).min(combo.lines.len());
+        combo.lines.insert(at, line.to_vec());
+    }
+
+    /// Combo box `control`'s lines replaced by `lines` (`CreateEntries`: its list refilled, no selection).
+    pub(crate) fn combo_fill(&mut self, control: u32, lines: Vec<Vec<u8>>) {
+        self.combos.insert(control, ListModel { lines, selection: None });
     }
 
     /// `SetDisplayMode(mode)` on control `control` (1: shown).
@@ -297,6 +340,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CIV_NAME => Some(ScreenId::CivName),
         FORM_CIV_SAVE => Some(ScreenId::CivSave),
         FORM_CIV_LOAD => Some(ScreenId::CivLoad),
+        FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
         _ => None,
     }
 }
@@ -312,6 +356,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
+        ScreenId::CampaignEditor => super::campaign_editor::control_event(control),
         _ => None,
     }
 }

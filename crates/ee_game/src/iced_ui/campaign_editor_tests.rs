@@ -22,6 +22,7 @@ struct FakeCampaignEditorHost {
     combo_sel: BTreeMap<u32, usize>,
     unlocked: bool,
     description_scroll: Option<EditScroll>,
+    description_top: Option<u32>,
 }
 
 impl FakeCampaignEditorHost {
@@ -107,6 +108,10 @@ impl CampaignEditorUiHost for FakeCampaignEditorHost {
 
     fn description_scroll(&mut self) -> Option<EditScroll> {
         self.description_scroll.clone()
+    }
+
+    fn description_top(&mut self) -> Option<u32> {
+        self.description_top
     }
 }
 
@@ -347,7 +352,7 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
     assert!(!probed.iter().any(|p| p.key == "list_scroll_slider"), "no bar while the lines fit");
 
     host.description_scroll = Some(overflowing_description());
-    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let wide = probed.iter().find(|p| p.key == "ce_input_description").expect("the description box").bounds;
     assert!(wide.width > fitted.width + 15.0, "the box widens over the bar: {fitted:?} -> {wide:?}");
@@ -364,12 +369,56 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
     let calls: Vec<Message> =
         [-1, 1].map(|by| Message::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by })).into();
     assert_eq!(msgs, calls);
-    assert_eq!(
-        screen.update(calls[1].clone()),
-        vec![Action::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by: 1 })]
-    );
+    // an arrow steps the bar a line within its range (on another screen: this one's picture is the golden's)
+    let mut stepped = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(stepped.update(calls[1].clone()), vec![Action::DescriptionTop(5)]);
+    assert_eq!(stepped.update(calls[0].clone()), vec![Action::DescriptionTop(4)]);
+    // the wheel is not the box's
+    let wheel = Message::DescriptionScroll(ListScrollCall::Wheel { control: CTL_DESCRIPTION_EDIT, by: 1 });
+    assert_eq!(stepped.update(wheel), vec![]);
 
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     check_snapshot(&mut ui, "campaign_editor_description_scrolled");
+}
+
+#[test]
+fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_box() {
+    theme::load_test_fonts();
+    let mut host = FakeCampaignEditorHost::sample();
+    host.description_top = Some(0);
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let es = screen.snapshot().description_scroll.clone().expect("laid out from the text");
+    assert_eq!(es.lines, ["A three-part Bronze Age campaign."]);
+    assert_eq!((es.scroll.top, es.scroll.thumb), (0, None), "the lines fit: no bar");
+    assert!(es.scroll.shown > 10, "{es:?}");
+    // a long text wraps at word breaks into more lines than the box shows: its bar, its thumb at the top
+    let text: String = (0..60).map(|i| format!("word{i} ")).collect();
+    host.edits.insert(CTL_DESCRIPTION_EDIT, text.clone());
+    let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let es = screen.snapshot().description_scroll.clone().unwrap();
+    assert!(es.lines.len() > 1 && es.lines.concat() == text, "{:?}", es.lines);
+    let text: String = (0..40).map(|i| format!("line {i}\n")).collect();
+    host.edits.insert(CTL_DESCRIPTION_EDIT, text);
+    screen.set_snapshot(Snapshot::read(&mut host));
+    let es = screen.snapshot().description_scroll.clone().unwrap();
+    let thumb = es.scroll.thumb.expect("the bar");
+    assert_eq!(es.scroll.track_top, Some(thumb[1]));
+    // its arrows step the box's value, which the screen lays out again and hands to its model
+    let step = |by| Message::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by });
+    assert_eq!(screen.update(step(1)), vec![Action::DescriptionTop(1)]);
+    let es = screen.snapshot().description_scroll.clone().unwrap();
+    assert_eq!(es.scroll.top, 1);
+    assert!(es.scroll.thumb.unwrap()[1] > thumb[1]);
+    // typing sets the text: the bar back at the top
+    screen.update(Message::DescriptionChanged("short".into()));
+    assert_eq!(screen.snapshot().description_top, Some(0));
+}
+
+#[test]
+fn the_buttons_events_are_their_triggers() {
+    assert_eq!(control_event(4), Some(crate::screens::campaign_editor::EE_SCREENS_CE_SAVE));
+    assert_eq!(control_event(21), Some(crate::screens::campaign_editor::EE_SCREENS_CE_MAIN_SCREEN));
+    assert_eq!(control_event(39), Some(crate::screens::campaign_editor::EE_SCREENS_CE_PASSWORD));
+    assert_eq!(control_event(10), None, "the campaign list's event is its selection's");
 }

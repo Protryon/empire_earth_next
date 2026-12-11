@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::iced_ui::nav::Model;
 use ee_base::plat_core::utf8;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_campaign_editor.txt");
@@ -449,63 +450,154 @@ const KINDS: [u32; 14] = [
     EE_SCREENS_CE_NAME_CHANGED,
 ];
 
+/// The driver with the screen's model beside it: each of the events' calls on form 24's controls goes to the
+/// driver's fakes (which print the golden's lines and answer) and, decoded as the model-backed host decodes it
+/// ([`decode_call`], [`decode_text`], [`decode_put`]), to the model ([`apply`]); after each case the model's lists,
+/// background combo box and edit boxes must hold what the fakes hold (the toolkit-only lines checked on the model).
+struct Shadowed {
+    d: Driver,
+    m: Model,
+}
+
+impl Shadowed {
+    /// The model set to the case's drawn state (the fakes' lists, combo box and edit boxes).
+    fn sync(&mut self) {
+        self.m = Model::default();
+        for (&control, list) in &self.d.lists {
+            let control = if control == COMBO_LIST { continue } else { control };
+            self.m.list_clear(control);
+            for line in &list.data {
+                self.m.list_append(control, line);
+            }
+            if list.has {
+                self.m.list_select(control, list.sel, false);
+            }
+        }
+        let combo = self.d.lists.get(&COMBO_LIST).map(|l| l.data.clone()).unwrap_or_default();
+        self.m.combo_fill(BACKGROUND_COMBO, combo);
+        if self.d.combo != u32::MAX {
+            self.m.combo_select(BACKGROUND_COMBO, self.d.combo);
+        }
+        for (&control, lines) in &self.d.edits {
+            self.m.set_edit_text(control, &lines[0]);
+        }
+    }
+
+    /// Whether the case's controls could be compared (every control of its class this case), and they agree.
+    fn check(&self, case: u32) -> bool {
+        if self
+            .d
+            .types
+            .iter()
+            .zip([&EDITS[..], &LABELS[..], &LISTS[..], &[44][..]])
+            .any(|(t, all)| t.len() != all.len())
+        {
+            return false;
+        }
+        for control in LISTS {
+            let list = self.d.lists.get(&control).cloned().unwrap_or_default();
+            let selected = (list.has && !list.data.is_empty()).then_some(list.sel);
+            let model = self.m.list_selection_checked(control).filter(|_| self.m.list_count(control) > 0);
+            assert_eq!((self.m.list_lines(control), model), (list.data, selected), "case {case} list {control}");
+        }
+        let combo = self.d.lists.get(&COMBO_LIST).map(|l| l.data.clone()).unwrap_or_default();
+        let selected = (self.d.combo != u32::MAX).then_some(self.d.combo);
+        let model = (self.m.combo_lines(BACKGROUND_COMBO), self.m.combo_selection_checked(BACKGROUND_COMBO));
+        assert_eq!(model, (combo, selected), "case {case} combo");
+        for (&control, lines) in &self.d.edits {
+            if lines.len() == 1 {
+                assert_eq!(self.m.edit_text(control), lines[0], "case {case} edit {control}");
+            }
+        }
+        true
+    }
+}
+
+impl CampaignEditorHost for Shadowed {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32) -> u32 {
+        let answer = self.d.call(op, a, b, c);
+        if let Some((control, mut call)) = decode_call(op, a, b) {
+            if let ControlOp::FillBackgrounds { lines, none } = &mut call {
+                *lines = self.d.images.clone();
+                *none = b"S20009".to_vec();
+            }
+            apply(&mut self.m, control, call);
+        }
+        answer
+    }
+    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
+        self.d.text(which, arg)
+    }
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+        let answer = self.d.put_text(which, arg, text);
+        if let Some((control, call)) = decode_put(which, arg, text) {
+            apply(&mut self.m, control, call);
+        }
+        answer
+    }
+}
+
 #[test]
 fn replays_the_cpp_golden() {
     // the driver's text-mode stdout ends its lines CR LF
     let want: Vec<&[u8]> =
         GOLDEN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
-    let mut d = Driver { seed: 5, combo: u32::MAX, ..Driver::default() };
+    let mut s = Shadowed { d: Driver { seed: 5, combo: u32::MAX, ..Driver::default() }, m: Model::default() };
+    let mut checked = 0;
     let mut seen = [0usize; 18];
     for n in 0..2000 {
-        let kind = if d.below(3) == 0 { 14 + d.below(4) } else { d.below(14) };
-        d.out.push(format!("case {n} kind {kind}").into_bytes());
-        d.state();
+        let kind = if s.d.below(3) == 0 { 14 + s.d.below(4) } else { s.d.below(14) };
+        s.d.out.push(format!("case {n} kind {kind}").into_bytes());
+        s.d.state();
+        s.sync();
         match kind {
             0..=13 => {
-                let r = dispatch(&mut d, KINDS[kind as usize]).unwrap();
-                d.says(format!("result {r}"));
+                let r = dispatch(&mut s, KINDS[kind as usize]).unwrap();
+                s.d.says(format!("result {r}"));
             }
             14 | 15 => {
-                if !d.questions.is_empty() {
-                    let i = d.below(d.questions.len() as u32) as usize;
-                    let (yes, no) = d.questions[i];
-                    d.questions.clear();
+                if !s.d.questions.is_empty() {
+                    let i = s.d.below(s.d.questions.len() as u32) as usize;
+                    let (yes, no) = s.d.questions[i];
+                    s.d.questions.clear();
                     let f = if kind == 14 { Some(yes) } else { no };
-                    d.says(format!("answer {i} 24 {}", f.is_some() as u8));
+                    s.d.says(format!("answer {i} 24 {}", f.is_some() as u8));
                     if let Some(code) = f {
-                        dispatch(&mut d, code).unwrap();
+                        dispatch(&mut s, code).unwrap();
                     }
                 }
             }
             16 => {
-                if !d.messages.is_empty() {
-                    let i = d.below(d.messages.len() as u32) as usize;
-                    let callback = d.messages.remove(i);
-                    d.says(format!("closemessage {i} null {}", callback as u8));
+                if !s.d.messages.is_empty() {
+                    let i = s.d.below(s.d.messages.len() as u32) as usize;
+                    let callback = s.d.messages.remove(i);
+                    s.d.says(format!("closemessage {i} null {}", callback as u8));
                     if callback {
                         // (EEScreensNoCustomCampaigns: the custom campaign form's close, gUserInterface->CloseForm)
-                        d.line(b"closeform null");
+                        s.d.line(b"closeform null");
                     }
                 }
             }
             _ => {
-                for code in std::mem::take(&mut d.posted) {
-                    let r = dispatch(&mut d, code).unwrap();
-                    d.says(format!("posted result {r}"));
+                for code in std::mem::take(&mut s.d.posted) {
+                    let r = dispatch(&mut s, code).unwrap();
+                    s.d.says(format!("posted result {r}"));
                 }
             }
         }
-        if d.questions.len() > 4 {
-            d.questions.remove(0);
+        if s.d.questions.len() > 4 {
+            s.d.questions.remove(0);
         }
-        if d.messages.len() > 4 {
-            d.messages.remove(0);
+        if s.d.messages.len() > 4 {
+            s.d.messages.remove(0);
         }
+        checked += s.check(n) as usize;
         seen[kind as usize] += 1;
     }
-    for (i, (got, want)) in d.out.iter().zip(&want).enumerate() {
+    for (i, (got, want)) in s.d.out.iter().zip(&want).enumerate() {
         assert_eq!(String::from_utf8_lossy(got), String::from_utf8_lossy(want), "line {i}");
     }
-    assert_eq!(d.out.len(), want.len());
+    assert_eq!(s.d.out.len(), want.len());
     assert!(seen.iter().all(|&s| s > 30), "{seen:?}");
+    assert!(checked > 400, "{checked} cases checked against the model");
 }

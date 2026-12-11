@@ -342,3 +342,32 @@ fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
     assert_eq!(control_event(ScreenId::Campaign, 9), Some(EE_SCREENS_PC_BACK));
     assert_eq!(event_control(ScreenId::Campaign, EE_SCREENS_SP_LOAD_GAME), Some(8));
 }
+
+#[test]
+fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
+    use crate::screens::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
+    assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));
+    assert!(covers(24));
+    assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(EE_SCREENS_CE_NEW));
+    assert_eq!(event_control(ScreenId::CampaignEditor, EE_SCREENS_CE_MAIN_SCREEN), Some(21));
+    let mut m = Model::default();
+    // the description's bar: scrolled, then back at the top when its text is set
+    m.set_edit_top(11, 6);
+    assert_eq!(m.edit_top(11), 6);
+    m.set_edit_text(11, b"text");
+    assert_eq!(m.edit_top(11), 0);
+    // a list's selection cleared; the fixture's view of the lists
+    m.list_append(10, b"a");
+    m.list_append(10, b"b");
+    m.list_select(10, 1, false);
+    m.list_append(14, b"x");
+    assert_eq!(m.list_view(), vec![(10, Some(1), vec![b"a".to_vec(), b"b".to_vec()]), (14, None, vec![b"x".to_vec()])]);
+    m.list_clear_selection(10);
+    assert_eq!(m.list_selection_checked(10), None);
+    // a file combo box refilled, a line put first
+    m.combo_fill(44, vec![b"b.jpg".to_vec()]);
+    m.combo_insert(44, b"<NONE>", 0);
+    m.combo_insert(44, b"z.jpg", 9);
+    assert_eq!(m.combo_lines(44), vec![b"<NONE>".to_vec(), b"b.jpg".to_vec(), b"z.jpg".to_vec()]);
+    assert_eq!(m.combo_selection_checked(44), None);
+}

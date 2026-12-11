@@ -1,6 +1,6 @@
 //! The game screens' host calls that were the original's dispatcher chain under `ee_screenscpp_call`
 //! (`UI Events/EEScreens.cpp`: `EEScreensHotKeyCall`, `_ChatCall`, `_MainGameCall`, `_CameraCall`, `_DiplomacyCall`,
-//! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, `_DebugSoundCall`, `_CampaignEditorCall`, and the root's
+//! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, `_DebugSoundCall`, and the root's
 //! multi-statement cases) in Rust over one-statement C++ shims (UI lane round 9; the shims are `ee_screenscpp_sc_*`
 //! in `EEScreens.cpp`). `game_calls_more.rs` asks [`call`] for the ops it does not have.
 
@@ -8,9 +8,6 @@ use crate::screens::camera::{
     EE_SCREENS_GAME_CAM_CHANGED, EE_SCREENS_GAME_CAM_COS, EE_SCREENS_GAME_CAM_FREEZE,
     EE_SCREENS_GAME_CAM_MOUSE_PRESENT, EE_SCREENS_GAME_CAM_MOUSE_VALUE, EE_SCREENS_GAME_CAM_RESET_ZOOM,
     EE_SCREENS_GAME_CAM_REVOLVE, EE_SCREENS_GAME_CAM_ROTATE, EE_SCREENS_GAME_CAM_SCROLL, EE_SCREENS_GAME_CAM_SET_ZOOM,
-};
-use crate::screens::campaign_editor::{
-    EE_SCREENS_CE_IS_EDIT, EE_SCREENS_CE_IS_LABEL, EE_SCREENS_CE_IS_LIST, EE_SCREENS_OP_CE_IS,
 };
 use crate::screens::chat::{EE_SCREENS_GAME_CL_UNPAUSE, EE_SCREENS_OP_CH_MOUSE_INSIDE};
 use crate::screens::civ_choice::EE_SCREENS_GAME_PDCS_PAUSE;
@@ -239,15 +236,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         EE_SCREENS_GAME_DSU_VOLUME => {
             c.sc_dsu_volume(float(a));
             0
-        }
-        // the campaign editor's (campaign_editor.rs): control a's kind
-        EE_SCREENS_OP_CE_IS => {
-            (match b {
-                EE_SCREENS_CE_IS_EDIT => c.sc_ce_is_edit(form, a),
-                EE_SCREENS_CE_IS_LABEL => c.sc_ce_is_label(form, a),
-                EE_SCREENS_CE_IS_LIST => c.sc_ce_is_list(form, a),
-                _ => c.sc_ce_is_combo(form, a),
-            }) as u32
         }
         // the root's (menus.rs, lobby_form.rs)
         EE_SCREENS_GAME_SINGLE | EE_SCREENS_GAME_MULTI => {
@@ -514,11 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn the_campaign_editors_kinds_and_the_rest_are_one_call_each() {
-        let mut f = Fake::default();
-        f.answer("sc_ce_is_combo", &[1]);
-        assert_eq!(run(&mut f, EE_SCREENS_OP_CE_IS, 4, 99, 0), Some(1));
-        assert_eq!(run(&mut f, EE_SCREENS_OP_CE_IS, 4, EE_SCREENS_CE_IS_LIST, 0), Some(0));
+    fn the_rest_are_one_call_each() {
         for op in [
             EE_SCREENS_GAME_HK_UPDATE_SELECTION,
             EE_SCREENS_GAME_HK_RESET_SAVED,

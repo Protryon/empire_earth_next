@@ -326,6 +326,11 @@ fn poll(dir: &str, last: &mut u64) {
                 out.push_str(&format!("check {i} {}\n", checked as u32));
             }
         }
+        // a model-backed form's list boxes (the campaign editor's: its screen model's), as the toolkit's lists' lines
+        for (i, sel, lines) in crate::iced_ui::fixture_nav_lists(form_id as u32).unwrap_or_default() {
+            out.push_str(&format!("list {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+            out.push_str(&text::lines(&lines));
+        }
         // the settings form's too (iced_ui::fixture_settings_view), and its sliders' values
         if let Some(view) = crate::iced_ui::fixture_settings_view(form_id as u32) {
             for (i, sel, lines) in view.combos {
@@ -563,6 +568,7 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
         "mcheck" => Some(crate::iced_ui::FixtureAct::Check(c != 0)),
         "mclick" => Some(crate::iced_ui::FixtureAct::Click),
         "mrange" => Some(crate::iced_ui::FixtureAct::Range(c as i32)),
+        "medit" => u32::try_from(c).ok().map(crate::iced_ui::FixtureAct::Number),
         _ => None,
     } {
         if crate::iced_ui::fixture_model_act(a as u32, b as u32, act) {
@@ -658,6 +664,7 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
                 | "mcheck"
                 | "mclick"
                 | "mrange"
+                | "medit"
         )
         && !crate::iced_ui::lobby_covered()
 }

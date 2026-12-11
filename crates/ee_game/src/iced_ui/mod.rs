@@ -686,6 +686,7 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::Campaign
         | ScreenId::CustomCampaign
         | ScreenId::CampaignScenario
+        | ScreenId::CampaignEditor
         | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         // its events set it while it is open (silent in a game)
@@ -761,23 +762,48 @@ pub(crate) fn fixture_lobby_view(form: u32) -> Option<LobbyFixtureView> {
 /// The fixture's combo boxes (index, selection, lines) and check boxes (index, checked) of the lobby's form.
 pub(crate) type LobbyFixtureView = crate::screens::lobby_model::FixtureView;
 
-/// The fixture's model-backed commands: a control's line picked, checked (a radio button: clicked), clicked or set to
-/// a value (a slider).
+/// The fixture's model-backed commands: a control's line picked, checked (a radio button: clicked), clicked, set to
+/// a value (a slider) or given a number as its text (an edit box).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FixtureAct {
     Pick(u32),
     Check(bool),
     Click,
     Range(i32),
+    Number(u32),
+}
+
+/// The list boxes of model-backed form `form` when it is the top screen of all and its model keeps them (the
+/// campaign editor's): each control's selection, if it has one, and lines (the fixture's `list` lines).
+pub(crate) fn fixture_nav_lists(form: u32) -> Option<Vec<(u32, Option<u32>, Vec<Vec<u8>>)>> {
+    if nav_top_form() != Some(form) {
+        return None;
+    }
+    mailbox(|m| m.nav.model_of(form).map(|model| model.list_view()))
 }
 
 /// The fixture's act on control `control` of model-backed form `form` (the lobby's or the settings form's), queued for
-/// the UI thread as the screen's action -> whether `form` is the top screen of all and has such a control.
+/// the UI thread as the screen's action, or on the campaign editor's model as the toolkit's list and edit box took the
+/// fixture's `lselect` and `editnum` -> whether `form` is the top screen of all and has such a control.
 pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> bool {
     use crate::screens::lobby_model::LobbyAct;
     use crate::screens::settings_model::{Kind, SettingsAct};
     if nav_top_form() != Some(form) {
         return false;
+    }
+    if form == FORM_CAMPAIGN_EDITOR {
+        return match act {
+            // `ChangeSelection(line, true, ..)`: the list's event fires when the selection changed
+            FixtureAct::Pick(line) => {
+                let lines = mailbox(|m| m.nav.model_of(form).map(|model| model.list_count(control))).unwrap_or(0);
+                line < lines && nav_list_select(ScreenId::CampaignEditor, control, line)
+            }
+            FixtureAct::Number(n) => {
+                mailbox(|m| m.nav.model_of(form).map(|model| model.set_edit_text(control, n.to_string().as_bytes())))
+                    .is_some()
+            }
+            _ => false,
+        };
     }
     let action: actions::SetupAction = match form {
         FORM_RANDOM_MAP => {
@@ -785,7 +811,7 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
                 FixtureAct::Pick(line) => LobbyAct::Pick(line),
                 FixtureAct::Check(checked) => LobbyAct::Check(checked),
                 FixtureAct::Click => LobbyAct::Click,
-                FixtureAct::Range(_) => return false,
+                FixtureAct::Range(_) | FixtureAct::Number(_) => return false,
             };
             actions::SetupAction::LobbyAct { control, act }
         }
@@ -798,6 +824,7 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
                 FixtureAct::Check(checked) => SettingsAct::Check(checked),
                 FixtureAct::Click => SettingsAct::Click,
                 FixtureAct::Range(value) => SettingsAct::Range(value),
+                FixtureAct::Number(_) => return false,
             };
             actions::SetupAction::SettingsAct { control, act }
         }

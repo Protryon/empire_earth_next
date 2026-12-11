@@ -5,6 +5,7 @@
 //! ops before the C++ host). The form keeps no state of its own; the original's `dynamic_cast` checks are the
 //! host's [`EE_SCREENS_OP_CE_IS`], asked before each control's read or write, as the original asked them.
 
+use crate::iced_ui::nav::Model;
 use crate::screens::custom_campaign::{
     EE_SCREENS_OP_FORM_LIST_COUNT, EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
 };
@@ -137,7 +138,9 @@ pub const EE_SCREENS_CE_ASK_EDITOR: u32 = 3;
 pub const EE_SCREENS_CE_ASK_DELETE: u32 = 4;
 
 // the form's controls (ee/EEUIManager.h EECampaignEditorControl) and strings (ee/EEStringIDs.h)
-const FORM: u32 = 24;
+/// The editor's form id (`dbuiforms` `campaign_editor_form`): the screen's identity, its form never made.
+pub(crate) const FORM_CAMPAIGN_EDITOR: u32 = 24;
+const FORM: u32 = FORM_CAMPAIGN_EDITOR;
 const NAME_EDIT: u32 = 2;
 const AUTHOR_EDIT: u32 = 3;
 const EMAIL_EDIT: u32 = 7;
@@ -150,7 +153,7 @@ const EMAIL_LABEL: u32 = 26;
 const DESCRIPTION_LABEL: u32 = 27;
 const PASSWORD_EDIT: u32 = 35;
 const SCENARIOS_LIST: u32 = 40;
-const BACKGROUND_COMBO: u32 = 44;
+pub(crate) const BACKGROUND_COMBO: u32 = 44;
 const BACKGROUND_LABEL: u32 = 45;
 const CIVILIZATION_EDIT: u32 = 47;
 const CIVILIZATION_LABEL: u32 = 48;
@@ -161,6 +164,234 @@ const IDS_SELECT_CAMPAIGN_FIRST: u32 = 7208;
 const IDS_DELETE_SELECTED_FILE: u32 = 10013;
 const IDS_PLEASE_WAIT: u32 = 31842;
 const NONE: u32 = u32::MAX;
+
+/// The class of the editor's control `control` as its form row made it (an `EE_SCREENS_CE_IS_*`), `None` for the
+/// controls the events never ask about: what the original's `dynamic_cast` found on the form.
+pub(crate) fn control_kind(control: u32) -> Option<u32> {
+    match control {
+        NAME_EDIT | AUTHOR_EDIT | EMAIL_EDIT | DESCRIPTION_EDIT | PASSWORD_EDIT | CIVILIZATION_EDIT => {
+            Some(EE_SCREENS_CE_IS_EDIT)
+        }
+        AUTHOR_LABEL | EMAIL_LABEL | DESCRIPTION_LABEL | BACKGROUND_LABEL | CIVILIZATION_LABEL => {
+            Some(EE_SCREENS_CE_IS_LABEL)
+        }
+        FILE_LIST | AVAILABLE_LIST | ASSETS_LIST | SCENARIOS_LIST => Some(EE_SCREENS_CE_IS_LIST),
+        BACKGROUND_COMBO => Some(EE_SCREENS_CE_IS_COMBO),
+        _ => None,
+    }
+}
+
+/// The most characters a single-line edit box of the editor takes (`dbuicontrols` `mMaxChars`: 50 for each).
+const EDIT_MAX_CHARS: usize = 50;
+
+/// The text edit box `control` holds once `text` is set into it (`UIEditBox::SetText`): a single-line box its first
+/// [`EDIT_MAX_CHARS`] characters, the multi-line description its text with each tab four spaces and no carriage
+/// return (the lines it wraps, joined: its `GetAllText`).
+pub(crate) fn edit_box_text(control: u32, text: &[u8]) -> Vec<u8> {
+    let text = &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())];
+    if control == DESCRIPTION_EDIT {
+        let mut out = Vec::with_capacity(text.len());
+        for &b in text {
+            match b {
+                b'\r' => {}
+                b'\t' => out.extend_from_slice(b"    "),
+                _ => out.push(b),
+            }
+        }
+        return out;
+    }
+    let terminated = ee_ui::text::from_bytes(text);
+    let end = ee_ui::text::offset(&ee_ui::text::Platform, &terminated, EDIT_MAX_CHARS);
+    text[..end].to_vec()
+}
+
+/// The background combo box's lines from the scenarios' folder's file names (`UIFileComboBox::CreateEntries(1)`):
+/// the names that end in `.jpg` or `.JPG` (exactly; a name no longer than its extension matches none), whole, each
+/// put where the list's sorted insert puts it (`std::lower_bound` with the case folded: before the lines equal to it).
+pub(crate) fn background_lines(names: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    for name in names {
+        let matches = name.len() >= 4 && matches!(&name[name.len() - 4..], b".jpg" | b".JPG");
+        if matches {
+            let at = lines.partition_point(|line| {
+                crate::screens::civ_list::compare_no_case(line, &name) == std::cmp::Ordering::Less
+            });
+            lines.insert(at, name);
+        }
+    }
+    lines
+}
+
+/// The lines of an [`EE_SCREENS_TEXT_CE_APPEND`] text: each ended by a 0 byte (a last one without its 0 is not one).
+pub(crate) fn appended_lines(text: &[u8]) -> Vec<&[u8]> {
+    let mut lines: Vec<&[u8]> = text.split(|&b| b == 0).collect();
+    lines.pop();
+    lines
+}
+
+/// A call of the editor's events on one of its form's controls, typed: what the toolkit's control did, done on the
+/// screen's model (`iced_ui::nav::Model`, form 24 never being made). [`decode_call`], [`decode_text`] and
+/// [`decode_put`] read it from the host's ops; [`apply`] does it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ControlOp<'a> {
+    /// `dynamic_cast` to an `EE_SCREENS_CE_IS_*` class
+    IsKind(u32),
+    /// the background combo box made again from the scenarios' pictures (`lines`), its "none" line (`none`) put
+    /// first and selected: the open's set-up and a background that is no file (the host lists the files)
+    FillBackgrounds {
+        lines: Vec<Vec<u8>>,
+        none: Vec<u8>,
+    },
+    /// a list box's `GetCurrentSelection` when it succeeds (`u32::MAX` otherwise), its line count and a line
+    ListSelected,
+    ListCount,
+    ListLine(u32),
+    /// `AppendStringArray`: the texts, each ended by a 0 byte
+    ListAppend(&'a [u8]),
+    /// `ChangeSelectionIndex(line, false, ..)`: no event
+    ListSelect(u32),
+    ListClearSelection,
+    ListClear,
+    /// a combo box's selection (`u32::MAX` for none), line count, line and `SetCurrentSelection`
+    ComboSelection,
+    ComboCount,
+    ComboLine(u32),
+    ComboSelect(u32),
+    /// the combo box's line `index` equals the text with the case folded (`EqualsIgnoreCase`)
+    ComboEquals(u32, &'a [u8]),
+    /// an entity group's `Enable` / `Disable`
+    Group(bool),
+    /// an edit box's text and `SetText`, a label's `SetText`
+    EditText,
+    SetEditText(&'a [u8]),
+    SetLabel(&'a [u8]),
+}
+
+/// The answer of a [`ControlOp`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ControlAnswer {
+    Value(u32),
+    Text(Vec<u8>),
+}
+
+impl ControlAnswer {
+    pub(crate) fn value(self) -> u32 {
+        match self {
+            ControlAnswer::Value(v) => v,
+            ControlAnswer::Text(_) => 0,
+        }
+    }
+    pub(crate) fn text(self) -> Vec<u8> {
+        match self {
+            ControlAnswer::Text(t) => t,
+            ControlAnswer::Value(_) => Vec::new(),
+        }
+    }
+}
+
+/// The host call `op` (a, b) as a call on one of the form's controls: `(control, call)`; `None` for the editor's
+/// model's and the host's other calls.
+pub(crate) fn decode_call(op: u32, a: u32, b: u32) -> Option<(u32, ControlOp<'static>)> {
+    Some(match op {
+        EE_SCREENS_OP_CE_IS => (a, ControlOp::IsKind(b)),
+        EE_SCREENS_GAME_CE_OPEN | EE_SCREENS_OP_CE_BG_NONE => {
+            (a, ControlOp::FillBackgrounds { lines: Vec::new(), none: Vec::new() })
+        }
+        EE_SCREENS_OP_FORM_LIST_SELECTED => (b, ControlOp::ListSelected),
+        EE_SCREENS_OP_FORM_LIST_COUNT => (b, ControlOp::ListCount),
+        EE_SCREENS_OP_CE_LIST_SELECT => (a, ControlOp::ListSelect(b)),
+        EE_SCREENS_OP_CE_CLEAR_SELECTION => (a, ControlOp::ListClearSelection),
+        EE_SCREENS_OP_LIST_CLEAR => (a, ControlOp::ListClear),
+        EE_SCREENS_OP_CE_COMBO_SELECTION => (a, ControlOp::ComboSelection),
+        EE_SCREENS_OP_CE_COMBO_COUNT => (a, ControlOp::ComboCount),
+        EE_SCREENS_OP_COMBO_SELECT => (a, ControlOp::ComboSelect(b)),
+        EE_SCREENS_OP_GROUP => (a, ControlOp::Group(b != 0)),
+        _ => return None,
+    })
+}
+
+/// The host text `which` (arg) as a read of one of the form's controls; `None` for the model's and the host's.
+pub(crate) fn decode_text(which: u32, arg: u32) -> Option<(u32, ControlOp<'static>)> {
+    Some(match which {
+        EE_SCREENS_TEXT_EDIT | EE_SCREENS_TEXT_CE_ALL_TEXT => (arg, ControlOp::EditText),
+        EE_SCREENS_TEXT_LIST_DATA => (arg >> 16, ControlOp::ListLine(arg & 0xffff)),
+        EE_SCREENS_TEXT_COMBO_DATA => (arg >> 16, ControlOp::ComboLine(arg & 0xffff)),
+        _ => return None,
+    })
+}
+
+/// The host put `which` (arg, text) as a write to one of the form's controls; `None` for the model's and the host's.
+pub(crate) fn decode_put(which: u32, arg: u32, text: &[u8]) -> Option<(u32, ControlOp<'_>)> {
+    Some(match which {
+        EE_SCREENS_TEXT_EDIT => (arg, ControlOp::SetEditText(text)),
+        EE_SCREENS_TEXT_LABEL => (arg, ControlOp::SetLabel(text)),
+        EE_SCREENS_TEXT_CE_APPEND => (arg, ControlOp::ListAppend(text)),
+        EE_SCREENS_TEXT_CE_BG_EQUALS => (BACKGROUND_COMBO, ControlOp::ComboEquals(arg, text)),
+        _ => return None,
+    })
+}
+
+/// `call` on control `control` of the editor's model `m`.
+pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> ControlAnswer {
+    use ControlAnswer::{Text, Value};
+    match call {
+        ControlOp::IsKind(kind) => Value((control_kind(control) == Some(kind)) as u32),
+        ControlOp::FillBackgrounds { lines, none } => {
+            m.combo_fill(control, lines);
+            m.combo_insert(control, &none, 0);
+            m.combo_select(control, 0);
+            Value(0)
+        }
+        ControlOp::ListSelected => {
+            Value(m.list_selection_checked(control).filter(|_| m.list_count(control) > 0).unwrap_or(NONE))
+        }
+        ControlOp::ListCount => Value(m.list_count(control)),
+        ControlOp::ListLine(line) => Text(m.list_line(control, line)),
+        ControlOp::ListAppend(text) => {
+            for line in appended_lines(text) {
+                m.list_append(control, line);
+            }
+            Value(0)
+        }
+        ControlOp::ListSelect(line) => {
+            m.list_select(control, line, false);
+            Value(0)
+        }
+        ControlOp::ListClearSelection => {
+            m.list_clear_selection(control);
+            Value(0)
+        }
+        ControlOp::ListClear => {
+            m.list_clear(control);
+            Value(0)
+        }
+        ControlOp::ComboSelection => Value(m.combo_selection_checked(control).unwrap_or(NONE)),
+        ControlOp::ComboCount => Value(m.combo_lines(control).len() as u32),
+        ControlOp::ComboLine(line) => Text(m.combo_lines(control).get(line as usize).cloned().unwrap_or_default()),
+        ControlOp::ComboSelect(line) => {
+            // (no event hangs on the background combo box)
+            m.combo_select(control, line);
+            Value(0)
+        }
+        ControlOp::ComboEquals(line, text) => {
+            let line = m.combo_lines(control).get(line as usize).cloned().unwrap_or_default();
+            Value((crate::screens::civ_list::compare_no_case(&line, text) == std::cmp::Ordering::Equal) as u32)
+        }
+        ControlOp::Group(enabled) => {
+            m.set_group_enabled(control, enabled);
+            Value(0)
+        }
+        ControlOp::EditText => Text(m.edit_text(control)),
+        ControlOp::SetEditText(text) => {
+            m.set_edit_text(control, &edit_box_text(control, text));
+            Value(0)
+        }
+        ControlOp::SetLabel(text) => {
+            m.set_label(control, text);
+            Value(0)
+        }
+    }
+}
 
 /// The toolkit's and the model's calls, on the event's form. Texts are the game's UTF-8 bytes.
 pub trait CampaignEditorHost {
@@ -657,5 +888,68 @@ mod tests {
         assert_eq!(event_for_control(200), EE_SCREENS_CE_PASSWORD);
         assert_eq!(event_for_control(201), EE_SCREENS_CE_PASSWORD);
         assert_eq!(event_for_control(203), 0);
+    }
+
+    #[test]
+    fn the_forms_controls_are_of_their_rows_classes() {
+        assert_eq!(control_kind(NAME_EDIT), Some(EE_SCREENS_CE_IS_EDIT));
+        assert_eq!(control_kind(DESCRIPTION_EDIT), Some(EE_SCREENS_CE_IS_EDIT));
+        assert_eq!(control_kind(CIVILIZATION_LABEL), Some(EE_SCREENS_CE_IS_LABEL));
+        assert_eq!(control_kind(SCENARIOS_LIST), Some(EE_SCREENS_CE_IS_LIST));
+        assert_eq!(control_kind(BACKGROUND_COMBO), Some(EE_SCREENS_CE_IS_COMBO));
+        assert_eq!(control_kind(20), None);
+    }
+
+    #[test]
+    fn the_backgrounds_are_the_jpg_files_sorted_as_the_list_inserts_them() {
+        let names = ["b.jpg", "A.JPG", "c.Jpg", "x.txt", ".jpg", "jpg", "a.jpg", "B.jpg"];
+        let lines = background_lines(names.iter().map(|n| n.as_bytes().to_vec()).collect());
+        let lines: Vec<String> = lines.into_iter().map(|l| String::from_utf8(l).unwrap()).collect();
+        // case folded; an equal one goes before those already there (`lower_bound`)
+        assert_eq!(lines, [".jpg", "a.jpg", "A.JPG", "B.jpg", "b.jpg"]);
+    }
+
+    #[test]
+    fn the_edit_boxes_hold_what_set_text_leaves() {
+        let long = "x".repeat(60);
+        assert_eq!(edit_box_text(NAME_EDIT, long.as_bytes()).len(), 50);
+        assert_eq!(edit_box_text(NAME_EDIT, "é".repeat(60).as_bytes()).len(), 100, "characters, not bytes");
+        assert_eq!(edit_box_text(DESCRIPTION_EDIT, long.as_bytes()).len(), 60, "no limit on the description");
+        assert_eq!(edit_box_text(DESCRIPTION_EDIT, b"a\r\nb\tc"), b"a\nb    c");
+        assert_eq!(edit_box_text(AUTHOR_EDIT, b"a\0b"), b"a");
+    }
+
+    #[test]
+    fn the_hosts_ops_decode_to_calls_on_the_model() {
+        let mut m = Model::default();
+        let (c, call) = decode_put(EE_SCREENS_TEXT_CE_APPEND, AVAILABLE_LIST, b"Scen1\0Scen2\0tail").unwrap();
+        apply(&mut m, c, call);
+        assert_eq!(m.list_lines(AVAILABLE_LIST), [b"Scen1".to_vec(), b"Scen2".to_vec()]);
+        let (c, call) = decode_call(EE_SCREENS_OP_FORM_LIST_SELECTED, 0, AVAILABLE_LIST).unwrap();
+        assert_eq!(apply(&mut m, c, call).value(), NONE);
+        let (c, call) = decode_call(EE_SCREENS_OP_CE_LIST_SELECT, AVAILABLE_LIST, 9).unwrap();
+        apply(&mut m, c, call);
+        let (c, call) = decode_call(EE_SCREENS_OP_FORM_LIST_SELECTED, 0, AVAILABLE_LIST).unwrap();
+        assert_eq!(apply(&mut m, c, call).value(), 1, "past the end: the last line");
+        let (c, call) = decode_text(EE_SCREENS_TEXT_LIST_DATA, AVAILABLE_LIST << 16 | 1).unwrap();
+        assert_eq!(apply(&mut m, c, call).text(), b"Scen2");
+        let (c, mut call) = decode_call(EE_SCREENS_GAME_CE_OPEN, BACKGROUND_COMBO, 0).unwrap();
+        if let ControlOp::FillBackgrounds { lines, none } = &mut call {
+            *lines = vec![b"rome.jpg".to_vec()];
+            *none = b"<NONE>".to_vec();
+        }
+        apply(&mut m, c, call);
+        assert_eq!(m.combo_lines(BACKGROUND_COMBO), [b"<NONE>".to_vec(), b"rome.jpg".to_vec()]);
+        assert_eq!(m.combo_selection_checked(BACKGROUND_COMBO), Some(0));
+        let (c, call) = decode_put(EE_SCREENS_TEXT_CE_BG_EQUALS, 1, b"ROME.JPG").unwrap();
+        assert_eq!(apply(&mut m, c, call).value(), 1);
+        let (c, call) = decode_call(EE_SCREENS_OP_CE_IS, PASSWORD_EDIT, EE_SCREENS_CE_IS_LIST).unwrap();
+        assert_eq!(apply(&mut m, c, call).value(), 0);
+        let (c, call) = decode_put(EE_SCREENS_TEXT_EDIT, NAME_EDIT, b"Odyssey").unwrap();
+        apply(&mut m, c, call);
+        let (c, call) = decode_text(EE_SCREENS_TEXT_CE_ALL_TEXT, NAME_EDIT).unwrap();
+        assert_eq!(apply(&mut m, c, call).text(), b"Odyssey");
+        assert_eq!(decode_call(EE_SCREENS_GAME_CE_SAVE, 0, 0), None, "the editor's model's");
+        assert_eq!(decode_text(EE_SCREENS_TEXT_STRING, 7), None, "the host's");
     }
 }
