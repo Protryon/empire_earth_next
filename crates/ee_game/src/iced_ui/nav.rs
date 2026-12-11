@@ -123,7 +123,7 @@ impl Nav {
             .iter()
             .filter(|e| toolkit.starts_with(&e.under) && toolkit[e.under.len()..].iter().all(|&f| !covers(f)))
             .map(|e| (e.screen, e.under.len()))
-            .last()
+            .next_back()
             .into_iter()
             .collect()
     }
