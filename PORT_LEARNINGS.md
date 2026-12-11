@@ -47083,6 +47083,38 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   LAN sequences (golden_lanobj Control 1 and 2, golden_stagingobj's create dialog runs) end where the dialog is
   asked, and the continuations have their own tests over the golden's ops (LAN-reachable code: no golden needed).
 
+## R4 step 5, part 3: the effects' draw lists; render_compare's iced pins; the one-row strip (r4dl, 2026-12-11)
+
+- **A call API with interleaved reads becomes a list by answering the reads from a snapshot that follows the list's
+  own writes.** The effects read the scene while drawing (`get_fog` before turning the fog off, `get_alpha_ref` to
+  restore it, `fog_factor` whose call also turns the fog off, the camera). `DrawList` answers them from a
+  `SceneReads` taken before the draw (the renderer's `SceneState`, the camera, the lighting inputs) and applies its
+  own state changes to that copy as it records them, a lighting set-up's included (`lighting::lighting`'s ops on the
+  copy), so a getter after a setter sees what the rasterizer would have held. The fog factor is computed as the game
+  computes it (`picker::fog_factor`: the fog's range and the camera inverse's second row).
+- **Keep the pins by replaying, not by re-deriving.** The test helper is the replay into `LogRaster`: the list's
+  items go through the same trait calls in the same order, so every kind's pinned lines stay byte-identical without
+  touching a test. `LogRaster`'s fixed answers (its fog value, its getters) become the snapshot's (`scene_reads`;
+  `FogAnswer::Fixed` only under `cfg(test)`).
+- **A scene that calls back into another scene's draw needs a list per segment.** The shadows' scene draws the
+  effects between its states and its alpha restore, the terrain scene draws the terrain and the ground effects
+  between its runs of states: each segment is its own list, replayed before the call that follows it (a list without
+  reads records state changes only).
+- **Census heuristics see trait and inherent signatures alike.** A `kind: u32` parameter on the list's `sprite`
+  counted as an integer dispatch (`crust_int_dispatch` +1); the fix is the type (`SpriteKind`), not a new name.
+- **Pin the iced screens off for renderer comparisons.** Since iced Phase 3 turned every `ui_iced` switch on, the
+  references (taken with the old HUD and editor) differed 0.5-17.9% in the UI regions; `render_compare` now pins the
+  in-game screens off unless `--iced`. With the HUD pinned off, `extended`'s `ui-world2d` box select still does not
+  settle on A or B (selection empty, lasso of 5): not the renderer's, left for the iced lane.
+- **The one-row strip is not B-only and not a sampler state.** With `origin/rust` (r4ds merged) as A, the strip
+  (row 814, x 0..241: one HUD image row in one of two variants, the same on every shot of a session whatever the
+  camera) shows in 3 of 6 `core` sessions of A, so it came in with r4ds' era, not with this branch. A throw-away
+  build logged every GX stage-state write and each textured 2D draw's sampler: a strip session and a clean one draw
+  every HUD texture clamped with the same filters, and the HUD blits always sample clamped (`blit_draw`), so the GX
+  device's stage states are ruled out; the world (z mask, frame viewport, scissor) is ruled out by the content being
+  fixed across camera positions. Left: the old UI's own composition at session start (two HUD images sharing the
+  edge row, their order or a dirty-rectangle redraw at the first frames).
+
 ## The lobby's waits asked: a join as a state machine, the pending join, boxes shown (p3-6d, 2026-12-11)
 
 - Problem: LanLogic's `JoinGame` looped around three nested loops (the password dialog, the connect's and the

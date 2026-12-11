@@ -115,6 +115,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_pitch,
     batch_draw,
     can_modulate_alpha,
+    lighting_inputs: super::render_object::lighting_inputs,
 };
 
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
