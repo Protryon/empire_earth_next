@@ -223,6 +223,9 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None, vi
     which tools/iced_compare.py checks against the milestone's expected view on both runs)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form} for {name}', 60)
     time.sleep(0.5)
+    # frames drawn after the iced screens took this state (a loaded machine presented the in-game load screen at the
+    # confirm dialog's capture, the closed civilization builder's pictures at gameplay's)
+    wait_iced_synced(g, f'{name}: the iced screens drawn')
     pixels = fixture_driver.capture_frame(g, name)
     if differ is not None:
         before = (g.out / f'{differ}.bmp').read_bytes()
