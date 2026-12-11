@@ -1287,7 +1287,15 @@ impl EeWonLogic {
             return;
         }
         self.init_status(Res::LobbyContainer_InitStart_String, None, false, 1);
-        self.op0(Op::RunDnsTest);
+        // TEST ONLY: the test profile never looks the master servers up (the WON servers are gone, and whether a
+        // lookup fails, or how late, depends on the machine's network): the lookup fails at once, so every run's
+        // lobby opens on Init Failed (the frozen references' state). The fixture's `woninternet 1` completes the
+        // initialization instead.
+        if cfg!(feature = "test_profile") {
+            self.set_error(2, Desc::Res(Res::LobbyContainer_DNSLookupFailed_String));
+        } else {
+            self.op0(Op::RunDnsTest);
+        }
     }
 
     fn start_directory_query(&self) {

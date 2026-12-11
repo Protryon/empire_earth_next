@@ -300,6 +300,9 @@ pub(super) struct Mailbox {
     /// fixture's `iced_drawn` line: a capture can wait for a frame that drew its screen)
     pub(super) drawn: Vec<ScreenId>,
     pub(super) drawn_frames: u64,
+    /// from the graphics thread: its last frame showed the top screen's help banner (its help delay passed; the
+    /// fixture's `iced_help` line: a capture can wait for the banner, as the toolkit's capture shows it)
+    pub(super) help_shown: bool,
     /// from the top screen: a widget (a text input) held the keyboard focus after its last frame, so the keys are
     /// its, not the game's
     pub(super) text_focused: bool,

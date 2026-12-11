@@ -723,6 +723,85 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - `gates.sh`: GATES PASS (tour; ai-game `alive_computers [2, 3]`, classic_lua for both; the LAN game). A first
       run's LAN game timed out with the joiner's list showing the host's game unselected, on a machine running
       three other lanes' games; the rerun passed.
+- 2026-12-10, `p3-0f` (the reference gate's flakes; branch `p3-0f` from `p3-0-flake`, not merged; **stopped: a
+  frozen capture is wrong**, see main-menu below):
+  - Reviewed p3-0-flake's four commits and changed three of them:
+    - the help delay now counts as the toolkit's form does (`UIFormObj::SetMouseOverControl` starts the help poll
+      when the pointer enters a control; moving within it or pressing it does not restart it; `Deactivate` clears
+      the mouse-over): `PointerRest` is keyed on the top screen and its hovered control (`help_key` on the five
+      help screens), not on the pointer's pixel and button presses;
+    - the start hold reuses one `LoadPoint`-indexed static for both load holds (no new global state);
+    - `--add-milestone` may store the added A as a difference from a frozen A stored whole;
+    - lan_game's create-dialog wait named `WonDialogs`, but the Create Game dialog is LanLobby's: the gate's won run
+      timed out on it. It now waits for `lan_create_name` to be probed, then for frames drawn after it.
+  - The ratchet test `test_ratchet_against_the_branches` failed with a NameError against every base (the base's
+    iced_compare.py reads `__file__`); fixed.
+  - **main-menu (tour, iced): frozen B cannot be met deterministically.** Frozen A (the toolkit) shows the help
+    tooltip "Go to the Multiplayer Menu" with Single Player in its focus colour. Frozen B shows no banner and Single
+    Player in its focus colour. In iced, Single Player loses the focus colour whenever a help is hovered
+    (`main_menu.rs`: `n == 0 && self.help.is_none()`), so frozen B is a run where the Hover message never reached the
+    screen although the button drew hovered. With the delay, every run hovers Multiplayer (the pointer starts there).
+    Single Player then turns white and, depending on whether the capture (about 2.5 s after the menu is seen)
+    falls before or after the 2 s delay, the banner shows: in 3 of 3 `--exercise menu` runs it did; in the gate's
+    tour and iced runs it did not (drift 0.17%, a pass by timing). A hold that hides the banner would not match A,
+    and one that waits for it would not match frozen B. Needs the owner: re-baseline main-menu's B (tour and iced;
+    `Owner-approved:`) to the state with the help hovered, captured after the delay as A is. P3-1 should keep Single
+    Player's focus colour while another button is hovered, as the toolkit does.
+  - splash: with the start hold, 597 px of drift from frozen B (0.08%) in the gate's iced run.
+  - `editor-players-epoch-list` not frozen yet (the main-menu question first); the ratchet's
+    `test_committed_references_match_the_manifest` still fails on it.
+  - Gate run 1 (`gates.sh --iced`): ratchet FAIL (epoch-list), tour PASS 8/8, iced: the blank-glyph run failed on the
+    load (server 1080 PTs ahead of the halted sim, the slow-physics-tick case, with three other lanes' games
+    running), won: the create-dialog wait (fixed above).
+  - won alone after the lan_game fix (`iced_compare --reference --exercise won`): PASS 33/33 (host-create-dialog
+    and joiner-lobby-open at 0.00 / 0.00 drift).
+  - Round 2 (the owner approved re-freezing main-menu's B, 2026-12-10):
+    - The fixture's `iced_help` line (the last frame drew the top screen's help banner). The main-menu milestone
+      waits for it, not for 2.5 s, so every run captures the banner state, which the toolkit's frozen A shows.
+      main-menu's B (tour, iced) was re-frozen to it in 26bb0d1ae (`Owner-approved:`). It is re-frozen again from
+      the tip with P3-1 (the model-backed main menu, Single Player's focus colour kept while another button is
+      hovered).
+    - `editor-players-epoch-list` frozen as an addition (a7453c9af): total 1.89%, non-text 0.28%; its A is stored
+      as a difference from editor-instructions-tab's.
+    - The fixes for the flakes the gate runs met:
+      - the iced exercise's server lead: `ICED_LEAD_CAP`, the communications ticks held 600 PTs past each HUD halt.
+        A 16 s halt had put the server 985 PTs ahead with a 1 ms tick.
+      - `iced_listing` waits up to 60 s for the form's listing (it returns at the listing). The UI thread's pump was
+        held back more than 10 s after the pause menu opened.
+      - the `iced_pumps` line and `wait_iced_synced`: a pump begun after the call, then frames drawn after it. Used
+        before the tour's gameplay (a stale frame showed the closed civilization builder's pictures), the LAN host's
+        file dialog (captured before it drew) and the multiplayer loading screen (drawn without its full bars).
+    - `gates.sh --iced`, on the merged tip with these fixes: GATES PASS (tour 8/8, iced, region limits, won).
+  - Test flakes on this machine:
+    - ee_net `udp_lan_query_collect_datagrams_real_time_window` failed about one run in five, even run alone: the
+      tokio task sending during the 120 ms window was scheduled too late. Fixed (aebe15140): the datagrams are sent
+      before the window opens.
+    - ee_render `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` fails alone under load. It is a GPU timing
+      test in r4ds's crate, so it is left for the flaky-test lane. The gx GPU tests also ran for over 60 s under
+      load, but `rust_build.py gate` passed.
+  - Round 3 (after P3-1, ed19a9168, landed on rust):
+    - main-menu's B (tour, iced) re-frozen from the merged tip (5d00111b5, `Owner-approved:`). The new B has the
+      help banner, Multiplayer hovered and Single Player in its focus colour. Against A: total 1.89%, non-text
+      0.32%.
+    - p3-5b's `editor-players-ai-edited` (total 1.32%, non-text 0.85%) and `editor-players-options-edited` (1.75% /
+      0.86%) frozen as additions (7ee27b9a0). No frozen file changed.
+    - P3-1's `pixels_another_button_hovered` golden draws the help line, so its test now rests past the delay
+      (7875e8d54; the golden is unchanged).
+    - The editor exercise's map-tab radios are checked on the combo boxes' count, not after 1.5 s. A loaded run
+      had seen 4, 4, 2.
+    - Every milestone now waits for `wait_iced_synced`. In a gate run the confirm dialog's capture showed the
+      in-game load screen (a stale frame).
+    - `gates.sh --iced` on the merged tip (before the last fix): tour PASS, won PASS, region limits PASS.
+      **iced FAIL, and it is not a flake:**
+      - Every editor milestone drifts from frozen B in non-text: 0.11-0.30% against 0.10%. The milestones are
+        editor, map/units/tech/players/instructions tabs, page 2, AI, options and epoch list. The cause is
+        p3-5b's merged look change (the toolkit's combo arrow and border, the wide-window panels; p3-5b's log:
+        "gates.sh --iced not run").
+      - These frozen Bs need a re-baseline. That changes frozen B, so it needs the owner's `Owner-approved:`.
+      - The confirm dialog's stale frame is fixed above.
+    - Checks on this branch: both builds; `rust_build.py gate` PASS (workspace clippy included); census ratchet
+      PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game);
+      editor exercise PASS; harness selftest fixture and slot PASS; `iced_compare_tests.py` PASS.
 - 2026-12-10, `p3-5b` (P3-5 step 0's rest; branch `p3-5b`, not merged):
   - The Players tab's remaining controls work: the AI, CPU-only and shared-LOS check boxes and the options page's five
     boxes toggle the toolkit's (their virtual ButtonUp); the citizen, unit-limit and wonders sliders drag and page
@@ -983,3 +1062,46 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     - host-lobby-help 2.35 and host-staging-ready 2.13, as on rust;
     - joiner-lobby-open 2.89: run A's joiner showed the Internet init failure ("Unable to locate master servers")
       where B reached Login. That is a network-init timing difference, not a dialog.
+- 2026-12-11, `p3-1` (merged origin/rust 855f0a938; P3-1 step 3):
+  - **The merge with P3-2's screen stack.** Both lanes' behaviour kept: P3-2's deactivate / activate of the toolkit's
+    top form, the civilization builder's close and model; p3-1's main menu root, screen models, drawn screens under
+    the dialog forms and control tables. One music rule, P3-2's `play_row_music`: the main menu's, single player's and
+    campaign's rows added; it plays at a push, at a pop to a model-backed screen and when a toolkit form over one
+    closes (the pump). `MODEL_BACKED` has all six.
+  - **SwitchToForm / OpenForm of a model-backed screen** (`ui_objects_ffi` `EE_SCREENS_OP_SWITCH` / `_OPEN_FORM`) post
+    UI thread messages 0x450 / 0x451 carrying the screen's form id, not a form pointer; the UI thread runs them as
+    0x414 / 0x40d did (paused, under the UI's and the read locks) through `EE_SCREENS_UI_OP_SCREEN_PUSH` / `_SWAP`,
+    which take the screens' push and swap to the screen stack.
+  - **campaign model-backed** (form 8). Its open (PC_OPEN at the push) loads the campaigns' descriptions into the
+    menus' state; the screen shows `menus::campaign_description` for the hovered campaign. The mouse-over event
+    (0x0805), its triggers on the buttons and the description label's lines are gone, with `MenuHost::{set_trigger,
+    entity_index, set_label_lines}`; the campaign golden's trigger and label lines are checked against the model
+    (`Driver::campaign_triggers`, `campaign_mouse_over`). Buttons are form 8's controls 3..5 and 7..9.
+  - `nav::covers`: the dialog forms (2, 15..18, 22, 27..29, 34, 36..38) and the modal box leave a model-backed screen
+    drawn, as the toolkit kept the form under them visible (the custom campaign dialog over the campaign picker).
+  - Checks (Windows; the machine at 100% from other lanes): both builds link; clippy `-D warnings` and rustfmt clean;
+    the census ratchet passes; ee_game's 1,687 tests pass (the menus and campaign goldens included). The merge tip:
+    `gates.sh` tour and ai-game PASS, its LAN game failed with the joiner's list unselected (the load failure
+    p3-5a met) and passed alone. The iced exercise (1226 x 768) reaches every menu milestone, civ-builder and
+    civ-choice, and the campaign screens with the toolkit's stacks (`12 6 8`, `12 6 8 34` with Campaign drawn under
+    the dialog, `12 6 8 33`), but each run then failed one of the harness's load checks in game (the PT drift at a
+    halt); the reference compare's runs failed on frame timing (a blank main menu after the startup's video mode
+    change once, p3-5b's `editor-players-options-edited` "no new frame presented" once) before reaching the campaign
+    milestones. The campaign's reference compare is still to run on a quieter machine.
+  - **The blank main menu (coordinator's Q2).** The hypothesis that a model-backed root only redraws when something
+    marks it dirty does not match the code: the graphics thread renders and presents on every pass whatever is
+    dirty (`rts/graphics.rs` `main_pass` -> `render` -> `iced_ui::draw_frame` -> `raster_show`), and the iced
+    overlay draws every frame. The failing run's log had one present at 1024 x 768 after the push and no
+    `iced: layers` line at all: either the graphics thread stopped rendering or the pump never published the
+    stack. Five runs at the same configuration (two tours, three iced starts) did not reproduce it. Added: the pump
+    logs each published stack (`iced: stack [...] published`), the UI thread's half beside the graphics thread's
+    `iced: layers`, so the next occurrence names the side that stalled. No frame request was added: there is no
+    on-demand frame to request.
+  - The campaign reference compare (iced exercise, `--reference`, one session, its first try ran through):
+    campaign-picker 1.25% (non-text 0.04%), drift 0.00 / 0.08; custom-campaign 1.75% (0.05%), 0.00 / 0.08;
+    campaign-scenario 2.32% (0.09%, its frozen text-only exception), 0.00 / 0.08; single-player, game-tools, the
+    modal dialogs, civ-* pass. Failing: main-menu (the banner and focus re-freeze, p3-0f) and the editor rows
+    (p3-5b's merged editor changes drift from their frozen B; three new editor milestones have no reference yet).
+  - On the final tip: both builds link; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+    classic_lua both; lan-game); EE-SIM `--campaign roman` through the formless main menu, single player and
+    campaign screens to the scenario's time cap.

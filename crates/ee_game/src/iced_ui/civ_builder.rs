@@ -30,6 +30,9 @@ use crate::screens::civ_builder::{
 use crate::screens::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
 use crate::screens::civ_whole::IDS_SPECIAL_POWERS;
 
+/// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
+pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
+
 /// Form IDs (`dbuiforms.csv`).
 pub const FORM_CIV_BUILDER: u32 = 7;
 pub const FORM_CIV_NAME: u32 = 15;
@@ -1299,6 +1302,8 @@ pub struct CivBuilderScreen {
     assets: Assets,
     snap: Snapshot,
     help: Option<HelpTarget>,
+    /// the pointer's rest (the help banner's delay)
+    pointer_rest: std::time::Duration,
     /// The four lists' first lines shown.
     scroll: ScrollOffsets,
     /// True while Form 15 (`DialogSnapshot::Name`) has its initial all-selected text (`UIEditBox` focus highlight).
@@ -1333,6 +1338,17 @@ fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Ele
 impl CivBuilderScreen {
     /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
     /// depends on it.
+    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
+    /// [`HELP_DELAY`].
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+        self.pointer_rest = rested;
+    }
+
+    /// The hovered medallion whose help waits (the runtime's help delay).
+    pub fn help_key(&self) -> Option<theme::HelpKey> {
+        self.help.map(|t| t as theme::HelpKey)
+    }
+
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }
@@ -1350,7 +1366,15 @@ impl CivBuilderScreen {
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
         let scroll = snap.scroll;
         let name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
-        CivBuilderScreen { assets, snap, help: None, scroll, name_all_selected, fonts: FontCache::default() }
+        CivBuilderScreen {
+            assets,
+            snap,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            scroll,
+            name_all_selected,
+            fonts: FontCache::default(),
+        }
     }
 
     /// Current scroll offset (first visible row index) for `list`.
@@ -1970,7 +1994,7 @@ impl CivBuilderScreen {
 
         // Control 20 (828): Tooltip banner
         if interactive {
-            if let Some(help) = self.help_text() {
+            if let Some(help) = HELP_DELAY.shown(self.help_text(), self.pointer_rest) {
                 layers.push(theme::place(
                     theme::help_banner(help, sx, sy),
                     0.0,

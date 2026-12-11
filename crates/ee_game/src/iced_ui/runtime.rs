@@ -188,6 +188,47 @@ impl Screen {
         }
     }
 
+    /// How long the game's pointer has rested, for the screens whose help banners wait for it.
+    fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+        match self {
+            Screen::MainMenu(s) => s.set_pointer_rest(rested),
+            Screen::SinglePlayer(s) => s.set_pointer_rest(rested),
+            Screen::GameTools(s) => s.set_pointer_rest(rested),
+            Screen::PostGame(s) => s.set_pointer_rest(rested),
+            Screen::CivBuilder(s) => s.set_pointer_rest(rested),
+            _ => {}
+        }
+    }
+
+    /// The help delay of the screens with a help banner (their forms' `mHelpTextTimeDelay`).
+    fn help_delay(&self) -> Option<super::theme::HelpDelay> {
+        match self {
+            Screen::MainMenu(_) => Some(main_menu::HELP_DELAY),
+            Screen::SinglePlayer(_) => Some(single_player::HELP_DELAY),
+            Screen::GameTools(_) => Some(game_tools::HELP_DELAY),
+            Screen::PostGame(_) => Some(post_game::HELP_DELAY),
+            Screen::CivBuilder(_) => Some(civ_builder::HELP_DELAY),
+            _ => None,
+        }
+    }
+
+    /// Whether the screen shows its hovered control's help banner, the pointer at rest over it for `rested`.
+    pub(super) fn help_shown(&self, rested: std::time::Duration) -> bool {
+        self.help_delay().and_then(|d| d.shown(self.help_key(), rested)).is_some()
+    }
+
+    /// The hovered control whose help banner waits, for the screens with one.
+    fn help_key(&self) -> Option<super::theme::HelpKey> {
+        match self {
+            Screen::MainMenu(s) => s.help_key(),
+            Screen::SinglePlayer(s) => s.help_key(),
+            Screen::GameTools(s) => s.help_key(),
+            Screen::PostGame(s) => s.help_key(),
+            Screen::CivBuilder(s) => s.help_key(),
+            _ => None,
+        }
+    }
+
     /// A message to the screen: its actions (each domain's glue, `actions/`).
     fn update(&mut self, message: ScreenMessage) -> Vec<ScreenAction> {
         use super::actions::{editor, in_game, lobby, menus, post_game, setup};
@@ -264,6 +305,35 @@ pub(super) struct Runtime {
     modal_dialog_assets: Option<modal_dialog::Assets>,
     /// the screens up, bottom first (as the mailbox's stack)
     pub(super) layers: Vec<Screen>,
+    /// the hovered control and since when (the help banners' delay)
+    rest: PointerRest,
+}
+
+/// The control the game's pointer is over and since when: the help banners' delay counts from it, as the toolkit's
+/// form runs its help poll from `SetMouseOverControl` (`theme::HelpDelay`). Another control (or none), or a new top
+/// screen (the form under was deactivated, its mouse-over cleared), starts the wait again; moving within the control
+/// or pressing it does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct PointerRest {
+    top: Option<ScreenId>,
+    over: Option<super::theme::HelpKey>,
+    since_ms: u64,
+}
+
+impl PointerRest {
+    /// The frame at `now_ms` (the platform's clock), `top` the top screen and `over` the control it hovers ->
+    /// how long the pointer has rested over that control.
+    pub(super) fn frame(
+        &mut self,
+        top: Option<ScreenId>,
+        over: Option<super::theme::HelpKey>,
+        now_ms: u64,
+    ) -> std::time::Duration {
+        if self.top != top || self.over != over {
+            *self = PointerRest { top, over, since_ms: now_ms };
+        }
+        std::time::Duration::from_millis(now_ms.saturating_sub(self.since_ms))
+    }
 }
 
 impl Runtime {
@@ -303,6 +373,7 @@ impl Runtime {
             ui_db: None,
             modal_dialog_assets: None,
             layers: Vec::new(),
+            rest: PointerRest::default(),
         }
     }
 
@@ -1195,6 +1266,15 @@ pub fn draw_frame() {
         for (key, handles) in preloads {
             rt.overlay.sync_preload(key, handles);
         }
+        let rested = rt.rest.frame(
+            stack.last().copied(),
+            rt.layers.last().and_then(Screen::help_key),
+            ee_base::plat_core::time::PlatTimeMilliseconds64(),
+        );
+        for screen in rt.layers.iter_mut() {
+            screen.set_pointer_rest(rested);
+        }
+        let help_shown = rt.layers.last().is_some_and(|s| s.help_shown(rested));
         for (event, at) in events {
             match at {
                 Some(point) => rt.overlay.push_at([event], point),
@@ -1301,6 +1381,7 @@ pub fn draw_frame() {
         mailbox(|m| {
             m.drawn = drawn;
             m.drawn_frames += 1;
+            m.help_shown = help_shown;
             if m.stack.last().copied() == drawn_top {
                 m.outbox.extend(sent);
                 // Preserve synchronous focus update if a newer left-click arrived while this frame was drawing.

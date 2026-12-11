@@ -425,6 +425,7 @@ def capture_file_dialog(g):
         raise RuntimeError(f'[{g.label}] Game Type -> Saved Game: the lobby says {verdict!r}')
     g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file dialog', 30)
     time.sleep(1)
+    fixture_game.wait_iced_synced(g, 'the file dialog drawn')
     g.capture('dialog-file', view=lobby_view)
     close_lobby_dialog(g, 'lobby_file', 'won_file_cancel')
 
@@ -600,6 +601,8 @@ def launch_holds(host, joiner, a, launch, summary):
         fixture_driver.pointer(g, SPLASH, *fixture_driver.PARK)
     time.sleep(1)
     for g in ends:
+        fixture_game.wait_iced_synced(g, 'the loading screen drawn loaded')
+    for g in ends:
         g.capture('splash-mp', view=splash_view)
         fixture_cmd(g, f'halt {SPLASH} 0 {MP_HALT_PT}', 'halted', 'the halt')
         fixture_cmd(g, f'freeze {SPLASH} 1 {MP_FROZEN_MS}', 'frozen', 'the frozen clock')
@@ -757,6 +760,10 @@ def scaled(g, at):
 
 def host_game_iced(g, name, launch_key='lan_launch', password=None):
     g.iclick('lan_host', 'Host Game')
+    # the capture waits for frames that drew the dialog (a capture taken at once can show the LAN screen without it):
+    # its name box probed (a frame laid it out), then frames drawn after that one (the dialog is the LAN screen's)
+    g.iced_index('lan_create_name', 'the Create Game dialog')
+    wait_iced_drawn(g, 'LanLobby', 'the Create Game dialog drawn')
     g.capture('create-dialog')
     g.itype('lan_create_name', name, 'the game name')
     if password:
