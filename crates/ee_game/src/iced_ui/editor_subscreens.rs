@@ -1498,8 +1498,9 @@ impl EditorSubscreensScreen {
 
     /// Builds the iced element tree for the active full-view Scenario Editor sub-screen (`scenfull` parchment backdrop).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
-        let sx = size.width / theme::DESIGN.width;
         let sy = size.height / theme::DESIGN.height;
+        // the toolkit keeps the tabs' controls at their 1024-pixel places on a wide window; Scenfull stretches
+        let sx = scenario_editor::editor_x_scale(size.width / theme::DESIGN.width, sy);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
 
         // 1. Full-screen tiled parchment backdrop (`scenfull_1_1..3_4.png`)

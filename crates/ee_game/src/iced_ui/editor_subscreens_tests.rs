@@ -825,3 +825,23 @@ fn golden_snapshots_for_open_combo_boxes() {
     assert_ne!(hashes[1], hashes[2]);
 }
 
+#[test]
+fn wide_window_keeps_the_toolkit_places() {
+    // 1226 x 768: the tabs' controls and the bottom strip stay at their 1024-pixel places, Scenfull stretches
+    theme::load_test_fonts();
+    let wide = Size::new(1226.0, 768.0);
+    let screen = players_screen(0);
+    let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(wide), wide, &mut renderer);
+    let at = |key: &str| probed.iter().find(|p| p.key == key).unwrap_or_else(|| panic!("{key}")).bounds;
+    assert_eq!(at("se_tab_players").x, 220.0);
+    assert_eq!(at("se_tab_instructions").x, 264.0);
+    let end = probed.iter().filter(|p| p.key == "esub_players_end_epoch").nth(1).expect("the Human row's").bounds;
+    assert_eq!((end.x, end.y), (620.0, 130.0));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), wide, screen.view::<Cpu>(wide));
+    // the exercise's clicks: the tabs 44 pixels apart from x 15
+    click_at(&mut ui, iced_core::Point::new(44.0 * 6.0 + 15.0, 750.0));
+    let msgs: Vec<Message> = ui.into_messages().collect();
+    assert_eq!(msgs, vec![Message::SwitchFormTab(6)]);
+}
