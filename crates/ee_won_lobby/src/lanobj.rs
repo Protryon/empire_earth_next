@@ -765,6 +765,17 @@ impl EeWonLan {
         }
     }
 
+    /// The direct connect dialog's address resolved: its game added (the game's object only).
+    pub(crate) fn direct_address_resolved(
+        &self,
+        answer: &crate::lanview::DialogAnswer,
+        address: ee_won_net::ipobj::EeWonIpAddr,
+    ) {
+        if let Some(o) = &self.owned {
+            o.direct_resolved(&self.host, answer, address);
+        }
+    }
+
     /// The held members (None: a test's object, whose host answers them).
     pub(crate) fn owned(&self) -> Option<&LanOwned> {
         self.owned.as_ref()

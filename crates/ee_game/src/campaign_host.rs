@@ -290,10 +290,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 crate::screens::obj_direct::ref_release(p);
                 0
             }
-            O::SelectForm => ee_ui::direct::form_by_id(
-                g::get!(gUIManager).cast(),
-                crate::screens::ui_ids::EEFormID::kFormCampaignScenarioSelect as u32,
-            ) as usize as i64,
             O::PathAddDirectory => {
                 fs_direct::path_add_directory(p, a[0] as usize);
                 0

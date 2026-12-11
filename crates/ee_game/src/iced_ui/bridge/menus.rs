@@ -87,11 +87,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = custom_campaign::Snapshot::read(&mut host);
             OpenedTexts::CustomCampaign(snap)
         }
-        ScreenId::CampaignScenario => {
-            let mut snap = campaign_scenario::Snapshot::read(&mut host);
-            snap.backdrop = read_form_backdrop(form);
-            OpenedTexts::CampaignScenario(Box::new(snap))
-        }
+        ScreenId::CampaignScenario => OpenedTexts::CampaignScenario(Box::new(read_campaign_scenario())),
         ScreenId::CivChoice => {
             let snap = read_civ_choice_snapshot(form);
             OpenedTexts::CivChoice(snap)
@@ -210,9 +206,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::CampaignScenario {
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        let mut snap = campaign_scenario::Snapshot::read(&mut host);
-        snap.backdrop = read_form_backdrop(form);
+        let snap = read_campaign_scenario();
         mailbox(|m| {
             if m.last_campaign_scenario.as_ref() != Some(&snap) {
                 m.last_campaign_scenario = Some(snap.clone());
@@ -359,6 +353,16 @@ pub(in crate::iced_ui) fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
     splash::Snapshot::read(&mut LiveSplashHost(form))
 }
 
+/// The campaign scenario select screen's snapshot: the game's campaign and the screen's model (its scenario list and
+/// its map backdrop; the screen is model-backed, so its host has no form).
+#[cfg(not(test))]
+fn read_campaign_scenario() -> campaign_scenario::Snapshot {
+    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+    let mut snap = campaign_scenario::Snapshot::read(&mut host);
+    snap.backdrop = super::super::with_nav_model(super::super::FORM_CAMPAIGN_SCENARIO, |m| m.backdrop()).flatten();
+    snap
+}
+
 /// The live dynamic map/campaign backdrop (`id = -2`, `EEUIBMapBackground`) of `form`: the picture its
 /// `LoadBackground` kept (decoded once from the toolkit's own image file, `backgrounds_calls::load_map`), while the
 /// toolkit shows it (`mIsVisible && mBitmapCount > 0`). No file is read here.
@@ -404,6 +408,15 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         // its controls made from their rows the first time, then the open event the menus or the game set (from the
         // main menu, from the game)
         ScreenId::Settings => crate::screens::settings_form_ffi::opened(),
+        // its lists' and difficulty box's events, the campaign's scenarios listed and the next one chosen, the
+        // difficulty and the campaign's map (the screen's model's): the open event its openers set on form 33
+        ScreenId::CampaignScenario => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::scenario_screens_ffi::dispatch(
+                &mut host,
+                crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
+            );
+        }
         _ => {}
     }
 }
@@ -501,9 +514,18 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
             }
             campaign_scenario::Action::SelectDifficulty(level) => {
-                use crate::screens::settings_form::SettingsHost;
+                use crate::screens::scenario_screens::ScenarioHost;
+                use crate::screens::settings_form::EE_SCREENS_OP_COMBO_SELECT;
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.combo_select(campaign_scenario::CTL_DIFFICULTY_COMBO, level);
+                // (the box's selection on the screen's model, as the toolkit's box took it)
+                host.call(
+                    FORM_CAMPAIGN_SCENARIO,
+                    EE_SCREENS_OP_COMBO_SELECT,
+                    campaign_scenario::CTL_DIFFICULTY_COMBO,
+                    level,
+                    0,
+                    0,
+                );
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
             }
             campaign_scenario::Action::Event(event) => {
