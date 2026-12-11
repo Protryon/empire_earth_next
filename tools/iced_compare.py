@@ -1494,12 +1494,15 @@ def freeze(exercise, ev_a, ev_b, ev_a_blank, ev_b_blank, source='', root=None, m
         raise ValueError('cannot freeze:\n  ' + '\n  '.join(problems))
     (root / exercise).mkdir(parents=True, exist_ok=True)
     full = []   # the milestones whose A is stored whole: the bases of the others'
+    # an added milestone's A may also be stored as its difference from a frozen A stored whole (the frozen ones stay)
+    frozen_whole = {n: ref.load_a(e, root) for n, e in frozen.items() if not e.get('a_base')} if add else {}
     for name, kinds in blobs.items():
         files = {}
         a = images_a[name]
-        base = ref.best_base(a, [(n, images_a[n]) for n in full])
+        bases = {**frozen_whole, **{n: images_a[n] for n in full}}
+        base = ref.best_base(a, bases.items())
         if base is not None:
-            delta = ref.png_bytes(a[0], a[1], ref.delta_rows(images_a[base], a))
+            delta = ref.png_bytes(a[0], a[1], ref.delta_rows(bases[base], a))
             if len(delta) < len(dict(kinds)['a']):
                 kinds = (('a', delta),) + tuple(k for k in kinds if k[0] != 'a')
                 entries[name]['a_base'] = base

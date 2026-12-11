@@ -1039,6 +1039,10 @@ class IcedReferenceTests(unittest.TestCase):
             new = icref.load_manifest(root / 'manifest.json')
             self.assertEqual(new['exercises']['t']['milestones']['m'], old['exercises']['t']['milestones']['m'])
             self.assertIn('n', new['exercises']['t']['milestones'])
+            # its A equals the frozen m's: stored as the difference from it, and read back whole
+            ms = new['exercises']['t']['milestones']
+            self.assertEqual(ms['n'].get('a_base'), 'm')
+            self.assertEqual(icref.load_a(ms['n'], root, ms), icref.load_a(ms['m'], root, ms))
             self.assertEqual(icref.ratchet_violations(old, new), [])
             self.assertEqual(icref.verify_hashes(new, root), [])
             with self.assertRaisesRegex(ValueError, 'never replaced'):
