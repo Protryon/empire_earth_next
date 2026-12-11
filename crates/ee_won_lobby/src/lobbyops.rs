@@ -142,28 +142,10 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
             out(Op::LanClientSetName, p(client), null_mut(), c, d);
             client
         }
-        Op::LanPortDialogRun => {
-            on(Op::LanPortSetGamePort, null_mut());
-            out(Op::LanPortSetPort, null_mut(), null_mut(), c, 0);
-            on(Op::LanPortReset, null_mut());
-            on(Op::LanPortDo, null_mut())
-        }
         Op::LanNewTimer => {
             let timer = on(Op::LanTimerAlloc, null_mut());
             out(Op::LanTimerSetCompletion, p(timer), null_mut(), c, 0);
             timer
-        }
-        Op::StCreateDialogRun => {
-            out(Op::StCreateSetType, null_mut(), null_mut(), c, 0);
-            on(Op::StCreateReset, null_mut());
-            on(Op::StCreateDo, null_mut())
-        }
-        // the dialog's game (held: the original's local SmartPtr's reference handed out) with this machine's address
-        Op::StTakeDialogGame => {
-            let game = on(Op::StDialogGameHeld, null_mut());
-            out(Op::GameSetMyAddress, p(game), null_mut(), c, 0);
-            on(Op::StSetGame, p(game));
-            game
         }
         Op::GameNewCopy => {
             let game = on(Op::GameCreateHeld, a);
@@ -257,11 +239,6 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
             if parser != 0 {
                 out(Op::ParserSetInputName, p(parser), a, 0, 0);
             }
-            0
-        }
-        Op::LanNameDialogSave => {
-            on(Op::LanSetLanNameFromDialog, null_mut());
-            out(Op::BroadcastLobbyEvent, null_mut(), null_mut(), 0x186d2, 0);
             0
         }
         Op::LanSetBroadcastPort => {
@@ -391,13 +368,6 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
             on(Op::LanArmRecvOp, a);
             0
         }
-        Op::LanDirectSave => {
-            let length = out(Op::LanDirectInputLength, null_mut(), null_mut(), 0, 0);
-            let field = crate::lanlogic::direct_name_is_address(length as usize) as isize;
-            out(Op::GameSetDirectName, a, null_mut(), field, 0);
-            out(Op::AddDirectConnectNamed, null_mut(), b, field, 0);
-            0
-        }
         // ---- R6 WON lobby and network round 36: the hosts' last compound cases
         // LobbyLogicHost.cpp's: every client's player made not ready, each change broadcast
         Op::GameResetReadyFlags => {
@@ -486,48 +456,39 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
                 None => THREW,
             }
         }
-        // the direct-connect dialog run and its address into `a` (resolved by a DNS op when it is no dotted
-        // address): 1 with the address, 0 cancelled or unresolved (`a` untouched)
-        Op::LanDirectAsk => {
-            on(Op::LanDirectReset, null_mut());
-            if on(Op::LanDirectDo, null_mut()) != 0x186a1 {
-                return Some(0);
-            }
-            let config = on(Op::LobbyConfigGet, null_mut());
-            let config_port = if config != 0 { on(Op::ConfigLobbyPortTest, p(config)) } else { 0 };
-            let port = crate::lanlogic::direct_default_port(
-                config != 0,
-                config_port as i32,
-                on(Op::LobbyPort, null_mut()) as i32,
-            ) as u16;
-            let mut host: Vec<u8> = Vec::new();
-            out(Op::LanDirectHostTake, null_mut(), &mut host as *mut Vec<u8> as *mut c_void, 0, 0);
-            let mut address = EeWonIpAddr::default();
-            address.set_no_dns(&host, port);
-            if !address.valid {
-                let dns = on(Op::LanDirectDnsHeld, null_mut());
-                let r = rows(Res::LANLogic_CheckingAddressTitle_String, Res::LANLogic_CheckingAddressDetails_String);
-                out(Op::RunOpWithStatusRows, p(dns), null_mut(), r, 0);
-                if on(Op::OpSucceededOf, p(dns)) == 0 {
-                    on(Op::RefRelease, p(dns));
-                    return Some(0);
-                }
-                out(Op::DnsOpAddrAssign, &mut address as *mut EeWonIpAddr as *mut c_void, p(dns), 0, 0);
-                if address.port() == 0 {
-                    address.set_port(port);
-                }
-                on(Op::RefRelease, p(dns));
-            }
-            if !a.is_null() {
-                // SAFETY: the op's contract: `a` is the caller's live address
-                unsafe { ee_won_net::ipobj::ee_won_ipaddr_assign(a as *mut EeWonIpAddr, &address) };
-            }
-            1
-        }
         _ => return None,
     };
     let _ = d;
     Some(r)
+}
+
+/// HandleChangeDirectConnect's address after its dialog's OK with the address text `host`: the default port (the
+/// config's, else the lobby's) unless the text has one, resolved by a DNS op (`new_dns`, held) run behind the status
+/// box when the text is no dotted address. None when it does not resolve.
+pub(crate) fn direct_address(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out: Out) -> Option<EeWonIpAddr> {
+    let on = |op: Op, x: *mut c_void| out(op, x, null_mut(), 0, 0);
+    let config = on(Op::LobbyConfigGet, null_mut());
+    let config_port = if config != 0 { on(Op::ConfigLobbyPortTest, p(config)) } else { 0 };
+    let port =
+        crate::lanlogic::direct_default_port(config != 0, config_port as i32, on(Op::LobbyPort, null_mut()) as i32)
+            as u16;
+    let mut address = EeWonIpAddr::default();
+    address.set_no_dns(host, port);
+    if !address.valid {
+        let dns = new_dns(host);
+        let r = rows(Res::LANLogic_CheckingAddressTitle_String, Res::LANLogic_CheckingAddressDetails_String);
+        out(Op::RunOpWithStatusRows, p(dns), null_mut(), r, 0);
+        if on(Op::OpSucceededOf, p(dns)) == 0 {
+            on(Op::RefRelease, p(dns));
+            return None;
+        }
+        out(Op::DnsOpAddrAssign, &mut address as *mut EeWonIpAddr as *mut c_void, p(dns), 0, 0);
+        if address.port() == 0 {
+            address.set_port(port);
+        }
+        on(Op::RefRelease, p(dns));
+    }
+    Some(address)
 }
 
 #[cfg(test)]
@@ -551,7 +512,7 @@ mod tests {
         let log = RefCell::new(Vec::new());
         let out = |op: Op, a: *mut c_void, _b: *mut c_void, c: isize, _d: isize| {
             log.borrow_mut().push(format!("{op:?} {} {c}", a as isize));
-            if matches!(op, Op::LanClientAlloc | Op::LanTimerAlloc | Op::StDialogGameHeld | Op::GameCreateHeld) {
+            if matches!(op, Op::LanClientAlloc | Op::LanTimerAlloc | Op::GameCreateHeld) {
                 77
             } else {
                 5
@@ -566,27 +527,7 @@ mod tests {
             run(Op::LanNewClient, 0, 9),
             (Some(77), vec!["LanClientAlloc 0 0".into(), "LanClientSetName 77 9".into()])
         );
-        assert_eq!(
-            run(Op::LanPortDialogRun, 0, 2300),
-            (
-                Some(5),
-                vec![
-                    "LanPortSetGamePort 0 0".into(),
-                    "LanPortSetPort 0 2300".into(),
-                    "LanPortReset 0 0".into(),
-                    "LanPortDo 0 0".into()
-                ]
-            )
-        );
         assert_eq!(run(Op::LanNewTimer, 0, 1).1, vec!["LanTimerAlloc 0 0", "LanTimerSetCompletion 77 1"]);
-        assert_eq!(
-            run(Op::StCreateDialogRun, 0, 1).1,
-            vec!["StCreateSetType 0 1", "StCreateReset 0 0", "StCreateDo 0 0"]
-        );
-        assert_eq!(
-            run(Op::StTakeDialogGame, 0, 4),
-            (Some(77), vec!["StDialogGameHeld 0 0".into(), "GameSetMyAddress 77 4".into(), "StSetGame 77 0".into()])
-        );
         assert_eq!(
             run(Op::GameNewCopy, 40, 0),
             (Some(77), vec!["GameCreateHeld 40 0".into(), "GameCopyFrom 77 0".into()])
@@ -777,21 +718,14 @@ mod tests {
 
     #[test]
     fn round_36_the_direct_connect_address() {
-        let ask = |host: &'static [u8], dialog: isize, config: isize, dns_ok: isize, dns_port: u16| {
-            let mut address = EeWonIpAddr::default();
+        let ask = |host: &'static [u8], config: isize, dns_ok: isize, dns_port: u16| {
             let log = RefCell::new(Vec::new());
-            let out = |op: Op, a: *mut c_void, b: *mut c_void, _c: isize, _d: isize| {
+            let out = |op: Op, a: *mut c_void, _b: *mut c_void, _c: isize, _d: isize| {
                 log.borrow_mut().push(format!("{op:?}"));
                 match op {
-                    Op::LanDirectDo => dialog,
                     Op::LobbyConfigGet => config,
                     Op::ConfigLobbyPortTest => 2500,
                     Op::LobbyPort => 2300,
-                    Op::LanDirectHostTake => {
-                        give(b, host);
-                        0
-                    }
-                    Op::LanDirectDnsHeld => 0x90,
                     Op::OpSucceededOf => dns_ok,
                     Op::DnsOpAddrAssign => {
                         let mut found = EeWonIpAddr::default();
@@ -803,33 +737,33 @@ mod tests {
                     _ => 0,
                 }
             };
-            let r = lobby_op(Op::LanDirectAsk, &mut address as *mut EeWonIpAddr as *mut c_void, null_mut(), 0, 0, &out);
-            (r, address.valid, address.port(), log.into_inner())
+            let new_dns = |h: &[u8]| {
+                log.borrow_mut().push(format!("NewDns {}", String::from_utf8_lossy(h)));
+                0x90
+            };
+            let address = direct_address(host, &new_dns, &out);
+            (address.as_ref().map(|a| a.valid), address.map_or(0, |a| a.port()), log.into_inner())
         };
-        // cancelled: only the dialog
-        let (r, valid, _, ops) = ask(b"1.2.3.4", 0x186a2, 0x40, 1, 0);
-        assert_eq!((r, valid), (Some(0), false));
-        assert_eq!(ops, ["LanDirectReset", "LanDirectDo"]);
         // a dotted address without a port: the config's port, no DNS
-        let (r, valid, port, ops) = ask(b"1.2.3.4", 0x186a1, 0x40, 1, 0);
-        assert_eq!((r, valid, port), (Some(1), true, crate::lanlogic::direct_default_port(true, 2500, 2300) as u16));
-        assert!(!ops.iter().any(|o| o == "LanDirectDnsHeld"));
+        let (valid, port, ops) = ask(b"1.2.3.4", 0x40, 1, 0);
+        assert_eq!((valid, port), (Some(true), crate::lanlogic::direct_default_port(true, 2500, 2300) as u16));
+        assert!(!ops.iter().any(|o| o.starts_with("NewDns")));
         // its own port wins
-        let (_, _, port, _) = ask(b"1.2.3.4:999", 0x186a1, 0x40, 1, 0);
+        let (_, port, _) = ask(b"1.2.3.4:999", 0x40, 1, 0);
         assert_eq!(port, 999);
         // no config: the lobby's port, the config's not asked
-        let (_, _, port, ops) = ask(b"1.2.3.4", 0x186a1, 0, 1, 0);
+        let (_, port, ops) = ask(b"1.2.3.4", 0, 1, 0);
         assert_eq!(port, crate::lanlogic::direct_default_port(false, 0, 2300) as u16);
         assert!(!ops.iter().any(|o| o == "ConfigLobbyPortTest"));
         // a name: the DNS op run behind the status box; failed: released, no address
-        let (r, valid, _, ops) = ask(b"some.host", 0x186a1, 0x40, 0, 0);
-        assert_eq!((r, valid), (Some(0), false));
-        assert_eq!(ops[ops.len() - 4..], ["LanDirectDnsHeld", "RunOpWithStatusRows", "OpSucceededOf", "RefRelease"]);
+        let (valid, _, ops) = ask(b"some.host", 0x40, 0, 0);
+        assert_eq!(valid, None);
+        assert_eq!(ops[ops.len() - 4..], ["NewDns some.host", "RunOpWithStatusRows", "OpSucceededOf", "RefRelease"]);
         // resolved without a port: the default port; with one: its own
-        let (r, valid, port, ops) = ask(b"some.host", 0x186a1, 0x40, 1, 0);
-        assert_eq!((r, valid, port), (Some(1), true, crate::lanlogic::direct_default_port(true, 2500, 2300) as u16));
+        let (valid, port, ops) = ask(b"some.host", 0x40, 1, 0);
+        assert_eq!((valid, port), (Some(true), crate::lanlogic::direct_default_port(true, 2500, 2300) as u16));
         assert_eq!(ops[ops.len() - 2..], ["DnsOpAddrAssign", "RefRelease"]);
-        let (_, _, port, _) = ask(b"some.host", 0x186a1, 0x40, 1, 4242);
+        let (_, port, _) = ask(b"some.host", 0x40, 1, 4242);
         assert_eq!(port, 4242);
     }
 

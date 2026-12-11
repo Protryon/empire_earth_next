@@ -878,3 +878,108 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     like `editor-players-ai-edited` and `editor-players-options-edited`.
   - p3-0 files touched (one-line additions): `bridge/campaign_editor.rs` (the host's `description_scroll`, the
     action's arm), `tools/iced_compare.py` (the milestone's two lines).
+- 2026-12-10, `p3-1` (P3-1 steps 1 and 2; branch `p3-1`, not merged):
+  - **main_menu model-backed, the screen stack's root.** No form 12: `entry.rs` pushes the screen (`nav_push`), and
+    `host_or_join` runs the main menu's Multiplayer over the formless host. The open event at the push
+    (`bridge::menus::nav_opened`) keeps only its game calls (the editor and the WON lobby deleted); its copyright and
+    build labels and its Ctrl+D / Ctrl+Shift+D media dump hot keys are the model's (`main_menu::{BUILD_LABEL,
+    COPYRIGHT_LABEL, HOT_KEYS, hot_key_event}`; the key's release sends `MenuAction::MainGameEvent`). The menus
+    golden's main-open lines are checked against the model in the replay (`Driver::main_menu_model`); the golden file
+    is unchanged. `MenuHost::{show, set_label, add_hot_key}` are gone.
+  - **single_player model-backed.** No form 6. Its player name box is the screen's model: `nav::Model` (an edit
+    box's text by control) lives in the screen's stack entry; `menus_ffi::Form` without a form reads and writes it
+    (`nav_edit_text`), so `save_player_name` and the random map's name check read the model; the open (SP_OPEN) fills
+    it at the push.
+  - **The screen stack grew** what the root needs:
+    - a model-backed screen stays drawn under the modal dialog's box (`nav::covers`; the screens merge by depth,
+      `nav::merge`), and only the top model-backed screen is drawn (they are full-screen);
+    - the form row's music plays when a model-backed screen comes to the top (`nav::music`, the manager's
+      StartMusic, which keeps a track already playing);
+    - the fixture's `click` / `clickevent` / `screenevent` and EE-SIM's `click`, control search and top form reach a
+      model-backed screen through its form's control table (`nav::control_event`: main menu 0..4 and 6, game tools
+      1..4, single player 1..6). The event goes on the toolkit manager's event queue (`EE_SCREENS_OP_ADD_TRIGGER`),
+      as a control's trigger did: EE-SIM has no iced pump, and the lobby's modal loops must run on the UI thread;
+    - the UI thread's `CloseForm(NULL)` pops a model-backed top screen (`hud_views.rs`, one line).
+  - Parity fix from p3-0f: Single Player keeps its focus colour while another button is hovered (`shows_focus`,
+    a test and the `main_menu_multiplayer_hovered` snapshot golden).
+  - Not done: campaign, custom_campaign, campaign_scenario + scenario_intro, file_picker + save_game, splash,
+    modal_dialog, settings. The campaign's next obstacle: its opens are `SwitchToForm` / `OpenForm` posts that carry
+    a form pointer (`ui_objects_ffi` 0x414 / 0x40d), which a model-backed form does not have; they need a nav path
+    first, and its mouse-over description (`set_label_lines`, the control triggers) must become model state.
+  - Checks (Windows, merged with rust 7aa612995; the editor exercise passes too):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet against origin/rust
+      passes (ee_game: C types 3955 -> 3954, pointer casts 2744 -> 2743, untyped fns 1016 -> 1012, the rest
+      unchanged);
+    - `rust_build.py gate`: ee_game's whole suite passes; across the workspace (`--no-fail-fast`) every test passes
+      but ee_render's `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` (on a machine running three
+      lanes' games; no ee_render change here) and, in one run, ee_net's `udp_lan_query_collect_datagrams_real_time_window`
+      (passed in the next);
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game, whose
+      `click 12 1` reaches the formless main menu);
+    - EE-SIM (`tools/sim.py -- --seed 3 --ai 2 --game-seconds 120`): through the formless main and single player
+      menus to the time cap;
+    - `gates.sh --iced`: the ratchet fails on p3-0f's known items (the `editor-players-epoch-list` milestone, a
+      `__file__` NameError in the same test); tour 7/8 and iced (rerun alone: the gate's own blank-glyph run met an
+      overloaded machine's physics tick) all but two: `main-menu` (non-text 0.32%, text drift 0.33%: the help banner
+      p3-0 met, and the Single Player focus colour p3-0f is re-freezing) and `editor-players-epoch-list` (no frozen
+      reference); won 33/33. `single-player` 0.02 / 0.06 drift, `game-tools` 0.00 / 0.00, `settings-closed` (the
+      main menu) 0.02 / 0.00, the four modal dialogs over the main menu 0.02 / 0.00.
+- 2026-12-10, `p3-6c` (P3-6 step 2, part 1; branch `p3-6c`, not merged):
+  - The primitive: `EeWonWm::begin_dialog` (ee_won_gui wmobj.rs) is `DoDialog` without its loop. The `EndDialog`
+    that names the dialog keeps its result. After the event that ended it, the loop restores the previous dialog
+    and runs the dialog's end (`run_ended_dialogs`, called after each `WmNextEvent`: where `DoDialog`'s loop
+    stopped). `gamewin::begin_dialog` / `run_ended_dialogs` serve the game's manager. DialogLogic's `DoDialog` is
+    split the same way (`enter_dialog` / `leave_dialog`, `begin_dialog`); `lobbyprv::dlg_begin`.
+  - The answer: `lanview::DialogAnswer { accepted, inputs }`. The logic asks (`logicshell::ask_lan_name`,
+    `ask_lan_port`, `ask_direct_connect`, `ask_create_game`) with a continuation, which is given one of:
+    - iced WonDialogs' answer from its model (`lanview::answer_dialog`; `submit_lan_name`, `submit_lan_port`,
+      `submit_direct_connect` answer);
+    - or, when the lobby's own dialog was answered (a run with the switches off), what its controls hold
+      (`lobbydlg::answer`).
+  - Non-blocking now:
+    - the LAN name dialog (`lan_name_answered`);
+    - the LAN port dialog (`lan_port_answered`);
+    - the direct connect dialog (`direct_answered` over `lobbyops::direct_address`; its DNS status wait is still
+      DialogLogic's nested loop);
+    - the create game dialog (`create_game_answered`, `answered_game`, `host_with`).
+  - Removed:
+    - 25 lobby ops that ran these dialogs or read their boxes. The other ops keep their numbers, because the goldens
+      record them.
+    - persistobj's `AddDirect` call (now a typed `add_direct`, one unsafe less).
+  - Still run by a nested loop:
+    - the LAN password dialog, inside LanLogic's join loop. Its caller chain is staging `join_game` -> `NetJoinGame` ->
+      LanLogic `join_game`, which loops over a blocking reply wait;
+    - the adapter dialog;
+    - the file dialog (lobbyctl `change_game_type` -> hostops `ChooseSavedGame`);
+    - the connect dialog (eeglue `run_connect`, inside the launch);
+    - DialogLogic's status, OK/Cancel and Yes/No dialogs;
+    - the message boxes;
+    - the routing logic's dialogs (Internet only: add friend, password, create room, admin action, bad users,
+      room; golden_routelogic records their runs);
+    - the account's credits and terms of use.
+    `set_dialog_input` stays for the routing add friend and password dialogs. `EndDialog`'s nested-loop path, the wait
+    filter and `ModalPumpState` stay. Step 3 is not started.
+  - Goldens (LAN-reachable code):
+    - golden_lanobj's Control 1 and 2 now end where the dialog is asked, because a driver's world has no dialog
+      (13 blocks);
+    - golden_stagingobj's create dialog runs end the same way (20 blocks);
+    - the continuations have their own tests over the golden's ops (lanobj_tests `the_lan_name_answer_*`,
+      `the_lan_port_answer_*`), and lobbyops' `round_36_the_direct_connect_address` drives `direct_address`.
+  - Census (ee_won_lobby): unsafe 663 -> 661; ptr casts 837 -> 825; C types 880 -> 876; untyped, int dispatch and
+    raw pointer fns unchanged. ee_won_gui is unchanged. The ratchet passes against the merge base.
+  - Checks (Windows, after merging origin/rust 53b1ccc50..):
+    - both builds;
+    - `rust_build.py gate` PASS (WON goldens included);
+    - workspace clippy `-D warnings` and rustfmt clean;
+    - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both; lan-game.
+  - `gates.sh --iced`:
+    - won 33/33 against the references;
+    - the ICED GATES FAIL comes from outside this lane: the reference ratchet test (`EXPECTED_MILESTONES` has
+      `editor-players-epoch-list`, which is not frozen, and a `__file__` NameError in the branches test);
+    - tour main-menu drift: non-text 0.32 (frozen 0.16), text 0.31;
+    - the iced blank-glyph run's `hud-training-queue` schedule under load.
+  - `iced_compare --exercise won --all-switches --text-mask` (run A draws the lobby's own dialogs, the create game
+    dialog included; every LAN game of both runs passed): 30/33.
+    - host-lobby-help 2.35 and host-staging-ready 2.13, as on rust;
+    - joiner-lobby-open 2.89: run A's joiner showed the Internet init failure ("Unable to locate master servers")
+      where B reached Login. That is a network-init timing difference, not a dialog.

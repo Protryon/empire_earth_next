@@ -2,18 +2,25 @@
 //! and the button help line. Its buttons send the menus' own screen events (`screens::menus`), so what they do is
 //! unchanged; the layout follows the form's db rows (`dbuicontrols.csv`, `main_menu_screen`), made at 1024 x 768
 //! and scaled to the menu's size as the toolkit scales its fraction offsets.
+//!
+//! The menu is model-backed (iced_ui::nav): form 12 is never created. What its form and open event held is here: the
+//! buttons by their toolkit control index ([`control_event`], the fixture's and EE-SIM's clicks), the copyright and
+//! build labels, and the media dump's hot keys ([`hot_key_event`]).
 
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
+use iced_core::keyboard::{Key, Modifiers};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
+use crate::screens::main_game::{EE_SCREENS_MG_DUMP_MEDIA, EE_SCREENS_MG_DUMP_MEDIA_ALL};
 use crate::screens::menus::{
     MenuHost, EE_SCREENS_EDITORS_OPEN, EE_SCREENS_MAIN_EXIT, EE_SCREENS_MAIN_GAME_SETTINGS,
-    EE_SCREENS_MAIN_MULTI_PLAYER, EE_SCREENS_MAIN_SINGLE_PLAYER, EE_SCREENS_TEXT_VERSION,
+    EE_SCREENS_MAIN_MULTI_PLAYER, EE_SCREENS_MAIN_SINGLE_PLAYER, EE_SCREENS_MAIN_TEST, EE_SCREENS_TEXT_VERSION,
 };
 
-/// One button: the fixture's key, its label and help strings, its screen event and its rectangle at 1024 x 768.
+/// One button (form 12's controls 0..4, in order): the fixture's key, its label and help strings, its screen event and
+/// its rectangle at 1024 x 768.
 struct Button {
     key: &'static str,
     label: u32,
@@ -55,6 +62,57 @@ const BUTTONS: [Button; 5] = [
 ];
 /// The copyright notice's string (`main_menu_copyright_notice_label`).
 const COPYRIGHT: u32 = 7209;
+/// The form's test button (control 6, `test_form_button_credits_here`): never drawn, its event does nothing.
+const TEST_CONTROL: u32 = 6;
+/// The build label (control 5): the open event set the game's version into it.
+#[cfg(test)]
+pub(crate) const BUILD_LABEL: u32 = 5;
+/// The copyright label (control 8): the open event showed it.
+#[cfg(test)]
+pub(crate) const COPYRIGHT_LABEL: u32 = 8;
+
+/// The toolkit's key codes the hot keys name (DirectInput's).
+pub(crate) const KEY_D: u32 = 0x20;
+pub(crate) const KEY_CONTROL: u32 = 0xe0;
+pub(crate) const KEY_SHIFT: u32 = 0xe1;
+pub(crate) const KEY_NONE: u32 = 0x7fff;
+
+/// A hot key the menu's open event added to its form: the key, two modifiers, the event on the key's release.
+pub(crate) struct HotKey {
+    pub(crate) key: u32,
+    pub(crate) m1: u32,
+    pub(crate) m2: u32,
+    pub(crate) event: u32,
+}
+
+/// The media dump (`EEUIEMGDumpLoadedMedia`): Ctrl+D the loaded media, Ctrl+Shift+D all of it.
+pub(crate) const HOT_KEYS: [HotKey; 2] = [
+    HotKey { key: KEY_D, m1: KEY_CONTROL, m2: KEY_NONE, event: EE_SCREENS_MG_DUMP_MEDIA },
+    HotKey { key: KEY_D, m1: KEY_CONTROL, m2: KEY_SHIFT, event: EE_SCREENS_MG_DUMP_MEDIA_ALL },
+];
+
+/// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
+pub(crate) fn control_event(control: u32) -> Option<u32> {
+    match control {
+        TEST_CONTROL => Some(EE_SCREENS_MAIN_TEST),
+        n => BUTTONS.get(n as usize).map(|b| b.event),
+    }
+}
+
+/// The hot key's event for a key pressed with `modifiers` (the toolkit's match: every named modifier down, and with
+/// `KEY_NONE` for the second, Shift up), if it is one of [`HOT_KEYS`].
+pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<u32> {
+    let pressed = |code: u32| match code {
+        KEY_D => matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d")),
+        KEY_CONTROL => modifiers.control(),
+        KEY_SHIFT => modifiers.shift(),
+        _ => false,
+    };
+    HOT_KEYS
+        .iter()
+        .find(|k| pressed(k.key) && pressed(k.m1) && if k.m2 == KEY_NONE { !modifiers.shift() } else { pressed(k.m2) })
+        .map(|k| k.event)
+}
 
 /// The menu's messages.
 #[derive(Clone, Debug)]
@@ -158,6 +216,13 @@ impl MainMenu {
         }
     }
 
+    /// Whether button `n` is drawn in its focus colour: the form's focused control, Single Player (control 0), keeps
+    /// it while another button is hovered with its help showing, as the toolkit's focus does; the hovered button
+    /// itself is drawn hovered.
+    pub(crate) fn shows_focus(&self, n: usize) -> bool {
+        n == 0 && self.help != Some(0)
+    }
+
     /// The menu laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -172,7 +237,7 @@ impl MainMenu {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
             let mut btn_skin = skin.clone();
-            if n == 0 && self.help.is_none() {
+            if self.shows_focus(n) {
                 btn_skin.text_color = btn_skin.focus_color;
             }
             let button = SkinnedButton::new(btn_skin, b.key, label)

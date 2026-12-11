@@ -93,7 +93,6 @@ const K_ROUTING_GAME_LIST: i32 = 1;
 const K_ROUTING_ROOM: i32 = 4;
 const K_STAGING_GAME: i32 = 0;
 const K_STAGING_MY_CLIENT: i32 = 1;
-const K_STAGING_CREATE_GAME: i32 = 0;
 const HTTP_DOC_OWNER_SYS: isize = 0;
 
 fn persist_call(c: EeWonPersistCall, a: i64, b: i64) -> isize {
@@ -1044,10 +1043,6 @@ pub(crate) fn game_lobbycpp_host(
             ee_won_staging_call(st, EeWonStagingCall::SendToCaptain, jb as *mut c_void, null_mut(), ptr, len);
             rc(false, jb);
             0
-        }
-        O::StDialogGameHeld => {
-            let dlg = ee_won_logicshell_made_dialog(logic, K_STAGING_CREATE_GAME);
-            ee_won_lobbydlg_of(dlg).map_or(0, |d| d.call(EeWonLobbyDlgCall::GetGame, 0, 0, 0))
         }
         O::GameSetMyAddress => {
             let addr = ee_won_lobbyprv_my_address(in_c as i32);
