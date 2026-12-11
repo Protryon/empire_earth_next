@@ -855,8 +855,10 @@ def editor_players(g, results, form):
         if n < of // 2:
             raise RuntimeError(f'the players tab: the strip right of x 1024 was not drawn ({n} of {of} pixels changed)')
     pclick(g, form, 640, 147, 'an epoch list opened')
+    wait_combo_view(g, 'combo_open', 'the players tab')
     opened = milestone(g, results, 'editor-players-list', form, differ='editor-players')
     pclick(g, form, 640, 147, 'the epoch list closed')
+    wait_combo_view(g, 'combo_closed', 'the players tab')
     closed = milestone(g, results, 'editor-players-closed', form)
     # the list's pixels (those the opened list changed) must be the tab's again once it is closed
     _, _, po = bmp_pixels(opened)
@@ -1388,6 +1390,17 @@ def random_map_combo(g, a, cov, results):
 EDITOR_EPOCH_COMBO = (707, 139)
 
 
+def wait_combo_view(g, want, what, timeout=15):
+    """Until the top form shows a combo box's list open ('combo_open') or none ('combo_closed'), then a second for
+    the frame that draws it (a loaded machine presents it after the state says so)."""
+    end = time.monotonic() + timeout
+    while combo_open_view(g.raw()) != want:
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the combo box is not {want} ({combo_open_view(g.raw())})')
+        time.sleep(0.2)
+    time.sleep(1.0)
+
+
 def editor_epoch_list(g, results, form):
     """The Players tab's End Epoch combo box opened by a click (the toolkit's list, or the iced drop-down over the
     toolkit-drawn tab), captured, and closed by a click on the box again."""
@@ -1396,13 +1409,7 @@ def editor_epoch_list(g, results, form):
         s = win_h / 768
         x, y = (int(v * s) for v in EDITOR_EPOCH_COMBO)
         pclick(g, form, x, y, 'the epoch list ' + ('opened' if open_ else 'closed'), settle=0)
-        want = 'combo_open' if open_ else 'combo_closed'
-        end = time.monotonic() + 15
-        while combo_open_view(g.raw()) != want:
-            if time.monotonic() > end:
-                raise RuntimeError(f'editor-players-epoch-list: the combo box is not {want} ({combo_open_view(g.raw())})')
-            time.sleep(0.2)
-        time.sleep(0.5)
+        wait_combo_view(g, 'combo_open' if open_ else 'combo_closed', 'editor-players-epoch-list')
 
     toggle(True)
     milestone(g, results, 'editor-players-epoch-list', form, differ='editor-players-tab', view=combo_open_view)
