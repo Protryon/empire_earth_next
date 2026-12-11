@@ -161,6 +161,15 @@ pub const EE_SCREENS_UI_OP_LOBBY: u32 = 75;
 pub const EE_SCREENS_UI_OP_LAG: u32 = 76;
 /// `this->mMessageQueueDone->Set()`.
 pub const EE_SCREENS_UI_OP_QUEUE_DONE: u32 = 77;
+/// The screens' push of the model-backed screen of form id a (`iced_ui::nav`: it has no form to push).
+pub const EE_SCREENS_UI_OP_SCREEN_PUSH: u32 = 78;
+/// The screens' swap of the top screen for the model-backed screen of form id a.
+pub const EE_SCREENS_UI_OP_SCREEN_SWAP: u32 = 79;
+
+/// `SwitchToForm` and `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form, so the message names it by
+/// its form id (p1), not by a form; the UI thread pushes it (0x414's work) or swaps it in (0x40d's).
+pub const EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN: u32 = 0x450;
+pub const EE_SCREENS_UI_MSG_OPEN_SCREEN: u32 = 0x451;
 
 const SCREENS_UI_LOCK_UI: i64 = 0;
 const SCREENS_UI_LOCK_READ: i64 = 1;
@@ -347,6 +356,12 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
         }),
         0x414 => h.paused_ui_read(|h| {
             h.a(EE_SCREENS_UI_OP_PUSH, p1);
+        }),
+        EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN => h.paused_ui_read(|h| {
+            h.a(EE_SCREENS_UI_OP_SCREEN_PUSH, p1);
+        }),
+        EE_SCREENS_UI_MSG_OPEN_SCREEN => h.paused_ui_read(|h| {
+            h.a(EE_SCREENS_UI_OP_SCREEN_SWAP, p1);
         }),
         0x417 => {
             h.o(EE_SCREENS_UI_OP_PAUSE);

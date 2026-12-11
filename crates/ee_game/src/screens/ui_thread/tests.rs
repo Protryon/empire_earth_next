@@ -124,6 +124,29 @@ fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
 }
 
 #[test]
+fn a_model_backed_screen_is_switched_to_and_opened_by_its_form_id() {
+    // as 0x414 and 0x40d, paused and under the UI's and the read locks, with the screen's form id for the form
+    let ops = |message| {
+        let mut h = Log::default();
+        handle_message(&mut h, message, 8, 0);
+        h.0.iter().map(|&(op, a, _, _)| (op, a)).collect::<Vec<_>>()
+    };
+    let around = |op| {
+        vec![
+            (EE_SCREENS_UI_OP_PAUSE, 0),
+            (EE_SCREENS_UI_OP_LOCK, 0),
+            (EE_SCREENS_UI_OP_LOCK, 1),
+            (op, 8),
+            (EE_SCREENS_UI_OP_UNLOCK, 1),
+            (EE_SCREENS_UI_OP_UNLOCK, 0),
+            (EE_SCREENS_UI_OP_RESUME, 0),
+        ]
+    };
+    assert_eq!(ops(EE_SCREENS_UI_MSG_SWITCH_TO_SCREEN), around(EE_SCREENS_UI_OP_SCREEN_PUSH));
+    assert_eq!(ops(EE_SCREENS_UI_MSG_OPEN_SCREEN), around(EE_SCREENS_UI_OP_SCREEN_SWAP));
+}
+
+#[test]
 fn unknown_messages_do_nothing() {
     for m in [0, 0x400, 0x405, 0x423, 0x444] {
         let mut h = Log::default();
