@@ -47436,3 +47436,24 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   text's lines. Only the in-game briefing's scroll to its end read it, and the iced screen scrolls its own text.
 - **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
   `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.
+
+## RoutingLogic as continuations; the lobby's events from the game's pump (p3-6h, 2026-12-11)
+
+- One code path for the game and the drivers: each wait primitive (`wait_then`, `ask_then`, `yes_no_then`,
+  `leave_then`) runs the host's old op and calls the continuation at once in a driver's world, and begins or asks in
+  the game. The golden then replays against the continuation form itself, which is the proof the new form runs the
+  same ops: golden_routelogic was not re-recorded. What the proof needed: every local the original held over a wait
+  is dropped by hand, in the original's reverse-declaration order, before the caller's continuation (`Kept`,
+  `JoinRun::end`); a value the original read after a wait is still read after it (Quick Play's event, the friend's
+  user id), or the golden shows the op moved.
+- A continuation needs the logic again. `RouteLogicRef` keeps a `Weak` to itself (`Arc::new_cyclic`), so `&self`
+  methods can hand an owned reference to a closure; no global lookup and no address.
+- A call that must answer its caller (`HostGame`, `JoinGame`) answers with what the flow gave if it ended before the
+  call returned (a driver's world, an early failure), else "pending" (2), and the flow's end tells the caller later.
+  The staging logic's host got the pending path its join already had.
+- The census's integer-dispatch heuristic flagged `which: isize` (a dialog number) and `kind: u32` (an event's
+  header): the fixes were a typed `RouteDialog` and taking the header as `&PlatInputEvent`.
+- The wait filter could go once no lobby loop waits on the platform: the pump reads the event and offers it to the
+  iced screens, then hands what is left to the lobby's window manager as that pass's event. Reading the union's
+  widest member (`mText`, all 72 bytes) where the pump already read it carries any event across without a new
+  unsafe read.

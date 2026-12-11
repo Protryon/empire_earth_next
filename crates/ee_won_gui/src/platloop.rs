@@ -21,6 +21,14 @@ pub struct EeWonPlatLoopFns {
     pub sleep: unsafe extern "C" fn(ms: u32),
 }
 
+/// Where a pass's event comes from: the platform's wait (`fns.wait`), or the one the game's pump read and offered
+/// first to its own screens (none: the pass only processes the queued events and paints; the lobby driver's).
+#[derive(Clone, Copy)]
+pub enum EeWonPlatEventSource {
+    Platform,
+    Given(Option<EeWonPlatEvent>),
+}
+
 /// The game's forward function (`SetEventForward`): the platform events the lobby does not consume.
 pub type EeWonPlatForward = Option<unsafe extern "C" fn(event: *const c_void)>;
 
@@ -60,7 +68,8 @@ pub fn pass(
 /// `GetNextEvent()`: waits for one platform event (GetMessage; at most until 50 ms after the last pass, the
 /// original's window timer), handles it, runs the manager's ProcessEvents (the window procedure did after each
 /// message), then paints and composites. `wm` is the manager's Rust object (wmobj.rs), `forward` the game's. The
-/// wait is at most `max_wait` ms (0: the events waiting now only, the lobby driver's pass from the game's pump).
+/// wait is at most `max_wait` ms; with a `Given` source the pass takes that event instead of waiting (the lobby
+/// driver's pass from the game's pump).
 ///
 /// # Safety
 /// `m` and `wm` are the live manager's two objects; `fns` is live; the calls out may re-enter both.
@@ -70,6 +79,7 @@ pub(crate) unsafe fn ee_won_plat_wm_next_event(
     wm: &WmRef,
     forward: EeWonPlatForward,
     max_wait: u32,
+    source: EeWonPlatEventSource,
 ) {
     // SAFETY: live (the contract); copied: no reference lives across a call out
     let f = unsafe { *fns };
@@ -77,8 +87,11 @@ pub(crate) unsafe fn ee_won_plat_wm_next_event(
         || (m.call(C::BeginPass, 0, 0) as u32).min(max_wait),
         // SAFETY: the contract
         || unsafe { (f.now)() } as u32,
-        // SAFETY: the contract
-        |e, t| unsafe { (f.wait)(std::ptr::from_mut(e).cast(), t) } != 0,
+        |e, t| match source {
+            // SAFETY: the contract
+            EeWonPlatEventSource::Platform => (unsafe { (f.wait)(std::ptr::from_mut(e).cast(), t) }) != 0,
+            EeWonPlatEventSource::Given(given) => given.map(|g| *e = g).is_some(),
+        },
         |e| m.handle_event(e),
         |e| {
             if let Some(g) = forward {
