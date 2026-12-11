@@ -594,14 +594,16 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             }
             0
         }
-        // a model-backed screen, by its form id: the screens' push and swap, which go to the screen stack
-        EE_SCREENS_UI_OP_SCREEN_PUSH | EE_SCREENS_UI_OP_SCREEN_SWAP => {
-            let op = if op == EE_SCREENS_UI_OP_SCREEN_PUSH {
-                crate::screens::menus::EE_SCREENS_OP_PUSH
-            } else {
-                crate::screens::save_load::EE_SCREENS_OP_SWAP_FORM
-            };
-            crate::screens::toolkit::op(core::ptr::null_mut(), core::ptr::null_mut(), op, a as u32, 0, 0, 0);
+        // a model-backed screen's queued request: the screens' push or swap, which go to the screen stack
+        EE_SCREENS_UI_OP_SCREEN_REQUEST => {
+            if let Some((form, swap)) = crate::iced_ui::take_screen_request() {
+                let op = if swap {
+                    crate::screens::save_load::EE_SCREENS_OP_SWAP_FORM
+                } else {
+                    crate::screens::menus::EE_SCREENS_OP_PUSH
+                };
+                crate::screens::toolkit::op(core::ptr::null_mut(), core::ptr::null_mut(), op, form, 0, 0, 0);
+            }
             0
         }
         EE_SCREENS_UI_OP_POP_TO => {

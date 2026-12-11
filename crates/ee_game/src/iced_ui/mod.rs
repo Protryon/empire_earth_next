@@ -552,6 +552,22 @@ pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
     Some(true)
 }
 
+/// `SwitchToForm` (`open` false) or `OpenForm` of form `form` when it is a model-backed screen's: the request queued
+/// for the UI thread's message (true; the caller posts it), else false (a toolkit form, posted with its form).
+pub(crate) fn request_screen(form: u32, open: bool) -> bool {
+    let Some(screen) = nav::model_backed(form) else { return false };
+    let request = if open { nav::ScreenRequest::Open(screen) } else { nav::ScreenRequest::SwitchTo(screen) };
+    mailbox(|m| m.screen_requests.push_back(request));
+    true
+}
+
+/// The UI thread's message took the oldest queued request: its screen's form id and whether it is swapped in (an
+/// `OpenForm`) rather than pushed.
+pub(crate) fn take_screen_request() -> Option<(u32, bool)> {
+    let request = mailbox(|m| m.screen_requests.pop_front())?;
+    Some((request.form()?, matches!(request, nav::ScreenRequest::Open(_))))
+}
+
 /// `f` on the model of the model-backed screen of form `form` (its controls' state), if one is on the stack.
 #[cfg(not(test))]
 pub(crate) fn with_nav_model<R>(form: u32, f: impl FnOnce(&mut nav::Model) -> R) -> Option<R> {

@@ -347,6 +347,17 @@ fn the_model_backed_screens_and_the_others() {
 }
 
 #[test]
+fn a_model_backed_screens_requests_queue_in_order() {
+    // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
+    assert!(!request_screen(FORM_SETTINGS, false));
+    assert!(request_screen(FORM_CAMPAIGN, false));
+    assert!(request_screen(FORM_CUSTOM_CAMPAIGN, true));
+    assert_eq!(take_screen_request(), Some((FORM_CAMPAIGN, false)));
+    assert_eq!(take_screen_request(), Some((FORM_CUSTOM_CAMPAIGN, true)));
+    assert_eq!(take_screen_request(), None);
+}
+
+#[test]
 fn a_model_backed_screens_hot_keys_are_its_forms() {
     use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
     let released = |key: Key, modifiers: Modifiers| {

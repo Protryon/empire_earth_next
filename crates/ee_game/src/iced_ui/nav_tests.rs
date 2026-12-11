@@ -100,6 +100,13 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
 }
 
 #[test]
+fn a_screen_request_names_its_screens_form() {
+    assert_eq!(ScreenRequest::SwitchTo(ScreenId::Campaign).form(), Some(8));
+    assert_eq!(ScreenRequest::Open(ScreenId::CustomCampaign).form(), Some(34));
+    assert_eq!(ScreenRequest::Open(ScreenId::WonDialogs).form(), None);
+}
+
+#[test]
 fn the_modal_dialog_leaves_the_screen_drawn_under_it() {
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
