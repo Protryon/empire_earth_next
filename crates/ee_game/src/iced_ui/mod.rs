@@ -595,7 +595,7 @@ pub(crate) fn fixture_lobby_view(form: u32) -> Option<LobbyFixtureView> {
 }
 
 /// The fixture's combo boxes (index, selection, lines) and check boxes (index, checked) of the lobby's form.
-pub(crate) type LobbyFixtureView = (Vec<(u32, Option<u32>, Vec<Vec<u8>>)>, Vec<(u32, bool)>);
+pub(crate) type LobbyFixtureView = crate::screens::lobby_model::FixtureView;
 
 /// The fixture's act on control `control` of model-backed form `form` (the lobby's), queued for the UI thread as the
 /// screen's action -> whether `form` is the top screen of all.

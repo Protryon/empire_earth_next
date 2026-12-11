@@ -198,6 +198,10 @@ impl TryFrom<(u32, [u32; 4])> for ControlOp {
     }
 }
 
+/// What the fixture reports of the form: its combo boxes (index, selection when it has one, lines) and its check
+/// boxes (index, checked).
+pub type FixtureView = (Vec<(u32, Option<u32>, Vec<Vec<u8>>)>, Vec<(u32, bool)>);
+
 /// What a person does to a control (the fixture's model-backed commands).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LobbyAct {
@@ -293,7 +297,7 @@ impl LobbyControls {
 
     /// What the fixture reports of the form: each combo box (index, selection when it has one, lines) and each
     /// check box (index, checked), as it reported the toolkit's.
-    pub fn fixture_view(&self) -> (Vec<(u32, Option<u32>, Vec<Vec<u8>>)>, Vec<(u32, bool)>) {
+    pub fn fixture_view(&self) -> FixtureView {
         let combos = self
             .controls
             .iter()

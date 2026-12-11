@@ -526,16 +526,14 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) -> bo
             }
         });
         result = "wheeled";
-    } else if let Some(act) = (on_form && five)
-        .then(|| match op {
-            // a model-backed form's control picked, checked or clicked (the lobby's: its model's control)
-            "mselect" => Some(crate::screens::lobby_model::LobbyAct::Pick(c as u32)),
-            "mcheck" => Some(crate::screens::lobby_model::LobbyAct::Check(c != 0)),
-            "mclick" => Some(crate::screens::lobby_model::LobbyAct::Click),
-            _ => None,
-        })
-        .flatten()
-    {
+    } else if let Some(act) = match op {
+        // a model-backed form's control picked, checked or clicked (the lobby's: its model's control)
+        _ if !(on_form && five) => None,
+        "mselect" => Some(crate::screens::lobby_model::LobbyAct::Pick(c as u32)),
+        "mcheck" => Some(crate::screens::lobby_model::LobbyAct::Check(c != 0)),
+        "mclick" => Some(crate::screens::lobby_model::LobbyAct::Click),
+        _ => None,
+    } {
         if crate::iced_ui::fixture_lobby_act(a as u32, b as u32, act) {
             result = "model-queued";
         }
