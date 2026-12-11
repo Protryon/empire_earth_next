@@ -330,12 +330,14 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 }
 
 #[test]
-fn game_tools_is_model_backed_and_the_others_are_not() {
-    assert!(ScreenId::GameTools.is_model_backed());
-    for screen in ALL_SCREENS.into_iter().filter(|&s| s != ScreenId::GameTools) {
-        assert!(!screen.is_model_backed(), "{screen:?}");
+fn the_model_backed_screens_and_the_others() {
+    use ScreenId::*;
+    let backed = [GameTools, CivChoice, CivBuilder, CivName, CivSave, CivLoad];
+    for screen in ALL_SCREENS {
+        assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
     }
-    assert!(!creates_toolkit_form(FORM_GAME_TOOLS));
+    assert!(!creates_toolkit_form(FORM_GAME_TOOLS) && !creates_toolkit_form(FORM_CIV_CHOICE));
+    assert!(!creates_toolkit_form(FORM_CIV_BUILDER) && !creates_toolkit_form(FORM_CIV_LOAD));
     assert!(creates_toolkit_form(FORM_MAIN_MENU));
 }
 

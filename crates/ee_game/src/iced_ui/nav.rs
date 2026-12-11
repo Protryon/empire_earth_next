@@ -12,7 +12,9 @@
 //! The stack keeps no toolkit pointer: only form ids. It is the mailbox's, written by the UI thread (the screen
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
-use super::{ScreenId, FORM_GAME_TOOLS};
+use super::{
+    ScreenId, FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_GAME_TOOLS,
+};
 
 /// One model-backed screen on the stack: the screen, and the toolkit's form ids under it when it was pushed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,10 +30,15 @@ pub(crate) struct Nav {
 }
 
 /// The model-backed screen of toolkit form id `form`: its form is never created, and pushing it pushes the screen
-/// here. One screen so far, the pilot (the plan's "P3-0" step 4).
+/// here.
 pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
     match form {
         FORM_GAME_TOOLS => Some(ScreenId::GameTools),
+        FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
+        FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
+        FORM_CIV_NAME => Some(ScreenId::CivName),
+        FORM_CIV_SAVE => Some(ScreenId::CivSave),
+        FORM_CIV_LOAD => Some(ScreenId::CivLoad),
         _ => None,
     }
 }

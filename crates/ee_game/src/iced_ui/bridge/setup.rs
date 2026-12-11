@@ -6,7 +6,7 @@ use ee_ui::direct::{self, Cpp};
 #[cfg(not(test))]
 use super::super::actions::SetupAction;
 #[cfg(not(test))]
-use super::super::{civ_builder, civ_choice, random_map, ui_manager};
+use super::super::{civ_builder, civ_choice, random_map};
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot(host: &mut crate::screens::menus_ffi::Form) -> random_map::Snapshot {
@@ -52,20 +52,8 @@ impl civ_builder::CivUiHost for LiveCivHost {
         }
     }
 
-    fn is_visible(&mut self, form_id: u32, control_id: u32) -> bool {
-        let mgr = ui_manager();
-        if mgr.is_null() {
-            return false;
-        }
-        let form = direct::form_by_id(mgr, form_id);
-        if form.is_null() {
-            return false;
-        }
-        let ctl = direct::form_control_by_id(form, control_id);
-        if ctl.is_null() {
-            return false;
-        }
-        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    fn is_visible(&mut self, form: u32, control: u32) -> bool {
+        crate::iced_ui::with_civ_builder(|m| m.is_shown(i64::from(form), i64::from(control)))
     }
 
     fn upgrade_list_lines(&mut self, form: u32, control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
@@ -86,27 +74,26 @@ impl civ_builder::CivUiHost for LiveCivHost {
         crate::screens::civ_whole_ffi::Host.v(EE_SCREENS_CBW_IS_POWER_LEVEL, 0, level as i64, 0, 0) != 0
     }
 
-    fn file_list(&mut self, form_id: u32, control_id: u32) -> (Vec<String>, Option<usize>) {
-        use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_FILE_SELECTION};
-        let mgr = ui_manager();
-        let mut files = Vec::new();
-        if !mgr.is_null() {
-            let form = direct::form_by_id(mgr, form_id);
-            if !form.is_null() {
-                let ctl = direct::form_control_by_id(form, control_id);
-                if !ctl.is_null() {
-                    let mut i = 0isize;
-                    while let Some(line) = direct::list_line(ctl, i) {
-                        files.push(String::from_utf8_lossy(&line).into_owned());
-                        i += 1;
-                    }
-                }
-            }
-        }
-        let (r, vals) =
-            crate::screens::civ_whole_ffi::Host.vs(EE_SCREENS_CBW_FILE_SELECTION, 0, form_id as i64, control_id as i64);
-        let selected = if r == 0 { vals.first().copied().map(|v| v as usize) } else { None };
-        (files, selected)
+    fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>) {
+        crate::iced_ui::with_civ_builder(|m| match m.file_list(i64::from(form), i64::from(control)) {
+            Some(list) => (
+                list.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect(),
+                list.current().map(|s| s as usize),
+            ),
+            None => (Vec::new(), None),
+        })
+    }
+
+    fn list_scroll_offset(&mut self, form: u32, control: u32) -> usize {
+        let (form, control) = (i64::from(form), i64::from(control));
+        crate::iced_ui::with_civ_builder(|m| {
+            let list = if form == crate::screens::civ_whole::FORM_BUILDER {
+                m.upgrade_list(control as usize)
+            } else {
+                m.file_list(form, control)
+            };
+            list.map_or(0, |l| l.scroll)
+        })
     }
 
     fn is_locked(&mut self) -> bool {
@@ -114,9 +101,12 @@ impl civ_builder::CivUiHost for LiveCivHost {
     }
 }
 
+/// The builder's snapshot from its model (its forms are model-backed: `screens::civ_builder_model`), with the
+/// dialog of the builder's form on top of all (`active_form`, else the screen stack's top).
 #[cfg(not(test))]
 pub(crate) fn read_civ_builder_snapshot(active_form: u32) -> civ_builder::Snapshot {
-    civ_builder::Snapshot::read(&mut LiveCivHost, active_form)
+    let active = if active_form != 0 { active_form } else { crate::iced_ui::nav_top_form().unwrap_or(0) };
+    civ_builder::Snapshot::read(&mut LiveCivHost, active)
 }
 
 #[cfg(not(test))]
@@ -163,43 +153,38 @@ pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action
             );
         }
         civ_builder::Action::SelectFile { form: form_id, control, line, event } => {
-            let mgr = ui_manager();
-            if !mgr.is_null() {
-                let target_form = direct::form_by_id(mgr, form_id);
-                if !target_form.is_null() {
-                    let ctl = direct::form_control_by_id(target_form, control);
-                    if !ctl.is_null() {
-                        direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
-                    }
+            crate::iced_ui::with_civ_builder(|m| {
+                if let Some(list) = m.file_list(i64::from(form_id), i64::from(control)) {
+                    list.select(line, false);
                 }
-            }
+            });
             if let Some(ev) = event {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::civ_builder_ffi::dispatch(&mut host, ev);
             }
         }
+        civ_builder::Action::Scroll { form: form_id, control, offset } => {
+            let (form_id, control) = (i64::from(form_id), i64::from(control));
+            crate::iced_ui::with_civ_builder(|m| {
+                let list = if form_id == crate::screens::civ_whole::FORM_BUILDER {
+                    m.upgrade_list(control as usize)
+                } else {
+                    m.file_list(form_id, control)
+                };
+                if let Some(list) = list {
+                    list.scroll = offset;
+                }
+            });
+        }
     }
 }
 
+/// The civilization choice's view of its model (`screens::civ_choice::CivChoiceForm`).
 #[cfg(not(test))]
-fn read_list_raw_lines(ctl: Cpp) -> Vec<Vec<u8>> {
-    if ctl.is_null() {
-        return Vec::new();
-    }
-    let mut lines = Vec::new();
-    let mut i = 0isize;
-    while let Some(line) = direct::list_line(ctl, i) {
-        lines.push(line);
-        i += 1;
-    }
-    lines
-}
+struct ModelCivChoiceHost(crate::screens::civ_choice::CivChoiceForm);
 
 #[cfg(not(test))]
-struct LiveCivChoiceHost(Cpp);
-
-#[cfg(not(test))]
-impl civ_choice::CivChoiceUiHost for LiveCivChoiceHost {
+impl civ_choice::CivChoiceUiHost for ModelCivChoiceHost {
     fn string(&mut self, id: u32) -> String {
         use crate::screens::civ_whole::Cb;
         let (_, bytes) = crate::screens::civ_whole_ffi::Host.string(id as i64);
@@ -207,19 +192,12 @@ impl civ_choice::CivChoiceUiHost for LiveCivChoiceHost {
     }
 
     fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
-        let ctl = direct::control(self.0, civ_choice::CTL_CIV_LIST);
-        if ctl.is_null() {
-            return (Vec::new(), None);
-        }
-        let lines = read_list_raw_lines(ctl);
-        let selected = direct::list_op(ctl, ee_ui::obj::EeUiOp::ListSelection, 0, 0, 0)
-            .and_then(|(r, f)| (r == 0).then(|| f[0].to_bits() as usize));
-        (lines, selected)
+        let civs = &self.0.civs;
+        (civs.lines.clone(), civs.current().map(|s| s as usize))
     }
 
     fn stats_list(&mut self) -> Vec<Vec<u8>> {
-        let ctl = direct::control(self.0, civ_choice::CTL_STATS_LIST);
-        read_list_raw_lines(ctl)
+        self.0.stats.lines.clone()
     }
 
     fn is_power_level(&mut self, level: u32) -> bool {
@@ -228,25 +206,24 @@ impl civ_choice::CivChoiceUiHost for LiveCivChoiceHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
-        }
-        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
+        // the Cancel button stays hidden (its table row's); the label as its model says
+        control == civ_choice::CTL_LOADING_LABEL && self.0.label_shown
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return String::new();
+        if control == civ_choice::CTL_LOADING_LABEL {
+            String::from_utf8_lossy(&self.0.label).into_owned()
+        } else {
+            String::new()
         }
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
     }
 }
 
+/// The civilization choice's snapshot, from its model (it has no toolkit form).
 #[cfg(not(test))]
-pub(crate) fn read_civ_choice_snapshot(form: Cpp) -> civ_choice::Snapshot {
-    civ_choice::Snapshot::read(&mut LiveCivChoiceHost(form))
+pub(crate) fn read_civ_choice_snapshot(_form: Cpp) -> civ_choice::Snapshot {
+    let model = crate::iced_ui::with_civ_choice(|m| m.form.clone());
+    civ_choice::Snapshot::read(&mut ModelCivChoiceHost(model))
 }
 
 /// One setup action on `form` (the UI's lock held).
@@ -272,18 +249,8 @@ pub(super) fn run_setup_action(form: Cpp, action: SetupAction) {
         }
         SetupAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
         SetupAction::CivChoice(act) => match act {
-            civ_choice::Action::SelectCiv(line) => {
-                let ctl = direct::control(form, civ_choice::CTL_CIV_LIST);
-                if !ctl.is_null() {
-                    direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
-                }
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::civ_choice_ffi::dispatch(&mut host, civ_choice::EVENT_SELECT);
-            }
-            civ_choice::Action::Event(event) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::civ_choice_ffi::dispatch(&mut host, event);
-            }
+            civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line),
+            civ_choice::Action::Event(event) => crate::screens::civ_choice_ffi::event(event),
         },
     }
 }

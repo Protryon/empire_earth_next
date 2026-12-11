@@ -133,10 +133,6 @@ pub(crate) fn manager_form_visible(form: u32) -> bool {
 pub(crate) fn manager_form_set_open_event(form: u32, event: usize) {
     direct::form_call(form_by_id(form), F::SetEvent, 0, event as isize);
 }
-/// `GetFormByID(id)->SetFormCloseEvent(event)` (the Rust form's event 1).
-pub(crate) fn manager_form_set_close_event(form: u32, event: usize) {
-    direct::form_call(form_by_id(form), F::SetEvent, 1, event as isize);
-}
 pub(crate) fn manager_pop_to(form: u32) {
     mgr(manager(), M::PopTo, form_by_id(form) as isize);
 }

@@ -13,14 +13,10 @@ use crate::screens::campaign_editor::{
     EE_SCREENS_CE_IS_EDIT, EE_SCREENS_CE_IS_LABEL, EE_SCREENS_CE_IS_LIST, EE_SCREENS_OP_CE_IS,
 };
 use crate::screens::chat::{EE_SCREENS_GAME_CL_UNPAUSE, EE_SCREENS_OP_CH_MOUSE_INSIDE};
-use crate::screens::civ_choice::{
-    EE_SCREENS_GAME_PDCS_FILL, EE_SCREENS_GAME_PDCS_PAUSE, EE_SCREENS_OP_PDCS_CLEAR_STATS, EE_SCREENS_OP_PDCS_CONTROLS,
-    EE_SCREENS_OP_PDCS_HIDE_LABEL, EE_SCREENS_OP_PDCS_RESET, EE_SCREENS_OP_PDCS_SELECTION,
-    EE_SCREENS_OP_PDCS_SET_UPGRADES,
-};
+use crate::screens::civ_choice::EE_SCREENS_GAME_PDCS_PAUSE;
 use crate::screens::debug_sound::{EE_SCREENS_GAME_DSU_SOUND, EE_SCREENS_GAME_DSU_VOLUME};
 use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_LABEL_NUMBER};
-use crate::screens::game_cpp::{Cpp, EeScreensShimULongOut};
+use crate::screens::game_cpp::Cpp;
 use crate::screens::hot_keys::{
     EE_SCREENS_GAME_HK_RESET_SAVED, EE_SCREENS_GAME_HK_SHIFT, EE_SCREENS_GAME_HK_UPDATE_SELECTION,
     EE_SCREENS_OP_HK_GROUP_BUTTON,
@@ -209,40 +205,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.sc_preferences_save();
             0
         }
-        // the civilization choice form's (civ_choice.rs): its controls 3 (the list), 4 (the statistics), 5 (the label)
-        EE_SCREENS_GAME_PDCS_FILL => {
-            c.sc_pdcs_fill(form, a);
-            0
-        }
+        // the civilization choice's (civ_choice.rs; its controls are its model's)
         EE_SCREENS_GAME_PDCS_PAUSE => {
             c.world_pause(true);
-            0
-        }
-        EE_SCREENS_OP_PDCS_CLEAR_STATS => {
-            c.sc_pdcs_clear_stats();
-            0
-        }
-        EE_SCREENS_OP_PDCS_SELECTION => {
-            let mut selection: u32 = 0;
-            if c.pdcs_selection(EeScreensShimULongOut::of(&mut selection)) != 0 {
-                0
-            } else {
-                selection.wrapping_add(1)
-            }
-        }
-        EE_SCREENS_OP_PDCS_CONTROLS => {
-            (c.sc_pdcs_control(3) != 0 && c.sc_pdcs_control(4) != 0 && c.sc_pdcs_control(5) != 0) as u32
-        }
-        EE_SCREENS_OP_PDCS_SET_UPGRADES => {
-            c.sc_pdcs_set_upgrades();
-            0
-        }
-        EE_SCREENS_OP_PDCS_HIDE_LABEL => {
-            c.sc_pdcs_hide_label();
-            0
-        }
-        EE_SCREENS_OP_PDCS_RESET => {
-            c.sc_pdcs_reset();
             0
         }
         // the debug sound panel's (debug_sound.rs): the first selected unit's sound of kind a (1..10)
@@ -543,19 +508,6 @@ mod tests {
     }
 
     #[test]
-    fn the_civilization_choice_needs_its_three_controls() {
-        let mut f = Fake::default();
-        f.answer("sc_pdcs_control", &[1, 0]);
-        assert_eq!(run(&mut f, EE_SCREENS_OP_PDCS_CONTROLS, 0, 0, 0), Some(0));
-        assert_eq!(f.calls(), "sc_pdcs_control(3)\nsc_pdcs_control(4)");
-        let mut f = Fake::default();
-        f.out("pdcs_selection", 4);
-        assert_eq!(run(&mut f, EE_SCREENS_OP_PDCS_SELECTION, 0, 0, 0), Some(5));
-        f.answer("pdcs_selection", &[1]);
-        assert_eq!(run(&mut f, EE_SCREENS_OP_PDCS_SELECTION, 0, 0, 0), Some(0));
-    }
-
-    #[test]
     fn the_won_object_is_cleared_before_its_delete_and_the_sends_keep_their_signs() {
         let mut f = Fake::default();
         run(&mut f, EE_SCREENS_GAME_DELETE_WON, 0, 0, 0);
@@ -612,12 +564,7 @@ mod tests {
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PGS_ADD_SERIES,
-            EE_SCREENS_GAME_PDCS_FILL,
             EE_SCREENS_GAME_PDCS_PAUSE,
-            EE_SCREENS_OP_PDCS_CLEAR_STATS,
-            EE_SCREENS_OP_PDCS_SET_UPGRADES,
-            EE_SCREENS_OP_PDCS_HIDE_LABEL,
-            EE_SCREENS_OP_PDCS_RESET,
             EE_SCREENS_GAME_DSU_VOLUME,
             EE_SCREENS_GAME_SINGLE,
             EE_SCREENS_GAME_LE_SEND_OPTION,

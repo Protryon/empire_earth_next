@@ -54,7 +54,9 @@ DEFAULTS={175:'Random Map',177:'Small',179:'Continental',181:'Standard - High',1
 # EEUIECBCancelChanges 0x67cf3d: Fn27FF7C(false): unpause, no Apply, close);
 # control 17 is AcceptChanges (would request the civilization's upgrades: a simulation input). Cancel.
 # An unknown form is recorded (form<id>.txt in the evidence) and, if it stalls physics for 90 s, fails the run.
-DISMISS={35:'click 35 0',7:'click 7 16'}
+# the civilization choice and builder are model-backed (no toolkit form): their Cancel and Exit screen events
+# (EE_SCREENS_PDCS_CANCEL 0x2305, EE_SCREENS_CB_CANCEL_CHANGES 0x710)
+DISMISS={35:'screenevent 35 8965',7:'screenevent 7 1808'}
 OPTIONS=28                # in-game options (EE_SCREENS_MG_DISPLAY_OPTIONS on main-form control 3); control 0 = EEUIEMGOEReturnToGame
 
 
