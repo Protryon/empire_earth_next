@@ -1029,6 +1029,21 @@ class IcedReferenceTests(unittest.TestCase):
             old, new = manifest, icref.load_manifest(root / 'manifest.json')
             self.assertEqual([k for k, _ in icref.ratchet_violations(old, new)], ['approval'])
 
+    def test_a_new_milestone_is_added_beside_the_frozen_ones_and_is_no_loosening(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            root = self.freeze(base, {'m': (TEXT, TEXT, GREY, GREY)})
+            old = icref.load_manifest(root / 'manifest.json')
+            dirs = reference_runs(base / 'new', {'m': (GREY, GREY, GREY, GREY), 'n': (TEXT, TEXT, GREY, GREY)})
+            iced_compare.freeze('t', *dirs, source='later', root=root, expected=('m', 'n'), size=(20, 10), add=['n'])
+            new = icref.load_manifest(root / 'manifest.json')
+            self.assertEqual(new['exercises']['t']['milestones']['m'], old['exercises']['t']['milestones']['m'])
+            self.assertIn('n', new['exercises']['t']['milestones'])
+            self.assertEqual(icref.ratchet_violations(old, new), [])
+            self.assertEqual(icref.verify_hashes(new, root), [])
+            with self.assertRaisesRegex(ValueError, 'never replaced'):
+                iced_compare.freeze('t', *dirs, root=root, expected=('m', 'n'), size=(20, 10), add=['m'])
+
     def test_freeze_refuses_a_failing_milestone_and_a_second_freeze(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)

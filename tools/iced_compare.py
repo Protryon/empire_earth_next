@@ -1392,7 +1392,7 @@ def _as_dirs(value):
 
 
 def freeze(exercise, ev_a, ev_b, ev_a_blank, ev_b_blank, source='', root=None, manifest_path=None, expected=None,
-           size=DEFAULT_SIZE):
+           size=DEFAULT_SIZE, add=None):
     """Freezes one exercise's references from a --text-mask run (A, B and their blank-glyph runs): every expected
     milestone's captures, their text pixels, A's state and the values measured, into the manifest.
 
@@ -1407,7 +1407,13 @@ def freeze(exercise, ev_a, ev_b, ev_a_blank, ev_b_blank, source='', root=None, m
     manifest_path = pathlib.Path(manifest_path or root / 'manifest.json')
     manifest = ref.load_manifest(manifest_path) if manifest_path.is_file() else dict(
         format=ref.FORMAT, limits=dict(ref.LIMITS), exercises={})
-    if exercise in manifest['exercises']:
+    frozen = manifest['exercises'].get(exercise, {}).get('milestones', {})
+    if add:
+        # a new milestone of an exercise frozen already: only it is frozen, beside the others (none replaced)
+        again = sorted(set(add) & set(frozen))
+        if again:
+            raise ValueError(f'{exercise}: {", ".join(again)} frozen already: frozen A is never replaced')
+    elif exercise in manifest['exercises']:
         raise ValueError(f'{exercise} is frozen already: frozen A is never replaced')
     limits, tol = manifest['limits'], manifest['limits']['tolerance']
     dir_a, dir_ab = pathlib.Path(ev_a), pathlib.Path(ev_a_blank)
@@ -1416,6 +1422,11 @@ def freeze(exercise, ev_a, ev_b, ev_a_blank, ev_b_blank, source='', root=None, m
     bmps_b, bmps_bb = [find_bmps(d) for d in dirs_b], [find_bmps(d) for d in dirs_bb]
     sum_a, sums_b = load_summary_milestones(dir_a), [load_summary_milestones(d) for d in dirs_b]
     expected = tuple(expected or EXPECTED_MILESTONES[exercise])
+    if add:
+        unknown = sorted(set(add) - set(expected))
+        if unknown:
+            raise ValueError(f'{exercise}: {", ".join(unknown)} not an expected milestone')
+        expected = tuple(n for n in expected if n in add)
     missing = [f'{n} ({side})' for n in expected for side, ok in (
         ('A', n in bmps_a), ('A blank', n in bmps_ab), ('B', any(n in f for f in bmps_b)),
         ('B blank', any(n in f for f in bmps_bb))) if not ok]
@@ -1496,7 +1507,11 @@ def freeze(exercise, ev_a, ev_b, ev_a_blank, ev_b_blank, source='', root=None, m
             (root / rel).write_bytes(data)
             files[kind] = dict(path=rel, sha256=ref.sha256(data), bytes=len(data))
         entries[name]['files'] = files
-    manifest['exercises'][exercise] = dict(source=source, milestones=entries)
+    if add:
+        manifest['exercises'][exercise]['milestones'].update(entries)
+        manifest['exercises'][exercise].setdefault('added', {}).update({n: source for n in entries})
+    else:
+        manifest['exercises'][exercise] = dict(source=source, milestones=entries)
     ref.write_manifest(manifest, manifest_path)
     return manifest
 
@@ -1684,7 +1699,8 @@ def reference_main(ap, a):
     ev_ab = a.a_blank or run(a.exercise, switches, False, a.data, a.extra, a.owner, blank=True)
     ev_bb = a.b_blank or run(a.exercise, switches, True, a.data, a.extra, a.owner, blank=True)
     try:
-        freeze(a.exercise, ev_a, [ev_b, *a.b_also], ev_ab, [ev_bb, *a.b_blank_also], source=a.source)
+        freeze(a.exercise, ev_a, [ev_b, *a.b_also], ev_ab, [ev_bb, *a.b_blank_also], source=a.source,
+               add=a.add_milestone or None)
     except ValueError as e:
         sys.exit(str(e))
     print(f'FROZEN {a.exercise}')
@@ -1728,6 +1744,8 @@ def main(argv=None):
     ap.add_argument('--rebaseline-b', action='append', default=[], metavar='MILESTONE',
                     help='with --freeze: re-freeze only frozen B of these milestones from a live iced run (--b and '
                          '--b-blank, or run here); needs an Owner-approved: line in its commit')
+    ap.add_argument('--add-milestone', action='append', default=[], metavar='MILESTONE',
+                    help='with --freeze: freeze only this new milestone of an exercise frozen already (repeatable)')
     ap.add_argument('--b-also', action='append', default=[], type=pathlib.Path,
                     help='--freeze: another iced run of the same build to pick B captures from (repeatable)')
     ap.add_argument('--b-blank-also', action='append', default=[], type=pathlib.Path,
