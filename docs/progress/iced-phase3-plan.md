@@ -1101,3 +1101,15 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - `gates.sh` on the step 4 tip (merged with rust after step 3): tour and ai-game PASS (alive_computers [2, 3],
     classic_lua both); the LAN game failed with the joiner's list showing the host's game unselected (the second
     time on this branch; the failure p3-5a met on a loaded machine) and passed alone.
+- 2026-12-11, `p3-1`: **the LAN game failing in the gate, then passing alone** (for the flaky-test work; each with its
+  log line, the joiner's lobby state as the failure printed it: one game listed, none selected):
+  - p3-1 merge tip a4d1b558b, `build/gates/lan_open.log`:
+    `RESULT FAIL lan-game error: [joiner] timeout waiting for the joined game; the lobby state:` ... `wonlist 0 items
+    1 sel -1`; alone: `RESULT PASS lan-game PT host=3448 joiner=3452`.
+  - p3-1 step 4 tip 86878b09a (merged with rust), `build/gates/lan_open.log`: the same line and state; alone:
+    `RESULT PASS lan-game PT host=3053 joiner=3052`.
+  - (p3-5a's on its branch, its log entry above: "the joiner's list showing the host's game unselected".)
+- 2026-12-11, `p3-1`: the screen stack's requests typed. A model-backed screen's `SwitchToForm` / `OpenForm` queue a
+  `nav::ScreenRequest` (`SwitchTo(ScreenId)` / `Open(ScreenId)`) on the screen stack, and the UI thread's message
+  0x450 (`EE_SCREENS_UI_MSG_SCREEN_REQUEST`) carries nothing: the UI thread takes the oldest request and runs it as
+  0x414 / 0x40d ran theirs. No form id sits in a message's pointer slot (`ptr::without_provenance_mut` is gone).
