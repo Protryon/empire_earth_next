@@ -9,7 +9,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 
-use crate::gfx::draw_list::{FogAnswer, ModelAnswer, SceneReads, ScreenAnswer};
+use crate::gfx::draw_list::{BuildOp, FogAnswer, Resources, SceneReads, ScreenAnswer};
 use crate::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -439,6 +439,10 @@ pub trait Raster {
     fn batch_draw(&mut self, which: u32, count: u32, texture: EeGfxTexture) -> i32;
     /// What a draw list answers (`draw_list.rs`), taken now.
     fn scene_reads(&mut self) -> SceneReads;
+    /// How a draw list builds models and loads textures.
+    fn resources(&mut self) -> Resources;
+    /// A model built or a texture loaded by a draw list (done already: the log's line).
+    fn built(&mut self, op: &BuildOp);
 }
 
 impl Raster for &EeGfxRaster {
@@ -775,9 +779,12 @@ impl Raster for &EeGfxRaster {
                 ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
             },
             can_modulate_alpha: (self.can_modulate_alpha)(),
-            models: ModelAnswer::Cache,
         }
     }
+    fn resources(&mut self) -> Resources {
+        Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
+    }
+    fn built(&mut self, _op: &BuildOp) {}
 }
 
 /// A rasterizer that logs every call (the tests').
@@ -826,7 +833,7 @@ impl LogRaster {
 /// A model's number in the log: a built one's slot + 1 (the order made, while none went), a loaded one's index (0 for
 /// none).
 #[cfg(test)]
-pub fn log_id(model: EeGfxModel) -> usize {
+pub(crate) fn log_id(model: EeGfxModel) -> usize {
     match model {
         EeGfxModel::Built(id) => id.index() as usize + 1,
         EeGfxModel::Loaded(h) => h.index() as usize,
@@ -1216,7 +1223,16 @@ impl Raster for LogRaster {
             fog: FogAnswer::Fixed(self.fog_value),
             screen: ScreenAnswer::Scaled(10.0),
             can_modulate_alpha: self.can_modulate,
-            models: ModelAnswer::Identity,
         }
+    }
+    fn resources(&mut self) -> Resources {
+        Resources::Log { texture_32bit: self.texture_32bit, vertices: self.vertices.clone() }
+    }
+    fn built(&mut self, op: &BuildOp) {
+        // a loaded model's vertex is the log's own (a built one's is in the shared table already)
+        if let BuildOp::Point { model: EeGfxModel::None | EeGfxModel::Loaded(_), index, point } = op {
+            self.vertices[*index as usize] = *point;
+        }
+        self.calls.push(op.to_string());
     }
 }

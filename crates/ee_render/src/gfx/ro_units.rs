@@ -776,7 +776,7 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
 pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
     let l = s.lists();
     // the states, the selection and the rings: before the models' recording starts
-    let mut d = DrawList::new(x.scene_reads());
+    let mut d = DrawList::new(x.resources(), x.scene_reads());
     let alpha_ref = d.get_alpha_ref();
     d.lighting(EeGfxLighting::SceneFog);
     if !s.cinematic {
@@ -796,7 +796,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
     d.replay(x);
     // the models, recorded into the models' pass
     (s.models)(true);
-    let mut d = DrawList::new(x.scene_reads());
+    let mut d = DrawList::new(x.resources(), x.scene_reads());
     draw_object_models(&mut d, &l, l.objects0, s.camera_yaw);
     draw_unit_models(&mut d, s, &l, l.units0);
     draw_unit_models(&mut d, s, &l, l.units1);
@@ -804,7 +804,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
     d.replay(x);
     (s.models)(false);
     // the ghosts, the selection rings and the bars, then the effects
-    let mut d = DrawList::new(x.scene_reads());
+    let mut d = DrawList::new(x.resources(), x.scene_reads());
     d.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
     for g in l.ghosts {
         draw_placement(&mut d, s, g);
@@ -829,7 +829,7 @@ pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
 /// `DrawLabels` (0x516692): the units' labels (a command's name starting with a blank at the unit, the debug label
 /// above its unit's bars in its player's colour), clipped beside the main game form's bottom strip.
 pub fn draw_labels<R: Raster>(x: &mut R, s: &EeGfxUnitsScene<'_>) {
-    let mut d = DrawList::unread();
+    let mut d = DrawList::unread(x.resources());
     labels(&mut d, s);
     d.replay(x);
 }
