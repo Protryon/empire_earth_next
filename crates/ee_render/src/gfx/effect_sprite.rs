@@ -9,6 +9,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
@@ -18,8 +19,7 @@ use crate::gfx::effect_state::{
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
-    Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
-    ZBUFFER_TEST_ONLY,
+    BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND, ZBUFFER_TEST_ONLY,
 };
 
 /// `kEffect2DImpact` .. the kinds of this file.
@@ -131,12 +131,12 @@ fn advance(frame: u32, time: f32, frame_time: u32) -> (u32, f32, bool) {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub fn sprite<H: Effect2DHost, R: Raster>(
+pub fn sprite<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     let kind = r.kind;
@@ -321,12 +321,12 @@ fn impact_follow<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFac
 ///
 /// # Safety
 /// As `sprite`.
-fn impact<H: Effect2DHost, R: Raster>(
+fn impact<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
     let kind = r.kind;
@@ -400,12 +400,7 @@ fn impact<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn impact_draw<H: Effect2DHost, R: Raster>(
-    r: &mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
     let camera = x.camera();
     let model = h.model();
     x.set_alpha_ref(alpha_ref(g));
@@ -441,12 +436,7 @@ fn impact_draw<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn blood_draw<H: Effect2DHost, R: Raster>(
-    r: &mut EeGfxEffectRecord,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-    x: &mut R,
-) -> i32 {
+fn blood_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
     if !h.draw_blood() {
         return 0;
     }
@@ -526,12 +516,12 @@ fn impact_step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
 ///
 /// # Safety
 /// As `sprite`.
-fn lightning<H: Effect2DHost, R: Raster>(
+fn lightning<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
     match op {
@@ -631,12 +621,12 @@ fn lightning<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn plasma<H: Effect2DHost, R: Raster>(
+fn plasma<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
     match op {
@@ -726,12 +716,12 @@ fn plasma<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn pulse_wave<H: Effect2DHost, R: Raster>(
+fn pulse_wave<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
     match op {
@@ -833,12 +823,12 @@ fn pulse_wave<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn ripple<H: Effect2DHost, R: Raster>(
+fn ripple<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
     match op {
@@ -907,12 +897,12 @@ fn ripple<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn fire_trail<H: Effect2DHost, R: Raster>(
+fn fire_trail<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract
     match op {
@@ -980,7 +970,7 @@ fn fire_trail<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sprite`.
-fn fire_trail_draw<R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut R) -> i32 {
+fn fire_trail_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> i32 {
     // SAFETY: the function's contract
     let s = r.sprite;
     let size = (g.size - g.start_size) * s.draw_age + g.start_size;

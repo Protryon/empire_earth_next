@@ -8,6 +8,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
@@ -16,7 +17,7 @@ use crate::gfx::effect_state::{
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::ffi_effect::Ground;
-use crate::gfx::raster::{Raster, EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND};
+use crate::gfx::raster::{EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND};
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: i32 = 0x32;
@@ -35,12 +36,12 @@ fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub fn decal<H: Effect2DHost, R: Raster>(
+pub fn decal<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY: the function's contract
     if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_2D {
@@ -95,12 +96,12 @@ pub fn decal<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `decal`.
-fn particle<H: Effect2DHost, R: Raster>(
+fn particle<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {

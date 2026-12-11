@@ -6,13 +6,14 @@
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{identity, load_point, random, save_point, EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{Raster, BLEND_ONE, EE_GFX_SPRITE_BLENDED, ZBUFFER_TEST_ONLY};
+use crate::gfx::raster::{BLEND_ONE, EE_GFX_SPRITE_BLENDED, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DWinterBreath`, `kEffect2DLinearProjectile`.
 pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: i32 = 0x16;
@@ -48,12 +49,12 @@ fn line(s: &EeGfxEffectSprite) -> Ge3DLine {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub fn trail<H: Effect2DHost, R: Raster>(
+pub fn trail<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     let breath = r.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
@@ -233,7 +234,7 @@ pub fn trail<H: Effect2DHost, R: Raster>(
 ///
 /// # Safety
 /// As `sp`.
-fn breath_draw<R: Raster>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut R) -> i32 {
+fn breath_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> i32 {
     // SAFETY: the function's contract
     let s = r.sprite;
     let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };

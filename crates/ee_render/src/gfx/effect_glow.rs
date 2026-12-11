@@ -10,11 +10,12 @@
 
 use ee_base::math::types::Ge3DPoint;
 
+use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::raster::{Raster, EE_GFX_SPRITE_GLOW};
+use crate::gfx::raster::EE_GFX_SPRITE_GLOW;
 
 /// `kEffect2DLightGlow`.
 pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: i32 = 0xd;
@@ -228,12 +229,12 @@ pub fn spot_from_name(name: &[u8], rgb: &mut [f32; 3]) -> EeGfxGlowSpot {
 ///
 /// # Safety
 /// As `effect_2d::effect2d`.
-pub fn glow<H: Effect2DHost, R: Raster>(
+pub fn glow<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut R,
+    x: &mut DrawList,
 ) -> i32 {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
