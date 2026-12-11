@@ -46911,3 +46911,25 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   narrower than 4:3) places the strip and the full-view tabs' controls; Scenfull still stretches.
 - **Fake host string tables.** A test host built from `with_strings` panics on any string the snapshot reads that
   it lacks (`tr` in tests); a new read needs its string in the fake first.
+
+## The reference gate's flakes: help delay, splash hold, lobby init, the server's lead (p3-0f, 2026-12-10)
+
+- The toolkit's help timer starts when the pointer enters a control (`UIFormObj::SetMouseOverControl` starts the
+  help poll). Moving inside the control or pressing it does not restart it; `Deactivate` clears the mouse-over. An
+  iced port keyed on the pointer's pixel restarts on every move. `PointerRest` is keyed on the top screen and its
+  hovered control instead.
+- A frozen B can capture a race. main-menu's first frozen B showed Multiplayer hovered with no help, which happened
+  because the Hover message missed the screen while the button drew hovered. The toolkit's A shows the banner. With
+  the delay in place, whether the capture showed the banner depended on the 2.5 s sleep against the 2 s delay. The
+  fix waits for the state instead of a time: the ui-state's `iced_help 1` line comes from the frame that drew the
+  banner. The owner approved re-freezing B to that state.
+- The iced exercise's lead check (`ICED_MAX_LEAD`) failed on a loaded machine even with the PT rate pinned and a
+  1 ms tick. A 16 s halt at 43 PTs a second is 690 PTs on its own, because the server runs on in real time while the
+  physics is halted. The exercise now holds the communications ticks `ICED_LEAD_CAP` (600) past each HUD halt
+  (`commhold`), which caps the lead. A healthy run's lead (150-450) never reaches the cap, so its inputs land where
+  they did.
+- A harness wait must name the screen that draws the thing. The Create Game dialog is the LAN screen's (LanLobby),
+  not WonDialogs', so a wait for WonDialogs frames timed out. The fix waits for the dialog's own probed widget, then
+  for frames drawn after it.
+- A ratchet test that `exec`s an older version of a module needs that module's globals: the base's iced_compare.py
+  reads `__file__`.
