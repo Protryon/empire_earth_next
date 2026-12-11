@@ -613,7 +613,9 @@ pub(crate) fn nav_pop() -> bool {
 /// "none" to stop the music (the builder's row as the game set it: cleared while the builder opens in game).
 fn row_music(screen: ScreenId) -> Vec<u8> {
     match screen {
-        ScreenId::MainMenu | ScreenId::SinglePlayer | ScreenId::GameTools => b"sounds\\EEIntro.mp3".to_vec(),
+        ScreenId::MainMenu | ScreenId::SinglePlayer | ScreenId::GameTools | ScreenId::Campaign => {
+            b"sounds\\EEIntro.mp3".to_vec()
+        }
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
