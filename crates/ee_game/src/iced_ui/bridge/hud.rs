@@ -45,6 +45,12 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
+        // the help strip while a model-backed screen covers the main game form (the pause menu, the chat log, the
+        // chat input, diplomacy): the form's deactivation hid it, as when a toolkit form covered it, but the form stays
+        // the toolkit's top and its mouse pass would show it again on a hover
+        if control == hud::CTL_HELP_INFO && super::super::nav_top_form().is_some() {
+            return false;
+        }
         let ctl = direct::control(self.0, control);
         if ctl.is_null() {
             return false;

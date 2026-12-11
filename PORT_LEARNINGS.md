@@ -47494,3 +47494,10 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Display-only ops stay with the view.** The status icons' texture coordinates, the rows' colours and the locked
   teams' disabled boxes (`OP_DS_UV`, `_BG`, `_FG`, `_DISABLE`) are drawn by the iced dialog from the players'
   records; on the formless host they are no-ops rather than model state nothing reads.
+- **The toolkit's top form under an overlay still gets the mouse.** A toolkit form pushed over the main game form
+  took the manager's mouse pass; a model-backed overlay is not a toolkit form, so the main game form, deactivated
+  but still the toolkit's top, keeps its mouse pass and shows its help strip (label 12) again on a hover: the first
+  reference compare caught "Game Options (F10)" under the pause menu and "Citizen: Food: 50" under the chat log
+  (non-text drift 0.20%). The HUD hides the strip while a model-backed screen covers it. The form's other hover
+  effects (the world's pointer) still run under the overlay; the manager's mouse pass should skip a covered form
+  (an `ee_ui` change, left for the HUD step).
