@@ -625,9 +625,9 @@ fn direct_address_start(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out: Out)
 /// The address the DNS op `dns` resolved after its wait (its port the default `port` unless it has one), the op
 /// given back. None when it did not resolve.
 fn direct_address_resolved(dns: isize, port: u16, out: Out) -> Option<EeWonIpAddr> {
-    let on = |op: Op, x: *mut c_void| out(op, x, null_mut(), 0, 0);
-    if on(Op::OpSucceededOf, p(dns)) == 0 {
-        on(Op::RefRelease, p(dns));
+    let release = || out(Op::RefRelease, p(dns), null_mut(), 0, 0);
+    if out(Op::OpSucceededOf, p(dns), null_mut(), 0, 0) == 0 {
+        release();
         return None;
     }
     let mut address = EeWonIpAddr::default();
@@ -635,7 +635,7 @@ fn direct_address_resolved(dns: isize, port: u16, out: Out) -> Option<EeWonIpAdd
     if address.port() == 0 {
         address.set_port(port);
     }
-    on(Op::RefRelease, p(dns));
+    release();
     Some(address)
 }
 
@@ -653,6 +653,11 @@ pub(crate) fn direct_address(host: &[u8], new_dns: &dyn Fn(&[u8]) -> isize, out:
     }
 }
 
+/// The ops out through the host `h` (an [`Out`] for the compositions run from a continuation).
+fn host_out(h: crate::lobbyhost::Host) -> impl Fn(Op, *mut c_void, *mut c_void, isize, isize) -> isize {
+    move |op, a, b, c, d| h.op(op, a, b, c, d)
+}
+
 /// The direct connect address of the text `host` in the game: a DNS op's wait behind the status box begun, not
 /// run; `then` gets the address (None: it did not resolve).
 pub(crate) fn begin_direct_address(
@@ -660,18 +665,14 @@ pub(crate) fn begin_direct_address(
     h: crate::lobbyhost::Host,
     then: impl FnOnce(Option<EeWonIpAddr>) + Send + 'static,
 ) {
-    let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| h.op(op, a, b, c, d);
     let new_dns = |host: &[u8]| ee_won_net::cppnet::new_dns_test(host) as isize;
-    match direct_address_start(host, &new_dns, &out) {
+    match direct_address_start(host, &new_dns, &host_out(h)) {
         DirectAddress::Ready(address) => then(Some(address)),
         DirectAddress::Resolve { dns, port } => begin_with_status_rows(
             WonObj::from_addr(dns as usize),
             Res::LANLogic_CheckingAddressTitle_String,
             Res::LANLogic_CheckingAddressDetails_String,
-            Box::new(move || {
-                let out = |op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize| h.op(op, a, b, c, d);
-                then(direct_address_resolved(dns, port, &out));
-            }),
+            Box::new(move || then(direct_address_resolved(dns, port, &host_out(h)))),
         ),
     }
 }
