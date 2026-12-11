@@ -417,8 +417,13 @@ pub(crate) fn device_release(device: *mut c_void) -> u32 {
     count as u32
 }
 
+/// `BeginScene`; the renderer told whether the scene draws the 3D world (the null 3D device's key scenes).
 pub(crate) fn device_begin_scene() -> GxResult {
-    with(device::begin_scene)
+    let guard = lock();
+    let mut gx = guard.gx.borrow_mut();
+    let result = device::begin_scene(&mut gx);
+    guard.renderer.borrow_mut().set_world_drawn(gx.draw_scene);
+    result
 }
 
 pub(crate) fn device_set_render_target(device: *mut c_void, target: *mut c_void) -> GxResult {
