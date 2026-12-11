@@ -987,3 +987,20 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     halt); the reference compare's runs failed on frame timing (a blank main menu after the startup's video mode
     change once, p3-5b's `editor-players-options-edited` "no new frame presented" once) before reaching the campaign
     milestones. The campaign's reference compare is still to run on a quieter machine.
+  - **The blank main menu (coordinator's Q2).** The hypothesis that a model-backed root only redraws when something
+    marks it dirty does not match the code: the graphics thread renders and presents on every pass whatever is
+    dirty (`rts/graphics.rs` `main_pass` -> `render` -> `iced_ui::draw_frame` -> `raster_show`), and the iced
+    overlay draws every frame. The failing run's log had one present at 1024 x 768 after the push and no
+    `iced: layers` line at all: either the graphics thread stopped rendering or the pump never published the
+    stack. Five runs at the same configuration (two tours, three iced starts) did not reproduce it. Added: the pump
+    logs each published stack (`iced: stack [...] published`), the UI thread's half beside the graphics thread's
+    `iced: layers`, so the next occurrence names the side that stalled. No frame request was added: there is no
+    on-demand frame to request.
+  - The campaign reference compare (iced exercise, `--reference`, one session, its first try ran through):
+    campaign-picker 1.25% (non-text 0.04%), drift 0.00 / 0.08; custom-campaign 1.75% (0.05%), 0.00 / 0.08;
+    campaign-scenario 2.32% (0.09%, its frozen text-only exception), 0.00 / 0.08; single-player, game-tools, the
+    modal dialogs, civ-* pass. Failing: main-menu (the banner and focus re-freeze, p3-0f) and the editor rows
+    (p3-5b's merged editor changes drift from their frozen B; three new editor milestones have no reference yet).
+  - On the final tip: both builds link; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers [2, 3],
+    classic_lua both; lan-game); EE-SIM `--campaign roman` through the formless main menu, single player and
+    campaign screens to the scenario's time cap.
