@@ -605,15 +605,15 @@ impl Drop for HeldOp {
 
 /// A lobby event a continuation goes on reading (a login or create account event, past its delivery): its
 /// reference added, given back when dropped.
-struct HeldEvent(WonObj);
+pub(crate) struct HeldEvent(WonObj);
 
 impl HeldEvent {
-    fn new(event: isize) -> Self {
+    pub(crate) fn new(event: isize) -> Self {
         crate::hostops::rc(true, event);
         HeldEvent(WonObj::from_addr(event as usize))
     }
 
-    fn raw(&self) -> isize {
+    pub(crate) fn raw(&self) -> isize {
         self.0.addr() as isize
     }
 }
