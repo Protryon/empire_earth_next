@@ -1059,9 +1059,15 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
                  'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging', 'modal_dialog')
 
 
+# The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
+# toolkit form, so iced always draws them, whatever their switch says.
+MODEL_BACKED = ('game_tools',)
+
+
 def iced_switches(a):
     """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
-    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file."""
+    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file. A model-backed screen's
+    is always on."""
     on = set(ICED_SWITCHES)
     for c in a.config:
         c = c.replace(' ', '')
@@ -1073,6 +1079,7 @@ def iced_switches(a):
             on.add(key)
         else:
             on.discard(key)
+    on.update(MODEL_BACKED)
     return on
 
 

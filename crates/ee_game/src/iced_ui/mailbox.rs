@@ -9,8 +9,8 @@ pub(super) use super::actions::ScreenAction;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
-    pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash,
-    theme, won_dialogs, won_internet, won_staging, ScreenId, ScreenSet,
+    nav, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player,
+    splash, theme, won_dialogs, won_internet, won_staging, ScreenId, ScreenSet,
 };
 
 #[cfg_attr(test, allow(dead_code))]
@@ -185,6 +185,8 @@ pub(crate) fn clear_hud_icon_bar_snapshot() {
 pub(super) struct Mailbox {
     /// the iced screens up, bottom first (the UI thread's last pump): the top one gets the input
     pub(super) stack: Vec<ScreenId>,
+    /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
+    pub(super) nav: nav::Nav,
     /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
     /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
     pub(super) top_form: u32,

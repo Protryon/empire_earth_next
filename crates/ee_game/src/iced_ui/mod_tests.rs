@@ -311,17 +311,32 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
     let both = KeyRoute { deliver: true, consume: true };
 
     // no iced screen: the game's
-    assert_eq!(key_route(false, false, &key(Named::Enter)), KeyRoute { deliver: false, consume: false });
+    assert_eq!(key_route(false, false, false, &key(Named::Enter)), KeyRoute { deliver: false, consume: false });
     // a screen up, nothing focused (the HUD in play): the screen sees it, the game's hot keys still work
-    assert_eq!(key_route(true, false, &key(Named::F3)), deliver_only);
-    assert_eq!(key_route(true, false, &typed), deliver_only);
+    assert_eq!(key_route(true, false, false, &key(Named::F3)), deliver_only);
+    assert_eq!(key_route(true, false, false, &typed), deliver_only);
     // a focused text input: typing and Enter are the input's
-    assert_eq!(key_route(true, true, &typed), both);
-    assert_eq!(key_route(true, true, &key(Named::Enter)), both);
-    assert_eq!(key_route(true, true, &key(Named::Backspace)), both);
+    assert_eq!(key_route(true, true, false, &typed), both);
+    assert_eq!(key_route(true, true, false, &key(Named::Enter)), both);
+    assert_eq!(key_route(true, true, false, &key(Named::Backspace)), both);
     // Escape still reaches the toolkit's form (its cancel), and the window's focus is everyone's
-    assert_eq!(key_route(true, true, &key(Named::Escape)), deliver_only);
-    assert_eq!(key_route(true, true, &focus), deliver_only);
+    assert_eq!(key_route(true, true, false, &key(Named::Escape)), deliver_only);
+    assert_eq!(key_route(true, true, false, &focus), deliver_only);
+    // a model-backed screen on top (no toolkit form under it): every key is its own, Escape too; not the window's
+    assert_eq!(key_route(true, false, true, &key(Named::F3)), both);
+    assert_eq!(key_route(true, false, true, &key(Named::Escape)), both);
+    assert_eq!(key_route(true, false, true, &typed), both);
+    assert_eq!(key_route(true, false, true, &focus), deliver_only);
+}
+
+#[test]
+fn game_tools_is_model_backed_and_the_others_are_not() {
+    assert!(ScreenId::GameTools.is_model_backed());
+    for screen in ALL_SCREENS.into_iter().filter(|&s| s != ScreenId::GameTools) {
+        assert!(!screen.is_model_backed(), "{screen:?}");
+    }
+    assert!(!creates_toolkit_form(FORM_GAME_TOOLS));
+    assert!(creates_toolkit_form(FORM_MAIN_MENU));
 }
 
 #[test]
@@ -420,7 +435,7 @@ fn first_keystroke_after_clicking_text_input_does_not_fire_game_hotkey() {
     });
 
     // Before clicking the text input, pressing 'a' is NOT consumed (game hotkey fires).
-    let before = key_route(true, text_focused, &hotkey_a);
+    let before = key_route(true, text_focused, false, &hotkey_a);
     assert!(!before.consume);
 
     // Clicking inside the text input updates `text_focused` synchronously before the next frame draws.
@@ -429,13 +444,13 @@ fn first_keystroke_after_clicking_text_input_does_not_fire_game_hotkey() {
     assert!(text_focused, "clicking inside text input must focus synchronously");
 
     // The very first keystroke in the same frame MUST be consumed so it does not fire a game hotkey!
-    let first_key = key_route(true, text_focused, &hotkey_a);
+    let first_key = key_route(true, text_focused, false, &hotkey_a);
     assert!(first_key.deliver && first_key.consume, "first keystroke must be consumed by text input");
 
     // Clicking outside the text input clears `text_focused` synchronously so hotkeys resume.
     update_focus_on_mouse(&click, Point::new(10.0, 10.0), &input_bounds, &mut text_focused);
     assert!(!text_focused);
-    assert!(!key_route(true, text_focused, &hotkey_a).consume);
+    assert!(!key_route(true, text_focused, false, &hotkey_a).consume);
 }
 
 #[test]
@@ -1288,7 +1303,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let iced_dir = manifest_dir.join("src/iced_ui");
     const NON_SCREEN_FILES: &[&str] =
-        &["mod.rs", "runtime.rs", "mailbox.rs", "theme.rs", "toolkit_text.rs", "ui_db.rs", "golden.rs"];
+        &["mod.rs", "runtime.rs", "mailbox.rs", "nav.rs", "theme.rs", "toolkit_text.rs", "ui_db.rs", "golden.rs"];
     let mut static_ids = BTreeSet::new();
     let mut screen_files = 0usize;
     let mut entries: Vec<_> = std::fs::read_dir(&iced_dir).expect("read src/iced_ui").filter_map(Result::ok).collect();
@@ -1742,7 +1757,7 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let iced_dir = manifest_dir.join("src/iced_ui");
     const NON_SCREEN_FILES: &[&str] =
-        &["mod.rs", "runtime.rs", "mailbox.rs", "theme.rs", "toolkit_text.rs", "ui_db.rs", "golden.rs"];
+        &["mod.rs", "runtime.rs", "mailbox.rs", "nav.rs", "theme.rs", "toolkit_text.rs", "ui_db.rs", "golden.rs"];
 
     let mut files_to_scan: Vec<(String, std::path::PathBuf)> = Vec::new();
     // 1. Top-level iced_ui screen modules
