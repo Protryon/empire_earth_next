@@ -28,7 +28,7 @@ fn model_backed(form: u32) -> bool {
 
 /// A call on a control of a model-backed screen's form: what the toolkit's list, label and trigger calls did, now on
 /// the screen's model (`iced_ui::nav::Model`).
-enum ControlCall<'a> {
+pub(crate) enum ControlCall<'a> {
     ListClear,
     ListCount,
     /// `ChangeSelectionIndex(line, true, false)`: the selection-changed trigger's event fires
@@ -39,21 +39,42 @@ enum ControlCall<'a> {
     /// a text label's `DeleteArray` and `AppendText`, and its text read back
     SetLabel(&'a [u8]),
     Label,
-    /// `SetTriggerEvent(kListSelectionChanged, event)` (a button's trigger is the iced screen's own press)
+    /// `SetTriggerEvent(kListSelectionChanged, event)` on a list or a combo box (a button's trigger is the iced
+    /// screen's own press)
     SetSelectionEvent(u32),
+    /// a combo box's `DeleteAllEntries`
+    ComboClear,
+    ComboAppend(&'a [u8]),
+    /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
+    ComboSelect(u32),
+    ComboSelection,
+    /// `SetDisplayMode(mode)`
+    DisplayMode(u32),
+    /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
+    RemoveBackdrop,
 }
 
 /// The answer of a [`ControlCall`].
-enum ControlAnswer {
+pub(crate) enum ControlAnswer {
     Value(u32),
     Text(Vec<u8>),
 }
 
 /// A call on control `control` of the model-backed screen of form `form`; a list's selection fires the event hung on
 /// its trigger as the toolkit list did (queued for the UI thread).
-fn control_call(form: u32, control: u32, call: ControlCall<'_>) -> ControlAnswer {
+pub(crate) fn control_call(form: u32, control: u32, call: ControlCall<'_>) -> ControlAnswer {
+    let (answer, fired) =
+        crate::iced_ui::with_nav_model(form, |m| apply(m, control, call)).unwrap_or((ControlAnswer::Value(0), None));
+    if let Some(event) = fired {
+        crate::iced_ui::queue_nav_event(event);
+    }
+    answer
+}
+
+/// A [`ControlCall`] on control `control` of the screen model `m` -> its answer and the event it fired, if any.
+fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>) -> (ControlAnswer, Option<u32>) {
     use ControlAnswer::{Text, Value};
-    let (answer, fired) = crate::iced_ui::with_nav_model(form, |m| match call {
+    match call {
         ControlCall::ListClear => {
             m.list_clear(control);
             (Value(0), None)
@@ -75,22 +96,42 @@ fn control_call(form: u32, control: u32, call: ControlCall<'_>) -> ControlAnswer
             m.set_selection_event(control, event);
             (Value(0), None)
         }
-    })
-    .unwrap_or((Value(0), None));
-    if let Some(event) = fired {
-        crate::iced_ui::queue_nav_event(event);
+        ControlCall::ComboClear => {
+            m.combo_clear(control);
+            (Value(0), None)
+        }
+        ControlCall::ComboAppend(text) => {
+            m.combo_append(control, text);
+            (Value(0), None)
+        }
+        ControlCall::ComboSelect(line) => (Value(0), m.combo_select(control, line)),
+        ControlCall::ComboSelection => (Value(m.combo_selection(control)), None),
+        ControlCall::DisplayMode(mode) => {
+            m.set_display_mode(control, mode);
+            (Value(0), None)
+        }
+        ControlCall::RemoveBackdrop => {
+            m.remove_backdrop();
+            (Value(0), None)
+        }
     }
-    answer
+}
+
+/// The map picture of file `file` as the backdrop of the model-backed screen of form `form` (the picture found and
+/// decoded as the toolkit's map background finds and decodes its own).
+pub(crate) fn model_set_backdrop(form: u32, file: &[u8]) {
+    let picture = crate::screens::tk_direct::map_picture(file);
+    crate::iced_ui::with_nav_model(form, |m| m.set_backdrop(picture));
 }
 
 impl ControlAnswer {
-    fn value(self) -> u32 {
+    pub(crate) fn value(self) -> u32 {
         match self {
             ControlAnswer::Value(v) => v,
             ControlAnswer::Text(_) => 0,
         }
     }
-    fn text(self) -> Vec<u8> {
+    pub(crate) fn text(self) -> Vec<u8> {
         match self {
             ControlAnswer::Text(t) => t,
             ControlAnswer::Value(_) => Vec::new(),
@@ -381,3 +422,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     dispatch(&mut host, &MENUS, event);
     0
 }
+
+#[cfg(test)]
+#[path = "menus_ffi_tests.rs"]
+mod tests;

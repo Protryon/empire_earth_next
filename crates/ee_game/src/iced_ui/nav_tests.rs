@@ -10,6 +10,7 @@ fn the_model_backed_forms() {
     assert_eq!(model_backed(MAIN), Some(ScreenId::MainMenu));
     assert_eq!(model_backed(6), Some(ScreenId::SinglePlayer));
     assert_eq!(model_backed(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
+    assert_eq!(model_backed(33), Some(ScreenId::CampaignScenario));
     let builder = [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD].map(model_backed);
     assert_eq!(builder, [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad].map(Some));
     assert_eq!(model_backed(EDITOR), None);
@@ -100,6 +101,53 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
 }
 
 #[test]
+fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
+    let mut nav = Nav::default();
+    nav.push(ScreenId::CampaignScenario, &[]);
+    let m = nav.model_of(33).unwrap();
+    m.set_selection_event(6, 0x2105);
+    m.combo_clear(6);
+    // a line past the end is ignored; one inside fires the box's event, even when it is the selected one
+    assert_eq!(m.combo_select(6, 0), None);
+    for line in [b"Easy".as_slice(), b"Medium", b"Hard"] {
+        m.combo_append(6, line);
+    }
+    assert_eq!(m.combo_select(6, 1), Some(0x2105));
+    assert_eq!(m.combo_select(6, 1), Some(0x2105));
+    assert_eq!(m.combo_select(6, 3), None);
+    assert_eq!((m.combo_selection(6), m.combo_lines(6).len()), (1, 3));
+    m.combo_clear(6);
+    assert_eq!((m.combo_selection(6), m.combo_lines(6).len()), (0, 0));
+    // a combo box's lines are not the list's of the same control
+    assert_eq!(m.list_count(6), 0);
+    m.set_display_mode(10, 0);
+    m.set_display_mode(5, 1);
+    assert_eq!((m.shown(10), m.shown(5), m.shown(4)), (Some(false), Some(true), None));
+    // the map backdrop: a picture that did not decode is no picture
+    assert_eq!(m.backdrop(), None);
+    m.set_backdrop(None);
+    assert_eq!(m.backdrop(), None);
+    let picture =
+        super::super::theme::MapBackdrop { handle: super::super::theme::synthetic_background(9), width: 4, height: 3 };
+    m.set_backdrop(Some(picture.clone()));
+    assert_eq!(m.backdrop(), Some(picture));
+    m.remove_backdrop();
+    assert_eq!(m.backdrop(), None);
+    // the list's selection, when it has one
+    assert_eq!(m.list_selection_checked(2), None);
+    m.list_append(2, b"One");
+    m.list_select(2, 0, false);
+    assert_eq!((m.list_selection_checked(2), m.list_lines(2)), (Some(0), vec![b"One".to_vec()]));
+}
+
+#[test]
+fn a_screen_request_names_its_screens_form() {
+    assert_eq!(ScreenRequest::SwitchTo(ScreenId::Campaign).form(), Some(8));
+    assert_eq!(ScreenRequest::Open(ScreenId::CustomCampaign).form(), Some(34));
+    assert_eq!(ScreenRequest::Open(ScreenId::WonDialogs).form(), None);
+}
+
+#[test]
 fn the_modal_dialog_leaves_the_screen_drawn_under_it() {
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
@@ -158,6 +206,12 @@ fn the_controls_events_of_the_model_backed_screens() {
     assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(EE_SCREENS_SP_RANDOM_MAP));
     assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(EE_SCREENS_SP_MAIN_MENU));
     assert_eq!(control_event(ScreenId::SinglePlayer, 8), None);
+    // form 33's Start and Back, controls 7 and 8 (its lists and difficulty box: none)
+    use crate::screens::scenario_screens::{EE_SCREENS_CS_BACK, EE_SCREENS_CS_START};
+    assert_eq!(control_event(ScreenId::CampaignScenario, 2), None);
+    assert_eq!(control_event(ScreenId::CampaignScenario, 6), None);
+    assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(EE_SCREENS_CS_START));
+    assert_eq!(event_control(ScreenId::CampaignScenario, EE_SCREENS_CS_BACK), Some(8));
 }
 
 #[test]

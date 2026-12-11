@@ -60,7 +60,7 @@ mod bridge;
 mod mailbox;
 #[cfg(test)]
 mod mod_tests;
-mod nav;
+pub(crate) mod nav;
 mod runtime;
 
 pub(crate) use mailbox::{clear_hud_box_visuals, record_hud_attr_icon, record_hud_bar_color, record_hud_bar_icon};
@@ -552,10 +552,61 @@ pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
     Some(true)
 }
 
+/// `SwitchToForm` (`open` false) or `OpenForm` of form `form` when it is a model-backed screen's: the request queued
+/// for the UI thread's message (true; the caller posts it), else false (a toolkit form, posted with its form).
+pub(crate) fn request_screen(form: u32, open: bool) -> bool {
+    let Some(screen) = nav::model_backed(form) else { return false };
+    let request = if open { nav::ScreenRequest::Open(screen) } else { nav::ScreenRequest::SwitchTo(screen) };
+    mailbox(|m| m.screen_requests.push_back(request));
+    true
+}
+
+/// The UI thread's message took the oldest queued request: its screen's form id and whether it is swapped in (an
+/// `OpenForm`) rather than pushed.
+pub(crate) fn take_screen_request() -> Option<(u32, bool)> {
+    let request = mailbox(|m| m.screen_requests.pop_front())?;
+    Some((request.form()?, matches!(request, nav::ScreenRequest::Open(_))))
+}
+
 /// `f` on the model of the model-backed screen of form `form` (its controls' state), if one is on the stack.
 #[cfg(not(test))]
 pub(crate) fn with_nav_model<R>(form: u32, f: impl FnOnce(&mut nav::Model) -> R) -> Option<R> {
     mailbox(|m| m.nav.model_of(form).map(f))
+}
+
+/// List `control` of `screen` when it is the model-backed top screen of all: its lines and its selection, if it has
+/// one (EE-SIM's list reads); `None` when it is not.
+pub(crate) fn nav_list(screen: ScreenId, control: u32) -> Option<(Vec<Vec<u8>>, Option<u32>)> {
+    let toolkit = toolkit_stack();
+    mailbox(|m| {
+        if m.nav.top(&toolkit) != Some(screen) {
+            return None;
+        }
+        let model = m.nav.model_of(screen.toolkit_form()?)?;
+        Some((model.list_lines(control), model.list_selection_checked(control)))
+    })
+}
+
+/// List `control` of `screen`, the model-backed top screen of all, changed to line `line` as its keys changed it
+/// (`ChangeSelectionIndex(line, true, ..)`: the event hung on its selection change queued when it changed) -> whether
+/// `screen` is that screen.
+pub(crate) fn nav_list_select(screen: ScreenId, control: u32, line: u32) -> bool {
+    let toolkit = toolkit_stack();
+    let selected = mailbox(|m| {
+        if m.nav.top(&toolkit) != Some(screen) {
+            return None;
+        }
+        m.nav.model_of(screen.toolkit_form()?).map(|model| model.list_select(control, line, true))
+    });
+    match selected {
+        Some(fired) => {
+            if let Some(event) = fired {
+                queue_nav_event(event);
+            }
+            true
+        }
+        None => false,
+    }
 }
 
 /// A model-backed screen's event on the manager's event queue (as its form's control triggers added theirs), for the
@@ -624,6 +675,7 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
         | ScreenId::GameTools
         | ScreenId::Campaign
         | ScreenId::CustomCampaign
+        | ScreenId::CampaignScenario
         | ScreenId::RandomMap => b"sounds\\EEIntro.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         _ => b"none".to_vec(),
@@ -666,6 +718,21 @@ fn toolkit_top_call(member: u32) {
 
 #[cfg(test)]
 fn toolkit_top_call(_: u32) {}
+
+/// The campaign scenario selection screen's manager (an `EECampaignFormManager*`), made on first use: the screens'
+/// runtime owns it until the UI manager goes ([`drop_campaign_form_manager`]; the screen is model-backed, so no form
+/// holds it).
+#[cfg(not(test))]
+pub(crate) fn campaign_form_manager() -> *mut crate::screens::form_managers::EeScreensCampaignForm {
+    mailbox(|m| m.campaign_form.get_or_insert_with(crate::screens::form_managers::CampaignManager::new).as_ptr())
+}
+
+/// The campaign scenario selection screen's manager deleted (the UI manager's destructor, which deleted the form
+/// that held it), outside the mailbox's lock.
+#[cfg(not(test))]
+pub(crate) fn drop_campaign_form_manager() {
+    drop(mailbox(|m| m.campaign_form.take()));
+}
 
 /// What the fixture reports of model-backed form `form` when it is the top screen of all (the lobby's: its combo
 /// boxes and check boxes), else `None`.
