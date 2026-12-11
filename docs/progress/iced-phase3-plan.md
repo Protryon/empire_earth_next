@@ -1165,3 +1165,14 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       pass but ee_won_net `golden_asyncop` (its "wait time below an hour+1" line, a wall-clock check; passes alone;
       no ee_won_net change here). Round 1's tip after the ed19a9168 merge: the gates' tour met a blank frame once
       (view-moved) and passed alone.
+- 2026-12-11, `p3-6e` (P3-6 step 3, the lobby driver; branch `p3-6e`, not merged):
+  - The WON lobby is ticked from the game's pump: `EeWonWm::begin_loop` / `gamewin::drive` (ee_won_gui),
+    `lobbyrun::begin_game_run`, eeglue's `drive_run` / `run_ended` / `launch`, `iced_ui::drive_lobby` from
+    `window_pump::pump`. No nested loop runs the lobby, its launch's connect dialog or its init failure dialog.
+  - iced is pumped by the normal frame while the lobby runs; the platform wait's filter pumps only inside a nested
+    loop that is left (a deeper WonDialogs dialog's).
+  - `HostRequest`'s game type is `staging::LobbyGameType`.
+  - Not deleted, still called: `set_dialog_input` (the routing logic's add friend and password dialogs), `EndDialog`'s
+    loop path, the wait filter (`install_lobby_filter`) and `ModalPumpState`: the remaining nested loops (the ping
+    wait, the certificate refresh, the DNS status, AccountLogic's question and box, credits, TOU, the routing
+    logic's dialogs) still run them.
