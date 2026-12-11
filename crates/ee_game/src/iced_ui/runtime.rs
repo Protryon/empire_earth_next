@@ -200,6 +200,23 @@ impl Screen {
         }
     }
 
+    /// The help delay of the screens with a help banner (their forms' `mHelpTextTimeDelay`).
+    fn help_delay(&self) -> Option<super::theme::HelpDelay> {
+        match self {
+            Screen::MainMenu(_) => Some(main_menu::HELP_DELAY),
+            Screen::SinglePlayer(_) => Some(single_player::HELP_DELAY),
+            Screen::GameTools(_) => Some(game_tools::HELP_DELAY),
+            Screen::PostGame(_) => Some(post_game::HELP_DELAY),
+            Screen::CivBuilder(_) => Some(civ_builder::HELP_DELAY),
+            _ => None,
+        }
+    }
+
+    /// Whether the screen shows its hovered control's help banner, the pointer at rest over it for `rested`.
+    pub(super) fn help_shown(&self, rested: std::time::Duration) -> bool {
+        self.help_delay().and_then(|d| d.shown(self.help_key(), rested)).is_some()
+    }
+
     /// The hovered control whose help banner waits, for the screens with one.
     fn help_key(&self) -> Option<super::theme::HelpKey> {
         match self {
@@ -1257,6 +1274,7 @@ pub fn draw_frame() {
         for screen in rt.layers.iter_mut() {
             screen.set_pointer_rest(rested);
         }
+        let help_shown = rt.layers.last().is_some_and(|s| s.help_shown(rested));
         for (event, at) in events {
             match at {
                 Some(point) => rt.overlay.push_at([event], point),
@@ -1363,6 +1381,7 @@ pub fn draw_frame() {
         mailbox(|m| {
             m.drawn = drawn;
             m.drawn_frames += 1;
+            m.help_shown = help_shown;
             if m.stack.last().copied() == drawn_top {
                 m.outbox.extend(sent);
                 // Preserve synchronous focus update if a newer left-click arrived while this frame was drawing.

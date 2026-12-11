@@ -1002,6 +1002,7 @@ pub fn fixture_lines() -> String {
             out.push_str(&format!(" {screen:?}"));
         }
         out.push('\n');
+        out.push_str(&format!("iced_help {}\n", u8::from(m.help_shown)));
         #[cfg(not(test))]
         if m.top_form != live_form && !m.stack.last().is_some_and(|&s| won::is_lobby_screen(s)) {
             return out;

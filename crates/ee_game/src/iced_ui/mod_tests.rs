@@ -1870,3 +1870,16 @@ fn the_help_wait_runs_while_the_pointer_stays_over_one_control_of_the_top_screen
     assert_eq!(rest.frame(main, Some(2), 9000), Duration::ZERO);
     assert_eq!(rest.frame(main, Some(2), 10_999), Duration::from_millis(1999));
 }
+
+#[test]
+fn the_top_screen_shows_its_help_once_its_forms_delay_passed() {
+    // the fixture's `iced_help` line: a capture waits for the banner the toolkit's capture shows
+    use std::time::Duration;
+    let (mut rt, _, _) = runtime_with_menus();
+    rt.open(OpenedTexts::MainMenu(main_menu::Texts::default())).expect("opens");
+    assert!(!rt.layers[0].help_shown(Duration::from_secs(9)), "nothing hovered: no help");
+    let Some(Screen::MainMenu(m)) = rt.layers.last_mut() else { panic!("the main menu") };
+    let _ = m.update(main_menu::Message::Hover(1, true));
+    assert!(!rt.layers[0].help_shown(Duration::from_millis(1999)), "the main menu's delay is 2 s");
+    assert!(rt.layers[0].help_shown(Duration::from_millis(2000)));
+}

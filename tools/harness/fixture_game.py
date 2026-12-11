@@ -1093,6 +1093,12 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 MODEL_BACKED = ('game_tools',)
 
 
+def wait_iced_help(g, what, timeout=30):
+    """Waits until the graphics thread drew the top iced screen's help banner (the ui-state's `iced_help 1`: the
+    pointer rested over a control the screen's help delay)."""
+    g.wait(lambda s: 'iced_help 1' in g.raw(), what, timeout)
+
+
 def iced_switches(a):
     """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
     (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file. A model-backed screen's
@@ -2236,6 +2242,10 @@ def run(a):
         summary['switches'] = switches_taken(g, a)
         g.note('MAIN MENU reached')
         time.sleep(2)
+        if 'main_menu' in iced_switches(a):
+            # the pointer rests on Multiplayer from the start: the capture waits for its help banner, which the
+            # toolkit's form shows after its help delay (2 s) and the frozen captures show, not for a time
+            wait_iced_help(g, 'the main menu help banner')
         milestone(g, summary['milestones'], 'main-menu', MAIN)
         if a.exercise == 'menu':
             summary['result'] = 'PASS'
