@@ -762,6 +762,28 @@ def lclick(g, form, x, y, what, settle=1.5):
     g.note(f'UI {what}: click at {int(x)},{int(y)}')
 
 
+def pclick(g, form, x, y, what, settle=1.5):
+    """A person's left click at the form's logical pixel (x, y). The window's events reach the top iced screen
+    first, so where the screen draws a widget under the point (its probed rectangle; the smallest of those there)
+    the click is that widget's (iclick); elsewhere, or with no iced screen, it is the toolkit's hit test (lclick: the
+    fixture's input reaches the toolkit only, under any iced screen)."""
+    under = sorted((w['rect'][2] * w['rect'][3], i, w['key']) for i, w in g.state()['iced'].items()
+                   if w['rect'][0] <= x < w['rect'][0] + w['rect'][2] and w['rect'][1] <= y < w['rect'][1] + w['rect'][3])
+    if not under:
+        lclick(g, form, x, y, what, settle)
+        return
+    _, index, key = under[0]
+    # the game's pointer to the point first, as the person's hand puts it there (the captures show it)
+    seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    seq = g.command(f'iclick {form} {index}')
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    if g.verdict(seq) not in (None, 'iced-clicked'):
+        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {key}')
+    time.sleep(settle)
+    g.note(f'UI {what}: iclick {key} at {int(x)},{int(y)}')
+
+
 def bmp_pixels(data):
     """A 32-bit BMP (the fixture's frames) -> (width, height, pixel(x, y) -> 4 bytes)."""
     import struct
@@ -814,7 +836,12 @@ def editor_players(g, results, form):
     game view and, on a wide window, the strip right of the original's 1024 columns (else both keep the picture under
     them: the map, the loading screen), and the closed list's pixels are drawn over again (else the list stays)."""
     w, h = fixture_driver.window_state(g)['window'] or (1024, 768)
-    lclick(g, form, 236, h - 18, 'the players tab')
+    iced_editor = bool(g.state()['iced'])
+    pclick(g, form, 236, h - 18, 'the players tab')
+    if iced_editor:   # the iced tab's first frame (its Scenfull tiles load on its first open)
+        start = time.monotonic()
+        iced_listing(g, form, True, settle=30, keys=('esub_players_general',))
+        g.note(f'UI the iced players tab drawn after {time.monotonic() - start:.1f} s more')
     players = milestone(g, results, 'editor-players', form, differ='editor')
     editor = (g.out / 'editor.bmp').read_bytes()
     checks = {}
@@ -827,9 +854,11 @@ def editor_players(g, results, form):
         checks['right'] = f'{n}/{of}'
         if n < of // 2:
             raise RuntimeError(f'the players tab: the strip right of x 1024 was not drawn ({n} of {of} pixels changed)')
-    lclick(g, form, 640, 147, 'an epoch list opened')
+    pclick(g, form, 640, 147, 'an epoch list opened')
+    wait_combo_view(g, 'combo_open', 'the players tab')
     opened = milestone(g, results, 'editor-players-list', form, differ='editor-players')
-    lclick(g, form, 640, 147, 'the epoch list closed')
+    pclick(g, form, 640, 147, 'the epoch list closed')
+    wait_combo_view(g, 'combo_closed', 'the players tab')
     closed = milestone(g, results, 'editor-players-closed', form)
     # the list's pixels (those the opened list changed) must be the tab's again once it is closed
     _, _, po = bmp_pixels(opened)
@@ -847,9 +876,9 @@ def editor_players(g, results, form):
     g.note(f'EDITOR PLAYERS PASS: {checks}')
     # the other tabs' frames, for the eye (elevation, terrain, units, triggers, instructions: 44 pixels apart)
     for tab, name in ((1, 'elevation'), (2, 'terrain'), (3, 'units'), (4, 'triggers'), (6, 'instructions')):
-        lclick(g, form, 44 * tab + 15, h - 18, f'the {name} tab')
+        pclick(g, form, 44 * tab + 15, h - 18, f'the {name} tab')
         milestone(g, results, f'editor-{name}', form)
-    lclick(g, form, 15, h - 18, 'the map tab again')
+    pclick(g, form, 15, h - 18, 'the map tab again')
     again = milestone(g, results, 'editor-map-again', form)
     if w > 1100:   # the map tab's game view and bottom panel reach the right edge: the tab's picture is gone there
         for name, box in (('right view', (1028, 0, w, 600)), ('right panel', (1080, 620, w, h - 10))):
@@ -1059,9 +1088,15 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
                  'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging', 'modal_dialog')
 
 
+# The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
+# toolkit form, so iced always draws them, whatever their switch says.
+MODEL_BACKED = ('game_tools',)
+
+
 def iced_switches(a):
     """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
-    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file."""
+    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file. A model-backed screen's
+    is always on."""
     on = set(ICED_SWITCHES)
     for c in a.config:
         c = c.replace(' ', '')
@@ -1073,10 +1108,11 @@ def iced_switches(a):
             on.add(key)
         else:
             on.discard(key)
+    on.update(MODEL_BACKED)
     return on
 
 
-def iced_listing(g, form, wanted, settle=3.0, keys=None):
+def iced_listing(g, form, wanted, settle=10.0, keys=None):
     """The top form's iced widgets once its screen has drawn ({index: {key, rect}}; empty for a toolkit form).
     When `keys` is given and `wanted` is true, waits up to `settle` s for one of `keys` to appear so a stale listing
     from the previous form on the frame of a transition does not cause a spurious miss."""
@@ -1356,6 +1392,38 @@ def random_map_combo(g, a, cov, results):
     g.note('UI random-map-combo-open: opened and closed')
 
 
+# The Players tab's Human row End Epoch combo box (620, 130, 175 x 20 at 1024 x 768): the point clicked to open and
+# close its list. The editor keeps its 1024-pixel places on a wide window, so the point scales with the height.
+EDITOR_EPOCH_COMBO = (707, 139)
+
+
+def wait_combo_view(g, want, what, timeout=15):
+    """Until the top form shows a combo box's list open ('combo_open') or none ('combo_closed'), then a second for
+    the frame that draws it (a loaded machine presents it after the state says so)."""
+    end = time.monotonic() + timeout
+    while combo_open_view(g.raw()) != want:
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the combo box is not {want} ({combo_open_view(g.raw())})')
+        time.sleep(0.2)
+    time.sleep(1.0)
+
+
+def editor_epoch_list(g, results, form):
+    """The Players tab's End Epoch combo box opened by a click (the toolkit's list, or the iced drop-down over the
+    toolkit-drawn tab), captured, and closed by a click on the box again."""
+    def toggle(open_):
+        _, win_h = g.state().get('window') or (1024, 768)
+        s = win_h / 768
+        x, y = (int(v * s) for v in EDITOR_EPOCH_COMBO)
+        pclick(g, form, x, y, 'the epoch list ' + ('opened' if open_ else 'closed'), settle=0)
+        wait_combo_view(g, 'combo_open' if open_ else 'combo_closed', 'editor-players-epoch-list')
+
+    toggle(True)
+    milestone(g, results, 'editor-players-epoch-list', form, differ='editor-players-tab', view=combo_open_view)
+    toggle(False)
+    g.note('UI editor-players-epoch-list: opened and closed')
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1406,6 +1474,7 @@ def iced_tour(g, a, summary):
     ms('editor', form)
     editor_tab(g, a, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
     ms('editor-players-tab', form, differ='editor')
+    editor_epoch_list(g, results, form)
     prev_pl = 'editor-players-tab'
     for name, page_idx, key in (('editor-players-page2', 1, 'esub_players_diplomacy'),
                                 ('editor-players-ai', 2, 'esub_players_ai'),

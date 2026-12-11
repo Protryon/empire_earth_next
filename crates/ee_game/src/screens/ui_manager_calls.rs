@@ -170,9 +170,14 @@ pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize) {
     c.um_clear_editor(m);
 }
 
-/// `EEUIManager::CreateForm`: the main game form as the game's class, others as the base manager makes them.
+/// `EEUIManager::CreateForm`: the main game form as the game's class, others as the base manager makes them; none
+/// (0) for a model-backed screen's form (iced_ui::nav: its screen has no toolkit form).
 pub(crate) fn create_form(c: &mut impl Cpp, m: usize, data: usize) -> usize {
-    if c.um_form_data_id(data) != EE_SCREENS_UMC_FORM_MAIN_GAME {
+    let id = c.um_form_data_id(data);
+    if !crate::iced_ui::creates_toolkit_form(id) {
+        return 0;
+    }
+    if id != EE_SCREENS_UMC_FORM_MAIN_GAME {
         return c.um_base_create_form(m, data);
     }
     c.um_new_main_game(m, data)

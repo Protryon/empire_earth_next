@@ -786,7 +786,10 @@ impl EditorChromeAssets {
     }
 }
 
-/// Renders the Scenario Editor bottom-left 7 tab icons + Civ Builder icon and bottom-right 6 toolbar icons.
+/// Renders the Scenario Editor bottom-left 7 tab icons + Civ Builder icon and bottom-right 6 toolbar icons. On a
+/// wide window the toolkit keeps the editor's controls at their 1024-pixel places (the menus run at 768 lines with
+/// the window's aspect; issue #8), so the strip's x scales as its y does, not with the window's width: the Players
+/// tab stays at x 220 on a 1226 x 768 window. A window narrower than 4:3 squeezes the form's x ([`editor_x_scale`]).
 pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     chrome: &'a EditorChromeAssets,
     sx: f32,
@@ -815,6 +818,7 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         ToolbarAction::MenuExit,
     ];
 
+    let sx = editor_x_scale(sx, sy);
     let mut out = Vec::with_capacity(14);
     for (i, t) in EDITOR_TABS.iter().enumerate() {
         let active = active_tab_idx == Some(i);
@@ -864,6 +868,12 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         out.push(place_rect(rect, ProbeWrap::new(act.probe_key(), act.probe_key(), btn)));
     }
     out
+}
+
+/// The x scale of the editor's toolkit-placed controls on a window `sx` x `sy` times 1024 x 768: the height's
+/// scale (they keep their 1024-pixel places on a wide window), or the width's on a window narrower than 4:3.
+pub fn editor_x_scale(sx: f32, sy: f32) -> f32 {
+    sx.min(sy)
 }
 
 /// Renders the bottom-right editor minimap (`854.16..1024, 598.16..768`) using the live [`HudMinimap`] widget
