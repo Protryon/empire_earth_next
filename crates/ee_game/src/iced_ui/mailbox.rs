@@ -315,6 +315,10 @@ pub(super) struct Mailbox {
     /// from the graphics thread: its last frame showed the top screen's help banner (its help delay passed; the
     /// fixture's `iced_help` line: a capture can wait for the banner, as the toolkit's capture shows it)
     pub(super) help_shown: bool,
+    /// from the graphics thread: the LAN lobby's game selection after its last frame, when it is the top screen:
+    /// `(a game is selected, its Join is enabled)` (the fixture's `iced_lan` line: the harness clicks Join only once
+    /// the lobby lists the selected game as joinable)
+    pub(super) lan_selection: Option<(bool, bool)>,
     /// from the top screen: a widget (a text input) held the keyboard focus after its last frame, so the keys are
     /// its, not the game's
     pub(super) text_focused: bool,

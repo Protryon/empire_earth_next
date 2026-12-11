@@ -792,12 +792,6 @@ pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
     super::rast::scene_viewport(viewport);
 }
 
-/// The raster table's screen_point: EEROUnits.cpp's GetScreenPoint.
-pub fn ee_gamecpp_ro_screen_point(point: Ge3DPoint) -> (f32, f32) {
-    let out = ee_render::gfx::ffi::ee_gfx_units_screen_point(super::rast::frame_viewport_mut(), orthographic(), point);
-    (out.x, out.y)
-}
-
 /// The raster table's draw_text (EEE3DGoal::DrawPass3, 0xf13db): centred transparent Tahoma 10 at a point, clipped
 /// to the viewport.
 pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {

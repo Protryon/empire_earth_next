@@ -14,7 +14,7 @@ use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxText
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_fog_factor, ee_gamecpp_ro_lighting,
-    ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
+    ee_gamecpp_ro_screen_line,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
 use super::P;
@@ -37,10 +37,9 @@ fn camera() -> GeTransformation {
 fn camera_yaw() -> f32 {
     super::ro_views::snapshot().camera_yaw
 }
-fn screen_point(point: *const Ge3DPoint, x: *mut f32, y: *mut f32) {
-    let (sx, sy) = ee_gamecpp_ro_screen_point(*super::records::ref_of(point));
-    *super::records::ref_mut(x) = sx;
-    *super::records::ref_mut(y) = sy;
+/// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
+fn frame_view() -> (ee_render::geval::viewport::GeViewport, bool) {
+    (*super::rast::frame_viewport_mut(), super::orthographic())
 }
 fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
     ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
@@ -102,7 +101,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera,
     depth_range: ee_gamecpp_ro_depth_range,
     camera_yaw,
-    screen_point,
+    frame_view,
     draw_text,
     load_texture: super::ro_models::load_texture,
     screen_line: ee_gamecpp_ro_screen_line,

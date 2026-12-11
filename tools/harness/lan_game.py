@@ -776,21 +776,46 @@ def host_game_iced(g, name, launch_key='lan_launch', password=None):
     g.capture('staging-host')
 
 
-def iced_join_prompt(g, what, timeout=90):
-    """The first iced LAN game selected and joined until its password prompt shows: the iced Join does nothing while
-    the lobby lists the game as not yet joinable (its details still arriving on a loaded machine), so it is given
-    again until the prompt is there."""
+def iced_lan(raw):
+    """The iced LAN lobby's selection line ("iced_lan selected <0|1> joinable <0|1>", while it is the top screen) ->
+    (selected, joinable), None without it."""
+    for line in raw.splitlines():
+        p = line.split()
+        if p[:2] == ['iced_lan', 'selected'] and len(p) >= 5 and p[3] == 'joinable':
+            return int(p[2]), int(p[4])
+    return None
+
+
+def select_joinable_game(g, what, timeout=90):
+    """The first iced LAN game selected, then waited for until the lobby lists it as joinable (its details still
+    arriving on a loaded machine): Join is enabled before it is clicked, so one click starts the join. The row is
+    clicked again only when the screen says no game is selected (the selection is dropped when the game leaves the
+    list)."""
     end = time.monotonic() + timeout
     while True:
-        g.iclick('lan_game_row_0', f'the first LAN game ({what})')
-        g.iclick('lan_join', f'Join Game ({what})')
-        try:
-            g.iced_index('lan_join_password', f'the password prompt ({what})', timeout=8)
+        g.check_alive()
+        st = iced_lan(g.raw())
+        if st == (1, 1):
+            g.note(f'ICED {what}: the selected game is joinable')
             return
-        except RuntimeError:
-            if time.monotonic() > end:
-                raise
-            g.note(f'ICED {what}: no password prompt yet: Join again')
+        if time.monotonic() > end:
+            raise RuntimeError(f'[{g.label}] {what}: the iced LAN game is not selected and joinable in {timeout} s '
+                               f'(iced_lan {st})')
+        if st is not None and st[0] == 0:
+            g.iclick('lan_game_row_0', f'the first LAN game ({what})')
+            settle = time.monotonic() + 10
+            while (iced_lan(g.raw()) or (0, 0))[0] == 0 and time.monotonic() < settle:
+                g.check_alive()
+                time.sleep(0.1)
+        else:
+            time.sleep(0.2)
+
+
+def iced_join_prompt(g, what, timeout=90):
+    """The first iced LAN game selected and, once joinable, joined until its password prompt shows."""
+    select_joinable_game(g, what, timeout)
+    g.iclick('lan_join', f'Join Game ({what})')
+    g.iced_index('lan_join_password', f'the password prompt ({what})', timeout=30)
 
 
 def join_password_iced(g):
@@ -849,7 +874,7 @@ def join_game_iced(g, name, timeout, ready_key='lan_ready', password=False):
     if password:
         join_password_iced(g)
     else:
-        g.iclick('lan_game_row_0', 'the first LAN game')
+        select_joinable_game(g, 'the join')
         g.iclick('lan_join', 'Join Game')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1, 'the joined game', 90)
     if name and st['lobby']['name'] != name:
