@@ -1034,9 +1034,6 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             super::entry_options_write_lock(false);
             md::ui_lobby_update_player(i[1], i[2]);
         }
-        // the lobby's chat line (EEMChat, posted as EEAAddChatMessage): only the multiplayer lobby's chat box sent
-        // it, and no game opens that lobby (WON staging is the players' lobby; PORT_LEARNINGS, p3-2c)
-        EE_NETMSG_WACT_POST_CHAT => {}
         EE_NETMSG_WACT_TIMER_EXPIRED => {
             let event = super::server_direct::new_screen_event(crate::screens::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
             md::ui_post_event(event);

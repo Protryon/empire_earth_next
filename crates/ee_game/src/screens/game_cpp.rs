@@ -1870,7 +1870,6 @@ shims! {
     fn tp_save_question(post: u32, text: EeScreensShimText) = scr_direct::tp_save_question;
     fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
-    fn tp_le_chat(text: EeScreensShimText) = es_direct::tp_le_chat;
     fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(manager: usize, yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;

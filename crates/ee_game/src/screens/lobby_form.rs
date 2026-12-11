@@ -7,9 +7,9 @@
 //!
 //! The state the original kept in its event objects and statics is a [`LobbyForm`] record: each slot's type menu
 //! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `mSlot`: the left and right click events
-//! of one button always held the same), the load screen's previous load type (`EEUIELECancelLoad::mLoadType`) and the
-//! chat line's prefix (`EEUIELEChat::mPrefix`). It is locked only around its own reads and writes, never across a
-//! host call.
+//! of one button always held the same) and the load screen's previous load type (`EEUIELECancelLoad::mLoadType`). It is
+//! locked only around its own reads and writes, never across a host call. (The multiplayer lobby's chat is gone: no
+//! game opens this form in multiplayer; PORT_LEARNINGS, p3-2c.)
 
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
@@ -34,14 +34,13 @@ use crate::screens::lobby_options::{
 };
 use crate::screens::menus::{
     EE_SCREENS_OP_ENTITY_INDEX, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_POP, EE_SCREENS_OP_PUSH, EE_SCREENS_OP_SHOW,
-    EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_MESSAGE,
+    EE_SCREENS_OP_TRIGGER, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_MESSAGE,
 };
 use crate::screens::save_load::{
     EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_FORM_LIST_SELECTED, EE_SCREENS_TEXT_FILE_LIST,
     EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVED_EXTENSION,
     EE_SCREENS_TEXT_SCENARIO_EXTENSION,
 };
-use crate::screens::scenario_screens::EE_SCREENS_OP_TAB_STOP;
 use crate::screens::settings_form::{
     EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CLOSE_FORM,
     EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP, EE_SCREENS_OP_RAND,
@@ -58,7 +57,6 @@ pub const EE_SCREENS_LE_LOAD_SCENARIO: u32 = 0x1a04;
 pub const EE_SCREENS_LE_OPEN_LOAD_SCENARIO: u32 = 0x1a05;
 pub const EE_SCREENS_LE_CITIZENS: u32 = 0x1a06;
 pub const EE_SCREENS_LE_ENGINE: u32 = 0x1a07;
-pub const EE_SCREENS_LE_CHAT: u32 = 0x1a08;
 pub const EE_SCREENS_LE_CANCEL: u32 = 0x1a09;
 pub const EE_SCREENS_LE_START: u32 = 0x1a0a;
 pub const EE_SCREENS_LE_COLOR_UP: u32 = 0x1a0b;
@@ -84,7 +82,6 @@ pub const EE_SCREENS_LE_CUSTOM_CIVS: u32 = 0x1a1e;
 pub const EE_SCREENS_LE_LOCK_TEAMS: u32 = 0x1a1f;
 pub const EE_SCREENS_LE_LOCK_SPEED: u32 = 0x1a20;
 pub const EE_SCREENS_LE_CHEAT_CODES: u32 = 0x1a21;
-pub const EE_SCREENS_LE_CHAT_FOCUS: u32 = 0x1a22;
 /// The lobby's open events: a multiplayer host's (`EEAJoinOrHostAGame`), a client's, single player's (the single
 /// player screen's Random Map).
 pub const EE_SCREENS_LE_ACTIVATE_SERVER: u32 = 0x1a23;
@@ -143,7 +140,6 @@ pub const EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS: u32 = 0x1e6;
 /// Texts (ee_screenscpp_text / _put_text).
 pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' mMapType; put: the lobby's
 pub const EE_SCREENS_TEXT_LE_SEND_MAP_TYPE: u32 = 0x61; // put (line): EEMGameOptions(2, line, name) sent
-pub const EE_SCREENS_TEXT_LE_CHAT: u32 = 0x62; // put: EEMChat(0, text) sent
 pub const EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY: u32 = 0x63; // (line) a generator's display name
 pub const EE_SCREENS_TEXT_LE_MAP_DISPLAY: u32 = 0x64; // (source) its map type's generator display name
 pub const EE_SCREENS_TEXT_LE_GENERATOR_NAME: u32 = 0x65; // (line) a generator's name
@@ -353,7 +349,6 @@ const LE_TRIGGER_UNCHECKED: u32 = 0x3ea;
 const LE_TRIGGER_SELECTION: u32 = 0x3eb;
 const LE_TRIGGER_DOUBLE_CLICK: u32 = 0x3ec;
 const LE_TRIGGER_BUTTON_UP: u32 = 0x3f0;
-const LE_TRIGGER_ENTER: u32 = 0x3f1;
 const LE_TRIGGER_RIGHT_UP: u32 = 0x3f6;
 const LE_BACKGROUND_MULTI: u32 = 0x89;
 const LE_BACKGROUND_SINGLE: u32 = 0xa2;
@@ -445,12 +440,11 @@ pub struct LobbyForm {
     pub menus: [i32; 16],
     pub colours: [u32; 16],
     pub cancel_load_type: u32,
-    pub chat_prefix: Vec<u8>,
 }
 
 impl LobbyForm {
     pub const fn new() -> Self {
-        LobbyForm { menus: [0; 16], colours: [0; 16], cancel_load_type: 0, chat_prefix: Vec::new() }
+        LobbyForm { menus: [0; 16], colours: [0; 16], cancel_load_type: 0 }
     }
 }
 
@@ -583,7 +577,7 @@ fn context_view<H: LobbyHost + ?Sized>(h: &mut H, host: &LobbyPlayer) -> EeScree
 // ---- the rows
 
 /// `LobbyShowPlayer`: part of a slot's row (`flags`: 0 type and name, 1 ping, 2 colour, 3 team, 4 citizens, 5 ready,
-/// 6 the engine, 8 all); the chat prefix the local player's name.
+/// 6 the engine, 8 all).
 pub fn show_player<H: LobbyHost + ?Sized>(
     h: &mut H,
     s: &Mutex<LobbyForm>,
@@ -597,9 +591,6 @@ pub fn show_player<H: LobbyHost + ?Sized>(
     }
     let c = context_view(h, host);
     let plan = lobby::player_plan(&slot_view(p), &c);
-    if p.r.is_local && h.options(EE_SCREENS_LE_SOURCE_LOBBY).multiplayer {
-        s.lock().unwrap().chat_prefix = p.name.clone();
-    }
     let slot = p.r.slot as u32;
     if flags == 0 || flags == LE_SHOW_ALL {
         if is_server(h) {
@@ -1234,15 +1225,11 @@ fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u32) 
         show(h, F, LE_LAG, LE_HIDDEN);
         return;
     }
-    s.lock().unwrap().chat_prefix.clear(); // a new chat event's empty prefix
-    trigger(h, F, LE_CHAT_BOX, LE_TRIGGER_ENTER, EE_SCREENS_LE_CHAT);
-    op(h, F, EE_SCREENS_OP_LE_KEYBOARD_EVENT, EE_SCREENS_LE_CHAT_FOCUS, 0);
     let server = event == EE_SCREENS_LE_ACTIVATE_SERVER;
     show(h, F, LE_START, if server { LE_SHOWN } else { LE_HIDDEN });
     if server {
         op(h, F, EE_SCREENS_GAME_LE_START_PING, 0, 0);
     }
-    op(h, F, EE_SCREENS_OP_TAB_STOP, LE_CHAT_BOX, 0);
     h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_MULTI, 1, 0, 0);
     h.call(F, EE_SCREENS_OP_BACKGROUND, LE_BACKGROUND_SINGLE, 0, 0, 0);
     show(h, F, LE_CHECK_CHEATS, LE_HIDDEN);
@@ -1829,16 +1816,6 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             }
             lock(h, EE_SCREENS_LE_WRITE_UNLOCK);
         }
-        EE_SCREENS_LE_CHAT => {
-            let control = entity(h);
-            let prefix = s.lock().unwrap().chat_prefix.clone();
-            let line = h.text(LE_FORM_EVENT, EE_SCREENS_TEXT_EDIT, control);
-            if !line.is_empty() {
-                let text = [&prefix[..], b": ", &line[..]].concat();
-                h.put_text(LE_FORM_LOBBY, EE_SCREENS_TEXT_LE_CHAT, 0, &text);
-            }
-            op(h, LE_FORM_EVENT, EE_SCREENS_OP_LE_EDIT_DELETE, control, 0);
-        }
         EE_SCREENS_LE_CANCEL => {
             let close = op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_WON_REJOIN, 0, 0) != 0;
             if op(h, LE_FORM_LOBBY, EE_SCREENS_GAME_LE_IS_CLIENT, 0, 0) != 0 {
@@ -1958,11 +1935,6 @@ pub fn dispatch<H: LobbyHost + ?Sized>(h: &mut H, s: &Mutex<LobbyForm>, event: u
             };
             let control = entity(h);
             change_flag(h, option, control);
-        }
-        EE_SCREENS_LE_CHAT_FOCUS => {
-            if op(h, LE_FORM_EVENT, EE_SCREENS_OP_LE_KEYBOARD_CAPTURED, 0, 0) == 0 {
-                op(h, LE_FORM_EVENT, EE_SCREENS_OP_TAB_STOP, LE_CHAT_BOX, 0);
-            }
         }
         EE_SCREENS_LE_ACTIVATE_SERVER | EE_SCREENS_LE_ACTIVATE_CLIENT | EE_SCREENS_LE_ACTIVATE_SINGLE => {
             activate(h, s, event)
