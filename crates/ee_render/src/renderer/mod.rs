@@ -30,6 +30,7 @@ pub mod models;
 pub mod plan;
 pub mod pointer;
 pub mod quad;
+pub mod scene_state;
 pub mod shadows;
 pub mod sky;
 pub mod stats;
@@ -97,6 +98,11 @@ pub struct Renderer {
     terrain_lights: terrain::TerrainLights,
     /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
     scene_lights: lights::SceneLights,
+    /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
+    scene_state: scene_state::SceneState,
+    /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the
+    /// harness's `--no-render`)
+    world_skipped: bool,
     /// the water's ripple and clock as `TransformToCamera` last left them
     terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
@@ -315,6 +321,9 @@ impl Renderer {
 
     /// Runs `pass` into `targets` when both `targets` and an active frame are present.
     pub fn run_pass(&mut self, pass: Pass, targets: Option<&FrameTargets<'_>>) -> bool {
+        if self.skips(pass) {
+            return true;
+        }
         let Some(targets) = targets else { return false };
         self.last_size = targets.logical;
         let Some(frame) = self.frame.as_mut() else { return false };
@@ -322,6 +331,31 @@ impl Renderer {
         let draws = self.draw_pass(pass, targets);
         self.current.new_passes += 1;
         self.current.draws += draws;
+        true
+    }
+
+    /// Whether this scene draws the 3D world: false between the null 3D device's key scenes (`EE_GX_NULL3D`), as
+    /// GX's device skipped its draws and clears there before the 3D world moved to the renderer.
+    pub fn set_world_drawn(&mut self, drawn: bool) {
+        self.world_skipped = !drawn;
+    }
+
+    /// Whether `pass` is skipped this scene (a 3D world pass of an undrawn scene): its recorded draws are dropped.
+    fn skips(&mut self, pass: Pass) -> bool {
+        if !self.world_skipped || !pass.draws_world() {
+            return false;
+        }
+        if let Some(frame) = self.frame.as_mut() {
+            match pass {
+                Pass::Shadows => drop(frame.shadows.take_draws()),
+                Pass::Models => {
+                    frame.models.pieces.clear();
+                    frame.models.states.clear();
+                }
+                Pass::Effects => drop(frame.effects.take_draws()),
+                _ => {}
+            }
+        }
         true
     }
 
@@ -513,6 +547,26 @@ impl Renderer {
     /// The scene's light slots, to add, update or remove lights.
     pub fn scene_lights_mut(&mut self) -> &mut lights::SceneLights {
         &mut self.scene_lights
+    }
+
+    /// The 3D scene's draw state.
+    pub fn scene_state(&self) -> &scene_state::SceneState {
+        &self.scene_state
+    }
+
+    /// The 3D scene's draw state, to set.
+    pub fn scene_state_mut(&mut self) -> &mut scene_state::SceneState {
+        &mut self.scene_state
+    }
+
+    /// The state a 3D draw recorded now is drawn in (the scene's draw state, lit by the scene's lights).
+    pub fn model_state(&self) -> models::ModelState {
+        self.scene_state.model_state(&self.scene_lights)
+    }
+
+    /// The terrain's lights from the scene's draw state and lights (`Light(mesh)`), none with no visible tile row.
+    pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
+        self.scene_state.terrain_lights(&self.scene_lights, visible_rows)
     }
 
     /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).

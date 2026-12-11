@@ -18,12 +18,12 @@ use crate::dx7::vertex::Dx7StdColorVertex;
 use crate::ge::bmpobj::{ee_ge_bmp_texture, ee_ge_bmp_vertices};
 use crate::ge::cppobj;
 use crate::ge::prim::{ee_ge_prim_texture, ee_ge_prim_vertices, EeGePrim};
-use crate::ge::rastobj::{ee_ge_rast_get, ee_ge_rast_ripple, EeGeRastVal};
+use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal};
 use crate::ge::smallobj::{
     ee_ge_font_os, ee_ge_font_value, ee_ge_text_alignment, ee_ge_text_color, ee_ge_text_font, ee_ge_text_location,
     ee_ge_text_string, ee_ge_text_transparent, EeGeFont, EeGeFontValue, EeGeText,
 };
-use crate::ge::texobj_tex::{ee_ge_tex_corner, ee_ge_tex_frame_uv_size, ee_ge_tex_stage, EeGeTexture};
+use crate::ge::texobj_tex::{ee_ge_tex_corner, ee_ge_tex_frame_uv_size, EeGeTexture};
 
 /// cbindgen:ignore
 mod cpp {
@@ -163,40 +163,6 @@ pub unsafe fn ee_dx7r_draw_lines(rast: *mut EeDx7Rasterizer, screen: u32, lines:
 pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: u32, rhombus: Handle) -> i32 {
     let mut h = Host::new(&mut *rast, screen);
     draw2d::draw_rhombus(&mut h, rhombus)
-}
-
-/// Gathers the computed ambient colour and active directional lights for the wgpu terrain pass (None with no
-/// visible tile row: `visible_rows` is the terrain's count).
-pub unsafe fn ee_dx7r_light_terrain(
-    rast: *mut EeDx7Rasterizer,
-    visible_rows: usize,
-) -> Option<crate::renderer::terrain::TerrainLights> {
-    if visible_rows == 0 {
-        return None;
-    }
-    let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
-    let lights = crate::gx::ffi::with_renderer(|r| r.scene_lights().terrain_lights());
-    Some(crate::renderer::terrain::TerrainLights::gather([c.red, c.green, c.blue], lights))
-}
-
-/// Advances the water ripple clock (`sWaterTime`) and returns the ripple parameters and updated clock for the wgpu
-/// terrain/water passes (`visible_rows` and `water_pct`: the terrain's visible row count and water share).
-pub unsafe fn ee_dx7r_transform_to_camera(
-    rast: *mut EeDx7Rasterizer,
-    visible_rows: usize,
-    water_pct: f32,
-    scale: f32,
-    water_only: bool,
-) -> (crate::renderer::terrain::Ripple, f32) {
-    let mut r = [0.0f32; 3];
-    ee_ge_rast_ripple((&*rast).base(), &mut r, false);
-    let ripple = crate::renderer::terrain::Ripple { time_rate: r[0], water_height: r[1], terrain_height: r[2] };
-    EeDx7Rasterizer::with_water_time(|water_time| {
-        if visible_rows != 0 && !((ripple.time_rate == 0.0 || water_pct == 0.0) && water_only) {
-            *water_time += scale * ripple.time_rate;
-        }
-        (ripple, *water_time)
-    })
 }
 
 struct TextPlat {
@@ -375,68 +341,4 @@ pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f3
     let [bottom, left, right, top] = *ge_rect;
     let clip = TextRect { left: floor(left), top: floor(top), right: floor(right), bottom: floor(bottom) };
     ee_dx7r_draw_text(text, &clip, surface)
-}
-
-// ---- the new renderer's reads of dynamic models and GE screen state
-
-/// The units' scene's state now (what the classic model draw would draw in): GE's screen state (lighting, colour
-/// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and the scene's lights, the culling and the
-/// viewport's depth range. When `texture` is non-zero, also returns that texture's stage settings
-/// `(mip_map_bias, address_mode, color_mode, alpha_mode)`.
-///
-/// # Safety
-/// `rast` is live; `screen` is one of its screens; `texture` (if non-zero) is a live `GETexture`.
-pub unsafe fn ge_model_state(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    texture: usize,
-) -> (
-    crate::renderer::models::ModelState,
-    (f32, crate::renderer::models::AddressMode, crate::renderer::models::StageOp, crate::renderer::models::StageOp),
-) {
-    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelState, StageOp};
-    let r = &*rast;
-    let s = &*r.ge_record(screen);
-    let lighting = (s.lighting != 0).then(|| {
-        let c = *crate::ge::rastobj::ee_ge_rast_color(r.base(), true);
-        let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0).clamp(0, 255) as f32 / 255.0;
-        let lights = crate::gx::ffi::with_renderer(|r| r.scene_lights().model_lights());
-        Lighting { ambient: [byte(c.red), byte(c.green), byte(c.blue)], lights }
-    });
-    let fog = (s.fog_state == 1).then(|| crate::renderer::terrain::Fog {
-        start: s.fog.start,
-        end: s.fog.end,
-        color: [s.fog.color.red, s.fog.color.green, s.fog.color.blue].map(|c| (c * 255.0) as i32 as u8),
-    });
-    let blend = match (s.blend_source, s.blend_destination) {
-        (4, 5) => Blend::Alpha,
-        (1, 1) => Blend::Add,
-        (a, b) => Blend::Other(a, b),
-    };
-    let v = s.viewport;
-    let state = ModelState {
-        lighting,
-        vertex_color: s.shading_color_source != 0,
-        fog,
-        blend,
-        depth: Depth::from_ge(s.z_buffer, s.z_compare, (v.near_depth, v.far_depth)),
-        alpha_test: (s.alpha_testing != 0).then(|| {
-            (Compare::from_ge(s.alpha_testing_compare_state), (s.alpha_testing_ref_value * 255.0) as i32 as f32)
-        }),
-        culling: ee_ge_rast_get(r.base(), EeGeRastVal::Culling) as u32,
-        color_key: s.color_keying != 0,
-        specular: s.specular != 0,
-    };
-    let stage = if texture == 0 {
-        (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
-    } else {
-        let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(texture));
-        (
-            st.mip_map_bias.clamp(-16.0, 15.99),
-            AddressMode::from_ge(st.texture_addressing_mode),
-            StageOp::from_ge(st.color_mode),
-            StageOp::from_ge(st.alpha_mode),
-        )
-    };
-    (state, stage)
 }

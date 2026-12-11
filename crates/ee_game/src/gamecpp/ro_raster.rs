@@ -27,7 +27,7 @@ fn fog_factor(location: *const Ge3DPoint, fog: u32) -> f32 {
 }
 fn model_draw(model: EeGfxModel, opacity: f32) -> i32 {
     if !super::ro_models::record(model, opacity) {
-        super::ro_models::draw_model(model, opacity, super::rast::screen_index(), super::orthographic());
+        super::ro_models::draw_model(model, opacity, super::orthographic());
     }
     0
 }
@@ -90,14 +90,8 @@ fn batch_draw(
     super::ro_models::record_batch(batch, vertices, texture);
     0
 }
-fn screen() -> u32 {
-    super::rast::screen_index() as u32
-}
-fn rasterizer(base: *mut *mut c_void) -> *mut c_void {
-    let (ge, dx7) = super::rast::rasterizer_objects();
-    // SAFETY: the caller's out pointer
-    *super::records::at_head_mut::<*mut c_void>(base as usize, 0) = ge.cast();
-    dx7.cast()
+fn can_modulate_alpha() -> bool {
+    super::rast::rast().can_modulate_alpha()
 }
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
@@ -120,8 +114,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     camera_inverse,
     camera_pitch,
     batch_draw,
-    screen,
-    rasterizer,
+    can_modulate_alpha,
 };
 
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
