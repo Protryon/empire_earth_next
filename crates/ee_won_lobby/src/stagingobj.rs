@@ -105,6 +105,13 @@ impl JoinGames {
     }
 }
 
+/// A host asked for, carried over its warning question: the game screen's type and an outside UI's preset name and
+/// password (none: the create game dialog asks them).
+struct HostRequest {
+    game_type: isize,
+    preset: Option<(Vec<u32>, Vec<u32>)>,
+}
+
 /// The ping check's verdict: join, stop, or ask the join's question first.
 enum PingVerdict {
     Join,
@@ -601,19 +608,21 @@ impl EeWonStaging {
         if warning != 0 {
             // the firewall warning asked; its Yes hosts
             let text = if warning == 1 { EeWonLobbyText::ConnectWarning1 } else { EeWonLobbyText::ConnectWarning2 };
-            return self.yes_then(text, move |s| s.host_warned(kind, preset));
+            let request = HostRequest { game_type: kind, preset };
+            return self.yes_then(text, move |s| s.host_warned(request));
         }
-        self.host_warned(kind, preset);
+        self.host_warned(HostRequest { game_type: kind, preset });
     }
 
     /// Host after its warnings: the preset game hosted, or the create game dialog asked.
-    fn host_warned(&self, kind: isize, preset: Option<(Vec<u32>, Vec<u32>)>) {
-        match preset {
-            Some((name, password)) => self.host_with(self.preset_game(kind, &name, &password)),
+    fn host_warned(&self, request: HostRequest) {
+        let game_type = request.game_type;
+        match request.preset {
+            Some((name, password)) => self.host_with(self.preset_game(game_type, &name, &password)),
             // the create game dialog asked; its OK hosts the game it describes
-            None => crate::logicshell::ask_create_game(self.h().logic, kind as i32, move |answer| {
+            None => crate::logicshell::ask_create_game(self.h().logic, game_type as i32, move |answer| {
                 if let Some(staging) = crate::lobbyprv::staging() {
-                    staging.create_game_answered(kind, &answer);
+                    staging.create_game_answered(game_type, &answer);
                 }
             }),
         }
