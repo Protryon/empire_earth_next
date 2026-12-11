@@ -1,10 +1,12 @@
-//! Live toolkit host adapters for setup/builder screens (Random Map, Civ Builder, Civ Choice, Campaign Editor).
+//! Live toolkit host adapters and the executor for the setup screens (Random Map, Civ Builder, Civ Choice; lane P3-2).
 
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
 
 #[cfg(not(test))]
-use super::super::{campaign_editor, civ_builder, civ_choice, random_map, ui_manager};
+use super::super::actions::SetupAction;
+#[cfg(not(test))]
+use super::super::{civ_builder, civ_choice, random_map, ui_manager};
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot(host: &mut crate::screens::menus_ffi::Form) -> random_map::Snapshot {
@@ -247,98 +249,41 @@ pub(crate) fn read_civ_choice_snapshot(form: Cpp) -> civ_choice::Snapshot {
     civ_choice::Snapshot::read(&mut LiveCivChoiceHost(form))
 }
 
+/// One setup action on `form` (the UI's lock held).
 #[cfg(not(test))]
-struct LiveCampaignEditorHost(Cpp);
-
-#[cfg(not(test))]
-impl campaign_editor::CampaignEditorUiHost for LiveCampaignEditorHost {
-    fn string(&mut self, id: u32) -> String {
-        crate::screens::hud_direct::resource_string(id as i64)
-            .map(|b| String::from_utf8_lossy(b).into_owned())
-            .unwrap_or_default()
-    }
-
-    fn edit_text(&mut self, control: u32) -> String {
-        use crate::screens::campaign_editor::CampaignEditorHost;
-        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
-        let bytes = host.text(crate::screens::menus::EE_SCREENS_TEXT_EDIT, control);
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    fn list_lines(&mut self, control: u32) -> Vec<String> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return Vec::new();
-        }
-        let mut lines = Vec::new();
-        let mut i = 0isize;
-        while let Some(line) = direct::list_line(ctl, i) {
-            lines.push(String::from_utf8_lossy(&line).into_owned());
-            i += 1;
-        }
-        lines
-    }
-
-    fn list_selected(&mut self, control: u32) -> Option<usize> {
-        use crate::screens::campaign_editor::CampaignEditorHost;
-        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
-        let sel = host.call(crate::screens::save_load::EE_SCREENS_OP_FORM_LIST_SELECTED, 0, control, 0);
-        (sel != u32::MAX).then_some(sel as usize)
-    }
-
-    fn combo_lines(&mut self, control: u32) -> Vec<String> {
-        use crate::screens::campaign_editor::CampaignEditorHost;
-        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
-        let count = host.call(crate::screens::campaign_editor::EE_SCREENS_OP_CE_COMBO_COUNT, control, 0, 0);
-        let mut out = Vec::with_capacity(count.min(256) as usize);
-        for i in 0..count.min(256) {
-            let bytes =
-                host.text(crate::screens::settings_form::EE_SCREENS_TEXT_COMBO_DATA, control << 16 | (i & 0xffff));
-            out.push(String::from_utf8_lossy(&bytes).into_owned());
-        }
-        out
-    }
-
-    fn combo_selected(&mut self, control: u32) -> Option<usize> {
-        use crate::screens::campaign_editor::CampaignEditorHost;
-        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
-        let sel = host.call(crate::screens::campaign_editor::EE_SCREENS_OP_CE_COMBO_SELECTION, control, 0, 0);
-        (sel != u32::MAX).then_some(sel as usize)
-    }
-
-    fn is_unlocked(&mut self) -> bool {
-        use crate::screens::campaign_editor::CampaignEditorHost;
-        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
-        host.call(crate::screens::campaign_editor::EE_SCREENS_GAME_CE_UNLOCKED, 0, 0, 0) != 0
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn read_campaign_editor_snapshot(form: Cpp) -> campaign_editor::Snapshot {
-    campaign_editor::Snapshot::read(&mut LiveCampaignEditorHost(form))
-}
-
-#[cfg(not(test))]
-pub(crate) fn dispatch_campaign_editor_action(form: Cpp, action: campaign_editor::Action) {
+pub(super) fn run_setup_action(form: Cpp, action: SetupAction) {
     match action {
-        campaign_editor::Action::SetEditText { control, text } => {
-            use crate::screens::menus::MenuHost;
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            host.set_edit_text(control, text.as_bytes());
+        SetupAction::LobbyEvent { control, event } => {
+            let entity = direct::form_control_by_id(form, control);
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
         }
-        campaign_editor::Action::SelectListLine { control, line } => {
-            use crate::screens::campaign_editor::CampaignEditorHost;
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            host.call(crate::screens::campaign_editor::EE_SCREENS_OP_CE_LIST_SELECT, control, line, 1);
+        SetupAction::LobbyCombo { control, selection, event } => {
+            let entity = direct::form_control_by_id(form, control);
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            host.op(crate::screens::lobby_form::EE_SCREENS_OP_LE_TYPE_SELECT, control, 1, selection, 0);
+            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
         }
-        campaign_editor::Action::SelectComboLine { control, line } => {
-            use crate::screens::settings_form::SettingsHost;
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            host.combo_select(control, line);
+        SetupAction::LobbyCheckbox { control, checked, event } => {
+            let entity = direct::form_control_by_id(form, control);
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
         }
-        campaign_editor::Action::Event(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::campaign_editor_ffi::dispatch(&mut host, event);
-        }
+        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
+        SetupAction::CivChoice(act) => match act {
+            civ_choice::Action::SelectCiv(line) => {
+                let ctl = direct::control(form, civ_choice::CTL_CIV_LIST);
+                if !ctl.is_null() {
+                    direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
+                }
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::civ_choice_ffi::dispatch(&mut host, civ_choice::EVENT_SELECT);
+            }
+            civ_choice::Action::Event(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::civ_choice_ffi::dispatch(&mut host, event);
+            }
+        },
     }
 }

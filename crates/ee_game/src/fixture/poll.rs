@@ -270,9 +270,16 @@ fn poll(dir: &str, last: &mut u64) {
     selection.push_str(&super::orders::snapshot());
     let pump = host::with_ui_lock(|| {
         let form = Call::new(Op::TopForm).run();
-        let (form_handle, form_id, count) = (form.result as u64, form.i(0), form.i(1));
+        let (form_handle, mut form_id, mut count) = (form.result as u64, form.i(0), form.i(1));
+        // a model-backed screen on top of all is the top form (no toolkit form: no control; the commands still run on
+        // the toolkit's top form, and its iclick / itype on the screen), and the stack has each such screen's form id
+        // where it was pushed (iced_ui::nav)
+        let toolkit: Vec<u32> = form.sink.ids.iter().map(|&id| id as u32).collect();
+        if let Some(top) = crate::iced_ui::nav_top_form() {
+            (form_id, count) = (i64::from(top), 0);
+        }
         let mut out = format!("form {form_id} controls {count}\ncommand {last}\npid {}\nstack", std::process::id());
-        for id in &form.sink.ids {
+        for id in crate::iced_ui::fixture_stack(&toolkit) {
             out.push_str(&format!(" {id}"));
         }
         out.push_str(&format!("\nmouseover {}\n", form.i(2)));
