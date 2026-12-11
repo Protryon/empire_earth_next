@@ -24,6 +24,7 @@ use crate::gfx::raster::{
     EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 use crate::renderer::scene_state::{FogAttributes, SceneState};
+use crate::renderer::world2d::BarSlot;
 
 /// How a list answers `fog_factor` (`GetFogFactor`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,14 +226,14 @@ pub enum DrawItem {
         model: EeGfxModel,
         scale: f32,
     },
-    /// the bar rhombus `which` set (its rectangle and corner colours, each kept when none)
+    /// a bar rhombus set (its rectangle and corner colours, each kept when none)
     BarSet {
-        which: u32,
+        slot: BarSlot,
         rect: Option<GeRectangle>,
         colors: Option<[EeGfxColor; 4]>,
     },
-    /// the bar rhombus `which` drawn
-    BarDraw(u32),
+    /// a bar rhombus drawn
+    BarDraw(BarSlot),
     /// screen lines in the line texture from u `start_u` to `end_u`, one batch
     ScreenLines {
         lines: Vec<EeGfxScreenLine>,
@@ -441,9 +442,13 @@ impl DrawList {
     pub fn can_modulate_alpha(&mut self) -> bool {
         self.reads().can_modulate_alpha
     }
-    pub fn set_fog_type(&mut self, kind: u32) {
+    /// The fog's attributes set back as one value (`SetFogType`, `SetFogColor`, `SetFogRange`, in that order).
+    pub fn set_fog_attributes(&mut self, fog: &EeGfxFogAttributes) {
+        let kind = fog.kind;
         self.track(|s| s.fog.kind = kind);
         self.push(DrawItem::FogType(kind));
+        self.set_fog_color(fog.color);
+        self.set_fog_range(fog.start, fog.end);
     }
     pub fn set_fog_color(&mut self, color: EeGfxColor) {
         self.track(|s| s.set_fog_color([color.red, color.green, color.blue]));
@@ -469,12 +474,12 @@ impl DrawList {
             ModelAnswer::Identity => GeTransformation::IDENTITY,
         }
     }
-    pub fn bar_set(&mut self, which: u32, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
-        self.push(DrawItem::BarSet { which, rect: rect.copied(), colors: colors.copied() });
+    pub fn bar_set(&mut self, slot: BarSlot, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
+        self.push(DrawItem::BarSet { slot, rect: rect.copied(), colors: colors.copied() });
     }
     /// The bar rhombus drawn; the draw's result (the recorders' 0).
-    pub fn bar_draw(&mut self, which: u32) -> i32 {
-        self.push(DrawItem::BarDraw(which));
+    pub fn bar_draw(&mut self, slot: BarSlot) -> i32 {
+        self.push(DrawItem::BarDraw(slot));
         0
     }
     /// Screen lines as one batch; the draw's result (the recorders' 0).
@@ -778,9 +783,9 @@ fn replay_item<R: Raster + ?Sized>(x: &mut R, item: DrawItem) {
             // the answer was the list's: the call only reads
             x.sub_model_offset(model, scale);
         }
-        DrawItem::BarSet { which, rect, colors } => x.bar_set(which, rect.as_ref(), colors.as_ref()),
-        DrawItem::BarDraw(which) => {
-            x.bar_draw(which);
+        DrawItem::BarSet { slot, rect, colors } => x.bar_set(slot.index() as u32, rect.as_ref(), colors.as_ref()),
+        DrawItem::BarDraw(slot) => {
+            x.bar_draw(slot.index() as u32);
         }
         DrawItem::ScreenLines { lines, start_u, end_u } => {
             x.screen_lines(&lines, start_u, end_u);

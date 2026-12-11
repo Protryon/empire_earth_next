@@ -31,6 +31,7 @@ use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
 };
+use crate::renderer::world2d::BarSlot;
 
 const fn c(red: f32, green: f32, blue: f32) -> EeGfxColor {
     EeGfxColor { red, green, blue }
@@ -527,9 +528,7 @@ fn fog_band(
 
 fn restore_fog(x: &mut DrawList, saved: (u32, crate::gfx::raster::EeGfxFogAttributes)) {
     x.set_fog(saved.0);
-    x.set_fog_type(saved.1.kind);
-    x.set_fog_color(saved.1.color);
-    x.set_fog_range(saved.1.start, saved.1.end);
+    x.set_fog_attributes(&saved.1);
 }
 
 /// `DrawUnitModel` (0x515cc7): a unit's model with its frame textures, player colour, turning parts, gate offset,
@@ -686,26 +685,26 @@ fn draw_bar(
     let (rest_c, rest_b) = (bar_colors(back, 1), bar_colors(back, 0));
     match r.kind {
         0 => {
-            x.bar_set(0, Some(&r.rects[0]), Some(&fill_c));
-            x.bar_draw(0);
-            x.bar_set(1, Some(&r.rects[1]), Some(&fill_b));
-            x.bar_draw(1);
+            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), Some(&fill_c));
+            x.bar_draw(BarSlot::Fill);
+            x.bar_set(BarSlot::Back, Some(&r.rects[1]), Some(&fill_b));
+            x.bar_draw(BarSlot::Back);
         }
         1 => {
-            x.bar_set(0, Some(&r.rects[0]), Some(&fill_c));
-            x.bar_set(1, Some(&r.rects[1]), Some(&fill_b));
-            x.bar_draw(1);
-            x.bar_draw(0);
-            x.bar_set(0, Some(&r.rects[2]), Some(&rest_c));
-            x.bar_set(1, Some(&r.rects[3]), Some(&rest_b));
-            x.bar_draw(1);
-            x.bar_draw(0);
+            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), Some(&fill_c));
+            x.bar_set(BarSlot::Back, Some(&r.rects[1]), Some(&fill_b));
+            x.bar_draw(BarSlot::Back);
+            x.bar_draw(BarSlot::Fill);
+            x.bar_set(BarSlot::Fill, Some(&r.rects[2]), Some(&rest_c));
+            x.bar_set(BarSlot::Back, Some(&r.rects[3]), Some(&rest_b));
+            x.bar_draw(BarSlot::Back);
+            x.bar_draw(BarSlot::Fill);
         }
         _ => {
-            x.bar_set(0, Some(&r.rects[0]), Some(&rest_c));
-            x.bar_draw(0);
-            x.bar_set(1, Some(&r.rects[1]), Some(&rest_b));
-            x.bar_draw(1);
+            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), Some(&rest_c));
+            x.bar_draw(BarSlot::Fill);
+            x.bar_set(BarSlot::Back, Some(&r.rects[1]), Some(&rest_b));
+            x.bar_draw(BarSlot::Back);
         }
     }
 }
@@ -728,25 +727,25 @@ fn draw_unit_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, 
 fn draw_object_bars(x: &mut DrawList, s: &EeGfxUnitsScene, sizes: &EeGfxBarSizes, o: &EeGfxRenderObject) {
     let (source, destination) = x.get_blending();
     x.set_blending(BLEND_ONE, BLEND_ZERO);
-    x.bar_set(0, None, Some(&[BAR_COLOR; 4]));
-    x.bar_set(1, None, Some(&[BAR_BACK_COLOR; 4]));
+    x.bar_set(BarSlot::Fill, None, Some(&[BAR_COLOR; 4]));
+    x.bar_set(BarSlot::Back, None, Some(&[BAR_BACK_COLOR; 4]));
     let world = object_bar_point(o.location, o.bar, o.model_scale);
     let screen = screen_point(&s.viewport(), s.orthographic, world);
     let r = object_bar(screen, o.health, sizes);
     match r.kind {
         0 => {
-            x.bar_set(0, Some(&r.rects[0]), None);
-            x.bar_draw(0);
+            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), None);
+            x.bar_draw(BarSlot::Fill);
         }
         1 => {
-            x.bar_set(0, Some(&r.rects[0]), None);
-            x.bar_draw(0);
-            x.bar_set(1, Some(&r.rects[1]), None);
-            x.bar_draw(1);
+            x.bar_set(BarSlot::Fill, Some(&r.rects[0]), None);
+            x.bar_draw(BarSlot::Fill);
+            x.bar_set(BarSlot::Back, Some(&r.rects[1]), None);
+            x.bar_draw(BarSlot::Back);
         }
         _ => {
-            x.bar_set(1, Some(&r.rects[0]), None);
-            x.bar_draw(1);
+            x.bar_set(BarSlot::Back, Some(&r.rects[0]), None);
+            x.bar_draw(BarSlot::Back);
         }
     }
     x.set_blending(source, destination);
