@@ -586,21 +586,43 @@ impl EeWonLan {
         }
     }
 
-    /// Asks for a new LAN player name and saves it when confirmed and not empty.
+    /// Asks for a new LAN player name; [`EeWonLan::lan_name_answered`] saves it.
     fn change_lan_name(&self) {
-        let result = self.get(Op::LanNameDialogRun);
-        let length = if result == DIALOG_OK { self.get(Op::LanNameDialogLength) as usize } else { 0 };
-        if lanlogic::lan_name_accepted(result as i32, length) {
-            self.get(Op::LanNameDialogSave);
+        crate::logicshell::ask_lan_name(self.host.logic, |answer| {
+            if let Some(lan) = crate::gameprv::lan_logic() {
+                lan.lan_name_answered(&answer);
+            }
+        });
+    }
+
+    /// ChangeLanName after its dialog: the name saved when confirmed and not empty.
+    pub(crate) fn lan_name_answered(&self, answer: &crate::lanview::DialogAnswer) {
+        let name = answer.units(0);
+        let length = if answer.accepted { name.len() } else { 0 };
+        if lanlogic::lan_name_accepted(answer.result(), length) {
+            crate::persistobj::lobby_call_text1(crate::persistobj::EeWonPersistCall::SetLanName, &name, 0);
+            self.int(Op::BroadcastLobbyEvent, 0x186d2);
         }
     }
 
-    /// Asks for a new LAN broadcast port; on change saves it and restarts discovery.
+    /// Asks for a new LAN broadcast port; [`EeWonLan::lan_port_answered`] takes it.
     fn change_lan_port(&self) {
         let port = self.get(Op::LanBroadcastPort);
-        let result = self.int(Op::LanPortDialogRun, port);
-        let new_port = if result == DIALOG_OK { self.get(Op::LanPortDialogPort) } else { port };
-        if !lanlogic::lan_port_accepted(result as i32, port as i32, new_port as i32) {
+        crate::logicshell::ask_lan_port(self.host.logic, port as i32 as u16, move |answer| {
+            if let Some(lan) = crate::gameprv::lan_logic() {
+                lan.lan_port_answered(port, &answer);
+            }
+        });
+    }
+
+    /// ChangeLanPort after its dialog for the port `port`: on a change the new port saved and discovery restarted.
+    pub(crate) fn lan_port_answered(&self, port: isize, answer: &crate::lanview::DialogAnswer) {
+        let new_port = if answer.accepted {
+            ee_won_core::guistring::to_int(&answer.units(0), 0, &ee_won_net::chat::CrtChat) as u16 as isize
+        } else {
+            port
+        };
+        if !lanlogic::lan_port_accepted(answer.result(), port as i32, new_port as i32) {
             return;
         }
         self.int(Op::LanSetBroadcastPort, new_port);
@@ -690,6 +712,13 @@ impl EeWonLan {
     /// The chat lines delivered since the last game was entered, oldest first.
     pub(crate) fn chat_lines(&self) -> Vec<LanChatLine> {
         self.chat.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The direct connect dialog's answer (the game's object only: its members hold the list).
+    pub(crate) fn direct_connect_answered(&self, answer: &crate::lanview::DialogAnswer) {
+        if let Some(o) = &self.owned {
+            o.direct_answered(&self.host, answer);
+        }
     }
 
     /// The held members (None: a test's object, whose host answers them).

@@ -1,7 +1,6 @@
 //! Game setup's actions (lane P3-2): the random map, the civilization builder and the civilization choice.
 
 use super::ScreenAction;
-use crate::iced_ui::mailbox::mailbox;
 use crate::iced_ui::{civ_builder, civ_choice, random_map};
 
 /// A setup screen's action, run by `bridge::setup::run_setup_action` on the sender's form.
@@ -32,17 +31,12 @@ pub(crate) fn random_map(screen: &mut random_map::RandomMap, message: random_map
     }))
 }
 
-/// The builder's actions; its scroll bars' moves go to the mailbox, synced into the toolkit's list bars before them.
+/// The builder's actions (its scroll bars' moves among them: the model's lists' first lines shown).
 pub(crate) fn civ_builder(
     screen: &mut civ_builder::CivBuilderScreen,
     message: civ_builder::Message,
 ) -> Vec<ScreenAction> {
-    let actions = super::sent(screen.update(message).into_iter().map(SetupAction::CivBuilder));
-    let syncs = screen.take_pending_scroll_syncs();
-    if !syncs.is_empty() {
-        mailbox(|m| m.civ_scroll_outbox.extend(syncs));
-    }
-    actions
+    super::sent(screen.update(message).into_iter().map(SetupAction::CivBuilder))
 }
 
 pub(crate) fn civ_choice(screen: &mut civ_choice::CivChoiceScreen, message: civ_choice::Message) -> Vec<ScreenAction> {

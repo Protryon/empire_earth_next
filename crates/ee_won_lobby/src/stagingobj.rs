@@ -547,15 +547,48 @@ impl EeWonStaging {
                 return;
             }
         }
-        let game = match preset {
-            Some((name, password)) => self.preset_game(kind, name, password),
-            None => {
-                if self.h().int(Op::StCreateDialogRun, kind) != DIALOG_OK {
-                    return;
+        match preset {
+            Some((name, password)) => self.host_with(self.preset_game(kind, name, password)),
+            // the create game dialog asked; its OK hosts the game it describes
+            None => crate::logicshell::ask_create_game(self.h().logic, kind as i32, move |answer| {
+                if let Some(staging) = crate::lobbyprv::staging() {
+                    staging.create_game_answered(kind, &answer);
                 }
-                HeldGame::new(*self.h(), self.h().int(Op::StTakeDialogGame, kind) as *mut c_void)
-            }
-        };
+            }),
+        }
+    }
+
+    /// The create game dialog's answer for the game type `game_type`: on its OK the game it describes hosted.
+    fn create_game_answered(&self, game_type: isize, answer: &crate::lanview::DialogAnswer) {
+        if answer.result() != DIALOG_OK as i32 {
+            return;
+        }
+        self.host_with(self.answered_game(game_type, answer));
+    }
+
+    /// The create game dialog's game (`GetGame`) from its answer: its name, its password (when one was given), ask
+    /// to join, invite only and skill; this machine's address, then made the staging game (as `StTakeDialogGame`).
+    fn answered_game(&self, game_type: isize, answer: &crate::lanview::DialogAnswer) -> HeldGame {
+        use crate::modelobj::{EeWonModelField as F, ModelText as T};
+        use ee_won_core::text::WonText;
+        let g = crate::modelobj::made_new_game(game_type);
+        crate::hostops::rc(true, g as isize);
+        crate::modelobj::set_text(g as isize, T::GameName, WonText::from_units(&answer.units(0)));
+        if !answer.text(1).is_empty() {
+            crate::modelobj::set_text(g as isize, T::GamePassword, WonText::from_units(&answer.units(1)));
+        }
+        crate::modelobj::set(g as isize, F::GameAskToJoin, isize::from(answer.text(2) == "1"));
+        crate::modelobj::set(g as isize, F::GameInviteOnly, isize::from(answer.text(3) == "1"));
+        let skill = crate::dialogs::skill_level(answer.text(4).parse().unwrap_or(0));
+        crate::modelobj::set(g as isize, F::GameSkill, skill as isize);
+        self.h().op(Op::GameSetMyAddress, g, null_mut(), game_type, 0);
+        self.h().on(Op::StSetGame, g);
+        HeldGame::new(*self.h(), g)
+    }
+
+    /// Host's end with its game: the network game made, this player its host, the game advertised and the game
+    /// room entered.
+    fn host_with(&self, game: HeldGame) {
         let g = game.game;
         self.join_status.store(0, Ordering::Relaxed);
         let mut cleanup = LeaveOnError { staging: self, leave: true };

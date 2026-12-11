@@ -187,6 +187,12 @@ pub(super) struct Mailbox {
     pub(super) stack: Vec<ScreenId>,
     /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
     pub(super) nav: nav::Nav,
+    /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
+    #[cfg_attr(test, allow(dead_code))]
+    pub(super) civ_builder: crate::screens::civ_builder_model::CivBuilderForms,
+    /// the civilization choice's model (the UI thread's: `with_civ_choice`)
+    #[cfg_attr(test, allow(dead_code))]
+    pub(super) civ_choice: crate::screens::civ_choice::CivChoice,
     /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
     /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
     pub(super) top_form: u32,
@@ -212,8 +218,6 @@ pub(super) struct Mailbox {
     /// last civ builder snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_civ_builder: Option<civ_builder::Snapshot>,
-    /// from the civ builder screen: scrollbar offsets to sync back to toolkit list bars (`SetScrollValue`)
-    pub(super) civ_scroll_outbox: Vec<civ_builder::ScrollSync>,
     /// to the HUD screen: live HUD refreshes (resources, selection, command card, clock)
     pub(super) updated_hud: Option<Box<hud::Snapshot>>,
     /// last HUD snapshot sent from the UI thread (for change detection)

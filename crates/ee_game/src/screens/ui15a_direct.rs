@@ -36,7 +36,6 @@ use ee_sim::units::player_civ::{ee_civ_upgrades_clear, EeGameCivFields};
 use ee_ui::direct::{self, Cpp};
 use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall as M;
-use ee_ui::obj::EeUiOp;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
 use crate::gamecpp::globals::get;
@@ -55,7 +54,6 @@ use crate::screens::main_group::EE_SCREENS_MGR_DO_SELECTED_UNIT;
 use crate::screens::main_group_ffi::ee_screens_main_group_member;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::str_direct;
-use crate::screens::ui_ids::EEFormID;
 use crate::screens::uit_direct::{rec, with_rec, Rec};
 
 /// cbindgen:ignore
@@ -825,22 +823,6 @@ pub(crate) fn sc_mouse_entity_value() -> i64 {
 
 pub(crate) fn sc_mouse_entity_normalized() -> i64 {
     ee_input_entity_normalized_value(ptr_slot(S::kScratchScreensMouse) as *const EeInputEntity) as i64
-}
-
-fn pdcs_control(index: u32) -> Cpp {
-    let mgr = direct::manager_of(core::ptr::null_mut());
-    let form = direct::form_by_id(mgr, EEFormID::kFormPredefinedCiv as u32);
-    direct::control(form, index)
-}
-
-/// `EEScreensPdcsControl(4)->DeleteAllEntries()`.
-pub(crate) fn sc_pdcs_clear_stats() {
-    direct::list_op(pdcs_control(4), EeUiOp::ListDeleteAll, 0, 0, 0);
-}
-
-/// `EEScreensPdcsControl(3)->ResetSelection()`.
-pub(crate) fn sc_pdcs_reset() {
-    direct::list_call(pdcs_control(3), EeUiListCall::ChangeSelectionIndex, 0, 0);
 }
 
 fn dsu_model_sound(second: bool, index: usize) {
@@ -3396,23 +3378,6 @@ pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
         unsafe {
             let rect = d.layout.calculate(&parent.read(), exclusive);
             out.write(rect);
-        }
-    }
-}
-
-/// `UMCT(table).SetupFont(manager, kScratchUMRect, true)`.
-pub(crate) fn ct_setup_font(manager: usize, table: usize) {
-    let rect = plain::<f32>(S::kScratchUMRect);
-    if let Some(rust) = direct::table(table as Cpp) {
-        // SAFETY: live UIControlsTable and scratch rectangle (`mBottom` is at offset 0)
-        unsafe {
-            ee_ui::tableobj::ee_ui_controls_table_call(
-                &rust,
-                ee_ui::tableobj::EeUiTableCall::SetupFont,
-                manager as isize,
-                1,
-                rect,
-            );
         }
     }
 }
