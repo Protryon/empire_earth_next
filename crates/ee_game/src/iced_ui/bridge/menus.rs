@@ -55,8 +55,20 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
             OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
         }
-        ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
-        ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
+        // model-backed: its open set its buttons on the screen's model
+        ScreenId::PauseMenu => {
+            let model =
+                super::super::with_nav_model(super::super::FORM_PAUSE_MENU, |m| m.clone()).unwrap_or_default();
+            OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host, &model))
+        }
+        // model-backed: the log's lines are its label's in the screen's model (its open event wrote them)
+        ScreenId::ChatLog => {
+            let (log, centered) = super::super::with_nav_model(super::super::FORM_CHAT_LOG, |m| {
+                (m.label(chat_log::CTL_LOG), m.label_centered(chat_log::CTL_LOG))
+            })
+            .unwrap_or_default();
+            OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered))
+        }
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
@@ -416,6 +428,13 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
                 &mut host,
                 crate::screens::scenario_screens::EE_SCREENS_CS_OPEN,
             );
+        }
+        // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
+        ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),
+        // the game paused, the log's lines into its label (the screen's model's)
+        ScreenId::ChatLog => {
+            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN);
         }
         _ => {}
     }

@@ -548,7 +548,9 @@ fn nav_top_screen(form: u32) -> Option<ScreenId> {
 /// no event.
 pub(crate) fn nav_click(form: u32, control: u32) -> Option<bool> {
     let screen = nav_top_screen(form)?;
-    let Some(event) = nav::control_event(screen, control) else { return Some(false) };
+    // the event its open hung on the button, else the one its form's row gives it
+    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.trigger(control)));
+    let Some(event) = hung.or_else(|| nav::control_event(screen, control)) else { return Some(false) };
     queue_nav_event(event);
     Some(true)
 }
@@ -628,7 +630,9 @@ pub(crate) fn queue_nav_event(event: u32) {
 /// The control of the model-backed top screen of all (form `form`) whose event is `event` (the fixture's
 /// `clickevent`, EE-SIM's search): `None` when `form` is not that screen or no control has it.
 pub(crate) fn nav_event_control(form: u32, event: u32) -> Option<u32> {
-    nav::event_control(nav_top_screen(form)?, event)
+    let screen = nav_top_screen(form)?;
+    let hung = mailbox(|m| m.nav.model_of(form).and_then(|model| model.control_of_trigger(event)));
+    hung.or_else(|| nav::event_control(screen, event))
 }
 
 /// The screen event `event` on form `form` when that is the model-backed top screen of all (the fixture's
@@ -644,6 +648,17 @@ pub(crate) fn nav_screen_event(form: u32, event: u32) -> bool {
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the
 /// toolkit pops nothing); false when the toolkit's top form is the top.
 pub(crate) fn nav_pop() -> bool {
+    pop_screen(true)
+}
+
+/// [`nav_pop`] for a swap (`EE_SCREENS_OP_SWAP_FORM`, the UI thread's swap): the screen below is not activated, as
+/// the toolkit's `SwapForm` left the form below alone (the main game form's activation would resume the game the
+/// screen's opening paused, between the two screens).
+pub(crate) fn nav_pop_swapped() -> bool {
+    pop_screen(false)
+}
+
+fn pop_screen(activate_below: bool) -> bool {
     let toolkit = toolkit_stack();
     match mailbox(|m| m.nav.pop(&toolkit)) {
         Some(screen) => {
@@ -657,9 +672,11 @@ pub(crate) fn nav_pop() -> bool {
             }
             // the screen below activated as `UIManager::Pop` activated the form below: a model-backed one's music, or
             // the toolkit's top form (the main game form resumes the game its leaving paused)
-            match mailbox(|m| m.nav.top(&toolkit)) {
-                Some(below) => play_row_music(below),
-                None => toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_ACTIVATE),
+            if activate_below {
+                match mailbox(|m| m.nav.top(&toolkit)) {
+                    Some(below) => play_row_music(below),
+                    None => toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_ACTIVATE),
+                }
             }
             true
         }
@@ -1168,12 +1185,28 @@ pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &P
 
 /// The action of a hot key of the model-backed screen `screen` (what its form's hot keys did) for a key event.
 fn hot_key_action(screen: ScreenId, event: &Event) -> Option<actions::ScreenAction> {
-    let Event::Keyboard(iced_core::keyboard::Event::KeyReleased { key, modifiers, .. }) = event else { return None };
-    match screen {
-        ScreenId::MainMenu => main_menu::hot_key_event(key, *modifiers)
-            .map(|code| actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code))),
+    use iced_core::keyboard::{key::Named, Event as Key, Key as K};
+    match (screen, event) {
+        (ScreenId::MainMenu, Event::Keyboard(Key::KeyReleased { key, modifiers, .. })) => {
+            main_menu::hot_key_event(key, *modifiers)
+                .map(|code| actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)))
+        }
+        // the hot keys its open added on the screen's model, which fire on the key's press (Escape: Return to Game)
+        (ScreenId::PauseMenu, Event::Keyboard(Key::KeyPressed { key: K::Named(Named::Escape), repeat: false, .. })) => {
+            nav_hot_key(ScreenId::PauseMenu, KEY_ESCAPE, nav::HotKey::NO_MODIFIER)
+                .map(|code| actions::ScreenAction::InGame(actions::InGameAction::PauseMenuEvent(code)))
+        }
         _ => None,
     }
+}
+
+/// The scan code of Escape (`DIK_ESCAPE`), as a form's hot keys name it.
+const KEY_ESCAPE: u32 = 0x01;
+
+/// The event of model-backed `screen`'s hot key on `key` with `modifier`, if the screen is up and has one.
+fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<u32> {
+    let form = screen.toolkit_form()?;
+    mailbox(|m| m.nav.model_of(form).and_then(|model| model.hot_key(key, modifier)))
 }
 
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the

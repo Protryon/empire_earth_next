@@ -346,6 +346,8 @@ fn the_model_backed_screens_and_the_others() {
         CivLoad,
         RandomMap,
         Settings,
+        ChatLog,
+        PauseMenu,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
@@ -357,13 +359,14 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && creates_toolkit_form(FORM_SCENARIO_INTRO));
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD) && !creates_toolkit_form(FORM_SETTINGS));
-    assert!(creates_toolkit_form(FORM_PAUSE_MENU));
+    assert!(!creates_toolkit_form(FORM_PAUSE_MENU) && !creates_toolkit_form(FORM_CHAT_LOG));
+    assert!(creates_toolkit_form(FORM_MAIN_GAME) && creates_toolkit_form(FORM_DIPLOMACY));
 }
 
 #[test]
 fn a_model_backed_screens_requests_queue_in_order() {
     // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
-    assert!(!request_screen(FORM_PAUSE_MENU, false));
+    assert!(!request_screen(FORM_MAIN_GAME, false));
     assert!(request_screen(FORM_CAMPAIGN, false));
     assert!(request_screen(FORM_CUSTOM_CAMPAIGN, true));
     assert_eq!(take_screen_request(), Some((FORM_CAMPAIGN, false)));
@@ -1310,9 +1313,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 
     // 13-16. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
     let _ = chat_input::Snapshot::read(&mut host);
-    let _ = chat_log::Texts::read(&mut host);
+    let _ = chat_log::Texts::read(&mut host, b"", true);
     let _ = diplomacy::Snapshot::read(&mut host);
-    let _ = pause_menu::Texts::read(&mut host);
+    // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
+    let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
+    crate::screens::main_game_options::dispatch(
+        &mut host,
+        &state,
+        crate::screens::main_game_options::EE_SCREENS_GO_OPEN,
+    );
+    let _ = pause_menu::Texts::read(&mut host, &Default::default());
 
     // 17-25. Main Menu, Single Player, Game Tools, Random Map, Settings (menu + in-game),
     //        Save Game, Load Save, Scenario Picker, Splash

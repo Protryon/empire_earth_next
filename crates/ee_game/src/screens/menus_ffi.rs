@@ -48,8 +48,19 @@ pub(crate) enum ControlCall<'a> {
     /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
     ComboSelect(u32),
     ComboSelection,
+    /// a text label's `AppendText`
+    AppendLabel(&'a [u8]),
+    /// a text label's `SetAlignment`: centred (true) or left aligned
+    CenterLabel(bool),
     /// `SetDisplayMode(mode)`
     DisplayMode(u32),
+    /// `SetTriggerEvent(kButtonUp, event)` on a button
+    Trigger(u32),
+    /// `SetStringTableID(id)`: the control's help string
+    StringId(u32),
+    /// the form's `AddHotKey` and `RemoveAllHotKeys`
+    HotKey(crate::iced_ui::nav::HotKey),
+    ClearHotKeys,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
 }
@@ -92,6 +103,14 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             (Value(0), None)
         }
         ControlCall::Label => (Text(m.label(control)), None),
+        ControlCall::AppendLabel(text) => {
+            m.label_append(control, text);
+            (Value(0), None)
+        }
+        ControlCall::CenterLabel(centered) => {
+            m.set_label_centered(control, centered);
+            (Value(0), None)
+        }
         ControlCall::SetSelectionEvent(event) => {
             m.set_selection_event(control, event);
             (Value(0), None)
@@ -108,6 +127,22 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         ControlCall::ComboSelection => (Value(m.combo_selection(control)), None),
         ControlCall::DisplayMode(mode) => {
             m.set_display_mode(control, mode);
+            (Value(0), None)
+        }
+        ControlCall::Trigger(event) => {
+            m.set_trigger(control, event);
+            (Value(0), None)
+        }
+        ControlCall::StringId(id) => {
+            m.set_string_id(control, id);
+            (Value(0), None)
+        }
+        ControlCall::HotKey(hot_key) => {
+            m.add_hot_key(hot_key);
+            (Value(0), None)
+        }
+        ControlCall::ClearHotKeys => {
+            m.clear_hot_keys();
             (Value(0), None)
         }
         ControlCall::RemoveBackdrop => {
@@ -141,6 +176,43 @@ impl ControlAnswer {
 
 impl Form {
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+        // no form: a model-backed screen's open or event. The chat log's label ops name its form; the others are
+        // the top screen's controls' and hot keys' (the in-game options menu's open)
+        if self.0.is_null() {
+            use crate::screens::chat::{EE_SCREENS_OP_CL_BEGIN, EE_SCREENS_OP_CL_CENTER, EE_SCREENS_OP_CL_END};
+            use crate::screens::main_game_options::{
+                EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
+            };
+            use crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
+            const LOG: (u32, u32) = (crate::iced_ui::FORM_CHAT_LOG, crate::iced_ui::chat_log::CTL_LOG);
+            let top = || crate::iced_ui::nav_top_form();
+            let call = match op {
+                EE_SCREENS_OP_CL_BEGIN => {
+                    control_call(LOG.0, LOG.1, ControlCall::SetLabel(b""));
+                    Some((LOG.0, LOG.1, ControlCall::CenterLabel(false)))
+                }
+                EE_SCREENS_OP_CL_CENTER => Some((LOG.0, LOG.1, ControlCall::CenterLabel(true))),
+                // the label's start line at its last: the iced log is a scrollable (no start line kept)
+                EE_SCREENS_OP_CL_END => return 0,
+                EE_SCREENS_OP_SHOW => top().map(|f| (f, a, ControlCall::DisplayMode(b))),
+                // (control, the trigger, event): the buttons' release
+                EE_SCREENS_OP_TRIGGER_HERE => top().map(|f| (f, a, ControlCall::Trigger(c))),
+                EE_SCREENS_OP_GO_STRING_ID => top().map(|f| (f, a, ControlCall::StringId(b))),
+                EE_SCREENS_OP_GO_HOT_KEY => {
+                    let hot_key = crate::iced_ui::nav::HotKey {
+                        key: a,
+                        modifier: crate::iced_ui::nav::HotKey::NO_MODIFIER,
+                        event: b,
+                    };
+                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
+                }
+                EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => top().map(|f| (f, 0, ControlCall::ClearHotKeys)),
+                _ => None,
+            };
+            if let Some((form, control, call)) = call {
+                return control_call(form, control, call).value();
+            }
+        }
         // a model-backed screen's form (`a`): its controls are its model's
         if model_backed(a) {
             use crate::screens::custom_campaign::*;
@@ -242,6 +314,23 @@ impl Form {
         self.get_checked(which, arg).unwrap_or_default()
     }
     pub(crate) fn put(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+        // no form: the chat log's label, or the top screen's button texts (the in-game options menu's open)
+        if self.0.is_null() {
+            let call = match which {
+                crate::screens::chat::EE_SCREENS_TEXT_CL_APPEND => Some((
+                    crate::iced_ui::FORM_CHAT_LOG,
+                    crate::iced_ui::chat_log::CTL_LOG,
+                    ControlCall::AppendLabel(text),
+                )),
+                crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON => {
+                    crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text)))
+                }
+                _ => None,
+            };
+            if let Some((form, control, call)) = call {
+                return control_call(form, control, call).value();
+            }
+        }
         if model_backed(arg >> 16) {
             let call = match which {
                 crate::screens::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_APPEND => {

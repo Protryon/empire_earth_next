@@ -508,12 +508,16 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.audited += 1;
 
     // 8. pause_menu (real English string-table texts)
-    let s = pause_menu::PauseMenu::new(pause_menu::Assets::synthetic(), pause_menu::Texts::read(&mut *host));
+    let s = pause_menu::PauseMenu::new(pause_menu::Assets::synthetic(), pause_menu::Texts::read(&mut *host, &Default::default()));
     a.screen("pause_menu", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 
     // 9. chat_log (real English string-table texts + 2 chat lines)
-    let s = chat_log::ChatLogDialog::new(chat_log::Assets::synthetic(), chat_log::Texts::read(&mut *host));
+    let s = chat_log::ChatLogDialog::new(chat_log::Assets::synthetic(), chat_log::Texts::read(
+        &mut *host,
+        b"  [Player 1] Attack at dawn (1)!\n  [Player 2] Attack at dawn (2)!\n",
+        false,
+    ));
     a.screen("chat_log", s.view::<AuditR>(SIZE), 4);
     a.audited += 1;
 
