@@ -1055,6 +1055,11 @@ DIK_C = 46
 # some 150 to 450 PTs).
 ICED_PT_RATE = 43
 ICED_MAX_LEAD = 900
+# The server's lead over the halted simulation, capped: at each HUD halt the communications ticks are held (commhold)
+# this far past the halt's tick, so a halt that lasts long (a loaded machine's slow box selection and capture: 16 s at
+# 43 PTs a second is 690 PTs) leaves the server no further ahead than a healthy run's lead (some 150 to 450 PTs: the
+# hold never binds there). An input given while halted then executes by the cap's tick at the latest.
+ICED_LEAD_CAP = 600
 
 
 def check_iced_pace(pace):
@@ -1612,6 +1617,8 @@ def iced_tour(g, a, summary):
         cmd(f'loadhold {GAME} 1 0', ('load-held',))
     g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= ICED_HALT_HUD_PT,
            f'PT {ICED_HALT_HUD_PT}', 180)
+    # the server's lead capped from the first halt on (ICED_LEAD_CAP)
+    cmd(f'commhold {GAME} 0 {ICED_HALT_HUD_PT + ICED_LEAD_CAP}', ('comm-held',))
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
     # open the Predefined Civilization Choice screen (form 35) while halted at ICED_HALT_HUD_PT, capture, then cancel
@@ -1647,6 +1654,10 @@ def iced_tour(g, a, summary):
 
     halted_since = [time.monotonic()]
 
+    def cap_lead(pt):
+        """The server's communications ticks held ICED_LEAD_CAP past the halt at `pt` (ICED_LEAD_CAP)."""
+        cmd(f'commhold {GAME} 0 {pt + ICED_LEAD_CAP}', ('comm-held',))
+
     def hold_at(pt, what, latest=None, given=True):
         """Moves the halt on to `pt` and waits for the simulation to stand there -> the PT it stands at. Raises, before
         moving it, when the input just given is scheduled past `pt` (its communications tick's PT, from the
@@ -1678,6 +1689,7 @@ def iced_tour(g, a, summary):
             raise RuntimeError(f'iced_tour: {what}: the input is scheduled for about PT {due} (comm ct {ct}, last '
                                f'{last}, server PT {server_pt}), past the milestone tick {limit}: the simulation was '
                                f'halted too long ({halted_s} s)')
+        cap_lead(pt)
         cmd(f'halt {GAME} 0 {pt}', ('halted',))
         g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt} ({what})', 120)
         time.sleep(0.5)
