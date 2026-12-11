@@ -18,7 +18,7 @@ use std::ffi::c_void;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use ee_won_gui::handles::{StateCell, SyncCell};
+use ee_won_core::handles::{StateCell, SyncCell};
 
 use crate::flow;
 use crate::resource::EeWonLobbyRes;

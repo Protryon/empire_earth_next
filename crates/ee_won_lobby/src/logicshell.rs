@@ -454,13 +454,13 @@ pub struct MadeLogic {
     slots: [std::cell::Cell<*mut c_void>; 3],
     text: std::cell::RefCell<Vec<u8>>,
     dialogs: [std::cell::Cell<*mut c_void>; 6],
-    rust: ee_won_gui::handles::StateCell<Option<LogicObj>>,
+    rust: ee_won_core::handles::StateCell<Option<LogicObj>>,
 }
 
 /// Whether `logic` is a Rust-made `MadeLogic` (`RcBoxed` with null vtable).
 pub(crate) fn is_made(logic: *const c_void) -> bool {
     // SAFETY: `logic` is a live `RefCount*` in the game; its first word is null iff Rust-made
-    !logic.is_null() && ee_won_gui::compobj::is_game() && unsafe { *(logic as *const usize) } == 0
+    !logic.is_null() && ee_won_core::game::is_game() && unsafe { *(logic as *const usize) } == 0
 }
 
 fn made_of(logic: *const c_void) -> &'static MadeLogic {
@@ -527,7 +527,7 @@ pub(crate) fn ee_won_logicshell_made_new(kind: EeWonLogicShellKind, make: EeWonL
                 slots: [const { std::cell::Cell::new(std::ptr::null_mut()) }; 3],
                 text: std::cell::RefCell::new(Vec::new()),
                 dialogs: [const { std::cell::Cell::new(std::ptr::null_mut()) }; 6],
-                rust: ee_won_gui::handles::StateCell::new(None),
+                rust: ee_won_core::handles::StateCell::new(None),
             }))
             .cast()
         },

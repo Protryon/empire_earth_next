@@ -22,9 +22,9 @@ use crate::guictl::EeWonRect4;
 use crate::guievent;
 use crate::guihost::{EeWonGuiHostFn, EeWonGuiOp as Op};
 use crate::guiwin;
-use crate::handles::StateCell;
 use crate::wmcache::Caches;
 use crate::wmloop::Loop;
+use ee_won_core::handles::StateCell;
 
 /// `PopupFlag_*` (`WONLobbyGUI.h`).
 const POPUP_WANT_INPUT: i32 = 0x0080;

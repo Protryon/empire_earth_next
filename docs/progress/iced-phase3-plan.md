@@ -596,3 +596,28 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
   - **`fixture_game.py --exercise editor` fails with the defaults** on the Players tab's display-only epoch combo
     (P3-5 step 0). With that step stubbed out locally (not committed), the rest of the exercise passes: the
     editor, the placements, the test play and the return, and the campaign editor and its reload.
+- 2026-12-10, `p3-6a` (P3-6 step 1; branch `p3-6a`, not merged):
+  - New crate `ee_won_core` (ee_won_net <- ee_won_core <- ee_won_gui <- ee_won_lobby), census all zeros:
+    `handles` (whole), `guistring` (the algorithms and `golden_guistring.txt`, `WCHAR`), `localize` (`get_str`),
+    `sound` (`Sound`, `SoundCall`, `SoundHook`, the decoder), `game` (the game mark: compobj's `GAME_HOST`, which
+    only ever held `ee_won_comp_game_host`, is gone; `register_game` marks the game) and `items`
+    (`adapter_order`). The raw halves stay in ee_won_gui: guistring's C ABI comparison, the GUIString localize
+    shim, the RefCount `EeWonSound` around a `Sound`.
+  - The comp events: `new_event` (a lobby event wrapped in a ComponentEvent for the controls) moved from lobbyevt
+    to ctlgame; logicmgr reads an event's kind through `lobbytext::event_kind`.
+  - Result: of the logic modules listed above, only six still name ee_won_gui, all for **`guistrobj`** (the
+    GUIString objects): chatobj, dirread, eexfer, modelbuf, modelobj, persistobj. guistrobj did not move: it has
+    88 unsafe and two `#[repr(C)]` blocks (the per-crate ratchet fails any crate they move into, and a move is
+    not a reduction), and its free is every GUI RefCount kind's free. Moving it needs a safe text type for the
+    model's texts (now `GUIStringData*` addresses), its own step. Indirectly, the logic modules still call the
+    GUI half (lobbytext, hostops, logicshell, resource, lobbyctl, lobbydlg, ...): step 7's split.
+  - Step 2 (non-blocking dialogs) not started: 21 RunDialog / DoDialog sites in 14 files (dlglogic, gameprv,
+    hostops, lobbyctl, lobbydlg, lobbyhost, lobbyrun, logics, logicshell, routelogic; gamewin, shell,
+    shell_msgbox, wmobj).
+  - Checks (Windows): both builds; `rust_build.py gate` PASS (workspace clippy `-D warnings`; one run lost
+    `ee_net` `udp_lan_query_collect_datagrams_real_time_window` to load, which passes alone and on the rerun);
+    census ratchet against origin/rust PASS; `gates.sh` GATES PASS (tour; ai-game time-cap, alive_computers
+    [2, 3], classic_lua both; lan-game); `iced_compare --exercise won --text-mask`: 31/33, host-lobby-help 2.35
+    and host-staging-ready 2.13 as on rust. Two earlier runs on a loaded machine also failed host-create-dialog
+    (10.61%: run B captured the frame before the lobby redrew with its dialog, which the blank-glyph run B shows);
+    the base (rust 2eac7ab39) had its own load failure (joiner-staging-joiner 25%).

@@ -12,7 +12,7 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
-use ee_won_gui::handles::{StateCell, SyncCell};
+use ee_won_core::handles::{StateCell, SyncCell};
 
 use crate::lanlogic;
 use crate::lobbyhost::{EeWonLobbyOp as Op, EeWonLobbyResult, Host};

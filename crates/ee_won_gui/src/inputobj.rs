@@ -18,7 +18,7 @@
 //! One deliberate difference: with an input history limit of 0 the original's trim popped an empty deque (UB);
 //! here the trim stops when the history is empty.
 
-use crate::handles::StateCell as RefCell;
+use ee_won_core::handles::StateCell as RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ops::Deref;
