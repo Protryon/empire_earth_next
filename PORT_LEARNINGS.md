@@ -47422,3 +47422,29 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   text's lines. Only the in-game briefing's scroll to its end read it, and the iced screen scrolls its own text.
 - **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
   `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.
+
+## The load and save screens made model-backed (p3-1c, 2026-12-11)
+
+- **A form shared by two openers keeps its opener's events in the model.** Form 4 is the in-game load screen and
+  the lobby's play-scenario / saved-game screen. The lobby sets its open event (`SetEvent` on form 4), pushes it, and
+  its open fills the list, hangs its own Load and Cancel on the buttons (`TRIGGER_HERE` on the event's form) and
+  titles it. So the screen stack keeps a form's open event across pushes (`Nav::open_events`, as the form kept its
+  event) and runs it at the push, and the model keeps the triggers an opener hangs (`Model::triggers`, per push).
+  A button's press (the iced press, the fixture's `click`, EE-SIM's) runs the hung event, else the event the form's
+  factory made (`factories::control_event_for` with the game's state now: form 4's Load is a scenario's in the
+  editor, its Cancel the factory's `EEUIECancel`).
+- **"The event's form" without a form is the screen pushed last.** The load and save logic names its list and edit
+  box by the event's form (`FORM_LIST_SELECTED 0`, `TEXT_LIST_DATA`, `TEXT_EDIT`, `TEXT_LABEL`, `TRIGGER_HERE`).
+  With no form object the formless host answers those from the model of the screen pushed last (`nav_event_form`),
+  as `nav_edit_text` did for the single player name. The lobby's load screen open must run with the lobby host's
+  `event_is_lobby` false (`dispatch_on_load_screen`), or its `TRIGGER_HERE` and title land on the lobby's own
+  controls 1, 2 and 6.
+- **A file list is a folder read, not a toolkit object.** `UIFileListBox::CreateEntries(1)` listed the files whose
+  last four bytes are the extension, without it, sorted case-folded; `FindString` and `ChangeSelectionIndex(.., true)`
+  chose the last name (firing the save form's `DISPLAY_NEW_FILE`). The model's `fill_files` does the same over
+  `std::fs::read_dir` of the startup directory's folder (as the civilization builder's file lists), keeps the folder
+  and extension for the delete, and `list_delete` copies `DeletedLine`'s selection rule. The toolkit path (the
+  `FILE_LIST` arm, its six shims, the delete question's `DeleteSelectedFile` callback) went with the forms.
+- **The delete question's callback without an address.** Its data was the list control's pointer. The model's
+  question passes no data: its Yes deletes the selected file of the screen pushed last, which is the one asking
+  (the question's box is not on the screen stack).
