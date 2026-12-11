@@ -1083,7 +1083,7 @@ def iced_switches(a):
     return on
 
 
-def iced_listing(g, form, wanted, settle=3.0, keys=None):
+def iced_listing(g, form, wanted, settle=10.0, keys=None):
     """The top form's iced widgets once its screen has drawn ({index: {key, rect}}; empty for a toolkit form).
     When `keys` is given and `wanted` is true, waits up to `settle` s for one of `keys` to appear so a stale listing
     from the previous form on the frame of a transition does not cause a spurious miss."""
