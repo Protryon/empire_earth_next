@@ -755,6 +755,30 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     running), won: the create-dialog wait (fixed above).
   - won alone after the lan_game fix (`iced_compare --reference --exercise won`): PASS 33/33 (host-create-dialog
     and joiner-lobby-open at 0.00 / 0.00 drift).
+  - Round 2 (the owner approved re-freezing main-menu's B, 2026-12-10):
+    - The fixture's `iced_help` line (the last frame drew the top screen's help banner). The main-menu milestone
+      waits for it, not for 2.5 s, so every run captures the banner state, which the toolkit's frozen A shows.
+      main-menu's B (tour, iced) was re-frozen to it in 26bb0d1ae (`Owner-approved:`). It is re-frozen again from
+      the tip with P3-1 (the model-backed main menu, Single Player's focus colour kept while another button is
+      hovered).
+    - `editor-players-epoch-list` frozen as an addition (a7453c9af): total 1.89%, non-text 0.28%; its A is stored
+      as a difference from editor-instructions-tab's.
+    - The fixes for the flakes the gate runs met:
+      - the iced exercise's server lead: `ICED_LEAD_CAP`, the communications ticks held 600 PTs past each HUD halt.
+        A 16 s halt had put the server 985 PTs ahead with a 1 ms tick.
+      - `iced_listing` waits up to 60 s for the form's listing (it returns at the listing). The UI thread's pump was
+        held back more than 10 s after the pause menu opened.
+      - the `iced_pumps` line and `wait_iced_synced`: a pump begun after the call, then frames drawn after it. Used
+        before the tour's gameplay (a stale frame showed the closed civilization builder's pictures), the LAN host's
+        file dialog (captured before it drew) and the multiplayer loading screen (drawn without its full bars).
+    - `gates.sh --iced`, on the merged tip with these fixes: GATES PASS (tour 8/8, iced, region limits, won).
+  - Test flakes on this machine:
+    - ee_net `udp_lan_query_collect_datagrams_real_time_window` failed about one run in five, even run alone: the
+      tokio task sending during the 120 ms window was scheduled too late. Fixed (aebe15140): the datagrams are sent
+      before the window opens.
+    - ee_render `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` fails alone under load. It is a GPU timing
+      test in r4ds's crate, so it is left for the flaky-test lane. The gx GPU tests also ran for over 60 s under
+      load, but `rust_build.py gate` passed.
 - 2026-12-10, `p3-5b` (P3-5 step 0's rest; branch `p3-5b`, not merged):
   - The Players tab's remaining controls work: the AI, CPU-only and shared-LOS check boxes and the options page's five
     boxes toggle the toolkit's (their virtual ButtonUp); the citizen, unit-limit and wonders sliders drag and page
