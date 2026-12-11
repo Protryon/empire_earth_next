@@ -223,6 +223,9 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None, vi
     which tools/iced_compare.py checks against the milestone's expected view on both runs)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form} for {name}', 60)
     time.sleep(0.5)
+    # frames drawn after the iced screens took this state (a loaded machine presented the in-game load screen at the
+    # confirm dialog's capture, the closed civilization builder's pictures at gameplay's)
+    wait_iced_synced(g, f'{name}: the iced screens drawn')
     pixels = fixture_driver.capture_frame(g, name)
     if differ is not None:
         before = (g.out / f'{differ}.bmp').read_bytes()
@@ -570,6 +573,8 @@ def tour(g, a, summary):
     time.sleep(0.5)
     fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
     time.sleep(1.0)
+    if hud_iced:   # the HUD drawn after the civilization builder closed (a stale frame showed its pictures)
+        wait_iced_synced(g, 'the HUD for gameplay')
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')
     fixture_driver._command(g, f'freeze {GAME} 0 0', ('frozen',), 'unfreeze after gameplay')
     fixture_driver._command(g, f'halt {GAME} 0 0', ('halted',), 'unhalt after gameplay')
@@ -947,18 +952,26 @@ def editor_map_mode(g, results, form):
     blank map's again."""
     def combos():
         return sum(1 for w in g.state()['iced'].values() if w['key'] == 'se_map_combo')
+
+    def combos_become(want, timeout=30):
+        """The boxes once they number `want` (a loaded machine shows the switch seconds late), or as they stand then."""
+        end = time.monotonic() + timeout
+        n = combos()
+        while n != want and time.monotonic() < end:
+            time.sleep(0.25)
+            n = combos()
+        return n
     if not g.state()['iced']:
         return
     _, win_h = g.state().get('window') or (1024, 768)
     s = win_h / 768
     blank = combos()
     pclick(g, form, int(60 * s), int(646 * s), 'the Random radio')
-    time.sleep(1.5)
-    random = combos()
+    random = combos_become(2)
+    time.sleep(0.5)
     milestone(g, results, 'editor-map-random', form)
     pclick(g, form, int(60 * s), int(626 * s), 'the Blank radio')
-    time.sleep(1.5)
-    again = combos()
+    again = combos_become(4)
     if (blank, random, again) != (4, 2, 4):
         raise RuntimeError(f'the map tab: the radios did not switch its boxes ({blank}, {random}, {again} boxes)')
     g.note(f'EDITOR MAP MODE PASS: blank {blank}, random {random} combo boxes')
@@ -1130,6 +1143,11 @@ DIK_C = 46
 # some 150 to 450 PTs).
 ICED_PT_RATE = 43
 ICED_MAX_LEAD = 900
+# The server's lead over the halted simulation, capped: at each HUD halt the communications ticks are held (commhold)
+# this far past the halt's tick, so a halt that lasts long (a loaded machine's slow box selection and capture: 16 s at
+# 43 PTs a second is 690 PTs) leaves the server no further ahead than a healthy run's lead (some 150 to 450 PTs: the
+# hold never binds there). An input given while halted then executes by the cap's tick at the latest.
+ICED_LEAD_CAP = 600
 
 
 def check_iced_pace(pace):
@@ -1171,6 +1189,45 @@ SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
                      (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}
 
 
+def iced_count(raw, name):
+    """The fixture's `<name> <n>` line (iced_pumps, iced_drawn): n, or None without the line."""
+    for line in raw.splitlines():
+        part = line.split()
+        if part[:1] == [name] and len(part) >= 2:
+            return int(part[1])
+    return None
+
+
+def wait_iced_synced(g, what, frames=2, timeout=60):
+    """Waits until the UI thread finished a pump of the iced screens begun after this call (they took the game's
+    state as it stands now: the pump copies the toolkit's stack and the screens' snapshots) and the graphics thread
+    then drew `frames` frames (a capture shows that state). A loaded machine can hold the pump back for seconds, so a
+    capture after a fixed sleep could show the screen as it was before (the multiplayer loading screen without its
+    full bars, a lobby without its dialog). Nothing to wait for without iced (no iced_pumps line)."""
+    start = iced_count(g.raw(), 'iced_pumps')
+    if start is None:
+        return
+    end = time.monotonic() + timeout
+    drawn = None
+    while True:
+        raw = g.raw()
+        pumps, now = iced_count(raw, 'iced_pumps'), iced_count(raw, 'iced_drawn')
+        if drawn is None and pumps is not None and pumps >= start + 2:
+            drawn = now
+        if drawn is not None and now is not None and now >= drawn + frames:
+            return
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the iced screens not synced (pumps {start} -> {pumps}, drawn {drawn} -> {now}) '
+                               f'within {timeout} s')
+        time.sleep(0.1)
+
+
+def wait_iced_help(g, what, timeout=30):
+    """Waits until the graphics thread drew the top iced screen's help banner (the ui-state's `iced_help 1`: the
+    pointer rested over a control the screen's help delay)."""
+    g.wait(lambda s: 'iced_help 1' in g.raw(), what, timeout)
+
+
 def iced_switches(a):
     """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
     (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file. A model-backed screen's
@@ -1190,10 +1247,12 @@ def iced_switches(a):
     return on
 
 
-def iced_listing(g, form, wanted, settle=10.0, keys=None):
+def iced_listing(g, form, wanted, settle=60.0, keys=None):
     """The top form's iced widgets once its screen has drawn ({index: {key, rect}}; empty for a toolkit form).
     When `keys` is given and `wanted` is true, waits up to `settle` s for one of `keys` to appear so a stale listing
-    from the previous form on the frame of a transition does not cause a spurious miss."""
+    from the previous form on the frame of a transition does not cause a spurious miss. The wait ends at the listing:
+    iced takes the toolkit's new form on the UI thread's next pump, which a loaded machine can hold back for over
+    10 s (the pause menu opened again in a gate run: no pump within the fixture's 2 s, no listing within 10 s)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
     end = time.monotonic() + (settle if wanted else 0.5)
     while time.monotonic() < end:
@@ -1675,6 +1734,9 @@ def iced_tour(g, a, summary):
         g.wait(lambda s2: s2['command'] >= seq_cc and s2['checks'].get(216) == 0, 'disable custom civs', 30)
         time.sleep(0.5)
     cmd(f'halt {LOBBY} 0 {ICED_HALT_HUD_PT}', ('halted',))
+    # the load held before it begins, so the splash is captured as it opens (no progress, no status text: the frozen
+    # toolkit capture's state), in every run
+    cmd(f'loadhold {LOBBY} 1 1', ('load-held',))
     # trigger Start Game and capture the Splash / Loading screen (form 23) before landing on GAME (form 11)
     st_lobby = g.wait(lambda s: s['form'] == LOBBY, f'form {LOBBY}', 60)
     end_iced = time.monotonic() + 3
@@ -1689,6 +1751,8 @@ def iced_tour(g, a, summary):
         seq_start = g.command(f'click {LOBBY} 10')
     st_load = g.wait(lambda s: s['command'] >= seq_start and s['form'] in (SPLASH, GAME), 'splash or game form', 150)
     if st_load['form'] == SPLASH:
+        g.wait(lambda s: 'loadstart 1 1' in g.raw(), 'the load held at its start', 60)
+        time.sleep(1.0)   # the splash's frames with the held state
         pixels = fixture_driver.capture_frame(g, 'splash')
         raw = g.raw()
         (g.out / 'splash.txt').write_text(raw, encoding='latin-1')
@@ -1699,11 +1763,15 @@ def iced_tour(g, a, summary):
         results.append(row)
         (g.out / 'milestones.json').write_text(json.dumps(results, indent=2) + '\n')
         g.note(f'UI MILESTONE splash: form {SPLASH}')
+        cmd(f'loadhold {SPLASH} 1 0', ('load-held',))
         g.wait(lambda s: s['form'] == GAME, 'the game form after splash', 150)
     else:
         g.note('UI splash: form 23 transitioned directly to form 11 before poll')
+        cmd(f'loadhold {GAME} 1 0', ('load-held',))
     g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= ICED_HALT_HUD_PT,
            f'PT {ICED_HALT_HUD_PT}', 180)
+    # the server's lead capped from the first halt on (ICED_LEAD_CAP)
+    cmd(f'commhold {GAME} 0 {ICED_HALT_HUD_PT + ICED_LEAD_CAP}', ('comm-held',))
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
     # open the Predefined Civilization Choice screen (form 35) while halted at ICED_HALT_HUD_PT, capture, then cancel
@@ -1739,6 +1807,10 @@ def iced_tour(g, a, summary):
 
     halted_since = [time.monotonic()]
 
+    def cap_lead(pt):
+        """The server's communications ticks held ICED_LEAD_CAP past the halt at `pt` (ICED_LEAD_CAP)."""
+        cmd(f'commhold {GAME} 0 {pt + ICED_LEAD_CAP}', ('comm-held',))
+
     def hold_at(pt, what, latest=None, given=True):
         """Moves the halt on to `pt` and waits for the simulation to stand there -> the PT it stands at. Raises, before
         moving it, when the input just given is scheduled past `pt` (its communications tick's PT, from the
@@ -1770,6 +1842,7 @@ def iced_tour(g, a, summary):
             raise RuntimeError(f'iced_tour: {what}: the input is scheduled for about PT {due} (comm ct {ct}, last '
                                f'{last}, server PT {server_pt}), past the milestone tick {limit}: the simulation was '
                                f'halted too long ({halted_s} s)')
+        cap_lead(pt)
         cmd(f'halt {GAME} 0 {pt}', ('halted',))
         g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt} ({what})', 120)
         time.sleep(0.5)
@@ -2334,6 +2407,10 @@ def run(a):
         summary['switches'] = switches_taken(g, a)
         g.note('MAIN MENU reached')
         time.sleep(2)
+        if 'main_menu' in iced_switches(a):
+            # the pointer rests on Multiplayer from the start: the capture waits for its help banner, which the
+            # toolkit's form shows after its help delay (2 s) and the frozen captures show, not for a time
+            wait_iced_help(g, 'the main menu help banner')
         milestone(g, summary['milestones'], 'main-menu', MAIN)
         if a.exercise == 'menu':
             summary['result'] = 'PASS'
