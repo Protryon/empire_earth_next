@@ -46846,6 +46846,29 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **Shifted indices in log tests:** removing one logged call shifts `calls[N..]` and `calls.len()` assertions;
   rerun the module's tests rather than only grepping the removed entry.
 
+## iced Phase 3 foundation: frozen references, the split, the screen stack (p3-0, 2026-12-10)
+
+- **A frozen reference needs several runs of B.** The rust tip's iced harness flakes in a loaded machine (three
+  lanes' sessions at once): a settings tab captured before it drew (pixel-identical to the tab before), the HUD drawn
+  with the civilization builder's pictures for a frame after the civilization view closed (tour `gameplay`, 11.9%,
+  then 0.51% in the next run), the WON login captured before it drew, a pause menu whose listing was not up within
+  3 s, the HUD pace check (the server over 900 PTs ahead). `iced_compare --freeze` therefore takes several B runs
+  (`--b-also`, `--b-blank-also`) and freezes per milestone the candidate within the 2% total first, then the least
+  non-text. Ranking by non-text alone picks a flaked capture: a wrong tab's difference is all text, so it hides in
+  the text mask (settings-interface 8.08% total, 0.04% non-text).
+- **The blank-glyph capture to pair with a B is the one closest to it**, not the same run's: any blank run of the
+  build serves, and a flaked one shows up as many differing pixels.
+- **Storage.** A 1024 x 768 menu capture is about 1.2 MB as PNG (retail art). Frozen B as a difference from A, the
+  text masks as grey PNGs and A as a difference from another milestone's A where rows repeat (the settings, editor
+  and post-game tabs) keep it to a few KB for each but the first A of a screen; in-game milestones store their world
+  black, since only the UI regions are compared.
+- **A model-backed screen keeps its form id as its identity** (`iced_ui::nav`): the fixture's `form`/`stack` lines
+  and `iclick 9` are unchanged, so the harness needs no change; but the fixture's commands still run on the
+  toolkit's top form handle (zeroing it stopped every command: `form_handle != 0 && execute(..)`).
+- **The Bash tool's heredoc collapses `\\` to `\`** even inside a quoted `<<'EOF'`: a Python edit script written that
+  way turned `"\\n"` into a real newline inside a Rust string. Write such scripts with the Write tool, or build the
+  backslash with `chr(92)`.
+
 ## ee_won_core: moving the lobby's primitives under the per-crate ratchet (p3-6a, 2026-12-10)
 
 - Problem: P3-6 step 1 moves what the lobby's logic uses from ee_won_gui into a crate below it. The census

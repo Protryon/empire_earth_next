@@ -311,17 +311,23 @@ The tests:
 Run A (the toolkit, switches off) can only run while the toolkit exists, and part 2 removes the toolkit screen by
 screen. The gate therefore moves to **frozen references** before the first screen loses its off path.
 
-**The freeze.**
-- One run of `iced_compare --text-mask` on tour, iced and won, at the foundation lane's start. It uses the same
-  flags as the entry check: Windows, 1024 x 768, tolerance 8.
-- It keeps, per milestone, four PNGs: run A's capture and its blank-glyph capture (the toolkit), and run B's capture
-  and blank-glyph capture (iced, as approved).
-- The PNGs show retail art, so they stay out of git (the data rules). They ship as a release part,
-  `iced-reference-<sha>`, fetched by `fetch_data.py` like the media.
-- In git: `docs/progress/iced-reference.json`.
-  - For each milestone, the SHA-256 of each PNG and that milestone's measured total / text / non-text against A.
-  - The limits.
-  - The release tag.
+**The freeze** (done by `p3-0` on rust 371d5a075; `iced_compare.py --freeze`).
+- `iced_compare --text-mask` runs on tour, iced and won: Windows, 1024 x 768, tolerance 8, the entry check's flags.
+- Per milestone it keeps what the gate needs, in git (the owner's decision 2) under `tests/iced_references/<exercise>/`:
+  - `<name>.a.png`: run A's capture (the toolkit), or, with `a_base` in the manifest, its difference from another
+    milestone's A stored whole (most rows equal: the settings tabs, the editor tabs, the post-game tabs);
+  - `<name>.a-ink.png`: A's text pixels (where it differs from its blank-glyph capture), a grey mask;
+  - `<name>.b-delta.png`: run B's capture (iced, as approved) as B - A per channel, mod 256: zero where they match;
+  - `<name>.b-ink.png`: B's text pixels.
+  - In-game milestones keep only their UI regions: the pixels outside them (the world) are stored black.
+- `tests/iced_references/manifest.json`: the limits; per milestone the SHA-256 and size of each file, A's state
+  (form, stack, PT, selection, editor tab, view: the gate's state checks), the values measured against A (total,
+  text, non-text, world), whether it is a text-only exception, its UI regions and holes, and the runs it came from.
+- A harness capture can flake (a tab captured before it drew, the HUD a frame late after the civilization view, a
+  form's listing not up in a loaded machine): the freeze takes several runs of B and, per milestone, freezes the
+  candidate within the 2% total first, then with the least non-text; its blank-glyph capture is the candidate that
+  differs least from it. A milestone that fails today's gate with its best candidate is not frozen, nor anything
+  else of its exercise.
 
 **The gate.** `iced_compare --reference` replaces run A with the frozen A. It runs B, and the blank-glyph B for the
 text mask, live, and checks each milestone in two ways.
@@ -343,23 +349,30 @@ text mask, live, and checks each milestone in two ways.
      the merge notes, as for a changed snapshot golden. Frozen A is never replaced, because there is nothing to
      make it from.
 
-**In-game milestones** (HUD, post-game) show the 3D world and the simulation's state.
+**In-game milestones** (the HUD, the dialogs over the world; owner's decision 5) show the 3D world and the
+simulation's state.
 - A sim lane that changes behaviour moves the world pixels and would fail both checks for reasons that are not the
   UI.
-- These milestones are compared on their UI regions only: the HUD's panels (the region list already exists for the
-  HUD's 1024 x 768 layout), and the post-game screen entire, since it covers the world.
-- The same frozen-B drift check covers the world-free regions. A world-only difference is reported, not failed.
+- These milestones are compared on their UI regions only: the HUD's opaque panels at 1024 x 768 (the top bar, the
+  resource bar and the panel left of it, the unit icons strip, the minimap's frame; `iced_compare_reference.py`
+  `HUD_PANELS`) and the top screen's probed widgets at the freeze (the dialog over the world), never the minimap's
+  picture or a widget that shows the world. The post-game screen covers the world and is compared whole.
+- Both checks cover the regions. A world-only difference is reported (the report's `world` column), not failed.
 - When the sim changes the post-game numbers, the post-game milestones are re-frozen (B only), with the old and new
-  PNGs and the sim change's name in the commit.
+  PNGs and the sim change's name in the commit, and an `Owner-approved:` line (decision 5 approves it).
 
 **It cannot be loosened silently.**
-- The limits live in `iced-reference.json` beside the hashes.
-- `iced_compare_tests.py` has a ratchet test (like the census ratchet) that compares them with `origin/main`'s
-  copy. It fails when any limit is larger, an override is added, a milestone is removed, a region limit grows,
-  or `DEFAULT_OVERRIDES` is not empty.
-- A reference PNG whose hash differs from the manifest fails.
-- Only the owner raises a limit: the commit must carry an `Owner-approved:` line, which the test checks, and the
-  owner's decision goes into this file's log.
+- The limits live in `tests/iced_references/manifest.json` beside the hashes, and nowhere else: `--reference` refuses
+  `--max-diff`, `--tolerance`, `--mask-pad` and any override.
+- `iced_compare_tests.py IcedReferenceRatchetTests` (also run first by `gates.sh --iced`) compares the manifest and
+  `iced_compare.py`'s `DEFAULT_OVERRIDES`, `REGION_LIMITS` and `EXPECTED_MILESTONES` with `origin/main`'s and
+  `origin/rust`'s (each that has a manifest; `EE_ICED_RATCHET_BASES` names others). It fails when a limit grows, an
+  override is added or grows, a milestone or an expected milestone is removed, a region limit grows or moves, a
+  frozen non-text value grows, a text-only exception is added, UI regions change, or frozen B changes, unless a
+  commit since that base carries an `Owner-approved:` line. A changed frozen A always fails.
+- `DEFAULT_OVERRIDES` must stay empty, and every reference file must match its hash (the test and every gate run).
+- Only the owner raises a limit: the commit carries the `Owner-approved:` line, and the owner's decision goes into
+  this file's log.
 - Snapshot goldens keep failing when missing (`EE_ICED_NEW_GOLDENS`), and the unit, Simulator and snapshot tests
   stay in `rust_build.py gate`.
 
@@ -381,8 +394,8 @@ The foundation lane splits them first, so each later lane edits only its own fil
 
 ### P3-0: foundation (one lane; blocks the rest)
 
-1. **Freeze the parity references**, and add `iced_compare --reference` with the manifest, the release part and
-   the ratchet test (the section above). After this, `gates.sh --iced` runs against the references.
+1. **Freeze the parity references**, and add `iced_compare --reference` with the manifest (in git: decision 2)
+   and the ratchet test (the section above). After this, `gates.sh --iced` runs against the references.
 2. **Split the shared files by lane:**
    - `ScreenAction` into per-domain enums (`MenuAction`, `SetupAction`, `InGameAction`, `PostGameAction`,
      `EditorAction`, `LobbyAction`) in per-domain files;
@@ -398,9 +411,45 @@ The foundation lane splits them first, so each later lane edits only its own fil
 4. **The pilot**, `game_tools` (the pattern above), with its tests, the iced exercise, and the frozen-reference
    gate at 0 drift.
 
-- Owns: `iced_ui/{mod,mailbox,runtime,nav}.rs`, `iced_ui/bridge/{mod,dialogs}.rs`, `iced_ui/game_tools*.rs`,
-  `fixture/poll.rs`, `tools/iced_compare*.py`, `tools/gates.sh`.
+- Owns: `iced_ui/{mod,mailbox,runtime,nav}.rs`, `iced_ui/actions/mod.rs`, `iced_ui/bridge/mod.rs`,
+  `iced_ui/game_tools*.rs`, `fixture/poll.rs`, `tools/iced_compare*.py`, `tools/gates.sh`, `tests/iced_references/`.
+- After the split (done), each later lane edits its own files:
+
+  | lane | its actions and update glue | its executor |
+  |---|---|---|
+  | P3-1 | `actions/menus.rs` (`MenuAction`) | `bridge/menus.rs` (`run_menu_action`), `bridge/dialogs.rs` (the modal dialog's reader) |
+  | P3-2 | `actions/setup.rs` (`SetupAction`) | `bridge/setup.rs` (`run_setup_action`) |
+  | P3-3 | `actions/in_game.rs` (`InGameAction`) | `bridge/hud.rs` (`run_in_game_action`) |
+  | P3-4 | `actions/post_game.rs` (`PostGameAction`) | `bridge/post_game.rs` |
+  | P3-5 | `actions/editor.rs` (`EditorAction`) | `bridge/editor.rs`, `bridge/campaign_editor.rs` |
+  | P3-6 | `actions/lobby.rs` (`LobbyAction`) | `won::dispatch_*` (outside the UI's lock) |
+
+  The update glue went into the domain files rather than each screen's file, so that no screen file changed under a
+  lane working in it (`p3-5a` on the editor). A new screen still adds its arm to `runtime.rs`'s `Screen` and
+  `update`, one line each.
 - Checks: the lane checks below plus the frozen gate's first run.
+
+**How a screen becomes model-backed** (the screen stack, `iced_ui/nav.rs`, as `game_tools` did):
+- `nav::model_backed(form)` names it. Then:
+  - `EEUIManager::CreateForm` makes no form for it (`creates_toolkit_form`), and the toolkit skips a form it is not
+    given (`lle_form.rs create_forms`) and the controls of a form that is not there (`lle_table.rs`);
+  - the screens' `OP_PUSH` / `OP_POP` / `OP_SWAP_FORM` / `OP_CURRENT_FORM_IS` / `OP_LE_FORM_VISIBLE`
+    (`screens/toolkit.rs`) go to the screen stack (`nav_push`, `nav_pop`, `nav_top_form`);
+  - `ScreenId::is_enabled` is always true for it: there is no off path, and its `ui_iced` switch is not read (the
+    row stays until P3-7 deletes the switches); `fixture_game.MODEL_BACKED` says the same to the harness.
+- A stack entry keeps the toolkit's form ids under it when it was pushed: up while they are the toolkit's whole
+  stack, covered while forms lie over them (the civilization builder, the editors), gone once a form under it closes.
+- `iced_stack` lists the entries up over the toolkit's iced run, with a null form: the bridge's hosts reach the
+  manager without one (`menus_ffi::Form(null, ..)`), so `run_action` needs no form.
+- The fixture's `form` line is the top entry's form id (no controls), its `stack` line the toolkit's with each entry's
+  form id at its depth (`Nav::merged`): the same lines as when the screen was a form (`[12, 9]`, `[12, 9, 7]`).
+  Commands still run on the toolkit's top form; `iclick` / `itype` name the screen's form id.
+- Keys: with a model-backed screen on top, every keyboard and text event is the screen's (`key_route`'s
+  `owns_keys`): the form under it is another screen's, whose hotkeys must not fire. Escape included: form 9 had no
+  Escape hotkey.
+- Music and hotkeys (`on_open` / `on_close`): a screen whose form row has music or hotkeys plays and adds them in
+  `nav_push` / `nav_pop`. game_tools needs neither: its row's music is the main menu's (`EEIntro.mp3`, playing
+  already) and it has no hotkeys, so the hook is left to the first screen that needs it (P3-1's main menu).
 
 ### P3-1: front-end menus and shells
 
@@ -544,31 +593,24 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
 
 ## Owner decisions
 
-1. **`plat_ui/ttf.rs` stays.** It is PlatFont's rasterizer, used by the in-game world text
-   (`world2d_pass.rs`), the `ge` fonts and iced's toolkit-exact text metrics. The brief listed it for deletion.
-   Proposed: keep it, and drop it from the Phase 3 list. Replacing it means a font-raster swap, which changes
-   goldens and waits until the port is done (the deferred dependency swaps).
-2. **The frozen references live in a GitHub release** (`iced-reference-<sha>`), because the captures show retail
-   art and the data rules keep that out of git. This needs the owner's OK, as with the media parts.
-3. **won_internet.** Its Internet views (rooms, games, chat, login, account) are mostly unwired, and the WON
-   servers are gone. Choose one:
-   - (a) keep the iced views with test-profile data, and port the logic on RoutingLogic (the "port, not delete"
-     rule);
-   - (b) keep only the screens the game reaches without servers (the root's Init Failed, LAN) until the protocol
-     is modernized.
-   Proposed: (a) for the logic, with the views fed by the test profile's fixtures, as now.
-4. **Old `config.yaml` files** keep `ui_iced: ... false`. Choose one:
-   - leave them, since the switches go in part 3 (proposed);
-   - a one-time migration that drops the block when it is read.
-5. **The in-game milestones against frozen references** compare UI regions only, and re-freeze B when the sim
-   changes the post-game numbers. The owner approves this narrowing of the in-game milestones' scope; it is not a
-   loosening of their limits.
-6. **`editor_subscreens` defaults on with a function gap.** Its Players tab cannot edit, which is the editor
-   exercise's failure. Choose one:
-   - keep it on, and fix it first in P3-5 (what `p3a` did, as the brief asked: all switches on);
-   - turn this one switch off until P3-5 step 0 lands, so players keep a working Players tab meanwhile.
-   Either way the parity gate never saw the gap, because it compares pixels. The function checks (the fixture
-   exercises with the defaults) belong in every Phase 3 lane's merge check.
+Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the sections above where they differ.
+
+1. **`plat_ui/ttf.rs` stays.** It is PlatFont's rasterizer, used by the in-game world text (`world2d_pass.rs`), the
+   `ge` fonts and iced's toolkit-exact text metrics. It is off the Phase 3 deletion list. Replacing it means a
+   font-raster swap, which changes goldens and waits until the port is done (the deferred dependency swaps).
+2. **The frozen references go in git**, normally, although they show retail art ("in git normally don't worry about
+   it"). There is no release part and `fetch_data.py` does not fetch them. They live in `tests/iced_references/`:
+   the PNGs, PNG-compressed, only what the gate needs, and `manifest.json` (hashes, measured values, limits). See
+   "The parity gate after the toolkit" and the `p3-0` log entry for the layout.
+3. **won_internet: (a).** Port its logic on RoutingLogic ("port, not delete") and feed its views from the test
+   profile's fixtures. This is P3-6's job.
+4. **Old `config.yaml` files** that keep `ui_iced: ... false`: leave them. The switches go in part 3, and the stale
+   values with them. No migration.
+5. **Approved: the in-game milestones compare their UI regions only** against the references, and frozen B is
+   re-frozen, with the images attached, when a sim change moves the post-game numbers. This narrows the in-game
+   milestones' scope; the limits themselves never grow.
+6. **The editor's Players tab gap: every switch stays on.** Lane `p3-5a` fixes the tab (P3-5 step 0) in parallel.
+   Until it lands, `fixture_game.py --exercise editor` fails at the Players tab.
 
 ## Log
 
@@ -596,6 +638,40 @@ Starts when P3-1 to P3-6 have merged, and every screen is model-backed with no o
   - **`fixture_game.py --exercise editor` fails with the defaults** on the Players tab's display-only epoch combo
     (P3-5 step 0). With that step stubbed out locally (not committed), the rest of the exercise passes: the
     editor, the placements, the test play and the return, and the campaign editor and its reload.
+- 2026-12-10, `p3-0` (P3-0 steps 1-4; branch `p3-0`, not merged):
+  - The owner's decisions of 2026-12-10 recorded above (references in git, ttf.rs stays, in-game UI regions and the
+    post-game re-freeze approved, won_internet (a), old config files left, every switch stays on).
+  - **The references, frozen** from rust 371d5a075 (`tests/iced_references/`, 107 milestones, 64 MB: tour 8 / 5 MB,
+    iced 66 / 43 MB, won 33 / 17 MB; 82 A's stored as a difference from another A). Text-only exceptions: exactly
+    the entry check's 8 + 2 (campaign-scenario, civ-builder, civ-load, civ-save, editor-tech-tab, scenario-intro,
+    -hints, -history; host-lobby-help, host-staging-ready). UI regions for the 14 in-game milestones over the world.
+    The freeze needed several B runs: the rust tip's iced harness flakes in a loaded machine (PORT_LEARNINGS).
+  - **The gate**: `iced_compare --reference`, `--freeze`, `--rebaseline-b`; `gates.sh --iced` runs the ratchet,
+    then the references; 22 unit tests (`IcedReferenceTests`, `IcedReferenceRatchetTests`).
+  - **The split**: `actions/` (six domain enums, their click sounds and update glue), the executors in
+    `bridge/{menus,setup,hud,post_game,editor,campaign_editor}.rs`, `bridge/mod.rs run_action` by domain.
+  - **The screen stack** `iced_ui::nav` and **the pilot**: game_tools has no form 9; the iced exercise drives it
+    unchanged (the civilization builder, the editor and the campaign editor return to it as the toolkit's did).
+  - Checks (Windows, merged with rust 2eac7ab39):
+    - both builds link; the census ratchet passes; workspace clippy `-D warnings` clean;
+    - `rust_build.py gate`: clippy and rustfmt clean; every test passes but ee_render's
+      `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`, which failed twice while game sessions ran beside
+      it and passes alone (no ee_render change here);
+    - `gates.sh`: GATES PASS (tour, ai-game `alive_computers [2, 3]` classic_lua, LAN game);
+    - the harness selftest's fixture and slot parts pass;
+    - `gates.sh --iced` (the reference gate): the ratchet passes, the region limits pass, won 33/33, iced 64/66 with
+      **game-tools at 0 drift** (0.00 / 0.00; parity 0.77% total, 0.08% non-text), tour 7/8. The failures are
+      run-to-run differences of the live captures, not of the build:
+      - `main-menu` (tour and iced): iced shows a button's help banner at once where the toolkit waits its form's
+        `mHelpTextTimeDelay` (2 s); the pointer rests on Multiplayer after the settings close, so a live capture
+        shows the banner in some runs (non-text 0.32%, text drift 0.32-0.48%). Frozen B is the state without it
+        (the toolkit's). A parity bug of every iced help banner: P3-1.
+      - `splash`: "Loading Global Media..." caught or not (text drift 0.25%).
+      - won, in an earlier run (33/33 in the gate's): `host-create-dialog` captured before the dialog drew;
+        `joiner-lobby-open` showed Login where the frozen one shows Init Failed (the master-server lookup; text
+        2.6%).
+    - These need deterministic captures (the help delay, a load hold at the splash's capture, the lobby's init
+      state pinned), or the owner's ruling; the limits were not raised.
 - 2026-12-10, `p3-6a` (P3-6 step 1; branch `p3-6a`, not merged):
   - New crate `ee_won_core` (ee_won_net <- ee_won_core <- ee_won_gui <- ee_won_lobby), census all zeros:
     `handles` (whole), `guistring` (the algorithms and `golden_guistring.txt`, `WCHAR`), `localize` (`get_str`),

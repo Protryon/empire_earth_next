@@ -55,10 +55,12 @@ pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;
 
+mod actions;
 mod bridge;
 mod mailbox;
 #[cfg(test)]
 mod mod_tests;
+mod nav;
 mod runtime;
 
 pub(crate) use mailbox::{clear_hud_box_visuals, record_hud_attr_icon, record_hud_bar_color, record_hud_bar_icon};
@@ -316,8 +318,20 @@ impl ScreenId {
         matches!(self, ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad)
     }
 
+    /// Whether the screen is model-backed: its toolkit form is never created, and it lives on the screen stack
+    /// ([`nav`]). It has no off path (its `ui_iced` switch is not read).
+    const fn is_model_backed(self) -> bool {
+        match self.toolkit_form() {
+            Some(form) => matches!(nav::model_backed(form), Some(s) if s as u32 == self as u32),
+            None => false,
+        }
+    }
+
     #[cfg(not(test))]
     fn is_enabled(self) -> bool {
+        if self.is_model_backed() {
+            return true;
+        }
         let s = crate::gamecpp::records::settings();
         let flag = match self {
             ScreenId::MainMenu => s.mIcedMainMenu,
@@ -460,6 +474,67 @@ fn ui_manager() -> Cpp {
     crate::gamecpp::globals::get!(gUIManager)
 }
 
+/// The toolkit's stacked forms' ids, bottom first (the manager's whole stack, shown or not).
+#[cfg(not(test))]
+fn toolkit_stack() -> Vec<u32> {
+    let manager = ui_manager();
+    if manager.is_null() {
+        return Vec::new();
+    }
+    let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0) as usize;
+    (0..count)
+        .map(|i| direct::manager_stacked_form(manager, i))
+        .filter(|form| !form.is_null())
+        .map(form_id_of)
+        .collect()
+}
+
+#[cfg(test)]
+fn toolkit_stack() -> Vec<u32> {
+    Vec::new()
+}
+
+/// Whether the toolkit creates form `id` (`EEUIManager::CreateForm`): not a model-backed screen's.
+pub(crate) fn creates_toolkit_form(id: u32) -> bool {
+    nav::model_backed(id).is_none()
+}
+
+/// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the
+/// toolkit's forms -> true (the toolkit pushes nothing); false for a toolkit form.
+pub(crate) fn nav_push(form: u32) -> bool {
+    let Some(screen) = nav::model_backed(form) else { return false };
+    let toolkit = toolkit_stack();
+    mailbox(|m| m.nav.push(screen, &toolkit));
+    debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
+    true
+}
+
+/// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the
+/// toolkit pops nothing); false when the toolkit's top form is the top.
+pub(crate) fn nav_pop() -> bool {
+    let toolkit = toolkit_stack();
+    match mailbox(|m| m.nav.pop(&toolkit)) {
+        Some(screen) => {
+            debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
+            true
+        }
+        None => false,
+    }
+}
+
+/// The form id of the top screen of all when it is a model-backed one (`EE_SCREENS_OP_CURRENT_FORM_IS`, the
+/// fixture's `form` line).
+pub(crate) fn nav_top_form() -> Option<u32> {
+    let toolkit = toolkit_stack();
+    mailbox(|m| m.nav.top(&toolkit)).and_then(ScreenId::toolkit_form)
+}
+
+/// The fixture's `stack` line: the toolkit's stacked form ids (`toolkit`) with each model-backed screen's form id
+/// where it was pushed.
+pub(crate) fn fixture_stack(toolkit: &[u32]) -> Vec<u32> {
+    mailbox(|m| m.nav.merged(toolkit))
+}
+
 #[cfg(not(test))]
 /// The top form and its id (0 when there is none).
 fn top_form() -> (Cpp, u32) {
@@ -524,6 +599,8 @@ fn pump_pass() {
         let top_form = stack.last().map_or(0, |&(screen, form)| {
             if won::is_lobby_screen(screen) {
                 screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
+            } else if screen.is_model_backed() {
+                screen.toolkit_form().unwrap_or(0)
             } else {
                 form_id_of(form)
             }
@@ -617,10 +694,16 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
         })
         .collect();
     let split = split_stack(&visible, |&(id, form)| screen_for(id, form));
-    (
-        split.iced.into_iter().map(|(screen, (_, form))| (screen, form)).collect(),
-        split.toolkit_drawn.into_iter().map(|(id, _)| id).collect(),
-    )
+    let mut iced: Vec<(ScreenId, Cpp)> = split.iced.into_iter().map(|(screen, (_, form))| (screen, form)).collect();
+    // the model-backed screens up, over everything: no toolkit form (a null one; their hosts reach the manager
+    // without it)
+    let toolkit = toolkit_stack();
+    let up = mailbox(|m| {
+        m.nav.prune(&toolkit);
+        m.nav.up(&toolkit)
+    });
+    iced.extend(up.into_iter().map(|screen| (screen, std::ptr::null_mut())));
+    (iced, split.toolkit_drawn.into_iter().map(|(id, _)| id).collect())
 }
 
 /// The iced screen of the visible toolkit form `id` (`form`), if iced draws it: the scenario editor's form is one
@@ -712,18 +795,20 @@ fn takes_mouse(passes_through: bool, event: &Event, over_panel: bool, captured: 
 /// Where a keyboard, text or window event goes while an iced screen is up: the top screen gets it (`deliver`), and
 /// the game does not (`consume`) only while a text input of the screen holds the focus. Escape always goes on as
 /// well: the toolkit's form under the screen closes the dialog as its cancel button would, as it did when the
-/// toolkit drew it (Enter in a text input is the input's: its submit sends the form's default event).
+/// toolkit drew it (Enter in a text input is the input's: its submit sends the form's default event). A
+/// model-backed screen on top (`owns_keys`) has no toolkit form under it: every key is the screen's (the form below
+/// it is another screen's, whose hotkeys must not fire), Escape included; the window's events still go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct KeyRoute {
     deliver: bool,
     consume: bool,
 }
 
-fn key_route(screen_up: bool, text_focused: bool, event: &Event) -> KeyRoute {
+fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, event: &Event) -> KeyRoute {
     let keyboard = matches!(event, Event::Keyboard(_) | Event::InputMethod(_));
     KeyRoute {
         deliver: screen_up,
-        consume: screen_up && text_focused && keyboard && !ee_iced::events::is_escape(event),
+        consume: screen_up && keyboard && (owns_keys || text_focused && !ee_iced::events::is_escape(event)),
     }
 }
 
@@ -746,8 +831,9 @@ pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &P
     })
     .or_else(|| events::window_event(event_type));
     let Some(event) = input else { return false };
-    let (screen_up, focused) = mailbox(|m| (!m.stack.is_empty(), m.text_focused));
-    let route = key_route(screen_up, focused, &event);
+    let (screen_up, focused, owns_keys) =
+        mailbox(|m| (!m.stack.is_empty(), m.text_focused, m.stack.last().is_some_and(|s| s.is_model_backed())));
+    let route = key_route(screen_up, focused, owns_keys, &event);
     if !route.deliver {
         return false;
     }
@@ -905,7 +991,7 @@ pub fn probed_editor_state(probed: &[ee_iced::Probed]) -> Option<(i32, i32)> {
 /// plus `iced_editor_tab <tab> iced_trigger_sub <sub>` derived from iced's own probed widget tree on editor screens.
 pub fn fixture_lines() -> String {
     #[cfg(not(test))]
-    let live_form = top_form().1;
+    let live_form = nav_top_form().unwrap_or_else(|| top_form().1);
     mailbox(|m| {
         if m.stack.is_empty() {
             return String::new();

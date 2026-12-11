@@ -1088,9 +1088,15 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
                  'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging', 'modal_dialog')
 
 
+# The model-backed screens (docs/progress/iced-phase3-plan.md, "The pattern"; crates/ee_game/src/iced_ui/nav.rs): no
+# toolkit form, so iced always draws them, whatever their switch says.
+MODEL_BACKED = ('game_tools',)
+
+
 def iced_switches(a):
     """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
-    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file."""
+    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file. A model-backed screen's
+    is always on."""
     on = set(ICED_SWITCHES)
     for c in a.config:
         c = c.replace(' ', '')
@@ -1102,10 +1108,11 @@ def iced_switches(a):
             on.add(key)
         else:
             on.discard(key)
+    on.update(MODEL_BACKED)
     return on
 
 
-def iced_listing(g, form, wanted, settle=3.0, keys=None):
+def iced_listing(g, form, wanted, settle=10.0, keys=None):
     """The top form's iced widgets once its screen has drawn ({index: {key, rect}}; empty for a toolkit form).
     When `keys` is given and `wanted` is true, waits up to `settle` s for one of `keys` to appear so a stale listing
     from the previous form on the frame of a transition does not cause a spurious miss."""
