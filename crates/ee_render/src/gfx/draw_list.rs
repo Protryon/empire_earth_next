@@ -13,13 +13,15 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
+use crate::geval::viewport::GeViewport;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
+use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{
-    EeGfxFogAttributes, EeGfxModel, EeGfxTexture, Raster, EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW,
-    EE_GFX_SPRITE_GROUND,
+    EeGfxFogAttributes, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, Raster, EE_GFX_SPRITE_BLENDED,
+    EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 use crate::renderer::scene_state::{FogAttributes, SceneState};
 
@@ -31,6 +33,16 @@ pub enum FogAnswer {
     /// The tests' rasterizer's fixed answer.
     #[cfg(test)]
     Fixed(f32),
+}
+
+/// How a list answers `screen_point` (`GetScreenPoint`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScreenAnswer {
+    /// Projected through the main viewport as the game does (`units::screen_point`).
+    Viewport { viewport: Box<GeViewport>, orthographic: bool },
+    /// The tests' rasterizer's answer: the point's x and y scaled.
+    #[cfg(test)]
+    Scaled(f32),
 }
 
 /// What a draw reads, taken before it.
@@ -48,6 +60,21 @@ pub struct SceneReads {
     /// what the lighting set-ups read (the environment's colours and intensities, the light fade, the sun ...)
     pub lighting: EeGfxLightingInputs,
     pub fog: FogAnswer,
+    pub screen: ScreenAnswer,
+    /// the card's `GetCanModulateTextureAlpha`
+    pub can_modulate_alpha: bool,
+    /// how a loaded model's sub-model offset is read
+    pub models: ModelAnswer,
+}
+
+/// How a list answers `sub_model_offset` (a loaded model's geometry).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModelAnswer {
+    /// Read from the model cache (`raster_direct::sub_model_offset`).
+    Cache,
+    /// The tests' rasterizer's answer: the identity.
+    #[cfg(test)]
+    Identity,
 }
 
 /// One model operation (`GEModel`'s setters and its draw, by the raster table's names).
@@ -78,6 +105,8 @@ pub enum ModelOp {
         scroll: f32,
     },
     Unstretch,
+    /// its materials' textures framed as `texture`'s frames (`frame_textures`)
+    FrameTextures(EeGfxTexture),
     /// the model drawn at `opacity` (`Draw(model, screen, opacity, ...)`)
     Draw {
         opacity: f32,
@@ -142,8 +171,9 @@ pub struct GroundStrip {
     pub alpha_ref: f32,
 }
 
-/// One item of a draw list: a state change, a model's operation or draw, a texture's, a batch's sprite, quad or strip.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One item of a draw list: a state change, a model's operation or draw, a texture's, a batch's sprite, quad or strip,
+/// a screen-space line or text.
+#[derive(Clone, Debug, PartialEq)]
 pub enum DrawItem {
     AlphaRef(f32),
     Fog(u32),
@@ -172,6 +202,67 @@ pub enum DrawItem {
     Sprite(Sprite),
     GroundQuad(GroundQuad),
     GroundStrip(GroundStrip),
+    /// `GetScreenPoint` of a point: its answer was the list's (kept for the log)
+    ScreenPoint(Ge3DPoint),
+    /// a line between two screen points, its opacity from `opacity.0` to `opacity.1` (the marching order lines)
+    ScreenLine {
+        from: (f32, f32),
+        to: (f32, f32),
+        opacity: (f32, f32),
+    },
+    FogType(u32),
+    FogColor(EeGfxColor),
+    FogRange(f32, f32),
+    AmbientIntensity(f32),
+    /// a graphic object's colour group `part` coloured (its tag store's)
+    GroupColor {
+        object: EeGfxObject,
+        color: EeGfxColor,
+        part: u32,
+    },
+    /// a loaded model's sub-model offset read (its answer was the list's)
+    SubModelOffset {
+        model: EeGfxModel,
+        scale: f32,
+    },
+    /// the bar rhombus `which` set (its rectangle and corner colours, each kept when none)
+    BarSet {
+        which: u32,
+        rect: Option<GeRectangle>,
+        colors: Option<[EeGfxColor; 4]>,
+    },
+    /// the bar rhombus `which` drawn
+    BarDraw(u32),
+    /// screen lines in the line texture from u `start_u` to `end_u`, one batch
+    ScreenLines {
+        lines: Vec<EeGfxScreenLine>,
+        start_u: f32,
+        end_u: f32,
+    },
+    /// a unit's label (its text without a NUL) in `font`, clipped by `view` and `strip`
+    Label {
+        text: Vec<u8>,
+        x: f32,
+        y: f32,
+        color: EeGfxColor,
+        font: u32,
+        view: GeRectangle,
+        strip: GeRectangle,
+        bottom: f32,
+    },
+    /// a built model's mesh stored (its vertices and triangles as set: `EEEffectMesh::Store`)
+    StoreMesh {
+        model: EeGfxModel,
+        vertices: Vec<EeGfxMeshVertex>,
+        triangles: Vec<EeGfxMeshTriangle>,
+    },
+    /// a centred transparent text at a screen point (the 3D goal's)
+    Text {
+        x: f32,
+        y: f32,
+        text: String,
+        color: EeGfxColor,
+    },
 }
 
 /// An effect's draw: its items in order and the reads it answers.
@@ -345,6 +436,91 @@ impl DrawList {
         }
     }
 
+    // ---- the units' scene
+
+    pub fn can_modulate_alpha(&mut self) -> bool {
+        self.reads().can_modulate_alpha
+    }
+    pub fn set_fog_type(&mut self, kind: u32) {
+        self.track(|s| s.fog.kind = kind);
+        self.push(DrawItem::FogType(kind));
+    }
+    pub fn set_fog_color(&mut self, color: EeGfxColor) {
+        self.track(|s| s.set_fog_color([color.red, color.green, color.blue]));
+        self.push(DrawItem::FogColor(color));
+    }
+    pub fn set_fog_range(&mut self, start: f32, end: f32) {
+        self.track(|s| s.set_fog_range(start, end));
+        self.push(DrawItem::FogRange(start, end));
+    }
+    pub fn set_ambient_intensity(&mut self, value: f32) {
+        self.track(|s| s.set_ambient_intensity(value));
+        self.push(DrawItem::AmbientIntensity(value));
+    }
+    pub fn group_color(&mut self, object: EeGfxObject, color: EeGfxColor, part: u32) {
+        self.push(DrawItem::GroupColor { object, color, part });
+    }
+    /// A loaded model's sub-model offset at `scale` (its geometry, read now).
+    pub fn sub_model_offset(&mut self, model: EeGfxModel, scale: f32) -> GeTransformation {
+        self.push(DrawItem::SubModelOffset { model, scale });
+        match self.reads().models {
+            ModelAnswer::Cache => crate::gfx::raster_direct::sub_model_offset(model, scale),
+            #[cfg(test)]
+            ModelAnswer::Identity => GeTransformation::IDENTITY,
+        }
+    }
+    pub fn bar_set(&mut self, which: u32, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
+        self.push(DrawItem::BarSet { which, rect: rect.copied(), colors: colors.copied() });
+    }
+    /// The bar rhombus drawn; the draw's result (the recorders' 0).
+    pub fn bar_draw(&mut self, which: u32) -> i32 {
+        self.push(DrawItem::BarDraw(which));
+        0
+    }
+    /// Screen lines as one batch; the draw's result (the recorders' 0).
+    pub fn screen_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) -> i32 {
+        self.push(DrawItem::ScreenLines { lines: lines.to_vec(), start_u, end_u });
+        0
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn label(
+        &mut self,
+        text: &[u8],
+        x: f32,
+        y: f32,
+        color: EeGfxColor,
+        font: u32,
+        view: &GeRectangle,
+        strip: &GeRectangle,
+        bottom: f32,
+    ) {
+        self.push(DrawItem::Label { text: text.to_vec(), x, y, color, font, view: *view, strip: *strip, bottom });
+    }
+
+    // ---- the screen
+
+    /// The world point's place on the screen (`GetScreenPoint`: the camera, then the main viewport).
+    pub fn screen_point(&mut self, point: &Ge3DPoint) -> (f32, f32) {
+        self.push(DrawItem::ScreenPoint(*point));
+        match &self.reads().screen {
+            ScreenAnswer::Viewport { viewport, orthographic } => {
+                let p = crate::gfx::units::screen_point(viewport, *orthographic, *point);
+                (p.x, p.y)
+            }
+            #[cfg(test)]
+            ScreenAnswer::Scaled(scale) => (point.x * scale, point.y * scale),
+        }
+    }
+    /// A line between two screen points, its opacity per end; the draw's result (the recorders' 0).
+    pub fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32 {
+        self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1) });
+        0
+    }
+    /// A centred transparent text in Tahoma 10 at a screen point, clipped to the view.
+    pub fn draw_text(&mut self, x: f32, y: f32, text: &str, color: EeGfxColor) {
+        self.push(DrawItem::Text { x, y, text: text.to_owned(), color });
+    }
+
     // ---- the camera
 
     pub fn camera(&mut self) -> GeTransformation {
@@ -428,6 +604,13 @@ impl DrawList {
     }
     pub fn model_stretch(&mut self, model: EeGfxModel, length: f32, width: f32, scroll: f32) {
         self.model(model, ModelOp::Stretch { length, width, scroll });
+    }
+    pub fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
+        self.model(model, ModelOp::FrameTextures(texture));
+    }
+    /// A built model's mesh stored, in the list's order (a draw after it shows it).
+    pub fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+        self.push(DrawItem::StoreMesh { model, vertices: vertices.to_vec(), triangles: triangles.to_vec() });
     }
     pub fn model_unstretch(&mut self, model: EeGfxModel) {
         self.model(model, ModelOp::Unstretch);
@@ -570,12 +753,41 @@ fn replay_item<R: Raster + ?Sized>(x: &mut R, item: DrawItem) {
             ModelOp::ShiftV(d) => x.model_shift_v(m, d),
             ModelOp::Stretch { length, width, scroll } => x.model_stretch(m, length, width, scroll),
             ModelOp::Unstretch => x.model_unstretch(m),
+            ModelOp::FrameTextures(t) => x.frame_textures(m, t),
             ModelOp::Draw { opacity } => {
                 x.model_draw(m, opacity);
             }
         },
         DrawItem::TextureFrame(t, f) => x.texture_frame(t, f),
         DrawItem::TextureWrap(t) => x.texture_wrap(t),
+        DrawItem::ScreenPoint(at) => {
+            // the answer was the list's: the call only reads
+            x.screen_point(&at);
+        }
+        DrawItem::ScreenLine { from, to, opacity } => {
+            x.screen_line(from, to, opacity.0, opacity.1);
+        }
+        DrawItem::Text { x: tx, y: ty, text, color } => x.draw_text(tx, ty, &text, color),
+        DrawItem::StoreMesh { model, vertices, triangles } => x.store_mesh(model, &vertices, &triangles),
+        DrawItem::FogType(v) => x.set_fog_type(v),
+        DrawItem::FogColor(c) => x.set_fog_color(c),
+        DrawItem::FogRange(start, end) => x.set_fog_range(start, end),
+        DrawItem::AmbientIntensity(v) => x.set_ambient_intensity(v),
+        DrawItem::GroupColor { object, color, part } => x.group_color(object, color, part),
+        DrawItem::SubModelOffset { model, scale } => {
+            // the answer was the list's: the call only reads
+            x.sub_model_offset(model, scale);
+        }
+        DrawItem::BarSet { which, rect, colors } => x.bar_set(which, rect.as_ref(), colors.as_ref()),
+        DrawItem::BarDraw(which) => {
+            x.bar_draw(which);
+        }
+        DrawItem::ScreenLines { lines, start_u, end_u } => {
+            x.screen_lines(&lines, start_u, end_u);
+        }
+        DrawItem::Label { text, x: lx, y: ly, color, font, view, strip, bottom } => {
+            x.label(&text, lx, ly, color, font, &view, &strip, bottom)
+        }
         DrawItem::Sprite(s) => {
             x.sprite(s.kind.raster_kind(), &s.position, s.color, s.rotation, s.size, s.alpha, s.brightness, s.alpha_ref)
         }
