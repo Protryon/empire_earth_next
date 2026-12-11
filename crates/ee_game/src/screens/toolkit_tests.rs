@@ -40,12 +40,9 @@ fn the_game_ops_go_to_the_host() {
 #[test]
 fn unknown_controls_answer_as_missing_ones() {
     let f = p(0x6300);
-    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_ENTITY_ID, 0, 0, 0), Some(0xffff_ffff));
-    assert_eq!(op(f, p(0x6400), EE_SCREENS_OP_ENTITY_ID, 0, 0, 0), Some(0));
     for o in [
         EE_SCREENS_OP_CHECKBOX,
         EE_SCREENS_OP_RADIO,
-        EE_SCREENS_OP_RANGE,
         EE_SCREENS_OP_CONTROL_ID,
         EE_SCREENS_OP_LABEL_LINE_COUNT,
         EE_SCREENS_OP_LE_FORM_VISIBLE,
@@ -57,7 +54,6 @@ fn unknown_controls_answer_as_missing_ones() {
     }
     // no current form and no such form: equal, as the C++'s two NULLs
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, 1, 0, 0), Some(1));
-    assert_eq!(text(f, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(Vec::new()));
     assert_eq!(text(f, EE_SCREENS_TEXT_EDIT, 2), Some(Vec::new()));
     assert_eq!(put_text(f, EE_SCREENS_TEXT_LABEL, 2, b"x"), Some(0));
 }
@@ -67,15 +63,12 @@ unsafe fn quiet(_: *mut c_void, _: ee_ui::obj::EeUiOp, _: isize, _: isize, _: is
 }
 
 #[test]
-fn a_registered_form_answers_its_music_and_keyboard() {
+fn a_registered_form_answers_its_keyboard() {
     let cpp = p(0x6500);
     let form = ee_ui_form_new(cpp, Some(quiet), 2, 1, null_mut(), 12, false);
-    assert_eq!(put_text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0, b"menu.mp3\0junk"), Some(0));
-    assert_eq!(text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(b"menu.mp3".to_vec()));
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CH_KEYBOARD_CAPTURED, 0, 0, 0), Some(0));
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CONTROL_ID, 1, 0, 0), Some(0));
     ee_ui_form_free(&form);
-    assert_eq!(text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(Vec::new()));
 }
 
 fn events() -> Vec<(u32, usize, u32)> {

@@ -9,7 +9,6 @@
 //! The objects a moved case held in a `SmartPtr` local are held references here (the new ops answer them with a
 //! reference added; `Release` gives it back where the local died).
 
-use crate::lobbydlg::EeWonLobbyDlgCall as Dlg;
 use crate::lobbyevt::EeWonLobbyEvtField as F;
 use crate::logics::EeWonLogicOp as Op;
 use crate::resource::EeWonLobbyRes as Res;
@@ -22,7 +21,6 @@ pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize) -> isize;
 /// RoutingLogic's calls out (`a`..`e`).
 pub(crate) type ROut<'a> = &'a dyn Fn(ROp, &[isize]) -> isize;
 
-const ACCOUNT_NEWSLETTER: isize = ee_won_net::reqdir::EE_WON_REQOP_ACCOUNT_NEWSLETTER as isize;
 const HTTPDOC_MOTD: isize = 0;
 const HTTPDOC_TOU: isize = 1;
 const HTTPDOC_ADV: isize = 2;
@@ -223,11 +221,6 @@ pub(crate) fn prv_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     Some(0)
 }
 
-/// A status wait's flags as `RunWithStatusRes`'s `d` (the original's `(a, b)` arguments).
-fn wait(cancel_flags: isize) -> isize {
-    cancel_flags & 0xff
-}
-
 /// A wide string's UTF-16 little-endian bytes (`WideAppendUtf16LE`), from `count` `wchar_t`s at `p`.
 fn utf16le_of_wide(p: isize, count: usize) -> Vec<u8> {
     let p = p as *const std::ffi::c_void;
@@ -241,29 +234,17 @@ fn utf16le_of_wide(p: isize, count: usize) -> Vec<u8> {
     v
 }
 
+/// [`utf16le_of_wide`] of a wide string's bytes (an event's copy: `wchar_t`s in the platform's width).
+pub(crate) fn utf16le_of_wide_bytes(bytes: &[u8]) -> Vec<u8> {
+    utf16le_of_wide(bytes.as_ptr() as isize, bytes.len() / WCHAR)
+}
+
 /// The op answered here (`None`: the host's).
 pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -> Option<isize> {
     let on = |op: Op, x: isize| out(op, x, 0, 0, 0);
     let res = |op: Op, x: Res, y: Res| out(op, x as isize, y as isize, 0, 0);
-    let run = |op: isize, t: Res, dt: Res, flags: isize| out(Op::RunWithStatusRes, op, t as isize, dt as isize, flags);
     let r = match op {
         // ---- AccountLogic's (AccountLogic.cpp)
-        Op::OutOfDateDialog => res(
-            Op::YesNoRes,
-            Res::LobbyContainer_VersionOutOfDataTitle_String,
-            Res::LobbyContainer_VersionOutOfDataDetails_String,
-        ),
-        Op::ShowCredits => {
-            on(Op::CreditsLCall, Dlg::ResetScrolling as isize);
-            on(Op::CreditsLCall, Dlg::StartScrolling as isize);
-            on(Op::CreditsDo, 0);
-            on(Op::CreditsLCall, Dlg::StopScrolling as isize);
-            0
-        }
-        Op::ShowTOU => {
-            on(Op::TouLCall, Dlg::Reset as isize);
-            on(Op::TouDo, 0)
-        }
         Op::ShowScreen => {
             on(
                 match a {
@@ -274,56 +255,6 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
                 0,
             );
             0
-        }
-        Op::RequestPasswordEmail => {
-            // the name's UTF-16 bytes, as WideAppendUtf16LE made them
-            let name = crate::lobbyevt::with_shell(a, |e| e.bytes(F::UserName).to_vec())?;
-            let bytes = utf16le_of_wide(name.as_ptr() as isize, name.len() / WCHAR);
-            let op = out(Op::PasswordEmailNew, bytes.as_ptr() as isize, bytes.len() as isize, b, 0);
-            run(
-                op,
-                Res::LobbyContainer_RetrievePasswordTitle_String,
-                Res::LobbyContainer_RetrievePasswordDetails_String,
-                0,
-            );
-            on(Op::Release, op);
-            0
-        }
-        Op::RequestInfoEmail => {
-            let email = crate::lobbyevt::with_shell(a, |e| e.bytes(F::Email).to_vec())?;
-            let op = out(Op::InfoEmailNew, email.as_ptr() as isize, email.len() as isize, b, 0);
-            run(
-                op,
-                Res::LobbyContainer_RetrieveUsernameTitle_String,
-                Res::LobbyContainer_RetrieveUsernameDetails_String,
-                0,
-            );
-            on(Op::Release, op);
-            0
-        }
-        Op::QueryAccount => {
-            let op = out(Op::GetAccountNew, a, b, 0, 0);
-            out(Op::OpSetNum, op, ACCOUNT_NEWSLETTER, 1, 0);
-            run(
-                op,
-                Res::LobbyContainer_QueryAccountTitle_String,
-                Res::LobbyContainer_QueryAccountDetails_String,
-                wait(1),
-            );
-            op
-        }
-        Op::UpdateAccount => {
-            let newsletter = crate::lobbyevt::with_shell(c, |e| e.get(F::Newsletter) != 0)?;
-            let op = out(Op::UpdateAccountNew, a, b, c, 0);
-            out(Op::OpSetNum, op, ACCOUNT_NEWSLETTER, 1 | if newsletter { 0x10000 } else { 0 }, 0);
-            run(op, Res::LobbyContainer_UpdateAccountTitle_String, Res::LobbyContainer_UpdateAccountDetails_String, 0);
-            on(Op::Release, op);
-            0
-        }
-        Op::CreateAccount => {
-            let op = out(Op::CreateAccountNew, a, b, 0, 0);
-            run(op, Res::LobbyContainer_CreateAccountTitle_String, Res::LobbyContainer_CreateAccountDetails_String, 0);
-            op
         }
         Op::AccountCreated => {
             let user = on(Op::AddUserNamed, a);
@@ -374,11 +305,6 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
         Op::SetAdmin => {
             on(if b != 0 { Op::AuthAddAdmin } else { Op::AuthRemoveAdmin }, a);
             0
-        }
-        Op::GetCert => {
-            let op = on(Op::GetCertNew, a);
-            run(op, Res::LobbyContainer_LoginTitle_String, Res::LobbyContainer_LoginDetails_String, wait(1));
-            op
         }
         Op::LoginSaveUser => {
             let remember = crate::lobbyevt::with_shell(a, |e| e.get(F::Remember) != 0)?;

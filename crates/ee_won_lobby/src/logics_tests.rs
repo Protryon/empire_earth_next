@@ -371,3 +371,16 @@ fn the_golden_logics_replays() {
     }
     assert!(sequences >= 60, "{sequences} sequences");
 }
+
+#[test]
+fn the_ops_after_the_removed_ones_keep_their_numbers() {
+    // the out-of-date question (200), the credits' and terms' dialogs (202..205) and the status wait (209) are asked
+    // and begun in the game now; the ops around them keep the numbers the hosts and goldens know
+    assert_eq!(EeWonLogicOp::MessageBoxRes as u32, 201);
+    assert_eq!(EeWonLogicOp::ShowCreateAccount as u32, 206);
+    assert_eq!(EeWonLogicOp::ShowLostUsername as u32, 208);
+    assert_eq!(EeWonLogicOp::OpSetNum as u32, 210);
+    assert_eq!(EeWonLogicOp::AuthSetPasswordOf as u32, 229);
+    assert_eq!(EeWonLogicOp::InitStatusText as u32, 259);
+    assert_eq!(EeWonLogicOp::RequestNew as u32, 292);
+}

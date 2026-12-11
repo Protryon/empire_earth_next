@@ -7,13 +7,16 @@
 //! focus event or the boot question's answer (`golden_lobby_form.txt`). The replay runs [`dispatch`] and the
 //! functions over a host that keeps the same world and prints what the driver's fakes print for each host call. The
 //! driver relinked over `EEScreens.cpp` and this crate prints the same file, and the same on seeds 2-4 at ten times
-//! the size.
+//! the size. The multiplayer lobby's chat is gone (no game opens this form in multiplayer; PORT_LEARNINGS, p3-2c): the
+//! file lost its 56 chat and 27 chat focus cases, and its multiplayer activations the chat box's Enter trigger, the
+//! keyboard focus event and the chat box's tab stop, which only that chat used.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use super::*;
-use crate::screens::menus::EE_SCREENS_TEXT_STRING;
+use crate::screens::menus::{EE_SCREENS_TEXT_EDIT, EE_SCREENS_TEXT_STRING};
+use crate::screens::scenario_screens::EE_SCREENS_OP_TAB_STOP;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_lobby_form.txt");
 
@@ -22,7 +25,12 @@ static STATE: Mutex<LobbyForm> = Mutex::new(LobbyForm::new());
 const NAMES: [&[u8]; 6] = [b"Max", "Zo\u{eb}".as_bytes(), b"Computer", b"", b"Bob", b"Long player name"];
 
 fn event_name(event: u32) -> &'static str {
-    match event {
+    name_of(event).unwrap_or_else(|| panic!("event {event:#x}"))
+}
+
+/// An event's class name; none for a code no event has.
+fn name_of(event: u32) -> Option<&'static str> {
+    Some(match event {
         0 => "null",
         EE_SCREENS_LE_CANCEL_LOAD => "class EEUIELECancelLoad",
         EE_SCREENS_LE_LOAD_SAVED_GAME => "class EEUIELELoadSavedGame",
@@ -31,7 +39,6 @@ fn event_name(event: u32) -> &'static str {
         EE_SCREENS_LE_OPEN_LOAD_SCENARIO => "class EEUIELEOpenLoadScenarioGame",
         EE_SCREENS_LE_CITIZENS => "class EEUIELEChangeCitizenBonus",
         EE_SCREENS_LE_ENGINE => "class EEUIELEChangeEngine",
-        EE_SCREENS_LE_CHAT => "class EEUIELEChat",
         EE_SCREENS_LE_CANCEL => "class EEUIELECancel",
         EE_SCREENS_LE_START => "class EEUIELEStart",
         EE_SCREENS_LE_COLOR_UP => "class EEUIELEIncChangeColor",
@@ -57,15 +64,14 @@ fn event_name(event: u32) -> &'static str {
         EE_SCREENS_LE_LOCK_TEAMS => "class EEUIELEGameLockTeams",
         EE_SCREENS_LE_LOCK_SPEED => "class EEUIELEGameLockSpeed",
         EE_SCREENS_LE_CHEAT_CODES => "class EEUIELEGameCheatCodes",
-        EE_SCREENS_LE_CHAT_FOCUS => "class EEUIELEChatKeyboardFocus",
         EE_SCREENS_LE_ACTIVATE_SERVER => "class EEUIELEActivateMultiPlayerServer",
         EE_SCREENS_LE_ACTIVATE_CLIENT => "class EEUIELEActivateMultiPlayerClient",
         EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
-        _ => panic!("event {event:#x}"),
-    }
+        _ => return None,
+    })
 }
 fn event_of(name: &str) -> u32 {
-    (EE_SCREENS_LE_CANCEL_LOAD..=EE_SCREENS_LE_ACTIVATE_SINGLE).find(|&e| event_name(e) == name).unwrap()
+    (EE_SCREENS_LE_CANCEL_LOAD..=EE_SCREENS_LE_ACTIVATE_SINGLE).find(|&e| name_of(e) == Some(name)).unwrap()
 }
 
 /// The driver's name hash (`HK`).
@@ -244,7 +250,6 @@ struct World {
     names: (Vec<u8>, Vec<u8>),
     triggers: BTreeMap<(u32, u32), u32>,
     open_event: u32,
-    keyboard_event: u32,
     question: Option<LobbyPlayer>,
     boot: Option<LobbyPlayer>,
     levels: (i32, i32),
@@ -474,7 +479,6 @@ impl LobbyHost for World {
             }
             EE_SCREENS_OP_LE_KEYBOARD_EVENT => {
                 self.line(format!("  keyboardevent 26 {}", event_name(a)));
-                self.keyboard_event = a;
             }
             EE_SCREENS_OP_LE_KEYBOARD_CAPTURED => return self.captured as u32,
             EE_SCREENS_OP_LE_BLINKING => self.line(format!("  blinking {a} 1")),
@@ -648,7 +652,6 @@ impl LobbyHost for World {
                 self.line(format!("  gameoption 2 {arg} '{}'", s(text)));
                 self.send();
             }
-            EE_SCREENS_TEXT_LE_CHAT => self.line(format!("  send 90 255 chat 0 '{}'", s(text))),
             EE_SCREENS_TEXT_LE_CHECK_LOAD => return self.load(text, true, 0),
             EE_SCREENS_TEXT_LE_OPEN_HEADER => return self.load(text, false, arg),
             EE_SCREENS_TEXT_LE_BOOT_QUESTION => {
@@ -811,11 +814,6 @@ fn act(w: &mut World, n: usize, action: &[String]) {
         "updateoptions" => update_game_options(w),
         "updateform" => update_form(w, &STATE),
         "transfer" => show_transfer_progress(w, action[1].parse().unwrap(), action[2].parse().unwrap()),
-        "focus" => {
-            assert_eq!(event_name(w.keyboard_event), action[1..].join(" "));
-            let e = w.keyboard_event;
-            assert!(dispatch(w, &STATE, e));
-        }
         "answer" => {
             w.boot = w.question.take();
             let event = if action[1] == "yes" { EE_SCREENS_LE_BOOT_YES } else { EE_SCREENS_LE_BOOT_NO };
@@ -835,7 +833,8 @@ fn golden_lobby_form() {
         }
         cases.last_mut().unwrap().push(line);
     }
-    assert_eq!(cases.len(), 2000);
+    // the session's 2,000 cases less the multiplayer lobby's chat (56) and chat focus (27) cases (p3-2c)
+    assert_eq!(cases.len(), 1917);
     let mut w = World { players: vec![LobbyPlayer::default(); 16], ..Default::default() };
     w.names = (b"Game 1".to_vec(), b"My Scenario".to_vec());
     let mut kinds = BTreeMap::<String, usize>::new();
@@ -890,6 +889,6 @@ fn golden_lobby_form() {
         }
         assert_eq!(w.out.len(), expected.len(), "case {n}: extra lines");
     }
-    // the 31 control event kinds fired (the open and focus events run otherwise), and the seven other actions ran
-    assert_eq!(kinds.len(), 38, "{kinds:?}");
+    // the 30 control event kinds fired (the open events run otherwise), and the six other actions ran
+    assert_eq!(kinds.len(), 36, "{kinds:?}");
 }

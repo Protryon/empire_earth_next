@@ -86,6 +86,15 @@ pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&m
     }
 }
 
+/// The scenario intro's map picture's file (`GetMap`'s, below Scenarios unless it names the folder):
+/// `EE_SCREENS_GAME_SI_MAP_BACKDROP`'s backdrop, the form's or a model-backed screen's model's.
+pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
+    let file = spec_file(c, |c, spec| {
+        c.intro_get_map(spec);
+    });
+    in_folder(file, b"Scenarios\\")
+}
+
 /// The background id -2 (`GetBackgroundByID(-2)`, `unsigned long`).
 const BACKDROP: u32 = 0xffff_fffe;
 
@@ -111,17 +120,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_LE_BOOT_FREE => {
             crate::screens::lobby_calls::boot_free(c);
-            0
-        }
-        EE_SCREENS_OP_SLIDER_LABEL => {
-            // the slider's range event on its label b (with string cc at 0.0)
-            let event = c.slider_event_new(form, b);
-            c.control_set_range_trigger(form, a, event);
-            if cc != 0 {
-                let s = string(cc);
-                c.slider_event_add_string(event, Text::of(&s));
-            }
-            c.event_dereference(event);
             0
         }
         EE_SCREENS_GAME_VIEW => {
@@ -216,10 +214,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         EE_SCREENS_GAME_SI_MAP_BACKDROP => {
             // the scenario's map picture as the form's backdrop (-2), unless it already is
             let background = c.form_background(form, BACKDROP);
-            let file = spec_file(c, |c, spec| {
-                c.intro_get_map(spec);
-            });
-            let file = in_folder(file, b"Scenarios\\");
+            let file = intro_map_file(c);
             let mut current = Vec::new();
             if background != 0 {
                 c.background_texture_file(background, Out::of(&mut current));

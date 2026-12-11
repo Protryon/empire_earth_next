@@ -159,14 +159,10 @@ pub(crate) fn manager_form_control(form: u32, control: u32) -> usize {
     ctl(form_by_id(form), control) as usize
 }
 
-/// `gUIManager->GetFormByID(id)`.
-pub(crate) fn uh_form(id: u32) -> usize {
-    form_by_id(id) as usize
-}
-
-/// `gUIManager->GetFormByID(kFormScenarioIntro)`.
-pub(crate) fn sci_form() -> usize {
-    form_by_id(EEFormID::kFormScenarioIntro as u32) as usize
+/// The scenario intro's manager (`EEUISCIFormManager::Get()`'s: the screens' runtime owns it, the intro screen being
+/// model-backed), as the shims take it.
+pub(crate) fn sci_manager() -> usize {
+    crate::iced_ui::sci_form_manager()
 }
 
 /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)` (the answer unused).
@@ -306,12 +302,6 @@ pub(crate) fn cbh_main_alert_button() -> usize {
 }
 
 // ---- controls
-
-/// `form->GetControl(control)->SetTriggerEvent(kControlTriggerRangeChanged, event)`.
-pub(crate) fn control_set_range_trigger(form: usize, control: u32, event: usize) {
-    let trigger = ee_ui::ids::UIControlTriggerID::kControlTriggerRangeChanged as isize;
-    direct::control_call(ctl(ui(form), control), EeUiControlCall::SetTrigger, trigger, event as isize);
-}
 
 /// `form->GetControl(kChatTextEditBox)->SetTriggerEvent(kControlTriggerEnterPressed, event)`.
 pub(crate) fn chat_set_enter_trigger(form: usize, event: usize) {
@@ -713,18 +703,6 @@ pub(crate) fn event_process(event: usize, entity: usize) {
     unsafe { ee_ui::eventobj::ee_ui_event_process(rec, core::ptr::null_mut(), entity as *mut c_void) };
 }
 
-/// `((UIESliderChange*)event)->AddString(0.0f, text)`: the slider change's string for the value 0.
-pub(crate) fn slider_event_add_string(event: usize, text: crate::screens::game_cpp::EeScreensShimText) {
-    // SAFETY: a live slider change event (the caller's); the text's bytes
-    unsafe {
-        if let Some(sc) = ee_ui::slider_change::from_ui_event(event as *mut c_void) {
-            let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            sc.add(0.0, &bytes[..end]);
-        }
-    }
-}
-
 /// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
 /// address) as an `int32_t`.
 pub(crate) fn header_load(header: usize, file: usize) -> i32 {
@@ -922,11 +900,6 @@ pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShim
     question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
 }
 
-/// `static_cast<EEUISCIFormManager*>(form->GetFormManager())` (UIFormManager its first base).
-pub(crate) fn sci_form_manager(form: usize) -> usize {
-    direct::form_call(ui(form), EeUiFormCall::FormManager, 0, 0) as usize
-}
-
 /// `form->SetFormManager(new EEPGSFormManager)` (a Rust-made manager: ee_ui direct.rs).
 pub(crate) fn pgs_new_manager(form: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetFormManager, direct::post_game_manager_new() as isize, 0);
@@ -938,11 +911,6 @@ pub(crate) fn control_delete(control: usize) {
 /// `delete key` (a `UIHotKey*`).
 pub(crate) fn hot_key_delete(key: usize) {
     direct::hot_key_delete(ui(key));
-}
-
-/// `form->SetFormManager(m)`.
-pub(crate) fn sci_form_set_manager(form: usize, m: usize) {
-    direct::form_call(ui(form), EeUiFormCall::SetFormManager, m as isize, 0);
 }
 
 /// `background->Open()` (UIBackground's record is its first base).

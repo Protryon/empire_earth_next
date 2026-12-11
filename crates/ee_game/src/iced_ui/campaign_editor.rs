@@ -14,6 +14,7 @@ use ee_iced::{ButtonSkin, Element, FlatButton, FlatButtonSkin, ProbeWrap, Skinne
 use iced_core::{Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text_input, Space, Stack};
 
+use super::editor_subscreens::scroll::{self as edit_scroll, BarArt, EditScroll, ListScrollCall};
 use super::theme;
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
@@ -91,6 +92,10 @@ pub trait CampaignEditorUiHost {
     fn combo_lines(&mut self, control: u32) -> Vec<String>;
     fn combo_selected(&mut self, control: u32) -> Option<usize>;
     fn is_unlocked(&mut self) -> bool;
+    /// The description box's lines and scroll bar (none where the host has no toolkit box).
+    fn description_scroll(&mut self) -> Option<EditScroll> {
+        None
+    }
 }
 
 /// Immutable snapshot of the Campaign Editor form state.
@@ -102,6 +107,8 @@ pub struct Snapshot {
     pub email: String,
     pub password: String,
     pub description: String,
+    /// The description box's lines and scroll bar as the toolkit's box holds them.
+    pub description_scroll: Option<EditScroll>,
     pub unlocked: bool,
     pub backgrounds: Vec<String>,
     pub selected_background: usize,
@@ -140,6 +147,7 @@ impl Snapshot {
         let email = host.edit_text(CTL_EMAIL_EDIT);
         let password = host.edit_text(CTL_PASSWORD_EDIT);
         let description = host.edit_text(CTL_DESCRIPTION_EDIT);
+        let description_scroll = host.description_scroll();
         let unlocked = host.is_unlocked();
 
         let none_label = tr(host, IDS_NONE);
@@ -171,6 +179,7 @@ impl Snapshot {
             email,
             password,
             description,
+            description_scroll,
             unlocked,
             backgrounds,
             selected_background,
@@ -235,6 +244,8 @@ pub enum Action {
     SelectComboLine { control: u32, line: u32 },
     /// Dispatch a campaign editor screen event through `screens::campaign_editor_ffi::dispatch`.
     Event(u32),
+    /// The description box's scroll bar's input on the toolkit box's bar.
+    DescriptionScroll(ListScrollCall),
 }
 
 /// Messages produced by [`CampaignEditorScreen`] widgets.
@@ -246,6 +257,8 @@ pub enum Message {
     EmailChanged(String),
     PasswordChanged(String),
     DescriptionChanged(String),
+    /// The description box's scroll bar used.
+    DescriptionScroll(ListScrollCall),
     CycleBackground(isize),
     SubmitPassword,
     SelectCampaign(usize),
@@ -343,6 +356,7 @@ impl CampaignEditorScreen {
                 self.snapshot.description = text.clone();
                 vec![Action::SetEditText { control: CTL_DESCRIPTION_EDIT, text }]
             }
+            Message::DescriptionScroll(call) => vec![Action::DescriptionScroll(call)],
             Message::CycleBackground(delta) => {
                 let len = self.snapshot.backgrounds.len();
                 if len == 0 {
@@ -561,13 +575,51 @@ impl CampaignEditorScreen {
             ),
         ));
 
-        // Campaign Description multi-line black box (leaves 20px scrollbar gutter on right matching toolkit)
+        // Campaign Description: the toolkit's multi-line box (`UIEditBox`): its lines as it wrapped them, from its
+        // bar's value, in a black box that leaves the bar's 20 pixels on the right; while the lines overflow the box
+        // widens over them and shows its scroll bar there (`CheckScrollBar`). Typing goes to a transparent input.
         let desc_full = theme::scale_frac_rect([0.5591398, 0.17601043, 0.9892473, 0.5006519], size);
-        let desc_rect = Rectangle { width: (desc_full.width - 20.0).max(1.0), ..desc_full };
-        layers.push(place_rect(
-            desc_rect,
-            theme::bevel_frame(
-                container(ProbeWrap::new(
+        let scroll = self.snapshot.description_scroll.as_ref();
+        let bar_shown = scroll.is_some_and(|s| s.scroll.thumb.is_some());
+        let desc_rect =
+            if bar_shown { desc_full } else { Rectangle { width: (desc_full.width - 20.0).max(1.0), ..desc_full } };
+        let black = |content: Element<'a, Message, R>| -> Element<'a, Message, R> {
+            container(content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::BLACK)),
+                    ..container::Style::default()
+                })
+                .into()
+        };
+        let desc_box: Element<'a, Message, R> = match scroll {
+            Some(es) => {
+                // the toolkit's pitch: its visible lines fill the box's text rectangle (inside the 2-pixel border)
+                let pitch = ((desc_rect.height - 4.0) / es.scroll.shown.max(1) as f32).max(1.0);
+                let shown = es.scroll.window(es.lines.len());
+                let lines = column(es.lines[shown].iter().map(|l| {
+                    iced_widget::text(l.as_str())
+                        .font(input_font)
+                        .size(desc_size)
+                        .line_height(iced_core::text::LineHeight::Absolute(iced_core::Pixels(pitch)))
+                        .color(Color::WHITE)
+                        .into()
+                }));
+                let lines: Element<'a, Message, R> =
+                    container(lines).width(Length::Fill).height(Length::Fill).clip(true).into();
+                let typing = super::editor_subscreens::typing_layer(
+                    lines,
+                    &self.snapshot.description,
+                    desc_size,
+                    desc_rect.height,
+                    Message::DescriptionChanged,
+                    None,
+                );
+                ProbeWrap::new("ce_input_description", &self.snapshot.description, black(typing)).into()
+            }
+            None => black(
+                ProbeWrap::new(
                     "ce_input_description",
                     &self.snapshot.description,
                     text_input("", &self.snapshot.description)
@@ -576,18 +628,31 @@ impl CampaignEditorScreen {
                         .size(desc_size)
                         .padding(0)
                         .style(black_input_style_borderless),
-                ))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color::BLACK)),
-                    ..container::Style::default()
-                })
+                )
                 .into(),
-                2.0,
-                true,
             ),
-        ));
+        };
+        layers.push(place_rect(desc_rect, theme::bevel_frame(desc_box, 2.0, true)));
+        if let Some(es) = scroll.filter(|_| bar_shown) {
+            let (sx, sy) = (size.width / theme::DESIGN.width, sy);
+            let [l, t, r, b] = es.bar.map(|v| v as f32);
+            let art = BarArt {
+                up: &self.assets.controls.scroll_up,
+                thumb: &self.assets.controls.slider.thumb,
+                down: &self.assets.controls.scroll_down,
+            };
+            let (w, h) = ((r - l + 1.0) * sx, (b - t + 1.0) * sy);
+            let bar = edit_scroll::view_bar(
+                art,
+                CTL_DESCRIPTION_EDIT,
+                Some(&es.scroll),
+                (w, h),
+                t,
+                (sx, sy),
+                Message::DescriptionScroll,
+            );
+            layers.push(place_rect(Rectangle { x: l * sx, y: t * sy, width: w, height: h }, bar));
+        }
 
         // Background Image combo box (`alpha = 0.5`, white text, `SkinnedCombo`)
         let bg_rect = theme::scale_frac_rect([0.5591398, 0.10560626, 0.7683284, 0.1303385], size);
