@@ -638,7 +638,7 @@ impl AdminActionKind {
 /// One chat room in the Room List sidebar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WonRoomRow {
-    pub id: u32,
+    pub id: ee_won_lobby::lanview::RoomId,
     pub name: String,
     pub user_count: u16,
     pub max_users: u16,
@@ -1088,7 +1088,7 @@ pub enum WonInternetAction {
     AcceptTou,
     DeclineTou,
     CloseCredits,
-    JoinRoom { room_id: u32, room_name: String },
+    JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },
     HostGame,

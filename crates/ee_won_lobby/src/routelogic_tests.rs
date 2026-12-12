@@ -256,13 +256,26 @@ fn replay(lines: &[String]) {
 fn replays_the_golden() {
     let text = include_str!("golden_routelogic.txt");
     let mut seqs: Vec<Vec<String>> = Vec::new();
+    let mut retired = [0; 2];
     for line in text.lines() {
+        // The iced sidebar replaces RoomDialog. Keep every routing sequence, including
+        // the exact connect, join and leave operations surrounding the two GUI calls.
+        let gui = match line {
+            "op 155 3 0 0 0 0 = 1" | "op 155 3 0 0 0 0 = 0" => Some(0),
+            "op 156 0 0 0 0 0 = 0" => Some(1),
+            _ => None,
+        };
+        if let Some(i) = gui {
+            retired[i] += 1;
+            continue;
+        }
         if line.starts_with("seq ") {
             seqs.push(Vec::new());
         } else {
             seqs.last_mut().unwrap().push(line.to_string());
         }
     }
+    assert_eq!(retired, [24, 17]);
     assert!(seqs.len() > 100, "{} sequences", seqs.len());
     for s in &seqs {
         replay(s);
@@ -360,6 +373,7 @@ fn pending_room_change_cannot_be_replaced_by_another_row_click() {
     let lg = with_script(Box::new(|_, _| panic!("second join reached the host")));
     lg.pending.set(8);
     lg.join_selected_room(8, 45);
+    lg.join_server_room(12);
     assert_eq!(lg.pending.get(), 8);
     lg.pending.set(0);
 }
@@ -604,4 +618,18 @@ fn restriction_rows_are_scoped_to_the_query_room_and_list_kind() {
     lg.remove_restriction(rows[1].key);
     assert_eq!(made(Op::ConnMuteByWonId).len(), 1);
     lg.release_all();
+}
+
+#[test]
+fn server_picker_uses_current_directory_order_and_skips_missing_entries() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ListNum => 3,
+        Op::ListAt => [9, 0, 4][v[0] as usize],
+        _ => 0,
+    }));
+    assert_eq!(lg.available_servers().collect::<Vec<_>>(), [9, 4]);
+    lg.current.set(9);
+    lg.join_server_room(9);
+    assert!(made(Op::RNew).is_empty());
+    lg.current.set(0);
 }

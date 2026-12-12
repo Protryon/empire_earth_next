@@ -98,9 +98,27 @@ impl WonInternetHost for FakeWonInternetHost {
 
 fn sample_rooms() -> Vec<WonRoomRow> {
     vec![
-        WonRoomRow { id: 1, name: "Main Lobby".into(), user_count: 42, max_users: 100, has_password: false },
-        WonRoomRow { id: 2, name: "Clan Wars".into(), user_count: 14, max_users: 64, has_password: true },
-        WonRoomRow { id: 3, name: "Beginners".into(), user_count: 9, max_users: 64, has_password: false },
+        WonRoomRow {
+            id: ee_won_lobby::lanview::RoomId { group: Some(1), ..Default::default() },
+            name: "Main Lobby".into(),
+            user_count: 42,
+            max_users: 100,
+            has_password: false,
+        },
+        WonRoomRow {
+            id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
+            name: "Clan Wars".into(),
+            user_count: 14,
+            max_users: 64,
+            has_password: true,
+        },
+        WonRoomRow {
+            id: ee_won_lobby::lanview::RoomId { group: Some(3), ..Default::default() },
+            name: "Beginners".into(),
+            user_count: 9,
+            max_users: 64,
+            has_password: false,
+        },
     ]
 }
 
@@ -420,7 +438,10 @@ fn room_creation_validation_and_selection() {
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
     assert_eq!(
         s.update(Message::SelectRoom(1)),
-        vec![WonInternetAction::JoinRoom { room_id: 2, room_name: "Clan Wars".into() }]
+        vec![WonInternetAction::JoinRoom {
+            room_id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
+            room_name: "Clan Wars".into()
+        }]
     );
 
     s.update(Message::OpenCreateRoomModal);
@@ -1197,4 +1218,20 @@ fn internet_rows_handle_unreported_capacity_and_pending_ping() {
     assert!(game.is_joinable());
     game.join_allowed = false;
     assert!(!game.is_joinable());
+}
+
+#[test]
+fn room_selection_does_not_follow_a_group_to_another_server() {
+    let mut lobby = sample_lobby_snapshot(true);
+    lobby.selected_room = Some(0);
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    lobby.rooms[0].id.port = 4321;
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(screen.snapshot().selected_room, None);
+    lobby.rooms[0].id.group = None;
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(
+        screen.update(Message::SelectRoom(0)),
+        vec![WonInternetAction::JoinRoom { room_id: lobby.rooms[0].id, room_name: lobby.rooms[0].name.clone() }]
+    );
 }

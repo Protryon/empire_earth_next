@@ -156,7 +156,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_rooms()
             .into_iter()
             .map(|room| won_internet::WonRoomRow {
-                id: room.id.into(),
+                id: room.id,
                 name: room.name,
                 user_count: room.users,
                 max_users: room.capacity,
