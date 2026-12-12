@@ -20,8 +20,6 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
-use crate::buttonobj::{EeUiButton, EeUiButtonCall};
-#[cfg(test)]
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 #[cfg(test)]
@@ -43,12 +41,6 @@ pub enum Kind {
     /// `UIControl`'s base record ([`EeUiControlFields`]).
     #[cfg(test)]
     Control,
-    #[cfg(test)]
-    /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
-    Button,
-    /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
-    #[cfg(test)]
-    Table,
     /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
 }
@@ -345,26 +337,10 @@ pub(crate) fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFie
     Some(read(unsafe { &mut *r }))
 }
 
-#[cfg(test)]
-/// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
-pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiButton>(Kind::Button, control)?;
-    Some(o.call_f(call, a, b, f))
-}
-
 /// One of `UIEntityGroup`'s methods on the group `group`.
 #[cfg(test)]
 pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
-}
-
-// ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
-// control's Rust record, without a lookup check line (a test asks it of controls of every kind)
-
-/// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else `None`.
-#[cfg(test)]
-pub fn radio(control: Cpp) -> Option<crate::buttonobj::ButtonRef> {
-    peek_ref::<EeUiButton>(Kind::Button, control).filter(|b| b.is_radio())
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

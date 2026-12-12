@@ -49,7 +49,6 @@ fn unknown_objects_answer_nothing() {
     assert_eq!(control_call(x, EeUiControlCall::TriggerEvent, 0, 0), 0);
     assert_eq!(control_virtual(x, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]), 0);
     assert!(with_fields(x, |r| r.mId).is_none());
-    assert!(button_call_f(x, EeUiButtonCall::CheckIsChecked, 0, 0, &mut [0.0; 4]).is_none());
     assert_eq!(group_call(x, EeUiEntityGroupCall::Enable, 0), 0);
 }
 
