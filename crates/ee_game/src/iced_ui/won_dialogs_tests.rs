@@ -187,6 +187,12 @@ fn choose_network_adapter_ordering_unknown_fallback_and_selection() {
     // Initial selection matches local_host
     assert_eq!(dlg.selected_address(), 0xC0A8_0105);
 
+    let mut missing = ChooseNetworkAdapterDialog::from_lobby(dlg.adapters.clone(), None);
+    missing.local_host = 7;
+    assert_eq!(missing.selected_address(), 7);
+    let mut unchanged = screen(WonDialog::ChooseNetworkAdapter(missing));
+    assert_eq!(unchanged.update(Message::AdapterConfirm), vec![Action::DismissDialog]);
+
     let mut s = screen(WonDialog::ChooseNetworkAdapter(dlg));
     s.update(Message::AdapterSelect(0));
     assert_eq!(s.update(Message::AdapterConfirm), vec![Action::SelectNetworkAdapter(0)]);

@@ -3,8 +3,7 @@
 //!
 //! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views.
 //! 1. [`DirectConnectDialog`]: IP/Hostname + Port inputs, Recent/Saved IP history with Add/Remove/Select, Connect & Cancel.
-//! 2. [`LanNameDialog`] & [`LanPortDialog`]: LAN player name entry; LAN broadcast port with exact
-//!    `ee_won_lobby::dialogs` validation (`5000..=65535` and not clashing with the active game port).
+//! 2. [`LanNameDialog`] and [`LanPortDialog`] collect the player name and validate the broadcast port.
 //! 3. [`PasswordDialog`] & [`AddFriendDialog`]: Masked password prompt & add-friend username prompt.
 //! 4. [`ChooseNetworkAdapterDialog`]: Selectable adapter list with Default (`0`), local interfaces, and Unknown fallback.
 //! 5. [`ConnectWaitDialog`] (`EELobbyConnectDialog`): Per-player connection status rows, progress bar, Abort Launch & Leave Game.
@@ -34,9 +33,9 @@ pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
 pub const DEFAULT_GAME_PORT: u16 = 33334;
 /// Default WON LAN broadcast port (`ee_won_lobby::prefsobj::EeWonLobbyPrefs::new`: `8585`).
 pub const DEFAULT_LAN_PORT: u16 = 8585;
-/// Minimum allowed LAN broadcast port (`ee_won_lobby::dialogs::lan_port_ok`: `> 4999`).
+/// Minimum allowed LAN broadcast port.
 pub const MIN_LAN_PORT: u16 = 5000;
-/// Maximum allowed LAN broadcast port (`ee_won_lobby::dialogs::lan_port_ok`: `< 65536`).
+/// Maximum allowed LAN broadcast port.
 pub const MAX_LAN_PORT: u16 = 65535;
 
 const MAX_LIST_PROBES: usize = 16;
@@ -444,7 +443,7 @@ impl LanNameDialog {
     }
 }
 
-/// Validation result for [`LanPortDialog`], mirroring `ee_won_lobby::dialogs::lan_port_ok`.
+/// Validation result for [`LanPortDialog`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LanPortError {
     Empty,
@@ -453,15 +452,14 @@ pub enum LanPortError {
     ClashesWithGamePort(u16),
 }
 
-/// Exact port validation matching `ee_won_lobby::dialogs::lan_port_ok(port, game_port)`:
-/// port must be in `5000..=65535` and must not clash with `game_port`.
+/// The LAN broadcast port must be in `5000..=65535` and must not clash with `game_port`.
 pub fn validate_lan_port(port_input: &str, game_port: u16) -> Result<u16, LanPortError> {
     let trimmed = port_input.trim();
     if trimmed.is_empty() {
         return Err(LanPortError::Empty);
     }
     let parsed: i32 = trimmed.parse().map_err(|_| LanPortError::NotANumber)?;
-    if parsed <= 4999 || parsed >= 65536 {
+    if !(i32::from(MIN_LAN_PORT)..=i32::from(MAX_LAN_PORT)).contains(&parsed) {
         return Err(LanPortError::OutOfRange);
     }
     if parsed == i32::from(game_port) {
@@ -604,7 +602,7 @@ impl ChooseNetworkAdapterDialog {
         ChooseNetworkAdapterDialog { adapters, selected, local_host: 0 }
     }
 
-    /// Matches `ee_won_lobby::dialogs::selected_address`: selected adapter's host, or `local_host` if none selected.
+    /// The selected adapter's host, or `local_host` when no adapter is selected.
     pub fn selected_address(&self) -> u32 {
         self.selected.and_then(|i| self.adapters.get(i)).map(|a| a.host).unwrap_or(self.local_host)
     }
@@ -1185,7 +1183,13 @@ impl WonDialogsScreen {
                 Vec::new()
             }
             (WonDialog::ChooseNetworkAdapter(d), Message::AdapterConfirm) => {
-                vec![Action::SelectNetworkAdapter(d.selected_address())]
+                // The saved adapter can be absent from the current discovery
+                // snapshot. Leave it unchanged until the player chooses a row.
+                if d.selected.is_none() {
+                    vec![Action::DismissDialog]
+                } else {
+                    vec![Action::SelectNetworkAdapter(d.selected_address())]
+                }
             }
             (WonDialog::ChooseNetworkAdapter(_), Message::AdapterCancel) => vec![Action::DismissDialog],
 

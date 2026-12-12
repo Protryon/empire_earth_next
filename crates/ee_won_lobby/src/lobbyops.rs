@@ -213,16 +213,12 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
             return Some(0);
         }
         Op::KillPings => return logic_call(L::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        // `LobbyPingGame(g, false)`, `LobbyPingGame(g, true)`, `LobbyQueryGameDetails(g)`: PingGame(g, details, force)
+        // Request a ping, forcing a new one when observers need an update.
         Op::LanPingGame => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 0).map(|_| 0),
         Op::LanPingGameNotify => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 1).map(|_| 0),
-        #[cfg(test)]
-        Op::QueryGameDetails => return logic_call(L::Ping, LC::PingGame, a as isize, 1, 1).map(|_| 0),
         Op::KillFirewallTest => return logic_call(L::Init, LC::InitKillFirewall, 0, 0, 0).map(|_| 0),
         // the staging logic's: a client's leave, a kick from our game, the connection lost
         Op::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a as isize, 0).map(|_| 0),
-        #[cfg(test)]
-        Op::KickClientFromLobby => return staging_call(SC::KickClient, 0, a as isize, 0).map(|_| 0),
         Op::LanGameDisconnected => return staging_call(SC::HandleDisconnect, 0, 0, 1).map(|_| 0),
         // the game's summary appended to the sink `b`, made by the game's model host (LanLogicHost.cpp's
         // GameWriteSummary and WbufSink until R6 WON lobby and network round 42)
@@ -314,19 +310,6 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
         }
         Op::GamePingAndNotify => {
             on(Op::LanPingGameNotify, a);
-            out(Op::LanGameChanged, a, null_mut(), 2, 0);
-            0
-        }
-        #[cfg(test)]
-        Op::GameShowDetails => {
-            on(Op::QueryGameDetails, a);
-            out(Op::GameSetShowDetails, a, null_mut(), 1, 0);
-            out(Op::LanGameChanged, a, null_mut(), 2, 0);
-            0
-        }
-        #[cfg(test)]
-        Op::GameHideDetails => {
-            out(Op::GameSetShowDetails, a, null_mut(), 0, 0);
             out(Op::LanGameChanged, a, null_mut(), 2, 0);
             0
         }

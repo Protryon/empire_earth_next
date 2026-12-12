@@ -10,7 +10,6 @@ pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
 pub(crate) mod chatobj;
-pub(crate) mod dialogs;
 pub(crate) mod dirread;
 pub(crate) mod dlglogic;
 pub mod eegame;

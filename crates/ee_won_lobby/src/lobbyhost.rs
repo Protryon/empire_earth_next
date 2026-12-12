@@ -451,9 +451,6 @@ pub enum EeWonLobbyOp {
     LanReadSummary = 430,
     /// the receive op `a`'s sender address copied to `*(EeWonIpAddr*)b`.
     LanRecvFromAddr,
-    /// a ClientOptionsPopup for `a` (this player's client `b`, room spec `c`).
-    #[cfg(test)]
-    LanClientOptions,
     // R6 WONLobby round 29: the statements of the cases lobbyops.rs answers (each the host's one statement; the
     // ones marked netops are answered over the network objects' Rust in the game)
     /// `st->mJoinOp.get() != NULL`.
@@ -498,12 +495,6 @@ pub enum EeWonLobbyOp {
     NetSetGameInProgress,
     /// `LobbyPingGame(a, true)`.
     LanPingGameNotify,
-    /// `LobbyQueryGameDetails(a)`.
-    #[cfg(test)]
-    QueryGameDetails,
-    /// `g->SetShowDetails(c != 0)`.
-    #[cfg(test)]
-    GameSetShowDetails,
     /// `GetLobbyConfig()`.
     LobbyConfigGet = 623,
     /// `((LobbyConfig*)a)->mAllowJoinGameWithoutPing`.

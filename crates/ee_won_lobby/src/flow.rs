@@ -290,16 +290,6 @@ pub(crate) fn document_bytes(length: usize) -> usize {
     length.saturating_sub(1)
 }
 
-/// `HandleComponentEvent`: 100045 retries, 100025 ignores the current errors and retries; 0 for anything else.
-#[cfg(test)]
-pub(crate) fn init_event(kind: i32) -> i32 {
-    match kind {
-        100045 => 1,
-        100025 => 2,
-        _ => 0,
-    }
-}
-
 /// `ParseCrossPromotion`: the advert document's `link` and `image` lines, read as the original's `strtok` read
 /// them: words split at blanks, tabs, newlines and '=', a `link` or `image` word (any case) takes the rest of its
 /// line (the next run up to a newline, so "link = x" gives "= x"); the document ends at its first NUL. A later line
@@ -455,7 +445,6 @@ mod tests {
         assert_eq!((accept_outcome(false, true), accept_outcome(true, true), accept_outcome(true, false)), (0, 1, 2));
         assert!(tou_saved(0, 5, 4) && !tou_saved(0, 4, 4) && !tou_saved(1, 5, 4));
         assert_eq!((document_bytes(0), document_bytes(1), document_bytes(5)), (0, 0, 4));
-        assert_eq!((init_event(100045), init_event(100025), init_event(1)), (1, 2, 0));
     }
 
     #[test]

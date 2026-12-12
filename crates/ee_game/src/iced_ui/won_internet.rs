@@ -403,7 +403,7 @@ impl Texts {
         }
     }
 
-    /// Skill level `level` (`ee_won_lobby::dialogs::skill_level`, 0 to 4; 0, any level, has no text).
+    /// Skill level from 0 to 4. Level 0 accepts any skill and has no text.
     pub fn skill_level(&self, level: u8) -> &str {
         match level {
             1..=4 => &self.skill_levels[level as usize - 1],
@@ -835,8 +835,7 @@ impl Default for AdminActionForm {
     }
 }
 
-/// Matches `ee_won_lobby::dialogs::create_enabled` (`CreateRoomDialog::CheckInput`):
-/// requires a non-empty room name, and a non-empty password when password protection is enabled.
+/// Creating a room requires a non-empty room name, and a non-empty password when password protection is enabled.
 pub fn check_name_and_password(name: &str, password_required: bool, password: &str) -> Result<(), FormError> {
     if name.trim().is_empty() {
         return Err(FormError::NameRequired);

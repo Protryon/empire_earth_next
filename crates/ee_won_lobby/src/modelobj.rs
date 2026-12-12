@@ -3329,11 +3329,6 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
             set(F::GameInProgress, (c != 0) as isize);
             0
         }
-        #[cfg(test)]
-        O::GameSetShowDetails => {
-            set(F::GameShowDetails, (c != 0) as isize);
-            0
-        }
         // `Held(LobbyGame::CreateGame(g->GetGameType()))`: the model host's factory (or Rust-made in the game), held
         O::GameCreateHeld => m().op(EeWonModelOp::NewGame, m().game().game_type.get() as isize, 0, 0),
         O::PlayerSetReady => {

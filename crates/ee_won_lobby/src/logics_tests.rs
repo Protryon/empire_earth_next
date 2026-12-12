@@ -286,13 +286,11 @@ fn replay_command(lg: &LogicRef, call: u32, a: isize, b: isize, c: isize) -> isi
             return 0;
         }
         45 => {
-            match flow::init_event(a as i32) {
-                2 => lg.ignored.set(lg.ignored.get() | lg.errors.get()),
-                1 => {}
-                _ => {
-                    assert_eq!(a, 7);
-                    return 0;
-                }
+            match a {
+                100025 => lg.ignored.set(lg.ignored.get() | lg.errors.get()),
+                100045 => {}
+                7 => return 0,
+                _ => panic!("unknown archived init event {a}"),
             }
             lg.start(true);
             return 0;

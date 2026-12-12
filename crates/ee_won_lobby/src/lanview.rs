@@ -2246,8 +2246,8 @@ pub struct AdapterRow {
 }
 
 /// `LobbyGetNetAddresses(aList, true)`: this machine's adapters, each its name and address (host order). TEST ONLY:
-/// in the test profile, `EE_TEST_FAKE_ADAPTER=<name>,<a.b.c.d>` adds one adapter after them (the UI fixture's
-/// adapter dialog shows the same rows on every run and machine; tools/harness/lan_game.py sets it for both ends).
+/// In the test profile the LAN harness sets `EE_TEST_FAKE_ADAPTER=<name>,<a.b.c.d>` for both endpoints.
+/// The fixture row supplements the real interfaces, which vary by machine.
 fn adapter_list() -> Vec<(Vec<u8>, u32)> {
     #[allow(unused_mut)]
     let mut list = ee_won_net::ipaddr::local_addresses(true);
