@@ -24,19 +24,24 @@ pub(crate) const STATE_FOCUSED: u32 = 1;
 pub(crate) const STATE_PRESSED: u32 = 2;
 
 /// `kControlTriggerChecked`.
+#[cfg(test)]
 pub(crate) const TRIGGER_CHECKED: u32 = 0x3e9;
 /// `kControlTriggerUnchecked`.
+#[cfg(test)]
 pub(crate) const TRIGGER_UNCHECKED: u32 = 0x3ea;
 /// `kControlTriggerButtonDown`.
 pub(crate) const TRIGGER_BUTTON_DOWN: u32 = 0x3ef;
 /// `kControlTriggerButtonUp`.
 pub(crate) const TRIGGER_BUTTON_UP: u32 = 0x3f0;
 /// `kControlTriggerRightButtonDown`.
+#[cfg(test)]
 pub(crate) const TRIGGER_RIGHT_BUTTON_DOWN: u32 = 0x3f5;
 /// `kControlTriggerRightButtonUp`.
+#[cfg(test)]
 pub(crate) const TRIGGER_RIGHT_BUTTON_UP: u32 = 0x3f6;
 
 /// `kScrollBarWidth`: the check box's and radio button's bitmap column.
+#[cfg(test)]
 pub(crate) const SCROLL_BAR_WIDTH: f32 = 20.0;
 
 /// The sound manager's "no sample" (-1).
@@ -441,6 +446,7 @@ pub fn copy_data(h: &mut impl ButtonHost) -> i32 {
 }
 
 /// `UIDualButton::MouseRButtonDown`.
+#[cfg(test)]
 pub(crate) fn dual_mouse_r_button_down(h: &mut impl ButtonHost) -> i32 {
     h.capture_mouse();
     h.button_down();
@@ -449,6 +455,7 @@ pub(crate) fn dual_mouse_r_button_down(h: &mut impl ButtonHost) -> i32 {
 }
 
 /// `UIDualButton::MouseRButtonUp`: a right release over the button pops it up.
+#[cfg(test)]
 pub(crate) fn dual_mouse_r_button_up(h: &mut impl ButtonHost) -> i32 {
     let at = h.mouse_location();
     h.mouse_move(at);
@@ -520,6 +527,7 @@ pub fn box_rect(rect: &UiRect, scale_bitmap: bool) -> UiRect {
 
 /// `UICheckBox`'s members in their C++ order (from `mTextLabel` on).
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub struct CheckFields {
     /// `UITextLabel*`, C++'s.
     pub text_label: *mut c_void,
@@ -531,6 +539,7 @@ pub struct CheckFields {
 
 /// `UIRadioButton`'s members in their C++ order (from `mOtherNormalBitmap` on).
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub struct RadioFields {
     pub other_normal_bitmap: *mut c_void,
     pub other_pressed_bitmap: *mut c_void,
@@ -543,16 +552,21 @@ pub struct RadioFields {
 }
 
 /// What the check box and the radio button share: a label beside the box.
+#[cfg(test)]
 pub trait LabelHost: ButtonHost {
     /// `mTextLabel->SetText(text, true)`.
+    #[cfg(test)]
     fn label_set_text(&mut self);
     /// `mTextLabel = new UITextLabel(text, font, id, rect, form, 0, index, 0)`.
+    #[cfg(test)]
     fn label_create(&mut self, rect: UiRect);
     /// `mTextLabel->SetLocation(at)`.
+    #[cfg(test)]
     fn label_set_location(&mut self, at: UiPoint);
 }
 
 /// A check box's way back into its C++ object.
+#[cfg(test)]
 pub trait CheckHost: LabelHost {
     /// Reads `UICheckBox`'s record.
     fn load_check(&self) -> CheckFields;
@@ -563,6 +577,7 @@ pub trait CheckHost: LabelHost {
 }
 
 /// A radio button's way back into its C++ object.
+#[cfg(test)]
 pub trait RadioHost: LabelHost {
     /// Reads `UIRadioButton`'s record.
     fn load_radio(&self) -> RadioFields;
@@ -576,12 +591,14 @@ pub trait RadioHost: LabelHost {
     /// The form's control `i` exists and is a radio button.
     fn is_radio(&self, i: i32) -> bool;
     /// That radio button's `mIsChecked`.
+    #[cfg(test)]
     fn radio_checked(&self, i: i32) -> bool;
     /// That radio button's `UnCheck()`.
     fn uncheck_radio(&mut self, i: i32);
 }
 
 /// The label's left edge: after the scaled bitmap (as wide as the box is high) or the 20-pixel column.
+#[cfg(test)]
 fn label_left(rect: &UiRect, border: u32, scale_bitmap: bool) -> f32 {
     if scale_bitmap {
         rect.height() + rect.left + border as f32
@@ -594,6 +611,7 @@ fn label_left(rect: &UiRect, border: u32, scale_bitmap: bool) -> f32 {
 /// the bitmap column. `None` keeps the offset. `float_border`: the check box doubles the thickness as a float, the
 /// radio button as an integer.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN keeps the offset, as the C++'s `height > 20` test
+#[cfg(test)]
 pub(crate) fn label_bitmap_offset(height: f32, border: u32, scale_bitmap: bool, float_border: bool) -> Option<UiPoint> {
     if scale_bitmap || !(height > SCROLL_BAR_WIDTH) {
         return None;
@@ -604,6 +622,7 @@ pub(crate) fn label_bitmap_offset(height: f32, border: u32, scale_bitmap: bool, 
 
 /// `SetLocation`'s label place (check box and radio button); `label` reads the label pointer and the scaling flag
 /// after the move.
+#[cfg(test)]
 fn move_label<H: LabelHost>(h: &mut H, at: UiPoint, label: impl Fn(&H) -> (bool, bool)) {
     h.base_set_location(at);
     let (has_label, scale_bitmap) = label(h);
@@ -617,6 +636,7 @@ fn move_label<H: LabelHost>(h: &mut H, at: UiPoint, label: impl Fn(&H) -> (bool,
 }
 
 /// `UICheckBox::SetChecked`: unless disabled, the check bitmaps and the checked or unchecked trigger.
+#[cfg(test)]
 pub(crate) fn check_set_checked(h: &mut impl CheckHost, checked: bool) {
     let mut c = h.load_check();
     if c.is_disabled {
@@ -630,6 +650,7 @@ pub(crate) fn check_set_checked(h: &mut impl CheckHost, checked: bool) {
 }
 
 /// `UICheckBox::ToggleCheck`.
+#[cfg(test)]
 pub(crate) fn check_toggle(h: &mut impl CheckHost) {
     let c = h.load_check();
     if !c.is_disabled {
@@ -638,6 +659,7 @@ pub(crate) fn check_toggle(h: &mut impl CheckHost) {
 }
 
 /// `UICheckBox::SetDisabled`: a disabled box shows pressed, an enabled one normal.
+#[cfg(test)]
 pub(crate) fn check_set_disabled(h: &mut impl CheckHost, disabled: bool) {
     let mut c = h.load_check();
     c.is_disabled = disabled;
@@ -662,6 +684,7 @@ pub(crate) fn check_set_disabled(h: &mut impl CheckHost, disabled: bool) {
 }
 
 /// `UICheckBox::SetLocation`.
+#[cfg(test)]
 pub(crate) fn check_set_location(h: &mut impl CheckHost, at: UiPoint) {
     move_label(h, at, |h| {
         let c = h.load_check();
@@ -671,6 +694,7 @@ pub(crate) fn check_set_location(h: &mut impl CheckHost, at: UiPoint) {
 
 /// `UICheckBox::SetText` (`text`: the new text's bytes, NUL-terminated): the label's text, or a new label beside the
 /// box; empty text hides the label.
+#[cfg(test)]
 pub(crate) fn check_set_text(h: &mut impl CheckHost, text: &[u8]) {
     let mut c = h.load_check();
     if crate::text::is_empty(text) {
@@ -695,12 +719,14 @@ pub(crate) fn check_set_text(h: &mut impl CheckHost, text: &[u8]) {
 }
 
 /// The check box's mouse and button handlers do nothing while it is disabled.
+#[cfg(test)]
 pub(crate) fn check_enabled(h: &impl CheckHost) -> bool {
     !h.load_check().is_disabled
 }
 
 /// `UIRadioButton::RemoveOtherChecks`: unchecks the first checked radio button among the adjacent radio controls
 /// before, then after, this one.
+#[cfg(test)]
 pub(crate) fn radio_remove_other_checks(h: &mut impl RadioHost) {
     let index = h.load().index as i32;
     let mut i = index.wrapping_sub(1);
@@ -729,6 +755,7 @@ pub(crate) fn radio_remove_other_checks(h: &mut impl RadioHost) {
 
 /// `UIRadioButton::Check`: unchecks the checked neighbour, swaps to the checked bitmaps, a push button stays
 /// pressed, fires the checked trigger.
+#[cfg(test)]
 pub fn radio_check(h: &mut impl RadioHost) {
     if h.load_radio().is_checked {
         return;
@@ -748,6 +775,7 @@ pub fn radio_check(h: &mut impl RadioHost) {
 }
 
 /// `UIRadioButton::UnCheck`: swaps to the unchecked bitmaps, a push button pops up, fires the unchecked trigger.
+#[cfg(test)]
 pub(crate) fn radio_uncheck(h: &mut impl RadioHost) {
     let mut r = h.load_radio();
     if !r.is_checked {
@@ -766,6 +794,7 @@ pub(crate) fn radio_uncheck(h: &mut impl RadioHost) {
 }
 
 /// The start of `UIRadioButton::CopyData`: a checked push button loses its border. Then `UIButton::CopyData`.
+#[cfg(test)]
 pub(crate) fn radio_copy_data(h: &mut impl RadioHost) -> i32 {
     let r = h.load_radio();
     if r.is_checked && r.is_push_button {
@@ -777,6 +806,7 @@ pub(crate) fn radio_copy_data(h: &mut impl RadioHost) -> i32 {
 }
 
 /// `UIRadioButton::MouseLButtonDown`: a checked push button ignores the press.
+#[cfg(test)]
 pub(crate) fn radio_mouse_l_button_down(h: &mut impl RadioHost) -> i32 {
     let r = h.load_radio();
     if !r.is_push_button || !r.is_checked {
@@ -787,6 +817,7 @@ pub(crate) fn radio_mouse_l_button_down(h: &mut impl RadioHost) -> i32 {
 }
 
 /// `UIRadioButton::SetLocation`.
+#[cfg(test)]
 pub(crate) fn radio_set_location(h: &mut impl RadioHost, at: UiPoint) {
     move_label(h, at, |h| {
         let r = h.load_radio();
@@ -796,6 +827,7 @@ pub(crate) fn radio_set_location(h: &mut impl RadioHost, at: UiPoint) {
 
 /// `UIRadioButton::SetText` (as the check box's, with the label reaching the box's right and bottom edges less the
 /// border).
+#[cfg(test)]
 pub(crate) fn radio_set_text(h: &mut impl RadioHost, text: &[u8]) {
     let mut r = h.load_radio();
     if crate::text::is_empty(text) {

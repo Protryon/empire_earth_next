@@ -52,13 +52,6 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     if !lbl.is_empty() {
         return String::from_utf8_lossy(&lbl).into_owned();
     }
-    let btn_lbl = direct::button_text_label(ctl);
-    if !btn_lbl.is_null() {
-        let bl = crate::screens::hud_direct::label_text(btn_lbl);
-        if !bl.is_empty() {
-            return String::from_utf8_lossy(&bl).into_owned();
-        }
-    }
     if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
         use crate::screens::menus::MenuHost;
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
@@ -845,15 +838,10 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 }
 
-/// Control `id` as a detail control of `kind`, if it is shown: its rectangle, text, lines and check.
+/// The effect pane still gets its static labels from the form.
 #[cfg(not(test))]
-fn read_control(
-    form: Cpp,
-    id: u32,
-    kind: editor_triggers::DetailControlKind,
-    centered: bool,
-) -> Option<editor_triggers::DetailControl> {
-    use editor_triggers::{DetailControl, DetailControlKind as K};
+fn read_effect_label(form: Cpp, id: u32) -> Option<editor_triggers::DetailControl> {
+    use editor_triggers::{DetailControl, DetailControlKind};
     let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false) {
         return None;
@@ -863,30 +851,26 @@ fn read_control(
     if rect[2] <= rect[0] || rect[3] <= rect[1] {
         return None;
     }
-    let (text, lines, selected, checked) = match kind {
-        _ => (read_control_text(form, id), Vec::new(), None, false),
-    };
-    let thumb = None;
-    Some(DetailControl { id, kind, rect, text, checked, centered, lines, selected, thumb })
+    Some(DetailControl {
+        id,
+        kind: DetailControlKind::Label,
+        rect,
+        text: read_control_text(form, id),
+        checked: false,
+        centered: false,
+        lines: Vec::new(),
+        selected: None,
+        thumb: None,
+    })
 }
 
 #[cfg(not(test))]
 fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Vec<editor_triggers::DetailControl> {
-    use editor_triggers::{DetailControlKind as K, TriggerSubScreen as Sub};
-
-    let mut out = Vec::new();
-    let mut push = |id: u32, kind: K, centered: bool| out.extend(read_control(form, id, kind, centered));
-
-    match sub {
-        Sub::Effects => {
-            for id in 0x96a..=0x976 {
-                push(id, K::Label, false);
-            }
-        }
-        Sub::Triggers | Sub::Conditions | Sub::Objects | Sub::Areas => {}
+    if sub == editor_triggers::TriggerSubScreen::Effects {
+        (0x96a..=0x976).filter_map(|id| read_effect_label(form, id)).collect()
+    } else {
+        Vec::new()
     }
-
-    out
 }
 
 #[cfg(not(test))]

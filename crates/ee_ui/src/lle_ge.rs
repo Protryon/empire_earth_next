@@ -380,12 +380,6 @@ ops! {
         ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32, 1.0, 0.0, 1.0, false);
         0
     };
-    /// `((UITextLabel*)a)->SetText(*(const UWideString*)b)`.
-    button_label_set_text => |o, a, b, c, d, f| {
-        let text = ee_render::ge::cppobj::wstr_text(b as usize);
-        direct::label_call(a as Cpp, crate::labelobj::EeUiLabelCall::SetText, text as isize, 1);
-        0
-    };
     /// `static_cast<UITextLabel*>(a)->SetText(sUIFormHelpString, true)`.
     form_help_set_text => |o, a, b, c, d, f| {
         let text = with_tl_wstr(&HELP_STRING, |s| ee_base::ustring::ee_uwstring_text(s.rec));

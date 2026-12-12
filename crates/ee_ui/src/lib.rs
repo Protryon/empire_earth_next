@@ -13,6 +13,7 @@
 pub(crate) mod button;
 pub(crate) mod button_variants;
 pub mod buttonobj;
+#[cfg(test)]
 pub mod checkobj;
 pub mod control_make;
 pub mod controlobj;

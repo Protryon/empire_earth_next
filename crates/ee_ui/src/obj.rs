@@ -252,8 +252,10 @@ pub enum EeUiOp {
 
     // ---- the button subclasses (R6 ui round 12): the check box's, radio button's and tri-state box's label (a part)
     /// `new UITextLabel(*(const UWideString*)a, font b, GetId(), f, GetForm(), 0, GetIndex(), 0)` -> the label.
+    #[cfg(test)]
     LabelCreate = 110,
     /// The label `a`'s `SetText(*(const UWideString*)b)` (the public one: it dirties the label).
+    #[cfg(test)]
     LabelSetText = 111,
     /// *Pure*: `((const UWideString*)a)->GetLength()`.
     StringLength = 112,
@@ -265,10 +267,13 @@ pub enum EeUiOp {
     /// `UIControl::SetRectangle(f)` (non-virtual).
     BaseSetRectangle = 115,
     /// The virtual `Check()` (the radio button's; the editor's tabs and tool buttons override it).
+    #[cfg(test)]
     RadioCheck = 116,
     /// The form's control `a`'s virtual `UnCheck()` (a radio button: `RadioOf(a)` answered it).
+    #[cfg(test)]
     RadioUnCheckAt = 117,
     /// *Pure*: the Rust button of the form's control `a`, if it exists and is a radio button (`GetType()`), else 0.
+    #[cfg(test)]
     RadioOf = 118,
     /// *Pure*: the form's `GetControlCount()`.
     ControlCount = 119,
@@ -418,6 +423,7 @@ pub enum EeUiOp {
 
     // ---- UIForm (R6 ui round 16): its controls, groups, backgrounds, hot keys, events and the manager by address
     /// *Pure*: control `a`'s virtual `GetType()`.
+    #[cfg(test)]
     FormCtlType = 200,
     /// *Pure*: control `a`'s `UIEntity::GetType()`.
     FormCtlEntityType = 201,
@@ -435,6 +441,7 @@ pub enum EeUiOp {
     /// *Pure*: control `a`'s virtual `GetTabable()`.
     FormCtlTabable = 207,
     /// *Pure*: radio button `a`'s `GetIsChecked()`.
+    #[cfg(test)]
     FormCtlChecked = 208,
     /// *Pure*: control `a`'s virtual `GetIMEEnabled()`.
     FormCtlImeEnabled = 209,
@@ -881,7 +888,6 @@ pub enum EeUiOp {
     /// are its other virtuals on the record's host).
     CtlTabbedTo = 534,
     /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
-    #[cfg(test)]
     #[cfg(test)]
     CtlDrawCopiedBg = 535,
     /// The virtual `DrawBorder(f, a)` -> its result.

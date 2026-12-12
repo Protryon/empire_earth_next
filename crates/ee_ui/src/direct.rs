@@ -390,10 +390,6 @@ pub fn button_virtual_up(control: Cpp) {
     }
 }
 
-/// The button's attached `UITextLabel*` (`GetTextLabel()`), or null if none / not a button.
-pub fn button_text_label(control: Cpp) -> Cpp {
-    get_ref::<EeUiButton>(Kind::Button, control).map_or(core::ptr::null_mut(), |b| b.label())
-}
 /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
 pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
     label_call_f(control, call, a, b, &mut buf())
@@ -552,22 +548,9 @@ pub fn hot_key_copy(form: usize, source: crate::hotkey::HotKey) -> crate::hotkey
 // control's Rust record, without a lookup check line (a test asks it of controls of every kind)
 
 /// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else `None`.
+#[cfg(test)]
 pub fn radio(control: Cpp) -> Option<crate::buttonobj::ButtonRef> {
     peek_ref::<EeUiButton>(Kind::Button, control).filter(|b| b.is_radio())
-}
-
-/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
-pub fn is_radio(control: Cpp) -> bool {
-    radio(control).is_some()
-}
-
-/// `dynamic_cast<UIBitmap*>(control) != NULL`: the control type only `UIBitmap`'s constructor gives.
-pub fn is_bitmap(control: Cpp) -> bool {
-    peek_ref::<ControlRecord>(Kind::Control, control).is_some_and(|r| {
-        // SAFETY: a live control record
-        let ty = unsafe { (*(r.fields as *const EeUiControlFields)).mControlType };
-        ty == crate::ids::UIControlType::kControlTypeBitmap as u32
-    })
 }
 
 /// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.

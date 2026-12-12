@@ -19,6 +19,7 @@ use crate::button::{self, ScrollButtonHost};
 use crate::button_variants::{self, BlinkFields};
 use crate::buttonobj::{Btn, EeUiButton, EeUiButtonCall, Sub};
 use crate::obj::EeUiOp as Op;
+#[cfg(test)]
 use crate::rect::UiRect;
 
 /// The scroll arrow's delay before repeating and its repeat period (milliseconds).
@@ -40,6 +41,7 @@ pub(crate) struct ScrollFields {
 
 /// `UIScalableButton`'s members: the normal, focused and pressed source rectangles and the copied one.
 #[derive(Clone, Copy, Debug)]
+#[cfg(test)]
 pub(crate) struct ScalableFields {
     pub rects: [UiRect; 3],
     pub copied: UiRect,
@@ -126,6 +128,7 @@ impl EeUiButton {
         button::copy_data(&mut Btn::new(self)) as isize
     }
 
+    #[cfg(test)]
     fn scalable(&self) -> Option<ScalableFields> {
         match *self.sub.borrow() {
             Sub::Scalable(x) => Some(x),
@@ -134,6 +137,7 @@ impl EeUiButton {
     }
 
     /// `UIScalableButton::CopyData`: the state's source rectangle copied, then `UIButton::CopyData`.
+    #[cfg(test)]
     fn scalable_copy_data(&self) -> isize {
         if let Some(mut x) = self.scalable() {
             let f = self.fields();
@@ -202,7 +206,7 @@ impl EeUiButton {
     }
 
     /// The variants' inward calls ([`EeUiButtonCall`] from 95 on).
-    pub(crate) fn call_variant(&self, call: EeUiButtonCall, a: isize, b: isize, f: [f32; 4]) -> isize {
+    pub(crate) fn call_variant(&self, call: EeUiButtonCall, a: isize, b: isize, _f: [f32; 4]) -> isize {
         type C = EeUiButtonCall;
         let mut h = Btn::new(self);
         match call {
@@ -233,7 +237,9 @@ impl EeUiButton {
             C::BlinkSetIsBlinking => self.set_is_blinking(a != 0),
             C::BlinkIsBlinking => return self.blink().is_some_and(|b| b.f.is_blinking) as isize,
             C::BlinkCopyData => return self.blink_copy_data(),
+            #[cfg(test)]
             C::ScalableInit => {
+                let f = _f;
                 let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
                 let empty = ScalableFields { rects: [UiRect::default(); 3], copied: UiRect::default() };
                 let mut x = self.scalable().unwrap_or(empty);
@@ -242,6 +248,7 @@ impl EeUiButton {
                 }
                 *self.sub.borrow_mut() = Sub::Scalable(x);
             }
+            #[cfg(test)]
             C::ScalableCopyData => return self.scalable_copy_data(),
             #[cfg(test)]
             C::ScalableDrawPolygons => return self.scalable_draw_polygons(),

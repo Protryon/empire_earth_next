@@ -199,10 +199,6 @@ pub(crate) fn post_viewport(mut rect: [f32; 4], show: bool) {
 
 impl SeeHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        // three pointers (the host's p[0], p[1], p[2]), four integers, four floats; the toolkit's ops in Rust first
-        if let Some(r) = crate::screens::editor_direct::see(op, p) {
-            return r;
-        }
         use crate::screens::editor_tabsx as tabsx;
         if let Some(r) = tabsx::see(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::seex, op, p, i, f) {
             return r;

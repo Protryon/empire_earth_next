@@ -143,6 +143,7 @@ pub enum EeUiFormCall {
     SetMouseOverControl = 65,
     UpdateHelpText = 66,
     /// `CheckedRadioButton(a)` -> the index.
+    #[cfg(test)]
     CheckedRadioButton = 67,
     #[cfg(test)]
     AddCopyDirtyRectangle = 68,
@@ -1469,6 +1470,7 @@ impl EeUiForm {
             C::SetMouseCaptured => self.with(|s| s.mouse_captured = a),
             C::SetMouseOverControl => self.set_mouse_over_control(a),
             C::UpdateHelpText => self.update_help_text(a != 0),
+            #[cfg(test)]
             C::CheckedRadioButton => {
                 let mut i = a as i32;
                 form::checked_radio_button(&Life(self), &mut i);
@@ -1814,9 +1816,11 @@ impl FormHost for Life<'_> {
     fn exists(&self, i: i32) -> bool {
         self.0.control(i) != 0
     }
+    #[cfg(test)]
     fn kind(&self, i: i32) -> u32 {
         self.0.op(Op::FormCtlType, self.0.control(i), 0) as u32
     }
+    #[cfg(test)]
     fn checked(&self, i: i32) -> bool {
         self.0.op(Op::FormCtlChecked, self.0.control(i), 0) != 0
     }

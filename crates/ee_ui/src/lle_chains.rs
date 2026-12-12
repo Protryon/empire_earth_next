@@ -576,16 +576,6 @@ ops! {
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 
-// ---- the controls' own non-virtual members (the controls table's setters, the radio
-// button's bitmaps): each the inward call of its C++ forwarder, on the Rust object direct.rs finds
-
-/// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
-fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
-        return 0;
-    };
-    o.call_f(call, a, b, &mut v)
-}
 /// One of `UIListBox`'s methods with the floats `v`.
 fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::list(c) else {
@@ -602,13 +592,10 @@ fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v
     // SAFETY: a live label
     unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::labelobj::EeUiLabelCall as Lb;
 use crate::listobj::EeUiListCall as Ls;
 
 ops! {
-    /// `static_cast<UIRadioButton*>(a)->GetIsChecked()`.
-    form_ctl_checked => |o, a, b, f| bl(button(p(a), Bt::RadioIsChecked, 0, 0, [0.0; 4]));
     /// `static_cast<UITextLabel*>(a)->GetFitRectToText()`.
     form_label_fit => |o, a, b, f| bl(label(p(a), Lb::FitRectToText, 0, 0, [0.0; 4]));
 }
@@ -704,22 +691,6 @@ ops! {
     slider_change_range => |o, a, b, f| {
         direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);
         0
-    };
-    /// `((UIRadioButton*)s)->Check()`.
-    button_radio_check => |o, a, b, f| {
-        direct::button_call(o, Bt::RadioCheck, 0, 0);
-        0
-    };
-    /// `((UIRadioButton*)s->GetForm()->GetControl(a))->UnCheck()`.
-    button_radio_un_check_at => |o, a, b, f| {
-        let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-        let ctl = direct::control(form, a as u32);
-        direct::button_call(ctl, Bt::RadioUnCheck, 0, 0);
-        0
-    };
-    /// `((UIControl*)a)->GetType()`.
-    form_ctl_type => |o, a, b, f| {
-        direct::with_fields(p(a), |r| r.mControlType as isize).unwrap_or(0)
     };
 }
 

@@ -381,18 +381,6 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 
 // ---------------------------------------------------------------------------------------------- the map tab's host
 
-// --------------------------------------------------------------------------------------- the editor events' host
-
-/// The editor events' host ops on the toolkit answered in Rust (`ee_screenscpp_see`,
-/// `Scenario Editor/EEUIFSETRBPaintType.cpp`; p0 the control or the form). `None`: the C++ host's.
-pub fn see(op: u32, p: [usize; 3]) -> Option<i32> {
-    use crate::screens::editor_events::*;
-    let c = p[0] as Cpp;
-    Some(match op {
-        _ => return None,
-    })
-}
-
 // ------------------------------------------------------------------------------------------ the editor form's host
 
 /// The editor form's host ops on the toolkit answered in Rust (`ee_screenscpp_sefm`,

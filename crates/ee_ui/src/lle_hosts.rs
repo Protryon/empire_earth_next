@@ -262,19 +262,6 @@ fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize,
     0
 }
 
-/// `RadioOf`: the Rust button of the form's control `a` when it is a radio button, else 0 (the C++'s
-/// `GetType() == kControlTypeRadioButton` test: only `UIRadioButton` answers it, and only its record is a radio's).
-#[cfg(not(test))]
-fn button_radio_of(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
-    let form = crate::direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-    let ctl = crate::direct::control(form, a as u32);
-    if crate::direct::is_radio(ctl) {
-        ctl as isize
-    } else {
-        0
-    }
-}
-
 macro_rules! hosts {
     ($( $(#[$m:meta])* $name:ident => [$($t:expr),*]; )*) => {$(
         $(#[$m])*
@@ -768,8 +755,7 @@ pub(crate) use fields::{
     set_right_down as control_set_right_down,
 };
 
-/// Controls used to build other controls, including the
-/// list, the scroll bars of an edit box, a list and a label, the scroll bar's slider and arrows, the button's label.
+/// Input controls built from parts, including scroll bars, arrow buttons and sliders.
 /// Each was a C++ `new` of a toolkit class with its owner's id, form and index; each is now the controls table's
 /// maker of the class ([`crate::direct::make`]) over the same arguments.
 #[cfg(not(test))]
@@ -821,14 +807,7 @@ pub(crate) mod makers {
         scroll_bar(o, f[0], f[1], f[2]) as isize
     }
 
-    /// The button `o`'s label: `new UITextLabel(*text a, font b, id, UIObjHost::Rect(f), form, 0, index, 0)`.
-    pub(crate) fn button_label_create(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
-        let mut m = part(o, K::TextLabel, host_rect(f), 0);
-        (m.text, m.font) = (a, b);
-        direct::make(&m) as isize
-    }
-
-    /// The scroll bar `o`'s slider: `new UISlider(id, UIObjHost::Rect(f), style a, form, index, border b)`.
+    /// Make the scroll bar slider with its orientation and border.
     pub(crate) fn bar_create_slider(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: &mut [f32]) -> isize {
         let mut m = part(o, K::Slider, host_rect(f), b as u32);
         m.style = a as i32;
