@@ -1238,7 +1238,6 @@ fn shell_text(control: usize, which: u32) -> *mut ee_render::ge::smallobj::EeGeT
         }
         K::ShellCombo => direct::combo_ge_text(c) as usize,
         K::ShellList => direct::list(c).map_or(0, |list| list.text(0)),
-        K::ShellEdit => direct::edit_call(c, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as usize,
         _ => 0,
     };
     if ge_text_cpp == 0 {

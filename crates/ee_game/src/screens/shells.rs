@@ -2,7 +2,7 @@
 //!
 //! The toolkit's C++ calls a control's virtuals (`MouseLButtonUp`, `ButtonUp`, `ChangeSelection`, ...); a game class
 //! was a C++ subclass for its overrides. Now one C++ shell per toolkit base (`ee/EEUIShell.h`: `EEUIShellButton`,
-//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`, `EEUIShellEdit`, `EEUIShellSlider`) holds a
+//! `EEUIShellRadio`, `EEUIShellCheck`, `EEUIShellCombo`, `EEUIShellList`, `EEUIShellSlider`) holds a
 //! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
 //! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
 //! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's
@@ -66,8 +66,6 @@ pub const EE_SCREENS_SV_CHANGE_SELECTION: u32 = 20;
 pub const EE_SCREENS_SV_CHANGE_SELECTION_INDEX: u32 = 21;
 /// A slider's `ChangeRange(a)`.
 pub const EE_SCREENS_SV_CHANGE_RANGE: u32 = 22;
-/// An edit box's `ProcessEnterKey()`.
-pub const EE_SCREENS_SV_PROCESS_ENTER: u32 = 23;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `DrawBackground(f[0..4])`, `RelayoutForm(f[0..4])`,
 /// `SetHelpTextPopupLocation()`, `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
 /// `SetRectangle(f[0..4])` (and the common `CopyData`, `DrawPolygons`, `DrawTextA`, `UpdateKeyboard`); rectangles as

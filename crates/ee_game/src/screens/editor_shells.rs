@@ -36,7 +36,6 @@ pub(crate) const RADIO: u32 = 1;
 pub(crate) const CHECK: u32 = 2;
 pub(crate) const COMBO: u32 = 3;
 pub(crate) const LIST: u32 = 4;
-pub(crate) const EDIT: u32 = 5;
 pub(crate) const SLIDER: u32 = 6;
 pub(crate) const CONTROL: u32 = 7;
 
