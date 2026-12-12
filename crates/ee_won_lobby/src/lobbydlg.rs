@@ -1339,7 +1339,7 @@ impl EeWonLobbyDlg {
 
     /// The dialog's answer as its own controls hold it, after a run that gave `result` (the lobby logic's asked
     /// dialogs, `logicshell.rs`'s `ask`; an external UI answers with its own): the inputs the logic reads after the
-    /// run, in order. LanName, LanPort, Password, AddFriend: the input; DirectConnect: the name and the address;
+    /// run, in order.
     /// CreateGame: the name, the password (empty unless its radio is checked), ask to join and invite only ("1" or
     /// "0") and the skill combo's selection.
     pub(crate) fn answer(&self, result: i32) -> crate::lanview::DialogAnswer {
@@ -1350,8 +1350,6 @@ impl EeWonLobbyDlg {
         };
         let checked = |i: usize| if self.flag(i, Op::ButtonIsChecked) { "1" } else { "0" }.to_owned();
         let inputs = match self.kind {
-            K::LanName | K::LanPort | K::Password | K::AddFriend => vec![text(S_INPUT)],
-            K::DirectConnect => vec![text(S_INPUT), text(DC_ADDRESS)],
             K::CreateGame => {
                 let password =
                     if self.flag(CG_PASSWORD_RADIO, Op::ButtonIsChecked) { text(CG_PASSWORD) } else { String::new() };
@@ -1599,8 +1597,8 @@ impl EeWonLobbyDlg {
     fn delete_selected_file(&self) -> bool {
         if ee_won_net::cppnet::bound() {
             let id = self.id as isize;
-            crate::gameprv::ask_file_delete(Box::new(move |result| {
-                if result as isize == DIALOG_OK {
+            crate::gameprv::ask_file_delete(Box::new(move |yes| {
+                if yes {
                     if let Some(dialog) = lookup(id) {
                         dialog.delete_file_now();
                     }
@@ -1655,27 +1653,6 @@ impl EeWonLobbyDlg {
         }
         self.op(Op::ListSetSel, list, index as isize, 1);
         true
-    }
-
-    /// ChooseNetworkAdapterDialog: the rows' adapters (their hosts, 0 the default row) in the list's order and the
-    /// selected row.
-    pub(crate) fn adapter_rows(&self) -> (Vec<u32>, Option<usize>) {
-        if self.kind != EeWonLobbyDlgKind::ChooseAdapter {
-            return (Vec::new(), None);
-        }
-        let items = self.list_items(AD_LIST);
-        let hosts = items.iter().map(|&i| self.op(Op::AdapterHost, i, 0, 0) as u32).collect();
-        let selected = self.list_selected(AD_LIST, &items);
-        (hosts, selected)
-    }
-
-    /// ChooseNetworkAdapterDialog: the row of adapter `host` selected (Activate then reads it).
-    pub(crate) fn adapter_select(&self, host: u32) -> bool {
-        let (hosts, _) = self.adapter_rows();
-        match hosts.iter().position(|&h| h == host) {
-            Some(index) => self.list_select(AD_LIST, index),
-            None => false,
-        }
     }
 
     /// EELobbyConnectDialog: its lines' slots and images, in the list's order.

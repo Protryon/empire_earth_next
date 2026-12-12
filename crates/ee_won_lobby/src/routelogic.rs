@@ -1101,10 +1101,7 @@ impl EeWonRouteLogic {
             return then(self, yes);
         }
         let me = self.me();
-        crate::lobbyops::begin_yes_no(
-            res(t) | res(d) << 16,
-            Box::new(move |result| then(&me, result as isize == DIALOG_OK)),
-        );
+        crate::lobbyops::begin_yes_no(res(t) | res(d) << 16, Box::new(move |yes| then(&me, yes)));
     }
     /// `LobbyLeaveGame(true)`: the game left, asked first; `then` gets whether it was left (false on a No).
     fn leave_then(&self, then: impl FnOnce(&EeWonRouteLogic, bool) + Send + 'static) {

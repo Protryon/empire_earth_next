@@ -167,6 +167,12 @@ fn click(window: u64, x: i64, y: i64) {
 /// The command's verdict and optional deferred modal action (run after `POSTED` is cleared so modal loops accept polls).
 fn run_command(command: &str, root: u64, manager: u64, window: u64, modal: u64) -> (&'static str, Option<i64>) {
     let (op, a, b) = lobby_command(command);
+    // A model prompt has no toolkit component. A click on the root would reach the covered screen.
+    if ee_won_lobby::lanview::model_dialog_active()
+        && matches!(op.as_str(), "wonclick" | "wonactivate" | "wonclickat" | "wonkey" | "wonselect")
+    {
+        return ("lobby-rejected", None);
+    }
     let scope = if manager != 0 && modal != 0 { modal } else { root };
     match op.as_str() {
         "wonclick" | "wonactivate" => {
@@ -336,7 +342,7 @@ pub fn work() {
         go(Op::FxLobbyScreenType, 0, &[]) as i32,
         flag(Op::FxLobbyOnLan, 1),
         flag(Op::FxLobbyOnLogin, 1),
-        if modal_now != 0 { 1 } else { 0 },
+        u8::from(modal_now != 0 || ee_won_lobby::lanview::model_dialog_active()),
         if game != 0 { 1 } else { 0 },
         flag(Op::FxGameIsHost, game),
         if game != 0 { go(Op::FxGameClientCount, game, &[]) as i32 } else { 0 },

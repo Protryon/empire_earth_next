@@ -10,12 +10,12 @@ use crate::eegame::{EeWonEeGameCall, EeWonEeGameOp};
 use crate::flow::save_tou;
 use crate::gameprv::{
     self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_broadcast_event,
-    ee_won_lobby_broadcast_lobby_event, ee_won_lobby_dispatch_event, ee_won_lobby_do_error_dialog, ee_won_lobby_exit,
-    ee_won_lobby_game_screen_type, ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen,
-    ee_won_lobby_open_rust_popup, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root,
-    ee_won_lobby_root_window, ee_won_lobby_send_event_to, ee_won_lobby_set_client_ignored,
-    ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen, ee_won_lobby_show_lobby_tab,
-    ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes,
+    ee_won_lobby_broadcast_lobby_event, ee_won_lobby_dispatch_event, ee_won_lobby_exit, ee_won_lobby_game_screen_type,
+    ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_open_rust_popup,
+    ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root, ee_won_lobby_root_window,
+    ee_won_lobby_send_event_to, ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen,
+    ee_won_lobby_show_lan_screen, ee_won_lobby_show_lobby_tab, ee_won_lobby_show_login_page,
+    ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
@@ -701,7 +701,7 @@ pub(crate) fn game_routing_host(
             0
         }
         O::ErrorDialog => {
-            ee_won_lobby_do_error_dialog(resource::string_slot(a as usize) as *const c_void, b as i32);
+            show_lobby_error(a as usize, b as i32);
             0
         }
         O::AuthContext => ee_won_lobby_auth_context() as isize,
@@ -1080,20 +1080,11 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::GameShowStatus => {
             let sd = modelbuf::game_call(a, EeWonModelBufCall::StatusString, (in_c as i16) as isize, 0, 0);
-            let title = resource::string_slot(EeWonLobbyRes::GameStagingLogic_JoinGameErrorTitle_String as usize);
-            // the box shown, not waited for (P3-6 step 2): its text given back once it has ended
-            match crate::lobbyprv::dialog_logic() {
-                Some(d) => d.begin_error(
-                    title,
-                    std::ptr::from_ref(&sd).expose_provenance() as isize,
-                    Box::new(move || {
-                        rc(false, sd);
-                    }),
-                ),
-                None => {
-                    rc(false, sd);
-                }
+            if let Some(logic) = crate::lobbyprv::dialog_logic() {
+                let title = resource::string_data(EeWonLobbyRes::GameStagingLogic_JoinGameErrorTitle_String as usize);
+                logic.begin_notice(crate::lanview::LobbyDialog::message(title, sd), true, Box::new(|| {}));
             }
+            rc(false, sd);
             0
         }
         O::GameDirectConnect => {
@@ -1411,7 +1402,7 @@ pub(crate) fn game_lobbycpp_host(
             0
         }
         O::ErrorDialogRow => {
-            ee_won_lobby_do_error_dialog(resource::string_slot(in_c as usize) as *const c_void, in_d as i32);
+            show_lobby_error(in_c as usize, in_d as i32);
             0
         }
         O::LanBroadcastAddrAssign => {

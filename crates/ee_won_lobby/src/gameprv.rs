@@ -207,11 +207,11 @@ pub(crate) fn clear_init_failed() {
 /// on the game's window manager with the failure dialog begun in it; the dialog's end exits the loop, and the loop's
 /// end runs `on_end` (at once without a manager).
 pub(crate) fn begin_failure_dialog(window: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
-    if let Err(on_end) = gamewin::begin_loop(on_end) {
+    if let Err(on_end) = crate::lobbyrun::begin(on_end) {
         return on_end(0);
     }
-    if gamewin::begin_dialog(window, failure_dialog() as isize, Box::new(|_| gamewin::exit_loop())).is_err() {
-        gamewin::exit_loop();
+    if gamewin::begin_dialog(window, failure_dialog() as isize, Box::new(|_| crate::lobbyrun::exit())).is_err() {
+        crate::lobbyrun::exit();
     }
 }
 
@@ -1258,50 +1258,30 @@ pub(crate) fn ee_won_lobby_do_dialog(dialog: *mut c_void) -> i32 {
     lobbyprv::dlg_call(EeWonDlgLogicCall::DoDialog, dialog as isize, 0, 0).map_or(-1, |r| r as i32)
 }
 
-/// `LobbyDoErrorDialog(title, status)` (`title` is a `const GUIString*`): the status box with the status's text,
-/// shown, not waited for (P3-6 step 2); its text given back once it has ended.
-pub(crate) fn ee_won_lobby_do_error_dialog(title: *const c_void, status: i32) {
+/// `LobbyDoErrorDialog(title, status)` uses the title resource row and the status text,
+/// copied to the model before its temporary status text is released.
+pub(crate) fn show_lobby_error(title_row: usize, status: i32) {
     if !has_prv() {
         return;
     }
-    let text = crate::lobbytext::ee_won_lobby_status_string(status) as isize;
-    let Some(d) = lobbyprv::dialog_logic() else {
-        rc(false, text);
-        return;
-    };
-    // the box reads the text's slot as it is set up
-    let slot = std::ptr::from_ref(&text).expose_provenance() as isize;
-    d.begin_status(
-        title.expose_provenance() as isize,
-        slot,
-        false,
-        Box::new(move || {
-            rc(false, text);
-        }),
-    );
+    let Some(logic) = lobbyprv::dialog_logic() else { return };
+    let text = crate::lobbytext::status_string(status);
+    let dialog = crate::lanview::LobbyDialog::message(resource::string_data(title_row), text);
+    rc(false, text);
+    logic.begin_notice(dialog, false, Box::new(|| {}));
 }
 
 /// The file dialog's delete question (`LobbyMessageBoxYesNo` of its title and details, with the warning sound)
 /// without the nested loop: `then` gets its result once it has ended (a No without a lobby). An external UI draws it
 /// as the lobby's YesNo over the file dialog.
-pub(crate) fn ask_file_delete(then: ee_won_gui::wmobj::DialogEnd) {
-    let title = crate::eeresource::named(c"gEELobbyFileDialog_DeleteTitle");
-    let details = crate::eeresource::named(c"gEELobbyFileDialog_DeleteDetails");
-    let shown = crate::lanview::push_dialog_texts(
-        crate::lanview::LobbyDialogKind::YesNo,
-        crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteTitle"),
-        crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteDetails"),
-    );
-    let end: ee_won_gui::wmobj::DialogEnd = Box::new(move |result| {
-        drop(shown);
-        then(result);
-    });
-    match lobbyprv::dialog_logic() {
-        Some(d) => {
-            d.begin_ok_cancel(title.expose_provenance() as isize, details.expose_provenance() as isize, true, true, end)
-        }
-        None => end(100002),
-    }
+pub(crate) fn ask_file_delete(then: Box<dyn FnOnce(bool) + Send>) {
+    let Some(logic) = lobbyprv::dialog_logic() else { return then(false) };
+    let dialog = crate::lanview::LobbyDialog {
+        kind: crate::lanview::LobbyDialogKind::YesNo,
+        title: crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteTitle"),
+        details: crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteDetails"),
+    };
+    logic.begin_question(dialog, then);
 }
 
 /// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.

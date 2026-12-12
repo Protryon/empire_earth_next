@@ -3,6 +3,7 @@
 
 use ee_base::plat_ui::event::{PlatInputEvent, PlatKeyData, PlatMouseData, PlatTextData};
 use ee_iced::events::{self, KeyInput, TextInput};
+use ee_won_lobby::lobbyrun;
 
 use super::super::{won_dialogs, won_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
@@ -25,26 +26,32 @@ pub struct PumpedEvent<'a> {
 
 /// The lobby driver's pass, from the game's pump while the lobby's window manager is driven: the iced screens
 /// pumped (the screen stack chosen, its actions run, its frame drawn by the normal frame), the pump's `event`
-/// offered to them, then the lobby's window manager over the event they did not take (`gamewin::drive`).
+/// offered to them, then the lobby's window manager over the event they did not take (`lobbyrun::dispatch`).
 pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
     use ee_won_lobby::lanview::LobbyDialogKind;
     super::super::pump_begin();
+    let model = ee_won_lobby::lanview::model_dialog_active();
     let depth = ee_won_lobby::lanview::dialog_depth();
     let internet_dialog = matches!(
         ee_won_lobby::lanview::active_dialog().map(|d| d.kind),
         Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
     );
     let won_dialogs_on = ScreenId::WonDialogs.is_enabled() || (internet_dialog && ScreenId::WonInternet.is_enabled());
-    if !(won_dialogs_on && depth > 0) && lobby_covered() && lobby_modal_open() {
+    if !(model || (won_dialogs_on && depth > 0)) && lobby_covered() && lobbyrun::modal_open() {
         super::super::mailbox(|m| m.stack.clear());
     }
-    let rest = event.filter(|e| !offer_lobby(e)).map(|e| ee_won_gui::platwm::EeWonPlatEvent::of_input(e.input, e.text));
-    ee_won_gui::gamewin::drive(rest);
-}
-
-/// The lobby's window manager has a modal dialog up (UI thread).
-fn lobby_modal_open() -> bool {
-    ee_won_gui::gamewin::modal_open()
+    let rest = event
+        .filter(|e| {
+            if model && super::dialog_input(e.input.event_type) {
+                if super::super::mailbox(|m| m.stack.last() == Some(&ScreenId::WonDialogs)) {
+                    offer_lobby(e);
+                }
+                return false;
+            }
+            !offer_lobby(e)
+        })
+        .map(|e| (e.input, e.text));
+    lobbyrun::dispatch(rest, lobby_covered());
 }
 
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
@@ -56,8 +63,9 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
         let internet_dialog =
             matches!(dlg.as_ref().map(|d| d.kind), Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
         LobbyState {
-            modal: lobby_modal_open(),
+            modal: lobbyrun::modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
+            model_dialog: ee_won_lobby::lanview::model_dialog_active(),
             internet_dialog,
             // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
             in_game: ee_won_lobby::lanview::in_staging(),
@@ -383,8 +391,6 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         won_dialogs::Action::SubmitPassword(password) => {
             ee_won_lobby::lanview::submit_password(&password);
         }
-        // the adapter dialog's Activate: its row selected in the lobby's list, the dialog ended with OK (the lobby
-        // then takes the selected adapter)
         won_dialogs::Action::SelectNetworkAdapter(host) => {
             ee_won_lobby::lanview::activate_adapter(host);
         }

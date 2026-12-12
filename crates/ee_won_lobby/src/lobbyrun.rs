@@ -184,13 +184,15 @@ fn game_run_op(o: Op, a: isize) -> Option<isize> {
 /// `WindowRunFailureDialog` are a driver's world's ops only.
 fn game_window_op(o: Op, a: isize) -> Option<isize> {
     use ee_won_gui::gamewin::made;
-    use ee_won_gui::wmobj::EeWonWmCall as W;
     if !ee_won_core::game::is_game() {
         return None;
     }
     Some(match o {
         Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
-        Op::ExitMessageLoop => made::call(a, W::ExitMessageLoop, 0, 0),
+        Op::ExitMessageLoop => {
+            exit();
+            0
+        }
         Op::WindowVisible => made::window_visible(a) as isize,
         _ => return None,
     })
@@ -206,8 +208,71 @@ pub(crate) fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: i
     call(run, a, &op)
 }
 
+// The lobby owns its run and its continuation. The remaining toolkit queue handles timers,
+// posted network events and dialogs. It has no loop or completion callback of its own.
+struct Run {
+    queue: ee_won_gui::wmobj::Dispatch,
+    ended: Box<dyn FnOnce(i32) + Send>,
+}
+
+static ACTIVE: std::sync::Mutex<Option<Run>> = std::sync::Mutex::new(None);
+
+fn active() -> std::sync::MutexGuard<'static, Option<Run>> {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the game pump should route input through the lobby, including the launch dialog.
+pub fn driving() -> bool {
+    active().is_some()
+}
+
+/// A toolkit modal covers the lobby and needs its own input and frame, unless an iced
+/// dialog owns the prompt at the top of the stack.
+pub fn modal_open() -> bool {
+    ee_won_gui::gamewin::modal_open()
+}
+
+pub(crate) fn begin(ended: Box<dyn FnOnce(i32) + Send>) -> Result<(), Box<dyn FnOnce(i32) + Send>> {
+    use ee_won_gui::gamewin::{ee_won_wm_default, made};
+    if driving() {
+        return Err(ended);
+    }
+    let wm = made::wm_obj(ee_won_wm_default() as isize);
+    let Some(queue) = wm.and_then(|wm| wm.begin_dispatch()) else { return Err(ended) };
+    *active() = Some(Run { queue, ended });
+    Ok(())
+}
+
+pub(crate) fn exit() {
+    if let Some(run) = active().as_ref() {
+        run.queue.exit();
+    }
+}
+
+/// Dispatch one pass of the game's pump. The screen stack has already handled its own input.
+pub fn dispatch(
+    event: Option<(&ee_base::plat_ui::event::PlatInputEvent, &ee_base::plat_ui::event::PlatTextData)>,
+    covered: bool,
+) {
+    use ee_won_gui::gamewin::{ee_won_wm_default, made};
+    let event = event.map(|(input, text)| ee_won_gui::platwm::EeWonPlatEvent::of_input(input, text));
+    made::dispatch(ee_won_wm_default() as isize, event, covered);
+    finish_pass();
+}
+
+fn finish_pass() {
+    let (run, result) = {
+        let mut slot = active();
+        let Some(result) = slot.as_ref().and_then(|r| r.queue.result()) else { return };
+        (slot.take().unwrap(), result)
+    };
+    // Release the old manager and the lock first. The continuation may begin another run.
+    drop(run.queue);
+    (run.ended)(result);
+}
+
 /// `LobbyRun()` in the game, driven from the game's pump instead of run (P3-6 step 3): the run's state set as
-/// `LobbyRun` sets it and the lobby's message loop begun (`gamewin::begin_loop`), or, for a lobby whose init failed,
+/// `LobbyRun` sets it and the lobby's message loop begun ([`begin`]), or, for a lobby whose init failed,
 /// its failure dialog begun; `then` gets the run's status once the loop is exited (`LobbyRun`'s result: the lobby's
 /// status, 0 without a lobby, after the failure dialog or without the lobby's window).
 pub fn begin_game_run(then: Box<dyn FnOnce(isize) + Send>) {
@@ -227,10 +292,11 @@ pub fn begin_game_run(then: Box<dyn FnOnce(isize) + Send>) {
     set(F::RunMode, 1);
     set(F::Suspended, 0);
     let ended = Box::new(move |_| {
+        crate::lanview::cancel_input_dialogs();
         let has_data = game_run_op(Op::HasData, 0).unwrap_or(0) != 0;
         then(if has_data { get(F::LobbyStatus) as i32 as isize } else { 0 });
     });
-    if let Err(ended) = ee_won_gui::gamewin::begin_loop(ended) {
+    if let Err(ended) = begin(ended) {
         // no lobby window (MessageLoop's -1): the run over at once, as LobbyRun after its loop
         ended(-1);
     }
@@ -245,6 +311,32 @@ pub fn game_run(run: EeWonRunCall) -> isize {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn the_lobby_releases_the_queue_before_running_its_continuation() {
+        let wm = ee_won_gui::wmobj::WmRef::new(std::ptr::null_mut(), None);
+        wm.add_window(1);
+        let queue = wm.begin_dispatch().unwrap();
+        let next = wm.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        *active() = Some(Run {
+            queue,
+            ended: Box::new(move |result| {
+                assert!(!driving());
+                assert!(next.begin_dispatch().is_some());
+                tx.send(result).unwrap();
+            }),
+        });
+        finish_pass();
+        assert!(driving());
+        assert!(rx.try_recv().is_err());
+        exit();
+        assert!(driving());
+        finish_pass();
+        assert!(!driving());
+        assert_eq!(rx.try_recv(), Ok(0));
+        wm.release_all();
+    }
 
     fn run(c: EeWonRunCall, a: isize, answer: &dyn Fn(Op) -> isize) -> (isize, Vec<String>) {
         let log = RefCell::new(Vec::new());

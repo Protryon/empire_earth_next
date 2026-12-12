@@ -466,12 +466,8 @@ pub mod game {
     /// lobby), shown, not waited for (P3-6 step 2): its caller goes on while it is up.
     pub fn message_box(title: isize, text: isize) {
         let Some(d) = crate::lobbyprv::dialog_logic() else { return };
-        // readable by an external view (iced WonDialogs draws the lobby's boxes) while it is up
-        let read =
-            |g| crate::lobbytext::units(crate::lobbytext::of(g)).into_iter().filter_map(char::from_u32).collect();
-        let shown =
-            crate::lanview::push_dialog_texts(crate::lanview::LobbyDialogKind::MessageBox, read(title), read(text));
-        d.begin_error(title, text, Box::new(move || drop(shown)));
+        let dialog = crate::lanview::LobbyDialog::message(crate::lobbytext::of(title), crate::lobbytext::of(text));
+        d.begin_notice(dialog, true, Box::new(|| {}));
     }
 
     /// `EE_LOBBY_STRING(name)`: the EE lobby string's `GUIString` address.

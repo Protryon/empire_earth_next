@@ -26,7 +26,7 @@ pub struct EeWonPlatLoopFns {
 #[derive(Clone, Copy)]
 pub enum EeWonPlatEventSource {
     Platform,
-    Given(Option<EeWonPlatEvent>),
+    Given { event: Option<EeWonPlatEvent>, covered: bool },
 }
 
 /// The game's forward function (`SetEventForward`): the platform events the lobby does not consume.
@@ -90,7 +90,7 @@ pub(crate) unsafe fn ee_won_plat_wm_next_event(
         |e, t| match source {
             // SAFETY: the contract
             EeWonPlatEventSource::Platform => (unsafe { (f.wait)(std::ptr::from_mut(e).cast(), t) }) != 0,
-            EeWonPlatEventSource::Given(given) => given.map(|g| *e = g).is_some(),
+            EeWonPlatEventSource::Given { event, .. } => event.map(|g| *e = g).is_some(),
         },
         |e| m.handle_event(e),
         |e| {
@@ -108,7 +108,9 @@ pub(crate) unsafe fn ee_won_plat_wm_next_event(
             wm.call(EeWonWmCall::ProcessEvents, 0, 0, 0, 0);
         },
         || {
-            m.call(C::PaintAndComposite, 0, 0);
+            if !matches!(source, EeWonPlatEventSource::Given { covered: true, .. }) {
+                m.call(C::PaintAndComposite, 0, 0);
+            }
         },
     )
 }

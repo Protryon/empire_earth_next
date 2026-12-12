@@ -591,11 +591,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// `GetWONStatusString` for the C++ (WONLobbyCore.h's inline): a text with one reference.
-pub(crate) fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
-    status_string(status) as *mut EeWonGstr
-}
-
 /// The item text's bytes ItemText gave (`sDlgItemText`: valid until the next).
 static ITEM_BYTES: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
@@ -769,13 +764,11 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
             set_parser_input(a, b);
             0
         }
-        // (the routing dialogs' slots: 0 add friend, 1 admin action, 3 create room, 5 password)
+        // (the routing dialogs' slots: 1 admin action, 3 create room)
         R::DialogText => gstring_new(match a {
             1 => dialog_input(logic, 3, 0)?,
             2 => input_text(dlg_call(logic_dialog(logic, 3), C::GetPassword, 0, 0, 0)?),
-            3 => dialog_input(logic, 5, 0)?,
             4 => dialog_input(logic, 1, 2)?,
-            5 => dialog_input(logic, 0, 0)?,
             _ => return None,
         }),
         R::TextLength => len(of(a)),
