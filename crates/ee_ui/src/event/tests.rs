@@ -1,5 +1,5 @@
 //! `UIEvent` against the real C++ (`golden_bg.txt`, its `ctlevents`, `formevents` and `init` cases): the scratch
-//! driver of `background_table/tests.rs` fed the unmodified `UIEvent.cpp` 100 control-events and 100 form-events
+//! driver of `replay_file.rs` fed the unmodified `UIEvent.cpp` 100 control-events and 100 form-events
 //! files of up to 9 random 116-byte records (negative event ids, owners that are NULL slots or unknown forms, a read
 //! failing part way, the count read failing) over a fake controls array and a fake manager whose `GetFormByID` is a
 //! trace line, then printed every owner's events; and 100 random `Initialize`/`Uninitialize` sequences over an event
@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use super::*;
-use crate::background_table::tests::{unhex, FakeFile};
+use crate::replay_file::{unhex, FakeFile};
 
 const GOLDEN: &str = include_str!("../golden_bg.txt");
 

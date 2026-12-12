@@ -239,8 +239,8 @@ pub(crate) fn md_send_rally(rec: usize, x: f32, y: f32, kind: i64, flag: i64) {
     let first = id_of(complex_of(fc(rec).o.mFirst as usize));
     send(M::kMessageSetRallyGoal, &[point(x, y), long(kind), first, V::integer(flag as u8 as i64)]);
 }
-pub(crate) fn md_in_game_view(rec: usize, x: f32, y: f32) -> bool {
-    crate::screens::hud_bodies_ffi::ee_screens_mfb_in_game_view(form(rec) as usize, x, y)
+pub(crate) fn md_in_game_view(_rec: usize, x: f32, y: f32) -> bool {
+    crate::screens::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
 }
 
 // ---- the unit hack's (EEUIFMGUnitHack.cpp)
@@ -417,8 +417,8 @@ pub(crate) fn mm_form_ui_state_clear(map: usize) {
 pub(crate) fn ev_end_cinematic() {
     send(M::kMessageEndCinematic, &[V::float(r::g_fields().mSavedGameSpeed)]);
 }
-pub(crate) fn send_saved_group_select(group: u32, add: bool) {
-    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(add as i64)]);
+pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
+    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
 }
 pub(crate) fn send_saved_group_add_selection(group: u32) {
     send(M::kMessageSavedGroupAddSelection, &[V::integer(group as i64)]);
@@ -555,15 +555,6 @@ pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
 }
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
     crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
-}
-pub(crate) fn button_cell_u(b: usize) -> f32 {
-    button(b).members.mCellU
-}
-pub(crate) fn button_cell_v(b: usize) -> f32 {
-    button(b).members.mCellV
-}
-pub(crate) fn button_texture(b: usize) -> usize {
-    button(b).members.mTexture as usize
 }
 
 // ---- the events, the players, the mini map's flare, the texts

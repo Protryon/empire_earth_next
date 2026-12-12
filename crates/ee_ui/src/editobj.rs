@@ -342,12 +342,14 @@ impl ImeHost for Underlines<'_> {
     fn draw_line(&mut self, start: UiPoint, end: UiPoint) -> i32 {
         let o = self.o;
         let mut f = [start.x, start.y, end.x, end.y];
-        crate::draw2d::line_set_points(o.underline, f, || o.host.op_f(Op::LineSetPoints, o.underline, 0, 0, 0, &mut f));
+        crate::geometry::line_set_points(o.underline, f, || {
+            o.host.op_f(Op::LineSetPoints, o.underline, 0, 0, 0, &mut f)
+        });
         let mut c = color_buf(o.copied_ime_color.get());
-        crate::draw2d::line_set_color(o.underline, [c[0], c[1], c[2]], || {
+        crate::geometry::line_set_color(o.underline, [c[0], c[1], c[2]], || {
             o.host.op_f(Op::LineSetColor, o.underline, 0, 0, 0, &mut c)
         });
-        crate::draw2d::line(o.underline, || o.op(Op::LineDraw, o.underline, 0)) as i32
+        o.op(Op::LineDraw, o.underline, 0) as i32
     }
 }
 
@@ -535,11 +537,11 @@ impl EeUiEdit {
                 let at = self.run(|e| e.location_from_index(e.s.f.caret_index as u32, e.s.f.caret_line));
                 let height = self.op(Op::TextFontHeight, self.text, 0) as i32;
                 let mut p = [at.x, at.y, at.x, at.y + height as f32];
-                crate::draw2d::line_set_points(self.cursor, p, || {
+                crate::geometry::line_set_points(self.cursor, p, || {
                     self.host.op_f(Op::LineSetPoints, self.cursor, 0, 0, 0, &mut p)
                 });
                 let mut c = color_buf(self.cursor_color.get());
-                crate::draw2d::line_set_color(self.cursor, [c[0], c[1], c[2]], || {
+                crate::geometry::line_set_color(self.cursor, [c[0], c[1], c[2]], || {
                     self.host.op_f(Op::LineSetColor, self.cursor, 0, 0, 0, &mut c)
                 });
             }
@@ -616,7 +618,7 @@ impl EeUiEdit {
         self.op(Op::TextCopy, self.copied_text, self.text);
         if f.is_text_selected {
             let mut c = color_buf(self.selected_bg.get());
-            crate::draw2d::rhombus_set_color(self.rhombus, [c[0], c[1], c[2]], || {
+            crate::geometry::rhombus_set_color(self.rhombus, [c[0], c[1], c[2]], || {
                 self.host.op_f(Op::RhombusSetColor, self.rhombus, 0, 0, 0, &mut c)
             });
             let lens: Vec<u32> = self.display.borrow().iter().map(|l| char_len(&Platform, l) as u32).collect();
@@ -687,7 +689,7 @@ impl EeUiEdit {
                 };
                 let (from, to) = edit_draw::selection_span(&s, i, len);
                 let r = self.selected_text_rect(i, from, to);
-                crate::draw2d::rhombus_set_rect(self.rhombus, r, || {
+                crate::geometry::rhombus_set_rect(self.rhombus, r, || {
                     self.host.op_rect(Op::RhombusSetRect, self.rhombus, 0, r)
                 });
                 result = self.op(Op::RhombusDraw, self.rhombus, 0);
@@ -711,7 +713,7 @@ impl EeUiEdit {
             result = edit_draw::ime_underlines(&mut u, &m, &tr, height, result as i32) as isize;
         }
         if f.copied_cursor_on {
-            result = crate::draw2d::line(self.cursor, || self.op(Op::LineDraw, self.cursor, 0));
+            result = self.op(Op::LineDraw, self.cursor, 0);
         }
         result
     }

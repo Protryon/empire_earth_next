@@ -53,7 +53,7 @@ pub(crate) struct HudModel {
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
-    pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
@@ -104,11 +104,10 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
-#[cfg(not(test))]
-pub(crate) fn record_saved_group(group: u32, occupied: bool) {
+pub(crate) fn record_saved_group(group: u32, value: crate::screens::shells_saved::SavedGroup) {
     super::mailbox::mailbox(|m| {
         if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
-            *slot = occupied;
+            *slot = value;
         }
     });
 }
@@ -269,7 +268,43 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
     super::mailbox::mailbox(|m| m.hud.set_queue_count(slot, count));
 }
 
+/// Input may arrive before the first snapshot. Both paths share one immutable layout.
+#[cfg(not(test))]
+pub(super) fn layout(m: &mut super::mailbox::Mailbox) -> &std::sync::Arc<super::hud::Form11Db> {
+    m.hud_db.get_or_insert_with(|| {
+        super::hud::Form11Db::load_from_root(std::path::Path::new("."))
+            .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
+            .into()
+    })
+}
+
+/// Form 11 fills the window and uses inclusive right and bottom edges.
+#[cfg(not(test))]
+pub(super) fn form_size() -> (f32, f32) {
+    (
+        crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
+        crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
+    )
+}
+
+#[cfg(not(test))]
+pub(crate) fn unit_info_contains(x: f32, y: f32) -> bool {
+    let size = form_size();
+    super::mailbox::mailbox(|m| {
+        let db = layout(m).clone();
+        m.hud.unit_info_contains(&db, size, x, y)
+    })
+}
+
 impl HudModel {
+    fn unit_info_contains(&self, db: &super::hud::Form11Db, size: (f32, f32), x: f32, y: f32) -> bool {
+        let Some(bg) = db.backgrounds.iter().find(|bg| bg.id == super::hud::BG_UNIT_INFO_TRANSLUCENT) else {
+            return false;
+        };
+        let [left, top, right, bottom] = super::hud::layout_pixels(bg.rect_frac, size);
+        self.background_visible(bg) && x >= left && x <= right && y >= top && y <= bottom
+    }
+
     /// Turning blinking on shows the button. Turning it off preserves its explicit display mode.
     fn set_blink(&mut self, index: u32, blinking: bool, now: u64) {
         if !blinking {
@@ -355,6 +390,11 @@ impl HudModel {
     }
 
     pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
+        if let Some(group) =
+            slot.checked_sub(super::hud::CTL_CONTROL_GROUP_FIRST).and_then(|g| self.saved_groups.get(g as usize))
+        {
+            return Some(CommandFace { icon_id: group.icon_id, ..Default::default() });
+        }
         self.commands.get(&slot).copied()
     }
 

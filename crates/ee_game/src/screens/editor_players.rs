@@ -245,9 +245,8 @@ pub const EE_SCREENS_SEPL_OP_LIST_CLEAR: u32 = 60;
 pub const EE_SCREENS_SEPL_OP_LINE_COUNT: u32 = 61;
 /// -> the edit box p0's first line as `atoi` reads it.
 pub const EE_SCREENS_SEPL_OP_EDIT_ATOI: u32 = 62;
-/// The control p0 given one screen event (`EECreateScreenEvent(i0)`) on the triggers of the bits i1 (checked,
-/// unchecked, selection changed).
-pub const EE_SCREENS_SEPL_OP_SCREEN_EVENT: u32 = 63;
+/// The instructions edit p0 routes Enter to screen event i0.
+pub const EE_SCREENS_SEPL_OP_ENTER_EVENT: u32 = 63;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
 /// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;

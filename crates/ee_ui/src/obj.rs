@@ -562,8 +562,10 @@ pub enum EeUiOp {
     /// The manager's `AddDirtyRectangle(f, this)`.
     FormManagerAddDirty = 278,
     /// The manager's `StopMusic()`.
+    #[cfg(test)]
     FormMusicStop = 279,
     /// The manager's `StartMusic(UWideString((const char*)a))` (the goldens trace the bytes' hash).
+    #[cfg(test)]
     FormMusicStart = 280,
     /// The manager's `CreateFormEvent(a)` -> the event.
     #[cfg(test)]
@@ -699,16 +701,22 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrVirtUpdateMouse = 441,
     /// The sound manager's `Stop(instance a, false)`.
+    #[cfg(test)]
     MgrSoundStop = 442,
     /// The sound manager's `Unload(a)`.
+    #[cfg(test)]
     MgrSoundUnload = 443,
     /// The sound manager's `Load(name a, 0, 1)` -> the id (-1: failed).
+    #[cfg(test)]
     MgrSoundLoad = 444,
     /// The sound manager's `PlayAndReturnReferencedNode(a, f[0], 0, 1, true, NULL)` -> the instance.
+    #[cfg(test)]
     MgrSoundPlay = 445,
     /// The sound manager's `SetSoundParameters(instance a, f[0], 0, 1)`.
+    #[cfg(test)]
     MgrSoundParameters = 446,
     /// Sound instance `a`'s `Reference()` (`b` 0) or `Dereference()` (1).
+    #[cfg(test)]
     MgrInstanceRef = 447,
 
     // ---- UIControlsTable (R6 ui round 18, tableobj.rs): `d` is the manager where the op needs one
@@ -895,22 +903,6 @@ pub enum EeUiOp {
     /// *Pure*: the form's `GetFadeOpacity()` in f[0].
     BgFormFade = 562,
 
-    // ---- the background table (R6 ui round 20, bgtableobj.rs): on the file (Create) or the manager
-    // (CreateBackgrounds); an entry is its record's address
-    /// `new UIBackgroundTable` with the record at a and the texture file name b -> the entry.
-    BgtNew = 590,
-    /// `delete` entry `a`.
-    BgtDelete = 591,
-    /// *Pure*: the manager's `GetFormByID(a)`.
-    BgtForm = 592,
-    /// *Pure*: the manager's `GetUITextureBitDepth()`.
-    BgtTextureDepth = 593,
-    /// Entry `a`'s background on form `b` with the description at `c` (`CreateBackgrounds`' switch).
-    BgtMake = 594,
-    /// *Pure*: entry `a`'s `GetHasAlpha()`.
-    BgtEntryAlpha = 595,
-    /// *Pure*: entry `a`'s `GetFormID()`.
-    BgtEntryFormId = 596,
     /// The file's `Open(kFileAccessRead)`.
     BgtFileOpen = 597,
     /// The file's count read -> its result, the count's bits in f[0].
@@ -1110,10 +1102,6 @@ impl EeUiOp {
                 | BgTextureSize
                 | BgFormRect
                 | BgFormFade
-                | BgtForm
-                | BgtTextureDepth
-                | BgtEntryAlpha
-                | BgtEntryFormId
                 | GrpIsButton
                 | GrpShown
                 | GrpOnCurrentForm

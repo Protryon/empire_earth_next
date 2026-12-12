@@ -66,18 +66,12 @@ fn scaled_bitmap_copies_the_texture_and_coordinates() {
 }
 
 #[test]
-fn events_and_instances_pick_by_b() {
+fn events_pick_by_b() {
     let mut fake = Fake::default();
     let mut f = [0.0; 4];
     run(&mut fake, Op::FormEventCall, [3, 1, 0, 0], &mut f);
     run(&mut fake, Op::FormEventCall, [3, 0, 0, 0], &mut f);
-    run(&mut fake, Op::MgrInstanceRef, [4, 0, 0, 0], &mut f);
-    run(&mut fake, Op::MgrInstanceRef, [4, 1, 0, 0], &mut f);
-    assert_eq!(
-        fake.calls(),
-        "event_dereference(3)\nevent_reference(3)\n\
-         instance_reference(4)\ninstance_dereference(4)"
-    );
+    assert_eq!(fake.calls(), "event_dereference(3)\nevent_reference(3)");
 }
 
 #[test]
@@ -130,9 +124,9 @@ fn event_host_counts_owners_and_adds() {
 }
 
 #[test]
-fn database_loads_six_tables_in_order() {
+fn database_loads_five_tables_in_order() {
     let mut fake = Fake::default();
-    for _ in 0..6 {
+    for _ in 0..5 {
         fake.out("db_find", 0x60);
     }
     load_database(&mut fake, 1, 2, 3);
@@ -141,7 +135,6 @@ fn database_loads_six_tables_in_order() {
         calls,
         "db_find(2, 3, \"DB\\\\dbuifonts.dat\", out)\ndb_fonts(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_forms(96, 1)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuiback.dat\", out)\ndb_backgrounds(96)\ndb_create_backgrounds(1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrols.dat\", out)\ndb_controls(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrolevents.dat\", out)\ndb_control_events(96)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
@@ -164,5 +157,5 @@ fn database_failures_are_verified_at_the_original_lines() {
 fn removes_database_tables_in_order() {
     let mut fake = Fake::default();
     remove_database(&mut fake);
-    assert_eq!(fake.calls(), "db_remove_controls()\ndb_remove_backgrounds()\ndb_remove_fonts()");
+    assert_eq!(fake.calls(), "db_remove_controls()\ndb_remove_fonts()");
 }

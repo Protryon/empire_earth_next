@@ -16,7 +16,6 @@ use core::ffi::{c_char, c_void};
 
 use ee_base::plat_core::string::{PlatMbsCmp, PlatMbsInc, PlatMbsNInc};
 use ee_base::ustring::ee_uwstring_assign_text;
-use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
@@ -345,8 +344,6 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_BACKGROUND => {
-            let bg = direct::form_call(form, EeUiFormCall::BackgroundById, a as u32 as isize, 0) as Cpp;
-            direct::background_call(bg, EeUiBgCall::SetVisibility, (b != 0) as isize, 0);
             crate::iced_ui::hud_model::record_background(a as u32, b != 0);
             0
         }

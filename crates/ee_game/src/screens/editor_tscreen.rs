@@ -77,11 +77,23 @@ fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4]
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
+    pub chat: std::sync::Arc<[u8]>,
     pub name: std::sync::Arc<[u8]>,
     pub description: std::sync::Arc<[u8]>,
 }
 
 impl TriggerDraft {
+    /// The chat condition uses a single-line edit with a 255-character limit.
+    pub fn set_chat(&mut self, text: &[u8]) {
+        self.chat = Self::chat_line(text).into();
+    }
+
+    pub fn chat_line(text: &[u8]) -> &[u8] {
+        use ee_base::plat_ui::text::{Mbcs, Platform};
+        let line = text.split(|b| matches!(b, 0 | b'\r' | b'\n')).next().unwrap_or_default();
+        &line[..Platform.ninc(line, 0, 255)]
+    }
+
     pub fn set(&mut self, description: bool, text: &[u8]) {
         let text = text.split(|&b| b == 0).next().unwrap_or_default();
         if description {

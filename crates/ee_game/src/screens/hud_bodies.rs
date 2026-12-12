@@ -1,5 +1,5 @@
 //! The HUD classes' remaining multi-statement C++ bodies in Rust over one-statement shims (UI lane round 12):
-//! `EEUIFMainGame`'s destructor, `CreateGroup` and `IsInGameView`; `EEUIBUpgrade`'s constructor body and its draw,
+//! `EEUIFMainGame`'s destructor and `CreateGroup`; `EEUIBUpgrade`'s constructor body and its draw,
 //! dirty, mouse-over and press overrides; `EECBUIListBox`'s constructor body, `AppendStringArray` and `CopyData`. Each
 //! C++ member is now one forward; the order of the calls is the original's.
 
@@ -14,16 +14,6 @@ pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: 
     if index == 0 {
         c.mfb_group_main(form);
     }
-}
-
-/// `EEUIFMainGame::IsInGameView(point)`: in the game view and not under the visible unit information panel.
-pub(crate) fn main_in_game_view<C: Cpp + ?Sized>(c: &mut C, form: usize, x: f32, y: f32) -> bool {
-    let mut outside = true;
-    let info = c.mfb_unit_info(form);
-    if info != 0 && c.mfb_background_visible(info) {
-        outside = !c.mfb_background_contains(info, x, y);
-    }
-    c.mfb_view_contains(x, y) && outside
 }
 
 /// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the error section destroyed, the six
@@ -120,17 +110,12 @@ mod tests {
     use crate::screens::game_cpp::Fake;
 
     #[test]
-    fn the_groups_and_the_game_view() {
+    fn the_groups() {
         let mut fake = Fake::default();
         main_create_group(&mut fake, 9, 0);
         main_create_group(&mut fake, 9, 5);
         main_create_group(&mut fake, 9, 6);
         assert_eq!(fake.calls(), "mfb_group_main(9)");
-        let mut fake = Fake::default();
-        fake.answer("mfb_unit_info", &[30, 0]).answer("mfb_background_visible", &[1]);
-        fake.answer("mfb_background_contains", &[1]).answer("mfb_view_contains", &[1, 1]);
-        assert!(!main_in_game_view(&mut fake, 9, 1.0, 2.0));
-        assert!(main_in_game_view(&mut fake, 9, 1.0, 2.0));
     }
 
     #[test]

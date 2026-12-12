@@ -662,6 +662,14 @@ impl EeUiForm {
     pub fn activate(&self) {
         let music = self.with(|s| s.music.clone());
         if music.len() > 1 {
+            #[cfg(not(test))]
+            {
+                let manager = self.with(|s| s.manager) as crate::direct::Cpp;
+                let sound =
+                    crate::direct::manager_call(manager, crate::managerobj::EeUiManagerCall::SoundManager, 0, 0, 0);
+                ee_audio::sound::menu_music::select(sound as usize, &music[..music.len() - 1]);
+            }
+            #[cfg(test)]
             if &music[..music.len() - 1] == b"none" {
                 self.op(Op::FormMusicStop, 0, 0);
             } else {
@@ -817,10 +825,10 @@ impl EeUiForm {
                 let r = form_state::tool_tip_shadow(&self.ctl_rect(popup));
                 let rh = self.op(Op::RhombusCreate, 0, 0);
                 self.op(Op::FormRhombusLabelColor, rh, popup);
-                crate::draw2d::rhombus_set_opacity(rh, SHADOW_OPACITY, || {
+                crate::geometry::rhombus_set_opacity(rh, SHADOW_OPACITY, || {
                     self.host.op_f(Op::RhombusSetOpacity, rh, 0, 0, 0, &mut [SHADOW_OPACITY, 0.0, 0.0, 0.0])
                 });
-                crate::draw2d::rhombus_set_rect(rh, r, || self.op_rect(Op::RhombusSetRect, rh, r));
+                crate::geometry::rhombus_set_rect(rh, r, || self.op_rect(Op::RhombusSetRect, rh, r));
                 self.op(Op::FormRhombusDraw, rh, 0);
                 self.op(Op::RhombusDelete, rh, 0);
             }
@@ -884,15 +892,15 @@ impl EeUiForm {
         r.bottom += 1.0;
         let (u0, v0) = (r.left / w, r.top / h);
         let (u1, v1) = (r.right / w, r.bottom / h);
-        crate::draw2d::bitmap_set_location(bitmap, location.x, location.y, || {
+        crate::geometry::bitmap_set_location(bitmap, location.x, location.y, || {
             self.host.op_point(Op::BitmapSetLocation, bitmap, location)
         });
         let (sx, sy) = (r.width() / w, r.height() / h);
-        crate::draw2d::bitmap_set_scale(bitmap, sx, sy, || {
+        crate::geometry::bitmap_set_scale(bitmap, sx, sy, || {
             self.host.op_f(Op::BitmapSetScale, bitmap, 0, 0, 0, &mut [sx, sy, 0.0, 0.0])
         });
         self.host.op_f(Op::FormBitmapSetTexCoords, bitmap, 0, 0, 0, &mut [u0, v0, u1, v1]);
-        crate::draw2d::bitmap(bitmap, || self.op(Op::FormBitmapDraw, bitmap, 0))
+        self.op(Op::FormBitmapDraw, bitmap, 0)
     }
 
     pub fn draw_clipped_text(&self, r: UiRect, text: isize, control: isize) -> isize {

@@ -240,7 +240,6 @@ pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
     use crate::screens::shells::{EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_SET_SELECTION};
     use crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS;
-    use crate::screens::shells_saved::{EE_SCREENS_SH_SG_PLAY, EE_SCREENS_SH_SG_PLAYER};
     let c = ui(c);
     Some(match op {
         EE_SCREENS_SH_SET_SELECTION => {
@@ -255,11 +254,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Op
             mouse_set_bounds(f[0], f[1], f[2], f[3]);
             0
         }
-        EE_SCREENS_SH_SG_PLAY => {
-            crate::screens::civ_direct::cbh_sound_play(a as u32);
-            0
-        }
-        EE_SCREENS_SH_SG_PLAYER => crate::screens::es_direct::current_player() as i64,
         _ => return None,
     })
 }
@@ -635,36 +629,9 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
     }
 }
 
-// ---- the backgrounds (their toolkit records), the fonts (their ee_render objects behind the reference count)
-
-pub(crate) fn sb_background_set_visible(b: usize, visible: bool) {
-    bg_call(b, Bg::SetVisibility, visible as isize, 0, 0);
-}
-pub(crate) fn mfb_background_visible(b: usize) -> bool {
-    // SAFETY: the live background's record
-    unsafe { (*bg(b)).mIsVisible }
-}
-/// `GetRectangle().Contains(GE2DPoint(x, y))` (edges included).
-pub(crate) fn mfb_background_contains(b: usize, x: f32, y: f32) -> bool {
-    // SAFETY: the live background's record
-    let r = unsafe { (*bg(b)).mRectangle };
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
 fn rec_form(rec: usize) -> Cpp {
     // SAFETY: the host's live call record
     unsafe { (*(rec as *const FormCallHead)).o.mForm as Cpp }
-}
-/// The main game form's `GetBackgroundByID(id)`.
-pub(crate) fn mf_background(rec: usize, id: u32) -> usize {
-    direct::form_call(rec_form(rec), ee_ui::formobj::EeUiFormCall::BackgroundById, id as isize, 0) as usize
-}
-/// `mUnitInfoBackground = GetBackgroundByID(0x64)`.
-pub(crate) fn mf_unit_info_background(rec: usize) {
-    let b = mf_background(rec, 0x64);
-    let form = rec_form(rec) as usize;
-    with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| {
-        r.mUnitInfoBackground = b as *mut c_void
-    });
 }
 /// A `GEFont*`'s Rust font.
 fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {

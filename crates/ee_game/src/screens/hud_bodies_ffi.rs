@@ -9,10 +9,6 @@ pub fn ee_screens_mfb_create_group(form: usize, index: u32) {
     b::main_create_group(&mut Ffi, form, index)
 }
 
-pub fn ee_screens_mfb_in_game_view(form: usize, x: f32, y: f32) -> bool {
-    b::main_in_game_view(&mut Ffi, form, x, y)
-}
-
 pub fn ee_screens_mfb_destroy(form: usize) {
     b::main_destroy(&mut Ffi, form)
 }

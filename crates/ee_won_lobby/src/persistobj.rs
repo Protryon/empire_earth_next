@@ -536,8 +536,12 @@ impl EeWonPersist {
             self.options = self.default_options.clone();
             return;
         };
+        self.apply_user(&bytes, current == 0);
+    }
+
+    fn apply_user(&mut self, bytes: &[u8], lan: bool) {
         let mut events = Vec::new();
-        let read = persist::read_user(&bytes, current == 0, |e| events.push(e));
+        let read = persist::read_user(bytes, lan, |e| events.push(e));
         let (mut reconnect, mut option, mut have_options) = (0usize, None::<usize>, false);
         // the settings in the file's order (persist.rs Settings)
         const FLAGS: [Option<F>; 14] = [
@@ -628,6 +632,13 @@ impl EeWonPersist {
     /// `SaveUserPrefs`.
     fn save_user(&mut self) {
         let current = self.prefs.current_user();
+        if write_file(&Self::user_file_name(current), &persist::write_user(&self.user_prefs())) {
+            self.prefs.set_flag(F::UserDirty, false);
+        }
+    }
+
+    fn user_prefs(&self) -> persist::UserPrefs {
+        let current = self.prefs.current_user();
         let lan = (current == 0).then(|| persist::LanPrefs {
             names: (0..self.lan_names.len())
                 .map(|i| (self.utf16(self.lan_names.units_at(i)), *self.lan_names.at(i) as i32))
@@ -667,7 +678,7 @@ impl EeWonPersist {
             ],
             connection_speed: p.number(EeWonPrefsNumber::ConnectionSpeed),
         };
-        let u = persist::UserPrefs {
+        persist::UserPrefs {
             lan,
             reconnects: (0..self.reconnect.len())
                 .map(|i| {
@@ -689,11 +700,7 @@ impl EeWonPersist {
                     }
                 })
                 .collect(),
-        };
-        if !write_file(&Self::user_file_name(current), &persist::write_user(&u)) {
-            return;
         }
-        self.prefs.set_flag(F::UserDirty, false);
     }
 
     // ---- the Lobby* functions
@@ -745,6 +752,45 @@ impl EeWonPersist {
         }
         *self.friends.at(i)
     }
+    // ServerListCtrl.cfg registered these before the first user's preferences loaded.
+    // The game-specific epoch and map names are registered separately by EE lobby glue.
+    fn register_server_filters(&mut self, strings: &crate::lobbystrings::LobbyStrings) {
+        use crate::server_filter::Field;
+        for (column, resource) in
+            [(Field::Skill, "SkillCombo"), (Field::Players, "NumPlayersCombo"), (Field::Ping, "PingCombo")]
+        {
+            if let Some(list) = strings.get("ServerListCtrl", resource) {
+                self.add_game_option(WonText::from(column.key()).units().to_vec(), WonText::from(list).units(), false);
+            }
+        }
+    }
+
+    fn filter_presets(&self) -> crate::server_filter::Presets {
+        crate::server_filter::Field::ALL
+            .into_iter()
+            .filter_map(|field| {
+                let key = Key::Units(WonText::from(field.key()).units().to_vec());
+                let values = self.options.get(&key).or_else(|| self.default_options.get(&key))?;
+                let strings = (0..values.len()).map(|i| WonText::from_units(values.units_at(i)).to_string()).collect();
+                Some((field, strings))
+            })
+            .collect()
+    }
+
+    /// Older profiles may predate a column. Seed its first edit with the default set, while
+    /// keeping a previously cleared column empty.
+    fn editable_filters(&mut self, name: Vec<u32>) -> &mut OptionSet {
+        let key = Key::Units(name);
+        let existing = self.options.get(&key).is_some();
+        let defaults = if existing { None } else { self.default_options.get(&key).cloned() };
+        let (i, _) = self.options.insert(key);
+        let values = self.options.at_mut(i);
+        if let Some(set) = defaults {
+            *values = set;
+        }
+        values
+    }
+
     /// `LobbyAddGameOption`: comma-separated values into a default filter (skipped when it has values, unless
     /// appending), read as StringParser::ReadString read them.
     fn add_game_option(&mut self, name: Vec<u32>, values: &[u32], append: bool) {
@@ -990,17 +1036,13 @@ impl EeWonPersist {
                 let v = self.options.get(&Key::Units(t1)).map(|s| s.units_at(a as usize).to_vec()).unwrap_or_default();
                 return self.give(v, out);
             }
-            #[cfg(test)]
             C::AddFilterValue => {
-                let (i, _) = self.options.insert(Key::Units(t1));
-                self.options.at_mut(i).insert(Key::Units(t2));
+                self.editable_filters(t1).insert(Key::Units(t2));
                 self.prefs.set_flag(F::UserDirty, true);
                 0
             }
-            #[cfg(test)]
             C::RemoveFilterValue => {
-                let (i, _) = self.options.insert(Key::Units(t1));
-                if self.options.at_mut(i).erase(&Key::Units(t2)).is_some() {
+                if self.editable_filters(t1).erase(&Key::Units(t2)).is_some() {
                     self.prefs.set_flag(F::UserDirty, true);
                 }
                 0
@@ -1205,10 +1247,8 @@ pub enum EeWonPersistCall {
     #[cfg(test)]
     FilterValueAt,
     /// `LobbyAddFilterValue(t1, t2)`.
-    #[cfg(test)]
     AddFilterValue,
     /// `LobbyRemoveFilterValue(t1, t2)`.
-    #[cfg(test)]
     RemoveFilterValue,
     /// `LobbyResetFilters`.
     ResetFilters = 46,
@@ -1301,7 +1341,9 @@ pub(crate) fn made_new() -> *mut c_void {
     let ws = if cfg!(windows) { 2 } else { 4 };
     ee_won_net::rckind::boxed_new(
         |rc| {
-            let pref = PersistRef::new(*EeWonPersist::new(host, ws, &key_bytes));
+            let mut data = EeWonPersist::new(host, ws, &key_bytes);
+            data.register_server_filters(crate::lobbystrings::strings());
+            let pref = PersistRef::new(*data);
             let mut g = BY_RC.lock().unwrap_or_else(|e| e.into_inner());
             g.get_or_insert_with(HashMap::new).insert(rc as usize, pref);
             rc
@@ -1337,6 +1379,30 @@ fn lobby() -> Option<PersistRef> {
     crate::lobbyprv::game_persist()
 }
 
+fn names_for_login(data: &EeWonPersist) -> crate::lanview::LoginNames {
+    let mut list = crate::lanview::LoginNames::default();
+    let mut latest = 0;
+    for i in 0..data.users.len() {
+        let name = WonText::from_units(data.users.units_at(i)).to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let last_use = data.users.at(i).last_use;
+        if last_use > latest {
+            latest = last_use;
+            list.selected = Some(list.names.len());
+        }
+        list.names.push(name);
+    }
+    list
+}
+
+pub(crate) fn login_names() -> crate::lanview::LoginNames {
+    let Some(data) = lobby() else { return Default::default() };
+    let guard = data.0.lock().unwrap_or_else(|e| e.into_inner());
+    names_for_login(&guard)
+}
+
 /// Invokes a persist call on `p` (or returns `no_data` if `None`) with owned `Vec<u32>` texts.
 fn call_on(
     p: Option<&PersistRef>,
@@ -1368,6 +1434,14 @@ fn call_text_vec(p: Option<&PersistRef>, call: EeWonPersistCall, t1: Vec<u32>, a
         // SAFETY: `ptr` points to `n` valid `u32` units inside `g` while `g` is locked
         unsafe { std::slice::from_raw_parts(ptr, n) }.to_vec()
     }
+}
+
+pub(crate) fn filter_presets() -> crate::server_filter::Presets {
+    let Some(data) = lobby() else {
+        return Default::default();
+    };
+    let prefs = data.0.lock().unwrap_or_else(|e| e.into_inner());
+    prefs.filter_presets()
 }
 
 /// Safe lobby persist call with numbers only (`LobbyPC`).

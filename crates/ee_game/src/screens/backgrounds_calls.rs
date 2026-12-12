@@ -1,26 +1,6 @@
-//! The game's two background classes' C++ bodies in Rust over one-statement C++ shims (UI lane round 8; the shims
-//! are `ee_screenscpp_gb_*` and `_mb_*` in `User Interface Thread/EEUIBGenericBackground.cpp`): the framed background's constructor and `Open`; the campaign map
-//! background's `LoadBackground` (the image cut into 256 x 256 textures). `bg` is the background.
+//! Load the campaign map image and cut it into 256 by 256 textures.
 
 use crate::screens::game_cpp::Cpp;
-
-/// The framed background's constructor body (`color` its `GEColor*`).
-pub(crate) fn construct(c: &mut impl Cpp, bg: usize, opacity: f32, flags: u32, color: usize, sx: f32, sy: f32) {
-    c.gb_set_opacity(bg, opacity);
-    c.gb_set_flags(bg, flags);
-    c.gb_set_color(bg, color);
-    c.gb_set_scale_x(bg, sx);
-    c.gb_set_scale_y(bg, sy);
-}
-
-/// `EEUIBGenericBackground::Open`: the base's open, the frame scaled to the window against the form's designed size.
-pub(crate) fn open(c: &mut impl Cpp, bg: usize) {
-    c.gb_base_open(bg);
-    let sx = c.gb_window_width() / c.gb_designed_width(bg);
-    c.gb_set_scale_x(bg, sx);
-    let sy = c.gb_window_height() / c.gb_designed_height(bg);
-    c.gb_set_scale_y(bg, sy);
-}
 
 /// `EEUIBMapBackground::LoadBackground`: the campaign map image (from the saved game's resources, else the startup
 /// path; PNG, else JPG) cut into 256 x 256 textures, one per cell, and kept whole for the iced UI; the last step's
@@ -115,14 +95,6 @@ fn cut_cells(c: &mut impl Cpp, bg: usize, screen: usize) -> i64 {
 pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
-    /// `EEUIBGenericBackground`'s constructor's body (`color` the `GEColor*`).
-    pub fn ee_screens_gb_construct(bg: usize, opacity: f32, flags: u32, color: usize, sx: f32, sy: f32) {
-        super::construct(&mut Ffi, bg, opacity, flags, color, sx, sy)
-    }
-    /// `EEUIBGenericBackground::Open`.
-    pub fn ee_screens_gb_open(bg: usize) {
-        super::open(&mut Ffi, bg)
-    }
     /// `EEUIBMapBackground::LoadBackground`.
     pub fn ee_screens_mb_load(bg: usize) -> i64 {
         super::load_map(&mut Ffi, bg)

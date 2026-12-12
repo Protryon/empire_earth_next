@@ -218,7 +218,7 @@ pub(crate) mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
-mod editor_instructions_ffi;
+pub(crate) mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 pub(crate) mod editor_map_ffi;
@@ -315,7 +315,6 @@ pub mod hud_ctl;
 #[cfg(not(test))]
 mod hud_ctl_ffi;
 pub(crate) mod hud_direct;
-pub mod hud_draw;
 // the game UI classes' members as Rust records (round 15)
 pub mod hud_fields;
 pub(crate) mod hud_sends;

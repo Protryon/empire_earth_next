@@ -19,15 +19,15 @@ use ee_sim::scenario::fields::EeScenarioConditionFields;
 
 use crate::screens::editor_effects::*;
 use crate::screens::editor_events::EE_SCREENS_SEE_CHECK_DISPLAY;
+use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::SeplHost;
-use crate::screens::scenario_editor::{EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_SELECT_NAME};
+use crate::screens::scenario_editor::EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE;
 
 /// One call's context over a condition.
 pub type Cx<'a, H> = Fx<'a, H, EeScenarioConditionFields>;
 
 /// `kControlTriggerUnchecked`, `EnterPressed`.
 const T_UNCHECKED: i32 = 0x3ea;
-const T_ENTER: i32 = 0x3f1;
 
 /// The condition types (`kSMCondition*`): always true, player attribute, player technology, trigger attribute,
 /// player diplomacy, game attribute, chat message.
@@ -39,22 +39,20 @@ const PLAYER_DIPLOMACY: u32 = 5;
 const GAME_ATTRIBUTE: u32 = 6;
 const CHAT_MESSAGE: u32 = 7;
 
-/// `kSETSConditionTitleLabel`, `kSETSConditionTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,
-/// `DuplicateButton`, `DeleteButton`: what the always-true type hides while shown.
-pub const EE_SCREENS_SECT_ALWAYS_TRUE_CONTROLS: [i32; 6] = [0x8fc, 0x8fd, 0x7db, 0x7dc, 0x7d6, 0x7d7];
-
 /// Every condition type (`EESETSCondition::mTypes`): the research type's technologies (`mTechnologies`, listed on
 /// its first Show) and the player attribute type's radio buttons' event (`mEvent`).
 #[derive(Debug, Default)]
 pub struct ConditionTypes {
+    pub(crate) model: SharedEditorModel,
     pub techs: RefCell<Vec<i32>>,
     pub resource_event: usize,
 }
 
 impl ConditionTypes {
     /// The constructors (`EESETSCondition`'s `new`s): the player attribute type's event made.
-    pub fn new<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> ConditionTypes {
+    pub(crate) fn new<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: SharedEditorModel) -> ConditionTypes {
         ConditionTypes {
+            model,
             techs: RefCell::new(Vec::new()),
             resource_event: c.screen_event(EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE),
         }
@@ -68,13 +66,13 @@ impl ConditionTypes {
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, ty: u32, slot: u32) {
         match ty {
-            ALWAYS_TRUE => always_true(c, slot),
+            ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
             PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
             PLAYER_TECHNOLOGY => self.player_technology(c, slot),
             TRIGGER_ATTRIBUTE => trigger_attribute(c, slot),
             PLAYER_DIPLOMACY => diplomacy(c, slot),
             GAME_ATTRIBUTE => game(c, slot),
-            CHAT_MESSAGE => chat(c, slot),
+            CHAT_MESSAGE => chat(c, &self.model, slot),
             _ => {}
         }
     }
@@ -273,42 +271,21 @@ fn attribute_names<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> Vec<Vec<u8>> {
     out
 }
 
-/// `EESETSCTAlwaysTrue`: its Show hides the condition title, type combo box and the entry's name, duplicate and
-/// delete controls; its Hide shows them again.
-fn always_true<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
-    let shown = match slot {
-        EE_SCREENS_SEET_HIDE => true,
-        EE_SCREENS_SEET_SHOW => false,
-        _ => return,
-    };
-    for id in EE_SCREENS_SECT_ALWAYS_TRUE_CONTROLS {
-        c.form_display(id, shown);
-    }
-}
-
 /// `EESETSCTChatMessage`: a chat message contains a text.
-fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            let text = c.get_text(TEXT, 0);
+            let text = model.lock().trigger_draft.chat.clone();
             c.set_effect_text(EE_SCREENS_SEET_S_CHAT, &text);
         }
-        EE_SCREENS_SEET_HIDE => {
-            c.hide(TEXT, 0);
-            c.hide(LABEL, 0);
-        }
+        EE_SCREENS_SEET_HIDE => c.hide(LABEL, 0),
         EE_SCREENS_SEET_LOAD => {
             let text = c.effect_text(EE_SCREENS_SEET_S_CHAT);
-            c.text(TEXT, 0, &text);
+            model.lock().trigger_draft.set_chat(&text);
         }
         EE_SCREENS_SEET_SHOW => {
             label(c, 0, IDS_GAME_CHAT, 4.0, 616.0, 300.0, 20.0);
-            c.text(TEXT, 0, b"");
-            c.set_rect(TEXT, 0, 14.0, 641.0, 290.0, 20.0);
-            c.show(TEXT, 0);
-            let ev = c.screen_event(EE_SCREENS_SE_SELECT_NAME);
-            c.event_set(TEXT, 0, T_ENTER, ev);
-            c.release(ev);
+            model.lock().trigger_draft.set_chat(b"");
         }
         _ => {}
     }
@@ -653,11 +630,10 @@ mod tests {
     }
 
     #[test]
-    fn always_true_shows_and_hides_the_six_controls() {
+    fn always_true_never_touches_form_controls() {
         let mut f = EeScenarioConditionFields::default();
         let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_SHOW, &mut f, &ConditionTypes::default());
-        assert_eq!(h.ops.len(), 6);
-        assert!(h.ops.iter().all(|(op, i)| *op == EE_SCREENS_SEET_OP_FORM_DISPLAY && i[3] == 0));
+        assert!(h.ops.is_empty());
         let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_STORE, &mut f, &ConditionTypes::default());
         assert!(h.ops.is_empty());
     }

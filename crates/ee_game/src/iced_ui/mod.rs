@@ -814,19 +814,11 @@ fn row_music(screen: ScreenId) -> Vec<u8> {
     }
 }
 
-/// [`row_music`] played (the manager's `StartMusic` / `StopMusic`; nothing for an empty name).
+/// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
-    let music = row_music(screen);
-    let manager = ui_manager();
-    if music.is_empty() || manager.is_null() {
-        return;
-    }
-    if music == b"none" {
-        direct::manager_call(manager, EeUiManagerCall::StopMusic, 0, 0, 0);
-    } else if let Ok(name) = std::ffi::CString::new(music) {
-        direct::manager_call(manager, EeUiManagerCall::StartMusic, name.as_ptr() as isize, 0, 0);
-    }
+    let sound = crate::gamecpp::globals::get!(gSoundManager) as usize;
+    ee_audio::sound::menu_music::select(sound, &row_music(screen));
 }
 
 #[cfg(test)]

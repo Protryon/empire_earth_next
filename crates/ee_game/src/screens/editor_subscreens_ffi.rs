@@ -64,7 +64,13 @@ fn me(s: &EffectScreen) -> usize {
 /// `form` is the editor form; `index` is valid.
 pub unsafe fn ee_screens_secd_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeConditionScreen {
     let index = unsafe { &mut *index };
-    let s = ConditionScreen::new(&mut Sepl, &mut Sect, form as usize, index);
+    let s = ConditionScreen::new(
+        &mut Sepl,
+        &mut Sect,
+        form as usize,
+        index,
+        crate::screens::editor_form_ffi::building_model(form as usize),
+    );
     Box::into_raw(Box::new(EeScreensSeConditionScreen(s)))
 }
 
@@ -90,23 +96,19 @@ pub unsafe fn ee_screens_secd_call(screen: *const EeScreensSeConditionScreen, wh
     }
     // shared: a host call can come back into the screen (the type combo box's event)
     let s = unsafe { &(*screen).0 };
-    s.call(&mut Sepl, &mut Sect, what, selection);
+    s.call(&mut Sect, what, selection);
 }
 
-/// The screen's controls (0: `EESETSConditionControls`), type combo box (1) or title (2).
+/// The screen’s controls (`EESETSConditionControls`).
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL).
-pub unsafe fn ee_screens_secd_handle(screen: *const EeScreensSeConditionScreen, which: u32) -> *mut c_void {
+pub unsafe fn ee_screens_secd_handle(screen: *const EeScreensSeConditionScreen) -> *mut c_void {
     if screen.is_null() {
         return core::ptr::null_mut();
     }
     let s = unsafe { &(*screen).0 };
-    (match which {
-        0 => s.controls,
-        1 => s.type_combo,
-        _ => s.title,
-    }) as *mut c_void
+    s.controls as *mut c_void
 }
 
 /// `EESETSEffect`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
@@ -116,7 +118,13 @@ pub unsafe fn ee_screens_secd_handle(screen: *const EeScreensSeConditionScreen, 
 /// `form` is the editor form; `index` is valid.
 pub unsafe fn ee_screens_sefx_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeEffectScreen {
     let index = unsafe { &mut *index };
-    let s = EffectScreen::new(&mut Sepl, &mut Seet, form as usize, index);
+    let s = EffectScreen::new(
+        &mut Sepl,
+        &mut Seet,
+        form as usize,
+        index,
+        crate::screens::editor_form_ffi::building_model(form as usize),
+    );
     Box::into_raw(Box::new(EeScreensSeEffectScreen(s)))
 }
 
@@ -142,21 +150,17 @@ pub unsafe fn ee_screens_sefx_call(screen: *const EeScreensSeEffectScreen, what:
     }
     // shared: a host call can come back into the screen (the type and action combo boxes' events)
     let s = unsafe { &(*screen).0 };
-    s.call(&mut Sepl, &mut Seet, me(s), what, selection);
+    s.call(&mut Seet, me(s), what, selection);
 }
 
-/// The screen's controls (0: `EESETSEffectControls`), type combo box (1) or title (2).
+/// The screen’s controls (`EESETSEffectControls`).
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL).
-pub unsafe fn ee_screens_sefx_handle(screen: *const EeScreensSeEffectScreen, which: u32) -> *mut c_void {
+pub unsafe fn ee_screens_sefx_handle(screen: *const EeScreensSeEffectScreen) -> *mut c_void {
     if screen.is_null() {
         return core::ptr::null_mut();
     }
     let s = unsafe { &(*screen).0 };
-    (match which {
-        0 => s.controls,
-        1 => s.type_combo,
-        _ => s.title,
-    }) as *mut c_void
+    s.controls as *mut c_void
 }

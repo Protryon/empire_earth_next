@@ -157,16 +157,14 @@ unsafe fn noop_rast_host(
     0
 }
 
-/// Create the game rasterizer and enable its 2D primitives.
+/// Create the game rasterizer.
 ///
 /// # Safety
 /// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
 pub unsafe fn ee_ge_game_rast_new(owner: *mut c_void, name: *const c_void) -> *mut crate::ge::rastobj::EeGeRasterizer {
     #[cfg(not(test))]
     {
-        let rasterizer = crate::ge::rastobj::ee_ge_rast_new(noop_rast_host, owner, name);
-        crate::ge::list2d::set_vertex_host(GEVertexHost);
-        rasterizer
+        crate::ge::rastobj::ee_ge_rast_new(noop_rast_host, owner, name)
     }
     #[cfg(test)]
     {
@@ -282,7 +280,7 @@ pub unsafe fn ee_ge_game_dx7r_new(
     tnl: bool,
 ) -> *mut crate::dx7::rastobj::EeDx7Rasterizer {
     crate::dx7::surfobj::set_game_obj_host(dx7_game_obj_host);
-    crate::dx7::rastobj::ee_dx7r_new_direct(noop_dx7r_host, owner, base, tnl)
+    crate::dx7::rastobj::ee_dx7r_new(noop_dx7r_host, owner, base, tnl)
 }
 
 #[cfg(test)]

@@ -37,9 +37,7 @@ pub(crate) fn virt(
     }
 }
 
-/// The game's background classes' overrides (LLE/UI round 10: `UIBackground`'s family has no vtable; ee_ui bgobj.rs
-/// `EeUiBgKind`, set by the constructor): the framed background's (`EEUIBGenericBackground`) `Open`, the campaign map's (`EEUIBMapBackground`) `LoadBackground`; `None` runs the base class's. `bg` is the C++
-/// background (its record is at its address: the family's first base, no vtable).
+/// Only campaign maps override the background loader.
 #[cfg(not(test))]
 #[allow(clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // (c_ulong is u64 on LP64)
 pub(crate) fn bg_virt(
@@ -51,10 +49,6 @@ pub(crate) fn bg_virt(
     use ee_ui::bgobj::{EeUiBgKind as K, EeUiBgSlot as S};
     let b = bg as usize;
     match (kind, slot) {
-        (K::Generic, S::Open) => {
-            crate::screens::backgrounds_calls::ffi::ee_screens_gb_open(b);
-            Some(0)
-        }
         (K::Map, S::Load) => Some(crate::screens::backgrounds_calls::ffi::ee_screens_mb_load(b) as isize),
         _ => None,
     }

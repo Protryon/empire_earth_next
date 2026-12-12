@@ -76,6 +76,11 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     if ctl.is_null() {
         return String::new();
     }
+    if editor_subscreens::INSTR_TEXT_BOXES.contains(&id) {
+        // MenuHost::edit_text reads line zero only. A refresh must not truncate wrapped scenario text.
+        let text = crate::screens::editor_instructions_ffi::all_text(ctl);
+        return String::from_utf8_lossy(&text).into_owned();
+    }
     let lbl = crate::screens::hud_direct::label_text(ctl);
     if !lbl.is_empty() {
         return String::from_utf8_lossy(&lbl).into_owned();
@@ -875,6 +880,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
     }
+    fn trigger_types(&mut self) -> crate::screens::editor_subscreens::TriggerTypes {
+        self.1.trigger_types
+    }
     fn object_fields(&mut self) -> crate::screens::editor_object::ObjectFields {
         self.1.object_fields.clone()
     }
@@ -967,7 +975,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x92e, 0x92f, 0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939] {
                 push(id, K::Combo, false);
             }
-            for id in [0x910, 0x911, 0x915] {
+            for id in [0x910, 0x911] {
                 push(id, K::Edit, false);
             }
             for id in 0x924..=0x926 {
@@ -1038,6 +1046,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
         }
+        editor_triggers::Action::SetConditionChat(text) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.trigger_draft.set_chat(text.as_bytes()));
+        }
         editor_triggers::Action::SetObjectNumber(field, text) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| field.edit(&mut m.object_fields, &text))
         }
@@ -1058,6 +1069,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CommitObjectCounts => {
             crate::screens::editor_tabsx::commit_object_counts(form as usize)
+        }
+        editor_triggers::Action::SelectTriggerType(choice) => {
+            crate::screens::editor_tabsx::select_trigger_type(form as usize, choice)
         }
         editor_triggers::Action::SelectObjectUnit(line) => {
             crate::screens::scenario_editor_ffi::select_object_unit(form as usize, line);

@@ -118,7 +118,10 @@ struct LiveWonInternetHost;
 
 impl won_internet::WonInternetHost for LiveWonInternetHost {
     fn texts(&mut self) -> won_internet::Texts {
-        won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+        let mut texts =
+            won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned));
+        texts.server_labels.restore_presets(ee_won_lobby::server_filter::presets());
+        texts
     }
 
     fn connection_status(&mut self) -> won_internet::ConnectionStatus {
@@ -148,6 +151,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     // Show initialization diagnostics until the session has a server feed.
     fn server_news(&mut self) -> String {
         ee_won_lobby::gameprv::init_detail()
+    }
+
+    fn login_names(&mut self) -> ee_won_lobby::lanview::LoginNames {
+        ee_won_lobby::lanview::login_names()
     }
 
     fn username(&mut self) -> String {
@@ -212,6 +219,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_games()
             .into_iter()
             .map(|g| won_internet::WonGameRow {
+                details: g.details,
                 starting_epoch: g.options.map(|o| super::lan::starting_epoch_text(&o)).unwrap_or_default(),
                 map_type: g.options.map(|o| super::lan::map_type_text(&o)).unwrap_or_default(),
                 id: g.id.into(),
@@ -461,6 +469,10 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 year,
                 newsletter,
             })
+        }
+        won_internet::Action::Preset(change) => change.apply(),
+        won_internet::Action::Inspect(target, request) => {
+            ee_won_lobby::lanview::server::request(target.server, &target.name, request)
         }
         won_internet::Action::JoinGame { game_id, game_name } => {
             ee_won_lobby::lanview::internet_join_game(game_id, &game_name)

@@ -89,8 +89,7 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64,
         }
         EE_SCREENS_UI_OP_SELECT_TAB => c.uim_select_tab(a as u8, b),
         EE_SCREENS_UI_OP_SAVED_GROUP => {
-            let main = main_form(c);
-            c.uim_saved_group(main, a as u64);
+            crate::screens::shells_saved::refresh(c, a as u32, false, crate::iced_ui::hud_model::record_saved_group);
         }
         // The original server picker (form 38) has no sender in the current lobby.
         EE_SCREENS_UI_OP_SELECT_SERVER => {}

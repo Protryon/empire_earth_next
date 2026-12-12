@@ -4,7 +4,7 @@
 //!
 //! [`EeUiBackgroundFields`] is the C++ classes' base (`UIBackground` and the root class `UIFullBackground` derive
 //! from it), the field names the C++ members' (`controlobj.rs`'s pattern): the C++ inline getters and the game's
-//! subclasses (`EEUIBGenericBackground`, `EEUIBMapBackground`) read them in place. Every method is a call here
+//! the map subclass reads them in place. Every method is a call here
 //! ([`EeUiBgCall`]), each C++ class's member passing its own call (a qualified `UIBFull::DrawBackground` stays
 //! that class's); the tiling and drawing plans are `background.rs`'s (round 5).
 //!
@@ -116,8 +116,6 @@ pub enum EeUiBgKind {
     BFull = 2,
     /// `UIFullBackground` (a root class of its own).
     Full = 3,
-    /// The game's `EEUIBGenericBackground` (a `UIBitmapBackground`): its `DrawBackground` and `Open`.
-    Generic = 4,
     /// The game's `EEUIBMapBackground` (a `UIBFull`): its `LoadBackground`.
     Map = 5,
 }
@@ -307,20 +305,20 @@ impl Bg {
         f[..4].copy_from_slice(&rect_buf(source));
         f[4..8].copy_from_slice(&rect_buf(destination));
         f[8..].copy_from_slice(&rect_buf(texture));
-        crate::draw2d::bitmap_stretch(bitmap, source, destination, texture, || {
+        crate::geometry::bitmap_stretch(bitmap, source, destination, texture, || {
             h.op_wide(Op::BgBitmapStretch, bitmap, 0, 0, 0, &mut f)
         });
-        crate::draw2d::bitmap_set_location(bitmap, destination.left, destination.top, || {
+        crate::geometry::bitmap_set_location(bitmap, destination.left, destination.top, || {
             h.op_f(Op::BgBitmapSetLocation, bitmap, 0, 0, 0, &mut [destination.left, destination.top, 0.0, 0.0])
         });
         if opacity {
             let mut fade = [0.0f32; 4];
             h.op_f(Op::BgFormFade, 0, 0, 0, 0, &mut fade);
-            crate::draw2d::bitmap_set_opacity(bitmap, fade[0], || {
+            crate::geometry::bitmap_set_opacity(bitmap, fade[0], || {
                 h.op_f(Op::BgBitmapSetOpacity, bitmap, 0, 0, 0, &mut [fade[0], 0.0, 0.0, 0.0])
             });
         }
-        crate::draw2d::bitmap(bitmap, || h.op(Op::BgBitmapDraw, bitmap, 0, 0, 0)) as i32
+        h.op(Op::BgBitmapDraw, bitmap, 0, 0, 0) as i32
     }
 
     /// A grid tile's draw: the first tile's texture's size the texture rectangle.
@@ -500,7 +498,7 @@ impl Bg {
         use EeUiBgKind as K;
         use EeUiBgSlot as S;
         let kind = self.get(|r| r.mKind);
-        if matches!(kind, K::Generic | K::Map) {
+        if matches!(kind, K::Map) {
             if let Some(v) = BG_KINDS.get().and_then(|g| g(kind, self.0, slot, &f)) {
                 return v;
             }

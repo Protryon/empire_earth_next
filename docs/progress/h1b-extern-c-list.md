@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 118
+- **Total `extern "C" fn` definitions:** 116
 - **(a) Foreign callbacks (keep):** 12
-- **(b) Rust-only seams (burn down):** 106
+- **(b) Rust-only seams (burn down):** 104
   - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 18
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 88
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 86
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -161,15 +161,13 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_net/src/virt.rs` | `ee_won_virt_socket_hook` | former C++ WON net callback / factory / virtual seam |
 | `ee_won_net/src/virt.rs` | `ee_won_virt_route` | former C++ WON net callback / factory / virtual seam |
 
-#### `ee_render` (10)
+#### `ee_render` (8)
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_render/src/dx7/draw_ffi.rs` | `text_job_draw` | former C++ renderer callback / destructor seam |
 | `ee_render/src/dx7/rastobj.rs` | `device_enumerated` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `bitmap_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `font_free` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `font_bitmap_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `texture_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `surface_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/font_ffi.rs` | `measure` | former C++ renderer callback / destructor seam |

@@ -23,7 +23,6 @@ pub struct ManagerHooks {
     /// A form kept for world input may have model-owned controls.
     pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
-    pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
     /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
@@ -40,12 +39,6 @@ pub fn register_manager_hooks(hooks: ManagerHooks) {
 
 pub(crate) fn hooks() -> &'static ManagerHooks {
     MANAGER_HOOKS.get().expect("ee_ui manager hooks not registered")
-}
-
-#[cfg(not(test))]
-fn hook_create_background(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
-    // SAFETY: registered hook and live manager/table pointers
-    unsafe { (hooks().create_background)(o as usize, a as usize) as isize }
 }
 
 #[cfg(not(test))]
@@ -144,33 +137,6 @@ fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut
     use ee_base::input::hotkey::HotKeyEvent;
     let k = if a & 1 != 0 { UiKey::Enter } else { UiKey::Space };
     k.test(if a < 2 { HotKeyEvent::JustPressed } else { HotKeyEvent::JustUnpressed }) as isize
-}
-
-/// `CreateBackgrounds`' background for the entry `a` on the form `b` (texture description `c`): the entry's type's
-/// class (`UIBackgroundType`), a tiled one with its tiling and, stretched, its across and down percents; another
-/// type the manager's user-defined background.
-#[cfg(not(test))]
-fn bgt_make(o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::ids::UITiling as T;
-    // SAFETY: the host contract
-    let e = unsafe { *(a as *const crate::bgtableobj::EeUiBgTableFields) };
-    let mut f = [0.0f32; 4];
-    let tiled = |tiling: T, across: f32, down: f32| {
-        // SAFETY: the host contract
-        unsafe { crate::lle_cpp::gecalls::bgt_make_rust(1, a, b, c, tiling as isize, across, down) }
-    };
-    // SAFETY: the host contract
-    unsafe {
-        match e.mBackgroundType {
-            0 => crate::lle_cpp::gecalls::bgt_make_rust(0, a, b, c, 0, 0.0, 0.0),
-            1 => tiled(T::kTilingBoth, 0.0, 0.0),
-            2 => crate::lle_cpp::gecalls::bgt_make_rust(2, a, b, c, 0, 0.0, 0.0),
-            3 => tiled(T::kTilingLeftRight, 0.0, 0.0),
-            4 => tiled(T::kTilingTopBottom, 0.0, 0.0),
-            5 => tiled(T::kTilingStretched, e.mTileWidthPercent, e.mTileHeightPercent),
-            _ => hook_create_background(o, a, b, c, 0, &mut f),
-        }
-    }
 }
 
 /// The combo box's `ComboQuery` (`a`: the query in the top 8 bits, its argument below) and `ComboAct` (`a` the
@@ -472,7 +438,6 @@ hosts! {
     ee_ui_bitmap_host => [base, media];
     ee_ui_group_host => [group];
     ee_ui_font_table_host => [fonts];
-    ee_ui_bg_table_host => [bg_table];
 }
 
 /// `UIControl::SetBgOpacity`, `SetBgColor` and `ReleaseCapturedKeyboard` for their C++ callers (only toolkit classes
@@ -705,16 +670,6 @@ fn font_file_read_count(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isi
 fn font_file_read(_o: *mut c_void, a: isize, b: isize, c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::lle_cpp::{Cpp, EeUiShimU8Out};
     crate::lle_cpp::Ffi.file_read(a as usize, EeUiShimU8Out(b as *mut u8), c as u32) as isize
-}
-
-/// The background table's `BgtFileCount`: the file's (the object's) next count in `f[0]`'s bits, the read's result.
-#[cfg(not(test))]
-fn bg_table_file_count(o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    use crate::lle_cpp::{Cpp, EeUiShimULongOut};
-    let mut count: u32 = 0;
-    let result = crate::lle_cpp::Ffi.file_read_count(o as usize, EeUiShimULongOut::of(&mut count));
-    f[0] = f32::from_bits(count);
-    result as isize
 }
 
 // ---- the controls table's constructors, setters and texts (UI round 16: UIControlsTableHost's switches)

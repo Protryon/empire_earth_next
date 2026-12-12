@@ -122,6 +122,7 @@ pub(crate) fn manager_update_ui() {
     if let Some(manager) = super::ui_objects::live_manager() {
         let p = msg_direct::mouse_position();
         manager.update_input(p.x, p.y, || super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi));
+        ee_audio::sound::menu_music::update(get!(gSoundManager) as usize);
     }
 }
 pub(crate) fn manager_relayout_all() {

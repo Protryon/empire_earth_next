@@ -103,6 +103,14 @@ fn with_media<R>(m: i32, f: impl FnOnce(&mut ee_sim::wide_text::WideText) -> R) 
     .expect("live manager")
 }
 
+/// The same complete text for the scenario store and the live editor, including lines below the viewport.
+pub(crate) fn all_text(control: ee_ui::direct::Cpp) -> Vec<u8> {
+    use ee_ui::{direct, editobj::EeUiEditCall};
+    let text = direct::edit_call(control, EeUiEditCall::AllText, 0, 0).unwrap_or(0);
+    // SAFETY: AllText returns null or NUL-terminated bytes valid until the next edit call.
+    unsafe { direct::c_bytes(text as *const c_void) }
+}
+
 /// The tab's statement `op` on its strings and its export file, or `None` for the C++'s (p0 a control).
 ///
 /// # Safety
@@ -115,7 +123,6 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
     use crate::screens::shells_files::{EE_SCREENS_SKOP_FILE_ENTRIES, EE_SCREENS_SKOP_FILE_SELECT};
     use ee_base::ustring::{ee_uwstring_copy, ee_uwstring_length};
     use ee_ui::direct::{self, Cpp};
-    use ee_ui::editobj::EeUiEditCall;
     let c = p[0] as Cpp;
     let shell = |op: u32, a: i64| {
         // SAFETY: the statement's live control (0 for one that is not a shell)
@@ -170,8 +177,7 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
                     0
                 }
                 EE_SCREENS_SEINX_EDIT_ALL_TEXT => {
-                    let all = direct::edit_call(c, EeUiEditCall::AllText, 0, 0).unwrap_or(0);
-                    wide_set(text, &direct::c_bytes(all as *const c_void));
+                    wide_set(text, &all_text(c));
                     0
                 }
                 EE_SCREENS_SEINX_SET_MEDIA => {

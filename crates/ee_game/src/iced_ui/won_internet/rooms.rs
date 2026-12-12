@@ -68,7 +68,6 @@ impl<'a> WonInternetLobbyView<'a> {
         let t = &s.snapshot.texts;
         let skin = &s.assets.won;
         let rect = skin.layout.internet.lobby_modal;
-        layers.push(iced_widget::opaque(modal_backdrop()).into());
         layers.push(place_design(rect, size, NineSlicePanel::new(skin.dialog_back.clone(), sx, sy)));
         let mut list = column![].spacing(2.0 * sy).width(Length::Fill);
         for (i, room) in s.snapshot.rooms.iter().enumerate() {
