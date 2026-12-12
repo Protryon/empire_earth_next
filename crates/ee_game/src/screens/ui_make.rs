@@ -1,5 +1,5 @@
 //! Rust-allocated game UI backgrounds and controls (UI round 16): replaces C++ `new` shims for
-//! `EEUIBGenericBackground`, `EEUIBMapBackground`, `EEUICPing`, `EEUICPortrait`,
+//! `EEUIBGenericBackground`, `EEUIBMapBackground`, `EEUICPortrait`,
 //! `EEUICCommandUnits`, `EEUIFMGAttribute`, and `EEUIFMGStatusBar` with direct `Box::into_raw`
 //! allocations, allowing all 11 corresponding C++ headers to be deleted.
 
@@ -75,10 +75,9 @@ use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_bodies_ffi::ee_screens_upb_construct;
 use crate::screens::hud_ctl::{
     ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP,
-    EE_SCREENS_RC_NONE, EE_SCREENS_RC_PING, EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RC_SELECT_UNITS,
-    EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
+    EE_SCREENS_RC_NONE, EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RC_SELECT_UNITS, EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
 };
-use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_ping_init, ee_screens_su_construct};
+use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
     EeScreensAttributeFields, EeScreensBackgroundFields, EeScreensCommandUnitsObjects, EeScreensMiniMapFields,
     EeScreensPortraitFields, EeScreensSelectUnitsObjects, EeScreensShellSlots, EeScreensStatusBarFields,
@@ -87,7 +86,6 @@ use crate::screens::hud_fields::{
 use crate::screens::hud_more_ffi::ee_screens_att_construct;
 use crate::screens::main_form_fields::{ee_screens_status_button_fields, EeScreensStatusButtonFields};
 use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
-use crate::screens::ping::EeScreensPingFields;
 use crate::screens::portrait_ffi::ee_screens_portrait_init;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
@@ -117,13 +115,6 @@ pub(crate) struct RustGenericBackground {
 struct RustBgTable {
     fields: EeUiBgTableFields,
     texture_file: CppUString,
-}
-
-/// `EEUICPing`: `EEUIRustControl` (`RustControlHead`) + `EeScreensPingFields`.
-#[repr(C)]
-pub(crate) struct RustPing {
-    pub head: RustControlHead,
-    pub fields: EeScreensPingFields,
 }
 
 /// `EEUICPortrait`: `EEUIRustControl` (`RustControlHead`) + `EeScreensPortraitFields`.
@@ -523,30 +514,6 @@ pub(crate) fn um_new_generic_background(manager: usize, table: usize, form: usiz
 }
 
 // ---- Controls ----
-
-/// `new EEUICPing(table.id, kScratchUMRect.GetTopLeft(), form, table.index)`.
-pub(crate) fn ct_new_ping(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable` and `kScratchUMRect`
-    unsafe {
-        let d = table_data(table);
-        let tl = scratch_um_rect().top_left();
-        let rect = UiRect::new(tl.x, tl.y, tl.x + 59.0, tl.y + 9.0);
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPing>()));
-        init_rust_control::<RustPing>(
-            ctl.cast(),
-            &mut *addr_of_mut!((*ctl).head),
-            d.fields.id as u32,
-            rect,
-            form as *mut c_void,
-            d.fields.form_index as u32,
-            0,
-            EE_SCREENS_RC_PING,
-            addr_of_mut!((*ctl).fields).cast(),
-        );
-        ee_screens_ping_init(&mut *addr_of_mut!((*ctl).fields), ctl.cast(), tl.x, tl.y);
-        ctl as usize
-    }
-}
 
 /// `new EEUICPortrait(form, rect, id, index, show_level)`.
 pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show_level: bool) -> usize {

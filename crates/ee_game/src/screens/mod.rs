@@ -360,7 +360,9 @@ pub(crate) mod mini_map_ffi;
 pub mod panel_groups;
 #[cfg(not(test))]
 mod panel_groups_ffi;
-pub mod ping;
+// Preserve the C++ ping meter replay without linking its retired toolkit control.
+#[cfg(test)]
+mod ping;
 // the message box's Display inputs, absent from a test binary
 #[cfg(not(test))]
 pub(crate) mod dialog_inputs_ffi;
