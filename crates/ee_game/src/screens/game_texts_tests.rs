@@ -80,9 +80,9 @@ fn the_cheats_and_buttons() {
     put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"code");
     assert_eq!(f.log[1], "send_cheat(12, -3)");
     let mut f = Fake::default();
-    f.answer("button_font", &[77]);
-    put(&mut f, FORM, EE_SCREENS_TEXT_GO_BUTTON, 4, b"Resign");
-    assert_eq!(f.calls(), "button_font(256, 4)\nbutton_set_text(256, 4, \"Resign\", 77)");
+    let button = crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON;
+    assert_eq!(put(&mut f, FORM, button, 4, b"Resign"), None);
+    assert!(f.log.is_empty());
 }
 
 #[test]

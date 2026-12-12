@@ -133,15 +133,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     Some(0)
 }
 
-/// `SeplColor(text, flags)`: the text (a `GEText*`) yellow, white or red by the record's flags.
-fn sepl_color(text: isize, flags: i32) {
-    // SAFETY: a live GEText (its Rust text)
-    unsafe {
-        let t = ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeText>(text as usize);
-        crate::screens::editor_seunx::ee_screens_sepl_color(t, flags as u32);
-    }
-}
-
 /// The maker's settings on the made control p2 (were `ee_screenscpp_sepx` cases; the record p0, the form p1).
 fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
     use ee_ui::buttonobj::EeUiButtonCall as B;
@@ -151,17 +142,24 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
     let bg = |c: Cpp| direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]);
     // the label of a check box, radio button or tri-state check box (`GetTextLabel()`)
     let label = || direct::button_call(h, B::TextLabel, 0, 0).unwrap_or(0) as Cpp;
-    let label_text = |c: Cpp| direct::label_call(c, L::Text, 0, 0).unwrap_or(0);
     match op {
         EE_SCREENS_SEPX_ALIGN => {
             direct::label_call(h, L::SetAlignment, i[0] as u32 as isize, 0);
         }
         EE_SCREENS_SEPX_BG => bg(h),
         EE_SCREENS_SEPX_RADIO_LABEL_BG => bg(label()),
-        EE_SCREENS_SEPX_COLOR_LABEL => sepl_color(label_text(h), i[0]),
-        EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
-        EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
-        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => sepl_color(label_text(label()), i[0]),
+        EE_SCREENS_SEPX_COLOR_LABEL
+        | EE_SCREENS_SEPX_COLOR_BUTTON
+        | EE_SCREENS_SEPX_COLOR_COMBO
+        | EE_SCREENS_SEPX_COLOR_CHECK
+        | EE_SCREENS_SEPX_COLOR_RADIO => {
+            let target = match op {
+                EE_SCREENS_SEPX_COLOR_COMBO => direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp,
+                EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => label(),
+                _ => h,
+            };
+            crate::screens::editor_seunx::set_control_color(target, i[0] as u32);
+        }
         EE_SCREENS_SEPX_COMBO_TEXT_BG => bg(direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp),
         EE_SCREENS_SEPX_COMBO_SELECT => {
             direct::combo_call(h, C::SetCurrentSelection, i[0] as u32 as isize, 0);

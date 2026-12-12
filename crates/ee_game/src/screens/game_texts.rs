@@ -15,7 +15,6 @@ use crate::screens::lobby_form::{
     EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY, EE_SCREENS_TEXT_LE_OPEN_HEADER,
 };
 use crate::screens::main_game::EE_SCREENS_TEXT_MG_QUICK_LOAD;
-use crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON;
 use crate::screens::menus::{
     EE_SCREENS_TEXT_CAMPAIGN_LOAD, EE_SCREENS_TEXT_LABEL_LINES, EE_SCREENS_TEXT_SERVER, EE_SCREENS_TEXT_STRING,
     EE_SCREENS_TEXT_STRING_CHECKED,
@@ -80,7 +79,7 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
 }
 
 /// The texts `text` into `which` (its argument `arg`): its answer, `None` for a text that is not here.
-pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32, text: &[u8]) -> Option<u32> {
+pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32, text: &[u8]) -> Option<u32> {
     let t = Text::of(text);
     Some(match which {
         EE_SCREENS_TEXT_CS_ARCHIVE => {
@@ -137,12 +136,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             if code != 0 {
                 c.send_cheat(code as i64, parameter as i64);
             }
-            0
-        }
-        EE_SCREENS_TEXT_GO_BUTTON => {
-            // a button's text in its own font
-            let font = c.button_font(form, arg);
-            c.button_set_text(form, arg, t, font);
             0
         }
         EE_SCREENS_TEXT_MG_QUICK_LOAD => {

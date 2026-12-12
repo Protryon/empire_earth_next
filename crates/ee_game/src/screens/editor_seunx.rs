@@ -156,17 +156,11 @@ pub fn sepl_color(flags: u32) -> Option<[f32; 3]> {
     })
 }
 
-/// `SeplColor(text, flags)`: the text coloured by the flags and made transparent (nothing without a colour).
-///
-/// # Safety
-/// `text` is a live text.
-pub unsafe fn ee_screens_sepl_color(text: *mut ee_render::ge::smallobj::EeGeText, flags: u32) {
-    use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_set_transparent};
-    if let Some(c) = sepl_color(flags) {
-        unsafe {
-            core::ptr::copy_nonoverlapping(c.as_ptr(), ee_ge_text_color(text, true), 3);
-            ee_ge_text_set_transparent(text, true);
-        }
+/// The editor records the style on the label, edit, list or button itself.
+#[cfg(not(test))]
+pub(crate) fn set_control_color(control: ee_ui::direct::Cpp, flags: u32) {
+    if let Some(color) = sepl_color(flags) {
+        ee_ui::direct::set_transparent_text_color(control, color);
     }
 }
 

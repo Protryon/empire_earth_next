@@ -502,8 +502,6 @@ shims! {
     fn intro_set_file(spec: usize) = form_managers::intro_set_file;
     fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ui15a_direct::parse_cheat;
     fn send_cheat(code: i64, parameter: i64) = es_direct::send_cheat;
-    fn button_font(form: usize, control: u32) -> usize = scr_direct::button_font;
-    fn button_set_text(form: usize, control: u32, text: EeScreensShimText, font: usize) = scr_direct::button_set_text;
     fn last_auto_save(out: EeScreensShimOut) = es_direct::last_auto_save;
     fn last_quick_save(out: EeScreensShimOut) = es_direct::last_quick_save;
     fn open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText, spec: EeScreensShimPtrOut) -> i32 = ui15a_direct::open_save_game_file;

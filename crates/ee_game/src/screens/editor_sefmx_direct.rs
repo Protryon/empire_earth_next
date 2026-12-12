@@ -44,12 +44,6 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
     0
 }
 
-/// The text `GEText*` p0's Rust text.
-pub(crate) fn ge_text(text: usize) -> *mut ee_render::ge::smallobj::EeGeText {
-    // SAFETY: a live GEText (its head's Rust text)
-    unsafe { ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeText>(text) }
-}
-
 /// The kind's override of the once-virtual member `slot` (`UIControl::KindVirt`): false when the toolkit class's body
 /// runs (or `c` is no control).
 fn kind_virt(c: Cpp, slot: ee_ui::controlobj::EeUiControlSlot, a: isize) -> bool {
@@ -95,14 +89,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_HIDE => {
                 let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
                 direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);
-            }
-            EE_SCREENS_SEFMX_LABEL_GETEXT => {
-                return Some(out(i, direct::label_call(c, L::Text, 0, 0).unwrap_or(0) as usize));
-            }
-            EE_SCREENS_SEFMX_TEXT_FG => text_fg(p[0], [f[0], f[1], f[2]]),
-            // SAFETY: the live text
-            EE_SCREENS_SEFMX_TEXT_TRANSPARENT => {
-                ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true)
             }
             EE_SCREENS_SEFMX_LABEL_ALIGN => {
                 direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
@@ -527,15 +513,6 @@ fn shell_op(control: usize, op: u32, a: i64) -> i64 {
     // SAFETY: no floats
     unsafe {
         crate::screens::shells_ffi::ee_screens_shell_op_at(control as *const c_void, op, a, 0, core::ptr::null_mut())
-    }
-}
-
-/// A text's foreground colour set (`GetGEText()->SetFgColor(GEColor(r, g, b))`).
-pub(crate) fn text_fg(text: usize, rgb: [f32; 3]) {
-    // SAFETY: the live text's foreground colour (red, green, blue)
-    unsafe {
-        let c = ee_render::ge::smallobj::ee_ge_text_color(ge_text(text), true);
-        core::ptr::copy_nonoverlapping(rgb.as_ptr(), c, 3);
     }
 }
 

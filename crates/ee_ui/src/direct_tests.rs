@@ -12,11 +12,17 @@ fn put_find_forget() {
     put_control(p(0x7100), rec1);
     assert_eq!(fields(p(0x7100)), rec1);
     assert!(fields(core::ptr::null_mut()).is_null());
+    let color = [0.25, 0.5, 0.75];
+    set_transparent_text_color(p(0x7100), color);
+    assert_eq!(transparent_text_color(p(0x7100)), Some(color));
     // a later object at the same address replaces the first
     put_control(p(0x7100), rec2);
     assert_eq!(fields(p(0x7100)), rec2);
+    assert_eq!(transparent_text_color(p(0x7100)), None);
+    set_transparent_text_color(p(0x7100), color);
     forget_control(p(0x7100));
     assert!(fields(p(0x7100)).is_null());
+    assert_eq!(transparent_text_color(p(0x7100)), None);
     // unknown objects and NULLs are no-ops
     forget_control(p(0x7500));
     put_control(core::ptr::null(), rec1);

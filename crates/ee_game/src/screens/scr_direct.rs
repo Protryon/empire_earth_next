@@ -16,8 +16,6 @@ use core::ffi::c_void;
 
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
 use ee_base::input::hotkeyobj::hotkey;
-use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
-use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -26,7 +24,7 @@ use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
-use crate::screens::hud_direct::{label_set_text, label_text, CppWide};
+use crate::screens::hud_direct::{label_set_text, label_text};
 use crate::screens::ui_ids::{EEChatControl, EEFormID};
 use crate::screens::ui_objects;
 
@@ -68,15 +66,6 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 fn main_form() -> UiCpp {
     // SAFETY: the registered live manager's record
     ui_objects::manager().map_or(core::ptr::null_mut(), |m| unsafe { (*m).mMainGameForm })
-}
-
-/// A `GEText*` shell's Rust object (its only member, `mRust`), or NULL.
-fn ge_text(text: isize) -> *mut EeGeText {
-    if text == 0 {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: a live GEText shell: one pointer, the Rust object
-    unsafe { *(text as *const *mut EeGeText) }
 }
 
 // ---- forms and the manager
@@ -226,16 +215,6 @@ pub(crate) fn label_delete_array(label: usize) {
 
 // ---- buttons
 
-/// `static_cast<UIButton*>(form->GetControl(control))->GetGEText()->GetFont()`.
-pub(crate) fn button_font(form: usize, control: u32) -> usize {
-    let t = ge_text(direct::button_call(ctl(ui(form), control), EeUiButtonCall::Text, 0, 0).unwrap_or(0));
-    if t.is_null() {
-        return 0;
-    }
-    // SAFETY: a live text
-    unsafe { ee_ge_text_font(t) as usize }
-}
-
 // ---- hot keys
 
 /// `key->SetKey(code)`.
@@ -250,18 +229,6 @@ pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
         k.set_event(HotKeyEvent::JustPressed, event);
     }
-}
-
-// ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
-// call the C++ forwarder made, on the control's Rust object)
-
-/// `static_cast<UIButton*>(form->GetControl(control))->SetText(text, font)`.
-pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, font: usize) {
-    let mut w = CppWide::from_bytes(text(t));
-    let p = &w as *const CppWide as isize;
-    direct::button_call(ctl(ui(form), control), EeUiButtonCall::SetText, p, font as isize);
-    // SAFETY: made here; the button copied it
-    unsafe { w.free() };
 }
 
 // ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)

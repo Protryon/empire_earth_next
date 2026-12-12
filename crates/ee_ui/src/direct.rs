@@ -69,7 +69,12 @@ pub enum Kind {
 pub type Cpp = *mut c_void;
 
 /// Typed registry entry for a live `EeUiControlFields` record.
-struct ControlRecord(usize);
+struct ControlRecord {
+    fields: usize,
+    // Editor labels can be styled before their controls join the form. Keep that
+    // state for the lifetime of the registered control, including child labels.
+    transparent_text: Mutex<Option<[f32; 3]>>,
+}
 
 struct Registry {
     /// (C++ object, kind) -> typed shared Rust object (`Arc<T>`).
@@ -87,7 +92,11 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
 /// Registers a control's base record in [`direct`](self).
 pub(crate) fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
     if !cpp.is_null() && !rec.is_null() {
-        put_ref(Kind::Control, cpp, Arc::new(ControlRecord(rec as usize)));
+        put_ref(
+            Kind::Control,
+            cpp,
+            Arc::new(ControlRecord { fields: rec as usize, transparent_text: Mutex::new(None) }),
+        );
     }
 }
 
@@ -311,7 +320,22 @@ pub fn table(table: Cpp) -> Option<crate::tableobj::TableRef> {
 
 /// The control's record, or NULL.
 pub fn fields(control: Cpp) -> *mut EeUiControlFields {
-    get_ref::<ControlRecord>(Kind::Control, control).map_or(core::ptr::null_mut(), |r| r.0 as *mut EeUiControlFields)
+    get_ref::<ControlRecord>(Kind::Control, control)
+        .map_or(core::ptr::null_mut(), |r| r.fields as *mut EeUiControlFields)
+}
+
+/// Set the foreground of text with a transparent background on a live control.
+pub fn set_transparent_text_color(control: Cpp, color: [f32; 3]) {
+    if let Some(record) = peek_ref::<ControlRecord>(Kind::Control, control) {
+        *record.transparent_text.lock().unwrap_or_else(|e| e.into_inner()) = Some(color);
+    }
+}
+
+/// The explicit transparent text style, if the control has one.
+pub fn transparent_text_color(control: Cpp) -> Option<[f32; 3]> {
+    let record = peek_ref::<ControlRecord>(Kind::Control, control)?;
+    let color = *record.transparent_text.lock().unwrap_or_else(|e| e.into_inner());
+    color
 }
 
 /// One of `UIControl`'s base methods on `control`.
@@ -406,11 +430,6 @@ pub unsafe fn combo_current_selection(control: Cpp, out: *mut u32) -> i32 {
     }
 }
 
-/// `combo->GetGEText()` (NULL when `control` is not a combo box).
-pub fn combo_ge_text(control: Cpp) -> *mut c_void {
-    get_ref::<EeUiCombo>(Kind::Combo, control)
-        .map_or(core::ptr::null_mut(), |c| crate::comboobj::ee_ui_combo_ge_text(&c))
-}
 /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
 pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
     label_call_f(control, call, a, b, &mut buf())
@@ -596,7 +615,7 @@ pub fn is_radio(control: Cpp) -> bool {
 pub fn is_bitmap(control: Cpp) -> bool {
     peek_ref::<ControlRecord>(Kind::Control, control).is_some_and(|r| {
         // SAFETY: a live control record
-        let ty = unsafe { (*(r.0 as *const EeUiControlFields)).mControlType };
+        let ty = unsafe { (*(r.fields as *const EeUiControlFields)).mControlType };
         ty == crate::ids::UIControlType::kControlTypeBitmap as u32
     })
 }

@@ -455,13 +455,7 @@ fn seet_font(font: i32) -> *mut c_void {
 /// The trigger tab family's statements on a label, a check box, a radio button, a text or a list p0 (were
 /// `ee_screenscpp_seetx` cases): None for the C++ host's.
 fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_sefmx_direct::{ge_text, text_fg};
     let c = p[0] as Cpp;
-    // the label of the check box or radio button p0 (`GetTextLabel()`), its text
-    let label_text = || {
-        let l = direct::button_call(c, EeUiButtonCall::TextLabel, 0, 0).unwrap_or(0) as Cpp;
-        direct::label_call(l, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize
-    };
     // SAFETY: (every arm) the statement's contract: live controls and texts, p2 an out word, p1 a text of i0 bytes
     unsafe {
         match op {
@@ -471,15 +465,17 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
             EE_SCREENS_SEETX_RADIO_TEXT => {
                 button_text(c, EeUiButtonCall::RadioSetText, &bytes(p[1], i[0]), seet_font(i[1]));
             }
-            EE_SCREENS_SEETX_RADIO_GETEXT => {
-                found(p[2], label_text());
-            }
             EE_SCREENS_SEETX_CLASS_COUNT => {
                 let t = ee_sim::world::view::WorldRead::begin();
                 return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
             }
-            EE_SCREENS_SEETX_YELLOW => text_fg(p[0], [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0]),
-            EE_SCREENS_SEETX_TRANSPARENT => ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true),
+            EE_SCREENS_SEETX_YELLOW => {
+                let target = if i[0] as u32 == EE_SCREENS_SEET_A_LIST { c } else { direct::button_text_label(c) };
+                crate::screens::editor_seunx::set_control_color(
+                    target,
+                    crate::screens::editor_players::EE_SCREENS_SEPL_FG,
+                );
+            }
             EE_SCREENS_SEETX_LIST_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SEETX_LIST_SCROLL_OPACITY => {
                 if let Some(l) = direct::list(c) {

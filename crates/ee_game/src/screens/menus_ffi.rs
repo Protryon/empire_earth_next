@@ -439,7 +439,10 @@ impl Form {
         use crate::screens::save_load::{
             EE_SCREENS_TEXT_FILE_LIST, EE_SCREENS_TEXT_FORM_EDIT, EE_SCREENS_TEXT_QUESTION_DELETE,
         };
-        // no form: the chat log's label, or the top screen's button texts (the in-game options menu's open)
+        // The pause menu owns its button captions even if the opener still has a toolkit form.
+        if which == crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
+            return control_call(crate::iced_ui::FORM_PAUSE_MENU, arg, ControlCall::SetLabel(text)).value();
+        }
         if self.0.is_null() {
             let call = match which {
                 crate::screens::chat::EE_SCREENS_TEXT_CL_APPEND => Some((
@@ -447,9 +450,7 @@ impl Form {
                     crate::iced_ui::chat_log::CTL_LOG,
                     ControlCall::AppendLabel(text),
                 )),
-                crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON | EE_SCREENS_TEXT_LABEL => {
-                    crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text)))
-                }
+                EE_SCREENS_TEXT_LABEL => crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text))),
                 _ => None,
             };
             if let Some((form, control, call)) = call {
