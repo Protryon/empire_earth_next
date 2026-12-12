@@ -49,10 +49,6 @@ use ee_audio as _;
 use ee_base as _;
 #[cfg(not(test))] // its protocol imports the TCP plug-in's C ABI (ee_net_tcp, absent from a test binary)
 use ee_net as _;
-// the UI toolkit's algorithms behind the C++ UI* classes (ee_ui); its FFI imports C++ host functions, absent from a
-// test binary
-#[cfg(not(test))]
-use ee_ui as _;
 // the random map generator's `extern "C"` API (ee_rmap/src/ffi.rs) reaches the staticlib through this dependency
 use ee_sim as _;
 // formations (ee_formations/src/ffi.rs): the geometry the formation classes call
