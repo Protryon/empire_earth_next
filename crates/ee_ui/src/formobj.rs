@@ -106,13 +106,8 @@ pub enum EeUiFormCall {
     LockDraw = 37,
     RedrawIntersectControls = 38,
     RemoveAllHotKeys = 39,
-    RemoveAllHotKeysForAGroup = 40,
     /// `RemoveControl(a, group b)`.
     RemoveControl = 42,
-    /// `RemoveHotKey(key, m1, m2, m3, group b)`: `a` packed as `AddHotKeyBuild`'s.
-    RemoveHotKeyKeys = 43,
-    /// `RemoveHotKey(index a, group b)`.
-    RemoveHotKeyAt = 44,
     SetAllControlsDirty = 45,
     /// One of the seventeen event setters: event index `a` (`EV_*`), the event `b`.
     SetEvent = 46,
@@ -123,8 +118,6 @@ pub enum EeUiFormCall {
     SetFormManager = 48,
     SetHelpTextLabel = 49,
     SetHelpTextTimeDelay = 50,
-    /// `SetHotKeyGroupEnabled(a, b != 0)`.
-    SetHotKeyGroupEnabled = 51,
     /// `SetLayout`: the four types 16 bits each in `a` (left, right, top, bottom), the offsets in `f` (same order).
     SetLayout = 52,
     /// `SetMusicFileName`: `a` the name's NUL-terminated bytes.
@@ -206,7 +199,6 @@ struct State {
     #[cfg(test)]
     event_data: Vec<(u32, u32)>,
     hot_keys: Vec<Vec<isize>>,
-    hot_key_list: Vec<isize>,
     #[cfg(test)]
     db: Vec<(u32, isize)>,
     #[cfg(test)]
@@ -355,7 +347,6 @@ impl EeUiForm {
             #[cfg(test)]
             event_data: Vec::new(),
             hot_keys: Vec::new(),
-            hot_key_list: Vec::new(),
             #[cfg(test)]
             db: Vec::new(),
             #[cfg(test)]
@@ -974,13 +965,7 @@ impl EeUiForm {
             s.hot_keys[group as usize].clone()
         });
         self.sort_keys(&mut keys);
-        let mut list = self.with(|s| {
-            s.hot_keys[group as usize] = keys;
-            s.hot_key_list.push(k);
-            s.hot_key_list.clone()
-        });
-        self.sort_keys(&mut list);
-        self.with(|s| s.hot_key_list = list);
+        self.with(|s| s.hot_keys[group as usize] = keys);
     }
 
     fn add_hot_key_build(&self, packed: isize, group: u32, always: bool) {
@@ -1005,11 +990,6 @@ impl EeUiForm {
         self.op(Op::FormHotKeyDelete, k, 0);
     }
 
-    /// Every occurrence of `k` out of the form's list.
-    fn unlist_hot_key(&self, k: isize) {
-        self.with(|s| s.hot_key_list.retain(|&x| x != k));
-    }
-
     pub fn remove_all_hot_keys(&self) {
         let mut i = 0;
         while let Some(n) = self.with(|s| s.hot_keys.get(i).map(|g| g.len())) {
@@ -1022,73 +1002,7 @@ impl EeUiForm {
             self.with(|s| s.hot_keys[i].clear());
             i += 1;
         }
-        self.with(|s| {
-            s.hot_keys.clear();
-            s.hot_key_list.clear();
-        });
-    }
-
-    fn remove_all_hot_keys_for_group(&self, group: u32) {
-        let g = group as usize;
-        if g >= self.with(|s| s.hot_keys.len()) {
-            return;
-        }
-        while let Some(k) = self.with(|s| s.hot_keys[g].first().copied()) {
-            self.unlist_hot_key(k);
-            self.op(Op::FormHotKeyDelete, k, 0);
-            self.with(|s| s.hot_keys[g].remove(0));
-        }
-        self.with(|s| s.hot_keys[g].clear());
-    }
-
-    fn remove_hot_key_keys(&self, packed: isize, group: u32) {
-        let code = |n: u32| ((packed as u64 >> n) & 0xffff) as isize;
-        let key = self.op(Op::FormKeyEntity, code(0), 0);
-        let mods = [
-            self.op(Op::FormKeyEntity, code(16), 0),
-            self.op(Op::FormKeyEntity, code(32), 0),
-            self.op(Op::FormKeyEntity, code(48), 0),
-        ];
-        let g = group as usize;
-        if g >= self.with(|s| s.hot_keys.len()) {
-            return;
-        }
-        let mut j = 0;
-        while let Some(k) = self.with(|s| s.hot_keys[g].get(j).copied()) {
-            if self.op(Op::FormHotKeyKey, k, 0) != key
-                || self.op(Op::FormHotKeyMod0, k, 0) != mods[0]
-                || self.op(Op::FormHotKeyMod1, k, 0) != mods[1]
-                || self.op(Op::FormHotKeyMod2, k, 0) != mods[2]
-            {
-                j += 1;
-                continue;
-            }
-            self.unlist_hot_key(k);
-            self.op(Op::FormHotKeyDelete, k, 0);
-            self.with(|s| s.hot_keys[g].remove(j));
-            return;
-        }
-    }
-
-    fn remove_hot_key_at(&self, index: u32, group: u32) {
-        let k = self.with(|s| {
-            let keys = s.hot_keys.get_mut(group as usize)?;
-            if (index as usize) < keys.len() {
-                Some(keys.remove(index as usize))
-            } else {
-                None
-            }
-        });
-        let Some(k) = k else { return };
-        self.unlist_hot_key(k);
-        self.op(Op::FormHotKeyDelete, k, 0);
-    }
-
-    fn set_hot_key_group_enabled(&self, group: u32, enabled: bool) {
-        let keys = self.with(|s| s.hot_keys.get(group as usize).cloned().unwrap_or_default());
-        for k in keys {
-            self.op(Op::FormHotKeySetEnabled, k, enabled as isize);
-        }
+        self.with(|s| s.hot_keys.clear());
     }
 
     // ---- focus, popup and help text
@@ -1324,10 +1238,7 @@ impl EeUiForm {
             }
             C::RedrawIntersectControls => form_state::redraw_intersect_controls(&mut Life(self), rect),
             C::RemoveAllHotKeys => self.remove_all_hot_keys(),
-            C::RemoveAllHotKeysForAGroup => self.remove_all_hot_keys_for_group(a as u32),
             C::RemoveControl => self.remove_control(a, b as u32),
-            C::RemoveHotKeyKeys => self.remove_hot_key_keys(a, b as u32),
-            C::RemoveHotKeyAt => self.remove_hot_key_at(a as u32, b as u32),
             C::SetAllControlsDirty => form_state::set_all_controls_dirty(&mut Life(self)),
             C::SetEvent => {
                 if (a as usize) < EVENTS {
@@ -1349,7 +1260,6 @@ impl EeUiForm {
                 let poll = self.with(|s| s.help_poll);
                 self.op(Op::PollSetDelay, poll, a as u32 as isize);
             }
-            C::SetHotKeyGroupEnabled => self.set_hot_key_group_enabled(a as u32, b != 0),
             C::SetLayout => self.with(|s| {
                 let t = |n: u32| ((a as u64 >> n) & 0xffff) as u32;
                 s.layout = Layout {
