@@ -1064,12 +1064,8 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 #[test]
 fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
-    let ids =
-        [CTL_OBJECT_OWNER_COMBO, CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_MODE, CTL_OBJECT_NEAR_OBJECT];
-    assert_eq!(
-        ids.map(|id| object_control_binding(id).unwrap()),
-        [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0), (0x849, 1)]
-    );
+    let ids = [CTL_OBJECT_OWNER_COMBO, CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_OBJECT];
+    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0)]);
     h.strings.insert(20538, "Family".into());
     h.strings.insert(30311, "Class".into());
     let mut controls = Vec::new();
@@ -1142,4 +1138,29 @@ fn negated_filter_has_a_distinct_visual_state_and_cycles_to_off() {
             assert_eq!(c.checked, next != FilterState::Off);
         }
     }
+}
+
+#[test]
+fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(3);
+    host.object_mode = Some(ObjectMode::Map);
+    host.strings.insert(29003, "Near".into());
+    host.strings.insert(29104, "Wood".into());
+    let mut snapshot = Snapshot::read(&mut host);
+    assert!(!snapshot.detail_controls.iter().any(|c| c.id == 0x84b));
+    let mut fields = ObjectFields { proximity: 2, attribute: 4, ..Default::default() };
+    fields.filters[ObjectFilter::Attribute as usize] = FilterState::Negated;
+    snapshot.detail_controls.clear();
+    append_object_fields(&mut host, &mut snapshot.detail_controls, true, &fields);
+    for (id, label, count) in [(CTL_OBJECT_NEAR_MODE, "Near", 3), (0x84b, "Wood", 75)] {
+        let combo = snapshot.detail_controls.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(combo.text, label);
+        assert_eq!(combo.lines.len(), count);
+    }
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: 0x84b, line: 2 }),
+        vec![Action::SetObjectChoice(ObjectChoice::Attribute, 2)]
+    );
 }

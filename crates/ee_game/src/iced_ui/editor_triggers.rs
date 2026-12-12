@@ -32,7 +32,9 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
-use crate::screens::editor_object::{FilterState, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber};
+use crate::screens::editor_object::{
+    FilterState, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber,
+};
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
@@ -913,8 +915,7 @@ pub(crate) fn object_control_binding(id: u32) -> Option<(u32, usize)> {
         CTL_OBJECT_OWNER_COMBO => (0x841, 0),
         CTL_OBJECT_FAMILY => (0x841, 1),
         CTL_OBJECT_CLASS => (0x841, 2),
-        CTL_OBJECT_NEAR_MODE => (0x849, 0),
-        CTL_OBJECT_NEAR_OBJECT => (0x849, 1),
+        CTL_OBJECT_NEAR_OBJECT => (0x849, 0),
         _ => return None,
     })
 }
@@ -925,6 +926,8 @@ fn object_combo_key(id: u32) -> Option<&'static str> {
         CTL_OBJECT_FAMILY => Some("et_obj_family"),
         CTL_OBJECT_CLASS => Some("et_obj_class"),
         CTL_OBJECT_PARENT => Some("et_obj_parent"),
+        CTL_OBJECT_NEAR_MODE => Some("et_obj_proximity"),
+        0x84b => Some("et_obj_attribute_kind"),
         _ => None,
     }
 }
@@ -946,7 +949,26 @@ fn append_object_fields(
     fields: &ObjectFields,
 ) {
     use DetailControlKind as K;
-    let has_attr = controls.iter().any(|c| c.id == 0x84b && c.kind == K::Combo);
+    let has_attr = fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off;
+    let mut choice = |field: ObjectChoice, id, rect, value: u32| {
+        let lines: Vec<_> = field.strings().map(|entry| host.string(entry)).collect();
+        let selected = value as usize;
+        controls.push(DetailControl {
+            id,
+            kind: K::Combo,
+            rect,
+            text: lines.get(selected).cloned().unwrap_or_default(),
+            checked: false,
+            centered: false,
+            lines,
+            selected: Some(selected),
+            thumb: None,
+        });
+    };
+    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 106.0, 671.0], fields.proximity);
+    if has_attr {
+        choice(ObjectChoice::Attribute, 0x84b, [4.0, 708.0, 228.0, 727.0], fields.attribute);
+    }
     let font = controls.iter().find(|c| c.id == CTL_OBJECT_OWNER_COMBO).map_or(16.0, |c| c.rect[1] - 458.0);
     let mut add = |id, kind, rect, text, checked| {
         controls.push(DetailControl {
@@ -1594,6 +1616,7 @@ pub enum Action {
     SetObjectMode(ObjectMode),
     SetObjectNumber(ObjectNumber, String),
     SetObjectFlag(ObjectFlag, bool),
+    SetObjectChoice(ObjectChoice, u32),
     CycleObjectFilter(ObjectFilter),
     CommitObjectCounts,
     SetAreaMode(AreaMode),
@@ -2038,6 +2061,9 @@ impl EditorTriggersScreen {
                     }
                 }
                 if self.snapshot.active_sub == TriggerSubScreen::Objects {
+                    if let Some(choice) = ObjectChoice::from_id(control) {
+                        return vec![Action::SetObjectChoice(choice, line as u32)];
+                    }
                     return vec![Action::CommitObjectCombo { control, line: line as u32 }];
                 }
                 if matches!(control, 0x9ce..=0x9d1 | 0x9d4..=0x9d7) {

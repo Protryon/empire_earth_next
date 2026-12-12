@@ -153,8 +153,6 @@ const IDS_HAS_ATTRIBUTE: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 12;
 
 /// The unit groups listed before the unit sets in the family combo box.
 pub const EE_SCREENS_SEOB_FAMILIES: u32 = 0x75;
-/// The unit attributes the attribute combo box lists.
-const ATTRIBUTES: i32 = 0x4b;
 
 /// The unit actions the state combo box lists (those with a name), in id order.
 pub const EE_SCREENS_SEOB_ACTIONS: [i32; 24] = [
@@ -282,10 +280,47 @@ impl ObjectFilter {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFields {
     pub filters: [FilterState; 6],
+    pub proximity: u32,
+    pub attribute: u32,
     pub counts: ObjectRange,
     pub attributes: ObjectRange,
     pub dynamic: bool,
     pub percent: bool,
+}
+
+/// The two fixed lists use contiguous, localized string table entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectChoice {
+    Proximity,
+    Attribute,
+}
+
+impl ObjectChoice {
+    pub fn from_id(id: u32) -> Option<Self> {
+        match id {
+            0x849 => Some(Self::Proximity),
+            0x84b => Some(Self::Attribute),
+            _ => None,
+        }
+    }
+
+    pub fn strings(self) -> std::ops::Range<u32> {
+        let (base, count) = match self {
+            Self::Proximity => (EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST, 3),
+            Self::Attribute => (EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST, 75),
+        };
+        base..base + count
+    }
+
+    /// SetCurrentSelection ignores invalid rows, retaining the previous line.
+    pub fn select(self, fields: &mut ObjectFields, line: u32) {
+        if (line as usize) < self.strings().len() {
+            match self {
+                Self::Proximity => fields.proximity = line,
+                Self::Attribute => fields.attribute = line,
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -362,9 +397,7 @@ pub struct Object {
     pub parent_combo: usize,
     pub unit_list: usize,
     pub area_combo: usize,
-    pub near_mode: usize,
     pub near_object: usize,
-    pub attribute_combo: usize,
     pub player_bc: usize,
     pub action_combo: usize,
     pub player_cc: usize,
@@ -485,20 +518,11 @@ impl Object {
         m.index += 1;
         let c = combo(EE_SCREENS_SEPL_COMBO_SCENARIO, 0x847, 114.0, 616.0, 270.0, NO, 2, true);
         o.area_combo = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, SCREEN_AREA, SCREEN_OBJECT));
-        m.index += 1;
-        let x = 27.0;
-        let c =
-            combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, x, 652.0, 80.0, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, false);
-        o.near_mode = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST, 3));
+        // Near check and proximity list.
+        m.index += 2;
         o.near_object = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, 114.0, 652.0, 270.0, NO, 2, true));
-        m.index += 1;
-        let c =
-            combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x84b, 4.0, 708.0, 225.0, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, true);
-        o.attribute_combo =
-            m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST, ATTRIBUTES));
-        // Attribute range, percent flag and their captions.
-        m.index += 6;
-        m.index += 1;
+        // Attribute filter, choice, range, percent, captions and the visibility filter.
+        m.index += 9;
         o.player_bc = m.make(combo(P, 0x84f, 508.0, 616.0, 150.0, NO, 2, true));
         m.index += 1;
         o.action_combo = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x851, 508.0, 652.0, 150.0, NO, 2, true));
@@ -520,11 +544,9 @@ impl Object {
             self.type_combo,
             self.unit_list,
             self.area_combo,
-            self.attribute_combo,
             self.player_bc,
             self.action_combo,
             self.player_cc,
-            self.near_mode,
             self.select_units,
         ] {
             delete(h, c);
@@ -562,7 +584,7 @@ impl Object {
         let target = match filter {
             ObjectFilter::Area => self.area_combo,
             ObjectFilter::Near => self.near_object,
-            ObjectFilter::Attribute => self.attribute_combo,
+            ObjectFilter::Attribute => return, // Iced reads this filter directly.
             ObjectFilter::VisibleBy => self.player_bc,
             ObjectFilter::HasState => self.action_combo,
             ObjectFilter::SelectedBy => self.player_cc,
@@ -663,7 +685,7 @@ impl Object {
         } else {
             obj_set(h, e, EE_SCREENS_SEOB_F_IN_AREA_CHECK, 0);
         }
-        let v = selection_of(h, self.near_mode);
+        let v = self.model.lock().object_fields.proximity;
         obj_set(h, e, EE_SCREENS_SEOB_F_NEAR_MODE, v as i32);
         let near = selection_of(h, self.near_object);
         if near != NONE {
@@ -671,7 +693,7 @@ impl Object {
         } else {
             obj_set(h, e, EE_SCREENS_SEOB_F_NEAR_CHECK, 0);
         }
-        let v = selection_of(h, self.attribute_combo);
+        let v = self.model.lock().object_fields.attribute;
         obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE, v as i32);
         let (min, max) = self.model.lock().object_fields.attributes.store();
         obj_set(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN, min);
@@ -740,15 +762,9 @@ impl Object {
         }
         for (combo, field) in [
             (self.area_combo, EE_SCREENS_SEOB_F_AREA),
-            (usize::MAX, EE_SCREENS_SEOB_F_NEAR_MODE),
             (self.near_object, EE_SCREENS_SEOB_F_NEAR_OBJECT),
             (self.parent_combo, EE_SCREENS_SEOB_F_PARENT),
         ] {
-            if combo == usize::MAX {
-                let v = obj_get(h, e, field) as u32;
-                set_selection(h, self.near_mode, v);
-                continue;
-            }
             let v = obj_get(h, e, field) as u32;
             let lines = line_count(h, combo);
             if v < lines {
@@ -757,13 +773,15 @@ impl Object {
                 set_selection(h, combo, 0);
             }
         }
-        let v = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE) as u32;
-        set_selection(h, self.attribute_combo, v);
+        let proximity = obj_get(h, e, EE_SCREENS_SEOB_F_NEAR_MODE) as u32;
+        let attribute = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE) as u32;
         let min = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MIN);
         let max = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE_MAX);
         let value = obj_get(h, e, EE_SCREENS_SEOB_F_PERCENT) != 0;
         {
             let mut model = self.model.lock();
+            ObjectChoice::Proximity.select(&mut model.object_fields, proximity);
+            ObjectChoice::Attribute.select(&mut model.object_fields, attribute);
             model.object_fields.attributes = ObjectRange::new(min, max);
             model.object_fields.percent = value;
         }
@@ -999,8 +1017,8 @@ mod tests {
         let (h, o, index) = made();
         // Preserve the logical slots of the mode controls and labels.
         let retired = [
-            228, 229, 230, 231, 232, 233, 234, 235, 237, 239, 241, 243, 245, 247, 250, 252, 253, 254, 255, 256, 257,
-            258, 260, 262,
+            228, 229, 230, 231, 232, 233, 234, 235, 237, 239, 241, 243, 245, 247, 248, 250, 251, 252, 253, 254, 255,
+            256, 257, 258, 260, 262,
         ];
         assert_eq!(index, 264);
         assert_eq!(
@@ -1031,10 +1049,10 @@ mod tests {
         }
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
         o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Negated);
-        assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_SHOWN);
+        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::Attribute as usize], FilterState::Negated);
         assert_eq!(h.mode.get(&o.player_bc), None);
         o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Off);
-        assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::Attribute as usize], FilterState::Off);
         o.set_filter(&mut h, ObjectFilter::SelectedBy, FilterState::On);
         assert_eq!(h.mode[&o.player_cc], EE_SCREENS_SEPL_SHOWN);
         o.hide(&mut h);
@@ -1047,7 +1065,7 @@ mod tests {
         for (filter, child) in ObjectFilter::ALL.into_iter().zip([
             o.area_combo,
             o.near_object,
-            o.attribute_combo,
+            0,
             o.player_bc,
             o.action_combo,
             o.player_cc,
@@ -1055,12 +1073,31 @@ mod tests {
             for state in [FilterState::On, FilterState::Negated, FilterState::Off] {
                 o.cycle_filter(&mut h, filter);
                 assert_eq!(o.model.lock().object_fields.filters[filter as usize], state);
+                if child == 0 {
+                    continue;
+                }
                 assert_eq!(
                     h.mode[&child],
                     if state == FilterState::Off { EE_SCREENS_SEPL_HIDDEN } else { EE_SCREENS_SEPL_SHOWN }
                 );
             }
         }
+    }
+
+    #[test]
+    fn fixed_choices_round_trip_and_ignore_invalid_rows() {
+        let (mut h, o, _) = made();
+        h.fields.insert((2, EE_SCREENS_SEOB_F_NEAR_MODE), 2);
+        h.fields.insert((2, EE_SCREENS_SEOB_F_ATTRIBUTE), 74);
+        o.load(&mut h, 1, |mode| o.set_mode(mode));
+        {
+            let mut model = o.model.lock();
+            ObjectChoice::Proximity.select(&mut model.object_fields, 3);
+            ObjectChoice::Attribute.select(&mut model.object_fields, u32::MAX);
+        }
+        o.store(&mut h, 2);
+        assert_eq!(h.fields[&(3, EE_SCREENS_SEOB_F_NEAR_MODE)], 2);
+        assert_eq!(h.fields[&(3, EE_SCREENS_SEOB_F_ATTRIBUTE)], 74);
     }
 
     #[test]
@@ -1203,11 +1240,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 13);
+        assert_eq!(deleted.len(), 11);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 13);
+        assert_eq!(sorted.len(), 11);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }
