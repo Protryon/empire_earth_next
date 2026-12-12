@@ -656,36 +656,24 @@ pub fn area_digest(out: &mut Vec<String>) {
     }
 }
 
-/// The condition's or effect's controls (display modes, labels, combos, sliders).
+/// A script step must describe a single state, including any transfers between effect lists.
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
-    if !condition {
-        for (i, caption) in x::editor_snapshot().trigger_draft.effect_captions.iter().enumerate() {
-            let first = String::from_utf8_lossy(&caption.text);
-            out.push(format!("  label{i} mode={} '{first}'", u8::from(caption.visible)));
-        }
-        for (i, slider) in x::editor_snapshot().trigger_draft.effect_sliders.iter().enumerate() {
-            out.push(format!("  slider{i} mode={} value={}", u8::from(slider.visible), slider.track.value));
-        }
-        for (i, field) in x::editor_snapshot().trigger_draft.effect_checks.iter().enumerate() {
-            out.push(format!(
-                "  check{i} mode={} checked={}",
-                u8::from(field.bounds.is_some()),
-                u8::from(field.checked)
-            ));
-        }
-    }
+    trigger_controls(&x::editor_snapshot(), condition, out);
+}
+
+fn trigger_controls(model: &crate::screens::editor_form::EditorModel, condition: bool, out: &mut Vec<String>) {
+    let draft = &model.trigger_draft;
     if condition {
-        let model = x::editor_snapshot();
+        out.push("  condition controls".into());
         let ty = model.trigger_types.condition;
-        for (i, caption) in model.trigger_draft.condition_captions.items.iter().enumerate() {
-            let text = caption.text(model.trigger_draft.hour.value(), editor_string);
+        for (i, caption) in draft.condition_captions.items.iter().enumerate() {
+            let text = caption.text(draft.hour.value(), editor_string);
             out.push(format!("  label{i} mode={} '{text}'", u8::from(caption.visible)));
         }
         out.push("  label4 mode=0 ''".into());
-        let mode = u8::from(ty == 6 && model.trigger_draft.condition_checks[2]);
-        out.push(format!("  slider0 mode={mode} value={}", model.trigger_draft.hour.value()));
-        for (i, checked) in model.trigger_draft.condition_checks.iter().enumerate() {
+        let mode = u8::from(ty == 6 && draft.condition_checks[2]);
+        out.push(format!("  slider0 mode={mode} value={}", draft.hour.value()));
+        for (i, checked) in draft.condition_checks.iter().enumerate() {
             let mode = u8::from(ty == 6 || (ty == 4 && i < 2));
             out.push(format!("  check{i} mode={mode} checked={}", u8::from(*checked)));
         }
@@ -693,23 +681,10 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
         for i in 0..2 {
             out.push(format!("  radio{i} mode={mode}"));
         }
-    }
-    if !condition {
-        for (i, radio) in x::editor_snapshot().trigger_draft.effect_radios.iter().enumerate() {
-            out.push(format!("  radio{i} mode={}", u8::from(radio.visible)));
-        }
-    }
-    if !condition {
-        for (i, choice) in x::editor_snapshot().trigger_draft.effect_choices[..4].iter().enumerate() {
-            out.push(format!("  combo{i} mode={} lines={}", u8::from(choice.bounds.is_some()), choice.lines.len()));
-        }
-    }
-    if condition {
-        let model = x::editor_snapshot();
-        for (i, choice) in model.trigger_draft.choices.iter().enumerate() {
+        for (i, choice) in draft.choices.iter().enumerate() {
             out.push(format!("  combo{i} mode={} lines={}", u8::from(choice.visible), choice.lines.len()));
         }
-        let target = &model.trigger_draft.condition_trigger;
+        let target = &draft.condition_trigger;
         let mode = u8::from(model.trigger_types.condition == 4);
         out.push(format!(
             "  scenario0 mode={mode} kind=0 lines={} selection={}",
@@ -720,9 +695,29 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
         for i in 1..4 {
             out.push(format!("  scenario{i} mode=0 kind=0 lines=0 selection=none"));
         }
-    }
-    if !condition {
-        let targets = &x::editor_snapshot().trigger_draft.effect_targets;
+    } else {
+        out.push("  effect controls".into());
+        for (i, caption) in draft.effect_captions.iter().enumerate() {
+            let first = String::from_utf8_lossy(&caption.text);
+            out.push(format!("  label{i} mode={} '{first}'", u8::from(caption.visible)));
+        }
+        for (i, slider) in draft.effect_sliders.iter().enumerate() {
+            out.push(format!("  slider{i} mode={} value={}", u8::from(slider.visible), slider.track.value));
+        }
+        for (i, field) in draft.effect_checks.iter().enumerate() {
+            out.push(format!(
+                "  check{i} mode={} checked={}",
+                u8::from(field.bounds.is_some()),
+                u8::from(field.checked)
+            ));
+        }
+        for (i, radio) in draft.effect_radios.iter().enumerate() {
+            out.push(format!("  radio{i} mode={}", u8::from(radio.visible)));
+        }
+        for (i, choice) in draft.effect_choices[..4].iter().enumerate() {
+            out.push(format!("  combo{i} mode={} lines={}", u8::from(choice.bounds.is_some()), choice.lines.len()));
+        }
+        let targets = &draft.effect_targets;
         for (i, field) in targets.choices.iter().enumerate() {
             out.push(format!(
                 "  scenario{i} mode={} kind={} lines={} selection={}",
@@ -732,9 +727,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
                 selection_text(field.selected)
             ));
         }
-    }
-    if !condition {
-        let group = x::editor_snapshot().trigger_draft.military;
+        let group = &draft.military;
         for i in 0..2 {
             let lines = group.lines(i);
             let mut s = format!("  list{i} mode={} lines={}", u8::from(group.visible), lines.len());
@@ -1975,6 +1968,25 @@ pub fn head_of(text: &[u8], limit: usize) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effect_list_dump_tracks_visible_transfers_and_preserves_unresolved_targets() {
+        let mut model = crate::screens::editor_form::EditorModel::default();
+        let group = &mut model.trigger_draft.military;
+        group.load(vec![vec![], b"Base".to_vec(), b"Tower".to_vec(), b"Camp".to_vec()], vec![2, 99]);
+        let dump = |model: &crate::screens::editor_form::EditorModel| {
+            let mut out = Vec::new();
+            trigger_controls(model, false, &mut out);
+            out.into_iter().filter(|line| line.starts_with("  list")).collect::<Vec<_>>()
+        };
+        assert_eq!(dump(&model), ["  list0 mode=0 lines=2 'Base', 'Camp'", "  list1 mode=0 lines=1 'Tower'"]);
+        model.trigger_draft.military.visible = true;
+        model.trigger_draft.military.move_line(0, 1);
+        assert_eq!(dump(&model), ["  list0 mode=1 lines=1 'Base'", "  list1 mode=1 lines=2 'Tower', 'Camp'"]);
+        assert_eq!(model.trigger_draft.military.added, [2, 3, 99]);
+        model.trigger_draft.military.move_line(1, 0);
+        assert_eq!(dump(&model), ["  list0 mode=1 lines=2 'Base', 'Tower'", "  list1 mode=1 lines=1 'Camp'"]);
+    }
 
     #[test]
     fn unit_controls_reflect_the_active_editor_filters() {
