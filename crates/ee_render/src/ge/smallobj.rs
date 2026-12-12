@@ -48,7 +48,8 @@ pub enum EeGeObjOp {
     PlatWindowDestroy,
     /// `PlatWindowSetSize(obj, a, b)`.
     PlatWindowSetSize,
-    /// `PlatWindowGetPosition(obj, a, b)` (`int32_t*` outputs).
+    /// Fake host position (`int32_t*` outputs).
+    #[cfg(test)]
     PlatWindowPosition,
 }
 
@@ -75,7 +76,7 @@ impl Host {
 }
 
 /// The platform font, text and window calls (`PlatFontCreate`, `PlatFontDestroy`, `PlatFontGetMetrics`' height, the
-/// text functions' table, `PlatWindowDestroy`, `PlatWindowSetSize`, `PlatWindowGetPosition`: ee_base, Rust since the
+/// text functions' table, `PlatWindowDestroy`, `PlatWindowSetSize`: ee_base, Rust since the
 /// platform layer moved) and the objects' strings' news and deletes (cppobj.rs `owned`) made here rather than
 /// through the C++ host; a test's fake host answers them instead.
 ///
@@ -107,10 +108,6 @@ unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<i
         }
         EeGeObjOp::PlatWindowSetSize => {
             plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32);
-            0
-        }
-        EeGeObjOp::PlatWindowPosition => {
-            plat_window::PlatWindowGetPosition(obj as *mut _, a as *mut i32, b as *mut i32);
             0
         }
         // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
@@ -537,14 +534,19 @@ pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
-    let (host, window) = ((*p).host, (*p).window);
-    let (mut x, mut y) = (0i32, 0i32);
-    host.op(
-        EeGeObjOp::PlatWindowPosition,
-        window,
-        std::ptr::from_mut(&mut x) as isize,
-        std::ptr::from_mut(&mut y) as isize,
-    );
+    #[cfg(not(test))]
+    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition((*p).window as *mut _);
+    #[cfg(test)]
+    let (x, y) = {
+        let (mut x, mut y) = (0i32, 0i32);
+        (*p).host.op(
+            EeGeObjOp::PlatWindowPosition,
+            (*p).window,
+            std::ptr::from_mut(&mut x) as isize,
+            std::ptr::from_mut(&mut y) as isize,
+        );
+        (x, y)
+    };
     (*p).origin = Ge2DPoint { x: x as f32, y: y as f32 };
     &(*p).origin
 }

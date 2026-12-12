@@ -337,7 +337,7 @@ impl EeDx7Screen {
 /// The calls `DX7Screen::CreateAWindow` makes (the platform's, the error record's, the thread system's and the C++
 /// window's constructor).
 pub trait WindowCalls {
-    /// `PlatWindowGetDisplayLogicalSize(NULL, ...)` (the sizes stay 0 when it fails).
+    /// `PlatWindowGetDisplayLogicalSize(NULL)` (the sizes stay 0 when it fails).
     fn display_size(&mut self) -> (i32, i32);
     /// `PlatWindowCreateAt` (`at`) or `PlatWindowCreate`.
     fn create(&mut self, params: &screen::WindowParams) -> H;
@@ -505,25 +505,21 @@ mod ffi {
     use ee_base::plat_sys::thread::imp::PlatGetLastError;
     use ee_base::plat_winit::exports as plat;
 
-    struct PlatWindowCalls {
-        title: *const core::ffi::c_char,
+    struct PlatWindowCalls<'a> {
+        title: &'a str,
         new_window: EeDx7NewWindowFn,
         error: EeDx7WindowErrorFn,
     }
 
-    impl WindowCalls for PlatWindowCalls {
+    impl WindowCalls for PlatWindowCalls<'_> {
         fn display_size(&mut self) -> (i32, i32) {
-            let (mut w, mut h) = (0, 0);
-            unsafe { plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut(), &mut w, &mut h) };
-            (w, h)
+            plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()).unwrap_or_default()
         }
         fn create(&mut self, p: &WindowParams) -> H {
-            unsafe {
-                if p.create_at {
-                    (plat::PlatWindowCreateAt(self.title, p.x, p.y, p.width, p.height, p.flags)).cast()
-                } else {
-                    (plat::PlatWindowCreate(self.title, p.width, p.height, p.flags)).cast()
-                }
+            if p.create_at {
+                plat::PlatWindowCreateAt(self.title, p.x, p.y, p.width, p.height, p.flags).cast()
+            } else {
+                plat::PlatWindowCreate(self.title, p.width, p.height, p.flags).cast()
             }
         }
         fn failed(&mut self) {
@@ -551,7 +547,7 @@ mod ffi {
         y: f32,
         width: u32,
         height: u32,
-        title: *const core::ffi::c_char,
+        title: &str,
         style: u32,
         out_window: *mut *mut c_void,
         new_window: EeDx7NewWindowFn,

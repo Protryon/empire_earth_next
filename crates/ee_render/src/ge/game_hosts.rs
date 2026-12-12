@@ -211,7 +211,7 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
             0.0,
             16,
             16,
-            c"".as_ptr(),
+            "",
             2,
             a as *mut *mut c_void,
             probe_new_window,
@@ -232,14 +232,14 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
 /// `GEWindow` allocation).
 ///
 /// # Safety
-/// `title` is a NUL-terminated C string; `out_window` is a valid pointer.
+/// `out_window` is a valid pointer.
 #[cfg(not(test))]
 pub unsafe fn ee_dx7sc_game_create_window(
     x: f32,
     y: f32,
     width: u32,
     height: u32,
-    title: *const std::ffi::c_char,
+    title: &str,
     style: u32,
     out_window: *mut *mut c_void,
 ) -> i32 {
