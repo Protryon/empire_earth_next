@@ -994,7 +994,7 @@ GAME_LINE = re.compile(r'^EE-GAME (\d+) p(\d+) (\w+)(.*)$')
 def game_log(directory):
     """The newest game log (Logs/game-*.log, EE-GAME lines; ee/EEGameLog.h) in directory -> summary dict or None:
     the start options, each player's kind/civ/personality, its last sample (pop, army, buildings, epoch) and the end."""
-    logs = sorted(pathlib.Path(directory).glob('game-*.log'), key=lambda p: p.stat().st_mtime)
+    logs = sorted(pathlib.Path(directory).glob('game-*.log'), key=lambda p: (p.stat().st_mtime_ns, p.name))
     if not logs:
         return None
     out = dict(file=str(logs[-1]), start=None, players={}, last_sample={}, end=None, epochs={})
@@ -1023,5 +1023,5 @@ def copy_game_logs(data_root, out):
     if not logs.is_dir():
         return None
     for f in logs.glob('game-*.log'):
-        shutil.copy(f, pathlib.Path(out) / f.name)
+        shutil.copy2(f, pathlib.Path(out) / f.name)
     return game_log(out)
