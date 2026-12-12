@@ -440,13 +440,39 @@ pub fn internet_show_add_friend() {
 
 /// Whether this player is a moderator in the current Internet routing room.
 pub fn internet_is_moderator() -> bool {
-    if !is_open() {
-        return false;
+    internet_route().is_some_and(|route| route.moderated_chat().is_some())
+}
+
+/// A row belongs to one server response and one list. WON names need not be unique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestrictionKey {
+    pub revision: u64,
+    pub user_id: u32,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InternetRestriction {
+    pub key: RestrictionKey,
+    pub name: String,
+    pub reason: String,
+    pub remaining_mins: u32,
+}
+
+pub fn internet_restrictions() -> Vec<InternetRestriction> {
+    internet_route().map(|route| route.restrictions()).unwrap_or_default()
+}
+
+pub fn internet_refresh_restrictions() {
+    if let Some(route) = internet_route() {
+        route.refresh_restrictions();
     }
-    let Some(me) = crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::MyClient, 0, 0) else {
-        return false;
-    };
-    me != 0 && modelobj::call(me, MC::ClientModerator, 0, 0, 0) != 0
+}
+
+pub fn internet_remove_restriction(key: RestrictionKey) {
+    if let Some(route) = internet_route() {
+        route.remove_restriction(key);
+    }
 }
 
 /// The routing server indexes games by group, independent of the LAN address list.

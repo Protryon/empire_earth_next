@@ -560,3 +560,48 @@ fn a_regular_room_member_cannot_submit_a_moderator_request() {
     );
     lg.release_all();
 }
+
+#[test]
+fn restriction_rows_are_scoped_to_the_query_room_and_list_kind() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::ClientNum if v[1] == C_ADMIN => 1,
+        Op::GroupNum if v[1] == G_ID => 5,
+        _ => 0,
+    }));
+    lg.current.set(1);
+    lg.set_chat_room(2);
+    let revision = lg.room_restrictions().revision;
+    let row = |user_id| crate::dlgsplit::BadUserRec {
+        name: "Duplicate".encode_utf16().collect(),
+        user_id,
+        expiration: 61,
+        moderator_name: vec![],
+        moderator_id: 7,
+        comment: "test".encode_utf16().collect(),
+    };
+    assert!(lg.accept_restrictions(revision, false, vec![row(42), row(0)]));
+    assert!(lg.accept_restrictions(revision, true, vec![row(42), row(73)]));
+    let rows = lg.restrictions();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].remaining_mins, 2);
+    assert_eq!(rows[0].reason, "test");
+    lg.pending.set(3);
+    lg.remove_restriction(rows[0].key);
+    assert!(lg.restrictions().is_empty());
+    assert!(made(Op::ConnBanByWonId).is_empty());
+    lg.pending.set(0);
+    lg.remove_restriction(rows[2].key);
+    lg.remove_restriction(rows[2].key);
+    assert_eq!(made(Op::ConnMuteByWonId), [[44, 5, 73, 0, 0]]);
+    lg.remove_restriction(rows[0].key);
+    assert_eq!(made(Op::ConnBanByWonId), [[44, 5, 42, 0, 0]]);
+    assert_eq!(lg.restrictions(), rows[1..2]);
+    lg.set_chat_room(4);
+    assert!(!lg.accept_restrictions(revision, true, vec![row(42)]));
+    assert!(lg.restrictions().is_empty());
+    lg.remove_restriction(rows[1].key);
+    assert_eq!(made(Op::ConnMuteByWonId).len(), 1);
+    lg.release_all();
+}

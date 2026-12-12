@@ -134,7 +134,7 @@ fn find_name(find: isize) -> isize {
 }
 
 /// The bad user records of a routing op, copied.
-fn route_bad_users(op: *const c_void) -> Vec<BadUserRec> {
+pub(crate) fn route_bad_users(op: *const c_void) -> Vec<BadUserRec> {
     unsafe extern "C" fn sink(context: *mut c_void, r: *const EeWonRouteRecord) {
         // SAFETY: the vector below; a record the op gives for the call
         unsafe { (*(context as *mut Vec<BadUserRec>)).push(BadUserRec::of(&*r)) }

@@ -689,6 +689,20 @@ fn res(r: Res) -> isize {
     r as isize
 }
 
+#[derive(Default)]
+struct RoomRestrictions {
+    revision: u64,
+    rows: Vec<crate::lanview::InternetRestriction>,
+}
+
+impl RoomRestrictions {
+    fn invalidate(&mut self) -> u64 {
+        self.revision = self.revision.wrapping_add(1);
+        self.rows.clear();
+        self.revision
+    }
+}
+
 /// The Internet lobby's logic.
 pub struct EeWonRouteLogic {
     obj: usize,
@@ -706,6 +720,7 @@ pub struct EeWonRouteLogic {
     current: SyncCell<isize>,
     pending: SyncCell<isize>,
     chat: SyncCell<isize>,
+    restrictions: std::sync::Mutex<RoomRestrictions>,
     chat_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanview::InternetChatLine>>,
     game: SyncCell<isize>,
     /// the logic's own shared reference (a continuation's hold on it past a wait)
@@ -860,6 +875,7 @@ impl EeWonRouteLogic {
             current: SyncCell::new(0),
             pending: SyncCell::new(0),
             chat: SyncCell::new(0),
+            restrictions: Default::default(),
             chat_lines: Default::default(),
             game: SyncCell::new(0),
         }
@@ -2314,9 +2330,93 @@ impl EeWonRouteLogic {
         self.h(Op::EvInvitationSent, &[self.game.get(), client, invite as isize, comment]);
         true
     }
+    fn room_restrictions(&self) -> std::sync::MutexGuard<'_, RoomRestrictions> {
+        self.restrictions.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn moderated_chat(&self) -> Option<(isize, u16)> {
+        let conn = self.connection();
+        let chat = self.chat.get();
+        let mine = self.my_client();
+        if conn == 0
+            || chat == 0
+            || self.pending.get() != 0
+            || mine == 0
+            || !(self.cb(mine, C_MODERATOR) || self.cb(mine, C_ADMIN))
+        {
+            return None;
+        }
+        let group = self.gid(chat);
+        (group != u16::MAX).then_some((conn, group))
+    }
+
+    pub(crate) fn restrictions(&self) -> Vec<crate::lanview::InternetRestriction> {
+        if self.moderated_chat().is_none() {
+            return Vec::new();
+        }
+        self.room_restrictions().rows.clone()
+    }
+
+    pub(crate) fn refresh_restrictions(&self) {
+        let revision = self.room_restrictions().invalidate();
+        self.request_restrictions(revision, false);
+    }
+
+    // Each operation owns its records until the completion callback. Serialize the two
+    // lists because the status dialog can only own one operation at a time.
+    fn request_restrictions(&self, revision: u64, muted: bool) {
+        let Some((conn, group)) = self.moderated_chat() else { return };
+        let op = self.keep(self.h(Op::RNew, &[conn, RT_GET_BAD_USER_LIST]));
+        if op.p == 0 {
+            return;
+        }
+        self.rset(op.p, EE_WON_RTF_LIST_TYPE, if muted { 2 } else { 1 });
+        self.rset(op.p, EE_WON_RTF_GROUP_ID, group as isize);
+        self.rset(op.p, EE_WON_RTF_FLAGS8, 0x0f);
+        let (t, d) = (Res::RoutingLogic_GetBadUsersTitle_String, Res::RoutingLogic_GetBadUsersDetails_String);
+        self.wait_then(op.obj(), t, d, 1, 0, move |lg| {
+            if lg.status(op.p) != 0 || lg.moderated_chat().map(|(_, g)| g) != Some(group) {
+                return;
+            }
+            let records = crate::dlgsplit::route_bad_users(ee_won_net::cppnet::route_op_rust(op.obj().ptr()));
+            if lg.accept_restrictions(revision, muted, records) && !muted {
+                lg.request_restrictions(revision, true);
+            }
+        });
+    }
+
+    fn accept_restrictions(&self, revision: u64, muted: bool, records: Vec<crate::dlgsplit::BadUserRec>) -> bool {
+        use crate::lanview::{InternetRestriction, RestrictionKey};
+        let mut cache = self.room_restrictions();
+        if cache.revision != revision {
+            return false;
+        }
+        cache.rows.extend(records.into_iter().filter(|r| r.user_id != 0).map(|r| InternetRestriction {
+            key: RestrictionKey { revision, user_id: r.user_id, muted },
+            name: String::from_utf16_lossy(&r.name),
+            reason: String::from_utf16_lossy(&r.comment),
+            remaining_mins: r.expiration.div_ceil(60),
+        }));
+        true
+    }
+
+    pub(crate) fn remove_restriction(&self, key: crate::lanview::RestrictionKey) {
+        let Some((conn, group)) = self.moderated_chat() else { return };
+        {
+            let mut cache = self.room_restrictions();
+            if cache.revision != key.revision || !cache.rows.iter().any(|r| r.key == key) {
+                return;
+            }
+            cache.rows.retain(|r| r.key != key);
+        }
+        let action = if key.muted { Op::ConnMuteByWonId } else { Op::ConnBanByWonId };
+        self.h(action, &[conn, group as isize, key.user_id as isize]);
+    }
+
     fn set_chat_room(&self, group: isize) {
         if group != self.chat.get() {
             self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.room_restrictions().invalidate();
             self.assign(&self.chat, group);
         }
     }
