@@ -448,6 +448,7 @@ pub fn combo_list(rect: &UiRect, scale_to_control: bool, font_height: i32, borde
 
 /// `CreateFileComboBox`: the box's width (one more than the rectangle's) and height (the rectangle's, floored, plus
 /// one).
+#[cfg(test)]
 pub(crate) fn file_combo_size(rect: &UiRect) -> (f32, i32) {
     (rect.width() + 1.0, um_floor(rect.height()) + 1)
 }

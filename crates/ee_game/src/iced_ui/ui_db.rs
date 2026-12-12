@@ -254,6 +254,12 @@ impl UiDb {
             .ok_or_else(|| format!("dbuicontrols: form {form} has no control {index}"))
     }
 
+    /// All database controls, including rows without a live toolkit form.
+    #[cfg(test)]
+    pub(crate) fn controls(&self) -> &[ControlRecord] {
+        &self.controls
+    }
+
     /// Form `form`'s control records (each with its `mFormIndex`).
     pub fn controls_of(&self, form: u32) -> impl Iterator<Item = &ControlRecord> {
         self.controls.iter().filter(move |c| c.form == form)

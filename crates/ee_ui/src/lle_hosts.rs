@@ -489,7 +489,6 @@ hosts! {
     ee_ui_bitmap_host => [base, media];
     ee_ui_group_host => [group];
     ee_ui_file_list_host => [file_shared, file_list];
-    ee_ui_file_combo_host => [file_shared, file_combo];
     ee_ui_font_table_host => [fonts];
     ee_ui_bg_table_host => [bg_table];
 }
@@ -796,12 +795,12 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::tbl_set_slider_range)),
     Some(SetFn::R(chains::tbl_set_slider_value)),
     Some(SetFn::R(chains::tbl_set_slider_page)),
-    Some(SetFn::R(chains::tbl_set_status_range)),
-    Some(SetFn::R(chains::tbl_set_status_value)),
-    Some(SetFn::R(chains::tbl_set_status_color)),
-    Some(SetFn::R(chains::tbl_set_status_opacity)),
-    Some(SetFn::R(chains::tbl_set_status_text)),
-    Some(SetFn::R(chains::tbl_set_status_focused_color)),
+    None, // 29 through 34 were the database status bar setters.
+    None,
+    None,
+    None,
+    None,
+    None,
     Some(SetFn::R(chains::tbl_set_label_number)),
     Some(SetFn::R(chains::tbl_set_label_align)),
     Some(SetFn::R(chains::tbl_set_label_scroll_opacity)),
@@ -820,7 +819,7 @@ type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
 
 /// `SetupText`'s texts by class (tableobj.rs `TEXT_*`).
 #[cfg(not(test))]
-const TEXT: [ChainOp; 8] = [
+const TEXT: [ChainOp; 7] = [
     chains::tbl_text_button,
     chains::tbl_text_check,
     chains::tbl_text_combo,
@@ -828,7 +827,6 @@ const TEXT: [ChainOp; 8] = [
     chains::tbl_text_list,
     chains::tbl_text_check,
     chains::tbl_text_label,
-    chains::tbl_text_status,
 ];
 
 /// `TblMake`: the constructor of the record at `a`'s kind -> the control.

@@ -89,14 +89,13 @@ fn toolkit_events_match_remaining_database_controls() {
     use crate::screens::factories::{control_event_for, toolkit_control_event_for};
 
     let db = crate::iced_ui::ui_db::UiDb::repo();
-    for form in 0..40 {
-        for control in db.controls_of(form) {
-            for event in db.control_events_at(form, control.form_index) {
-                let id = event.event_id;
-                let expected =
-                    if crate::iced_ui::creates_toolkit_form(form) { control_event_for(id, false, false) } else { 0 };
-                assert_eq!(toolkit_control_event_for(id), expected, "form {form}, event {id}");
-            }
+    for control in db.controls() {
+        let form = control.form;
+        for event in db.control_events_at(form, control.form_index) {
+            let id = event.event_id;
+            let expected =
+                if crate::iced_ui::creates_toolkit_form(form) { control_event_for(id, false, false) } else { 0 };
+            assert_eq!(toolkit_control_event_for(id), expected, "form {form}, event {id}");
         }
     }
 }
@@ -130,6 +129,24 @@ fn the_generic_background() {
     assert_eq!(create_background(&mut f, 1, 2), 0);
     assert_eq!(create_background(&mut f, 1, 2), 11);
     assert_eq!(f.log.last().unwrap(), "um_new_generic_background(1, 2, 6, 5)");
+}
+
+#[test]
+fn retired_database_factories_have_no_toolkit_owners() {
+    use ee_base::plat_ui::control::UIDbControlType as T;
+
+    let db = crate::iced_ui::ui_db::UiDb::repo();
+    let retired = [
+        T::kDbControlFileComboBox as u32,
+        T::kDbControlStatusBar as u32,
+        EE_SCREENS_UMC_PING,
+        EE_SCREENS_UMC_PGS_LINE_GRAPH,
+    ];
+    for control in db.controls() {
+        if retired.contains(&control.control_type) {
+            assert!(!crate::iced_ui::creates_toolkit_form(control.form), "toolkit still needs {control:?}");
+        }
+    }
 }
 
 #[test]

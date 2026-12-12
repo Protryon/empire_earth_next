@@ -1,18 +1,14 @@
-//! `UIFileListBox` and `UIFileComboBox` whole in Rust (R6 ui round 21): a string list box and a combo box listing the
-//! files of an `FSPath` whose extension is one of the valid ones. The two classes' own members (the valid extensions,
-//! the path) are this object; the C++ classes keep one pointer to it and every method of theirs forwards here:
-//! `AddValidExtension`, `CreateEntries` (the directory search), `DeleteSelectedFile`, `SetSearchPaths`, `GetFilePath`
-//! and the destructor's release. The list box lists names without their extension, the combo box full names.
+//! The toolkit's file list box displays matching filenames without their extensions.
+//! The retired campaign file combo's full-name behavior is retained for the C++ replay.
 //!
 //! Every call out is an [`EeUiOp`] (650..664) through the C++ object's host (`UIFileListBox.cpp`'s
 //! `UIFileListHost<T>`): the list's own methods (`DeleteAllEntries`, `AppendLine`, the sorted `InsertLine`,
 //! `GetCurrentSelection`, `GetData`, `DeleteLine`), a directory search (a C++ pair of `FSFileSpec`s by address), the
 //! path's lookup and the file's delete, the path's references.
 
-use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
-use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
+use crate::obj::{EeUiOp as Op, Host};
 
 const ERROR_OK: i32 = 0;
 
@@ -39,9 +35,10 @@ struct FileListState {
     path: isize,
 }
 
-/// The Rust file list (both classes'; `full_names` the combo box's).
+/// File list state and host.
 pub struct EeUiFileList {
     host: Host,
+    #[cfg(test)]
     full_names: bool,
     state: Mutex<FileListState>,
 }
@@ -57,13 +54,17 @@ fn cstr(b: &[u8]) -> Vec<u8> {
 }
 
 impl EeUiFileList {
-    pub fn new(host: Host, full_names: bool) -> Self {
-        EeUiFileList { host, full_names, state: Mutex::new(FileListState { extensions: Vec::new(), path: 0 }) }
+    pub fn new(host: Host) -> Self {
+        Self {
+            host,
+            #[cfg(test)]
+            full_names: false,
+            state: Mutex::new(FileListState { extensions: Vec::new(), path: 0 }),
+        }
     }
 
-    /// The combo box's list (`UIFileComboBox`'s; a `UIFileListBox`'s is not).
-    pub fn is_combo(&self) -> bool {
-        self.full_names
+    pub(crate) fn register(self) -> FileListRef {
+        crate::direct::made_ref(crate::direct::Kind::FileList, self.host.obj_ptr(), Arc::new(self))
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -102,7 +103,9 @@ impl EeUiFileList {
                         .iter()
                         .any(|e| e[..] == name[stem..]);
                     if found {
-                        let line = if self.full_names { &name[..] } else { &name[..stem] };
+                        let line = &name[..stem];
+                        #[cfg(test)]
+                        let line = if self.full_names { &name[..] } else { line };
                         let line = cstr(line);
                         let op = if sort == 0 { Op::FlAppend } else { Op::FlInsertSorted };
                         self.op(op, line.as_ptr() as isize, 0, 0);
@@ -117,7 +120,7 @@ impl EeUiFileList {
     }
 
     /// `DeleteSelectedFile`: the selected line's file found on the path and deleted, its line removed. The list box
-    /// tries the line plus each valid extension until a file is deleted; the combo box the line itself.
+    /// tries the line plus each valid extension until a file is deleted.
     pub fn delete_selected(&self) -> i32 {
         let mut f = [0.0f32; 4];
         let mut result = self.host.op_f(Op::FlSelection, 0, 0, 0, 0, &mut f) as i32;
@@ -128,11 +131,9 @@ impl EeUiFileList {
         let name = self.bytes(Op::FlLineLength, Op::FlLineCopy, selection);
         let (names, path) = {
             let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let names: Vec<Vec<u8>> = if self.full_names {
-                vec![name]
-            } else {
-                s.extensions.iter().map(|e| [&name[..], &e[..]].concat()).collect()
-            };
+            let names: Vec<Vec<u8>> = s.extensions.iter().map(|e| [&name[..], &e[..]].concat()).collect();
+            #[cfg(test)]
+            let names = if self.full_names { vec![name] } else { names };
             (names, s.path)
         };
         for n in names {
@@ -190,15 +191,6 @@ impl EeUiFileList {
         }
         0
     }
-}
-
-/// A new Rust file list for the C++ list box or combo box `obj` (`full_names`: the combo box's).
-pub(crate) fn ee_ui_file_list_new(obj: *mut c_void, host: EeUiHostFn, full_names: bool) -> FileListRef {
-    crate::direct::made_ref(
-        crate::direct::Kind::FileList,
-        obj,
-        Arc::new(EeUiFileList::new(Host::new(obj, host), full_names)),
-    )
 }
 
 /// The destructor: the path released, the object unregistered.
