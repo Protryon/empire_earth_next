@@ -90,6 +90,7 @@ pub(crate) mod scrollerobj;
 pub mod shell;
 pub(crate) mod shell_ms;
 pub(crate) mod shell_mscont;
+#[cfg(test)]
 pub(crate) mod shell_msgbox;
 pub(crate) mod shell_won;
 pub(crate) mod skinlay;

@@ -135,6 +135,7 @@ pub(crate) fn modality(popups_open: bool, flags: i32, has_dialog: bool) -> u32 {
 
 /// `CalcModality`'s per-window state: the dialog's own window stays free while no popup is up and the dialog is
 /// its root; every other window takes `modal`.
+#[cfg(test)]
 pub(crate) fn window_modal(is_dialog_window: bool, popup_up: bool, dialog_is_root: bool, modal: bool) -> bool {
     if is_dialog_window && !popup_up && dialog_is_root {
         false
@@ -144,6 +145,7 @@ pub(crate) fn window_modal(is_dialog_window: bool, popup_up: bool, dialog_is_roo
 }
 
 /// `EndDialog`: whether the call names the current dialog (no window or dialog named, or the current ones).
+#[cfg(test)]
 pub(crate) fn ends_dialog(
     window_given: bool,
     window_is_modal: bool,

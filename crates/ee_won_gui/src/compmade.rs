@@ -1482,6 +1482,7 @@ pub(crate) unsafe fn ee_won_shell_made_new(
         B::Button => new_button(),
         B::Tab => new_tab_ctrl(),
         B::MsButton => new_ms_button(),
+        #[cfg(test)]
         B::Dialog => new_dialog(),
         // (`new WONButton(k)`: the kind's own constructor arguments unused)
         B::WonButton => {
