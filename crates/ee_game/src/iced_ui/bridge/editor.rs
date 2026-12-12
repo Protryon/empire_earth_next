@@ -7,7 +7,7 @@ use ee_ui::direct::{self, Cpp};
 use super::super::{editor_subscreens, hud};
 use super::super::{editor_triggers, scenario_editor};
 #[cfg(not(test))]
-use super::hud::LiveHudHost;
+use super::hud::live_minimap;
 
 /// How `Action::TriggerControl(control)` is dispatched to the live scenario editor toolkit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +312,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
+        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
+        live_minimap(size, rect_w, rect_h)
     }
 
     fn controls(
@@ -711,7 +712,8 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
+        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
+        live_minimap(size, rect_w, rect_h)
     }
 }
 

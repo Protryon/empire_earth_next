@@ -34,6 +34,7 @@ pub(crate) struct BoxVisuals {
 pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
+    pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
     /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
@@ -53,6 +54,12 @@ pub(crate) struct HudModel {
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
     pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
+}
+
+/// The game can temporarily leave the drawn stack while behind a toolkit dialog.
+#[cfg(not(test))]
+pub(crate) fn close() {
+    super::mailbox::mailbox(|m| m.hud = HudModel::default());
 }
 
 pub(crate) fn record_visible(index: u32, shown: bool) {
