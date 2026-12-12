@@ -9,7 +9,6 @@ use core::ffi::{c_char, c_void};
 
 use super::world_form;
 use ee_base::ustring::ee_uwstring_assign_text;
-use ee_ui::direct::{self, Cpp};
 
 use crate::screens::main_form::*;
 
@@ -28,7 +27,7 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: the contract: the buffer holds a NUL-terminated string
-    unsafe { direct::c_bytes((*(*w).rec).string as *const c_void) }
+    unsafe { (&*w).bytes().to_vec() }
 }
 
 /// `*w = text` (`UWideString::operator=(const char*)`, the text cut at its first NUL).
@@ -71,14 +70,13 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
     }
 }
 
-// ------------------------------------------------------------------------------------------------ the toolkit
-
 // ---------------------------------------------------------------------------------------- the main game form
 
 /// The main game form's transient call record. The form is first, followed by the picked
 /// unit and the arguments for dialog, placement and command operations.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: *mut c_void,
@@ -359,7 +357,7 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
 /// The main game form's events' ops of the screens' host (`EEScreensMainGameCall`, main_game.rs
 /// `EE_SCREENS_GAME_MG_*`) on the form's record (`EeScreensMainFormFields`) and its controls: `form` the event's
 /// form (the main game form).
-pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
+pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
     use crate::screens::main_game::*;
     let field = |f: &mut dyn FnMut(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> u32| {
         let rec = crate::screens::main_form_fields::record(form)?;
