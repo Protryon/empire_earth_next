@@ -639,7 +639,7 @@ pub struct SettingsScreen {
 }
 
 // Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`),
-// converted with inclusive `ee_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
+// converted with inclusive `ee_base::plat_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
 /// The form (`dbuiforms`).
 pub const FORM_SETTINGS: u32 = 5;
 

@@ -10,6 +10,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
+use ee_base::plat_ui::layout::Layout;
 use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, ee_uwstring_new_text, EeUWideStringObj};
 use ee_render::ge::cppobj::{CppUString, CppUWideString};
 use ee_ui::bgobj::{
@@ -27,7 +28,6 @@ use ee_ui::formobj::{
     EeUiFormCall, EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::ids::UIControlType;
-use ee_ui::layout::Layout;
 use ee_ui::listobj::EeUiListKind;
 use ee_ui::lle_control::{free_box, RustControlHead};
 use ee_ui::lle_make::{init_head, init_lbstring_in_place, manager_bitmap, CppWideVec, RustLBString};

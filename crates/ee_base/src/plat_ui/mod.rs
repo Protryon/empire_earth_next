@@ -11,6 +11,7 @@ pub mod font;
 pub mod frame;
 pub mod keys;
 pub mod label_fit;
+pub mod layout;
 pub mod rect;
 pub mod scrollbar;
 pub mod slider;

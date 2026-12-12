@@ -175,8 +175,7 @@ pub const EE_SCREENS_SEOBX_UNITS_COUNT: u32 = 219;
 pub const EE_SCREENS_SEOBX_UNITS_AT: u32 = 220;
 pub const EE_SCREENS_SEOBX_WORLD_UNIT: u32 = 221;
 pub const EE_SCREENS_SEOBX_SELECT_UNIT: u32 = 222;
-/// The editor p0's `GetSelectedUnitCount()`, its selected unit i0's class's `mNameStringID`.
-pub const EE_SCREENS_SEOBX_SELECTED_COUNT: u32 = 223;
+/// The editor p0's selected unit i0's class's `mNameStringID`.
 pub const EE_SCREENS_SEOBX_SELECTED_NAME_ID: u32 = 224;
 /// `gViewport.GetViewRectangle().Contains(f0, f1)`; the left and right mouse buttons' `JustPressed()`.
 pub const EE_SCREENS_SEOBX_IN_VIEW: u32 = 225;
@@ -371,8 +370,6 @@ pub const EE_SCREENS_TRGX_R_COMBO_TEXT: u32 = 904;
 pub const EE_SCREENS_TRGX_R_COMBO_APPEND: u32 = 905;
 pub const EE_SCREENS_TRGX_R_COMBO_CLEAR: u32 = 906;
 pub const EE_SCREENS_TRGX_R_COMBO_SELECT: u32 = 907;
-pub const EE_SCREENS_TRGX_R_LIST_CLEAR: u32 = 908;
-pub const EE_SCREENS_TRGX_R_LIST_APPEND: u32 = 909;
 /// The control's `GetTriggerEvent(i0)` (found), its `SetTriggerEvent(i0, p1)`; the event p1's `Dereference()`
 /// (i0 1) or `Reference()` (i0 2) through the control p0.
 pub const EE_SCREENS_TRGX_R_TRIGGER_EVENT: u32 = 910;
@@ -1091,20 +1088,6 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             }
             0
         }
-        EE_SCREENS_SEOB_OP_UNIT_LIST_FILL => {
-            let (list, editor) = (p[0], p[1]);
-            let mut name = Vec::new();
-            st(x, EE_SCREENS_TRGX_R_LIST_CLEAR, [list, 0, 0], [0; 4]);
-            let count = st(x, EE_SCREENS_SEOBX_SELECTED_COUNT, [editor, 0, 0], [0; 4]);
-            for k in 0..count as u32 {
-                let id = st(x, EE_SCREENS_SEOBX_SELECTED_NAME_ID, [editor, 0, 0], [k as i32, 0, 0, 0]);
-                if let Some(t) = string(x, id) {
-                    name = t;
-                }
-                put(x, EE_SCREENS_TRGX_R_LIST_APPEND, list, &name, [0; 3]);
-            }
-            count
-        }
         EE_SCREENS_SEOB_OP_TEXT => {
             let t = match i[0] {
                 EE_SCREENS_SEOB_TEXT_OBJECT_NAME => {
@@ -1116,7 +1099,8 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
                 }
                 EE_SCREENS_SEOB_TEXT_UNIT_CLASS => {
                     let id = st(x, EE_SCREENS_SEOBX_SELECTED_NAME_ID, [p[1], 0, 0], [i[1], 0, 0, 0]);
-                    string_new(x, id)
+                    let Some(name) = string(x, id) else { return Some(-1) };
+                    name
                 }
                 _ => Vec::new(),
             };

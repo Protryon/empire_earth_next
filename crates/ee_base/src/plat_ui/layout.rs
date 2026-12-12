@@ -1,8 +1,7 @@
-//! `UILayoutUtility` (was `User Interface/UILayoutUtility.cpp`): a rectangle's four edges anchored to its parent,
-//! each by an offset and an offset type (the UI db tables store both). The C++ class keeps the record; its members
-//! forward here (`UITrampolines.cpp`).
+//! Resolve database layout anchors against a parent rectangle. Both the editor and the
+//! remaining input forms use this arithmetic when placing controls.
 
-use crate::rect::UiRect;
+use super::rect::UiRect;
 
 /// `kLayoutFromStart`: left/top + offset.
 pub const FROM_START: u32 = 0;
@@ -17,8 +16,7 @@ pub const PROPORTIONAL: u32 = 4;
 /// `kLayoutFromStartEdge`: the left/top edge's own point + offset (a width or height).
 pub const FROM_START_EDGE: u32 = 5;
 
-/// `UILayoutUtility`'s members in their C++ order (sizeof 0x20 where `unsigned long` is 32 bits).
-#[repr(C)]
+/// Anchor kinds and offsets decoded from the database by field.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub left_offset: f32,
