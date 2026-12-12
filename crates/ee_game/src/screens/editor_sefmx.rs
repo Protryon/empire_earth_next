@@ -71,9 +71,8 @@ pub const EE_SCREENS_SEFMX_DELETE_POLL: u32 = 92;
 pub const EE_SCREENS_SEFMX_CLEAR_RENDER: u32 = 95;
 pub const EE_SCREENS_SEFMX_PUSH_BASE_RENDER: u32 = 96;
 pub const EE_SCREENS_SEFMX_POST_GRAPHICS_ALL: u32 = 97;
-/// `gUIManager->RedrawAll()`, `gUIManager->GetCurrentForm()->SetAllControlsDirty()`.
+/// Request a frame redraw.
 pub const EE_SCREENS_SEFMX_REDRAW_ALL: u32 = 98;
-pub const EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY: u32 = 99;
 /// `EEUnitHandleResolve(i0, sSefxUnit)`, `sSefxUnit` (a handle); the unit p0's saved id.
 pub const EE_SCREENS_SEFMX_RESOLVE: u32 = 101;
 pub const EE_SCREENS_SEFMX_RESOLVED: u32 = 102;
@@ -155,10 +154,8 @@ pub const EE_SCREENS_SEFMX_FORM_CLOSE: u32 = 150;
 /// `new EESEARust(kSEAExit)`; `gUserInterface->PostAction(p0)`.
 pub const EE_SCREENS_SEFMX_NEW_EXIT_ACTION: u32 = 151;
 pub const EE_SCREENS_SEFMX_POST_ACTION: u32 = 152;
-/// `EEPreviewPlacement(gMouse->mPosition)`; the form's manager's `AddDirtyRectangle(GERectangle(f0, f1, f2, f3),
-/// form)`.
+/// Update the placement preview at the current mouse position.
 pub const EE_SCREENS_SEFMX_PREVIEW_PLACEMENT: u32 = 153;
-pub const EE_SCREENS_SEFMX_ADD_DIRTY: u32 = 154;
 /// The edge scroll p0's `Update(gMouse->mPosition)`.
 pub const EE_SCREENS_SEFMX_SCROLL_UPDATE: u32 = 155;
 /// `gISKeyboard->GetEntity(key i0, sSefxKey)`, its `JustPressed()`, `GetValue() != 0`.
@@ -427,7 +424,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
         }
         EE_SCREENS_SEFM_OP_REDRAW_ALL => {
             on(x, EE_SCREENS_SEFMX_REDRAW_ALL, 0, 0);
-            on(x, EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY, 0, 0);
             0
         }
         EE_SCREENS_SEFM_OP_RESOLVE => unsafe {
@@ -531,19 +527,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             on(x, EE_SCREENS_SEFMX_DEREF_ACTION, a, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_COPY_WORLD => {
-            if ii[0] == 2 {
-                on(x, EE_SCREENS_SEFMX_PREVIEW_PLACEMENT, 0, 0);
-                return 0;
-            }
-            if ii[0] == 1 {
-                let mut r = view(x);
-                r[2] -= 1.0;
-                r[3] -= 1.0;
-                st(x, EE_SCREENS_SEFMX_ADD_DIRTY, [0, form, 0], [0; 4], r);
-            }
-            0
-        }
+        EE_SCREENS_SEFM_OP_PREVIEW_PLACEMENT => on(x, EE_SCREENS_SEFMX_PREVIEW_PLACEMENT, 0, 0),
         EE_SCREENS_SEFM_OP_EDGE_SCROLL => on(x, EE_SCREENS_SEFMX_SCROLL_UPDATE, out, form),
         EE_SCREENS_SEFM_OP_KEY => {
             st(x, EE_SCREENS_SEFMX_KEY_FETCH, [0; 3], [ii[0], 0, 0, 0], none);

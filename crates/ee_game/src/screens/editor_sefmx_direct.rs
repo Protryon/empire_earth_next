@@ -19,7 +19,6 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::labelobj::EeUiLabelCall as L;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::gamecpp::globals::{get, set};
 use crate::screens::actions;
@@ -80,11 +79,6 @@ fn hot_key(key: usize, which: HotKeyEvent, event: usize) {
     if let Some(k) = hotkey(HotKey(key)) {
         k.set_event(which, event);
     }
-}
-
-/// `gUIManager`.
-fn ui_manager() -> Cpp {
-    get!(gUIManager)
 }
 
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
@@ -171,10 +165,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
             EE_SCREENS_SEFMX_REDRAW_ALL => {
                 ee_base::plat_ui::frame::request_redraw();
-            }
-            EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY => {
-                let current = direct::manager_call(ui_manager(), EeUiManagerCall::CurrentForm, 0, 0, 0);
-                direct::form_call(current as Cpp, EeUiFormCall::SetAllControlsDirty, 0, 0);
             }
             // ---- the fonts and the game's flags
             EE_SCREENS_SEFMX_FONT_SMALL => {
@@ -463,19 +453,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                     0,
                     0,
                     r.as_mut_ptr(),
-                );
-            }
-            EE_SCREENS_SEFMX_ADD_DIRTY => {
-                // the form's manager's `AddDirtyRectangle(GERectangle(f0, f1, f2, f3), form)` (a GERectangle's order:
-                // bottom, left, right, top)
-                let mut r = [f[3], f[0], f[2], f[1]];
-                direct::manager_call_f(
-                    direct::manager_of(p[1] as Cpp),
-                    EeUiManagerCall::AddDirtyRectangle,
-                    p[1] as isize,
-                    0,
-                    0,
-                    &mut r,
                 );
             }
             EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
