@@ -2,7 +2,7 @@
 //! HUD and its dialogs: `run_in_game_action`, lane P3-3).
 
 #[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
+use ee_ui::direct::Cpp;
 
 #[cfg(not(test))]
 use super::super::actions::InGameAction;
@@ -10,44 +10,6 @@ use super::super::actions::InGameAction;
 use super::super::mailbox::mailbox;
 #[cfg(not(test))]
 use super::super::{chat_input, diplomacy, hud};
-
-/// Record the final clamped value and both laid-out lines, including writes while the bar is still hidden.
-/// The editor has its own status box and must never publish into the game HUD.
-#[cfg(not(test))]
-pub(crate) fn record_hud_bar(index: u32, ctl: Cpp) {
-    let Some(form) = direct::with_fields(ctl, |f| f.mForm) else { return };
-    if super::super::form_id_of(form) != hud::FORM_MAIN_GAME {
-        return;
-    }
-    let detail = read_bar(ctl);
-    mailbox(|m| m.hud.set_bar(index, detail));
-}
-
-#[cfg(not(test))]
-fn read_bar(ctl: Cpp) -> hud::StatusBarDetail {
-    let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
-    let (cur, max) = if !refs.bar.is_null() {
-        let mut f = [0.0f32; 4];
-        let c = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
-            .unwrap_or(0) as i32;
-        let m = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(0)
-            as i32;
-        (c, m)
-    } else {
-        (0, 0)
-    };
-    let value_bottom = if !refs.value_bottom.is_null() {
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_bottom)).into_owned()
-    } else {
-        String::new()
-    };
-    let value_top = if !refs.value_top.is_null() {
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_top)).into_owned()
-    } else {
-        String::new()
-    };
-    hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index: None, color_code: 0, enabled: refs.enabled }
-}
 
 #[cfg(not(test))]
 struct LiveHudHost<'a> {

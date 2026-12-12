@@ -293,14 +293,6 @@ pub(crate) fn sba_copied_enabled(bar: usize) -> bool {
 pub(crate) fn sba_show_count(bar: usize) -> bool {
     with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount)
 }
-/// Typed snapshot of an `EEUIFMGStatusBar` control's inner bar, value labels, and enabled flag.
-pub(crate) struct HudStatusBarRefs {
-    pub bar: Cpp,
-    pub value_bottom: Cpp,
-    pub value_top: Cpp,
-    pub enabled: bool,
-}
-
 /// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
 pub(crate) struct HudStatusButtonState {
     pub hud_slot: Option<u32>,
@@ -309,16 +301,6 @@ pub(crate) struct HudStatusButtonState {
     pub available: bool,
     pub show_count: bool,
     pub count: i32,
-}
-
-/// Reads an `EEUIFMGStatusBar` control's inner bar, value labels, and enabled flag.
-pub(crate) fn hud_status_bar_refs(ctl: Cpp) -> HudStatusBarRefs {
-    with_rec_ptr!(ctl, StatusBar, SbaF, |r| HudStatusBarRefs {
-        bar: r.mBar,
-        value_bottom: r.mValue,
-        value_top: r.mValue2,
-        enabled: r.mEnabled,
-    })
 }
 
 /// SetUnit(NULL) releases the button and clears the unit id, but leaves the old button field in place.

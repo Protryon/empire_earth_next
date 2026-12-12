@@ -64,8 +64,6 @@ mod mod_tests;
 pub(crate) mod nav;
 mod runtime;
 
-#[cfg(not(test))]
-pub(crate) use bridge::hud::record_hud_bar;
 pub(crate) use mailbox::{clear_hud_box_visuals, record_hud_attr_icon, record_hud_bar_color, record_hud_bar_icon};
 #[cfg(not(test))]
 pub(crate) use mailbox::{clear_hud_icon_bar_snapshot, set_hud_icon_bar_snapshot};
