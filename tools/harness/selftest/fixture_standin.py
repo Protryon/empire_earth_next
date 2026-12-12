@@ -1,4 +1,4 @@
-"""TEST ONLY: a stand-in for the game's UI fixture (EETestFixture.cpp), for the self test of fixture_driver.py and
+"""TEST ONLY: a stand-in for the game's UI fixture (ee_game/src/fixture), for the self test of fixture_driver.py and
 fixture_game.py without a game. It speaks the fixture's protocol in $EE_TEST_UI: ui-state.txt every 100 ms (the form
 stack, a few controls and combos, the telemetry lines), the newest test.command line executed once per sequence
 number with a "TEST UI <verdict> ..." line on stderr, frame.request -> frame.bmp, and a game log (Logs/game-*.log) in
@@ -84,8 +84,8 @@ while True:
             for i in (1, 2, 3):
                 log.write(f'EE-GAME {game_ms} p{i} sample epoch=1 pop={5 * i} army=0\n')
             log.flush()
-    lines = [f'form {form} controls 20', f'command {last}', f'pid {os.getpid()}', 'stack ' + ' '.join(map(str, stack)),
-             'mouseover -1', 'window 800 600', 'control 0 event-rva 0']
+    lines = [f'form {form}', f'command {last}', f'pid {os.getpid()}', 'stack ' + ' '.join(map(str, stack)),
+             'mouseover -1', 'window 800 600']
     if form == 26:
         lines += [f'combo {30 + k} sel 0 lines 2 Open|Computer' if k else 'combo 30 sel 0 lines 2 Me|OBSERVE'
                   for k in range(8)]

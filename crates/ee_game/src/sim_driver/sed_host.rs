@@ -237,9 +237,7 @@ pub enum EeSimDriverSed {
     UiFormControlById,
     UiFormShellOf,
     UiFormTypeName,
-    UiFormCount,
-    UiFormStacked,
-    UiPop,
+    UiPop = Self::UiFormTypeName as u32 + 3,
     IsCivList,
     CivListReset,
     CivListTabbedTo,
@@ -724,8 +722,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         }
         // the UI manager (the game's: gUIManager)
         O::UiFormById => ui::form_by_id(ui::manager_of(null), a[0] as u32) as i64,
-        O::UiFormCount => ui::manager_call(ui::manager_of(null), M::FormCount, 0, 0, 0) as u32 as i64,
-        O::UiFormStacked => ui::manager_call(ui::manager_of(null), M::StackedForm, a[0] as u32 as isize, 0, 0) as i64,
         O::UiPop => {
             ui::manager_call(ui::manager_of(null), M::Pop, 0, 0, 0);
             0

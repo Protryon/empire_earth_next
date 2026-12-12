@@ -227,8 +227,8 @@ pub fn snapshot() -> String {
 }
 
 /// The selection control's state as the UI thread last left it: the form's mouse captured, dragging, the drag's end.
-fn control_state(control: u64) -> (bool, bool, Ge2DPoint) {
-    let a = host::with_ui_lock(|| Call::new(Op::SelectState).h(control).run());
+fn control_state(form: u64) -> (bool, bool, Ge2DPoint) {
+    let a = host::with_ui_lock(|| Call::new(Op::SelectState).h(form).run());
     (a.i(0) != 0, a.i(1) != 0, Ge2DPoint { x: a.f(0), y: a.f(1) })
 }
 
@@ -256,7 +256,7 @@ fn modifiers() -> i64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn drag(seq: u64, mode: i64, x0: f32, y0: f32, x1: f32, y1: f32, dead: i64, control: u64) {
+fn drag(seq: u64, mode: i64, x0: f32, y0: f32, x1: f32, y1: f32, dead: i64, form: u64) {
     const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
     let mut waits = String::new();
     let mut reached = if mode == 1 {
@@ -269,7 +269,7 @@ fn drag(seq: u64, mode: i64, x0: f32, y0: f32, x1: f32, y1: f32, dead: i64, cont
         host::mouse_set(x0, y0);
         host::ui_update();
         host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
-        reached = wait(seq, "press", || control_state(control).0, &mut waits);
+        reached = wait(seq, "press", || control_state(form).0, &mut waits);
     }
     if reached {
         for k in 1..=12 {
@@ -282,7 +282,7 @@ fn drag(seq: u64, mode: i64, x0: f32, y0: f32, x1: f32, y1: f32, dead: i64, cont
             seq,
             "drag-end",
             || {
-                let (_, dragging, at) = control_state(control);
+                let (_, dragging, at) = control_state(form);
                 dragging && at == end
             },
             &mut waits,
@@ -295,7 +295,7 @@ fn drag(seq: u64, mode: i64, x0: f32, y0: f32, x1: f32, y1: f32, dead: i64, cont
     }
     host::input(host::EE_FIXTURE_MOUSE_UP, 1);
     if reached {
-        reached = wait(seq, "release", || !control_state(control).0, &mut waits);
+        reached = wait(seq, "release", || !control_state(form).0, &mut waits);
     }
     if mode == 1 {
         host::input(host::EE_FIXTURE_KEY_UP, LEFT_SHIFT);
@@ -322,8 +322,7 @@ pub fn start(seq: u64, line: &[u8], form: u64) -> &'static str {
     if s.fields != 8 || !(0..=2).contains(&mode) || host::state() & need != need {
         return "rejected";
     }
-    let control = Call::new(Op::SelectControl).h(form).go() as u64;
-    if control == 0 {
+    if Call::new(Op::SelectState).h(form).go() == 0 {
         return "rejected";
     }
     if DRAGGING.swap(true, Ordering::SeqCst) {
@@ -341,18 +340,18 @@ pub fn start(seq: u64, line: &[u8], form: u64) -> &'static str {
         dead
     };
     let (x0, y0, x1, y1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
-    std::thread::spawn(move || drag(seq, mode, x0, y0, x1, y1, dead, control));
+    std::thread::spawn(move || drag(seq, mode, x0, y0, x1, y1, dead, form));
     "box-started"
 }
 
-fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, control: u64) {
+fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, form: u64) {
     let mut waits = String::new();
     let mut reached = wait(seq, "no-modifier", || modifiers() == 0, &mut waits);
     if reached {
         host::mouse_set(x0, y0);
         host::ui_update();
         host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
-        reached = wait(seq, "press", || control_state(control).0, &mut waits);
+        reached = wait(seq, "press", || control_state(form).0, &mut waits);
     }
     let mut end = Ge2DPoint { x: x1, y: y1 };
     if reached {
@@ -365,7 +364,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, control: u64) {
             seq,
             "drag-end",
             || {
-                let (_, dragging, at) = control_state(control);
+                let (_, dragging, at) = control_state(form);
                 dragging && at == end
             },
             &mut waits,
@@ -384,7 +383,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, control: u64) {
     }
     host::input(host::EE_FIXTURE_MOUSE_UP, 1);
     if reached {
-        let _ = wait(seq, "release", || !control_state(control).0, &mut waits);
+        let _ = wait(seq, "release", || !control_state(form).0, &mut waits);
     }
     DRAGGING.store(false, Ordering::SeqCst);
     let release_seq = DRAG_RELEASE_SEQ.swap(0, Ordering::SeqCst);
@@ -407,8 +406,7 @@ pub fn start_hold(seq: u64, line: &[u8], form: u64) -> &'static str {
     if s.fields != 7 || host::state() & need != need {
         return "rejected";
     }
-    let control = Call::new(Op::SelectControl).h(form).go() as u64;
-    if control == 0 {
+    if Call::new(Op::SelectState).h(form).go() == 0 {
         return "rejected";
     }
     if DRAGGING.swap(true, Ordering::SeqCst) {
@@ -417,7 +415,7 @@ pub fn start_hold(seq: u64, line: &[u8], form: u64) -> &'static str {
     DRAG_RELEASE_SEQ.store(0, Ordering::SeqCst);
     DRAG_HOLD_RELEASE.store(false, Ordering::SeqCst);
     let (x0, y0, x1, y1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
-    std::thread::spawn(move || drag_hold(seq, x0, y0, x1, y1, control));
+    std::thread::spawn(move || drag_hold(seq, x0, y0, x1, y1, form));
     "drag-started"
 }
 
