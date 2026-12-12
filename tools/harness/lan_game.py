@@ -769,6 +769,16 @@ def internet_smoke(g):
     expert = g.capture('internet-quick-play-expert')
     if novice is None or expert is None or expert == novice:
         raise RuntimeError('Quick Play did not draw distinct skill selections')
+    previous = expert
+    for tab in ('news', 'help'):
+        g.iclick('won_tab_' + tab, f'Internet {tab} tab')
+        g.iced_widget('won_browser_find_input', f'{tab} search')
+        g.iclick('won_browser_refresh', f'{tab} refresh')
+        fixture_game.wait_iced_synced(g, f'{tab} document drawn')
+        pixels = g.capture('internet-' + tab)
+        if pixels is None or pixels == previous:
+            raise RuntimeError(f'missing or unchanged document for {tab}')
+        previous = pixels
     g.iclick('won_tab_internet', 'return to Lobby')
     g.iced_widget('won_chat_input', 'lobby chat restored')
 
