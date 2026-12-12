@@ -969,7 +969,7 @@ pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
 /// As [`db_backgrounds`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
     use crate::lle_cpp::{Cpp as _, EeUiShimU8Out, EeUiShimULongOut, Ffi};
-    struct File(usize, crate::hotkey_db::DbHotKey);
+    struct File(usize);
     impl crate::hotkeyobj::HotKeyFile for File {
         fn open(&mut self) {
             Ffi.file_open(self.0)
@@ -977,18 +977,14 @@ pub(crate) unsafe fn db_hot_keys(file: usize) {
         fn read_count(&mut self, count: &mut u32) -> i32 {
             Ffi.file_read_count(self.0, EeUiShimULongOut::of(count))
         }
-        fn read_record(&mut self, record: &mut crate::hotkey::DbHotKey) -> i32 {
-            // A short read preserves the previous record's remaining bytes.
-            let len = core::mem::size_of_val(&self.1) as u32;
-            let result = Ffi.file_read(self.0, EeUiShimU8Out(core::ptr::from_mut(&mut self.1).cast()), len);
-            *record = (&self.1).into();
-            result
+        fn read_record(&mut self, record: &mut crate::hotkey::HotKeyRecord) -> i32 {
+            Ffi.file_read(self.0, EeUiShimU8Out(record.as_mut_ptr()), record.len() as u32)
         }
         fn close(&mut self) {
             Ffi.file_close(self.0)
         }
     }
-    crate::hotkeyobj::create_all(&mut File(file, crate::hotkey_db::DbHotKey::zeroed()), &crate::lle_hosts::FormEvents);
+    crate::hotkeyobj::create_all(&mut File(file), &crate::lle_hosts::FormEvents);
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {

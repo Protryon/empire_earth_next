@@ -390,7 +390,7 @@ fn table() -> std::sync::MutexGuard<'static, Vec<HotKey>> {
 pub trait HotKeyFile {
     fn open(&mut self);
     fn read_count(&mut self, count: &mut u32) -> i32;
-    fn read_record(&mut self, record: &mut hotkey::DbHotKey) -> i32;
+    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32;
     fn close(&mut self);
 }
 
@@ -441,7 +441,7 @@ impl CreateHost for Create<'_> {
     fn read_count(&mut self, count: &mut u32) -> i32 {
         self.file.read_count(count)
     }
-    fn read_record(&mut self, record: &mut hotkey::DbHotKey) -> i32 {
+    fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
         self.file.read_record(record)
     }
     fn create(&mut self) -> HotKey {

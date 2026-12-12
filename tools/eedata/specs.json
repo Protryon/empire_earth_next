@@ -11473,7 +11473,7 @@
   "UIDbDataHotKeys": {
    "name": "UIDbDataHotKeys",
    "size": 124,
-   "source": "crates/ee_ui/src/hotkey_db.rs",
+   "source": "crates/ee_base/src/input/hotkey.rs",
    "size_check": [
     124,
     "static_assert"
@@ -11486,7 +11486,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": ""
+     "comment": "layout decoded from the data"
     },
     {
      "name": "mID",
@@ -11495,7 +11495,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "Negative: no hot key in this slot."
+     "comment": "layout decoded from the data"
     },
     {
      "name": "label",
@@ -11504,7 +11504,7 @@
      "type": "str",
      "count": 100,
      "cls": "label",
-     "comment": ""
+     "comment": "layout decoded from the data"
     },
     {
      "name": "mModifiers",
@@ -11513,7 +11513,7 @@
      "type": "u32",
      "count": 3,
      "cls": "named",
-     "comment": "`DIK_*` codes, [`KEY_NONE`]: none."
+     "comment": "layout decoded from the data"
     },
     {
      "name": "mKey",
@@ -11522,7 +11522,7 @@
      "type": "u32",
      "count": 1,
      "cls": "named",
-     "comment": ""
+     "comment": "layout decoded from the data"
     }
    ],
    "defaults": {}

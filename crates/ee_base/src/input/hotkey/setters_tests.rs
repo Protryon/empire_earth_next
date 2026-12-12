@@ -163,16 +163,8 @@ impl CreateHost for World {
         }
         r
     }
-    fn read_record(&mut self, record: &mut DbHotKey) -> i32 {
-        let mut b = [0u8; 124];
-        let r = self.read(&mut b);
-        if r == 0 {
-            let w = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
-            record.id = w(4) as i32;
-            record.modifiers = [w(108), w(112), w(116)];
-            record.key = w(120);
-        }
-        r
+    fn read_record(&mut self, record: &mut HotKeyRecord) -> i32 {
+        self.read(record)
     }
     fn create(&mut self) -> HotKey {
         self.keys.push(Key::new());
@@ -283,4 +275,18 @@ fn replays_the_cpp_golden() {
 fn replays_another_seed() {
     let path = std::env::var("EE_UI_GOLDEN").expect("EE_UI_GOLDEN");
     assert_eq!(replay(&std::fs::read_to_string(path).unwrap()), (1500, 2000));
+}
+
+#[test]
+fn decode_binding_ignores_metadata_and_preserves_full_width_words() {
+    let mut bytes: HotKeyRecord = [0xff; 124];
+    bytes[4..8].copy_from_slice(&(-17_i32).to_le_bytes());
+    bytes[108..112].copy_from_slice(&42_u32.to_le_bytes());
+    bytes[112..116].copy_from_slice(&54_u32.to_le_bytes());
+    bytes[116..120].copy_from_slice(&KEY_NONE.to_le_bytes());
+    bytes[120..].copy_from_slice(&0x10203040_u32.to_le_bytes());
+    let binding = DbHotKey::from(&bytes);
+    assert_eq!(binding.id, -17);
+    assert_eq!(binding.modifiers, [42, 54, KEY_NONE]);
+    assert_eq!(binding.key, 0x10203040);
 }

@@ -242,12 +242,22 @@ fn database_slots_and_copies_have_separate_lifetimes() {
             *count = 3;
             0
         }
-        fn read_record(&mut self, record: &mut hotkey::DbHotKey) -> i32 {
-            record.id = if self.0 < 2 { self.0 as i32 } else { -1 };
-            record.key = 37;
-            record.modifiers = [42, hotkey::KEY_NONE, hotkey::KEY_NONE];
+        fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
+            let id = if self.0 < 2 { self.0 as i32 } else { -1 };
+            record[4..8].copy_from_slice(&id.to_le_bytes());
+            if self.0 == 0 {
+                record[108..112].copy_from_slice(&42_u32.to_le_bytes());
+                record[112..116].copy_from_slice(&hotkey::KEY_NONE.to_le_bytes());
+                record[116..120].copy_from_slice(&hotkey::KEY_NONE.to_le_bytes());
+                record[120..].copy_from_slice(&37_u32.to_le_bytes());
+            }
+            // A short second read updates only the ID. The previous binding must survive.
             self.0 += 1;
-            0
+            if self.0 == 2 {
+                9
+            } else {
+                0
+            }
         }
         fn close(&mut self) {
             assert_eq!(self.0, 3);
