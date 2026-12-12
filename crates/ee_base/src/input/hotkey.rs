@@ -1,9 +1,7 @@
 //! The hot keys (`User Interface/UIHotKey.cpp`: `CalculateKeyCount`, `GetHotKeyName`, `FireEvents`) and the form's
 //! use of them (`UIForm.cpp`: the `UIHotKeySorter` order, `UpdateKeyboard`'s hot-key pass and Tab handling).
 //!
-//! The hot keys, their keys and events and the form's per-group lists stay C++ objects (`std::sort` and the lists'
-//! edits too); the decisions are here, the keys' and events' virtuals are host calls. Key names are game text, read
-//! as C strings of UTF-8 bytes (decision D6).
+//! The host supplies the input entities, event targets and per-form lists. Key names are UTF-8 bytes.
 
 use core::ffi::c_void;
 
@@ -43,7 +41,7 @@ pub(crate) fn without_key_suffix(name: &[u8]) -> &[u8] {
 
 /// `GetHotKeyName`: "Ctrl + Shift + A" from the modifiers' and the key's names (each without " key").
 /// Returns an empty name when the key itself has no name (avoids emitting a broken "D + " label).
-pub(crate) fn hot_key_name(modifiers: [Option<&[u8]>; 3], key: &[u8]) -> Vec<u8> {
+pub fn hot_key_name(modifiers: [Option<&[u8]>; 3], key: &[u8]) -> Vec<u8> {
     let key = without_key_suffix(key);
     if key.is_empty() {
         return Vec::new();
@@ -98,7 +96,7 @@ pub trait FireHost {
 
 /// `FireEvents`: when enabled and every set modifier is down, and the keyboard's modifier state is the hot key's (or
 /// the key's own, for a modifier used as the key), the first event whose test passes fires -> whether one did.
-pub(crate) fn fire_events(h: &mut impl FireHost) -> bool {
+pub fn fire_events(h: &mut impl FireHost) -> bool {
     if !h.enabled() {
         return false;
     }
@@ -261,8 +259,7 @@ const _: () = assert!(core::mem::size_of::<DbHotKey>() == 124);
 impl DbHotKey {
     /// A record of zero bytes (the C++'s was uninitialised until the first read).
     pub fn zeroed() -> DbHotKey {
-        // SAFETY: integers and a byte array: all bits zero is a value of each
-        unsafe { core::mem::zeroed() }
+        Self { unused: 0, id: 0, label: [0; 100], modifiers: [0; 3], key: 0 }
     }
 }
 

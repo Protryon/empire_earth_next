@@ -44,7 +44,7 @@ pub mod formobj;
 pub(crate) mod graph;
 pub mod graphobj;
 pub mod groupobj;
-pub(crate) mod hotkey;
+pub(crate) use ee_base::input::hotkey;
 pub mod hotkeyobj;
 pub mod iced_forms;
 pub mod ids;
