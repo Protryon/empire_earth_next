@@ -105,6 +105,19 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_choice(word: &str) -> Option<crate::screens::editor_object::ObjectChoice> {
+    use crate::screens::editor_object::ObjectChoice;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(248) => Some(ObjectChoice::Proximity),
+        Some(251) => Some(ObjectChoice::Attribute),
+        Some(_) => None,
+        // Form::control_by_id searches backwards. ID 0x849 selected the later
+        // near-object list, so only the indexed slot selects proximity.
+        None if strtoul_0(word) == 0x84b => Some(ObjectChoice::Attribute),
+        None => None,
+    }
+}
+
 fn object_filter(word: &str) -> Option<crate::screens::editor_object::ObjectFilter> {
     use crate::screens::editor_object::ObjectFilter;
     match word.strip_prefix('%').map(strtoul_0) {
@@ -820,6 +833,14 @@ pub fn step(w: &[String]) -> Step {
                     return;
                 }
             }
+            #[cfg(not(test))]
+            if c == "combo" {
+                if let Some(choice) = object_choice(w1) {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        choice.select(&mut m.object_fields, l(2) as u32)
+                    });
+                }
+            }
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
                 let mode = l(2) as u32;
@@ -1148,6 +1169,12 @@ pub fn step(w: &[String]) -> Step {
             if let Some(row) = x::map_row(w1) {
                 return x::pick_map(row.id, l(2) as usize);
             }
+            #[cfg(not(test))]
+            if let Some(choice) = object_choice(w1) {
+                return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                    choice.select(&mut m.object_fields, l(2) as u32)
+                });
+            }
             // changesel ID LINE: the original script called SetCurrentSelection and then
             // ChangeSelection. Both fire the operator event, which may have advanced the rows.
             #[cfg(not(test))]
@@ -1403,6 +1430,10 @@ mod tests {
         assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
         assert_eq!(object_radio("228"), None);
         assert_eq!(object_radio("%230"), None);
+        assert_eq!(object_choice("%248"), Some(crate::screens::editor_object::ObjectChoice::Proximity));
+        assert_eq!(object_choice("0x849"), None);
+        assert_eq!(object_choice("%251"), object_choice("0x84b"));
+        assert_eq!(object_choice("%249"), None);
         assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
         assert_eq!(object_filter("0x84a"), object_filter("%250"));
         assert_eq!(object_number("%253"), object_number("0x84a"));
