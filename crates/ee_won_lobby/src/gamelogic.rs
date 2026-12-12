@@ -567,6 +567,7 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
             let email_gstr = gameprv::gstr_from_ascii(&email) as isize;
             // SAFETY: `host_of(a)` is a live `EeWonHostOp*`
             let nl = unsafe { ee_won_hostop_num(gameprv::host_of(a), EE_WON_REQOP_ACCOUNT_NEWSLETTER, 1) } != 0;
+            gameprv::receive_account_profile(lobbytext::won_text(email_gstr).to_string(), nl);
             broadcast_event(
                 lobbyids::LobbyEvent_QueryAccountResult,
                 EK::QueryAccountResult,

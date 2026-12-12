@@ -79,7 +79,6 @@ pub enum EeWonLobbyEvtKind {
     #[cfg(test)]
     QuickPlay = 39,
     SetCrossPromotion = 40,
-    #[cfg(test)]
     UpdateAccount = 41,
     #[cfg(test)]
     QueryServerGroups = 42,
@@ -261,7 +260,6 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         #[cfg(test)]
         K::QuickPlay => &[(F::GameType, Int)],
         K::SetCrossPromotion => &[(F::Image, Int), (F::Link, Bytes)],
-        #[cfg(test)]
         K::UpdateAccount => &[(F::Email, Ref), (F::NewPassword, Ref), (F::Newsletter, Int)],
     }
 }

@@ -6,7 +6,9 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
-pub use account::{submit_account, AccountHelp, AccountRequest};
+pub use account::{
+    account_profile, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest, ProfileUpdate,
+};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
@@ -1310,6 +1312,7 @@ pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
 /// The Internet options' own check boxes (LobbyOptionsCtrl(false)'s, besides [`LobbyOptionFlag`]'s).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InternetOptionFlag {
+    AutoAfk,
     AutoPingGames,
     FilterDirtyWords,
     AnonymousToFriends,
@@ -1323,6 +1326,7 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
     }
     use crate::prefsobj::EeWonPrefsFlag as F;
     let pref = match flag {
+        InternetOptionFlag::AutoAfk => F::DoAutoAfk,
         InternetOptionFlag::AutoPingGames => F::AutoPingGames,
         InternetOptionFlag::FilterDirtyWords => F::FilterDirtyWords,
         InternetOptionFlag::AnonymousToFriends => F::AnonymousToFriends,
@@ -1331,16 +1335,18 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
 }
 
 /// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
-pub fn internet_option_flags() -> [(InternetOptionFlag, bool); 3] {
+pub fn internet_option_flags() -> [(InternetOptionFlag, bool); 4] {
     use crate::prefsobj::EeWonPrefsFlag as F;
     if !is_open() {
         return [
+            (InternetOptionFlag::AutoAfk, false),
             (InternetOptionFlag::AutoPingGames, false),
             (InternetOptionFlag::FilterDirtyWords, false),
             (InternetOptionFlag::AnonymousToFriends, false),
         ];
     }
     [
+        (InternetOptionFlag::AutoAfk, prefs_flag(F::DoAutoAfk)),
         (InternetOptionFlag::AutoPingGames, prefs_flag(F::AutoPingGames)),
         (InternetOptionFlag::FilterDirtyWords, prefs_flag(F::FilterDirtyWords)),
         (InternetOptionFlag::AnonymousToFriends, prefs_flag(F::AnonymousToFriends)),

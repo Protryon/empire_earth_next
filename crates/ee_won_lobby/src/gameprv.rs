@@ -69,6 +69,7 @@ struct GamePrv {
     screen: Screen,
     browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
+    profile: crate::lanview::AccountProfile,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
     game_tou_path: Vec<u8>,
@@ -737,6 +738,7 @@ pub(crate) fn add_loader() -> bool {
         screen: Screen::Login,
         browser: Default::default(),
         login_page: LoginPage::default(),
+        profile: Default::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
         game_tou_path: Vec::new(),
@@ -1018,6 +1020,7 @@ pub(crate) fn ee_won_lobby_show_login_screen() {
     if let Some(p) = lock().prv.as_mut() {
         p.screen = Screen::Login;
         p.login_page = LoginPage::Announcements;
+        p.profile = Default::default();
     }
 }
 
@@ -1354,7 +1357,6 @@ pub(crate) fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
     out
 }
 
-#[cfg(test)]
 unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count: usize) {
     if !ctx.is_null() && !chars.is_null() && count > 0 {
         // SAFETY: `ctx` is `&mut Vec<u32>`, `chars` has `count` `u16` units (width 2)
@@ -1364,7 +1366,6 @@ unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count
     }
 }
 
-#[cfg(test)]
 fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
     let core = made_auth_core(auth as *const c_void);
     let mut out = Vec::<u32>::new();
@@ -1381,6 +1382,32 @@ fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
         }
     }
     out
+}
+
+pub(crate) fn account_profile() -> crate::lanview::AccountProfile {
+    lock().prv.as_ref().map(|p| p.profile.clone()).unwrap_or_default()
+}
+
+pub(crate) fn receive_account_profile(email: String, newsletter: bool) {
+    if let Some(p) = lock().prv.as_mut() {
+        p.profile.revision = p.profile.revision.wrapping_add(1);
+        p.profile.email = email;
+        p.profile.newsletter = newsletter;
+        p.profile.password_error = false;
+    }
+}
+
+/// UpdateAccountCtrl checked the current password before either request. Keep the
+/// authenticated value local to the session and out of the screen snapshot.
+pub(crate) fn allow_profile_request(entered: &str) -> bool {
+    let auth = lock().prv.as_ref().map_or(0, |p| p.auth_context);
+    let valid = auth != 0
+        && !entered.is_empty()
+        && entered.encode_utf16().map(u32::from).eq(auth_login_units(auth as isize, 2));
+    if let Some(p) = lock().prv.as_mut() {
+        p.profile.password_error = !valid;
+    }
+    valid
 }
 
 /// Remaining `LobbyCtrlHost` ops answered in Rust (`ctlgame.rs::ctl_op` delegates here).

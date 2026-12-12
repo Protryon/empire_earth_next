@@ -104,7 +104,6 @@ pub const LobbyEvent_SetRoomSpecFlags: i32 = 100054;
 /// T1 RTTI SyncGameListEvent: its ctor passes 100057 to LobbyEvent
 pub const LobbyEvent_SyncGameList: i32 = 100057;
 /// T1 RTTI UpdateAccountEvent: its ctor passes 100060 to LobbyEvent
-#[cfg(test)]
 pub const LobbyEvent_UpdateAccount: i32 = 100060;
 /// T1 RTTI EELobbySyncOptionEvent: its ctor passes 100062 to LobbyEvent
 pub const LobbyEvent_EELobbySyncOption: i32 = 100062;
