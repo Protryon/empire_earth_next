@@ -595,8 +595,6 @@ pub mod continent_host;
 pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
-// the WON front-end screens host (R6 WON round 58; was include/ee/EEWonFrontHost.inl)
-pub mod won_front;
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
 pub mod test_fixture;
 

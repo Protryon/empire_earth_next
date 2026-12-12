@@ -54,7 +54,7 @@ mod ffi {
     }
 
     /// The game's `UIEvent` kinds (LLE/UI round 11; ee_ui eventobj.rs `EeUiEventKind`, once the subclasses
-    /// `EEScreenEvent`, `EESEERust`, `EEUIEWonNetEvent`, `EELobbyGameDoneEvent` and `EESimEditorDone`): `ProcessEvent`
+    /// `EEScreenEvent`, `EESEERust`, `EELobbyGameDoneEvent` and `EESimEditorDone`): `ProcessEvent`
     /// on `form` from `entity`, or with `drop` the class's destructor part.
     pub(crate) fn event_kind(
         rec: *mut ee_ui::eventobj::EeUiEventFields,
@@ -87,10 +87,6 @@ mod ffi {
                 }
                 _ if drop => 0,
                 K::Screen => ee_screens_event_args(args[0] as u32, args[1], args[2], form, entity),
-                K::WonFront => {
-                    let call: ee_won_lobby::wonfront::EeWonFrontCall = core::mem::transmute(args[0] as u32);
-                    ee_won_lobby::wonfront::ee_won_front_call(call, form, entity as isize) as i32
-                }
                 K::LobbyGameDone => {
                     use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
                     let count = args.as_mut_ptr() as isize;

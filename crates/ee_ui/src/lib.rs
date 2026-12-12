@@ -72,7 +72,7 @@ pub mod lle_make {
     use ee_render::ge::cppobj::CppUWideString;
 
     use crate::ids::UIControlType;
-    use crate::listobj::{EeUiLineOps, EeUiList, EeUiListKind};
+    use crate::listobj::{EeUiList, EeUiListKind};
     use crate::lle_control::RustControlHead;
     use crate::rect::UiRect;
     use crate::tableobj::EeUiTableMake;
@@ -137,23 +137,6 @@ pub mod lle_make {
         _: u32,
         _: EeUiListKind,
     ) {
-        unreachable!()
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_ui_make_list_box_raw(
-        _: u32,
-        _: *const EeUiLineOps,
-        _: *const c_void,
-        _: usize,
-        _: usize,
-        _: u32,
-        _: bool,
-        _: UiRect,
-        _: *mut c_void,
-        _: u32,
-        _: u32,
-        _: EeUiListKind,
-    ) -> *mut c_void {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]

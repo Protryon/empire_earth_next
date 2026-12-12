@@ -5,13 +5,11 @@
 //!
 //! - the civilization builder's list (`EECBUIListBox`): its lines, selection, snapshot, draw and tabbing (civ_list.rs);
 //! - the shells' string list (`EEUIShellList`): `ButtonUp` and `ChangeSelectionIndex`, the kind's when its mask has
-//!   them (shells_ffi.rs);
-//! - the WON boxes (games, rooms, statistics): their snapshot and draw (ee_won_lobby wonfront.rs);
+//!   them (shells_ffi.rs).
 
 use core::ffi::c_void;
 
 use ee_ui::listobj::{EeUiListKind as K, EeUiListSlot as S};
-use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};
 
 use crate::screens::shells::{EE_SCREENS_SV_BUTTON_UP, EE_SCREENS_SV_CHANGE_SELECTION_INDEX};
 
@@ -27,7 +25,6 @@ pub(crate) fn virt(
     _: isize,
     _: &mut [f32; 4],
 ) -> Option<isize> {
-    let won = |call: W| Some(ee_won_front_call(call, list, 0));
     match (kind, slot) {
         (K::ShellList, S::ButtonUp) => {
             crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_BUTTON_UP, 0, 0).map(|r| r as isize)
@@ -36,12 +33,6 @@ pub(crate) fn virt(
             crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_CHANGE_SELECTION_INDEX, a as i64, b as i64)
                 .map(|r| r as isize)
         }
-        (K::WonGames, S::CopyData) => won(W::GamesCopyData),
-        (K::WonGames, S::DrawText) => won(W::GamesDrawText),
-        (K::WonRooms, S::CopyData) => won(W::RoomsCopyData),
-        (K::WonRooms, S::DrawText) => won(W::RoomsDrawText),
-        (K::WonStat, S::CopyData) => won(W::StatCopyData),
-        (K::WonStat, S::DrawText) => won(W::StatDrawText),
         _ => None,
     }
 }

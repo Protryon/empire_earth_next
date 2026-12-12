@@ -36,7 +36,7 @@ impl EeUiEventFields {
     }
 }
 
-/// A `UIEvent`'s class (LLE/UI round 11: the seven subclasses that only overrode `ProcessEvent` are this kind).
+/// A `UIEvent`'s class (LLE/UI round 11: the subclasses that only overrode `ProcessEvent` are this kind).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiEventKind {
@@ -50,8 +50,6 @@ pub enum EeUiEventKind {
     Screen = 3,
     /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
     ScenarioEditor = 4,
-    /// `EEUIEWonNetEvent`: args[0] its `EeWonFrontCall` (the game's).
-    WonFront = 5,
     /// `EELobbyGameDoneEvent`: args[0] its count (the game's).
     LobbyGameDone = 6,
     /// `EESimEditorDone`: args[0] the driver's state (the game's).
@@ -67,7 +65,6 @@ impl EeUiEventKind {
             EeUiEventKind::SliderChange => "UIESliderChange",
             EeUiEventKind::Screen => "EEScreenEvent",
             EeUiEventKind::ScenarioEditor => "EESEERust",
-            EeUiEventKind::WonFront => "EEUIEWonNetEvent",
             EeUiEventKind::LobbyGameDone => "EELobbyGameDoneEvent",
             EeUiEventKind::SimEditorDone => "EESimEditorDone",
         }

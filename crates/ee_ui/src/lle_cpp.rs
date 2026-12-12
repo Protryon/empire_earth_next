@@ -440,9 +440,7 @@ shims! {
     fn control_ime_change(control: usize, text: usize, attributes: usize, cursor: u32) -> i32 = crate::lle_hosts::chains::control_ime_change;
     fn form_screen(form: usize) -> u32 = crate::lle_hosts::chains::form_screen;
     fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
-    fn mgr_form_by_id(m: usize, id: u32) -> usize = crate::lle_hosts::chains::mgr_form_by_id;
     fn mgr_add_form(m: usize, form: usize) = crate::lle_hosts::chains::mgr_add_form;
-    fn form_add_event(form: usize, id: u32, kind: u32) = crate::lle_hosts::chains::form_add_event;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
     fn form_enable_group0(form: usize) = crate::lle_hosts::chains::form_enable_group0;
     fn form_add_database_control(form: usize, index: u32) = crate::lle_hosts::chains::form_add_database_control;
@@ -463,7 +461,6 @@ shims! {
     fn db_create_backgrounds(m: usize) = crate::lle_hosts::chains::db_create_backgrounds;
     fn db_controls(file: usize, m: usize) = crate::lle_hosts::chains::db_controls;
     fn db_control_events(file: usize) = crate::lle_hosts::chains::db_control_events;
-    fn db_form_events(file: usize, m: usize) = crate::lle_hosts::chains::db_form_events;
     fn db_hot_keys(file: usize) = crate::lle_hosts::chains::db_hot_keys;
     fn db_remove_controls() = crate::lle_hosts::chains::db_remove_controls;
     fn db_remove_backgrounds() = crate::lle_hosts::chains::db_remove_backgrounds;

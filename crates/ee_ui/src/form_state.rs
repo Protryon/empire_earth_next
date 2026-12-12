@@ -285,10 +285,14 @@ pub trait LifeHost: Lists {
     fn delete_control(&mut self, c: Handle);
 
     /// `mEventData.size()`, `mEventData[i]` (event ID, event type).
+    #[cfg(test)]
     fn event_data_count(&self) -> usize;
+    #[cfg(test)]
     fn event_data(&self, i: usize) -> (u32, u32);
     /// `mManager->CreateFormEvent(id)` (NULL: none); `SetFormEvent(type, e)` then `e->Dereference()`.
+    #[cfg(test)]
     fn create_form_event(&mut self, id: u32) -> Handle;
+    #[cfg(test)]
     fn set_form_event(&mut self, kind: u32, e: Handle);
 
     /// The control's `UIEntity::GetType()`, `GetDisplayMode()`, `GetIsDirty()`, `GetRectangle()`, `GetDrawCount()`,
@@ -429,7 +433,7 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
 }
 
 /// `Open`: lays the form out on the window, opens the backgrounds, creates the database controls (the visible help
-/// text label becomes the form's, hidden) and their events, the form events, fires the open event, records the open
+/// text label becomes the form's, hidden) and their events, fires the open event, records the open
 /// time and dirties every control. `SetTabbing` runs once per database record, as in the C++.
 pub fn open(h: &mut impl LifeHost) {
     let (w, ht) = h.window_size();
@@ -474,14 +478,19 @@ pub fn open(h: &mut impl LifeHost) {
         }
         j += 1;
     }
-    let mut i = 0;
-    while i < h.event_data_count() {
-        let (id, kind) = h.event_data(i);
-        let e = h.create_form_event(id);
-        if !e.is_null() {
-            h.set_form_event(kind, e);
+    // Database form events are only used by the original toolkit replay.
+    // Explicitly installed events (including the lobby return) still fire below.
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.event_data_count() {
+            let (id, kind) = h.event_data(i);
+            let e = h.create_form_event(id);
+            if !e.is_null() {
+                h.set_form_event(kind, e);
+            }
+            i += 1;
         }
-        i += 1;
     }
     h.process_event(FormEvent::Open);
     let t = h.now();

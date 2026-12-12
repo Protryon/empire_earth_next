@@ -126,20 +126,17 @@ fn event_host_counts_owners_and_adds() {
     assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::BgtFileCount, [0; 4], &mut f)), Some(0));
     assert_eq!(f[0].to_bits(), 12);
     event_call(&mut fake, &HostArgs::new(0x10, Op::EvOwner, [0, 4, 0, 0], &mut f));
-    event_call(&mut fake, &HostArgs::new(0x10, Op::EvOwner, [1, 4, 0x20, 0], &mut f));
+    assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::EvOwner, [1, 4, 0x20, 0], &mut f)), None);
     event_call(&mut fake, &HostArgs::new(0x10, Op::EvAdd, [0, 0x30, 7, 2], &mut f));
-    event_call(&mut fake, &HostArgs::new(0x10, Op::EvAdd, [1, 0x30, 7, 2], &mut f));
-    assert_eq!(
-        fake.calls(),
-        "file_read_count(16, out)\ntable_get(4)\nmgr_form_by_id(32, 4)\ntable_add_event(48, 7, 2)\nform_add_event(48, 7, 2)"
-    );
+    assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::EvAdd, [1, 0x30, 7, 2], &mut f)), None);
+    assert_eq!(fake.calls(), "file_read_count(16, out)\ntable_get(4)\ntable_add_event(48, 7, 2)");
     assert_eq!(event_call(&mut fake, &HostArgs::new(0x10, Op::EvInitialize, [0; 4], &mut f)), None);
 }
 
 #[test]
-fn database_loads_seven_tables_in_order() {
+fn database_loads_six_tables_in_order() {
     let mut fake = Fake::default();
-    for _ in 0..7 {
+    for _ in 0..6 {
         fake.out("db_find", 0x60);
     }
     load_database(&mut fake, 1, 2, 3);
@@ -151,7 +148,6 @@ fn database_loads_seven_tables_in_order() {
          db_find(2, 3, \"DB\\\\dbuiback.dat\", out)\ndb_backgrounds(96)\ndb_create_backgrounds(1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrols.dat\", out)\ndb_controls(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrolevents.dat\", out)\ndb_control_events(96)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuiformevents.dat\", out)\ndb_form_events(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
     );
 }
