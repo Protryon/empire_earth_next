@@ -214,8 +214,7 @@ pub(crate) fn um_new_editor(manager: usize) {
     unsafe {
         (*form).civ.mName = ee_sim::wide_text::WideText::new();
         // Keep manager events and hotkeys. Controls and group visibility live in the editor model.
-        let rust =
-            ee_ui_form_new(form.cast(), Some(host::<false>), 0, 0, manager as *mut c_void, u32::MAX as u32, true);
+        let rust = ee_ui_form_new(form.cast(), Some(host::<false>), manager as *mut c_void, u32::MAX as u32, true);
         (*form).rust = Some(rust.clone());
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
         crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));

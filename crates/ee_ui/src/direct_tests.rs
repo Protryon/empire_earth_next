@@ -60,7 +60,7 @@ unsafe fn quiet(_: *mut c_void, _: EeUiOp, _: isize, _: isize, _: isize, _: isiz
 #[test]
 fn a_form_is_reached_by_its_cpp_pointer() {
     let cpp = p(0x7800);
-    let form = ee_ui_form_new(cpp, Some(quiet), 4, 1, p(0x7900), 37, false);
+    let form = ee_ui_form_new(cpp, Some(quiet), p(0x7900), 37, false);
     assert!(super::form(cpp).is_some_and(|f| std::sync::Arc::ptr_eq(&f, &form)));
     assert_eq!(form_call(cpp, EeUiFormCall::FormId, 0, 0), 37);
     assert_eq!(manager_of(cpp), p(0x7900));

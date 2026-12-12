@@ -241,7 +241,9 @@ pub enum EeUiFormCall {
 /// layout, flags and music before handing ownership to the form.
 pub struct FormSpec {
     pub form_id: u32,
+    #[cfg(test)]
     pub control_count: u32,
+    #[cfg(test)]
     pub control_group_count: u32,
     pub layout: Layout,
     pub designed_width: u32,
@@ -249,6 +251,7 @@ pub struct FormSpec {
     pub music: Vec<u8>,
     #[cfg(test)]
     pub help_text_time_delay: u32,
+    #[cfg(test)]
     pub tabbing_on: bool,
     pub use_tool_tips: bool,
     pub use_exclusive_coords: bool,
@@ -498,35 +501,24 @@ impl EeUiForm {
         }
     }
 
-    /// The constructor `UIForm(controls, groups, manager, id, gdi)`: tool tips and tabbing off, then `Init`.
-    pub fn new(host: Host, _controls: u32, _groups: u32, manager: isize, id: u32, gdi: bool) -> Self {
+    /// A plain form starts with no layout and no registered controls.
+    pub fn new(host: Host, manager: isize, id: u32, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
-        #[cfg(test)]
-        {
-            s.control_count = _controls as i32;
-        }
-        #[cfg(test)]
-        {
-            s.group_count = _groups as i32;
-        }
         s.form_id = id;
         s.use_gdi = gdi;
-        let f = EeUiForm { host, s: Mutex::new(s), kind: Mutex::new(EeUiFormKind::Plain) };
-        f.init();
+        EeUiForm { host, s: Mutex::new(s), kind: Mutex::new(EeUiFormKind::Plain) }
+    }
+
+    #[cfg(test)]
+    fn replay(host: Host, controls: u32, groups: u32, manager: isize, id: u32, gdi: bool) -> Self {
+        let f = Self::new(host, manager, id, gdi);
+        f.init(controls, groups);
         f
     }
 
-    /// Apply the form flags before initialization, then the layout and tab order.
+    /// Apply the flags, music and geometry from the form record.
     fn with_layout(host: Host, manager: isize, d: FormSpec, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
-        #[cfg(test)]
-        {
-            s.control_count = d.control_count as i32;
-        }
-        #[cfg(test)]
-        {
-            s.group_count = d.control_group_count as i32;
-        }
         s.form_id = d.form_id;
         #[cfg(test)]
         {
@@ -539,7 +531,8 @@ impl EeUiForm {
             s.music.push(0);
         }
         let f = EeUiForm { host, s: Mutex::new(s), kind: Mutex::new(EeUiFormKind::Plain) };
-        f.init();
+        #[cfg(test)]
+        f.init(d.control_count, d.control_group_count);
         f.with(|s| {
             s.layout = d.layout;
             s.designed_height = d.designed_height;
@@ -581,51 +574,35 @@ impl EeUiForm {
 
     // ---- construction and destruction
 
-    /// Initialize the form and its layout groups.
-    fn init(&self) {
-        #[cfg(test)]
-        {
-            let wheel = self.op(Op::FormWheelEventNew, 0, 0);
-            self.with(|s| s.wheel_event = wheel);
-            self.set_event(EV_WHEEL, wheel);
-        }
-        #[cfg(test)]
+    /// Reconstruct the original event, control and group order for the trace.
+    #[cfg(test)]
+    fn init(&self, controls: u32, groups: u32) {
+        self.with(|s| {
+            s.control_count = controls as i32;
+            s.group_count = groups as i32;
+        });
+        let wheel = self.op(Op::FormWheelEventNew, 0, 0);
+        self.with(|s| s.wheel_event = wheel);
+        self.set_event(EV_WHEEL, wheel);
         if self.op(Op::FormKeysReady, 0, 0) == 0 {
             self.op(Op::FormKeysFetch, 0, 0);
         }
-        #[cfg(test)]
-        {
-            let delay = self.with(|s| s.help_delay.max(1));
-            let poll = self.op(Op::PollCreate, delay as isize, 0);
-            self.with(|s| s.help_poll = poll);
-        }
-        #[cfg(test)]
+        let delay = self.with(|s| s.help_delay.max(1));
+        let poll = self.op(Op::PollCreate, delay as isize, 0);
         self.with(|s| {
+            s.help_poll = poll;
             let n = s.control_count.max(0) as usize;
             s.controls = vec![0; n];
-            #[cfg(test)]
-            {
-                s.draws = vec![0; n];
-            }
-            #[cfg(test)]
-            {
-                s.groups = vec![0; s.group_count.max(0) as usize];
-            }
+            s.draws = vec![0; n];
+            s.groups = vec![0; s.group_count.max(0) as usize];
         });
-        #[cfg(test)]
-        {
-            let mut i = self.with(|s| s.group_count) - 1;
-            while i >= 0 {
-                let g = self.op(Op::FormGroupNew, 0, 0);
-                self.with(|s| s.groups[i as usize] = g);
-                i -= 1;
-            }
+        let count = self.with(|s| s.groups.len());
+        for i in (0..count).rev() {
+            let g = self.op(Op::FormGroupNew, 0, 0);
+            self.with(|s| s.groups[i] = g);
         }
-        #[cfg(test)]
-        {
-            let lock = self.op(Op::FormLockNew, 0, 0);
-            self.with(|s| s.lock = lock);
-        }
+        let lock = self.op(Op::FormLockNew, 0, 0);
+        self.with(|s| s.lock = lock);
     }
 
     /// Release events, hot keys, groups, database controls.
@@ -2081,20 +2058,12 @@ fn mouse_event(ev: FormMouseEvent) -> usize {
 
 // ---- the C ABI
 
-/// A new Rust form for the C++ `form`: `UIForm(controls, groups, manager, id, gdi)`.
-pub fn ee_ui_form_new(
-    form: *mut c_void,
-    host: EeUiHostFn,
-    controls: u32,
-    groups: u32,
-    manager: *mut c_void,
-    id: u32,
-    gdi: bool,
-) -> FormRef {
+/// Register a plain form.
+pub fn ee_ui_form_new(form: *mut c_void, host: EeUiHostFn, manager: *mut c_void, id: u32, gdi: bool) -> FormRef {
     crate::direct::made_ref(
         crate::direct::Kind::Form,
         form,
-        Arc::new(EeUiForm::new(Host::new(form, host), controls, groups, manager as isize, id, gdi)),
+        Arc::new(EeUiForm::new(Host::new(form, host), manager as isize, id, gdi)),
     )
 }
 

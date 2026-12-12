@@ -82,7 +82,7 @@ fn run(golden: &str) -> usize {
             let (obj, f) = r.host();
             let host = Host::new(obj, f);
             let made = if n(1) == 1 {
-                EeUiForm::new(host, n(2) as u32, n(3) as u32, 0x77, n(4) as u32, n(5) != 0)
+                EeUiForm::replay(host, n(2) as u32, n(3) as u32, 0x77, n(4) as u32, n(5) != 0)
             } else {
                 let spec = FormSpec {
                     music: MUSIC[n(6) as usize].to_vec(),
@@ -148,7 +148,7 @@ fn a_changed_control_index_fails() {
 
 #[test]
 fn a_form_without_a_host_answers_its_getters() {
-    let f = EeUiForm::new(Host::new(core::ptr::null_mut(), None), 3, 2, 0, 7, true);
+    let f = EeUiForm::replay(Host::new(core::ptr::null_mut(), None), 3, 2, 0, 7, true);
     // SAFETY: no float buffer
     unsafe {
         assert_eq!(f.call(EeUiFormCall::ControlCount, 0, 0, core::ptr::null_mut()), 3);
@@ -207,7 +207,7 @@ impl EeUiForm {
 
 #[test]
 fn activation_music_distinguishes_keep_stop_and_track_names() {
-    let form = EeUiForm::new(Host::new(core::ptr::null_mut(), None), 0, 0, 0, 11, true);
+    let form = EeUiForm::replay(Host::new(core::ptr::null_mut(), None), 0, 0, 0, 11, true);
     assert!(form.activation_music().is_empty());
     form.set_activation_music(b"none\0");
     assert_eq!(form.activation_music(), b"none");
