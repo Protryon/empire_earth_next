@@ -14,10 +14,7 @@ use crate::screens::editor_actions::{
     EE_SCREENS_SEA_STOP_FOLLOW, EE_SCREENS_SEA_TERRAIN, EE_SCREENS_SEU_KILL_PART, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC,
     EE_SCREENS_SEU_REMOVE_SIMPLE, EE_SCREENS_SEU_ROTATE, EE_SCREENS_SEU_UNLOAD,
 };
-use crate::screens::editor_ids::{
-    EE_SCREENS_SE_ELEVATION_LOWER_BUTTON, EE_SCREENS_SE_ELEVATION_RAISE_BUTTON,
-    EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, EE_SCREENS_SE_RB_UNIT_TYPES_TECH_LIST,
-};
+use crate::screens::editor_ids::{EE_SCREENS_SE_RB_UNIT_TYPES_OTHER_TECH_LIST, EE_SCREENS_SE_RB_UNIT_TYPES_TECH_LIST};
 use crate::screens::editor_place::{
     EE_SCREENS_SEP_AIRPORT, EE_SCREENS_SEP_BOARD, EE_SCREENS_SEP_CREATE, EE_SCREENS_SEP_F_AIRPORT,
     EE_SCREENS_SEP_F_CLASS, EE_SCREENS_SEP_F_FLIES, EE_SCREENS_SEP_F_GRANARY, EE_SCREENS_SEP_F_SMALL,
@@ -55,8 +52,6 @@ pub const EE_SCREENS_SEAX_TERRAIN_CHANCE: u32 = 3009;
 /// -> whether the world player may place the class i0 on the tile (i1, i2); the unit made there.
 pub const EE_SCREENS_SEAX_PLANT_CAN_PLACE: u32 = 3010;
 pub const EE_SCREENS_SEAX_PLANT_CREATE: u32 = 3011;
-/// -> whether the editor's radio button of id i0 is checked.
-pub const EE_SCREENS_SEAX_RADIO_CHECKED: u32 = 3012;
 /// The statics' longs (`sSeaxLong[i0] = i1`, -> `sSeaxLong[i0]`) and `EEMap::Raise` over them (f0..f3, i0 != 0).
 pub const EE_SCREENS_SEAX_LONG_SET: u32 = 3013;
 pub const EE_SCREENS_SEAX_LONG_GET: u32 = 3014;
@@ -310,6 +305,7 @@ impl SeaxArgs {
 
 /// The statements' host (`ee_screenscpp_seax`).
 pub trait SeaxHost {
+    fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
     /// Assign the complete file name to one live elevation file spec.
     fn set_file(&mut self, spec: usize, file: &[u8]);
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize;
@@ -393,13 +389,12 @@ pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [
             Some(0)
         }
         EE_SCREENS_SEA_ELEVATION_MODE => {
-            if c(h, EE_SCREENS_SEAX_RADIO_CHECKED, 0, 0, &[EE_SCREENS_SE_ELEVATION_RAISE_BUTTON]) != 0 {
-                return Some(0);
-            }
-            if c(h, EE_SCREENS_SEAX_RADIO_CHECKED, 0, 0, &[EE_SCREENS_SE_ELEVATION_LOWER_BUTTON]) != 0 {
-                return Some(1);
-            }
-            Some(2)
+            use crate::screens::editor_elevation::ElevationTool;
+            Some(match h.elevation_tool() {
+                ElevationTool::Hills => 0,
+                ElevationTool::Cliffs => 1,
+                ElevationTool::CliffPaths => 2,
+            })
         }
         EE_SCREENS_SEA_RAISE => {
             for (k, v) in i.iter().take(4).enumerate() {

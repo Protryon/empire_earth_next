@@ -33,9 +33,8 @@ use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::editor_map::MapMode;
 use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION,
-    EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO,
-    EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
+    EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
+    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
 };
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
@@ -72,6 +71,7 @@ pub const CTL_ELEV_CLIFFS: u32 = 0x97;
 pub const CTL_ELEV_TITLE: u32 = 0x98;
 pub const CTL_ELEV_STRENGTH_TITLE: u32 = 0x99;
 pub const CTL_ELEV_SLIDER: u32 = 0x9d;
+pub const CTL_ELEV_STRENGTH_SLIDER: u32 = 0xa2;
 pub const CTL_ELEV_STRENGTH_LABEL: u32 = 0x9f;
 pub const CTL_ELEV_CLIFF_PATHS: u32 = 0xa0;
 pub const CTL_TERRAIN_PAINT: u32 = 0xc8;
@@ -112,9 +112,6 @@ const IDS_UNIT_FAMILY: u32 = 20538;
 const IDS_UNIT_SORT: u32 = 20541;
 const IDS_TERRAIN_COLOR: u32 = 20542;
 const IDS_WORLD_PLAYER: u32 = 20553;
-const IDS_PAINT_HILLS: u32 = 30465;
-const IDS_PAINT_CLIFFS: u32 = 30466;
-const IDS_PAINT_CLIFF_PATHS: u32 = 30467;
 const IDS_ELEVATION_FILE: u32 = 30482;
 const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
@@ -177,33 +174,9 @@ pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
 pub const BRUSH_SIZE_COUNT: usize = 5;
 
-/// Elevation sculpting tools (`editor_elevation.rs`, ids 0x96, 0x97, 0xa0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ElevationTool {
-    Hills,
-    Cliffs,
-    CliffPaths,
-}
+pub use crate::screens::editor_elevation::ElevationTool;
 
 impl ElevationTool {
-    pub const ALL: [ElevationTool; 3] = [ElevationTool::Hills, ElevationTool::Cliffs, ElevationTool::CliffPaths];
-
-    pub const fn string_id(self) -> u32 {
-        match self {
-            ElevationTool::Hills => IDS_PAINT_HILLS,
-            ElevationTool::Cliffs => IDS_PAINT_CLIFFS,
-            ElevationTool::CliffPaths => IDS_PAINT_CLIFF_PATHS,
-        }
-    }
-
-    pub const fn control_id(self) -> u32 {
-        match self {
-            ElevationTool::Hills => CTL_ELEV_HILLS,
-            ElevationTool::Cliffs => CTL_ELEV_CLIFFS,
-            ElevationTool::CliffPaths => CTL_ELEV_CLIFF_PATHS,
-        }
-    }
-
     pub const fn probe_key(self) -> &'static str {
         match self {
             ElevationTool::Hills => "se_elev_hills",
@@ -577,7 +550,7 @@ impl Snapshot {
         };
         let elevation_tool_labels = core::array::from_fn(|i| {
             let tool = ElevationTool::ALL[i];
-            ctl_or_str(host, tool.control_id(), tool.string_id())
+            tr(host, tool.string_id())
         });
         let elevation_title = {
             let live = host.label_text(CTL_ELEV_TITLE);
@@ -613,8 +586,10 @@ impl Snapshot {
                 live
             }
         };
-        let elevation_slider_value = host.slider_value(CTL_ELEV_SLIDER).unwrap_or(40).clamp(0, 64);
-        let elevation_slider_thumb = host.slider_thumb(CTL_ELEV_SLIDER);
+        let slider = elevation_tool.slider();
+        let elevation_slider_value =
+            host.slider_value(slider).unwrap_or(elevation_tool.default_value()).clamp(0, elevation_tool.maximum());
+        let elevation_slider_thumb = host.slider_thumb(slider);
 
         let opt_ctl_or_str = |host: &mut dyn ScenarioEditorHost, ctl: u32, id: u32, fallback: &str| -> String {
             let live = host.label_text(ctl);
@@ -995,27 +970,48 @@ impl Assets {
 pub enum Action {
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
+    SelectElevationTool(ElevationTool),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Select a line in a toolkit list control on the live `EEUIFScenarioEditor` form.
-    SelectListLine { control: u32, line: u32 },
+    SelectListLine {
+        control: u32,
+        line: u32,
+    },
     /// Select the active editing player (fires `EE_SCREENS_SE_NEW_PLAYER`).
     SelectPlayer(usize),
     /// Commit line `line` of the toolkit combo box `control` as a click on it in its open list does
     /// (`EeUiComboCall::CommitLine`: the selection, then the virtual `ChangeSelection` and its trigger).
-    CommitComboLine { control: u32, line: usize },
+    CommitComboLine {
+        control: u32,
+        line: usize,
+    },
     /// Set the text of the toolkit edit box `control`.
-    SetEditText { control: u32, text: String },
+    SetEditText {
+        control: u32,
+        text: String,
+    },
     /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
-    SliderDragTo { control: u32, x: i32, y: i32 },
+    SliderDragTo {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
-    SliderReleaseAt { control: u32, x: i32, y: i32 },
+    SliderReleaseAt {
+        control: u32,
+        x: i32,
+        y: i32,
+    },
     /// The rotation button stepped as a left (1) or right (-1) click does (`EE_SCREENS_SKOP_ROTATION_STEP`).
     RotateStep(i32),
     /// A list's scroll bar or wheel input on the toolkit's bar.
     ListScroll(ListScrollCall),
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
-    PointerAt { x: i32, y: i32 },
+    PointerAt {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Messages produced by the Scenario Editor widgets.
@@ -1398,7 +1394,7 @@ impl ScenarioEditorScreen {
             }
             Message::SelectElevationTool(tool) => {
                 self.snapshot.elevation_tool = tool;
-                vec![Action::TriggerControl(tool.control_id()), Action::ScenarioEvent(EE_SCREENS_SE_ELEVATION_TOOL)]
+                vec![Action::SelectElevationTool(tool)]
             }
             Message::SelectUnit(id) => {
                 self.snapshot.selected_unit = Some(id);
@@ -2145,77 +2141,81 @@ impl ScenarioEditorScreen {
                         })
                         .into()
                 };
-                layers.push(place(
-                    280.0,
-                    616.0,
-                    60.0,
-                    11.0,
-                    make_elev_hdr(self.snapshot.elevation_title.as_str(), 60.0, 11.0),
-                ));
-                layers.push(place(
-                    280.0,
-                    627.0,
-                    60.0,
-                    11.0,
-                    make_elev_hdr(self.snapshot.strength_title.as_str(), 60.0, 11.0),
-                ));
+                let tool = self.snapshot.elevation_tool;
+                if tool != ElevationTool::CliffPaths {
+                    let slider_id = tool.slider();
+                    layers.push(place(
+                        280.0,
+                        616.0,
+                        60.0,
+                        11.0,
+                        make_elev_hdr(self.snapshot.elevation_title.as_str(), 60.0, 11.0),
+                    ));
+                    layers.push(place(
+                        280.0,
+                        627.0,
+                        60.0,
+                        11.0,
+                        make_elev_hdr(self.snapshot.strength_title.as_str(), 60.0, 11.0),
+                    ));
 
-                // Vertical Elevation slider (`editor_elevation.rs:147-168`: x=297, y=640, w=20, h=80; 0..64, default 40)
-                let slider_h = 80.0f32;
-                let track = container(Space::new().width(Length::Fill).height(Length::Fill))
+                    // Vertical Elevation slider (`editor_elevation.rs:147-168`: x=297, y=640, w=20, h=80; 0..64, default 40)
+                    let slider_h = 80.0f32;
+                    let track = container(Space::new().width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        });
+                    let track_bevel = theme::bevel_frame(track.into(), 2.0, true);
+                    let frac = (self.snapshot.elevation_slider_value as f32 / tool.maximum() as f32).clamp(0.0, 1.0);
+                    // the thumb where the toolkit's is (its value's place before the first read)
+                    let thumb =
+                        self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
+                            || {
+                                let at = 640.0 + (frac * (slider_h - 20.0)).round();
+                                (at, at + 19.0)
+                            },
+                        );
+                    let thumb_y = (thumb.0 - 640.0) * sy;
+                    let input = EditorSliderInput::new(
+                        "se_elevation_slider",
+                        self.snapshot.elevation_slider_value.to_string(),
+                        thumb,
+                        (sx, sy),
+                        move |p| Message::SliderDrag { control: slider_id, x: p.x as i32, y: p.y as i32 },
+                        move |p| Message::SliderRelease { control: slider_id, x: p.x as i32, y: p.y as i32 },
+                    )
+                    .vertical();
+                    let slider_el = Stack::with_children(vec![
+                        track_bevel,
+                        theme::place(
+                            image::Image::new(self.assets.chrome.scroll_thumb.clone())
+                                .width(Length::Fixed(20.0 * sx))
+                                .height(Length::Fixed(20.0 * sy))
+                                .content_fit(ContentFit::Fill),
+                            0.0,
+                            thumb_y,
+                            Length::Fixed(20.0 * sx),
+                            Length::Fixed(20.0 * sy),
+                        ),
+                        input.into(),
+                    ])
                     .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dark_bg)),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    });
-                let track_bevel = theme::bevel_frame(track.into(), 2.0, true);
-                let frac = (self.snapshot.elevation_slider_value as f32 / 64.0).clamp(0.0, 1.0);
-                // the thumb where the toolkit's is (its value's place before the first read)
-                let thumb =
-                    self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
-                        || {
-                            let at = 640.0 + (frac * (slider_h - 20.0)).round();
-                            (at, at + 19.0)
-                        },
-                    );
-                let thumb_y = (thumb.0 - 640.0) * sy;
-                let input = EditorSliderInput::new(
-                    "se_elevation_slider",
-                    self.snapshot.elevation_slider_value.to_string(),
-                    thumb,
-                    (sx, sy),
-                    |p| Message::SliderDrag { control: CTL_ELEV_SLIDER, x: p.x as i32, y: p.y as i32 },
-                    |p| Message::SliderRelease { control: CTL_ELEV_SLIDER, x: p.x as i32, y: p.y as i32 },
-                )
-                .vertical();
-                let slider_el = Stack::with_children(vec![
-                    track_bevel,
-                    theme::place(
-                        image::Image::new(self.assets.chrome.scroll_thumb.clone())
-                            .width(Length::Fixed(20.0 * sx))
-                            .height(Length::Fixed(20.0 * sy))
-                            .content_fit(ContentFit::Fill),
-                        0.0,
-                        thumb_y,
-                        Length::Fixed(20.0 * sx),
-                        Length::Fixed(20.0 * sy),
-                    ),
-                    input.into(),
-                ])
-                .width(Length::Fill)
-                .height(Length::Fill);
-                layers.push(place(297.0, 640.0, 20.0, slider_h, slider_el.into()));
+                    .height(Length::Fill);
+                    layers.push(place(297.0, 640.0, 20.0, slider_h, slider_el.into()));
 
-                // Strength value label (`editor_elevation.rs:145`: x=297, y=721, w=20, h=11)
-                layers.push(place(
-                    297.0,
-                    721.0,
-                    20.0,
-                    11.0,
-                    make_elev_hdr(self.snapshot.strength_value_text.as_str(), 20.0, 11.0),
-                ));
+                    // Strength value label (`editor_elevation.rs:145`: x=297, y=721, w=20, h=11)
+                    layers.push(place(
+                        297.0,
+                        721.0,
+                        20.0,
+                        11.0,
+                        make_elev_hdr(self.snapshot.strength_value_text.as_str(), 20.0, 11.0),
+                    ));
+                }
             }
             EditorTab::Units | EditorTab::Groups => {
                 let text_layout = TextLayout {

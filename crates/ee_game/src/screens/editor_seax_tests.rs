@@ -2,12 +2,14 @@
 
 use super::*;
 use crate::screens::editor_actions::{EE_SCREENS_SEA_TILE, EE_SCREENS_SEU_SELECT};
+use crate::screens::editor_elevation::ElevationTool;
 use crate::screens::editor_whole::EE_SCREENS_SEW_OP_POST;
 
 type Answer = Box<dyn FnMut(u32, &mut SeaxArgs) -> isize>;
 
 /// Records every statement (op, p, q, the first integers) and answers it from the closure.
 struct Rec {
+    tool: ElevationTool,
     calls: Vec<(u32, usize, usize, [i32; 5])>,
     answer: Answer,
     files: Vec<(usize, Vec<u8>)>,
@@ -15,7 +17,7 @@ struct Rec {
 
 impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
-        Rec { calls: Vec::new(), answer: Box::new(answer), files: Vec::new() }
+        Rec { tool: ElevationTool::Hills, calls: Vec::new(), answer: Box::new(answer), files: Vec::new() }
     }
     fn ops(&self) -> Vec<u32> {
         self.calls.iter().map(|c| c.0).collect()
@@ -23,6 +25,10 @@ impl Rec {
 }
 
 impl SeaxHost for Rec {
+    fn elevation_tool(&self) -> ElevationTool {
+        self.tool
+    }
+
     fn set_file(&mut self, spec: usize, file: &[u8]) {
         self.files.push((spec, file.to_vec()));
     }
@@ -81,7 +87,6 @@ fn sea_follow_point_terrain_and_plant() {
 fn sea_elevation_mode_and_raise_through_the_longs() {
     let mut longs = [0i64; 4];
     let mut h = Rec::new(move |op, a| match op {
-        EE_SCREENS_SEAX_RADIO_CHECKED => isize::from(a.i[0] == EE_SCREENS_SE_ELEVATION_LOWER_BUTTON),
         EE_SCREENS_SEAX_LONG_SET => {
             longs[a.i[0] as usize] = i64::from(a.i[1]);
             0
@@ -95,7 +100,11 @@ fn sea_elevation_mode_and_raise_through_the_longs() {
         _ => 0,
     });
     let (mut i, mut f) = ([10, 20, 30, 40, 1, 0], [1.0, 2.0, 3.0, 4.0, 0.0]);
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_ELEVATION_MODE, &mut i, &mut f), Some(1));
+    for (mode, tool) in ElevationTool::ALL.into_iter().enumerate() {
+        h.tool = tool;
+        assert_eq!(sea(&mut h, EE_SCREENS_SEA_ELEVATION_MODE, &mut i, &mut f), Some(mode as i32));
+    }
+    assert!(h.calls.is_empty());
     assert_eq!(sea(&mut h, EE_SCREENS_SEA_RAISE, &mut i, &mut f), Some(0));
     assert_eq!(&i[..4], &[9, 21, 28, 42]);
 }

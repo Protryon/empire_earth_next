@@ -34,6 +34,7 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub elevation: crate::screens::editor_elevation::ElevationState,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
     pub map_elevation: Option<crate::screens::editor_map::MapElevation>,

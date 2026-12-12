@@ -40,5 +40,11 @@ impl SeHost for Editor<'_> {
 
 /// One of the editor's events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
+    if event == crate::screens::scenario_editor::EE_SCREENS_SE_ELEVATION_TOOL {
+        let id = Editor(host).call(crate::screens::scenario_editor::EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
+        if let Some(tool) = crate::screens::editor_elevation::ElevationTool::from_radio(id) {
+            crate::screens::editor_form_ffi::update_model(host.0 as usize, |m| m.elevation.tool = tool);
+        }
+    }
     crate::screens::scenario_editor::dispatch(&mut Editor(host), event)
 }
