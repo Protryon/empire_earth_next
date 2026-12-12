@@ -132,10 +132,9 @@ pub(crate) fn manager_editor_select_units() -> usize {
     }
 }
 
-/// `gUIManager->GetScenarioEditorForm()->GetBrushGroup()` (NULL without an editor).
-#[cfg(not(test))]
-pub(crate) fn manager_editor_brush_group() -> *const crate::screens::editor_seplx::EeScreensSeBrushGroup {
-    editor_handle(EE_SCREENS_SEFM_BRUSH_GROUP) as *const _
+/// World actions and the paint area share the live editor's brush.
+pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
+    update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
 /// The scenario editor form's (`EEUIFScenarioEditor`) members by slot (LLE/UI round 11: once EEUserInterface.cpp's

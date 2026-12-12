@@ -156,8 +156,6 @@ pub const EE_SCREENS_SEFMX_POST_GRAPHICS_ALL: u32 = 97;
 /// `gUIManager->RedrawAll()`, `gUIManager->GetCurrentForm()->SetAllControlsDirty()`.
 pub const EE_SCREENS_SEFMX_REDRAW_ALL: u32 = 98;
 pub const EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY: u32 = 99;
-/// The brush group p0's `mIsHighlightShown = i0 != 0`.
-pub const EE_SCREENS_SEFMX_BRUSH_HIGHLIGHT: u32 = 100;
 /// `EEUnitHandleResolve(i0, sSefxUnit)`, `sSefxUnit` (a handle); the unit p0's saved id.
 pub const EE_SCREENS_SEFMX_RESOLVE: u32 = 101;
 pub const EE_SCREENS_SEFMX_RESOLVED: u32 = 102;
@@ -669,7 +667,6 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             on(x, EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY, 0, 0);
             0
         }
-        EE_SCREENS_SEFM_OP_HIGHLIGHT => st(x, EE_SCREENS_SEFMX_BRUSH_HIGHLIGHT, [out, form, 0], [ii[0], 0, 0, 0], none),
         EE_SCREENS_SEFM_OP_RESOLVE => unsafe {
             st(x, EE_SCREENS_SEFMX_RESOLVE, [0; 3], [ii[0], 0, 0, 0], none);
             put(out, 0, mk(x, EE_SCREENS_SEFMX_RESOLVED, [0; 3], [0; 4], none));

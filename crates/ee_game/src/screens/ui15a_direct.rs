@@ -1024,13 +1024,13 @@ fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTri
 /// `ee_screenscpp_shell`'s Rust-answerable cases (25 of 27; only `PAINT_NEW` and `SE_DIPLOMACY` stay C++).
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     unsafe {
+        use crate::screens::editor_form_ffi;
         use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
         use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
         use crate::screens::editor_players_ffi::{
             EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SELECT_PAGE,
             EE_SCREENS_SEPL_SET_PLAYER_COUNT,
         };
-        use crate::screens::editor_seplx::EeScreensSeBrushGroup;
         use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
@@ -1123,15 +1123,10 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 0
             }
             EE_SCREENS_SH_BRUSH_HIGHLIGHT => {
-                let bg = crate::screens::editor_form_ffi::manager_editor_brush_group() as *mut EeScreensSeBrushGroup;
-                // SAFETY: live brush group
-                crate::screens::editor_seplx::ee_screens_sebr_group_highlight(bg, f[0], f[1], a != 0);
+                editor_form_ffi::update_brush(|brush| brush.highlight(f[0], f[1], a != 0));
                 0
             }
-            EE_SCREENS_SH_BRUSH_GROUP_SIZE => {
-                // SAFETY: live brush group
-                (*(a as *const EeScreensSeBrushGroup)).brush().size as i64
-            }
+            EE_SCREENS_SH_BRUSH_GROUP_SIZE => editor_form_ffi::editor_snapshot().brush.size as i64,
             EE_SCREENS_SH_TERRAIN_RUST => {
                 // SAFETY: live editor tab group
                 crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64
@@ -1210,8 +1205,9 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 0
             }
             EE_SCREENS_SH_BRUSH_SIZE => {
-                // SAFETY: live brush group
-                (*(a as *mut EeScreensSeBrushGroup)).set_size(b as u32);
+                if let Some(form) = direct::with_fields(ctl, |f| f.mForm) {
+                    editor_form_ffi::update_model(form as usize, |model| model.brush.size = b as u32);
+                }
                 0
             }
             _ => return None,

@@ -166,8 +166,6 @@ pub const EE_SCREENS_SEFM_OP_GROUP_CALL: u32 = 821;
 pub const EE_SCREENS_SEFM_OP_RENDER_LIST: u32 = 822;
 /// The manager redraws everything and the current form's controls are made dirty.
 pub const EE_SCREENS_SEFM_OP_REDRAW_ALL: u32 = 823;
-/// The brush group p0's highlight shown (i0 = 1) or not.
-pub const EE_SCREENS_SEFM_OP_HIGHLIGHT: u32 = 824;
 /// The unit of id i0 (`EEUnitHandleResolve`) -> into p0 / the unit p0's id (`EEUnitHandleID`).
 pub const EE_SCREENS_SEFM_OP_RESOLVE: u32 = 825;
 pub const EE_SCREENS_SEFM_OP_UNIT_ID: u32 = 826;
@@ -858,7 +856,7 @@ impl EditorForm {
 
     /// `LeaveTab`: the brush highlight off, the group left (unless switching), its controls disabled.
     pub fn leave_tab<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SEFM_OP_HIGHLIGHT, [self.get(EE_SCREENS_SEFM_BRUSH_GROUP), 0, 0], [0; 4], [0.0; 4]);
+        self.model().brush.shown = false;
         if !self.model().switching {
             self.group_call(h, EE_SCREENS_SEFM_GROUP_LEAVE, [0.0; 4]);
         }
@@ -884,7 +882,7 @@ impl EditorForm {
         self.group_call(h, EE_SCREENS_SEFM_GROUP_ENTER, [0.0; 4]);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_LOAD, [0.0; 4]);
         if self.current_tab().brush {
-            op(h, EE_SCREENS_SEFM_OP_HIGHLIGHT, [self.get(EE_SCREENS_SEFM_BRUSH_GROUP), 0, 0], [1, 0, 0, 0], [0.0; 4]);
+            self.model().brush.shown = true;
         }
     }
 

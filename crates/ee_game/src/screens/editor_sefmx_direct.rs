@@ -581,10 +581,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                     }
                 }
             }
-            EE_SCREENS_SEFMX_BRUSH_HIGHLIGHT => {
-                // SAFETY: the live group's record
-                (*(ptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p[0]))).show(i[0] != 0);
-            }
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
                 let form = crate::screens::editor_form_ffi::editor_rust();

@@ -995,7 +995,7 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "brushhl" => Box::new(|_: &mut Vec<String>| {
-            hf(O::BrushSetHighlight, x::brush_group(), &[(l(3) != 0) as i64], &[f(1), f(2)]);
+            x::brush_highlight([f(1), f(2)], l(3) != 0);
         }),
         "techfill" => Box::new(|_: &mut Vec<String>| {
             x::shell_op(

@@ -218,16 +218,15 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
 
 /// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
 pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    use crate::screens::editor_seplx::EeScreensSeBrushGroup;
-    let brush = || calls::sefm_get(editor(), EE_SCREENS_SEFM_BRUSH_GROUP) as *mut EeScreensSeBrushGroup;
-    // SAFETY: (every arm) the statement's contract: a live name list, area, combo box or brush group
+    use crate::screens::editor_form_ffi::update_brush;
+    // SAFETY: the statement's contract: a live name list, area or combo box
     unsafe {
         match op {
             EE_SCREENS_SEAR_OP_NAMES => names_into(EE_SCENARIO_NAMES_USER_AREAS, p[0]),
-            EE_SCREENS_SEAR_OP_HIGHLIGHT => (*brush()).show(i[0] != 0),
+            EE_SCREENS_SEAR_OP_HIGHLIGHT => update_brush(|brush| brush.shown = i[0] != 0),
             EE_SCREENS_SEAR_OP_PAINT_AREA => {
                 // (`GERectangle(left, top, right, bottom)`)
-                (*brush()).set_area(*f);
+                update_brush(|brush| brush.rect = *f);
             }
             EE_SCREENS_SEAR_OP_UI_HIDDEN => {
                 return (calls::sefm_get(editor(), EE_SCREENS_SEFM_UI_HIDDEN) != 0) as i32;
