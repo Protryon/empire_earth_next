@@ -21,6 +21,15 @@ impl Host {
 
 impl FormHost for Host {
     fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> i64 {
+        if a == main_form::EE_SCREENS_MF_FIELD_CLOCK_MODE {
+            match op {
+                main_form::EE_SCREENS_MF_OP_FIELD => return crate::iced_ui::hud_model::clock_mode(None) as i64,
+                main_form::EE_SCREENS_MF_OP_SET_FIELD => {
+                    return crate::iced_ui::hud_model::clock_mode(Some(b as u32)) as i64
+                }
+                _ => {}
+            }
+        }
         if let Some(rec) = crate::screens::main_form_fields::record(self.form()) {
             // SAFETY: the call's live form's record; no call out while the reference lives
             if let Some(r) = crate::screens::main_form_fields::op(unsafe { &mut *rec }, op, a, b) {

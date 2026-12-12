@@ -37,6 +37,8 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
+    /// F11 cycles through no clock, game time and FPS.
+    clock_mode: u32,
     pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
@@ -170,6 +172,17 @@ pub(crate) fn owns_control(index: u32) -> bool {
         || super::hud::fits_text(index)
         || super::hud::is_lag_icon(index)
         || super::hud::model_button(index)
+}
+
+/// The HUD hotkey and the periodic label refresh share this mode, even behind a dialog.
+#[cfg(not(test))]
+pub(crate) fn clock_mode(set: Option<u32>) -> u32 {
+    super::mailbox::mailbox(|m| {
+        if let Some(mode) = set {
+            m.hud.clock_mode = mode;
+        }
+        m.hud.clock_mode
+    })
 }
 
 /// Command generation is suppressed while targeting. The cancel button starts hidden.

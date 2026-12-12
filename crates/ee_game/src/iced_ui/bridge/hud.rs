@@ -147,15 +147,11 @@ pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
 pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
     match action {
         hud::Action::MainGameEvent(event) => {
-            use crate::screens::main_game::{
-                EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE, EE_SCREENS_MG_TOGGLE_CLOCK,
-            };
+            use crate::screens::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE};
             use crate::screens::menus_ffi::Form;
-            // Only targeting and the clock still use the world input form's own state.
+            // Targeting still needs the world input form for mouse modes and placement previews.
             let mut host = match event {
-                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE | EE_SCREENS_MG_TOGGLE_CLOCK => {
-                    Form(form, std::ptr::null_mut())
-                }
+                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE => Form(form, std::ptr::null_mut()),
                 _ => Form::model(),
             };
             crate::screens::main_game_ffi::dispatch(&mut host, event);
