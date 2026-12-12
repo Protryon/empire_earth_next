@@ -12,8 +12,6 @@ pub(crate) mod chatobj;
 pub(crate) mod dialogs;
 pub(crate) mod dirread;
 pub(crate) mod dlglogic;
-#[cfg(test)]
-pub(crate) mod eecolor;
 pub mod eegame;
 pub mod eeglue;
 pub mod eeresource;
@@ -33,8 +31,6 @@ pub mod lanview;
 mod lobby_data;
 mod lobby_options;
 pub(crate) mod lobbyconf;
-#[cfg(test)]
-pub(crate) mod lobbydlg;
 pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
 pub(crate) mod lobbymap;
@@ -70,12 +66,8 @@ pub mod wonnet;
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
 pub(crate) mod dlgsplit;
 pub(crate) mod eesplit;
-#[cfg(test)]
-pub(crate) mod errscreen;
 pub(crate) mod lobbyids;
 pub(crate) mod logicmgr;
-#[cfg(test)]
-pub(crate) mod logicsplit;
 // R6 WON lobby and network round 36 (the logic fork)
 pub(crate) mod logicshell;
 

@@ -373,9 +373,9 @@ pub(crate) fn logic(l: Logic) -> Option<*mut c_void> {
 }
 
 /// `gLobbyData->mDialogLogic->Call(call, a, b, c)` (None: the host's, as [`logic`]).
-pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
+pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize) -> Option<isize> {
     let p = logic(Logic::Dialog)?;
-    Some(crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a, b, c, 0, 0))
+    Some(crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a))
 }
 
 /// The lobby's DialogLogic (None without a lobby).

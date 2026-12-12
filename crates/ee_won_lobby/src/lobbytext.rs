@@ -146,7 +146,7 @@ unsafe fn append(slot: *mut *mut TextHandle, text: isize) {
     release(old);
 }
 
-/// [`append`] for the lobby's other modules (errscreen.rs).
+/// [`append`] for callers holding a shared text handle.
 ///
 /// # Safety
 /// As [`append`].

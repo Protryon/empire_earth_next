@@ -150,7 +150,7 @@ fn drop_prv(mut p: Box<GamePrv>) {
     rc_drop_val(p.persistent_data);
 }
 
-// ---- Accessors for other Rust modules (errscreen, lobbyrun, netdisp, persistobj)
+// ---- Accessors for other Rust modules (lobbyrun, netdisp, persistobj)
 
 pub(crate) fn has_prv() -> bool {
     lock().prv.is_some()

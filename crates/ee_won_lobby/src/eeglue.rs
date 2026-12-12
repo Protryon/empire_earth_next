@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::eegame::{game_call, game_call4, EeWonEeGameCall as GC};
 use crate::eeresource::EE_RESOURCES;
 #[cfg(test)]
-use crate::lobbydlg::EeWonLobbyDlgCall as DC;
+use tests::ConnectCall as DC;
 
 /// A text's kind (the `value` it goes with).
 #[repr(u32)]
@@ -88,10 +88,8 @@ pub enum EeWonEeGlueOp {
     GameIsHost,
     /// `((ServerDetailsItem*)a)->mGame.get()`.
     ItemGame,
-    /// `((LobbyRustDialog*)a)->mLobbyDlg`.
-    DialogRust,
     /// `((RefCount*)a)->AddRef()`.
-    AddRef,
+    AddRef = 6,
     /// `((RefCount*)a)->Release()`.
     Release,
     // ---- drawing and texts (a text: kind `b`, value `c`)
@@ -984,11 +982,10 @@ impl EeWonEeGlue {
         self.game(game, GC::GetOption, option, 0) as i32
     }
 
-    /// A call on a C++ lobby dialog's Rust object (`mLobbyDlg`).
+    /// Only the recorded EE glue sequences have a synchronous connect dialog.
     #[cfg(test)]
     fn dialog(&self, dialog: isize, call: DC, a: isize, b: isize) -> isize {
-        let id = self.op1(Op::DialogRust, dialog);
-        crate::lobbydlg::lookup(id).map_or(0, |d| d.call(call, a, b, 0))
+        tests::connect(dialog, call, a, b)
     }
 
     /// A `GUIStringData`'s units (`StringUnits`), for the name comparisons (`GUIStringData::Compare`).
