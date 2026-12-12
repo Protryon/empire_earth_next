@@ -997,10 +997,10 @@ fn append_statement(
             }
         }
         if window.first > 0 {
-            add(previous, K::Button, 3.0, y, 20.0, String::new(), true);
+            add(previous, K::Button, 3.0, y, 20.0, "<".into(), true);
         }
         if window.first < window.count.saturating_sub(2) {
-            add(previous + 1, K::Button, 636.0, y, 20.0, String::new(), true);
+            add(previous + 1, K::Button, 636.0, y, 20.0, ">".into(), true);
         }
     }
 }

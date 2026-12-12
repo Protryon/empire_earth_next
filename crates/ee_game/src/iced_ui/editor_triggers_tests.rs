@@ -983,8 +983,8 @@ fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
     assert!(item(0x9da).is_none());
     assert_eq!(item(0x9d9).unwrap().text, "Del Condition 2");
     assert_eq!(item(0x9d9).unwrap().rect, [296.0, 616.0, 410.0, 635.0]);
-    assert!(item(CTL_TRIGGER_COND_NEXT).is_some());
-    assert!(item(CTL_TRIGGER_COND_PREV).is_some());
+    assert_eq!(item(CTL_TRIGGER_COND_NEXT).unwrap().text, ">");
+    assert_eq!(item(CTL_TRIGGER_COND_PREV).unwrap().text, "<");
     assert!(item(CTL_TRIGGER_EFF_NEXT).is_none());
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
     assert_eq!(
