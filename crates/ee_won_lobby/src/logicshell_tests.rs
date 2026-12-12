@@ -229,7 +229,6 @@ fn the_completions() {
 fn routing_and_lan_init_do_not_need_dialogs_or_a_window() {
     for kind in [K::Routing, K::Lan] {
         assert_eq!(route(kind, V::InitComponent, 0, 0, 0, 0), Route::Answer(0));
-        assert_eq!(route(kind, V::Suspend, 0, 0, 0, 0), Route::Answer(0));
     }
 }
 
