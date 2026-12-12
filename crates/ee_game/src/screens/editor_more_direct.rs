@@ -223,12 +223,10 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     Some(0)
 }
 
-/// The player tab's host ops on a control p0 (were `ee_screenscpp_sepl` cases); None for the C++ host's.
-pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+/// Direct world updates from the Players page.
+pub(crate) fn sepl(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
-    let c = p[0] as Cpp;
     match op {
-        EE_SCREENS_SEPL_OP_DELETE => direct::control_delete(c),
         EE_SCREENS_SEPL_OP_SET_STANCE => crate::gamecpp::world::ee_gamecpp_world_set_stance(
             crate::gamecpp::records::g_world() as *mut c_void,
             i[0] as u32,

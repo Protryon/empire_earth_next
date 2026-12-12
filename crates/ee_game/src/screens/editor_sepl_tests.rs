@@ -34,8 +34,8 @@ fn ops(seen: &[Seen]) -> Vec<u32> {
 }
 
 #[test]
-fn an_op_the_cpp_answers_is_not_composed() {
-    assert_eq!(run(EE_SCREENS_SEPL_OP_DELETE, [0; 3], [0; 4], &[]).0, None);
+fn stance_updates_are_handled_by_the_world() {
+    assert_eq!(run(EE_SCREENS_SEPL_OP_SET_STANCE, [0; 3], [0; 4], &[]).0, None);
 }
 
 #[test]

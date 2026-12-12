@@ -667,7 +667,6 @@ shims! {
     fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
     fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
     fn formation_dereference(formation: usize) = es_direct::formation_dereference;
-    fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
     fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;

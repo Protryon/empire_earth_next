@@ -252,16 +252,6 @@ pub fn control(form: Cpp, index: u32) -> Cpp {
     form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
 }
 
-/// The form's `GetControlByID(id)`, or null if not found.
-pub fn form_control_by_id(form: Cpp, id: u32) -> Cpp {
-    self::form(form).map_or(core::ptr::null_mut(), |o| o.control_by_id_ptr(id))
-}
-
-/// The form's `GetEntityGroupById(id)`, or null if not found.
-pub fn form_entity_group_by_id(form: Cpp, id: u32) -> Cpp {
-    self::form(form).map_or(core::ptr::null_mut(), |o| o.entity_group_by_id_ptr(id))
-}
-
 /// The form's current mouse location `(x, y)`, if registered.
 pub fn form_mouse_location(form: Cpp) -> Option<(f32, f32)> {
     self::form(form).map(|o| o.mouse_location())

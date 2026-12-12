@@ -1216,7 +1216,7 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).is_empty());
+        assert!(r.log.iter().all(|(op, _)| *op == EE_SCREENS_SEUN_OP_RELEASE));
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
         assert_eq!(released.len(), 7);
     }
