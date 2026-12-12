@@ -945,14 +945,6 @@ shims! {
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
-    fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
-    fn sb_control_set_dirty(call: usize, ctl: i64) = obj_direct::sb_control_set_dirty;
-    fn sb_upgrade_set_queued(call: usize, ctl: i64, count: i64) = uit_direct::sb_upgrade_set_queued;
-    fn sb_upgrade_attribute(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_attribute;
-    fn sb_upgrade_set_attribute(call: usize, ctl: i64, value: i64) = uit_direct::sb_upgrade_set_attribute;
-    fn sb_upgrade_cost_label_clear(call: usize, ctl: i64) = uit_direct::sb_upgrade_cost_label_clear;
-    fn sb_upgrade_cost_label(call: usize, ctl: i64, label: i64) = ui14a_direct::sb_upgrade_cost_label;
-    fn sb_upgrade_update_cost(call: usize, ctl: i64) = ui14a_direct::sb_upgrade_update_cost;
     fn sb_name_empty_fill(call: usize) -> bool = ui15a_direct::sb_name_empty_fill;
     fn sb_name_empty(call: usize) -> bool = ui15a_direct::sb_name_empty;
     fn sb_text_class_name(call: usize) = ui14a_direct::sb_text_class_name;
@@ -965,19 +957,8 @@ shims! {
     fn sb_suffix_unlocked() = str_direct::sb_suffix_unlocked;
     fn sb_text_append_suffix(call: usize) = tk_direct::sb_text_append_suffix;
     fn sb_text_civ(call: usize) = ui15a_direct::sb_text_civ;
-    fn sb_bar_range(call: usize, ctl: i64, value: i64) = obj_direct::sb_bar_range;
-    fn sb_bar_value(call: usize, ctl: i64, value: i64) = obj_direct::sb_bar_value;
-    fn sb_bar_color(call: usize, ctl: i64, color: u32) = ui15a_direct::sb_bar_color;
-    fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) = uit_direct::sb_bar_enabled;
-    fn sb_portrait_set_unit(call: usize) = ui14a_direct::sb_portrait_set_unit;
-    fn sb_portrait_clear(call: usize) = ui14a_direct::sb_portrait_clear;
-    fn sb_portrait_update(call: usize) = ui14a_direct::sb_portrait_update;
     fn sb_verify_armor_count() = ui15a_direct::sb_verify_armor_count;
     fn sb_verify_count() = ui15a_direct::sb_verify_count;
-    fn sb_value_differs(call: usize, ctl: i64) -> bool = tk_direct::sb_value_differs;
-    fn sb_value2_differs(call: usize, ctl: i64) -> bool = tk_direct::sb_value2_differs;
-    fn sb_set_value(call: usize, ctl: i64) = tk_direct::sb_set_value;
-    fn sb_set_value2(call: usize, ctl: i64) = tk_direct::sb_set_value2;
     fn sb_class_armor(call: usize, index: i64) -> i64 = ui14a_direct::sb_class_armor;
     fn sb_stats_class_armor(call: usize, index: i64) -> i64 = uit_direct::sb_stats_class_armor;
     fn sb_stats_armor(call: usize, index: i64) -> f32 = uit_direct::sb_stats_armor;

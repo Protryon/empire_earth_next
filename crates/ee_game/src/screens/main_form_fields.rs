@@ -72,104 +72,20 @@ pub struct EEUIFMGMainGroup {
     _opaque: [u8; 0],
 }
 
-/// `EEUIFMGStatusBox`'s members (ee/EEUIFMGStatusBox.h) as the record the class is (its only base, at offset 0:
-/// the box's pointer is the record's): the attributes shown, the main game form's controls it fills (`UIControl*`s),
-/// its form, the counts (the UI cluster lane, round 1).
+/// The status plan retains the attribute slots between Fill and Refresh. The rendered
+/// controls and their labels live entirely in the HUD or editor model.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusBoxFields {
-    /// (= -1) the icon index of each attribute shown
     pub mAttributes: [i32; 14],
-    /// the main game form's controls 0x45..0x4d and 0x20..0x28
-    pub mIcons: [*mut c_void; 9],
-    pub mLabels: [*mut c_void; 9],
-    /// the constructor's form
-    pub mForm: *mut c_void,
-    /// controls 0x1e, 0x1f, 0x2a (the portrait), 0x2b, 0x64, 0x29
-    pub mC84: *mut c_void,
-    pub mC88: *mut c_void,
-    pub mC8C: *mut c_void,
-    pub mC90: *mut c_void,
-    pub mC94: *mut c_void,
-    pub mC98: *mut c_void,
     pub mAttributeCount: i32,
-    /// the next free icon
     pub mArmorAttributeCount: i32,
     pub mIsResourceShown: bool,
-    /// controls 0x33, 0x32 (the third and fourth bars)
-    pub mCA8: *mut c_void,
-    pub mCAC: *mut c_void,
 }
 
-impl EeScreensStatusBoxFields {
-    /// `GetBoxControl(id)`: the control an `EE_SCREENS_BOX_CTL_*` names (NULL past the slots).
-    pub(crate) fn control(&self, id: i64) -> *mut c_void {
-        use crate::screens::status_box::{EE_SCREENS_BOX_CTL_LABEL, EE_SCREENS_BOX_CTL_LEFT_BAR};
-        let others = [self.mC84, self.mC88, self.mC8C, self.mC90, self.mC94, self.mC98, self.mCA8, self.mCAC];
-        let slot = |v: &[*mut c_void], i: i64| v.get(i as usize).copied().unwrap_or(core::ptr::null_mut());
-        if id < 0 {
-            core::ptr::null_mut()
-        } else if id < EE_SCREENS_BOX_CTL_LABEL {
-            slot(&self.mIcons, id)
-        } else if id < EE_SCREENS_BOX_CTL_LEFT_BAR {
-            slot(&self.mLabels, id - EE_SCREENS_BOX_CTL_LABEL)
-        } else {
-            slot(&others, id - EE_SCREENS_BOX_CTL_LEFT_BAR)
-        }
+impl Default for EeScreensStatusBoxFields {
+    fn default() -> Self {
+        Self { mAttributes: [-1; 14], mAttributeCount: 0, mArmorAttributeCount: 0, mIsResourceShown: false }
     }
-}
-
-/// `EEUIFMGStatusBox`'s constructor: no control bound, no attribute shown (-1), the form `form`.
-///
-/// # Safety
-/// `record` is the new box's record.
-pub unsafe fn ee_screens_status_box_init(record: *mut EeScreensStatusBoxFields, form: *mut c_void) {
-    let null = core::ptr::null_mut();
-    // SAFETY: the contract
-    unsafe {
-        record.write(EeScreensStatusBoxFields {
-            mAttributes: [-1; 14],
-            mIcons: [null; 9],
-            mLabels: [null; 9],
-            mForm: form,
-            mC84: null,
-            mC88: null,
-            mC8C: null,
-            mC90: null,
-            mC94: null,
-            mC98: null,
-            mAttributeCount: 0,
-            mArmorAttributeCount: 0,
-            mIsResourceShown: false,
-            mCA8: null,
-            mCAC: null,
-        })
-    };
-}
-
-/// `EEUIFMGStatusBox::SetControls(index, icon, label)`: the attribute row's icon and label controls.
-///
-/// # Safety
-/// `record` is a live box's record; `index` is below 9.
-pub unsafe fn ee_screens_status_box_set_controls(
-    record: *mut EeScreensStatusBoxFields,
-    index: i64,
-    icon: *mut c_void,
-    label: *mut c_void,
-) {
-    // SAFETY: the contract
-    unsafe {
-        (*record).mIcons[index as usize] = icon;
-        (*record).mLabels[index as usize] = label;
-    }
-}
-
-/// `EEUIFMGStatusBox::GetBoxControl(id)`: the control an `EE_SCREENS_BOX_CTL_*` names.
-///
-/// # Safety
-/// `record` is a live box's record.
-pub unsafe fn ee_screens_status_box_control(record: *const EeScreensStatusBoxFields, id: i64) -> *mut c_void {
-    // SAFETY: the contract
-    unsafe { (*record).control(id) }
 }
 
 /// The record's offset in `EEUIFMainGame` (the C++ registers it; one class, one offset).
@@ -373,23 +289,5 @@ mod tests {
         assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_FIELD, 99, 0), Some(0));
         assert_eq!(group_op(&mut r, EE_SCREENS_MGR_OP_UI_STATE, 0, 0), None);
         assert!(r.mReset && r.mHitPoints == -3);
-    }
-}
-
-#[cfg(test)]
-mod set_controls_tests {
-    use super::*;
-
-    #[test]
-    fn a_row_takes_its_icon_and_label() {
-        let mut record = core::mem::MaybeUninit::<EeScreensStatusBoxFields>::uninit();
-        // SAFETY: a local record, written whole by the init
-        unsafe {
-            ee_screens_status_box_init(record.as_mut_ptr(), core::ptr::null_mut());
-            ee_screens_status_box_set_controls(record.as_mut_ptr(), 3, 0x10 as *mut c_void, 0x20 as *mut c_void);
-            let r = record.assume_init();
-            assert_eq!((r.mIcons[3] as usize, r.mLabels[3] as usize, r.mIcons[2] as usize), (0x10, 0x20, 0));
-            assert_eq!(r.mAttributes[0], -1);
-        }
     }
 }

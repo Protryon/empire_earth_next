@@ -6,16 +6,19 @@ use crate::screens::game_cpp::Fake;
 const CALL: usize = 0x50;
 
 #[test]
-fn queued_marks_a_change_dirty() {
+fn status_writes_never_reach_toolkit_controls() {
     let mut f = Fake::default();
-    f.answer("sb_upgrade_queued", &[2, 3]);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_QUEUED, 4, 3, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_QUEUED, 4, 3, 0);
-    assert_eq!(
-        f.calls(),
-        "sb_upgrade_queued(80, 4)\nsb_control_set_dirty(80, 4)\nsb_upgrade_set_queued(80, 4, 3)\n\
-         sb_upgrade_queued(80, 4)\nsb_upgrade_set_queued(80, 4, 3)"
-    );
+    for op in [
+        EE_SCREENS_BOX_OP_QUEUED,
+        EE_SCREENS_BOX_OP_COST_LABEL,
+        EE_SCREENS_BOX_OP_BAR_COLOR,
+        EE_SCREENS_BOX_OP_PORTRAIT,
+        EE_SCREENS_BOX_OP_SET_VALUE,
+        EE_SCREENS_BOX_OP_SET_MODE,
+    ] {
+        call(&mut f, CALL, op, EE_SCREENS_BOX_CTL_LEFT_BAR, 1, 0);
+    }
+    assert!(f.calls().is_empty());
 }
 
 #[test]
@@ -34,22 +37,11 @@ fn the_name_of_a_locked_gate() {
 }
 
 #[test]
-fn the_choices() {
+fn verifies_armor_and_total_counts() {
     let mut f = Fake::default();
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_COST_LABEL, 1, -1, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_COST_LABEL, 1, 5, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_BAR_COLOR, 1, 2, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_BAR_COLOR, 1, 7, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_PORTRAIT, 0, 0, 0);
     call(&mut f, CALL, EE_SCREENS_BOX_OP_VERIFY, 367, 0, 0);
     call(&mut f, CALL, EE_SCREENS_BOX_OP_VERIFY, 708, 0, 0);
-    call(&mut f, CALL, EE_SCREENS_BOX_OP_SET_VALUE, 2, 1, 0);
-    assert_eq!(
-        f.calls(),
-        "sb_upgrade_cost_label_clear(80, 1)\nsb_upgrade_cost_label(80, 1, 5)\nsb_bar_color(80, 1, 2)\n\
-         sb_bar_color(80, 1, 0)\nsb_portrait_clear(80)\nsb_verify_armor_count()\n\
-         sb_verify_count()\nsb_set_value2(80, 2)"
-    );
+    assert_eq!(f.calls(), "sb_verify_armor_count()\nsb_verify_count()");
 }
 
 #[test]

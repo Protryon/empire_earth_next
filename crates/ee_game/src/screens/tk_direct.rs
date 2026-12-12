@@ -23,7 +23,7 @@ use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{differs, label_set_text, label_text, wide_bytes, BoxCallHead, CppWide, FormCallHead};
 use crate::screens::hud_fields::{EeScreensStatusBarFields as SbaF, EeScreensUpgradeCallObjects};
 use crate::screens::scratch::EeScreensScratch as S;
-use crate::screens::uit_direct::{box_control, with_rec};
+use crate::screens::uit_direct::with_rec;
 
 fn ui(p: usize) -> Cpp {
     p as Cpp
@@ -72,24 +72,6 @@ pub(crate) fn box_text(call: usize) -> Vec<u8> {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
     unsafe { wide_bytes(&(*(call as *const BoxCallHead)).text) }
 }
-/// `SBBAR(call, ctl)->mValue` / `mValue2`.
-fn sb_value(call: usize, ctl: i64, second: bool) -> Cpp {
-    let bar = box_control(call, ctl);
-    with_rec!(bar, StatusBar, SbaF, |r| if second { r.mValue2 } else { r.mValue }) as Cpp
-}
-pub(crate) fn sb_value_differs(call: usize, ctl: i64) -> bool {
-    differs(&box_text(call), &label_text(sb_value(call, ctl, false)))
-}
-pub(crate) fn sb_value2_differs(call: usize, ctl: i64) -> bool {
-    differs(&box_text(call), &label_text(sb_value(call, ctl, true)))
-}
-pub(crate) fn sb_set_value(call: usize, ctl: i64) {
-    label_set_text(sb_value(call, ctl, false), &box_text(call));
-}
-pub(crate) fn sb_set_value2(call: usize, ctl: i64) {
-    label_set_text(sb_value(call, ctl, true), &box_text(call));
-}
-
 // ---- the improvement button's cost and help labels (`EEUIBUpgradeCall`: its pointers, then the held text)
 
 #[repr(C)]

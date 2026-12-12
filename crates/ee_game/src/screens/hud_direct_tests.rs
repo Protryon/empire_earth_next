@@ -160,34 +160,18 @@ fn the_main_groups_button_ops_pass_the_others_on() {
     assert_eq!(main_group(EE_SCREENS_MGR_OP_BUTTON_TECH, 1, 0), Some(EE_SCREENS_MGR_COMMAND));
 }
 
-fn new_box() -> crate::screens::main_form_fields::EeScreensStatusBoxFields {
-    let mut r = core::mem::MaybeUninit::uninit();
-    unsafe { crate::screens::main_form_fields::ee_screens_status_box_init(r.as_mut_ptr(), 7 as *mut c_void) };
-    unsafe { r.assume_init() }
-}
-
 #[test]
-fn the_status_box_record_starts_empty_and_names_its_slots() {
-    use crate::screens::status_box::*;
-    let mut r = new_box();
-    assert_eq!(r.mAttributes, [-1; 14]);
-    assert_eq!(r.mForm, 7 as *mut c_void);
-    r.mIcons[2] = 0x10 as *mut c_void;
-    r.mLabels[8] = 0x20 as *mut c_void;
-    r.mC8C = 0x30 as *mut c_void;
-    r.mCAC = 0x40 as *mut c_void;
-    assert_eq!(r.control(EE_SCREENS_BOX_CTL_ICON + 2), 0x10 as *mut c_void);
-    assert_eq!(r.control(EE_SCREENS_BOX_CTL_LABEL + 8), 0x20 as *mut c_void);
-    assert_eq!(r.control(EE_SCREENS_BOX_CTL_PORTRAIT), 0x30 as *mut c_void);
-    assert_eq!(r.control(EE_SCREENS_BOX_CTL_FOURTH_BAR), 0x40 as *mut c_void);
-    assert!(r.control(EE_SCREENS_BOX_CTL_FOURTH_BAR + 1).is_null());
-    assert!(r.control(-1).is_null());
+fn the_status_box_starts_with_no_assigned_attribute_slots() {
+    let fields = crate::screens::main_form_fields::EeScreensStatusBoxFields::default();
+    assert_eq!(fields.mAttributes, [-1; 14]);
+    assert_eq!((fields.mArmorAttributeCount, fields.mAttributeCount), (0, 0));
+    assert!(!fields.mIsResourceShown);
 }
 
 #[test]
 fn the_status_box_fields_and_formats() {
     use crate::screens::status_box::*;
-    let mut r = new_box();
+    let mut r = crate::screens::main_form_fields::EeScreensStatusBoxFields::default();
     let mut call = BoxCallHead {
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: &mut r as *mut _ as *mut c_void,

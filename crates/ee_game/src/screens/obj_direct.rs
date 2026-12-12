@@ -328,10 +328,6 @@ pub(crate) fn upb_base_copy_data(button: usize) -> i64 {
 pub(crate) fn upb_label_set_dirty(label: usize) {
     virtual_dirty(label);
 }
-/// The status box control's virtual `SetDirty(true)`.
-pub(crate) fn sb_control_set_dirty(call: usize, c: i64) {
-    virtual_dirty(crate::screens::uit_direct::box_control(call, c));
-}
 /// The status bar's icon (a UIBitmap).
 fn up_icon(call: usize) -> usize {
     sba!(up_button(call), |r| r.mIcon) as usize
@@ -341,11 +337,6 @@ pub(crate) fn up_icon_left(call: usize) -> f32 {
 }
 pub(crate) fn up_icon_top(call: usize) -> f32 {
     rect(up_icon(call)).top
-}
-/// `SBBAR(call, ctl)->mBar->SetCurrentRangeValue((long)value)`.
-pub(crate) fn sb_bar_value(call: usize, c: i64, value: i64) {
-    let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
-    direct::status_call(ui(bar), S::SetCurrentRangeValue, value as i32 as isize, 0, &mut [0.0; 4]);
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -529,11 +520,6 @@ pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
         0,
         &mut v,
     );
-}
-/// `SBBAR(call, ctl)->mBar->SetRange(0, (unsigned long)(long)value)`.
-pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
-    let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
-    direct::status_call(ui(bar), S::SetRange, 0, value as i32 as u32 as isize, &mut [0.0; 4]);
 }
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 

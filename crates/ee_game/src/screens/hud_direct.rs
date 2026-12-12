@@ -350,7 +350,6 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
     use crate::screens::status_box::*;
     // SAFETY: the contract
     let rec = unsafe { (*call).o.mBox as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields };
-    let text = || unsafe { wide_bytes(&(*call).text) };
     let set_text = |t: &[u8]| unsafe { wide_assign(&mut (*call).text, t) };
     if op == EE_SCREENS_BOX_OP_FORMAT {
         let (b, c) = (b as i32, c as i32);
@@ -375,7 +374,6 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
         return None;
     }
     // SAFETY: the live box's record, read afresh for each op (no reference across a call out)
-    let control = |id: i64| unsafe { (*rec).control(id) };
     Some(match op {
         EE_SCREENS_BOX_OP_GET => unsafe {
             match a {
@@ -394,26 +392,6 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             }
             0
         },
-        EE_SCREENS_BOX_OP_PRESENT => (!control(a).is_null()) as i64,
-        EE_SCREENS_BOX_OP_MODE => direct::with_fields(control(a), |r| r.mDisplayMode as i64).unwrap_or(0),
-        EE_SCREENS_BOX_OP_SET_MODE => {
-            direct::control_virtual(control(a), EeUiOp::SetDisplayMode, b as u32 as isize, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_BOX_OP_DIRTY => {
-            direct::control_virtual(control(a), EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_BOX_OP_STRING_ID => {
-            direct::with_fields(control(a), |r| r.mStringTableID = b as u32);
-            0
-        }
-        EE_SCREENS_BOX_OP_SET_TEXT => {
-            // Only the editor still creates toolkit labels for its status box.
-            label_set_text(control(a), &text());
-            0
-        }
-        EE_SCREENS_BOX_OP_TEXT_DIFFERS => differs(&label_text(control(a)), &text()) as i64,
         _ => return None,
     })
 }

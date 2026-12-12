@@ -681,16 +681,14 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
 
 /// Read one selection into a private status model. The call record lives only through Fill.
 pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
-    use crate::screens::main_form_fields::{ee_screens_status_box_init, EeScreensStatusBoxFields};
-    let mut fields = core::mem::MaybeUninit::<EeScreensStatusBoxFields>::uninit();
+    let mut fields = crate::screens::main_form_fields::EeScreensStatusBoxFields::default();
     let mut model = crate::iced_ui::hud_model::HudModel::default();
-    // SAFETY: init writes the complete local record. No toolkit controls or form are bound.
-    // Fill reads the selected unit under the world guard and keeps no pointers to the call.
+    // SAFETY: Fill reads the selected unit under the world guard, keeps no pointers
+    // to the local fields or call, and the temporary text is freed once.
     unsafe {
-        ee_screens_status_box_init(fields.as_mut_ptr(), core::ptr::null_mut());
         let mut call = crate::screens::hud_direct::BoxCallHead {
             o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
-                mBox: fields.as_mut_ptr().cast(),
+                mBox: core::ptr::from_mut(&mut fields).cast(),
                 mUnit: ptr::<c_void>(unit),
                 mComplex: core::ptr::null_mut(),
             },

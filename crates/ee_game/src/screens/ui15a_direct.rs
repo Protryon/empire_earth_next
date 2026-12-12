@@ -2257,12 +2257,11 @@ pub(crate) fn mg_box_fill(group: usize, unit: usize) {
 /// `form->mMainGroup = new EEUIFMGMainGroup(form)`.
 pub(crate) fn mfb_group_main(form: usize) {
     use crate::screens::main_form_fields::{
-        ee_screens_main_group_fields, ee_screens_status_box_init, EeScreensMainGroupFields, EeScreensStatusBoxFields,
+        ee_screens_main_group_fields, EeScreensMainGroupFields, EeScreensStatusBoxFields,
     };
     // SAFETY: `Box::into_raw` allocates status box and main group; freed in `mfb_group_delete`
     unsafe {
-        let box_ = Box::into_raw(Box::new(core::mem::zeroed::<EeScreensStatusBoxFields>()));
-        ee_screens_status_box_init(box_, ptr::<c_void>(form as usize));
+        let box_ = Box::into_raw(Box::<EeScreensStatusBoxFields>::default());
         let group = Box::into_raw(Box::new(MainGroupHead {
             fields: core::mem::zeroed::<EeScreensMainGroupFields>(),
             m_owner: ptr::<c_void>(form as usize),
@@ -2358,12 +2357,6 @@ fn box_call<'a>(call: usize) -> &'a mut crate::screens::hud_direct::BoxCallHead 
     unsafe { &mut *(call as *mut crate::screens::hud_direct::BoxCallHead) }
 }
 
-fn sb_control(call: usize, ctl: i64) -> Cpp {
-    let box_ = box_call(call).o.mBox.cast();
-    // SAFETY: live `EEUIFMGStatusBox`
-    unsafe { crate::screens::main_form_fields::ee_screens_status_box_control(box_, ctl) }
-}
-
 /// `EEUnitClassUpgrade::mName` (empty for an upgrade that is gone).
 fn upgrade_name(upgrade: usize) -> Vec<u8> {
     ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.name().bytes_vec()).unwrap_or_default()
@@ -2391,18 +2384,6 @@ pub(crate) fn sb_text_civ(call: usize) {
     // SAFETY: live `EEPlayer::mCivilization`
     let name = unsafe { (*((pl + civ_off) as *const EeGameCivFields)).mName.bytes_vec() };
     b.text.assign_bytes(&name);
-}
-
-pub(crate) fn sb_bar_color(call: usize, ctl: i64, color: u32) {
-    const COLORS: [[f32; 4]; 3] = [
-        [0.0, 1.0, 0.5, 0.0], // kStatusColor3
-        [0.0, 0.0, 1.0, 0.0], // kStatusColor1
-        [1.0, 1.0, 0.0, 0.0], // kStatusColor2
-    ];
-    let bar = sb_control(call, ctl) as usize;
-    let status = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mBar);
-    let mut f = COLORS[color as usize];
-    direct::status_call(status, ee_ui::statusobj::EeUiStatusBarCall::SetStatusBarColor, 0, 0, &mut f);
 }
 
 pub(crate) fn sb_verify_armor_count() {

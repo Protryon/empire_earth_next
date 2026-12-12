@@ -190,12 +190,6 @@ pub fn ee_screens_upgrade_mouse_r_up(call: *mut c_void) -> i64 {
     upgrade::mouse_r_up(&mut Call::Control(call))
 }
 
-/// `EEUIBUpgrade::UpdateCost` (the call's out text is the new cost).
-pub fn ee_screens_upgrade_update_cost(call: *mut c_void) {
-    upgrade::update_cost(&mut Call::Control(call));
-}
-
-/// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
 pub fn ee_screens_upgrade_bar_mouse(call: *mut c_void, which: u32) -> i64 {
     upgrade::bar_mouse(&mut Call::Control(call), which)
 }

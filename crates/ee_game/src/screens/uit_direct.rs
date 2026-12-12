@@ -203,23 +203,11 @@ pub(crate) fn um_clear_editor(manager: usize) {
 // the status box's control (`SBX(call, ctl)`); the status bar's (an improvement button: its first base)
 
 use crate::screens::hud_fields::{EeScreensStatusBoxCallObjects as BoxCall, EeScreensUpgradeCallObjects as UpCall};
-use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxF;
 
 /// The call record's button (`UPB(call)`: `EEUIBUpgradeCall::mButton`; the pointers are the record's first base).
 pub(crate) fn up_button(call: usize) -> usize {
     // SAFETY: the shim's contract: a live EEUIBUpgradeCall
     unsafe { (*ui(call).cast::<UpCall>()).mButton as usize }
-}
-
-/// The status box's control `ctl` (`SBX(call, ctl)`: `GetBoxControl` on the call record's box; the box is its
-/// record, at offset 0), 0 for none (the C++ would have crashed).
-pub(crate) fn box_control(call: usize, ctl: i64) -> usize {
-    with_box(ui(call), |b| b.control(ctl)).unwrap_or_default() as usize
-}
-
-fn with_box<R>(call: Cpp, read: impl FnOnce(&BoxF) -> R) -> Option<R> {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first) of a live box or NULL
-    unsafe { (*call.cast::<BoxCall>()).mBox.cast::<BoxF>().as_ref().map(read) }
 }
 
 pub(crate) fn up_attribute(call: usize) -> i64 {
@@ -260,43 +248,6 @@ pub(crate) fn up_bar_pressed(call: usize) -> bool {
 /// The upgrade op's `mPressed = a != 0` (`b` unread).
 pub(crate) fn upx_bar_set_pressed(call: usize, a: i64, _b: i64) {
     with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed = a != 0)
-}
-
-pub(crate) fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 {
-    match box_control(call, ctl) {
-        0 => 0,
-        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued as i64),
-    }
-}
-pub(crate) fn sb_upgrade_set_queued(call: usize, ctl: i64, count: i64) {
-    match box_control(call, ctl) {
-        0 => {}
-        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued = count as i32),
-    }
-}
-pub(crate) fn sb_upgrade_attribute(call: usize, ctl: i64) -> i64 {
-    match box_control(call, ctl) {
-        0 => 0,
-        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute as i64),
-    }
-}
-pub(crate) fn sb_upgrade_set_attribute(call: usize, ctl: i64, value: i64) {
-    match box_control(call, ctl) {
-        0 => {}
-        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute = value as i32),
-    }
-}
-pub(crate) fn sb_upgrade_cost_label_clear(call: usize, ctl: i64) {
-    match box_control(call, ctl) {
-        0 => {}
-        c => with_rec!(c, Upgrade, UpF, |r| r.mCostLabel = core::ptr::null_mut()),
-    }
-}
-pub(crate) fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) {
-    match box_control(call, ctl) {
-        0 => {}
-        c => with_rec!(c, StatusBar, SbaF, |r| r.mEnabled = enabled),
-    }
 }
 
 // ---- the status button's members (through the form call record's button, `SBRB(rec)`, or its pointer)

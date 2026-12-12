@@ -23,7 +23,7 @@ use crate::gamecpp::records as r;
 use crate::screens::es_direct;
 use crate::screens::hud_direct::{BoxCallHead, EeScreensCursorRead, FormCallHead};
 use crate::screens::main_form_ffi;
-use crate::screens::main_form_fields::{EeScreensMainFormObjects as MfO, EeScreensStatusBoxFields};
+use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
 use crate::screens::main_group_ffi::ee_screens_main_group_member;
 use crate::screens::uit_direct::{rec, with_rec, Rec};
@@ -294,21 +294,6 @@ pub(crate) fn sb_class_armor(call: usize, index: i64) -> i64 {
 pub(crate) fn sb_complex_unit_type(call: usize) -> i64 {
     r::uc(class_of(bc(call).o.mComplex as usize)).mUnitType as i64
 }
-/// The box's portrait (`mBox->mC8C`, an `EEUICPortrait*`).
-fn box_portrait(call: usize) -> *mut c_void {
-    // SAFETY: the call's live box (its record)
-    unsafe { (*(bc(call).o.mBox as *const EeScreensStatusBoxFields)).mC8C }
-}
-pub(crate) fn sb_portrait_set_unit(call: usize) {
-    crate::screens::portrait_ffi::ee_screens_portrait_set_unit(box_portrait(call), bc(call).o.mUnit)
-}
-pub(crate) fn sb_portrait_clear(call: usize) {
-    crate::screens::portrait_ffi::ee_screens_portrait_set_unit(box_portrait(call), core::ptr::null_mut())
-}
-pub(crate) fn sb_portrait_update(call: usize) {
-    crate::screens::portrait_ffi::ee_screens_portrait_update(box_portrait(call))
-}
-
 // ---- the command buttons' (EEUIFMGStatusButton.cpp)
 
 pub(crate) fn sbt_unit_get_power(unit: usize) -> i64 {
@@ -1232,23 +1217,6 @@ pub(crate) fn upb_can_upgrade(button: usize, unit: crate::screens::game_cpp::EeS
         crate::screens::upgrade_ffi::ee_screens_upgrade_can_upgrade(call, unit.0 as *mut i64)
     })
 }
-/// The box's control `ctl` (`SBX(call, ctl)`).
-fn box_control(call: usize, ctl: i64) -> usize {
-    // SAFETY: the call's live box (its record)
-    unsafe { (*(bc(call).o.mBox as *const EeScreensStatusBoxFields)).control(ctl) as usize }
-}
-/// `button ctl->mCostLabel = label`.
-pub(crate) fn sb_upgrade_cost_label(call: usize, ctl: i64, label: i64) {
-    let label = box_control(call, label) as *mut c_void;
-    with_rec!(box_control(call, ctl), Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |r| r.mCostLabel =
-        label)
-}
-/// `button ctl->UpdateCost(mText)`.
-pub(crate) fn sb_upgrade_update_cost(call: usize, ctl: i64) {
-    let out = &mut bc(call).text as *mut _ as *mut c_void;
-    with_up_call(box_control(call, ctl), out, crate::screens::upgrade_ffi::ee_screens_upgrade_update_cost)
-}
-
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
 pub(crate) fn ui_humans() -> i64 {
     if crate::gamecpp::globals::have!(gCommunications) {
