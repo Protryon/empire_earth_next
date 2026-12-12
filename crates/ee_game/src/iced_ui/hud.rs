@@ -1543,8 +1543,8 @@ pub enum Action {
     SavedGroup { group: u32, click: ButtonClick },
     /// Buy (left) or sell (right) the selected unit's improvement.
     Upgrade { control: u32, right_button: bool },
-    /// Forward a minimap left-click/drag (camera jump / flare) or right-click (minimap order) to `EEUIMiniMap`.
-    Minimap(MinimapEvent),
+    /// The clicked point and layout of the minimap that received the event.
+    Minimap { event: MinimapEvent, size_fraction: (f32, f32), border: f32 },
     /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
     UnitIconClick(UnitIconClick),
 }
@@ -1698,7 +1698,10 @@ impl HudScreen {
                 None
             }
             Message::ControlClicked(index, click) => action_for_control_click(index, click),
-            Message::Minimap(ev) => Some(Action::Minimap(ev)),
+            Message::Minimap(event) => {
+                let def = self.assets.db.controls.get(*self.ctl_by_index.get(&CTL_MINIMAP)?)?;
+                Some(Action::Minimap { event, size_fraction: self.minimap_rect_frac(), border: def.border_width })
+            }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
         }
     }

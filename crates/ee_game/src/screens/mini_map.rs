@@ -10,7 +10,7 @@
 use crate::screens::ui_thread::UiHost;
 
 /// `GETransformation::Apply(GE2DPoint)` over the matrix's six 2D entries (m00, m01, m03, m10, m11, m13).
-fn apply(m: &[f32; 6], p: [f32; 2]) -> [f32; 2] {
+pub(crate) fn apply(m: &[f32; 6], p: [f32; 2]) -> [f32; 2] {
     [p[1] * m[1] + p[0] * m[0] + m[2], p[0] * m[3] + p[1] * m[4] + m[5]]
 }
 
@@ -219,7 +219,7 @@ pub const EE_SCREENS_MM_OP_FLARE_DONE: u32 = 9;
 pub const EE_SCREENS_MM_OP_RELEASE: u32 = 10;
 
 /// The flare cursor (`gMouse->mPointer`).
-const FLARE_POINTER: i64 = 0x16;
+pub(crate) const FLARE_POINTER: i64 = 0x16;
 
 /// What the left release reads of the form's mouse: its location, the control's rectangle (left, top, right,
 /// bottom) and gMiniMap's pixel-to-map matrix (m00 m01 m03 m10 m11 m13).
@@ -229,6 +229,12 @@ pub struct EeScreensMiniMapMouse {
     pub mouse: [f32; 2],
     pub rect: [f32; 4],
     pub pixel_to_map: [f32; 6],
+}
+
+/// Flare targeting uses local pixels and truncates the resulting tile coordinates toward zero.
+pub(crate) fn flare_tile(matrix: &[f32; 6], local: [f32; 2]) -> (i64, i64) {
+    let world = apply(matrix, local);
+    (world[0] as i32 as i64, world[1] as i32 as i64)
 }
 
 /// `EEUIMiniMap::MouseLButtonUp` (0x675f72): with the mouse captured, the camera centred, or with the flare
@@ -245,9 +251,7 @@ pub fn mouse_l_up(h: &mut impl UiHost) -> i64 {
         h.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, &mut m as *mut EeScreensMiniMapMouse as i64);
         if contains(&m.rect, m.mouse) {
             let local = [m.mouse[0] - m.rect[0], m.mouse[1] - m.rect[1]];
-            let world = apply(&m.pixel_to_map, local);
-            // (the tile and the flare's point: the floats truncated to longs)
-            let (x, y) = (world[0] as i32 as i64, world[1] as i32 as i64);
+            let (x, y) = flare_tile(&m.pixel_to_map, local);
             if h.op(EE_SCREENS_MM_OP_TILE_EXISTS, x, y, 0) != 0 {
                 h.op(EE_SCREENS_MM_OP_SEND_FLARE, x, y, 0);
                 h.op(EE_SCREENS_MM_OP_FLARE_DONE, 0, 0, 0);

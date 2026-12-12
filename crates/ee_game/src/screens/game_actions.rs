@@ -863,8 +863,8 @@ impl<'a, H: GaHost> Ga<'a, H> {
             EE_SCREENS_GA_CENTER_CAMERA => self.center_camera(),
             EE_SCREENS_GA_JOIN => self.join(),
             EE_SCREENS_GA_MINI_MAP => match self.get().mMode {
-                0 => self.mini_map_center(),
-                1 => self.mini_map_send(),
+                0 => self.mini_map_center(None),
+                1 => self.mini_map_send(None),
                 _ => {}
             },
             EE_SCREENS_GA_PLAYER_EVENT => self.player_event(),
@@ -1666,13 +1666,35 @@ impl<'a, H: GaHost> Ga<'a, H> {
 
     // ---- the mini map (EEAMiniMap) ----
 
+    /// Execute a HUD click under the same locks as other queued game actions. The point comes
+    /// from the event itself, so these paths never query an EEAMiniMap object's point.
+    pub(crate) fn hud_minimap(h: &'a mut H, action: crate::screens::actions::MinimapAction, matrix: [f32; 6]) {
+        use crate::screens::actions::MinimapAction;
+        let mut fields = EeScreensGaFields::zeroed(EE_SCREENS_GA_MINI_MAP);
+        let (point, order) = match action {
+            MinimapAction::Camera(point) => (point, false),
+            MinimapAction::Order { point, modifiers } => {
+                fields.mModifiers = modifiers;
+                fields.mMode = 1;
+                (point, true)
+            }
+        };
+        let [x, y] = crate::screens::mini_map::apply(&matrix, [point.x, point.y]);
+        let mut ga = Ga { r: &mut fields, h };
+        if order {
+            ga.mini_map_send(Some((x, y)));
+        } else {
+            ga.mini_map_center(Some((x, y)));
+        }
+    }
+
     /// `SendGroup`: the selected group sent (or its buildings' rally point set) to the clicked mini map point.
-    fn mini_map_send(&mut self) {
+    fn mini_map_send(&mut self, point: Option<(f32, f32)>) {
         let modifiers = self.get().mModifiers;
         let queue = modifiers & SHIFT != 0;
         let run = (modifiers >> 1) & 1 != 0;
         let (_, _, c) = self.call(EE_SCREENS_GA_OP_GROUP, 0, &[EE_SCREENS_GA_G_CENTER], &[]);
-        let (lx, ly) = self.mini_map_point();
+        let (lx, ly) = point.unwrap_or_else(|| self.mini_map_point());
         let mut x = trunc_long(lx) as i64;
         let mut y = trunc_long(ly) as i64;
         if self.map_tile(x, y).is_none() {
@@ -1694,8 +1716,8 @@ impl<'a, H: GaHost> Ga<'a, H> {
 
     /// `CenterCamera`: the camera on the clicked mini map point, a point off the map clamped to the nearest tile and
     /// into the mesh's side planes.
-    fn mini_map_center(&mut self) {
-        let (mut lx, mut ly) = self.mini_map_point();
+    fn mini_map_center(&mut self, point: Option<(f32, f32)>) {
+        let (mut lx, mut ly) = point.unwrap_or_else(|| self.mini_map_point());
         let y = floor(ly) as i64;
         let x = floor(lx) as i64;
         if self.map_tile(x, y).is_none() {

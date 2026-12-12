@@ -517,6 +517,12 @@ unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>
     code(&mut ga)
 }
 
+/// The minimap matrix belongs to the current world. Sample it when processing the queue.
+pub(crate) fn run_minimap(action: crate::screens::actions::MinimapAction) {
+    let m = crate::gamecpp::global_objects::minimap_transformation().m;
+    Ga::hud_minimap(&mut Host, action, [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]);
+}
+
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
 pub fn ee_screens_ga_init(r: &mut EeScreensGaFields, kind: u32) {
     (r.mKind = kind);
