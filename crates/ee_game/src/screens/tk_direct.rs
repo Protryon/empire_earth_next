@@ -59,17 +59,11 @@ fn slot(c: usize, which: Slot) -> i64 {
 pub(crate) fn upb_label_copy_data(label: usize) -> i64 {
     slot(label, Slot::CopyData)
 }
-pub(crate) fn upb_label_draw_text(label: usize) -> i64 {
-    slot(label, Slot::DrawText)
-}
 fn sba_icon(bar: usize) -> usize {
     with_rec!(bar, StatusBar, SbaF, |r| r.mIcon) as usize
 }
 pub(crate) fn sba_icon_copy_data(bar: usize) -> i64 {
     slot(sba_icon(bar), Slot::CopyData)
-}
-pub(crate) fn sba_icon_draw_text(bar: usize) -> i64 {
-    slot(sba_icon(bar), Slot::DrawText)
 }
 
 // ---- the status box's value labels (the call record's held text)

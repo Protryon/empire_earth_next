@@ -140,10 +140,7 @@ pub(crate) fn ee_screens_upk_virtual(button: usize, kind: u32, which: u32, call:
     use crate::screens::upgrade::*;
     match (kind, which) {
         (EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPV_COPY_DATA) => att::ee_screens_att_copy_data(button),
-        (EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPV_DRAW_TEXT) => att::ee_screens_att_draw_text(button),
         (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_COPY_DATA) => sba::ee_screens_sba_copy_data(button),
-        (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_DRAW_POLYGONS) => sba::ee_screens_sba_draw_polygons(button),
-        (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_DRAW_TEXT) => sba::ee_screens_sba_draw_text(button),
         (EE_SCREENS_UPK_STATUS_BAR, EE_SCREENS_UPV_MOUSE) => ee_screens_upgrade_bar_mouse(call, bar),
         // the attribute button's tab slots and keyboard: nothing, 0
         _ => 0,

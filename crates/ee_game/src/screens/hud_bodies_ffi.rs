@@ -29,10 +29,6 @@ pub fn ee_screens_upb_copy_data(button: usize) -> i64 {
     b::upgrade_copy_data(&mut Ffi, button)
 }
 
-pub fn ee_screens_upb_draw_text(button: usize) -> i64 {
-    b::upgrade_draw_text(&mut Ffi, button)
-}
-
 pub fn ee_screens_upb_mouse_over(button: usize) {
     b::upgrade_mouse_over(&mut Ffi, button)
 }

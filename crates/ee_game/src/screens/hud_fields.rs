@@ -28,22 +28,15 @@ pub struct EeScreensUpgradeFields {
     pub mDisabled: bool,
 }
 
-/// `EEUIFMGStatusBar`'s members (ee/EEUIFMGStatusBar.h): its parts (a `UIBitmap*` icon, two `UITextLabel*` value
-/// labels, a `UIStatusBar*`, two `GEBitmap*`s the destructor dereferences, the queued count's `GEText*`) and flags.
+/// The editor's status button owns the icon, two values and a bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusBarFields {
     pub mIcon: *mut c_void,
     pub mValue: *mut c_void,
     pub mValue2: *mut c_void,
     pub mBar: *mut c_void,
-    pub mBitmap140: *mut c_void,
-    pub mBitmap144: *mut c_void,
-    pub mCount: *mut c_void,
     /// the icon is moved by (1, 1)
     pub mPressed: bool,
-    pub mShowCount: bool,
-    /// `mEnabled` as of the last CopyData (DrawPolygons)
-    pub mCopiedEnabled: bool,
     pub mEnabled: bool,
 }
 
