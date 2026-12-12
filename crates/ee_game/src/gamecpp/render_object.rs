@@ -776,14 +776,6 @@ fn apply_lighting(kind: EeGfxLighting) {
 
 // ---------------------------------------------------------------------------------------------- the raster table
 
-/// The raster table's fog_factor: `GetFogFactor` at a point.
-///
-/// # Safety
-/// `location` is a readable point (three floats).
-pub fn ee_gamecpp_ro_fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
-    super::picker::fog_factor(location, fog as u32)
-}
-
 /// The raster table's depth_range: the main viewport's depth range, then the viewport set on the rasterizer.
 pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
     let viewport = super::rast::frame_viewport_mut();

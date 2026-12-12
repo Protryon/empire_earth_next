@@ -16,7 +16,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{
-    EeGfxTexture, EeGfxTextureLoad, Raster, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
+    EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
     COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::terrain::{cloud_layer, sky_frame};
@@ -243,62 +243,61 @@ pub struct EeGfxTerrainScene {
 /// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
 /// sky is the wgpu sky pass's: `renderer::sky`).
 ///
-/// Its states are three draw lists, each replayed into `x` before the draw that follows it.
-pub fn render_scene<R: Raster>(x: &mut R, s: &EeGfxTerrainScene) {
-    let mut l = DrawList::new(x.resources(), x.scene_reads());
-    let alpha_ref = l.get_alpha_ref();
-    let alpha_testing = l.get_alpha_testing();
-    l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    l.set_zcompare(COMPARE_LESS_EQUAL);
-    l.set_alpha_testing(0);
-    l.set_shading_source(1);
-    l.set_culling(CULL_NONE);
-    l.lighting(EeGfxLighting::Off);
-    l.lighting(EeGfxLighting::SceneFog);
-    l.set_fog(0);
-    l.set_blending(BLEND_ONE, BLEND_ZERO);
-    l.set_zbuffer(ZBUFFER_TEST_ONLY);
-    l.lighting(EeGfxLighting::White);
-    l.depth_range(1.0, 1.0);
-    l.depth_range(0.0, 1.0);
-    l.set_culling(CULL_CCW);
-    l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    l.set_zcompare(COMPARE_LESS_EQUAL);
-    l.set_alpha_testing(0);
-    l.set_shading_source(1);
-    l.set_culling(CULL_NONE);
-    l.lighting(EeGfxLighting::Off);
-    l.lighting(EeGfxLighting::SceneFog);
-    l.replay(x);
+/// Its states are three draw lists, each replayed before the draw that follows it (`drawn` as
+/// `ro_units::render_scene`'s).
+pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
+    let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
+    drawn(true, &mut |l| {
+        alpha_ref = l.get_alpha_ref();
+        alpha_testing = l.get_alpha_testing();
+        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_alpha_testing(0);
+        l.set_shading_source(1);
+        l.set_culling(CULL_NONE);
+        l.lighting(EeGfxLighting::Off);
+        l.lighting(EeGfxLighting::SceneFog);
+        l.set_fog(0);
+        l.set_blending(BLEND_ONE, BLEND_ZERO);
+        l.set_zbuffer(ZBUFFER_TEST_ONLY);
+        l.lighting(EeGfxLighting::White);
+        l.depth_range(1.0, 1.0);
+        l.depth_range(0.0, 1.0);
+        l.set_culling(CULL_CCW);
+        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
+        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_alpha_testing(0);
+        l.set_shading_source(1);
+        l.set_culling(CULL_NONE);
+        l.lighting(EeGfxLighting::Off);
+        l.lighting(EeGfxLighting::SceneFog);
+    });
     (s.draw_terrain)(s.context);
-    let mut l = DrawList::unread(x.resources());
-    l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-    l.set_zbuffer(ZBUFFER_DISABLED);
-    l.depth_range(0.0, 0.0);
-    l.set_blending(BLEND_ONE, BLEND_ZERO);
-    l.set_zbuffer(ZBUFFER_TEST_ONLY);
-    l.set_zcompare(COMPARE_LESS);
-    l.set_zcompare(COMPARE_LESS_EQUAL);
-    l.replay(x);
+    drawn(false, &mut |l| {
+        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+        l.set_zbuffer(ZBUFFER_DISABLED);
+        l.depth_range(0.0, 0.0);
+        l.set_blending(BLEND_ONE, BLEND_ZERO);
+        l.set_zbuffer(ZBUFFER_TEST_ONLY);
+        l.set_zcompare(COMPARE_LESS);
+        l.set_zcompare(COMPARE_LESS_EQUAL);
+    });
     (s.draw_effects)(s.context);
-    let mut l = DrawList::unread(x.resources());
-    l.depth_range(0.0, 1.0);
-    l.set_alpha_testing(alpha_testing);
-    l.set_alpha_ref(alpha_ref);
-    l.replay(x);
+    drawn(false, &mut |l| {
+        l.depth_range(0.0, 1.0);
+        l.set_alpha_testing(alpha_testing);
+        l.set_alpha_ref(alpha_ref);
+    });
 }
 
 /// `EEROTerrain::CreateSkyModel`.
 pub fn ee_gfx_ro_terrain_create(
-    mut raster: &crate::gfx::raster::EeGfxRaster,
+    raster: &crate::gfx::raster::EeGfxRaster,
     media: &EeGfxTerrainMedia,
 ) -> EeGfxTerrainTextures {
-    let mut list = DrawList::unread(raster.resources());
-    let textures = create_sky_model(&mut list, media);
-    list.replay(&mut raster);
-    textures
+    raster.drawn(false, |l| create_sky_model(l, media))
 }
 
 /// `EEROTerrain::ReleaseSkyModels`.
@@ -308,18 +307,15 @@ pub fn ee_gfx_ro_terrain_release() {
 
 /// `EEROTerrain::FrameStarting`'s sky and clouds.
 pub fn ee_gfx_ro_terrain_frame(
-    mut raster: &crate::gfx::raster::EeGfxRaster,
+    raster: &crate::gfx::raster::EeGfxRaster,
     frame_facts: &EeGfxTerrainFrame,
 ) -> EeGfxTerrainFrameOut {
-    let mut list = DrawList::unread(raster.resources());
-    let out = frame(&mut list, frame_facts);
-    list.replay(&mut raster);
-    out
+    raster.drawn(false, |l| frame(l, frame_facts))
 }
 
 /// `EEROTerrain::RenderScene`.
-pub fn ee_gfx_ro_terrain_render(mut raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxTerrainScene) {
-    render_scene(&mut raster, scene);
+pub fn ee_gfx_ro_terrain_render(raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxTerrainScene) {
+    render_scene(scene, |draws, f| raster.drawn(draws, f));
 }
 
 // ---- the new renderer's sky (docs/progress/renderer-simplification-plan.md R3.1)
@@ -458,7 +454,6 @@ mod tests {
     use super::*;
     use crate::gfx::draw_list::DrawList;
     use crate::gfx::raster::LogRaster;
-    use crate::gfx::raster::Raster;
     use std::sync::Mutex;
 
     /// The media are one set of statics: one test at a time.
@@ -496,7 +491,7 @@ mod tests {
         let _ = {
             let mut l = DrawList::unread(x.resources());
             let o = create_sky_model(&mut l, &m);
-            l.replay(&mut x);
+            l.log_lines(&mut x);
             o
         };
         assert!(x.made_names().is_empty(), "no models: the sky meshes are made per frame");
@@ -530,7 +525,7 @@ mod tests {
         let out = {
             let mut l = DrawList::unread(x.resources());
             let o = frame(&mut l, &f);
-            l.replay(&mut x);
+            l.log_lines(&mut x);
             o
         };
         let sky = sky_frame(0.3, &SKY_COLORS, 100, 50);
@@ -543,14 +538,14 @@ mod tests {
         let _ = {
             let mut l = DrawList::unread(x.resources());
             let o = frame(&mut l, &f);
-            l.replay(&mut x);
+            l.log_lines(&mut x);
             o
         };
         assert_eq!(loads(&x), 1, "once");
         let space = {
             let mut l = DrawList::unread(x.resources());
             let o = frame(&mut l, &EeGfxTerrainFrame { space_map: true, ..f });
-            l.replay(&mut x);
+            l.log_lines(&mut x);
             o
         };
         assert_eq!(space.fog, c(0.0, 0.0, 0.0));
@@ -562,7 +557,7 @@ mod tests {
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
         let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
         let mut log = Vec::new();
-        render_scene(&mut x, &scene(&mut log));
+        render_scene(&scene(&mut log), |draws, f| x.drawn(draws, f));
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("sky") || c.starts_with("rear")).count(), 0);
         assert!(x.calls.contains(&"lighting SceneFog".to_string()));
         assert_eq!(x.calls[x.calls.len() - 2], "alphatest 1");

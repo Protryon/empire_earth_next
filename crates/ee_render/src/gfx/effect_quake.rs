@@ -1,7 +1,7 @@
 //! The earthquake's crack (kind 0x1a) whole in Rust on `EEE3DRust` (`EEE3DEarthquake`, 0xec6e4..0xed606, deleted): a
 //! strip model from one ground point towards another (`quake.rs`'s triangles and texture rows), its front growing at
 //! the speed that covers the length in the effect's duration, held 15 s, then closing. The model is made, filled and
-//! reshaped through the raster table (`create_model`, `store_mesh`, `set_vertex_point`); the record keeps its handle
+//! reshaped through a draw list (`create_model`, `store_mesh`, `set_vertex_point`); the record keeps its handle
 //! (`quake.model`, released by the C++ with the effect). The constructor's two points arrive in the record's
 //! `shot.path.start` and `shot.location` (`EEE3DRust`'s two-point constructor).
 //!

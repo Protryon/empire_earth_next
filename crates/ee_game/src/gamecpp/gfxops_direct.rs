@@ -433,7 +433,7 @@ mod imp {
         }
     }
 
-    /// A screen line of the effects' scene (`Raster::screen_line`: the marching order lines), drawn by the old
+    /// A screen line of the effects' scene (a draw list's `ScreenLine`: the marching order lines), drawn by the old
     /// UI's 2D lines in the 3D scene's render states.
     pub(crate) fn draw_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, op0: f32, op1: f32) -> i32 {
         crate::gamecpp::rast::rast().set_scene_states();
