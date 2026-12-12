@@ -14,7 +14,7 @@ use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
 use crate::lobbyctl::{ee_won_lobbyctl_of, EeWonLobbyCtlCall};
-use crate::lobbyevt::{self, EeWonLobbyEvtKind};
+use crate::lobbyevt::EeWonLobbyEvtKind;
 use crate::lobbyprv::{
     self, ee_won_lobbyprv_call, ee_won_lobbyprv_drop, ee_won_lobbyprv_get, ee_won_lobbyprv_set, EeWonLobbyPrvCall,
     EeWonLobbyPrvField, EeWonLobbyPrvOp, EE_WON_LOBBY_THROWN,
@@ -1651,33 +1651,6 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
     Some(match op {
         O::RootWidth => ee_won_gui::compmem::width(lobby_container() as isize) as isize,
         O::RootHeight => ee_won_gui::compmem::height(lobby_container() as isize) as isize,
-        O::BrowserShowTou => {
-            let sys = tou_path(0);
-            let game = tou_path(1);
-            if let Some(br) = ee_won_gui::browserobj::lookup(a) {
-                br.call(
-                    ee_won_gui::browserobj::EeWonBrowserCall::ShowFiles,
-                    sys.as_ptr() as isize,
-                    sys.len() as isize,
-                    game.as_ptr() as isize,
-                    game.len() as isize,
-                    0,
-                );
-            }
-            0
-        }
-        O::HttpDocType => {
-            let op_ptr = lobbyevt::shell_get(a, lobbyevt::EeWonLobbyEvtField::Op);
-            let h = host_of(op_ptr);
-            if h.is_null() {
-                0
-            } else {
-                // SAFETY: live `EeWonHostOp*`
-                unsafe {
-                    ee_won_net::hostop::ee_won_hostop_num(h, ee_won_net::httpdoc::EE_WON_HTTPDOC_TYPE, 0) as isize
-                }
-            }
-        }
         O::IdsClear => {
             if a != 0 {
                 // SAFETY: `a` is `&mut Vec<u32>` from `logicshell.rs::route_op(BadUserIds)`

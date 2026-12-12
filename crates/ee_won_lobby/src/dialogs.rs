@@ -44,6 +44,7 @@ pub(crate) fn lan_port_ok(port: i32, game_port: u16) -> bool {
 }
 
 /// `GetSelectedAddress`: the selected adapter's host, or the local host when none is selected.
+#[cfg(test)]
 pub(crate) fn selected_address(selected: Option<u32>, local_host: u32) -> u32 {
     selected.unwrap_or(local_host)
 }

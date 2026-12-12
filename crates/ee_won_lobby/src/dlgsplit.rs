@@ -90,6 +90,7 @@ pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWo
             out(Op::TitleFree, title, 0, 0);
             Some(0)
         }
+        #[cfg(test)]
         Op::AdapterAddDefault => {
             out(Op::AdapterInsertRow, a, 0, 0);
             out(Op::AdapterSetDefaultName, a, 0, 0);

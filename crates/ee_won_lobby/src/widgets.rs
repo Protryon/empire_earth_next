@@ -319,8 +319,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             Some(0)
         }
         DOp::TickCount => Some(ee_won_net::ops::tick() as isize),
-        // SAFETY: the op's row is a NetworkAdapterListItem (its record at EE_WON_ADAPTER_ITEM_AT)
-        DOp::AdapterHost => Some(unsafe { (*ee_won_gui::records::adapter_item(a)).mHost } as isize),
         // the credits' scrolling text (`((ScrollingTextComponent*)a)->Start()` ..: its Rust object)
         DOp::ScrollStart => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Start, 0, 0))),
         DOp::ScrollStop => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Stop, 0, 0))),
@@ -392,6 +390,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::ButtonSetCheck => {
             Some(zero(button(a)?.call(EeWonBtnCall::SetCheck, (b != 0) as isize, (c != 0) as isize, 0)))
         }
+        #[cfg(test)]
         DOp::ButtonSetControlId => {
             m::set_control_id(a, b as i32);
             Some(0)
@@ -406,9 +405,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::ListRewind => list_call(a, L::RewindSelections, 0, 0).map(|_| 0),
         DOp::ListHasMore => list_call(a, L::HasMoreSelections, 0, 0).map(|r| (r != 0) as isize),
         DOp::ListNextSel => list_call(a, L::GetNextSelection, 0, 0),
-        DOp::ListSetSel => list_call(a, L::SetSelItemAt, bi, (c != 0) as isize).map(|_| 0),
-        DOp::ListNumItems => list_call(a, L::NumItems, 0, 0).map(|r| r as i32 as isize),
-        DOp::ListGetSel => list_call(a, L::SelItem, 0, 0),
         _ => None,
     }
 }

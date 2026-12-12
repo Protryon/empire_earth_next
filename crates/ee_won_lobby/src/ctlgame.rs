@@ -10,7 +10,6 @@ use ee_won_gui::listobj::EeWonListCall as L;
 use ee_won_net::ipobj::EeWonIpAddr;
 
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
-use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbyevt::EeWonLobbyEvtKind as EK;
 use crate::lobbyids::*;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
@@ -107,31 +106,6 @@ fn fake_adapter(spec: &str) -> Option<(Vec<u8>, u32)> {
     let (name, address) = spec.rsplit_once(',')?;
     let ip: std::net::Ipv4Addr = address.trim().parse().ok()?;
     Some((name.trim().as_bytes().to_vec(), u32::from(ip)))
-}
-
-fn adapters<'a>(a: isize) -> &'a [(Vec<u8>, u32)] {
-    // SAFETY: a live list AdaptersGet made
-    unsafe { &*(a as *const Vec<(Vec<u8>, u32)>) }
-}
-
-/// `ee_won_multi_made_set_string(multi, row, column, &GUIString(text), NULL)` (`text` a text's data).
-fn row_text(multi: isize, row: isize, column: i32, text: isize) {
-    // SAFETY: the dialog's live list, a live text
-    unsafe {
-        ee_won_gui::compmade::ee_won_multi_made_set_string(
-            multi as *mut std::ffi::c_void,
-            row as i32,
-            column,
-            (&text as *const isize).cast(),
-            std::ptr::null_mut(),
-        )
-    };
-}
-
-/// [`row_text`] in the list's newest row (`NumItems() - 1`).
-fn last_row_text(multi: isize, column: i32, text: isize) {
-    let n = w::list_call(multi, L::NumItems, 0, 0).unwrap_or(0);
-    row_text(multi, n - 1, column, text);
 }
 
 /// `WONMenuAddItem(menu, GUIString(text), 0, 0, false)`: an unselectable title row of the text `t` (a text's data,
@@ -617,71 +591,6 @@ thread_local! {
     static FMT: std::cell::RefCell<([isize; 3], [isize; 3])> = const { std::cell::RefCell::new(([0; 3], [0; 3])) };
     /// The account event being filled (`sEELobbyEvent`, a `SmartPtr<LobbyEvent>`).
     static HELD_EVENT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-}
-
-/// The dialogs' host cases answered in Rust in the game.
-pub(crate) fn dlg_op(_dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Option<isize> {
-    if !is_real_game() {
-        return None;
-    }
-    Some(match op {
-        DOp::LocalHost => ee_won_net::ipobj::ee_won_ipaddr_local_host() as isize,
-        // ChooseNetworkAdapterDialog's adapters (WONLobbyPrv.cpp's LobbyDialogHost until R6 WON round 54): the list
-        // with details (a Rust list for the dialog's fill), its size, an adapter's handle and its name's length, its
-        // row, its name, address and the default and unknown names in the newest row, the list freed
-        DOp::AdaptersGet => Box::into_raw(Box::new(adapter_list())) as isize,
-        DOp::AdaptersCount => adapters(a).len() as isize,
-        DOp::AdapterHandle => adapters(a)[b as usize].1 as i32 as isize,
-        DOp::AdapterNameLength => {
-            let n = &adapters(a)[b as usize].0;
-            let t = narrow_held(n);
-            let l = lt::len(t);
-            lt::release(t);
-            l
-        }
-        DOp::AdapterInsertRow => {
-            let row = ee_won_gui::compmade::ee_won_adapter_row_new(b as i32) as isize;
-            w::list_call(a, L::InsertItem, row, -1)?;
-            0
-        }
-        DOp::AdapterSetName => {
-            let t = narrow_held(&adapters(b)[c as usize].0);
-            last_row_text(a, 0, t);
-            lt::release(t);
-            0
-        }
-        DOp::AdapterSetAddress => {
-            let mut ip = EeWonIpAddr::default();
-            ip.set_host_order(b as u32, 0);
-            let t = narrow_held(&ip.host_string(true));
-            last_row_text(a, 1, t);
-            lt::release(t);
-            0
-        }
-        DOp::AdapterSetUnknownName => {
-            last_row_text(a, 0, crate::resource::string_data(R::ChooseNetworkAdapterDialog_Unknown_String as usize));
-            0
-        }
-        DOp::AdapterSetDefaultName => {
-            row_text(a, 0, 0, crate::resource::string_data(R::ChooseNetworkAdapterDialog_Default_String as usize));
-            0
-        }
-        DOp::AdaptersFree => {
-            // SAFETY: a list AdaptersGet made, freed once
-            drop(unsafe { Box::from_raw(a as *mut Vec<(Vec<u8>, u32)>) });
-            0
-        }
-        // `ee_won_text_area_op(ee_won_browser_made_view(a), SetOffsets, 0, 0, 0)`: the browser's text to its top
-        DOp::BrowserTop => {
-            let v = ee_won_gui::compmade::ee_won_browser_made_view(a as *const std::ffi::c_void);
-            // SAFETY: the browser's live view
-            unsafe {
-                ee_won_gui::compmade::ee_won_text_area_op(v, ee_won_gui::compmade::EeWonTextAreaOp::SetOffsets, 0, 0, 0)
-            };
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// The options popups' host cases answered in Rust in the game (`popup` the C++ popup).
