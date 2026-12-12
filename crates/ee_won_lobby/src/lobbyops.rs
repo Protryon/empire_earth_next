@@ -221,6 +221,7 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         Op::KillFirewallTest => return logic_call(L::Init, LC::InitKillFirewall, 0, 0, 0).map(|_| 0),
         // the staging logic's: a client's leave, a kick from our game, the connection lost
         Op::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a as isize, 0).map(|_| 0),
+        #[cfg(test)]
         Op::KickClientFromLobby => return staging_call(SC::KickClient, 0, a as isize, 0).map(|_| 0),
         Op::LanGameDisconnected => return staging_call(SC::HandleDisconnect, 0, 0, 1).map(|_| 0),
         // the game's summary appended to the sink `b`, made by the game's model host (LanLogicHost.cpp's

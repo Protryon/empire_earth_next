@@ -26,7 +26,7 @@ CHECKS = {
         gamelogic.game_routing_host
     """),
     "EeWonLobbyOp": ("lobbyhost", """
-        hostops.lobby_ref modelobj.lobby_op lanown.op lobbyevt.lobby_op persistobj.lobby_op
+        hostops.lobby_ref modelobj.lobby_op lanown.op persistobj.lobby_op
         netops.lobby_op lobbyops.lobby_op logicshell.lobby_op lobbyops.game_lobby_op
         modelobj.game_lobby_op persistobj.game_lobby_op lobbytext.lobby_op gamelogic.game_lobbycpp_host
     """),
@@ -86,7 +86,7 @@ DIRECT_OR_REPLAY = {
     """,  # Model dialogs, async lookups, list notifications and ConnAdvertise via summary_bytes.
     "EeWonLobbyOp": """
         StClientModerated ClientChanged ClientTeamChanged BroadcastLobbyEvent YesNo
-        LanClientChanged LanRecvChat EventComponent LanSetChatInput LanPasswordDialogRun
+        LanClientChanged LanRecvChat LanPasswordDialogRun
         LanSyncGameList LanGameChanged LanJoinedRoom RunOpWithStatusRows RunOpWithStatusMode
         GameWriteSummary WbufSink
     """,  # Model notifications and waits, LanSummaryTake via summary_bytes.

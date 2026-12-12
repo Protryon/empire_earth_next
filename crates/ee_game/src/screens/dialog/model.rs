@@ -84,7 +84,9 @@ impl Model {
         let height = crate::screens::tk_direct::dlg_font16_height()
             * (1.0 / 768.0)
             * crate::screens::obj_direct::dlg_window_height();
-        if let Some(font) = ToolkitFont::new(Face::Sans, closest_px(ee_ui::float_to_long(height) as i64), false) {
+        if let Some(font) =
+            ToolkitFont::new(Face::Sans, closest_px(ee_base::plat_ui::rect::float_to_long(height) as i64), false)
+        {
             self.snapshot.message = font.wrap(&self.snapshot.message, 280.0 - 1.0 - 2.0 - 20.0).join("\n");
         }
     }

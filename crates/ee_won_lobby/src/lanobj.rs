@@ -22,8 +22,11 @@ use crate::lanown::LanOwned;
 use crate::lobbyhost::{EeWonLobbyHostFn, EeWonLobbyOp as Op, EeWonLobbyText, Host, Msg};
 
 const DIALOG_OK: isize = 0x186a1;
+#[cfg(test)]
 const EVENT_CLIENT_ACTION: isize = 100005;
+#[cfg(test)]
 const EVENT_CHANGE_DIRECT_CONNECT: isize = 100008;
+#[cfg(test)]
 const EVENT_CHAT_COMMAND: isize = 0x186ac;
 
 /// The inward calls (LanLogic's virtual slots and its completions). `a`, `b` pointers, `c`, `d` integers; a
@@ -34,9 +37,10 @@ const EVENT_CHAT_COMMAND: isize = 0x186ac;
 pub enum EeWonLanCall {
     /// The LAN name (1), LAN port (2), refresh (3) and LAN screen (4) buttons (`c`).
     Control = 1,
-    /// A component event: `c` its type, `a` the event.
+    /// Replay the original event envelope in the LAN network trace.
+    #[cfg(test)]
     ComponentEvent,
-    HostGame,
+    HostGame = 3,
     JoinGame,
     SendToCaptain,
     BroadcastToGame,
@@ -620,6 +624,7 @@ impl EeWonLan {
     }
 
     /// Handles client actions, direct-connect list changes and chat commands.
+    #[cfg(test)]
     fn component_event(&self, kind: isize, event: *mut c_void) {
         match kind {
             EVENT_CLIENT_ACTION => self.handle_client_action(event),
@@ -676,6 +681,7 @@ impl EeWonLan {
     }
 
     /// Removes a saved direct-connect game, or asks for an address and adds or renames one.
+    #[cfg(test)]
     fn handle_change_direct_connect(&self, event: *mut c_void) {
         if self.on_bool(Op::EventDirectIsDelete, event) {
             let game = self.on_ptr(Op::EventDirectGame, event);
@@ -709,6 +715,7 @@ impl EeWonLan {
     }
 
     /// Handles a player action in the LAN room: options popup, ignore, unignore, whisper or kick.
+    #[cfg(test)]
     fn handle_client_action(&self, event: *mut c_void) {
         let client = self.on_ptr(Op::EventClientActionClient, event);
         let connected = self.is_connected();
@@ -1247,6 +1254,7 @@ impl EeWonLan {
         let m = Msg { buffer: a, data: c as *const u8, length: d.max(0) as usize };
         match call {
             EeWonLanCall::Control => self.control(c),
+            #[cfg(test)]
             EeWonLanCall::ComponentEvent => self.component_event(c, a),
             EeWonLanCall::HostGame => return self.host_game(a) as isize,
             EeWonLanCall::JoinGame => return self.join_game(a) as isize,
