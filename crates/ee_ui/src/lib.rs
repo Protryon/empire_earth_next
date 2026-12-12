@@ -21,15 +21,7 @@ pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
 use ee_base::plat_ui::{layout, rect};
-#[cfg(test)]
-pub mod lle_control;
-#[cfg(test)]
-mod lle_cpp;
-#[cfg(test)]
-mod lle_form;
 pub mod lle_hosts;
-#[cfg(test)]
-mod lle_manager;
 pub(crate) mod manager;
 #[cfg(test)]
 pub(crate) mod manager_media;
