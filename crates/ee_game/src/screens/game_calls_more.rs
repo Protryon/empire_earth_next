@@ -1,11 +1,10 @@
 //! More of the screens' game calls (`ee_screenscpp_call`'s chain, `UI Events/EEScreens.cpp`) in Rust (UI lane
-//! round 7), as `game_calls.rs`: the hot keys', the chat form's, the main game form's, the diplomacy form's, the
+//! round 7), as `game_calls.rs`: the hot keys', the chat form's, the main game form's, the
 //! post-game summary's, the loading screen's and the civilization choice's cases that were
 //! more than one C++ statement, over the one-statement shims of [`Cpp`].
 
 use crate::screens::chat::EE_SCREENS_OP_CH_SEND_KEYS;
 use crate::screens::civ_choice::{EE_SCREENS_GAME_PDCS_CIVS, EE_SCREENS_GAME_PDCS_REQUEST};
-use crate::screens::diplomacy::{EE_SCREENS_OP_DS_FG, EE_SCREENS_OP_DS_UV};
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::screens::hot_keys::{EE_SCREENS_GAME_HK_CENTER, EE_SCREENS_GAME_HK_PLAYER_EVENT};
 use crate::screens::lobby_form::EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS;
@@ -18,10 +17,6 @@ use crate::screens::post_game::{
     EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, EE_SCREENS_GAME_PGS_REJOIN,
 };
 use crate::screens::splash::EE_SCREENS_GAME_SS_LOCK;
-
-fn f32_of(bits: u32) -> f32 {
-    f32::from_bits(bits)
-}
 
 /// `TMGetTimeOfDay`'s `TMTime` (month 0-based, day, year, hour, minute, second).
 #[repr(C)]
@@ -170,22 +165,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.formation_set_b5c(formation);
             c.selected_group_set_formation(formation);
             c.formation_dereference(formation);
-            0
-        }
-        // the diplomacy form's (diplomacy.rs)
-        EE_SCREENS_OP_DS_UV => {
-            // the bitmap's corners: top left (b, 0), top right (cc, 0), bottom right (b, d), bottom left (cc, d)
-            let (u0, u1, v) = (f32_of(b), f32_of(cc), f32_of(d));
-            c.bitmap_set_corners(form, a, u0, 0.0, u1, 0.0, u0, v, u1, v);
-            0
-        }
-        EE_SCREENS_OP_DS_FG => {
-            // a player's colour on a button's (cc) or a label's text
-            if cc != 0 {
-                c.button_text_player_colour(form, a, b);
-            } else {
-                c.label_text_player_colour(form, a, b);
-            }
             0
         }
         // the post-game summary's (post_game.rs)

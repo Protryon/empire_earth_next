@@ -34,7 +34,6 @@ use crate::screens::camera::{
 };
 use crate::screens::chat::*;
 use crate::screens::debug_sound::EE_SCREENS_OP_DSU_SLIDER;
-use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_DISABLE};
 use crate::screens::main_game_options::{
     EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
 };
@@ -230,10 +229,6 @@ fn combo_append(combo: Cpp, text: &[u8]) {
     direct::combo_call(combo, EeUiComboCall::Reopen, 0, 0);
 }
 
-fn floats(a: u32, b: u32, c: u32) -> [f32; 4] {
-    [f32::from_bits(a), f32::from_bits(b), f32::from_bits(c), 0.0]
-}
-
 fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
     if which != EE_SCREENS_TEXT_LIST_DATA {
         return None;
@@ -282,10 +277,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
     let r = match op {
         EE_SCREENS_OP_LIST_CLEAR => {
             list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_OP_DS_BG => {
-            direct::control_virtual(ctl(form, a), EeUiOp::PartSetBgColor, 0, 0, &mut floats(b, c, d));
             0
         }
         // ---- the manager's
@@ -388,10 +379,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         EE_SCREENS_OP_RADIO => button(ctl(form, a), EeUiButtonCall::RadioIsChecked, 0).min(1),
         EE_SCREENS_OP_CHECK_RADIO => {
             button(ctl(form, a), EeUiButtonCall::RadioCheck, 0);
-            0
-        }
-        EE_SCREENS_OP_DS_DISABLE => {
-            button(ctl(form, a), EeUiButtonCall::CheckSetDisabled, 1);
             0
         }
         // ---- the sliders'
