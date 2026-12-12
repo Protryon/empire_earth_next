@@ -1216,11 +1216,11 @@ fn pump_pass() {
         }
         let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
         let mut opened = Vec::new();
-        for &(screen, form) in &stack {
+        for &screen in &ids {
             if was.contains(&screen) && !(modal_changed && screen == ScreenId::ModalDialog) {
-                bridge::menus::poll_screen(screen, form);
+                bridge::menus::poll_screen(screen);
             } else {
-                opened.push(bridge::menus::read_opened(screen, form));
+                opened.push(bridge::menus::read_opened(screen));
             }
         }
         (stack, ids, top_form, was, opened, modal_changed)
@@ -1261,7 +1261,7 @@ fn pump_pass() {
         ee_base::plat_ui::frame::request_redraw();
     }
     let Some(&sender) = stack.last() else { return };
-    bridge::dispatch_actions(sender);
+    bridge::dispatch_actions(sender, || crate::gamecpp::with_world_read_lock(iced_stack).last().copied());
 }
 
 /// The toolkit id of `form` (0 for none).

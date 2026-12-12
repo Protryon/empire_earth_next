@@ -349,10 +349,16 @@ pub(crate) fn command_hot_key(slot: u32, down: bool) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_command(form: *mut core::ffi::c_void, control: u32, right_button: bool, shift: bool) {
+pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool) {
     let Some((target, mut last)) = super::mailbox::mailbox(|m| m.hud.command_input(control)) else { return };
     let previous = last;
-    crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);
+    crate::screens::status_button::dispatch_live_click(
+        crate::screens::ui_objects::main_game_form(),
+        target,
+        &mut last,
+        right_button,
+        shift,
+    );
     if last != previous {
         super::mailbox::mailbox(|m| m.hud.command_refused(control, last));
     }

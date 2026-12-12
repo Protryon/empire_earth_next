@@ -2,9 +2,6 @@
 //! (`run_menu_action`, lane P3-1).
 
 #[cfg(not(test))]
-use core::ffi::c_void;
-
-#[cfg(not(test))]
 use super::super::actions::MenuAction;
 #[cfg(not(test))]
 use super::super::mailbox::{mailbox, OpenedTexts};
@@ -22,9 +19,9 @@ use super::hud::read_hud_snapshot;
 #[cfg(not(test))]
 use super::setup::{read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot};
 
-/// Read the opening screen model. Only the scenario editor needs its world form.
+/// Read the opening screen model.
 #[cfg(not(test))]
-pub(crate) fn read_opened(screen: ScreenId, form: *mut c_void) -> OpenedTexts {
+pub(crate) fn read_opened(screen: ScreenId) -> OpenedTexts {
     let mut host = crate::screens::menus_ffi::Form::model();
     match screen {
         ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
@@ -90,7 +87,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: *mut c_void) -> OpenedTexts {
             OpenedTexts::Diplomacy(Box::new(snap))
         }
         ScreenId::ScenarioEditor => {
-            let snap = read_scenario_editor_snapshot(form);
+            let snap = read_scenario_editor_snapshot();
             OpenedTexts::ScenarioEditor(Box::new(snap))
         }
         ScreenId::CustomCampaign => {
@@ -109,13 +106,13 @@ pub(crate) fn read_opened(screen: ScreenId, form: *mut c_void) -> OpenedTexts {
             OpenedTexts::Splash(snap)
         }
         ScreenId::EditorSubscreens => {
-            let snap = read_editor_subscreens_snapshot(form);
+            let snap = read_editor_subscreens_snapshot();
             OpenedTexts::EditorSubscreens(Box::new(snap))
         }
         // model-backed: its controls are the model's
         ScreenId::CampaignEditor => OpenedTexts::CampaignEditor(Box::new(read_campaign_editor_snapshot())),
         ScreenId::EditorTriggers => {
-            let snap = read_editor_triggers_snapshot(form);
+            let snap = read_editor_triggers_snapshot();
             OpenedTexts::EditorTriggers(Box::new(snap))
         }
         ScreenId::LanLobby => {
@@ -140,7 +137,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: *mut c_void) -> OpenedTexts {
 
 /// A screen that stays up: its live state read again, handed to the graphics thread when it changed.
 #[cfg(not(test))]
-pub(crate) fn poll_screen(screen: ScreenId, form: *mut c_void) {
+pub(crate) fn poll_screen(screen: ScreenId) {
     if screen == ScreenId::RandomMap {
         let snap = read_random_map_snapshot();
         mailbox(|m| {
@@ -196,7 +193,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: *mut c_void) {
             }
         });
     } else if screen == ScreenId::ScenarioEditor {
-        let snap = read_scenario_editor_snapshot(form);
+        let snap = read_scenario_editor_snapshot();
         mailbox(|m| {
             if m.last_scenario_editor.as_ref() != Some(&snap) {
                 m.last_scenario_editor = Some(snap.clone());
@@ -236,7 +233,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: *mut c_void) {
             }
         });
     } else if screen == ScreenId::EditorSubscreens {
-        let snap = read_editor_subscreens_snapshot(form);
+        let snap = read_editor_subscreens_snapshot();
         mailbox(|m| {
             if m.last_editor_subscreens.as_ref() != Some(&snap) {
                 m.last_editor_subscreens = Some(snap.clone());
@@ -252,7 +249,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: *mut c_void) {
             }
         });
     } else if screen == ScreenId::EditorTriggers {
-        let snap = read_editor_triggers_snapshot(form);
+        let snap = read_editor_triggers_snapshot();
         mailbox(|m| {
             if m.last_editor_triggers.as_ref() != Some(&snap) {
                 m.last_editor_triggers = Some(snap.clone());
