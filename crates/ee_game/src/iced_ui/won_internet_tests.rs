@@ -1283,7 +1283,7 @@ fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
         ("won_login_lost_password", AccountHelp::Password, "Example"),
     ] {
         let open = Message::OpenAccountHelp(kind);
-        assert_eq!(click_key(&s, SIZE_1024, key), [open.clone()]);
+        assert_eq!(click_key(&s, SIZE_1024, key), std::slice::from_ref(&open));
         assert_eq!(s.update(open), [WonInternetAction::OpenAccountHelp(kind)]);
         assert!(click_key(&s, SIZE_1024, "won_account_help_submit").is_empty());
         s.update(Message::HelpInputChanged(kind, "a".into()));
