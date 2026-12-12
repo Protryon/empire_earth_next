@@ -1409,7 +1409,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             }
         }
     }
-    assert_eq!(screen_files, 30, "expected all 30 screen modules");
+    assert_eq!(screen_files, 32, "expected all 32 screen modules");
     for &id in &static_ids {
         host.resolve(id);
     }
