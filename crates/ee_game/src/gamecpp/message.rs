@@ -1462,12 +1462,8 @@ pub fn msg_player_act(i: &[i64], pl: P) {
                 0,
             );
         }
-        EE_NETMSG_PACT_UPDATE_HELP => {
-            let index = crate::gamecpp::records::world(world()).mCurrentPlayer as i64;
-            if prts(world_player(index)).mPlayerID == prts(pl).mPlayerID {
-                md::main_form_update_help();
-            }
-        }
+        // Iced refreshes the hovered command's cost with the next HUD snapshot.
+        EE_NETMSG_PACT_UPDATE_HELP => {}
         EE_NETMSG_PACT_PATROL_GROUP => {
             let unit = crate::gamecpp::gameops_direct::un_cast_complex(
                 crate::gamecpp::gameops_direct::world_unit(0, &[i[1]], &[]) as usize,

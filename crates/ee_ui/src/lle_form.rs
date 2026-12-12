@@ -15,10 +15,6 @@ const ERROR_OK: i32 = 0;
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
     Some(match h.op {
-        Op::FormHelpGet => {
-            c.form_help_clear();
-            c.control_help_string(h.pa()) as isize
-        }
         Op::FormHotKeySetEvent => {
             let (key, event) = (h.pa(), h.c as usize);
             match h.b {

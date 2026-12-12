@@ -169,7 +169,6 @@ pub(crate) fn new_hud(manager: usize, data: ee_ui::formobj::FormSpec) -> usize {
         );
         call.text.free();
         ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
-        rust.set_help_sink(crate::iced_ui::hud_model::record_help);
     }
     form as usize
 }

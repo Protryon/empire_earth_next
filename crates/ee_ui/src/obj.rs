@@ -171,6 +171,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     PartMouseMove = 50,
     /// Part `a`'s virtual `SetLocation(f[0], f[1])`.
+    #[cfg(test)]
     PartSetLocation = 52,
     /// Part `a`'s virtual `SetRectangle(f)`.
     #[cfg(test)]
@@ -317,6 +318,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     PollTimeLeft = 136,
     /// Poll `a`'s `SetTimeDelay(b)`.
+    #[cfg(test)]
     PollSetDelay = 137,
 
     // ---- the blinking button's fade (UIControl's members, the bitmaps')
@@ -465,6 +467,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCandidateRect = 228,
     /// *Pure*: label `a`'s `GetFitRectToText()`.
+    #[cfg(test)]
     FormLabelFit = 229,
     /// *Pure*: `UIManager::GetMouseWheel() != NULL`.
     FormMouseWheel = 230,
@@ -498,6 +501,7 @@ pub enum EeUiOp {
     /// Control `a`'s virtual `SetDirty(b != 0)`.
     FormCtlSetDirty = 245,
     /// Control `a`'s virtual `SetDisplayMode(b)`.
+    #[cfg(test)]
     FormCtlSetDisplayMode = 246,
     /// Control `a`'s virtual `HideControl()`.
     FormCtlHide = 247,
@@ -521,8 +525,10 @@ pub enum EeUiOp {
     /// Control `a`'s virtual `ReleaseCapturedKeyboard()`.
     FormCtlReleaseKeyboard = 256,
     /// Control `a`'s virtual `GetHelpString` into the host's help string (emptied first) -> its result.
+    #[cfg(test)]
     FormHelpGet = 257,
     /// Label `a`'s `SetText(the host's help string, true)`.
+    #[cfg(test)]
     FormHelpSetText = 258,
     /// `new UIHotKey(this, *hot key a)` -> the copy.
     FormHotKeyCopy = 266,
@@ -599,6 +605,7 @@ pub enum EeUiOp {
     FormMouseAsk = 295,
     /// The once-virtual `SetHelpTextPopupLocation()` (the goldens' test host only since LLE/UI round 10: the game
     /// dispatches by kind, formobj.rs EeUiForm::virt).
+    #[cfg(test)]
     FormVirtHelpLocation = 296,
     /// The once-virtual `DrawBackground(f)` -> its result (likewise).
     #[cfg(test)]
@@ -883,6 +890,7 @@ pub enum EeUiOp {
     /// The manager's `AddEventToTrigger(event a, the form, this)`.
     CtlAddEvent = 532,
     /// The string table's `GetString(b, *(UWideString*)a)`.
+    #[cfg(test)]
     CtlHelpString = 533,
     /// The virtual `TabbedTo()` (the direct path's, `direct.rs`; `ReleaseMouse`, `SetDisplayMode` and `SetBgOpacity`
     /// are its other virtuals on the record's host).

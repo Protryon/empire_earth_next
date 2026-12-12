@@ -34,6 +34,7 @@ pub const DB_HELP_TEXT_LABEL: u32 = 0x18;
 #[cfg(test)]
 pub const DB_MULTI_LINE_HELP_TEXT_LABEL: u32 = 0x19;
 /// `kToolTipShadowOffset`.
+#[cfg(test)]
 pub const TOOL_TIP_SHADOW_OFFSET: f32 = 3.0;
 /// `kFadeInRate`.
 pub const FADE_IN_RATE: f32 = 1.0 / 700.0;
@@ -50,6 +51,7 @@ pub fn intersects(a: &UiRect, b: &UiRect) -> bool {
 }
 
 /// `GERectangle::And(const GERectangle&)`: clipped in place; unchanged (and `false`) when they do not overlap.
+#[cfg(test)]
 pub fn and_in_place(r: &mut UiRect, other: &UiRect) -> bool {
     let overlap = !(r.left > other.right || r.right < other.left || r.top > other.bottom || r.bottom < other.top);
     if overlap {
@@ -93,6 +95,7 @@ pub(crate) fn help_popup_location(mouse: crate::rect::UiPoint, label: UiRect, fo
 }
 
 /// `GetToolTipShadowRectangle`: the rectangle moved 3 pixels right and down.
+#[cfg(test)]
 pub(crate) fn tool_tip_shadow(r: &UiRect) -> UiRect {
     UiRect::new(
         r.left + TOOL_TIP_SHADOW_OFFSET,
@@ -243,6 +246,7 @@ pub trait LifeHost {
     /// `mManager->ProcessAllEventsForForm(this)`.
     fn manager_process_events(&mut self);
     /// `UpdateHelpText(force)`.
+    #[cfg(test)]
     fn update_help_text(&mut self, force: bool);
     /// `SetTabbing(mTabbingOn)`.
     #[cfg(test)]
@@ -272,11 +276,14 @@ pub trait LifeHost {
     fn popup_draw_count(&self) -> u32;
     #[cfg(test)]
     fn set_popup_draw_count(&mut self, n: u32);
+    #[cfg(test)]
     fn help_label(&self) -> Handle;
     #[cfg(test)]
     fn set_help_label(&mut self, c: Handle);
+    #[cfg(test)]
     fn mouse_over(&self) -> Handle;
     /// `mDrawToolTipShadow`.
+    #[cfg(test)]
     fn draw_shadow(&self) -> bool;
 
     /// `mDatabaseControls.size()`, the record's table (`GetUIControlsTable(mTableIndex)`, NULL for none), its control.
@@ -334,6 +341,7 @@ pub trait LifeHost {
     fn ctl_index(&self, c: Handle) -> u32;
     fn ctl_copy_data(&mut self, c: Handle) -> i32;
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool);
+    #[cfg(test)]
     fn ctl_set_display_mode(&mut self, c: Handle, mode: u32);
     fn ctl_hide(&mut self, c: Handle);
     #[cfg(test)]
@@ -373,20 +381,21 @@ pub(crate) fn redraw_intersect_controls(h: &mut impl LifeHost, r: UiRect) {
 /// `SetPopup`: the old popup hidden and what it (and a tool tip's shadow) covered redrawn; the new one dirtied.
 pub(crate) fn set_popup(h: &mut impl LifeHost, control: Handle) {
     if !h.popup().is_null() {
-        let mut r = h.ctl_rect(h.popup());
+        let r = h.ctl_rect(h.popup());
+        #[cfg(test)]
+        let r = if h.popup() != control && h.popup() == h.help_label() && h.draw_shadow() {
+            let mut shadow = tool_tip_shadow(&h.ctl_rect(h.popup()));
+            h.manager_add_dirty(shadow);
+            and_in_place(&mut shadow, &h.ctl_rect(h.popup()));
+            shadow
+        } else {
+            r
+        };
         if control.is_null() {
-            if h.draw_shadow() && h.popup() == h.help_label() {
-                r = tool_tip_shadow(&h.ctl_rect(h.popup()));
-                h.manager_add_dirty(r);
-                and_in_place(&mut r, &h.ctl_rect(h.popup()));
-            }
             redraw_intersect_controls(h, r);
-        } else if h.popup() != control && h.popup() == h.help_label() {
-            if h.draw_shadow() {
-                r = tool_tip_shadow(&h.ctl_rect(h.popup()));
-                h.manager_add_dirty(r);
-                and_in_place(&mut r, &h.ctl_rect(h.popup()));
-            }
+        }
+        #[cfg(test)]
+        if !control.is_null() && h.popup() != control && h.popup() == h.help_label() {
             redraw_intersect_controls(h, r);
             let label = h.help_label();
             h.ctl_set_display_mode(label, HIDDEN);
@@ -461,6 +470,7 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
     }
     #[cfg(test)]
     h.age_dirty_rectangles();
+    #[cfg(test)]
     if !h.help_label().is_null() && !h.mouse_over().is_null() {
         h.update_help_text(false);
     }

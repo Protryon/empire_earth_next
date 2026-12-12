@@ -211,8 +211,6 @@ shims! {
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;
-    fn form_help_clear() = gecalls::form_help_clear;
-    fn control_help_string(control: usize) -> bool = gecalls::control_help_string;
     fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
     fn event_initialize(event: usize) = gecalls::event_initialize;
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
