@@ -227,8 +227,6 @@ fn upgrade(k: K, ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isi
         };
         return match s {
             S::CopyData if has(EE_SCREENS_UPV_COPY_DATA) => masked(EE_SCREENS_UPV_COPY_DATA),
-            S::DrawPolygons if has(EE_SCREENS_UPV_DRAW_POLYGONS) => masked(EE_SCREENS_UPV_DRAW_POLYGONS),
-            S::DrawText if has(EE_SCREENS_UPV_DRAW_TEXT) => masked(EE_SCREENS_UPV_DRAW_TEXT),
             S::MouseLButtonDown if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_L_DOWN, None),
             S::MouseLButtonUp if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_L_UP, None),
             S::MouseMove if has(EE_SCREENS_UPV_MOUSE) => bar(EE_SCREENS_UP_BAR_MOVE, Some([x, y])),
@@ -252,7 +250,6 @@ pub(crate) fn upgrade_own(ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> O
     };
     Some(match s {
         S::CopyData => upb::ee_screens_upb_copy_data(btn) as i32 as isize,
-        S::DrawText => upb::ee_screens_upb_draw_text(btn) as i32 as isize,
         S::GetHelpString => call(a as *mut c_void, false, None, |c| up::ee_screens_upgrade_help(c) as i64),
         S::ButtonDown => {
             upb::ee_screens_upb_button_down(btn);
@@ -316,7 +313,6 @@ fn status_button(r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isize, x:
         }
         S::GetHelpString => (member(EE_SCREENS_SB_DO_HELP, a as *mut c_void) != 0) as isize,
         S::MouseRButtonUp => member(EE_SCREENS_SB_DO_RIGHT_UP, core::ptr::null_mut()),
-        S::DrawText => sbt::ee_screens_sbt_draw_text(btn) as i32 as isize,
         S::MouseRButtonDown => sbm::ee_screens_sbm_right_down(btn) as i32 as isize,
         S::SetLocation => {
             sbt::ee_screens_sbt_set_location(btn, x, y);

@@ -100,12 +100,11 @@ fn the_members() {
          sbt_object_release(112)\nsbt_object_clear(112)"
     );
     let mut f = Fake::default();
-    draw_text(&mut f, BUTTON);
     hot_key_up(&mut f, BUTTON);
     set_location(&mut f, BUTTON, 10.0, 20.0);
     assert_eq!(
         f.calls(),
-        "sbt_show_count(112)\nsbt_base_draw_text(112)\nsbt_pressed(112)\nsbt_icon_at(112, 10.0, 20.0)\n\
+        "sbt_pressed(112)\nsbt_icon_at(112, 10.0, 20.0)\n\
          sbt_queue_at(112, 13.0, 21.0)\nsbt_base_set_location(112, 10.0, 20.0)"
     );
     let mut f = Fake::default();

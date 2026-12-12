@@ -31,7 +31,7 @@ use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
 use ee_ui::labelobj::EeUiLabelCall as L;
-use ee_ui::rect::{um_floor, UiRect};
+use ee_ui::rect::UiRect;
 use ee_ui::statusobj::EeUiStatusBarCall as S;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
@@ -60,18 +60,6 @@ fn ctl<R>(c: usize, default: R, read: impl FnOnce(&mut EeUiControlFields) -> R) 
 /// `GetRectangle()` (zeros for an unknown control).
 fn rect(c: usize) -> UiRect {
     ctl(c, UiRect::default(), |r| r.mRectangle)
-}
-
-/// `GetWidth()`: `UMFloor(GetRectangle().GetWidth() + 1.0f)` as an unsigned long.
-fn width(c: usize) -> u32 {
-    let r = rect(c);
-    um_floor(r.right - r.left + 1.0) as u32
-}
-
-/// `GetHeight()`: `UMFloor(bottom - top + 1.0f)` as an unsigned long.
-fn height(c: usize) -> u32 {
-    let r = rect(c);
-    um_floor(r.bottom - r.top + 1.0) as u32
 }
 
 /// `GetForm()`.
@@ -135,17 +123,6 @@ fn text_at(t: usize, x: f32, y: f32) {
         // SAFETY: a live text's location
         unsafe { *ee_ge_text_location(p) = Ge2DPoint { x, y } };
     }
-}
-
-/// `text->GetLocation()`, (0, 0) for none.
-fn text_location(t: usize) -> (f32, f32) {
-    let p = text(t);
-    if p.is_null() {
-        return (0.0, 0.0);
-    }
-    // SAFETY: a live text's location
-    let l = unsafe { *ee_ge_text_location(p) };
-    (l.x, l.y)
 }
 
 /// `text->SetFgColor(GEColor(red, green, blue))`.
@@ -280,9 +257,6 @@ fn sba_value(bar: usize, which: u32) -> usize {
 fn sba_bar(bar: usize) -> usize {
     sba!(bar, |r| r.mBar) as usize
 }
-fn sba_count(bar: usize) -> usize {
-    sba!(bar, |r| r.mCount) as usize
-}
 
 pub(crate) fn sba_border(bar: usize) -> f32 {
     border(bar) as f32
@@ -340,21 +314,6 @@ pub(crate) fn sba_value_white(bar: usize, which: u32) {
 pub(crate) fn sba_value_transparent(bar: usize, which: u32) {
     text_transparent(sba_value_text(bar, which));
 }
-pub(crate) fn sba_left(bar: usize) -> f32 {
-    rect(bar).left
-}
-pub(crate) fn sba_top(bar: usize) -> f32 {
-    rect(bar).top
-}
-pub(crate) fn sba_count_at(bar: usize, x: f32, y: f32) {
-    text_at(sba_count(bar), x, y);
-}
-pub(crate) fn sba_count_white(bar: usize) {
-    text_fg(sba_count(bar), [1.0, 1.0, 1.0]);
-}
-pub(crate) fn sba_count_transparent(bar: usize) {
-    text_transparent(sba_count(bar));
-}
 /// `SetBgColor(GEColor(0, 0, 0))`.
 pub(crate) fn sba_black(bar: usize) {
     direct::control_set_bg(ui(bar), true, [0.0; 4]);
@@ -373,56 +332,6 @@ pub(crate) fn sba_bar_copy_data(bar: usize) -> i64 {
 }
 pub(crate) fn sba_value_copy_data(bar: usize, which: u32) -> i64 {
     long(direct::label_call(ui(sba_value(bar, which)), L::CopyData, 0, 0))
-}
-pub(crate) fn sba_count_text(bar: usize, t: EeScreensShimText) {
-    text_set(sba_count(bar), t);
-}
-/// `UIButton::DrawPolygons()`.
-pub(crate) fn sba_button_draw_polygons(bar: usize) -> i64 {
-    long(direct::button_call(ui(bar), B::VirtDrawPolygons, 0, 0))
-}
-pub(crate) fn sba_bar_draw_polygons(bar: usize) -> i64 {
-    long(direct::status_call(ui(sba_bar(bar)), S::DrawPolygons, 0, 0, &mut [0.0; 4]))
-}
-/// `mIcon->DrawPolygons()` (the bitmap's slot by its kind).
-pub(crate) fn sba_icon_draw_polygons(bar: usize) -> i64 {
-    let icon = ui(sba!(bar, |r| r.mIcon) as usize);
-    ee_ui::ctlslots::slot_long(icon, ee_ui::controlobj::EeUiControlSlot::DrawPolygons) as i32 as i64
-}
-pub(crate) fn sba_value_draw_polygons(bar: usize, which: u32) -> i64 {
-    long(direct::label_call(ui(sba_value(bar, which)), L::DrawPolygons, 0, 0))
-}
-pub(crate) fn sba_count_x(bar: usize) -> f32 {
-    text_location(sba_count(bar)).0
-}
-pub(crate) fn sba_count_y(bar: usize) -> f32 {
-    text_location(sba_count(bar)).1
-}
-pub(crate) fn sba_width(bar: usize) -> f32 {
-    width(bar) as f32
-}
-pub(crate) fn sba_height(bar: usize) -> f32 {
-    height(bar) as f32
-}
-/// `UIControl::DrawTextA()`.
-pub(crate) fn sba_control_draw_text(bar: usize) -> i64 {
-    control_draw_text(bar)
-}
-pub(crate) fn sba_bar_draw_text(bar: usize) -> i64 {
-    long(direct::status_call(ui(sba_bar(bar)), S::DrawText, 0, 0, &mut [0.0; 4]))
-}
-pub(crate) fn sba_value_draw_text(bar: usize, which: u32) -> i64 {
-    long(direct::label_call(ui(sba_value(bar, which)), L::DrawText, 0, 0))
-}
-/// `mValue2->GetText(0).GetLength() > 0`.
-pub(crate) fn sba_value2_has_text(bar: usize) -> bool {
-    let line = direct::label_call(ui(sba_value(bar, 1)), L::Line, 0, 0).unwrap_or(0) as *const CppWide;
-    // SAFETY: the label's line (a UWideString it holds), or NULL
-    !line.is_null() && unsafe { (*(*line).rec).length } > 0
-}
-/// `GetForm()->DrawClippedText(GERectangle(left, top, right, bottom), mCount, this)`.
-pub(crate) fn sba_draw_count(bar: usize, left: f32, top: f32, right: f32, bottom: f32) -> i64 {
-    draw_clipped(form(bar), (left, top, right, bottom), sba_count(bar), bar) as i64
 }
 
 // ---- the attribute's (`ATT(attr)`, an EEUIFMGAttribute: an improvement button with its record)
@@ -460,27 +369,6 @@ pub(crate) fn att_base_copy_data(attr: usize) -> i64 {
 }
 pub(crate) fn att_level_text(attr: usize, t: EeScreensShimText) {
     text_set(att_text(attr), t);
-}
-pub(crate) fn att_text_x(attr: usize) -> f32 {
-    text_location(att_text(attr)).0
-}
-pub(crate) fn att_text_y(attr: usize) -> f32 {
-    text_location(att_text(attr)).1
-}
-pub(crate) fn att_height(attr: usize) -> u32 {
-    height(attr) as u32
-}
-pub(crate) fn att_width(attr: usize) -> u32 {
-    width(attr) as u32
-}
-/// `EEUIBUpgrade::DrawTextA()` (its Rust body).
-#[cfg(not(test))]
-pub(crate) fn att_base_draw_text(attr: usize) -> i64 {
-    crate::screens::hud_bodies_ffi::ee_screens_upb_draw_text(attr) as i32 as i64
-}
-/// `GetForm()->DrawClippedText(GERectangle(GE2DPoint(left, top), GE2DPoint(right, bottom)), mLevelText, this)`.
-pub(crate) fn att_draw_level(attr: usize, left: f32, top: f32, right: f32, bottom: f32) -> i64 {
-    draw_clipped(form(attr), (left, top, right, bottom), att_text(attr), attr) as i64
 }
 
 // ---- the portrait's (`PT(p)`, an EEUICPortrait: a Rust control with its record)
@@ -643,10 +531,6 @@ pub(crate) fn sbt_left(button: usize) -> f32 {
 pub(crate) fn sbt_top(button: usize) -> f32 {
     rect(button).top
 }
-/// `UIButton::DrawTextA()`.
-pub(crate) fn sbt_base_draw_text(button: usize) -> i64 {
-    long(direct::button_call(ui(button), B::DrawText, 0, 0))
-}
 /// `GetState() == kButtonStatePressed`.
 pub(crate) fn sbt_pressed(button: usize) -> bool {
     direct::button_call(ui(button), B::State, 0, 0).unwrap_or(0) as u32 == BUTTON_PRESSED
@@ -727,10 +611,6 @@ pub(crate) fn upb_bg_opacity(button: usize, opacity: f32) {
 /// `UIButton::CopyData()`.
 pub(crate) fn upb_base_copy_data(button: usize) -> i64 {
     long(direct::button_call(ui(button), B::VirtCopyData, 0, 0))
-}
-/// `UIButton::DrawTextA()`.
-pub(crate) fn upb_base_draw_text(button: usize) -> i64 {
-    long(direct::button_call(ui(button), B::DrawText, 0, 0))
 }
 /// The cost label's virtual `SetDirty(true)`.
 pub(crate) fn upb_label_set_dirty(label: usize) {
@@ -1275,17 +1155,6 @@ pub(crate) fn cu_model_dereference(cu: usize) {
 pub(crate) fn pt_bitmap_release(p: usize) {
     ref_release(with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mPortrait) as usize)
 }
-/// The status bar's two bitmaps.
-pub(crate) fn sba_bitmap140_dereference(bar: usize) {
-    ref_release(
-        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap140) as usize
-    )
-}
-pub(crate) fn sba_bitmap144_dereference(bar: usize) {
-    ref_release(
-        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap144) as usize
-    )
-}
 /// The status button's icon and dither bitmaps.
 pub(crate) fn sbt_icon_dereference(button: usize) {
     ref_release(with_rec!(button, StatusButtonObjects, SboF, |r| r.mIcon) as usize)
@@ -1382,21 +1251,6 @@ mod round13 {
     }
     pub(crate) fn pt_delete_text(p: usize) {
         text_delete(pt_text_of(p));
-    }
-    pub(crate) fn sba_bitmap140_new(bar: usize) {
-        let b = bitmap_new();
-        with_rec!(bar, StatusBar, SbaF, |r| r.mBitmap140 = b as *mut c_void);
-    }
-    pub(crate) fn sba_bitmap144_new(bar: usize) {
-        let b = bitmap_new();
-        with_rec!(bar, StatusBar, SbaF, |r| r.mBitmap144 = b as *mut c_void);
-    }
-    pub(crate) fn sba_count_new(bar: usize, font: usize) {
-        let t = text_new(font);
-        with_rec!(bar, StatusBar, SbaF, |r| r.mCount = t as *mut c_void);
-    }
-    pub(crate) fn sba_count_delete(bar: usize) {
-        text_delete(sba_count(bar));
     }
     pub(crate) fn att_new_text(attr: usize, font: usize) -> usize {
         let t = text_new(font);

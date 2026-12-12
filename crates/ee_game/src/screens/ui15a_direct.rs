@@ -2713,15 +2713,6 @@ pub(crate) fn sbt_object_face_icon(call: usize) {
     sbt_object_icon(call, true);
 }
 
-pub(crate) fn sbt_draw_count(button: usize) {
-    let form = crate::screens::uit_direct::sh_control_form(button);
-    let r = direct::with_fields(button as Cpp, |f| f.mRectangle).unwrap_or_default();
-    let queue = with_rec!(button, StatusButtonObjects, crate::screens::hud_fields::EeScreensStatusButtonObjects, |f| f
-        .mBuildQueue);
-    let mut f = [r.bottom, r.left, r.right, r.top];
-    direct::form_call_f(form, ee_ui::formobj::EeUiFormCall::DrawClippedText, queue as isize, button as isize, &mut f);
-}
-
 pub(crate) fn sbt_normal_bitmap(button: usize, manager: usize, table: usize) -> usize {
     let r = direct::with_fields(button as Cpp, |f| f.mRectangle).unwrap_or_default();
     let gr = ee_base::math::types::GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
