@@ -124,10 +124,6 @@ pub const EE_SCREENS_SEOB_HAS_STATE_CHECK: u32 = 0x850;
 pub const EE_SCREENS_SEOB_SELECTED_BY_CHECK: u32 = 0x852;
 pub const EE_SCREENS_SEOB_SELECT_UNITS: u32 = 0x855;
 
-/// The trigger screens' combo box classes (`EE_SCREENS_SEPL_LIST_COMBO`'s extra[0]).
-pub const EE_SCREENS_SEPL_COMBO_SCENARIO: i32 = 3;
-pub const EE_SCREENS_SEPL_COMBO_LINES_NONE: i32 = 0;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ObjectMode {
     #[default]

@@ -1,19 +1,10 @@
-//! The live adapter of the trigger tab's composed host ops (`editor_trigx.rs`): the C++ statement hosts by range
-//! (`ee_screenscpp_seetx` .. `_searx`), the toolkit's calls (`EE_SCREENS_TRGX_R_*`) answered in Rust through
-//! `ee_ui::direct`, the hosts' entries (an op composed, else `None` for the C++ host's) and the `extern "C"` the
-//! C++ still calls (the place fills, the two sorts' comparisons, `EESETriggerJump`).
+//! Live trigger editor actions, scenario records, sorting and navigation.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
 
-use ee_ui::comboobj::EeUiComboCall;
-use ee_ui::controlobj::EeUiControlCall;
-use ee_ui::direct::{self, Cpp};
-use ee_ui::obj::EeUiOp;
-
-use crate::screens::editor_direct::combo_append;
 use crate::screens::editor_trigx::{self as trgx, *};
-use crate::screens::hud_direct::{label_set_text, resource_string};
+use crate::screens::hud_direct::resource_string;
 
 /// The `n` bytes at `p`.
 ///
@@ -411,15 +402,10 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 
 /// One statement of the family: a toolkit call answered here, else its file's C++ statement host.
 fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    let c = p[0] as Cpp;
     // SAFETY: the statements' contract (editor_trigx.rs): live controls and objects, p1 i0 bytes of a text, p2 the
     // out word or a buffer of i3 bytes
     unsafe {
         match op {
-            EE_SCREENS_TRGX_R_LABEL_SET_TEXT => {
-                label_set_text(c, &bytes(p[1], i[0]));
-                0
-            }
             EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT => {
                 crate::screens::editor_form_ffi::set_trigger_text(i[1] != 0, &bytes(p[1], i[0]));
                 0
@@ -429,34 +415,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             }
             EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION => {
                 out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.description)
-            }
-            EE_SCREENS_TRGX_R_COMBO_TEXT => {
-                let label = direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp;
-                out(p, i, &crate::screens::hud_direct::label_text(label))
-            }
-            EE_SCREENS_TRGX_R_COMBO_APPEND => {
-                combo_append(c, &bytes(p[1], i[0]));
-                0
-            }
-            EE_SCREENS_TRGX_R_COMBO_CLEAR => {
-                direct::combo_call(c, EeUiComboCall::DeleteAllEntries, 0, 0);
-                0
-            }
-            EE_SCREENS_TRGX_R_COMBO_SELECT => {
-                direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as u32 as isize, 0);
-                0
-            }
-            EE_SCREENS_TRGX_R_TRIGGER_EVENT => {
-                let e = direct::control_call(c, EeUiControlCall::TriggerEvent, i[0] as u32 as isize, 0);
-                found(p, e as usize)
-            }
-            EE_SCREENS_TRGX_R_SET_TRIGGER => {
-                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-                0
-            }
-            EE_SCREENS_TRGX_R_EVENT_CALL => {
-                direct::control_virtual(c, EeUiOp::FormEventCall, p[1] as isize, i[0] as isize, &mut [0.0; 4]);
-                0
             }
             EE_SCREENS_TRGX_R_STRING => match resource_string(i[0] as u32 as i64) {
                 Some(t) => out(p, i, t),

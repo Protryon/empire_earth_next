@@ -986,21 +986,11 @@ fn se_player_call(what: u32, a: u32, b: u32) {
     }
 }
 
-fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab {
-    se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS).cast()
-}
-
 /// Editor and in-game shell operations.
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     unsafe {
         use crate::screens::editor_form_ffi;
-        use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
-        use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
-        use crate::screens::shells::{
-            EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH,
-            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
-        };
         use crate::screens::shells_paint::{
             EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
             EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
@@ -1008,9 +998,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         };
         let ctl = c as Cpp;
         Some(match op {
-            EE_SCREENS_SH_SELECTION_INDEX => {
-                direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::Selection, 0, 0).unwrap_or(0) as u32 as i64
-            }
             EE_SCREENS_SH_CLOSE_FORM => {
                 ui_close_form(a as Cpp);
                 0
@@ -1051,37 +1038,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                         Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0));
                     p as i64
                 }
-            }
-            EE_SCREENS_SH_TRIGGER_REFRESH => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(
-                        se_trigger_tab(),
-                        a as i32 as u32,
-                        EE_SCREENS_SETS_SCREEN_REFRESH,
-                        0.0,
-                        0.0,
-                    );
-                }
-                0
-            }
-            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_call(
-                        se_trigger_tab(),
-                        EE_SCREENS_SETS_REFRESH_SCREEN,
-                        0,
-                        0.0,
-                        0.0,
-                        core::ptr::null_mut(),
-                    );
-                }
-                0
-            }
-            EE_SCREENS_SH_TRIGGER_JUMP => {
-                crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(a as u32, b as u32);
-                0
             }
             _ => return None,
         })

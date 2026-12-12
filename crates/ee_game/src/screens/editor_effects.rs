@@ -151,10 +151,6 @@ pub const EE_SCREENS_SEET_TS_HIDE_TEXT: i32 = 0;
 pub const EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT: i32 = 1;
 pub const EE_SCREENS_SEET_TS_SHOW_TEXT: i32 = 2;
 
-/// The events (`EE_SCREENS_SEET_OP_EVENT_NEW`): a screen event (`EECreateScreenEvent(i1)`), an `EESEERust(i1)`,
-/// an `EESEENewUseObjectArea(label i1, scenario combo box i2, radio i3)`, an
-/// `EESEENewObjects(i1, p1 the effect types, the controls)`.
-pub const EE_SCREENS_SEET_EV_SCREEN: i32 = 1;
 pub const EE_SCREENS_SEET_EV_OBJECTS: i32 = 6;
 
 /// The effect's texts: its name, new name, message, file name, description.

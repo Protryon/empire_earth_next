@@ -30,17 +30,6 @@ fn ctx(h: &Rec) -> Ctx<'_> {
     Ctx { ctl: core::ptr::null_mut(), host: h }
 }
 
-const BASE: u32 = EE_SCREENS_SH_BASE;
-
-#[test]
-fn every_kind_is_made_with_its_class_name() {
-    let names = [(EE_SCREENS_SK_SCENARIO_COMBO, "EESETSEScenarioComboBox")];
-    for (k, n) in names {
-        assert_eq!(make_kind(k, &[]).unwrap().name().to_str().unwrap(), n);
-    }
-    assert!(make_kind(0, &[]).is_none());
-}
-
 #[test]
 fn the_player_list_maps_lines_and_players() {
     let k = PlayerList { flags: 0x83, count: 4 };
@@ -60,35 +49,6 @@ fn the_player_list_maps_lines_and_players() {
     assert_eq!(label(2), b"Player 1");
     assert_eq!(label(5), b"Player 4");
     assert!(label(6).is_empty());
-}
-
-#[test]
-fn the_scenario_combo_refreshes_its_screen_and_jumps() {
-    let h = Rec::new(&[(EE_SCREENS_SH_SELECTION_INDEX, 3)]);
-    let k = make_kind(EE_SCREENS_SK_SCENARIO_COMBO, &[2, 3]).unwrap();
-    let mut f = [0.0; 4];
-    k.virt(&ctx(&h), EE_SCREENS_SV_CHANGE_SELECTION, 0, 0, &mut f);
-    k.op(&ctx(&h), EE_SCREENS_SKOP_SET_MODE, 4, 0, &mut f);
-    k.virt(&ctx(&h), EE_SCREENS_SV_MOUSE_R_UP, 0, 0, &mut f);
-    assert_eq!(
-        h.ops(),
-        vec![
-            (BASE + EE_SCREENS_SV_CHANGE_SELECTION, 0, 0),
-            (EE_SCREENS_SH_TRIGGER_REFRESH, 2, 0),
-            (EE_SCREENS_SH_SELECTION_INDEX, 0, 0),
-            (EE_SCREENS_SH_TRIGGER_JUMP, 4, 3),
-        ]
-    );
-    // a screen out of 0..4 refreshes nothing
-    let h = Rec::new(&[]);
-    make_kind(EE_SCREENS_SK_SCENARIO_COMBO, &[-1, 3]).unwrap().virt(
-        &ctx(&h),
-        EE_SCREENS_SV_CHANGE_SELECTION,
-        0,
-        0,
-        &mut f,
-    );
-    assert_eq!(h.ops(), vec![(BASE + EE_SCREENS_SV_CHANGE_SELECTION, 0, 0)]);
 }
 
 #[test]

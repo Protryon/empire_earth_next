@@ -114,21 +114,13 @@ fn ctl(text: u32, string: u32, number: i32, extra1: i32) -> EeScreensSeplCtl {
 }
 
 #[test]
-fn prestep_sets_the_text_and_the_lines() {
+fn prestep_sets_the_text() {
     use crate::screens::editor_sepl::*;
     assert!(needs_prestep(EE_SCREENS_SEPX_MAKE_LABEL) && !needs_prestep(EE_SCREENS_SEPX_MAKE_LIST_EFFECT));
     // a label's text: "%s %ld" of the string and the number
     let mut r = Rec::default();
     let c = ctl(EE_SCREENS_SEPL_TEXT_STRING_NUMBER, EE_SCREENS_SEPX_IDS_NONE as u32, 7, 0);
-    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_LABEL, &c));
+    r.run(|x| prestep(x, &c));
     let none = resource_string(EE_SCREENS_SEPX_IDS_NONE).unwrap();
     assert_eq!(r.texts, [(EE_SCREENS_SEPX_SET_TEXT, [none, b" 7"].concat())]);
-    // the pending lines taken
-    let mut r = Rec::default();
-    let c = ctl(0, 0, 0, crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING);
-    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO, &c));
-    assert_eq!(
-        r.names(),
-        [EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR]
-    );
 }

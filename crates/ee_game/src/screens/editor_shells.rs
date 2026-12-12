@@ -1,4 +1,4 @@
-//! Editor controls still owned by the toolkit, including labels, combos, lists and paint areas.
+//! Shared control construction for the remaining editor widgets.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::cell::RefCell;
@@ -11,17 +11,12 @@ use ee_ui::rect::UiRect;
 
 use crate::screens::editor_players::*;
 use crate::screens::editor_sepl::*;
-use crate::screens::editor_seplx::{
-    EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR,
-    EE_SCREENS_SEPX_PENDING_PUSH, EE_SCREENS_SEPX_SET_TEXT,
-};
+use crate::screens::editor_seplx::EE_SCREENS_SEPX_SET_TEXT;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
 pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
 /// `EEUIShell::Base`.
-pub(crate) const COMBO: u32 = 3;
 pub(crate) const LIST: u32 = 4;
 pub(crate) const CONTROL: u32 = 7;
 
@@ -75,11 +70,8 @@ pub(crate) fn sepl_font(font: u32) -> usize {
 }
 
 thread_local! {
-    /// The maker's text (`EE_SCREENS_SEPX_SET_TEXT`), the lines of its next combo box (`_LINES_*`) and the pending
-    /// lines (`_PENDING_*`).
+/// Text for the next control.
     static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    static LINES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
-    static PENDING: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The shared maker's statements answered in Rust (were `ee_screenscpp_sepx` cases): the controls it makes on the
@@ -89,14 +81,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     let text_in = || unsafe { core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize) }.to_vec();
     match op {
         EE_SCREENS_SEPX_SET_TEXT => TEXT.with(|t| *t.borrow_mut() = text_in()),
-        EE_SCREENS_SEPX_LINES_CLEAR => LINES.with(|l| l.borrow_mut().clear()),
-        EE_SCREENS_SEPX_LINES_TAKE_PENDING => {
-            LINES.with(|l| PENDING.with(|q| core::mem::swap(&mut *l.borrow_mut(), &mut *q.borrow_mut())))
-        }
-        EE_SCREENS_SEPX_PENDING_CLEAR => PENDING.with(|l| l.borrow_mut().clear()),
-        EE_SCREENS_SEPX_PENDING_PUSH => PENDING.with(|l| l.borrow_mut().push(text_in())),
         _ => {
-            if let Some(r) = set(op, p, i, f).or_else(|| make(op, p, i, f).map(|c| out(i, c))) {
+            if let Some(r) = set(op, p, i, f).or_else(|| make(op, p, f).map(|c| out(i, c))) {
                 return Some(r);
             }
             return crate::screens::editor_sefmx_direct::sepx(op, p, i)
@@ -108,7 +94,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 
 /// The maker's settings on the made control p2 (were `ee_screenscpp_sepx` cases; the record p0, the form p1).
 fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use ee_ui::comboobj::EeUiComboCall as C;
     use ee_ui::labelobj::EeUiLabelCall as L;
     let h = p[2] as Cpp;
     let bg = |c: Cpp| direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]);
@@ -117,20 +102,7 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
             direct::label_call(h, L::SetAlignment, i[0] as u32 as isize, 0);
         }
         EE_SCREENS_SEPX_BG => bg(h),
-        EE_SCREENS_SEPX_COLOR_LABEL | EE_SCREENS_SEPX_COLOR_COMBO => {
-            let target = match op {
-                EE_SCREENS_SEPX_COLOR_COMBO => direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp,
-                _ => h,
-            };
-            crate::screens::editor_seunx::set_control_color(target, i[0] as u32);
-        }
-        EE_SCREENS_SEPX_COMBO_TEXT_BG => bg(direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp),
-        EE_SCREENS_SEPX_COMBO_SELECT => {
-            direct::combo_call(h, C::SetCurrentSelection, i[0] as u32 as isize, 0);
-        }
-        EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY => {
-            direct::combo_call(h, C::SetListBoxAlwaysDirty, 1, 0);
-        }
+        EE_SCREENS_SEPX_COLOR_LABEL => crate::screens::editor_seunx::set_control_color(h, i[0] as u32),
         EE_SCREENS_SEPX_LIST_SCROLL_BG => {
             if let Some(l) = direct::list(h) {
                 let mut v = [f[0], 0.0, 0.0, 0.0];
@@ -156,7 +128,7 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 }
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
-fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
+fn make(op: u32, p: [usize; 3], f: &[f32; 4]) -> Option<usize> {
     if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_EFFECT).contains(&op) {
         return None;
     }
@@ -165,28 +137,16 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
     let form = p[1];
     let font = sepl_font(c.font);
     let text = TEXT.with(|t| t.borrow().clone());
-    let lines = || LINES.with(|l| l.borrow().clone());
     let m = |border: u32| {
         let mut m = args(c.id, form, c.index, border, *f);
         m.font = font as isize;
         m
     };
-    let combo = |border: u32, list_height: i32, max_chars: i32| {
-        let mut m = m(border);
-        (m.style, m.list_height, m.max_chars) = (1, list_height, max_chars);
-        m
-    };
-    let table = |c: &EeScreensSeplCtl| combo(c.extra[2] as u32, c.list_height as i32, c.max_chars as i32);
     Some(match op {
         EE_SCREENS_SEPX_MAKE_LABEL => {
             let mut m = m(c.extra[0] as u32);
             m.style = 0;
             label(m, &text)
-        }
-        EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), &[]),
-        EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
-            let a = [c.number as i64, c.string as u32 as i64];
-            shell(COMBO, i[0] as u32, &a, &table(&c), &lines())
         }
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);

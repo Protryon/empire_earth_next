@@ -1,6 +1,6 @@
 //! The generic C++ shells' kinds (UI cluster round 3): the game's control classes whose C++ classes are gone.
 //!
-//! Each remaining combo, list or paint control can hold a
+//! Each remaining list or paint control can hold a
 //! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
 //! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
 //! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's
@@ -10,7 +10,6 @@
 //! A host call can come back into the same shell (a base `ButtonUp` fires an event that reads the control): the
 //! kinds are used through `&self` only, their state is `Cell`s.
 
-use core::cell::Cell;
 use core::ffi::{c_void, CStr};
 
 /// A C++ control (`UIControl*`).
@@ -70,22 +69,6 @@ pub const EE_SCREENS_SV_CLOSE: u32 = 31;
 pub const EE_SCREENS_SV_OPEN: u32 = 32;
 pub const EE_SCREENS_SV_SET_RECTANGLE: u32 = 33;
 
-const fn bit(v: u32) -> u64 {
-    1 << v
-}
-
-// ---- the kinds (one per deleted C++ class; `EEUIShell::KindName` keeps the class's name)
-
-/// `EESETSEScenarioComboBox` (a combo box; args: the screen, the mode).
-pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
-
-// ---- the kinds' ops (`EEUIShell::Op`: a deleted class's own methods)
-
-/// `EESETSEScenarioComboBox::mMode = a`.
-pub const EE_SCREENS_SKOP_SET_MODE: u32 = 4;
-/// `EESETSEScenarioComboBox::mMode`.
-pub const EE_SCREENS_SKOP_MODE: u32 = 9;
-
 // ---- the host's ops (`ee_screenscpp_shell(control, op, a, b, f)`)
 
 /// `EE_SCREENS_SH_BASE + v`: the base class's virtual `v` (`EE_SCREENS_SV_*`) on the shell.
@@ -96,8 +79,6 @@ pub const EE_SCREENS_SH_FORM_BASE: u32 = 0x200;
 pub const EE_SCREENS_SH_FORM_SELF: u32 = 0xff;
 /// `SetBgColor(GEColor(f[0], f[1], f[2]))`.
 pub const EE_SCREENS_SH_BG_COLOR: u32 = 2;
-/// A combo box's `GetSelectionIndex()`.
-pub const EE_SCREENS_SH_SELECTION_INDEX: u32 = 8;
 /// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
 pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
 /// `gUserInterface->CloseForm(a)`.
@@ -109,15 +90,6 @@ pub const EE_SCREENS_SH_RELEASE_MOUSE: u32 = 14;
 pub const EE_SCREENS_SH_FIRE: u32 = 15;
 /// `GetId()`.
 pub const EE_SCREENS_SH_ID: u32 = 19;
-/// The trigger screen's sub-screen `a`: `RefreshControls()`.
-pub const EE_SCREENS_SH_TRIGGER_REFRESH: u32 = 0x40;
-/// The trigger screen's `RefreshScreen()`.
-pub const EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: u32 = 0x41;
-/// `EESETriggerJump(a, b)` (the jump to the entry of kind `a`, line `b`).
-pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
-/// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
-const SCREEN_AREA: i64 = 4;
-
 /// The shells' calls out: one op of `ee_screenscpp_shell` on the control `ctl`.
 pub trait ShellHost {
     /// The active sculpting tool and its signed paint level, read together.
@@ -197,65 +169,9 @@ pub struct EeScreensShell {
     pub kind: Box<dyn Kind>,
 }
 
-fn arg(args: &[i64], i: usize) -> i64 {
-    args.get(i).copied().unwrap_or(0)
-}
-
-/// The kind `kind` made with the constructor's arguments `args`; `None` for an unknown kind.
 pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
-    Some(match kind {
-        EE_SCREENS_SK_SCENARIO_COMBO => {
-            Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
-        }
-        _ => return crate::screens::shells_paint::make(kind, args),
-    })
+    crate::screens::shells_paint::make(kind, args)
 }
-
-// ---- the kinds
-
-/// `EESETSEScenarioComboBox`: a trigger screen's list of the scenario's entries (triggers, conditions, effects,
-/// objects, areas); a changed selection refreshes its screen, a right click jumps to the entry.
-struct ScenarioCombo {
-    /// `mScreen` (a signed `long`).
-    screen: i32,
-    /// `mMode`.
-    mode: Cell<u32>,
-}
-
-impl Kind for ScenarioCombo {
-    fn name(&self) -> &'static CStr {
-        c"EESETSEScenarioComboBox"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_SELECTION) | bit(EE_SCREENS_SV_MOUSE_R_UP)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        match v {
-            EE_SCREENS_SV_CHANGE_SELECTION => {
-                c.base(v, a, b, f);
-                if (0..=SCREEN_AREA as i32).contains(&self.screen) {
-                    c.call(EE_SCREENS_SH_TRIGGER_REFRESH, i64::from(self.screen), 0);
-                }
-                0
-            }
-            EE_SCREENS_SV_MOUSE_R_UP => {
-                let selection = c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0);
-                c.call(EE_SCREENS_SH_TRIGGER_JUMP, i64::from(self.mode.get()), selection);
-                0
-            }
-            _ => c.base(v, a, b, f),
-        }
-    }
-    fn op(&self, _c: &Ctx, op: u32, a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        match op {
-            EE_SCREENS_SKOP_SET_MODE => self.mode.set(a as u32),
-            EE_SCREENS_SKOP_MODE => return i64::from(self.mode.get()),
-            _ => {}
-        }
-        0
-    }
-}
-
 /// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`, editor_ids.rs)
 /// and their strings (`IDS_TRIGGER_PLAYER_WORLD`, `IDS_ANY_HUMAN`, `IDS_ANY_COMPUTER`, `IDS_ALL_HUMAN`,
 /// `IDS_ALL_COMPUTER`, `IDS_ANY_PLAYER`, `IDS_ANY_EXCLUDE_WORLD`).
