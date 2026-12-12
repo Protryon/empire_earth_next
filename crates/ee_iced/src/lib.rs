@@ -17,6 +17,7 @@ pub mod editor;
 pub mod events;
 pub mod font_audit;
 pub mod golden;
+pub mod graph;
 pub mod hud_widgets;
 pub mod overlay;
 pub mod placed_text;

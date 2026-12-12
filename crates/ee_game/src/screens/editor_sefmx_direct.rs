@@ -939,7 +939,7 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::editor_tabsx::*;
     use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxFields;
     use crate::screens::main_form_fields::{ee_screens_status_box_init, ee_screens_status_box_set_controls};
-    use ee_ui::layout::{Edge, Layout};
+    use ee_base::plat_ui::layout::{Edge, Layout};
     let status = || ptr::<BoxFields>(p[0]);
     let layout = || ptr::<Layout>(p[2]);
     // `SetLeft(0, f0)`, `SetRight(0, f0)`, `SetTop(3, f0)`, `SetBottom(3, f0)`: an edge's offset type and offset

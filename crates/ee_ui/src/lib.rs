@@ -34,26 +34,19 @@ pub mod editobj;
 pub(crate) mod entity_group;
 pub(crate) mod event;
 pub mod eventobj;
-#[cfg(test)]
-mod filelistobj;
 pub(crate) mod find_key;
 pub(crate) mod font;
 pub mod fonttableobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
-// The old graph algorithms and object are kept only for the original host replays.
-#[cfg(test)]
-mod graph;
-#[cfg(test)]
-pub mod graphobj;
 pub mod groupobj;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 pub mod ids;
 pub(crate) use ee_base::plat_ui::label_fit;
 pub mod labelobj;
-pub mod layout;
+pub(crate) use ee_base::plat_ui::layout;
 pub(crate) mod list;
 pub mod listobj;
 pub mod lle_bg_edit;
