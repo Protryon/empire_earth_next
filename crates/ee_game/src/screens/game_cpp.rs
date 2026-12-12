@@ -895,7 +895,6 @@ shims! {
     fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
     fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
-    fn sound_sample_id(sound: usize) -> u32 = uit_pick::sound_sample_id;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     fn player_group(group: u32) -> usize = ui14a_direct::player_group;
     fn group_count(group: usize) -> u32 = uit_world::group_count;
