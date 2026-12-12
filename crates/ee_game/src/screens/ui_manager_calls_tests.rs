@@ -108,22 +108,24 @@ fn the_editor_form_and_forms() {
         "um_editor_form(1)\num_new_editor(1)\num_editor_form(1)\num_delete_editor(1)\num_clear_editor(1)"
     );
     let mut f = Fake::default();
-    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 2]);
+    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 30]);
     create_form(&mut f, 1, 2);
     create_form(&mut f, 1, 2);
     assert_eq!(f.calls(), "um_form_data_id(2)\num_new_main_game(1, 2)\num_form_data_id(2)\num_base_create_form(1, 2)");
 }
 
 #[test]
-fn the_superseded_choose_campaign_record_has_no_runtime_form() {
-    let mut f = Fake::default();
-    f.answer("um_form_data_id", &[10]);
-    assert_eq!(create_form(&mut f, 1, 2), 0);
-    assert_eq!(f.calls(), "um_form_data_id(2)");
-    assert!(crate::iced_ui::nav::model_backed(10).is_none());
+fn retired_test_campaign_and_demo_forms_have_no_runtime_owner() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
-    for control in db.controls_of(10) {
-        assert!(db.control_events_at(10, control.form_index).next().is_none());
+    for id in [2, 10, 14, 39] {
+        let mut f = Fake::default();
+        f.answer("um_form_data_id", &[id as i64]);
+        assert_eq!(create_form(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "um_form_data_id(2)");
+        assert!(crate::iced_ui::nav::model_backed(id).is_none());
+        for control in db.controls_of(id) {
+            assert!(db.control_events_at(id, control.form_index).next().is_none());
+        }
     }
 }
 
@@ -183,7 +185,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
 
 #[test]
 fn retired_and_model_backed_forms_skip_control_layout_and_background_lookup() {
-    for id in [3, 4, 10, 25, 26] {
+    for id in [2, 3, 4, 10, 14, 25, 26, 39] {
         let mut f = Fake::default();
         f.answer("ct_form_id", &[id])
             .answer("bt_form_id", &[id])

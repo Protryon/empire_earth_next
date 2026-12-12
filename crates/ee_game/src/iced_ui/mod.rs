@@ -474,11 +474,11 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Model-backed screens have no toolkit form. Obsolete layouts include Choose Campaign
-/// (10) and the original WON stats, rooms, games, account and server selection forms.
-/// The live lobby still uses form 30 to resume after a match.
+/// Skip model-backed screens and obsolete layouts. The latter are the developer test
+/// (2), old campaign menus (10, 14), original WON front end (21, 31, 32, 36–38)
+/// and demo outro (39). The lobby still needs form 30 to resume after a match.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    !matches!(id, 10 | 21 | 31 | 32 | 36..=38) && nav::model_backed(id).is_none()
+    !matches!(id, 2 | 10 | 14 | 21 | 31 | 32 | 36..=39) && nav::model_backed(id).is_none()
 }
 
 /// Keep the world input form while omitting HUD controls already owned by its model.
