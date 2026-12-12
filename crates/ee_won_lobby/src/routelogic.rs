@@ -2089,10 +2089,21 @@ impl EeWonRouteLogic {
                     return None;
                 }
                 let user_id = self.user_id(f);
-                (user_id != 0).then(|| crate::lanview::InternetFriend {
+                if user_id == 0 {
+                    return None;
+                }
+                let status = self.friend_status(f);
+                use crate::lanview::FriendStatus;
+                use crate::modelobj::{text, ModelText};
+                let location = match status {
+                    FriendStatus::Offline | FriendStatus::Locating => String::new(),
+                    _ => text(f, ModelText::FriendLocation).to_string(),
+                };
+                Some(crate::lanview::InternetFriend {
                     user_id,
-                    name: crate::modelobj::text(f, crate::modelobj::ModelText::FriendName).to_string(),
-                    status: self.friend_status(f),
+                    name: text(f, ModelText::FriendName).to_string(),
+                    status,
+                    location,
                 })
             })
             .collect()

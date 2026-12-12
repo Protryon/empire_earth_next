@@ -224,6 +224,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .collect()
     }
 
+    fn friends(&mut self) -> Vec<ee_won_lobby::lanview::InternetFriend> {
+        ee_won_lobby::lanview::internet_friends()
+    }
+
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
         ee_won_lobby::lanview::internet_players()
             .into_iter()
@@ -454,6 +458,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
         }
+        won_internet::Action::Friend(action) => ee_won_lobby::lanview::internet_friend_action(action),
         won_internet::Action::AddFriend { player_id, player_name } => ee_won_lobby::lanview::internet_player_action(
             ee_won_lobby::lanview::ClientId(player_id),
             &player_name,
