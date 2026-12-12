@@ -442,7 +442,7 @@ impl Snapshot {
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()
             };
-            let engine = if engine_count == 0 { 0 } else { (p.r.engine as usize).min(engine_count as usize - 1) };
+            let engine = crate::screens::lobby::engine_choice(p.r.engine, engine_count) as usize;
             slots.push(PlayerSlot {
                 slot,
                 kind,

@@ -161,6 +161,7 @@ fn simulator(s: &RandomMap) -> Simulator<'_, Message, Theme, Cpu> {
 struct FakeLobbyHost {
     mutations: usize,
     random_start: bool,
+    engine: u32,
 }
 
 impl LobbyHost for FakeLobbyHost {
@@ -242,7 +243,7 @@ impl LobbyHost for FakeLobbyHost {
                     color: 1,
                     team: 2,
                     citizens: 7,
-                    engine: 1,
+                    engine: self.engine,
                     ..Default::default()
                 },
                 name: b"Computer".to_vec(),
@@ -357,7 +358,7 @@ fn set_snapshot_closes_open_combo_while_refresh_preserves_it() {
 
 #[test]
 fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
-    let mut host = FakeLobbyHost::default();
+    let mut host = FakeLobbyHost { engine: 1, ..Default::default() };
     let snap = Snapshot::read(&mut host);
     assert_eq!(host.mutations, 0, "reading snapshot must not mutate host");
     assert_eq!(snap.title, "S30239");
@@ -386,6 +387,14 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
 
     // 5 checkboxes
     assert_eq!(snap.checks.iter().map(|c| c.checked).collect::<Vec<_>>(), [true, false, true, false, true]);
+}
+
+#[test]
+fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
+    let mut host = FakeLobbyHost { engine: 2, ..Default::default() };
+    let snap = Snapshot::read(&mut host);
+    assert_eq!(snap.engine_options.len(), 2);
+    assert_eq!(snap.slots[1].engine, 0);
 }
 
 #[test]
