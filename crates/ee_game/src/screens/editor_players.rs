@@ -144,8 +144,6 @@ pub const EE_SCREENS_SEPL_OP_RECT: u32 = 3;
 /// The control p0's display mode set to i0 / -> its display mode.
 pub const EE_SCREENS_SEPL_OP_SET_DISPLAY: u32 = 4;
 pub const EE_SCREENS_SEPL_OP_DISPLAY: u32 = 5;
-/// The control group i0 of form p0 enabled (i1) or disabled.
-pub const EE_SCREENS_SEPL_OP_GROUP: u32 = 21;
 /// The game options' rules: -> f-less i0 minimum, i1 maximum, i2 default of the unit limit.
 pub const EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES: u32 = 30;
 /// -> `gWorld.GetNumPlayers()` / whether player i0 exists / `gMaxPlayers`.
@@ -802,7 +800,6 @@ impl DiplomacyGrid {
 /// The player tab (`EESEPlayerScreen`).
 #[derive(Debug, Default)]
 pub struct Players {
-    form: usize,
     model: crate::screens::editor_form::SharedEditorModel,
     pub rows: [Row; 17],
     /// per player: changed, and a full tech tree reload
@@ -820,9 +817,6 @@ pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bo
     call(h, EE_SCREENS_SEPL_OP_SET_DISPLAY, [control, 0, 0], [mode, 0, 0, 0]);
 }
 
-fn group<H: SeplHost + ?Sized>(h: &mut H, form: usize, group: i32, enable: bool) {
-    call(h, EE_SCREENS_SEPL_OP_GROUP, [form, 0, 0], [group, enable as i32, 0, 0]);
-}
 
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {
     call(h, EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [player as i32, value, arg, 0])
@@ -1010,7 +1004,6 @@ impl Players {
     /// options page's (ids from 1200); `index` is the form's next control index (advanced).
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
-        form: usize,
         index: &mut u32,
         model: crate::screens::editor_form::SharedEditorModel,
     ) -> Players {
@@ -1038,7 +1031,7 @@ impl Players {
             state.game_options = GameOptions::new(game + 2, rules);
             *index = game + 2 + GameOptions::SLOTS;
         }
-        Players { form, model, rows: std::array::from_fn(|player| Row { player }), ..Default::default() }
+        Players { model, rows: std::array::from_fn(|player| Row { player }), ..Default::default() }
     }
 }
 
@@ -1341,20 +1334,12 @@ impl Players {
 
     /// Reenter on the resources page, even when the previous visit ended on another page.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.model.lock().player_page == PlayerPage::Resources {
-            group(h, self.form, 5, false);
-            group(h, self.form, 4, true);
-            group(h, self.form, 8, false);
-        } else {
-            self.select_page(h, PlayerPage::Resources);
-        }
+        self.select_page(h, PlayerPage::Resources);
         self.model.lock().player_selector.origin = [5, 74];
     }
 
-    /// `Leave`: the tech tree and options pages' controls disabled, the player combo hidden, the edits stored.
+    /// Hide the player selector and store edits before leaving the tab.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        group(h, self.form, 5, false);
-        group(h, self.form, 8, false);
         self.model.lock().player_selector.visible = false;
         self.store(h);
     }
@@ -1523,41 +1508,22 @@ impl Players {
         self.model.lock().tech_lists = lists;
     }
 
-    /// `SelectPage`: the page's control groups enabled, its headers and rows shown; nothing if already there.
+    /// Keep the last player headings and rows while Tech or Options is visible.
     pub fn select_page<H: SeplHost + ?Sized>(&self, h: &mut H, page: PlayerPage) {
-        {
+        let count = {
             let mut model = self.model.lock();
             if model.player_page == page {
                 return;
             }
             model.player_page = page;
-        }
-        let form = self.form;
-        let page = page as u32;
-        match page {
-            EE_SCREENS_SEPL_PAGE1 | EE_SCREENS_SEPL_PAGE2 | EE_SCREENS_SEPL_AI_SETTINGS => {
-                group(h, form, 4, true);
-                group(h, form, 5, false);
-                group(h, form, 8, false);
-                self.model.lock().player_selector.visible = false;
-                self.model.lock().player_headings.page = page;
-                let count = self.player_count();
-                self.show_rows(h, page, count);
+            model.player_selector.visible = page == PlayerPage::Tech;
+            if matches!(page, PlayerPage::Tech | PlayerPage::Options) {
+                return;
             }
-            EE_SCREENS_SEPL_TECH_TREE => {
-                group(h, form, 4, false);
-                group(h, form, 5, true);
-                group(h, form, 8, false);
-                self.model.lock().player_selector.visible = true;
-            }
-            EE_SCREENS_SEPL_OPTIONS => {
-                group(h, form, 4, false);
-                group(h, form, 5, false);
-                group(h, form, 8, true);
-                self.model.lock().player_selector.visible = false;
-            }
-            _ => {}
-        }
+            model.player_headings.page = page as u32;
+            model.player_counts.count()
+        };
+        self.show_rows(h, page as u32, count);
     }
 }
 
@@ -1625,7 +1591,7 @@ mod tests {
     fn made() -> (Rec, Players, u32) {
         let mut h = Rec { players: 5, ..Default::default() };
         let mut index = 270;
-        let p = Players::new(&mut h, 99, &mut index, Default::default());
+        let p = Players::new(&mut h, &mut index, Default::default());
         (h, p, index)
     }
 
@@ -1783,16 +1749,17 @@ mod tests {
     }
 
     #[test]
-    fn select_page_switches_groups_once() {
+    fn select_page_switches_models_without_host_group_calls() {
         let (mut h, p, _) = made();
         h.log.clear();
         p.select_page(&mut h, PlayerPage::Resources);
         assert!(h.log.is_empty(), "already on page 1");
         p.select_page(&mut h, PlayerPage::Tech);
-        assert!(h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_GROUP).all(|e| e.1[0] == 99));
-        let groups: Vec<[i32; 4]> = h.log.iter().filter(|e| e.0 == EE_SCREENS_SEPL_OP_GROUP).map(|e| e.2).collect();
-        assert_eq!(groups, vec![[4, 0, 0, 0], [5, 1, 0, 0], [8, 0, 0, 0]]);
+        assert!(h.log.is_empty());
         assert!(p.model.lock().player_selector.visible);
+        p.select_page(&mut h, PlayerPage::Options);
+        assert!(h.log.is_empty());
+        assert!(!p.model.lock().player_selector.visible);
         p.select_page(&mut h, PlayerPage::Players);
         let headings = p.model.lock().player_headings;
         assert!(headings.by_id(0x13e).unwrap().shown);

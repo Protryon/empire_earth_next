@@ -133,12 +133,7 @@ pub const EE_SCREENS_SEPL_MARK_CHANGED: u32 = 12;
 /// `index` points at the form's next control index.
 pub unsafe fn ee_screens_sepl_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSePlayers {
     let mut next = unsafe { *index };
-    let players = Players::new(
-        &mut Host,
-        form as usize,
-        &mut next,
-        crate::screens::editor_form_ffi::building_model(form as usize),
-    );
+    let players = Players::new(&mut Host, &mut next, crate::screens::editor_form_ffi::building_model(form as usize));
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSePlayers(players)))
 }

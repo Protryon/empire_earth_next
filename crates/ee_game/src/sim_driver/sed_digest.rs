@@ -1081,6 +1081,21 @@ fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::Editor
     ))
 }
 
+/// The player pages no longer enable toolkit groups. Preserve their numbered
+/// visibility flags for scripts that inspect either controls or form state.
+fn group_enabled(state: &crate::screens::editor_form::EditorModel, group: i64, handle: usize) -> bool {
+    use crate::screens::editor_players::PlayerPage;
+    if matches!(group, 4 | 5 | 8) {
+        let page = match state.player_page {
+            PlayerPage::Tech => 5,
+            PlayerPage::Options => 8,
+            _ => 4,
+        };
+        return state.entity_group_enabled && state.entity_group == 4 && page == group;
+    }
+    handle != 0 && h(O::GroupIsEnabled, handle, &[]) != 0
+}
+
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
@@ -1104,7 +1119,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if gr == 0 {
             continue;
         }
-        let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        let enabled = group_enabled(&snapshot, gi, gr);
         if gi == 8 {
             player_groups[2] = format!("{gi}{}", if enabled { "" } else { "d" });
         }
@@ -1829,7 +1844,7 @@ pub fn form_state(out: &mut Vec<String>) {
     let mut groups = "  groups".to_string();
     for gi in 0..h(O::FormGroupCount, e, &[]) {
         let gr = h(O::FormGroup, e, &[gi]) as usize;
-        groups += if gr != 0 && h(O::GroupIsEnabled, gr, &[]) != 0 { " 1" } else { " 0" };
+        groups += if group_enabled(&state, gi, gr) { " 1" } else { " 0" };
     }
     out.push(groups);
 }
