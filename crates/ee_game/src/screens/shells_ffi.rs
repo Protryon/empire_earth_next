@@ -29,7 +29,6 @@ impl ShellHost for CppHost {
     }
 }
 
-
 /// The C++ host: a base class's virtual (`EE_SCREENS_SH_BASE + v`, a form's `EE_SCREENS_SH_FORM_BASE + v`), a form's
 /// own virtual (`EE_SCREENS_SH_FORM_SELF`), else `ee_screenscpp_shell`'s cases.
 ///

@@ -814,7 +814,6 @@ pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bo
     call(h, EE_SCREENS_SEPL_OP_SET_DISPLAY, [control, 0, 0], [mode, 0, 0, 0]);
 }
 
-
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {
     call(h, EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [player as i32, value, arg, 0])
 }

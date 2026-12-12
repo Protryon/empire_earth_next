@@ -932,7 +932,7 @@ fn only_an_internet_host_can_accept_or_reject_a_pending_join_in_game_chat() {
             let mut ui = simulator(&screen, size);
             ui.find("Ada asks to join the game.  (Team 1) Accept or Reject.").expect("localized question");
             ui.click(label).expect("host join decision");
-            assert_eq!(ui.into_messages().collect::<Vec<_>>(), [msg.clone()]);
+            assert_eq!(ui.into_messages().collect::<Vec<_>>().as_slice(), std::slice::from_ref(&msg));
         }
         assert!(screen.update(Message::AnswerJoin { key: 6, accept }).is_empty());
         assert_eq!(screen.update(msg.clone()), [Action::AnswerJoin { key: 7, accept }]);
