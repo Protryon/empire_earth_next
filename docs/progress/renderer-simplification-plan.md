@@ -1937,3 +1937,19 @@ The raster table receives byte slices for both kinds of text, references for lab
 batches and a typed bar slot with optional geometry and colours. The bar and line callbacks now point directly at
 the recorders. Replay retains the first-NUL text boundary and avoids allocating a terminated copy of each string.
 The glue split and pixel comparison remain open.
+
+### R4 step 5, raster callback consolidation on Linux (2026-12-12)
+
+In `7c7ea3cb6`, the depth, goal text and label callbacks live in `ro_raster.rs`. The table uses the lighting
+enum directly, hands batches to the recorder and sends single lines to the screen drawing function. The
+unit opacity host moved to `ro_units.rs`. A label borrows one or both clipping rectangles for the duration
+of the call, preserving view-before-strip order at both boundaries. The rest of the terrain and viewport
+helpers in `rast.rs` remain in place.
+
+Linux release comparison with iced on, `0a5c1fa0b` against `2d038af21`, seed 7 under Xvfb. All ten
+`extended:labels` and `core:stone` shots were steady within each run. At tolerance 8, nine shots had no
+differing pixels, including the later crater. The rising volcano differed by 1.5811% at PT 1240. Repeating
+both runs reproduced that difference on the baseline alone. Its second capture matched both new captures
+at tolerance 8. Evidence in `build/p3-render-comparison` and `build/p3-stone-{before,after}-repeat`.
+The 10 game render-object tests and 379 graphics tests passed, as did workspace Clippy and the unsafe
+ratchet. The other renderer sessions and the Windows gates have not run for this change.
