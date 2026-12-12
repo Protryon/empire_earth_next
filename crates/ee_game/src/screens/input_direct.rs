@@ -14,8 +14,6 @@ use ee_base::input::system::{
     ee_input_keyboard_refresh_now, ee_input_keyboard_resume_now, ee_input_mouse_resume_window,
     ee_input_mouse_suspend_window, system_keyboard, system_mouse,
 };
-use ee_ui::direct;
-use ee_ui::managerobj::EeUiManagerCall as M;
 
 use crate::gamecpp::globals::{get, have};
 use crate::gamecpp::msg_direct;
@@ -120,20 +118,21 @@ pub(crate) fn mf_mouse_position(x: f32, y: f32) {
 
 // ---- the UI manager, the world's lock, the rasterizer
 
-fn ui_manager() -> direct::Cpp {
-    get!(gUIManager) as direct::Cpp
-}
-/// `gUIManager->UpdateUI(gMouse->mPosition)`.
 pub(crate) fn manager_update_ui() {
-    let p = msg_direct::mouse_position();
-    direct::manager_call_f(ui_manager(), M::UpdateUi, 0, 0, 0, &mut [p.x, p.y, 0.0, 0.0]);
+    if let Some(manager) = super::ui_objects::live_manager() {
+        let p = msg_direct::mouse_position();
+        manager.update_input(p.x, p.y, || super::ui_helpers::screenshot_shortcut(&mut super::game_cpp::Ffi));
+    }
 }
 pub(crate) fn manager_relayout_all() {
-    direct::manager_call(ui_manager(), M::RelayoutAllForms, 0, 0, 0);
+    if let Some(manager) = super::ui_objects::live_manager() {
+        manager.relayout_all_forms();
+    }
 }
-/// `gUIManager->ChangeRasterizer(gRasterizer)`.
 pub(crate) fn manager_change_rasterizer() {
-    direct::manager_call(ui_manager(), M::ChangeRasterizer, get!(gRasterizer) as isize, 0, 0);
+    if let Some(manager) = super::ui_objects::live_manager() {
+        manager.change_rasterizer(get!(gRasterizer));
+    }
 }
 pub(crate) fn world_write_lock() {
     crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_LOCK)

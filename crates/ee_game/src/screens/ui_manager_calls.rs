@@ -96,15 +96,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, cc: i64) -> O
             c.server_set_load_state(true);
             c.comms_start_loading();
         }
-        EE_SCREENS_UM_OP_KEY_PRESSED => {
-            c.um_key_load(a as u32);
-            return Some(c.um_key_just_pressed() as i64);
-        }
-        EE_SCREENS_UM_OP_KEYS_FREE => {
-            let m = c.um_call_manager(call);
-            let form = c.um_current_form(m);
-            return Some((form != 0 && !c.form_keyboard_captured(form) && !c.loading_saved_game()) as i64);
-        }
         _ => return None,
     }
     Some(0)

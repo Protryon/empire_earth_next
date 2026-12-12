@@ -688,8 +688,10 @@ pub enum EeUiOp {
     /// `UIHotKey::DeleteHotKeys()`.
     MgrHotKeysDelete = 439,
     /// The manager's virtual `UpdateKeyboard()` -> its result.
+    #[cfg(test)]
     MgrVirtUpdateKeyboard = 440,
     /// The manager's virtual `UpdateMouse(f[0], f[1])` -> its result.
+    #[cfg(test)]
     MgrVirtUpdateMouse = 441,
     /// The sound manager's `Stop(instance a, false)`.
     MgrSoundStop = 442,

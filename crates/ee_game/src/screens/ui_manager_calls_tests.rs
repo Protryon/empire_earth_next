@@ -8,7 +8,6 @@ const CALL: usize = 0x30;
 #[test]
 fn not_moved_ops_go_to_the_host() {
     assert_eq!(call(&mut Fake::default(), CALL, EE_SCREENS_UM_OP_CITIZENS, 0, 0), None);
-    assert_eq!(call(&mut Fake::default(), CALL, EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0), None);
 }
 
 #[test]
@@ -52,20 +51,6 @@ fn the_editor_start_cases() {
          lobby_player_set_slot(3, 3)\nlobby_player_set_color(3, 4)\nlobby_player_set_citizens(3, 5)\n\
          lobby_player_set_local(3, false)\nlobby_player_set_ready(3, true)"
     );
-}
-
-#[test]
-fn the_keys() {
-    let mut f = Fake::default();
-    f.answer("um_key_just_pressed", &[1]);
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0), Some(1));
-    assert_eq!(f.calls(), "um_key_load(3)\num_key_just_pressed()");
-    let mut f = Fake::default();
-    f.answer("um_current_form", &[5, 5, 0]).answer("form_keyboard_captured", &[0, 1]);
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(1));
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(0));
-    assert_eq!(call(&mut f, CALL, EE_SCREENS_UM_OP_KEYS_FREE, 0, 0), Some(0));
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("loading_saved_game")).count(), 1);
 }
 
 #[test]
