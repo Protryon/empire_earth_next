@@ -518,6 +518,11 @@ impl ScenarioIntroDialog {
             layers.push(theme::place(help, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
         }
 
+        // Keep the button slots stable as the page and help panel change their layer counts.
+        // Otherwise a hover can move a mouse area to another cache slot and lose its exit.
+        let content = Stack::with_children(layers).width(Length::Fill).height(Length::Fill);
+        let mut layers: Vec<Element<'_, Message, R>> = vec![content.into()];
+
         // Bottom bar icon buttons in toolkit control order (controls 0..=6)
         for (idx, def) in BUTTONS.iter().enumerate() {
             if !self.is_button_visible(idx) {
