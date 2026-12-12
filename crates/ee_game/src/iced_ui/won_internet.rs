@@ -3,7 +3,7 @@
 //!   Options, Credits, Back to Main Menu, MOTD / Server News panel, and connection status indicator.
 //! - **WON Account / Login & Create Account View (`WonLoginView`)**: username, masked password, Remember Password
 //!   toggle, Login button, Create Account sub-view with email/password/TOU validation, scrollable Terms of Use
-//!   (`TOUDialog`) with Accept/Decline, and scrollable Credits (`CreditsDialog`).
+//!   (`TOUDialog`) with Accept/Decline, and rolling Credits (`CreditsDialog`).
 //! - **Internet Lobby Browser & Chat Rooms (`WonInternetLobbyView`)**: Room List sidebar with Create Room modal
 //!   (validated via [`check_name_and_password`]), Game List table with Open/All filtering and Join/Host/Refresh,
 //!   Player List sidebar with Friend/Muted/Ignored/Mod badges + Whisper/Add Friend/Ignore/Admin Action modal +
@@ -11,6 +11,7 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod credits;
 pub mod options;
 mod quick_play;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
@@ -1194,6 +1195,7 @@ pub struct WonRootScreen {
     chat_input: String,
     tou_return_view: WonSubView,
     credits_return_view: WonSubView,
+    credits_started: std::time::Instant,
     /// the toolkit fonts the lobby's texts are laid out and drawn with (`won::fonts::lobby_text`)
     fonts: FontCache,
 }
@@ -1322,6 +1324,7 @@ impl WonRootScreen {
             chat_input: String::new(),
             tou_return_view: WonSubView::Login,
             credits_return_view: WonSubView::Login,
+            credits_started: std::time::Instant::now(),
         };
         screen.apply_routing_prompt();
         screen
@@ -1329,6 +1332,7 @@ impl WonRootScreen {
 
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: WonInternetSnapshot) {
+        self.credits_started = std::time::Instant::now();
         self.help_input.clear();
         self.login_form.username = snapshot.username.clone();
         self.login_form.error = None;
@@ -1348,6 +1352,7 @@ impl WonRootScreen {
             snapshot.sub_view = self.snapshot.sub_view;
         }
         if snapshot.sub_view != self.snapshot.sub_view {
+            self.credits_started = std::time::Instant::now();
             self.help_input.clear();
         }
         if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
@@ -1542,6 +1547,7 @@ impl WonRootScreen {
             Message::OpenOptions => vec![WonInternetAction::OpenOptions],
             Message::OpenCredits => {
                 if self.snapshot.sub_view != WonSubView::Credits {
+                    self.credits_started = std::time::Instant::now();
                     self.credits_return_view = self.snapshot.sub_view;
                     self.snapshot.sub_view = WonSubView::Credits;
                 }
@@ -2823,25 +2829,7 @@ impl<'a> WonLoginView<'a> {
 
         let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(Color::WHITE) }),
-            container(
-                scrollable(column(s.snapshot.credits.iter().map(|line| {
-                    let [_, r, g, b] = line.color.to_be_bytes();
-                    self.screen.paragraph(
-                        &line.text,
-                        LobbyFontId::Default,
-                        sy,
-                        Color::from_rgb8(r, g, b),
-                        261.0 * sx,
-                        true,
-                    )
-                })))
-                .width(Length::Fill)
-                .height(Length::Fill),
-            )
-            .padding([8.0 * sy, 10.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into(),
+            s.credits_body(sx, sy, s.credits_started.elapsed()),
         ])
         .width(Length::Fill)
         .height(Length::Fill)
