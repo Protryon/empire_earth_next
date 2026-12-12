@@ -13,9 +13,99 @@ const MUSIC: [&[u8]; 5] =
 /// The driver's translated keys (`UpdateTranslatedKey`'s one character), NUL-terminated.
 const KEYS: [&[u8]; 4] = [b"a\0", b"Z\0", b"\xc3\0", b"1\0"];
 
+/// The original golden registers callback handles and calls the first factory that returns an
+/// event. Only the replay needs these handles. The game now uses typed event hooks.
+struct RecordedManager {
+    manager: EeUiManager,
+    callbacks: [std::cell::RefCell<Vec<isize>>; 2],
+}
+
+fn recorded_call(id: u32) -> EeUiManagerCall {
+    use EeUiManagerCall::*;
+    const CALLS: &[EeUiManagerCall] = &[
+        AddDirtyRectangle,
+        AddEventToTrigger,
+        AppendForm,
+        AddImeResult,
+        ChangeCandidateWindow,
+        ChangeComposition,
+        CloseCandidateWindow,
+        CloseComposition,
+        CopyData,
+        ScaledBitmap,
+        CreateCandidateWindow,
+        DrawPolygons,
+        DrawText,
+        Bitmap,
+        CandidateWindow,
+        CurrentForm,
+        DrawCandidateWindow,
+        Font,
+        FormById,
+        FormCount,
+        StackedForm,
+        NumberOfSurfaces,
+        Rasterizer,
+        Screen,
+        SoundManager,
+        StringTable,
+        TextureBitDepth,
+        VisibleFormCount,
+        IsFormOnStack,
+        IsFormVisible,
+        LockForCopy,
+        OpenCandidateWindow,
+        OpenComposition,
+        Pop,
+        PopTo,
+        ProcessAllEventsForForm,
+        Push,
+        RedrawAll,
+        RelayoutAllForms,
+        SetFont,
+        SwapForm,
+        SetMusicVolume,
+        SetNumberOfFonts,
+        StartMusic,
+        StopMusic,
+        UpdateUi,
+        UpdateTranslatedKey,
+        UpdateKeyboard,
+        UpdateMouse,
+        RemoveAndStopSoundInstance,
+        RemoveSoundInstance,
+        SetSoundInstance,
+        ResetClippedForms,
+        ChangeRasterizer,
+        ForceUiUpdate,
+        Init,
+        UiLock,
+    ];
+    CALLS.iter().copied().find(|call| *call as u32 == id).unwrap_or_else(|| panic!("unknown manager call {id}"))
+}
+
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    // SAFETY: the golden's numbers are EeUiManagerCall's (the driver printed them from it)
-    let call: EeUiManagerCall = unsafe { core::mem::transmute(call) };
+    // SAFETY: run keeps the boxed replay target alive for the whole sequence.
+    let target = unsafe { &*target.cast::<RecordedManager>() };
+    match call {
+        41 | 42 => {
+            target.callbacks[usize::from(call == 41)].borrow_mut().push(a);
+            return 0;
+        }
+        11 | 12 => {
+            let control = usize::from(call == 11);
+            let (id, form) = if control == 1 { (b, a) } else { (a, 0) };
+            for &factory in target.callbacks[control].borrow().iter() {
+                let event = target.manager.op(Op::MgrCallback, factory, control as isize, id, form);
+                if event != 0 {
+                    return event;
+                }
+            }
+            return 0;
+        }
+        _ => {}
+    }
+    let call = recorded_call(call);
     // the string arguments travel as their hash (StartMusic) or their byte (UpdateTranslatedKey)
     let a = match call {
         EeUiManagerCall::StartMusic => {
@@ -36,13 +126,13 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
         _ => 0,
     };
     // SAFETY: the target is the live manager the test made; `f` is four live floats
-    unsafe { (*(target as *const EeUiManager)).call(call, a, b, c, f) }
+    unsafe { target.manager.call(call, a, b, c, f) }
 }
 
 /// Replays a golden -> the lines checked.
 fn run(golden: &str) -> usize {
     let replay = Replay::new(golden, dispatch);
-    let mut manager: Option<Box<EeUiManager>> = None;
+    let mut manager: Option<Box<RecordedManager>> = None;
     replay.run(|r, w| match w[0] {
         "new" => {
             let n = |i: usize| w[i].parse::<i64>().expect("an integer");
@@ -55,13 +145,16 @@ fn run(golden: &str) -> usize {
                 string_table: n(5) as isize,
                 screen: n(6) as u32,
             };
-            let b = Box::new(EeUiManager::new(Host::new(obj, f), c));
-            r.target.set(&*b as *const EeUiManager as *const c_void);
+            let b = Box::new(RecordedManager {
+                manager: EeUiManager::new(Host::new(obj, f), c),
+                callbacks: Default::default(),
+            });
+            r.target.set(&*b as *const RecordedManager as *const c_void);
             manager = Some(b);
             true
         }
         "free" => {
-            manager.take().expect("a manager").release();
+            manager.take().expect("a manager").manager.release();
             true
         }
         _ => false,
