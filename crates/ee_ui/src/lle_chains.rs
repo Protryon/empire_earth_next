@@ -307,15 +307,6 @@ pub(crate) fn form_keyboard_captured(form: usize) -> usize {
 pub(crate) fn form_enable_group0(form: usize) {
     direct::group_call(form_call(form as Cpp, F::EntityGroup, 0, 0) as Cpp, G::Enable, 0);
 }
-/// `rect = control->GetRectangle()`.
-///
-/// # Safety
-/// `rect` holds four floats.
-pub(crate) unsafe fn control_rect(control: usize, rect: crate::lle_cpp::EeUiShimF32Out) {
-    // SAFETY: the contract
-    let out = unsafe { core::slice::from_raw_parts_mut(rect.0, 4) };
-    ctl(control as Cpp, |r| put_rect(out, &r.mRectangle));
-}
 /// `control->GetMouseLocation().GetX()` (the form's).
 pub(crate) fn control_mouse_x(control: usize) -> f32 {
     form_mouse_at(form_of(control as Cpp), 0)
@@ -323,10 +314,6 @@ pub(crate) fn control_mouse_x(control: usize) -> f32 {
 /// `control->GetMouseLocation().GetY()`.
 pub(crate) fn control_mouse_y(control: usize) -> f32 {
     form_mouse_at(form_of(control as Cpp), 1)
-}
-/// `control->GetWidth()`.
-pub(crate) fn control_width(control: usize) -> u32 {
-    ctl_width(control as Cpp)
 }
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
@@ -438,14 +425,6 @@ pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize
             f.as_mut_ptr(),
         ) as i32
     }
-}
-/// `c->SetBgOpacity(opacity)`.
-pub(crate) fn control_set_bg_opacity(c: usize, opacity: f32) {
-    virt_bg(c as Cpp, false, [opacity, 0.0, 0.0, 0.0]);
-}
-/// `c->SetBgColor(GEColor(red, green, blue))`.
-pub(crate) fn control_set_bg_color(c: usize, red: f32, green: f32, blue: f32) {
-    virt_bg(c as Cpp, true, [red, green, blue, 0.0]);
 }
 /// `c->MouseWheelTurned(delta)`: the list box's or label's, else kErrorFailed.
 fn virt_wheel(c: Cpp, delta: isize) -> isize {
@@ -576,14 +555,6 @@ ops! {
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 
-/// One of `UIListBox`'s methods with the floats `v`.
-fn list(c: Cpp, call: crate::listobj::EeUiListCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::list(c) else {
-        return 0;
-    };
-    // SAFETY: a live list box
-    unsafe { crate::listobj::ee_ui_list_call(&o, call, a, b, v.as_mut_ptr()) }
-}
 /// One of `UITextLabel`'s methods with the floats `v`.
 fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, c) else {
@@ -593,7 +564,6 @@ fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v
     unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
 }
 use crate::labelobj::EeUiLabelCall as Lb;
-use crate::listobj::EeUiListCall as Ls;
 
 ops! {
     /// `static_cast<UITextLabel*>(a)->GetFitRectToText()`.
@@ -622,27 +592,6 @@ list_ops! {
         0
     };
 }
-
-/// `list->GetCurrentSelection(*selection)`.
-///
-/// # Safety
-/// `selection` is a live out number.
-pub(crate) unsafe fn list_selection(l: usize, selection: crate::lle_cpp::EeUiShimULongOut) -> i32 {
-    let Some(o) = direct::list(l as Cpp) else {
-        return 0;
-    };
-    // SAFETY: a live list; the contract
-    unsafe { crate::listobj::ee_ui_list_current_selection(&o, selection.0) }
-}
-/// `list->SetScrollBarBgOpacity(opacity)`.
-pub(crate) fn list_set_scroll_bg_opacity(l: usize, opacity: f32) {
-    list(l as Cpp, Ls::SetScrollBarBgOpacity, 0, 0, [opacity, 0.0, 0.0, 0.0]);
-}
-/// `list->SetScrollBarBgColor(GEColor(red, green, blue))`.
-pub(crate) fn list_set_scroll_bg_color(l: usize, red: f32, green: f32, blue: f32) {
-    list(l as Cpp, Ls::SetScrollBarBgColor, 0, 0, [red, green, blue, 0.0]);
-}
-// ---- the label's and edit box's text calls
 
 // ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
 // these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
