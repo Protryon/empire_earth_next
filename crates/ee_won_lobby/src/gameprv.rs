@@ -13,7 +13,6 @@ use crate::dlglogic::ee_won_dlglogic_new;
 use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
-use crate::lobbyctl::{ee_won_lobbyctl_of, EeWonLobbyCtlCall};
 use crate::lobbyevt::EeWonLobbyEvtKind;
 use crate::lobbyprv::{
     self, ee_won_lobbyprv_call, ee_won_lobbyprv_drop, ee_won_lobbyprv_get, ee_won_lobbyprv_set, EeWonLobbyPrvCall,
@@ -68,6 +67,7 @@ struct GamePrv {
     servers: [usize; 6],
     auth_context: usize,
     cd_key: usize,
+    login_page: LoginPage,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
     game_tou_path: Vec<u8>,
@@ -800,6 +800,7 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
         servers: [0; 6],
         auth_context: 0,
         cd_key: unsafe { ee_won_cdkey_obj_new(null(), 0) } as usize,
+        login_page: LoginPage::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
         game_tou_path: Vec::new(),
@@ -983,25 +984,38 @@ fn screens_call(call: EeWonLobbyScreensCall, a: isize) -> isize {
 }
 
 /// Screen queries and switches (`LobbyShow*`, `LobbyOn*`, `LobbyGet*`).
-fn login_screen_ctl_call(login: isize, call: EeWonLobbyCtlCall, a: isize) -> isize {
-    if login == 0 {
-        return 0;
-    }
-    ee_won_lobbyctl_of(login as *const c_void, u32::MAX).map_or(0, |ctl| ctl.call(call, a, 0, 0))
+/// The right panel belongs to this lobby session, independent of window visibility.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoginPage {
+    #[default]
+    Announcements,
+    CreateAccount,
+    LostPassword,
+    LostUsername,
 }
 
-fn login_screen_call(call: EeWonLobbyCtlCall, a: isize) -> isize {
-    let login = screens_call(EeWonLobbyScreensCall::Screen, 0);
-    login_screen_ctl_call(login, call, a)
+impl LoginPage {
+    fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Self::Announcements),
+            1 => Some(Self::CreateAccount),
+            2 => Some(Self::LostPassword),
+            3 => Some(Self::LostUsername),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
-    login_screen_call(EeWonLobbyCtlCall::Page, page as isize);
+    if let Some(page) = LoginPage::from_index(page) {
+        if let Some(prv) = lock().prv.as_mut() {
+            prv.login_page = page;
+        }
+    }
 }
 
-pub(crate) fn login_screen_on_create_account() -> bool {
-    let create = login_screen_call(EeWonLobbyCtlCall::Field, crate::netctl::LS_CREATE as isize);
-    create != 0 && ee_won_gui::compmem::is_visible(create)
+pub fn login_page() -> LoginPage {
+    lock().prv.as_ref().map(|prv| prv.login_page).unwrap_or_default()
 }
 
 pub(crate) fn ee_won_lobby_on_internet_screen() -> bool {

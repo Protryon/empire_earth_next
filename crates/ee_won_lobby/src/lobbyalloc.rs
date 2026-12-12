@@ -119,7 +119,7 @@ pub(crate) fn prv(op: Op) -> bool {
         Op::AllocLanScreen => ("LanScreen", C::Container, Mk::Gui(Make::Placeholder)),
         Op::AllocLoginCtrl => ("LoginCtrl", C::Dialog, Mk::DlgCtl(K::Login)),
         Op::AllocLoginHelpCtrl => ("LoginHelpCtrl", C::Container, Mk::Ctl(K::LoginHelp)),
-        Op::AllocLoginScreen => ("LoginScreen", C::Container, Mk::Ctl(K::LoginScreen)),
+        Op::AllocLoginScreen => ("LoginScreen", C::Container, Mk::Gui(Make::Placeholder)),
         Op::AllocLoginStatusCtrl => ("LoginStatusCtrl", C::Container, Mk::Ctl(K::LoginStatus)),
         Op::AllocLostPasswordCtrl => ("LostPasswordCtrl", C::Container, Mk::Ctl(K::LostPassword)),
         Op::AllocLostUserNameCtrl => ("LostUserNameCtrl", C::Container, Mk::Ctl(K::LostUserName)),

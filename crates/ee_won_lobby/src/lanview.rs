@@ -379,7 +379,7 @@ pub fn internet_simulate_init_complete() -> bool {
 
 /// Whether `LoginScreen`'s right panel is currently showing `CreateAccountCtrl`.
 pub fn internet_on_create_account() -> bool {
-    is_open() && crate::gameprv::login_screen_on_create_account()
+    is_open() && crate::gameprv::login_page() == crate::gameprv::LoginPage::CreateAccount
 }
 
 /// TEST ONLY: switches `LoginScreen`'s right panel (`0` = MOTD, `1` = Create Account, `2` = Lost Password, `3` = Lost Username).
