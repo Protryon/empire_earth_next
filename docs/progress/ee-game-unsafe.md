@@ -1,5 +1,47 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## First burndown checkpoint
+
+At `7b72c4dc6`, the Linux compiler found **1,247 distinct unsafe locations
+in 195 files**, down 119 (8.7%) from the winit snapshot. Of those remaining,
+940 are in `screens/`. Neither executable entry point produced an unsafe
+diagnostic. The [per-file CSV](ee-game-unsafe-by-file.csv) tracks
+all three snapshots, including zeroes for files cleared in this round.
+
+| Measure | Winit | Burndown 1 | Removed |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 1,305 | 120 |
+| Distinct compiler locations | 1,366 | 1,247 | 119 |
+| Locations in `screens/` | 1,055 | 940 | 115 |
+| Compiler reports | 3,154 | 1,281 | 1,873 |
+| Rust-only C ABI functions | 28 | 27 | 1 |
+| Global World access sites | 262 | 262 | 0 |
+
+The dispatch macro accounted for **one location and 1,755 reports**.
+The generated implementation now calls each Rust function directly.
+Campaign and record names append to borrowed vectors, the wonder countdown
+writes to a borrowed number, and damage and cloak modifiers pass values
+through the simulation host. Both modifier callers used separate input
+and output slots. Each effect still reads the original input, and the
+last matching effect supplies the result.
+
+| File under `screens/` | Before | After | Main change |
+|---|---:|---:|---|
+| `es_direct.rs` | 98 | 68 | Typed settings, options, chat colour and audio device names |
+| `civ_direct2.rs` | 53 | 26 | Scoped file access and bounded text borrows |
+| `str_direct.rs` | 35 | 12 | String record methods and direct resource lookup |
+| `fs_direct.rs` | 36 | 19 | Owned archive allocation and file operations |
+| `ui15a_direct.rs` | 147 | 133 | Placement transforms, player views and typed records |
+| `area_effect_ffi.rs` | 6 | 3 | Borrowed modifier output |
+| `game_cpp.rs` | 4 | 3 | Direct dispatch |
+
+The other four removals cleared `gamecpp/stats_history.rs` and
+`gamecpp/teams.rs`. Some existing file and record APIs still accept raw
+handles. Their callers must supply live objects. Counts alone cannot
+verify those lifetimes. The next priorities are borrowed shim text and
+output parameters, scoped option locks, and the remaining scratch records
+in `ui15a_direct.rs`.
+
 ## Winit update
 
 At `0988b9297`, the same Linux audit found **1,366 distinct locations**
@@ -17,7 +59,6 @@ message hook, excluded from the Linux build.
 | Locations in `screens/` | 1,058 | 1,055 |
 | Locations and reports in `screens/es_direct.rs` | 101 | 98 |
 
-The [per-file CSV](ee-game-unsafe-by-file.csv) compares both snapshots.
 The detailed breakdown below preserves the Phase 3 baseline.
 
 ## Phase 3 baseline
@@ -74,7 +115,7 @@ and object lifetime invariants independently of the high-volume adapters.
 | `iced_ui/` | 0 | 0 |
 | **Total** | **1,369** | **3,157** |
 
-One block in [`shim_call!`](../../crates/ee_game/src/screens/game_cpp.rs#L362)
+One block in `shim_call!` (since removed, `screens/game_cpp.rs:362` at `2e40b6b4c`)
 expands 1,755 times. It wraps calls to Rust paths, some of which accept raw
 pointers. The macro allows `unused_unsafe`, so an expansion can wrap a safe
 call. The entire file accounts for 1,758 reports at four locations. Removing
@@ -118,7 +159,7 @@ presentation bridge and the POSIX fault handler.
 These categories overlap. World access includes 34 direct hooks, 67 token
 reads and 161 calls through wrappers.
 
-## Suggested cleanup order
+## Original cleanup order at Phase 3
 
 1. Split safe calls out of `shim_call!`. Document the preconditions at the
    remaining unsafe boundaries. Check each call for lifetime and aliasing.
@@ -147,29 +188,14 @@ cargo rustc --locked -p ee_game --bin ee-aoc -- -Wunsafe-code
 cargo rustc --locked -p ee_game --bin ee-sim -- -Wunsafe-code
 ```
 
-To recover the two compiler columns from the library output, run this Python
-snippet. Use the diagnostic's primary source span before following expansion
-links.
+Compare a new Linux audit against the latest two CSV columns. Use
+`--check` to require an exact match. Omitting it prints the differences
+without failing on deliberate removals.
 
-```python
-import collections
-import json
-
-reports = collections.Counter()
-sites = collections.defaultdict(set)
-with open("/tmp/ee-game.jsonl") as stream:
-    for line in stream:
-        item = json.loads(line)
-        if item["reason"] != "compiler-message" or item["target"]["name"] != "ee_game":
-            continue
-        message = item["message"]
-        if (message["code"] or {}).get("code") != "unsafe_code":
-            continue
-        span = next(s for s in message["spans"] if s["is_primary"])
-        path = span["file_name"]
-        reports[path] += 1
-        sites[path].add((span["line_start"], span["column_start"]))
-for path in sorted(sites, key=lambda p: (-len(sites[p]), p)):
-    print(path, len(sites[path]), reports[path])
-print("Total", sum(map(len, sites.values())), sum(reports.values()))
+```sh
+python3 -I tools/port/ee_game_unsafe.py /tmp/ee-game.jsonl
 ```
+
+The comparison uses primary source spans before following expansion links.
+It checks counts per file. Equal counts cannot detect a new unsafe block
+that replaced another in the same file. Review the source diff as well.
