@@ -38,6 +38,7 @@ pub(crate) struct BoxVisuals {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
+    pub(crate) selection: crate::screens::editor_object::selection::Selection,
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
@@ -215,14 +216,24 @@ pub(crate) fn record_dialog_portrait(id: i64) {
     super::mailbox::mailbox(|m| m.hud.set_dialog_portrait(id));
 }
 
+#[cfg(not(test))]
+pub(crate) fn with_selection<R>(f: impl FnOnce(&mut crate::screens::editor_object::selection::Selection) -> R) -> R {
+    super::mailbox::mailbox(|m| f(&mut m.hud.selection))
+}
+
+pub(crate) fn world_selection() -> crate::screens::editor_object::selection::Selection {
+    super::mailbox::mailbox(|m| m.hud.selection)
+}
+
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
-    matches!(index, super::hud::CTL_MINIMAP | super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254)
-        || matches!(
-            index,
-            super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE | super::hud::CTL_UNIT_ICON_BAR
-        )
-        || chat::slot(index).is_some()
+    matches!(
+        index,
+        super::hud::CTL_SELECT_UNITS | super::hud::CTL_MINIMAP | super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254
+    ) || matches!(
+        index,
+        super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE | super::hud::CTL_UNIT_ICON_BAR
+    ) || chat::slot(index).is_some()
         || fixed_label(index)
         || super::hud::fits_text(index)
         || super::hud::is_lag_icon(index)

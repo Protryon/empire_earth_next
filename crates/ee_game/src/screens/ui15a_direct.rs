@@ -1719,20 +1719,7 @@ pub(crate) fn cinematic_ending() -> bool {
 }
 
 pub(crate) fn mf_start_selection(call: usize) {
-    let form = fc(call).o.mForm;
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
-    let ctl = direct::control(form, crate::screens::ui_ids::EEMainGameControl::kMainGameSelectUnits as u32);
-    let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut());
-    // SAFETY: live `EEUICSelectUnits` control and its record
-    unsafe {
-        crate::screens::hud_ctl_ffi::ee_screens_select_units(
-            fields.cast(),
-            ctl,
-            crate::screens::select_units::EE_SCREENS_SU_DO_START,
-            x,
-            y,
-        );
-    }
+    crate::screens::ui14a_direct::update_selection(fc(call).o.mForm, true);
 }
 
 pub(crate) fn mf_start_command(call: usize) {

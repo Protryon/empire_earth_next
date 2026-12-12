@@ -50,10 +50,8 @@ use crate::screens::editor_shells::{
     BUTTON as SH_BUTTON, CHECK as SH_CHECK, COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO,
     LIST as SH_LIST, RADIO as SH_RADIO,
 };
-use crate::screens::hud_ctl::{
-    ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_NONE, EE_SCREENS_RC_SELECT_UNITS,
-};
-use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
+use crate::screens::hud_ctl::{ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_NONE};
+use crate::screens::hud_ctl_ffi::ee_screens_command_units;
 use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects, EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensUpgradeFields,
 };
@@ -272,54 +270,6 @@ pub(crate) fn ct_new_command_units(manager: usize, table: usize, form: usize) ->
             ))
             .mMouseClick as usize;
         make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click)
-    }
-}
-
-/// `new EEUICSelectUnits(form, id, index, click, lasso)`.
-pub(crate) fn make_select_units(form: usize, id: u32, index: u32, click: usize, lasso: usize) -> usize {
-    let view = crate::screens::obj_direct::view_rect();
-    let rect = UiRect::new(view.left, view.top, view.left + 1.0, view.top + 1.0);
-    // SAFETY: `Box::into_raw` allocates a zeroed `RustSelectUnits`; `mRustFree` pairs with `free_box::<RustSelectUnits>`
-    unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustSelectUnits>()));
-        (*ctl).objects = EeScreensSelectUnitsObjects { mClick: click as *mut c_void, mLasso: lasso as *mut c_void };
-        init_rust_control::<RustSelectUnits>(
-            ctl as *mut c_void,
-            &mut *addr_of_mut!((*ctl).head),
-            id as u32,
-            rect,
-            form as *mut c_void,
-            index as u32,
-            0,
-            EE_SCREENS_RC_SELECT_UNITS,
-            addr_of_mut!((*ctl).fields) as *mut c_void,
-        );
-        ee_screens_su_construct(ctl as *mut c_void);
-        ctl as usize
-    }
-}
-
-/// `new EEUICSelectUnits(form, table.id, table.index, main_form->mMouseClick, main_form->mLasso, false)`.
-pub(crate) fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize {
-    // SAFETY: live `UIManager` and `UIControlsTable`
-    unsafe {
-        let d = table_data(table);
-        let main_form = (*crate::screens::uit_direct::rec::<crate::screens::ui_objects::EeScreensUiManagerFields>(
-            manager,
-            Rec::UiManager,
-        ))
-        .mMainGameForm as usize;
-        let objs = &*crate::screens::uit_direct::rec::<crate::screens::main_form_fields::EeScreensMainFormObjects>(
-            main_form,
-            Rec::MainFormObjects,
-        );
-        make_select_units(
-            form,
-            d.fields.id as u32,
-            d.fields.form_index as u32,
-            objs.mMouseClick as usize,
-            objs.mLasso as usize,
-        )
     }
 }
 

@@ -333,12 +333,17 @@ pub(crate) fn mouse_mode(op: u32, a: i64, picked: u64, first: u64) -> Option<i64
     })
 }
 
+pub(crate) fn own_live(handle: usize) -> bool {
+    let t = token();
+    unit(&t, handle as i64).is_some_and(|u| u.hit_points() > 0 && is_local(&t, &u))
+}
+
 /// The box selection's reads (`EEUICSelectUnits::RustOp`): of the unit `a` (an `EEUnit*`).
 pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
     use crate::screens::select_units::{EE_SCREENS_SU_HAS_COMPLEX, EE_SCREENS_SU_OWN_LIVE};
     let t = token();
     Some(match op {
-        EE_SCREENS_SU_OWN_LIVE => unit(&t, a).is_some_and(|u| u.hit_points() > 0 && is_local(&t, &u)) as i64,
+        EE_SCREENS_SU_OWN_LIVE => own_live(a as usize) as i64,
         EE_SCREENS_SU_HAS_COMPLEX => unit(&t, a).is_some_and(|u| u.complex_unit_handle() != 0) as i64,
         _ => return None,
     })

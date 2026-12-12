@@ -1392,22 +1392,12 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
     ee_render::gfx::walk::unit_drawn(&facts, &mut host)
 }
 
-/// `UIControlAs<EEUICSelectUnits>(control, EeUiControlKind::SelectUnits)`: the control, or 0 for none of that kind.
-fn select_units_of(control: *mut c_void) -> P {
-    if ee_ui::direct::control_is(control, ee_ui::controlobj::EeUiControlKind::SelectUnits) {
-        control as P
-    } else {
-        0
-    }
-}
-
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
 pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    let selection = select_units_of(ee_ui::direct::control(crate::screens::ui_objects::main_game_form(), 28)); // kMainGameSelectUnits
     let mut info = FrameInfo { picked_unit: 0, yaw: 0.0, fighting: 0.0, frame: 0, ambient: false };
     let mut count = 0.0f32;
     let time = now();
@@ -1436,8 +1426,8 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         with_pools(|p| p.picked = ids.into_iter().map(|id| id as u32).collect());
     };
     if !free_camera {
-        if super::selection_is_drawn(selection) {
-            pick(super::gfxops_direct::selection_rectangle(selection), player);
+        if let Some(rect) = crate::iced_ui::hud_model::world_selection().outline() {
+            pick(&rect, player);
         } else {
             with_pools(|p| p.picked.clear());
         }

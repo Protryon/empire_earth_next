@@ -1386,11 +1386,22 @@ pub fn draw_frame() {
                 _ => {}
             }
         }
-        // Draw the map lasso above the world but below the editor panels and pointer.
+        // Draw the captured lasso above the world and below the panels and pointer.
         #[cfg(not(test))]
-        if rt.layers.iter().any(|layer| matches!(layer, Screen::EditorTriggers(_) | Screen::ScenarioEditor(_))) {
-            crate::screens::editor_form_ffi::draw_unit_command();
-            if let Some(rect) = crate::screens::editor_form_ffi::editor_selection_box() {
+        {
+            let rect = if rt.layers.iter().any(|layer| matches!(layer, Screen::Hud(_))) {
+                super::hud_model::world_selection().outline()
+            } else if rt
+                .layers
+                .iter()
+                .any(|layer| matches!(layer, Screen::EditorTriggers(_) | Screen::ScenarioEditor(_)))
+            {
+                crate::screens::editor_form_ffi::draw_unit_command();
+                crate::screens::editor_form_ffi::editor_selection_box()
+            } else {
+                None
+            };
+            if let Some(rect) = rect {
                 let lines = ee_render::gfx::select::box_lines(&rect);
                 let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);
                 crate::gamecpp::ro_models::record_selection_box(&segments);

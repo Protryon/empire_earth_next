@@ -318,31 +318,20 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             Op::SelectState if c.h == 0 => 0,
             #[cfg(not(test))]
             Op::SelectState => {
-                use crate::screens::{obj_direct, scr_direct, ui_ids::EEMainGameControl, ui_objects};
-                // Reacquire the selection on each poll under the UI lock. A drag worker
-                // may outlive the screen, so never retain its control across frames.
+                use crate::screens::ui_objects;
                 let form = c.h as usize;
-                let control = if form == ui_objects::main_game_form() as usize {
-                    scr_direct::form_control(form, EEMainGameControl::kMainGameSelectUnits as u32)
+                let selection = if form == ui_objects::main_game_form() as usize {
+                    crate::iced_ui::hud_model::world_selection()
                 } else if form == ui_objects::editor_form() as usize {
                     let Some(selection) = crate::screens::editor_form_ffi::unit_selection(form) else { return Some(0) };
-                    c.i[0] = i64::from(selection.active());
-                    c.i[1] = i64::from(selection.outline().is_some());
-                    c.f[0] = selection.end.x;
-                    c.f[1] = selection.end.y;
-                    return Some(1);
+                    selection
                 } else {
                     return Some(0);
                 };
-                if control == 0 {
-                    return Some(0);
-                }
-                // SAFETY: the live form's selection slot owns this record until the UI lock is released.
-                let Some(state) = ui_objects::select_units_fields(control).as_ref() else { return Some(0) };
-                c.i[0] = i64::from(obj_direct::sh_has_capture(control));
-                c.i[1] = i64::from(state.mDragging);
-                c.f[0] = state.mDragEnd.x;
-                c.f[1] = state.mDragEnd.y;
+                c.i[0] = i64::from(selection.active());
+                c.i[1] = i64::from(selection.outline().is_some());
+                c.f[0] = selection.end.x;
+                c.f[1] = selection.end.y;
                 1
             }
             #[cfg(test)]

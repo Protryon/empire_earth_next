@@ -1139,6 +1139,58 @@ fn click_execute(click: &mut GaF, x: f32, y: f32) {
     // SAFETY: the selection tool owns the live click action.
     unsafe { gaf::ee_screens_ga_click_execute(click, x, y, true, 1, false, 0.0, false) }
 }
+fn release_bounds() {
+    use crate::screens::{obj_direct, tk_direct};
+    tk_direct::mouse_set_bounds(0.0, 0.0, obj_direct::window_size(false) as f32, obj_direct::window_size(true) as f32);
+}
+
+pub(crate) fn cancel_selection() {
+    if crate::iced_ui::hud_model::with_selection(|s| s.cancel()) {
+        release_bounds();
+    }
+}
+
+/// Advance the captured map gesture before routing any input to the HUD panels.
+/// Run the simulation actions only after releasing the HUD lock.
+pub(crate) fn update_selection(form: *mut c_void, begin: bool) {
+    use crate::screens::{
+        editor_object::selection::{Button, Gesture, Pointer},
+        input_direct, obj_direct, tk_direct,
+    };
+    let at = crate::gamecpp::msg_direct::mouse_position();
+    let view = obj_direct::view_rect();
+    let input = Pointer {
+        view,
+        press: begin.then_some(Button::Left),
+        released: [input_direct::mouse_left_just_unpressed(), false],
+        held: [input_direct::mouse_left_down(), false],
+        double: begin && input_direct::mouse_left_just_double_pressed(),
+    };
+    let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
+        return;
+    };
+    let mode = ee_base::input::ffi::keyboard_modifiers() as u32;
+    match gesture {
+        Gesture::Begin => {
+            tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);
+            return;
+        }
+        Gesture::SameType => {
+            let unit = tk_direct::su_pick();
+            if unit != 0 {
+                if crate::screens::hud_views::own_live(unit) {
+                    super::ui15a_direct::select_visible_type(objects(form).mLasso as usize, unit, mode as i64);
+                }
+                obj_direct::su_unit_release(unit);
+            }
+        }
+        Gesture::Box(_, rect) => select_in_rect(ga(objects(form).mLasso), rect, mode as i32),
+        Gesture::Click(_, _) => select_at_mouse(ga(objects(form).mMouseClick), mode),
+        Gesture::Cancel => {}
+    }
+    release_bounds();
+}
+
 pub(crate) fn select_world(action: usize, rect: Option<GeRectangle>, mode: u32) {
     let action = ga(action as *mut c_void);
     if let Some(rect) = rect {

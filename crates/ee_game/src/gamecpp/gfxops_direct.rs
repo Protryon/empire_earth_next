@@ -51,9 +51,6 @@ mod stubs {
         0
     }
     pub(crate) fn show_all_backgrounds(_: bool) {}
-    pub(crate) fn selection_rectangle(_: P) -> *const GeRectangle {
-        core::ptr::null()
-    }
     pub(crate) fn brush_rectangle() -> GeRectangle {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
@@ -264,14 +261,6 @@ mod imp {
         use crate::screens::main_form as mf;
         let which = if show { mf::EE_SCREENS_MF_DO_SHOW_BACKGROUNDS } else { mf::EE_SCREENS_MF_DO_HIDE_BACKGROUNDS };
         crate::screens::main_form_ffi::member_of(crate::screens::ui_objects::main_game_form(), which, 0);
-    }
-
-    pub(crate) fn selection_rectangle(p: P) -> *const GeRectangle {
-        let fields = rec::at_head_mut::<crate::screens::select_units::EeScreensSelectUnitsFields>(
-            crate::screens::ui_objects::select_units_fields(p) as P,
-            0,
-        );
-        core::ptr::addr_of!(fields.mRA0).cast()
     }
 
     pub(crate) fn brush_rectangle() -> GeRectangle {

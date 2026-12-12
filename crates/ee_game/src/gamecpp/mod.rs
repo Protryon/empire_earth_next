@@ -746,23 +746,6 @@ pub(crate) fn new_bitmap() -> P {
     ee_render::ge::cppobj::made::ee_ge_bitmap_make() as P
 }
 
-/// Whether a selection control is currently drawn (`mD1`).
-pub(crate) fn selection_is_drawn(p: P) -> bool {
-    #[cfg(not(test))]
-    {
-        records::at_head_mut::<crate::screens::select_units::EeScreensSelectUnitsFields>(
-            crate::screens::ui_objects::select_units_fields(p) as P,
-            0,
-        )
-        .mD1
-    }
-    #[cfg(test)]
-    {
-        let _ = p;
-        false
-    }
-}
-
 /// Whether the scenario editor brush highlight is shown.
 pub(crate) fn brush_highlight_shown() -> bool {
     #[cfg(not(test))]

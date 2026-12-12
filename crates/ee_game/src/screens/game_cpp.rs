@@ -931,7 +931,6 @@ shims! {
     fn ct_layout_rectangle(table: usize, form: usize) = ui15a_direct::ct_layout_rectangle;
     fn ct_strings(manager: usize, table: usize) = ui15a_direct::ct_strings;
     fn um_strings_clear() = ui15a_direct::um_strings_clear;
-    fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_name_empty_fill(call: usize) -> bool = ui15a_direct::sb_name_empty_fill;

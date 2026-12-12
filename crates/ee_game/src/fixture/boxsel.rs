@@ -226,7 +226,7 @@ pub fn snapshot() -> String {
     out
 }
 
-/// The selection control's state as the UI thread last left it: the form's mouse captured, dragging, the drag's end.
+/// The gesture as the UI thread last left it: capture, dragging and drag endpoint.
 fn control_state(form: u64) -> (bool, bool, Ge2DPoint) {
     let a = host::with_ui_lock(|| Call::new(Op::SelectState).h(form).run());
     (a.i(0) != 0, a.i(1) != 0, Ge2DPoint { x: a.f(0), y: a.f(1) })
@@ -287,6 +287,12 @@ fn drag(seq: u64, mode: i64, x0: f32, y0: f32, x1: f32, y1: f32, dead: i64, form
             },
             &mut waits,
         );
+        if !reached {
+            let (active, dragging, at) = control_state(form);
+            host::stderr(&format!(
+                "BOXSELECT seq {seq} active {active} dragging {dragging} at {at:?}, expected {end:?}\n"
+            ));
+        }
     }
     {
         let mut s = shared();

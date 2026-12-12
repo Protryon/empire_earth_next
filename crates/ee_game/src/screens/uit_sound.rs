@@ -54,6 +54,3 @@ pub(crate) fn mf_master_volume() {
 pub(crate) fn cu_always_dirty(control: usize) {
     direct::with_fields(control as direct::Cpp, |r| r.mAlwaysDirty = true);
 }
-pub(crate) fn su_always_dirty(control: usize) {
-    cu_always_dirty(control)
-}

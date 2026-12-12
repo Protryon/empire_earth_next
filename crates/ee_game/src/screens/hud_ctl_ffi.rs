@@ -95,16 +95,6 @@ pub unsafe fn ee_screens_command_units(
     }
 }
 
-/// `EEUICSelectUnits`' constructor body (0x25958f): hidden, its click and lasso handlers referenced, always dirty.
-///
-/// # Safety
-/// `box_` is the box being constructed (its handlers set).
-pub unsafe fn ee_screens_su_construct(box_: *mut c_void) {
-    ee_ui::direct::with_fields(box_, |r| r.mDisplayMode = 0);
-    su_handlers(box_, crate::screens::obj_direct::ref_reference);
-    crate::screens::uit_sound::su_always_dirty(box_ as usize);
-}
-
 /// `EEUICSelectUnits`' destructor body: its click and lasso handlers released.
 ///
 /// # Safety

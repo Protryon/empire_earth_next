@@ -19,6 +19,7 @@ pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
 pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
 pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
 #[cfg(test)]
@@ -132,7 +133,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     c.ct_layout_rectangle(t, form);
     c.ct_strings(m, t);
     let control = match c.ct_type(t) {
-        EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         _ => 0,
     };
