@@ -84,6 +84,3 @@ pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { ee_base::util::refcount::release(object as *mut c_void) }
 }
-ops! {
-    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
-}

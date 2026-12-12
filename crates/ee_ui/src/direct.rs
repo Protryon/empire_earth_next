@@ -20,8 +20,6 @@ pub enum Kind {
     Form,
     /// `UIManager`'s [`EeUiManager`].
     Manager,
-    /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
-    HotKey,
 }
 
 /// The C++ pointer of a toolkit object (`UIForm*`, `UIControl*`, ...).
@@ -84,9 +82,6 @@ pub fn get_ref<T: Any + Send + Sync + 'static>(kind: Kind, cpp: *const c_void) -
 pub fn is(kind: Kind, cpp: *const c_void) -> bool {
     if cpp.is_null() {
         return false;
-    }
-    if kind == Kind::HotKey {
-        return crate::hotkeyobj::hotkey(crate::hotkey::HotKey(cpp.addr())).is_some();
     }
     registry().refs.contains_key(&(cpp as usize, kind))
 }
@@ -179,15 +174,6 @@ pub fn form_call(form: Cpp, call: EeUiFormCall, a: isize, b: isize) -> isize {
 /// The form's current mouse location `(x, y)`, if registered.
 pub fn form_mouse_location(form: Cpp) -> Option<(f32, f32)> {
     self::form(form).map(|o| o.mouse_location())
-}
-
-/// The Rust `UIHotKey` for `key`, if registered.
-pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
-    let found = crate::hotkeyobj::hotkey(crate::hotkey::HotKey(key.addr()));
-    if !key.is_null() {
-        check(Kind::HotKey, key, found.is_some());
-    }
-    found
 }
 
 /// The NUL-terminated bytes at `p` (none for NULL).

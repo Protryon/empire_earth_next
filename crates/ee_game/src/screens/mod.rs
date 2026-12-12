@@ -307,8 +307,10 @@ mod game_view_ffi;
 pub mod hot_keys;
 #[cfg(not(test))]
 mod hot_keys_ffi;
+pub(crate) mod hotkeyobj;
 pub mod hud;
 pub mod hud_ctl;
+mod shortcut_table;
 
 pub(crate) mod hud_direct;
 pub(crate) mod hud_shortcuts;
