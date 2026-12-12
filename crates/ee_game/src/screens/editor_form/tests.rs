@@ -275,7 +275,10 @@ fn select_tab_switches_groups() {
     form.set(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED, 1);
     let mut h = Rec::default();
     form.select_tab(&mut h, 4, 5);
-    assert!(!form.snapshot().minimap_visible);
+    let players = form.snapshot();
+    assert!(!players.group_enabled(1));
+    assert!(players.group_enabled(4));
+    assert!(!players.minimap_visible);
     assert!(!form.snapshot().brush.shown);
     assert_eq!(
         h.log,
@@ -283,8 +286,6 @@ fn select_tab_switches_groups() {
             "822 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "823 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x300,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "810 0x0,0x50,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "810 0x0,0x50,0x0 [4, 1, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x305,0x0,0x0 [5, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x305,0x0,0x0 [4, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
         ]
@@ -293,7 +294,10 @@ fn select_tab_switches_groups() {
     h.log.clear();
     form.set(EE_SCREENS_SEFM_SWITCHING, 1);
     form.select_tab(&mut h, 3, 2);
-    assert!(form.snapshot().minimap_visible);
+    let terrain = form.snapshot();
+    assert!(!terrain.group_enabled(4));
+    assert!(terrain.group_enabled(3));
+    assert!(terrain.minimap_visible);
     assert_eq!(h.log[0], "822 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     assert!(form.snapshot().brush.shown);
     assert!(!h.log.iter().any(|l| l.starts_with("821 0x305")), "switching: the old group not left");
