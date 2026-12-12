@@ -1427,21 +1427,8 @@ pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
     let screen = manager_screen(ctl_manager(bar));
     bitmap_stretch(b, &i, &i, &d, screen);
 }
-/// `bitmap->ComputeStretchedCoordsAndScale(control rect, control rect, GERectangle(0, 0, width, height), screen)`.
-pub(crate) fn bitmap_stretch_to_control(b: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) {
-    let c = direct::control(ui(form), control as u32) as usize;
-    let r = rect(c);
-    let s = GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-    let d = GeRectangle { bottom: height, left: 0.0, right: width, top: 0.0 };
-    bitmap_stretch(b, &s, &s, &d, screen as u32);
-}
-
 // ---- the kind tests (the shims' `dynamic_cast`s, LLE/UI round 5): the control's Rust record answers
 
-/// `dynamic_cast<UIBitmap*>(F(form)->GetControl(control)) != NULL`.
-pub(crate) fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool {
-    direct::is_bitmap(direct::control(ui(form), control as u32))
-}
 /// `dynamic_cast<UIRadioButton*>(control) != NULL`.
 pub(crate) fn sh_is_radio(control: usize) -> bool {
     direct::is_radio(ui(control))
@@ -1496,20 +1483,6 @@ pub(crate) fn sba_value_new(
     (m.font, m.chars) = (font as isize, c"888".as_ptr());
     let label = direct::make(&m);
     sba!(bar, |r| if which == 0 { r.mValue = label } else { r.mValue2 = label })
-}
-
-/// `new UIStatusBar(id, GERectangle(the post-game rectangle's four floats), form, index, border)`.
-pub(crate) fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize {
-    let [left, top, right, bottom] = scratch::<[f32; 4]>(EeScreensScratch::kScratchPgsRectangle);
-    let r = UiRect::new(left, top, right, bottom);
-    direct::make(&Make::of(K::StatusBar, id as u32, ui(form), index as u32, border as u32, r)) as usize
-}
-/// `new UIBitmap(id, bitmap, F(form)->GetControl(rectangle)->GetRectangle(), form, index)`.
-pub(crate) fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize {
-    let r = rect(direct::control(ui(form), rectangle as u32) as usize);
-    let mut m = Make::of(K::Bitmap, id as u32, ui(form), index as u32, 0, r);
-    m.normal = bitmap as isize;
-    direct::make(&m) as usize
 }
 
 // ---- the counted objects (LLE/UI round 12): `UReferenceCounter`'s `Reference()` and `Dereference()` are Rust's

@@ -28,7 +28,6 @@ use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::obj::EeUiOp;
 use ee_ui::sliderobj::EeUiSliderCall;
-use ee_ui::statusobj::EeUiStatusBarCall;
 
 use crate::screens::camera::{
     EE_SCREENS_CAM_GRAB_EDITOR, EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_OP_CAM_GRAB_BEGIN, EE_SCREENS_OP_CAM_GRAB_END,
@@ -40,7 +39,6 @@ use crate::screens::main_game_options::{
     EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
 };
 use crate::screens::menus::*;
-use crate::screens::post_game::*;
 use crate::screens::save_load::{EE_SCREENS_OP_CURRENT_FORM_IS, EE_SCREENS_OP_SWAP_FORM};
 use crate::screens::scenario_screens::{
     EE_SCREENS_OP_ADD_TRIGGER, EE_SCREENS_OP_LABEL_CLEAR, EE_SCREENS_OP_LABEL_LINE_COUNT,
@@ -236,61 +234,6 @@ fn floats(a: u32, b: u32, c: u32) -> [f32; 4] {
     [f32::from_bits(a), f32::from_bits(b), f32::from_bits(c), 0.0]
 }
 
-fn bar(control: Cpp, call: EeUiStatusBarCall, a: isize, b: isize, f: [f32; 4]) {
-    direct::status_call(control, call, a, b, &mut { f });
-}
-
-/// The controls' plain ops of the post-game summary, the splash screen and the diplomacy form: rectangles,
-/// colours, opacities, the status bars.
-fn control_ops(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32> {
-    let r = match op {
-        EE_SCREENS_OP_PGS_RECT => {
-            let r = direct::with_fields(ctl(form, a), |r| r.mRectangle).unwrap_or_default();
-            [r.left, r.top, r.right, r.bottom][(b & 3) as usize].to_bits()
-        }
-        EE_SCREENS_OP_PGS_BG_OPACITY => {
-            direct::control_virtual(ctl(form, a), EeUiOp::SetBgOpacity, 0, 0, &mut floats(b, 0, 0));
-            0
-        }
-        EE_SCREENS_OP_PGS_GET_BG_OPACITY => {
-            let mut f = [0.0f32; 4];
-            direct::control_virtual(ctl(form, a), EeUiOp::BgOpacity, 0, 0, &mut f);
-            f[0].to_bits()
-        }
-        EE_SCREENS_OP_PGS_DIRTY => {
-            virt(ctl(form, a), EeUiOp::SetDirty, 1);
-            0
-        }
-        EE_SCREENS_OP_PGS_BG_COLOUR | EE_SCREENS_OP_DS_BG => {
-            direct::control_virtual(ctl(form, a), EeUiOp::PartSetBgColor, 0, 0, &mut floats(b, c, d));
-            0
-        }
-        EE_SCREENS_OP_PGS_DESIGNED => {
-            let call = if a != 0 { EeUiFormCall::DesignedWidth } else { EeUiFormCall::DesignedHeight };
-            direct::form_call(form, call, 0, 0) as u32
-        }
-        EE_SCREENS_OP_PGS_IS_BAR => direct::is(Kind::StatusBar, ctl(form, a)) as u32,
-        EE_SCREENS_OP_PGS_EXISTS => !ctl(form, a).is_null() as u32,
-        EE_SCREENS_OP_PGS_INDEX => direct::with_fields(ctl(form, a), |r| r.mIndex as u32).unwrap_or(0),
-        EE_SCREENS_OP_PGS_BAR_OPACITY => {
-            bar(ctl(form, a), EeUiStatusBarCall::SetStatusBarOpacity, 0, 0, floats(b, 0, 0));
-            0
-        }
-        EE_SCREENS_OP_PGS_BAR_RANGE => {
-            let x = ctl(form, a);
-            bar(x, EeUiStatusBarCall::SetRange, 0, b as isize, [0.0; 4]);
-            bar(x, EeUiStatusBarCall::SetCurrentRangeValue, c as i32 as isize, 0, [0.0; 4]);
-            0
-        }
-        EE_SCREENS_OP_PGS_BAR_COLOUR => {
-            bar(ctl(form, a), EeUiStatusBarCall::SetStatusBarColor, 0, 0, floats(b, c, d));
-            0
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
 fn list_text(form: Cpp, which: u32, arg: u32) -> Option<Vec<u8>> {
     if which != EE_SCREENS_TEXT_LIST_DATA {
         return None;
@@ -336,12 +279,13 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
     if let Some(r) = event_group(form, op, a, b, c, d) {
         return Some(r);
     }
-    if let Some(r) = control_ops(form, op, a, b, c, d) {
-        return Some(r);
-    }
     let r = match op {
         EE_SCREENS_OP_LIST_CLEAR => {
             list_op(ctl(form, a), EeUiOp::ListDeleteAll, 0, 0, 0);
+            0
+        }
+        EE_SCREENS_OP_DS_BG => {
+            direct::control_virtual(ctl(form, a), EeUiOp::PartSetBgColor, 0, 0, &mut floats(b, c, d));
             0
         }
         // ---- the manager's

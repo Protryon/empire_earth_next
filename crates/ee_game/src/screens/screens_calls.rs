@@ -39,7 +39,7 @@ use crate::screens::menus::{
 };
 use crate::screens::post_game::{
     EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_GAME_PGS_SAVE, EE_SCREENS_GAME_PGS_SCI_DELETE,
-    EE_SCREENS_GAME_PGS_SET_PAGE, EE_SCREENS_OP_PGS_APPLY_R, EE_SCREENS_OP_PGS_IS_BITMAP, EE_SCREENS_OP_PGS_SET_R,
+    EE_SCREENS_GAME_PGS_SET_PAGE,
 };
 use crate::screens::save_load::{
     EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, EE_SCREENS_GAME_SAVE_POST, EE_SCREENS_GAME_SAVE_SEND,
@@ -169,15 +169,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.sc_pgs_set_page(a as i32);
             0
         }
-        EE_SCREENS_OP_PGS_SET_R => {
-            c.sc_pgs_set_r(a, float(b));
-            0
-        }
-        EE_SCREENS_OP_PGS_APPLY_R => {
-            c.sc_pgs_apply_r(form, a);
-            0
-        }
-        EE_SCREENS_OP_PGS_IS_BITMAP => c.sc_pgs_is_bitmap(form, a) as u32,
         EE_SCREENS_GAME_PGS_PROTOCOL => {
             c.sc_pgs_protocol();
             0
@@ -516,9 +507,6 @@ mod tests {
             EE_SCREENS_OP_DS_BUTTON_NUMBER,
             EE_SCREENS_OP_DS_LABEL_NUMBER,
             EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_OP_PGS_SET_R,
-            EE_SCREENS_OP_PGS_APPLY_R,
-            EE_SCREENS_OP_PGS_IS_BITMAP,
             EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
