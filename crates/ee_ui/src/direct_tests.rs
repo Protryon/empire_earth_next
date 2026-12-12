@@ -40,7 +40,6 @@ fn unknown_objects_answer_nothing() {
     assert_eq!(control_virtual(x, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]), 0);
     assert!(with_fields(x, |r| r.mId).is_none());
     assert!(button_call(x, EeUiButtonCall::CheckIsChecked, 0, 0).is_none());
-    assert!(combo_call(x, EeUiComboCall::DeleteAllEntries, 0, 0).is_none());
     assert!(label_call(x, EeUiLabelCall::LineCount, 0, 0).is_none());
     assert!(label_call_f(x, EeUiLabelCall::SetScrollBarBgColor, 0, 0, &mut [0.0; 4]).is_none());
     assert!(edit_call(x, EeUiEditCall::Clear, 0, 0).is_none());

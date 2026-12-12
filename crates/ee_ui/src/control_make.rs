@@ -19,6 +19,7 @@ pub enum EeUiTableKind {
     DualButton = 4,
     #[cfg(test)]
     CheckBox = 5,
+    #[cfg(test)]
     ComboBox = 6,
     #[cfg(test)]
     FileComboBox = 7,

@@ -25,7 +25,8 @@ pub const EE_SCREENS_SE_OBJECT_DETAIL: u32 = 0x240b;
 pub const EE_SCREENS_SE_OBJECT_CHECK: u32 = 0x240c;
 #[cfg(test)]
 pub const EE_SCREENS_SE_OBJECT_UNIT_SELECT: u32 = 0x240d;
-/// The area screen (`EESETSArea`): its mode combo box, its centre button.
+// Only the historical event replay reads a toolkit selection. Live events carry the full AreaMode.
+#[cfg(test)]
 pub const EE_SCREENS_SE_AREA_CHECK: u32 = 0x240e;
 pub const EE_SCREENS_SE_CENTER_CAMERA_ON_AREA: u32 = 0x240f;
 /// The condition and effect screens' type and action combo boxes.
@@ -100,8 +101,10 @@ pub const EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT: u32 = 14;
 /// (index) a centre-camera action on the editor's selected unit.
 pub const EE_SCREENS_SE_OP_CENTER_ON_UNIT: u32 = 15;
 /// -> the entity's (a combo box's) current selection, `u32::MAX` when it has none.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_COMBO_SELECTION: u32 = 16;
 /// (flag) the area screen's rectangle mode.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_AREA_MODE: u32 = 17;
 /// -> the area screen has a centre (kept for the next op).
 pub const EE_SCREENS_SE_OP_AREA_CENTER: u32 = 18;
@@ -262,6 +265,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
             let selection = h.call(EE_SCREENS_SE_OP_LIST_SELECTION, 0, 0);
             center_object_unit(h, selection);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_AREA_CHECK => {
             let selection = h.call(EE_SCREENS_SE_OP_COMBO_SELECTION, 0, 0);
             h.call(EE_SCREENS_SE_OP_AREA_MODE, (selection == 0) as u32, 0);

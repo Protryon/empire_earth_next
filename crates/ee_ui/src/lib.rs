@@ -14,8 +14,6 @@ pub(crate) mod button;
 pub(crate) mod button_variants;
 pub mod buttonobj;
 pub mod checkobj;
-pub(crate) mod combo;
-pub mod comboobj;
 pub mod control_make;
 pub mod controlobj;
 #[cfg(test)]
@@ -52,7 +50,6 @@ pub mod labelobj;
 pub(crate) use ee_base::plat_ui::layout;
 pub(crate) mod list;
 pub mod listobj;
-pub mod lle_combo;
 pub mod lle_control;
 pub mod lle_cpp;
 pub mod lle_edit;

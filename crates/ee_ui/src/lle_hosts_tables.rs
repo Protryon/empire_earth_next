@@ -188,11 +188,6 @@ tables! {
         VirtSetLocation => x chains::obj_set_location,
         VirtSetRectangle => x chains::obj_virt_set_rectangle,
     }
-    /// the combo box's calls out (its queries and actions one shim each: lle_hosts.rs combo_query, combo_act)
-    combo {
-        ComboQuery => x combo_query,
-        ComboAct => x combo_act,
-    }
     /// the list boxes' ops that do not depend on T (the polls, the scroll bar, the keys)
     list {
         EditKey => x ui_key,

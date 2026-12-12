@@ -93,8 +93,6 @@ pub enum EeUiControlKind {
     Plain = 0,
     Button,
     BlinkingButton,
-    // 3..=5 were the check, radio and tri-state controls.
-    ComboBox = 6,
     // 7 was UIFileComboBox.
     EditBox = 8,
     TextLabel,
@@ -115,8 +113,7 @@ pub enum EeUiControlKind {
     Attribute,
     MgStatusBar,
     // Preserve remaining shell discriminants after retiring the button shells.
-    ShellCombo = 39,
-    ShellList,
+    ShellList = 40,
     // Preserve the discriminant after retiring the edit and slider shells.
     ShellControl = Self::ShellList as u8 + 3,
 }
@@ -127,10 +124,9 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         Some(match self {
             K::Plain => return None,
-            K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
-            K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
             K::BlinkingButton | K::Upgrade => K::Button,
-            K::ShellCombo => K::ComboBox,
+            K::Button | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
+            K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::ShellList => K::LBString,
@@ -159,7 +155,6 @@ impl EeUiControlKind {
             K::Plain => "UIControl",
             K::Button => "UIButton",
             K::BlinkingButton => "UIBlinkingButton",
-            K::ComboBox | K::ShellCombo => "UIComboBox",
             K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
@@ -182,7 +177,7 @@ impl EeUiControlKind {
 
     /// Whether the control is a shell (`EEUIShell`).
     pub fn is_shell(self) -> bool {
-        self as u8 >= EeUiControlKind::ShellCombo as u8
+        self as u8 >= EeUiControlKind::ShellList as u8
     }
 }
 

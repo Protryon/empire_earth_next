@@ -20,7 +20,6 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use crate::buttonobj::{EeUiButton, EeUiButtonCall};
-use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
@@ -45,8 +44,6 @@ pub enum Kind {
     Control,
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
     Button,
-    /// `UIComboBox`'s [`EeUiCombo`].
-    Combo,
     /// `UITextLabel`'s [`EeUiLabel`].
     Label,
     /// `UIEditBox`'s [`EeUiEdit`].
@@ -397,35 +394,6 @@ pub fn button_virtual_up(control: Cpp) {
 pub fn button_text_label(control: Cpp) -> Cpp {
     get_ref::<EeUiButton>(Kind::Button, control).map_or(core::ptr::null_mut(), |b| b.label())
 }
-/// One of `UIComboBox`'s methods; `None` when `control` is not a combo box.
-pub fn combo_call(control: Cpp, call: EeUiComboCall, a: isize, b: isize) -> Option<isize> {
-    combo_call_f(control, call, a, b, &mut buf())
-}
-
-/// One of `UIComboBox`'s methods with the float buffer `f`; `None` when `control` is not a combo box.
-pub fn combo_call_f(control: Cpp, call: EeUiComboCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiCombo>(Kind::Combo, control)?;
-    // SAFETY: a live combo box
-    Some(unsafe { ee_ui_combo_call(&o, call, a, b, f.as_mut_ptr()) })
-}
-
-/// `combo->GetCurrentSelection(out)` (0 on success, 9 when -1 or not a combo box).
-///
-/// # Safety
-/// `out` is writable.
-pub unsafe fn combo_current_selection(control: Cpp, out: *mut u32) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        match get_ref::<EeUiCombo>(Kind::Combo, control) {
-            Some(c) => crate::comboobj::ee_ui_combo_current_selection(&c, out),
-            None => {
-                *out = u32::MAX;
-                9
-            }
-        }
-    }
-}
-
 /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
 pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
     label_call_f(control, call, a, b, &mut buf())
@@ -451,12 +419,8 @@ pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: 
 
 /// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the
 /// control's kind, else UIControl's (the C++ inline's `ee_ui_control_virt`; only toolkit classes override them).
-/// (lle_chains.rs `virt_bg`'s dispatch: a combo box ignores both, a scroll bar has its own.)
 pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
     use crate::scrollbarobj::{ee_ui_scroll_bar_call_f, EeUiScrollBar, EeUiScrollBarCall as B};
-    if is(Kind::Combo, control) {
-        return;
-    }
     if is(Kind::ScrollBar, control) {
         if let Some(bar) = get_ref::<EeUiScrollBar>(Kind::ScrollBar, control) {
             let call = if color { B::SetBgColor } else { B::SetBgOpacity };
@@ -545,16 +509,6 @@ pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {
     let (p, _) = list_op(control, EeUiOp::ListLineText, index, 0, 0)?;
     // SAFETY: the line's NUL-terminated bytes (or NULL)
     (p != 0).then(|| unsafe { c_bytes(p as *const c_void) })
-}
-
-/// The combo box `control`'s drop-down list (its `UILBString*`), NULL when `control` is not a combo box.
-pub fn combo_list(control: Cpp) -> Cpp {
-    get_ref::<EeUiCombo>(Kind::Combo, control).map_or(core::ptr::null_mut(), |c| c.list_cpp() as Cpp)
-}
-
-/// Whether the combo box `control`'s drop-down list is open (false when `control` is not a combo box).
-pub fn combo_list_open(control: Cpp) -> bool {
-    get_ref::<EeUiCombo>(Kind::Combo, control).is_some_and(|c| c.is_list_open())
 }
 
 /// Make an editor or composite control directly from its constructor arguments.
@@ -701,10 +655,3 @@ pub unsafe extern "C" fn EETestUIControlIs(control: *mut c_void, name: *const co
 #[cfg(test)]
 #[path = "direct_tests.rs"]
 mod tests;
-
-/// `combo->ProcessDown()` / `ProcessUp()` (one arrow op: ICF-folded in the original; not virtual since LLE/UI
-/// round 10).
-#[cfg(not(test))]
-pub(crate) fn combo_process_arrow(combo: usize) {
-    combo_call(combo as Cpp, EeUiComboCall::ProcessArrow, 0, 0);
-}

@@ -301,20 +301,10 @@ shims! {
     fn bitmap_set_texture(b: usize, t: usize, screen: u32) = gecalls::bitmap_set_texture;
     fn bitmap_set_opacity(b: usize, opacity: f32) = gecalls::bitmap_set_opacity;
     fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = gecalls::bitmap_set_uvs;
-    // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
     fn texture_reference(t: usize) = crate::lle_hosts::chains::ref_reference;
-    // the combo box constructor's list, label and edit calls (LLE/UI round 11: lle_chains.rs)
-    fn label_set_text_line(label: usize, list: usize, line: u32) = crate::lle_hosts::chains::label_set_text_line;
-    fn edit_set_text_line(edit: usize, list: usize, line: u32) = crate::lle_hosts::chains::edit_set_text_line;
-    fn label_clear_text(label: usize) = crate::lle_hosts::chains::label_clear_text;
-    fn edit_clear_text(edit: usize) = crate::lle_hosts::chains::edit_clear_text;
-    fn label_delete_first_line(label: usize) = crate::lle_hosts::chains::label_delete_first_line;
-    fn edit_delete_text(edit: usize) = crate::lle_hosts::chains::edit_delete_text;
-    fn list_line_count(list: usize) -> u32 = crate::lle_hosts::chains::list_line_count;
-    fn list_change_selection(list: usize, index: u32, a: bool, b: bool) = crate::lle_hosts::chains::list_change_selection;
     // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
     fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32 = crate::ctlslots::cpp::translated_key;
     fn control_mouse_left_double(control: usize) -> i32 = crate::ctlslots::cpp::mouse_left_double;
@@ -325,9 +315,6 @@ shims! {
     fn control_mouse_move(control: usize, location: usize) -> i32 = crate::ctlslots::cpp::mouse_move;
     fn control_tabbed_to(control: usize) = crate::ctlslots::cpp::tabbed_to;
     fn control_tabbed_from(control: usize) = crate::ctlslots::cpp::tabbed_from;
-    // the combo box's arrows (LLE/UI round 10: ProcessDown/ProcessUp no longer virtual)
-    fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
-    fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;
     // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
     fn entity_value(entity: usize) -> u32 = own::entity_value;
     fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
@@ -366,9 +353,6 @@ shims! {
     fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
 
-    fn combo_part(combo: usize, part: u32) -> usize = crate::lle_hosts::chains::combo_part;
-    fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) = crate::lle_hosts::chains::combo_base_set_rect;
-    fn list_scroll_bar(list: usize) -> usize = crate::lle_hosts::chains::list_scroll_bar;
     fn list_selection(list: usize, selection: EeUiShimULongOut) -> i32 = crate::lle_hosts::chains::list_selection;
     fn list_set_scroll_bg_opacity(list: usize, opacity: f32) = crate::lle_hosts::chains::list_set_scroll_bg_opacity;
     fn list_set_scroll_bg_color(list: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::list_set_scroll_bg_color;
@@ -381,10 +365,6 @@ shims! {
     fn control_set_bg_opacity(control: usize, opacity: f32) = crate::lle_hosts::chains::control_set_bg_opacity;
     fn control_set_bg_color(control: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::control_set_bg_color;
     // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
-    fn combo_new_drop(combo: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = crate::lle_hosts::makers::combo_new_drop;
-    fn combo_new_label(combo: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: u32) -> usize = crate::lle_hosts::makers::combo_new_label;
-    fn combo_new_edit(combo: usize, font: usize, max_chars: u32, left: f32, top: f32, right: f32, bottom: f32, border: u32) -> usize = crate::lle_hosts::makers::combo_new_edit;
-    fn combo_new_list(combo: usize, data: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: u32) -> usize = crate::lle_hosts::makers::combo_new_list;
     fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = crate::lle_hosts::makers::edit_scroll_bar_new;
 }
 

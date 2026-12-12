@@ -201,8 +201,6 @@ macro_rules! ops {
 }
 
 ops! {
-    /// The combo box's window's height.
-    combo_q_window_height => |o, a, b, c, d, f| window_size(ctl_mgr(o as usize), true);
     /// `bitmap a->GetTexture(ctl->GetScreenIndex())->GetWidth()`.
     obj_bitmap_texture_width => |o, a, b, c, d, f| texture_size(bitmap_texture(a as usize, screen(ctl_mgr(o as usize)) as u32), false) as isize;
     /// The window's size of the form `o`'s manager.
