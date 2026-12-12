@@ -3031,22 +3031,6 @@ pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
     }
 }
 
-/// `UMCT(table).CreateNormalBitmap(form->GetManager(), kScratchUMRect)`.
-pub(crate) fn ct_normal_bitmap(table: usize, form: usize) -> usize {
-    let mgr = direct::manager_of(form as Cpp) as usize;
-    // SAFETY: scratch rectangle
-    let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
-    table_create_bitmap(table, mgr, rect, false)
-}
-
-/// `UMCT(table).CreatePressedBitmap(form->GetManager(), kScratchUMRect)`.
-pub(crate) fn ct_pressed_bitmap(table: usize, form: usize) -> usize {
-    let mgr = direct::manager_of(form as Cpp) as usize;
-    // SAFETY: scratch rectangle
-    let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
-    table_create_bitmap(table, mgr, rect, true)
-}
-
 // ---- EEUIMiniMap.cpp's 7 shims
 
 fn ctl_rasterizer(ctl: usize) -> *mut c_void {
@@ -3307,21 +3291,6 @@ pub(crate) fn uim_show_information(main: usize, info: usize) {
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
 pub(crate) fn uim_select_tab(tab: u8, b: i64) {
     sh_select_tab(0, tab, b as i32);
-}
-
-/// `EEUIShell::Op(((EEUIFMainGame*)main)->GetControl(control), EE_SCREENS_SKOP_SG_REFRESH)`.
-pub(crate) fn uim_saved_group(main: usize, control: u64) {
-    let ctl = direct::control(main as Cpp, control as u32);
-    // SAFETY: live control (or NULL, which returns 0)
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells_saved::EE_SCREENS_SKOP_SG_REFRESH,
-            0,
-            0,
-            core::ptr::null_mut(),
-        );
-    }
 }
 
 // ---- EEUserInterface.cpp's window events & misc shims

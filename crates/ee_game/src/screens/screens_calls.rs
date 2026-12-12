@@ -68,7 +68,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_OP_HK_GROUP_BUTTON => {
-            c.sc_hk_group_button(form, a);
+            crate::screens::shells_saved::refresh(c, a, true, crate::iced_ui::hud_model::record_saved_group);
             0
         }
         EE_SCREENS_GAME_HK_SHIFT => c.key_shift_value() as u32,
@@ -506,7 +506,8 @@ mod tests {
             EE_SCREENS_GAME_LE_SEND_OPTION,
         ] {
             let mut f = Fake::default();
-            assert!(run(&mut f, op, 1, 2, 3).is_some(), "{op}");
+            let a = if op == EE_SCREENS_OP_HK_GROUP_BUTTON { crate::iced_ui::hud::CTL_CONTROL_GROUP_FIRST } else { 1 };
+            assert!(run(&mut f, op, a, 2, 3).is_some(), "{op}");
             assert!(!f.log.is_empty(), "{op}");
         }
         assert_eq!(run(&mut Fake::default(), 0xffff_fff0, 0, 0, 0), None);
@@ -564,7 +565,8 @@ mod tests {
             EE_SCREENS_GAME_DELETE_EDITOR,
         ] {
             let mut f = Fake::default();
-            assert!(run(&mut f, op, 1, 2, 3).is_some(), "{op}");
+            let a = if op == EE_SCREENS_OP_HK_GROUP_BUTTON { crate::iced_ui::hud::CTL_CONTROL_GROUP_FIRST } else { 1 };
+            assert!(run(&mut f, op, a, 2, 3).is_some(), "{op}");
             assert!(!f.log.is_empty(), "{op}");
         }
     }

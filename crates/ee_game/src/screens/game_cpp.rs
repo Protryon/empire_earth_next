@@ -892,24 +892,17 @@ shims! {
     fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
     fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
-    fn sound_sample_id(sound: usize) -> u32 = uit_pick::sound_sample_id;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     fn player_group(group: u32) -> usize = ui14a_direct::player_group;
     fn group_count(group: usize) -> u32 = uit_world::group_count;
     fn group_first_unit(group: usize) -> usize = uit_world::group_first_unit;
-    fn send_saved_group_select(group: u32, add: bool) = ui14a_direct::send_saved_group_select;
+    fn send_saved_group_select(group: u32, center_camera: bool) = ui14a_direct::send_saved_group_select;
     fn send_saved_group_add_selection(group: u32) = ui14a_direct::send_saved_group_add_selection;
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
     fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
-    fn button_set_face(button: usize, bitmap: usize, control: usize) = ui15a_direct::button_set_face;
-    fn button_cell_u(button: usize) -> f32 = ui14a_direct::button_cell_u;
-    fn button_cell_v(button: usize) -> f32 = ui14a_direct::button_cell_v;
-    fn button_texture(button: usize) -> usize = ui14a_direct::button_texture;
     fn texture_reference(texture: usize) = obj_direct::texture_reference;
     fn texture_dereference(texture: usize) = obj_direct::texture_dereference;
-    fn bitmap_at_button(bitmap: usize, control: usize) = obj_direct::bitmap_at_button;
-    fn shell_draw_bitmap(control: usize, bitmap: usize) = obj_direct::shell_draw_bitmap;
     fn shell_slot(control: usize, slot: u32) -> usize = uit_direct::shell_slot;
     fn shell_clear_slot(control: usize, slot: u32) = uit_direct::shell_clear_slot;
     fn text_delete(text: usize) = obj_direct::text_delete;
@@ -996,13 +989,7 @@ shims! {
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
-    fn ct_new_saved_group(table: usize, form: usize) -> usize = ui_make::ct_new_saved_group;
-    fn ct_normal_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_normal_bitmap;
-    fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_pressed_bitmap;
-    fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
-    fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
     fn sb_control_set_dirty(call: usize, ctl: i64) = obj_direct::sb_control_set_dirty;
@@ -1732,7 +1719,6 @@ shims! {
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
-    fn sc_hk_group_button(form: usize, control: u32) = scr_direct::sc_hk_group_button;
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
@@ -2574,7 +2560,6 @@ shims! {
     fn uim_change_rasterizer(ui: usize, a: i64, b: i64) = ui14a_direct::uim_change_rasterizer;
     fn uim_post_event(event: usize) = es_direct::post_event;
     fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
-    fn uim_saved_group(main: usize, control: u64) = ui15a_direct::uim_saved_group;
     fn uim_motd(ui: usize, a: usize, b: usize) = str_direct::uim_motd;
     fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)

@@ -172,6 +172,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
         EE_SCREENS_UMC_WON_GAMES_BOX,
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
+        EE_SCREENS_UMC_SAVED_GROUP,
     ];
     for control in db.controls() {
         if retired.contains(&control.control_type) {
@@ -203,19 +204,15 @@ fn retired_and_model_backed_forms_skip_control_layout_and_background_lookup() {
 fn the_user_defined_controls() {
     let mut f = Fake::default();
     f.answer("um_form_by_id", &[6]).answer("um_window_width", &[800]).answer("um_window_height", &[600]);
-    f.answer("ct_type", &[EE_SCREENS_UMC_SAVED_GROUP as i64]).answer("ct_new_saved_group", &[20]);
-    f.answer("ct_normal_bitmap", &[21]).answer("ct_pressed_bitmap", &[22]).answer("um_button_control", &[23]);
-    assert_eq!(create_control(&mut f, 1, 2), 23);
+    f.answer("ct_type", &[EE_SCREENS_UMC_MINI_MAP as i64]).answer("ct_new_mini_map", &[20]);
+    assert_eq!(create_control(&mut f, 1, 2), 20);
     assert_eq!(
         f.calls(),
         "ct_form_id(2)\num_form_by_id(1, 0)\num_window_width(1)\num_window_height(1)\nform_exclusive_coords(6)\n\
          um_parent_set(0.0, 0.0, 799.0, 599.0)\nct_layout_rectangle(2, 6)\nct_strings(1, 2)\nct_type(2)\n\
-         ct_new_saved_group(2, 6)\nct_normal_bitmap(2, 6)\num_button_set_normal(20, 21)\num_bitmap_dereference(21)\n\
-         ct_pressed_bitmap(2, 6)\num_button_set_pressed(20, 22)\num_bitmap_dereference(22)\num_button_control(20)\n\
-         um_strings_clear()"
+         ct_new_mini_map(2, 6)\num_strings_clear()"
     );
-    // Neither retired type should allocate a control even on a live toolkit form.
-    for kind in [EE_SCREENS_UMC_PGS_LINE_GRAPH, EE_SCREENS_UMC_PING] {
+    for kind in [EE_SCREENS_UMC_PGS_LINE_GRAPH, EE_SCREENS_UMC_PING, EE_SCREENS_UMC_SAVED_GROUP] {
         let mut f = Fake::default();
         f.answer("um_form_by_id", &[6]).answer("form_exclusive_coords", &[1]).answer("ct_type", &[kind as i64]);
         assert_eq!(create_control(&mut f, 1, 2), 0);

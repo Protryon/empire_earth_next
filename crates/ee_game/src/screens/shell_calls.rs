@@ -1,5 +1,5 @@
 //! The generic shells' host cases (`ee_screenscpp_shell`, `User Interface Thread/EEUIShell.cpp`) in Rust (UI lane
-//! round 7): the multi-statement cases of the toolkit's shells, the saved-group buttons, the icon bar, the chat line
+//! round 7): the multi-statement cases of the toolkit's shells, the icon bar, the chat line
 //! and the paint areas, over the one-statement shims of [`Cpp`] (`game_cpp.rs`) on the shell's control (`ctl`). The
 //! shells' adapter (`shells_ffi.rs`) asks [`call`] before the C++ host. (The editor-only kinds' ops stay the
 //! scenario editor lane's.)
@@ -20,10 +20,6 @@ use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE}
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
     EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
-};
-use crate::screens::shells_saved::{
-    EE_SCREENS_SH_SG_DRAW, EE_SCREENS_SH_SG_FACE, EE_SCREENS_SH_SG_FIRST_UNIT, EE_SCREENS_SH_SG_SEND,
-    EE_SCREENS_SH_SG_SOUND, EE_SCREENS_SH_SG_TEXTURE_REF,
 };
 use crate::screens::shells_tech::{
     EE_SCREENS_SH_FORM_CHECKED, EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_TECH_DEPENDS, EE_SCREENS_SH_TECH_MARK_PLAYER,
@@ -93,62 +89,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
                 i += 1;
             }
             -1
-        }
-        // the saved-group buttons' (shells_saved.rs)
-        EE_SCREENS_SH_SG_SOUND => {
-            let sound = c.sound_object(button_sound(a != 0));
-            if sound == 0 {
-                return Some(0);
-            }
-            if b != 0 {
-                c.sound_unload_media(sound);
-                return Some(0);
-            }
-            c.sound_load_media(sound);
-            c.sound_sample_id(sound) as i64
-        }
-        EE_SCREENS_SH_SG_FIRST_UNIT => {
-            if b == 0 {
-                return Some(c.selected_first_unit() as i64);
-            }
-            let group = c.player_group(a as u32);
-            if group != 0 && c.group_count(group) > 0 {
-                c.group_first_unit(group) as i64
-            } else {
-                0
-            }
-        }
-        EE_SCREENS_SH_SG_SEND => {
-            let group = (b & 0xff) as u32;
-            match a {
-                0 => c.send_saved_group_select(group, (b >> 8) != 0),
-                1 => c.send_saved_group_add_selection(group),
-                2 => c.send_saved_group_create(group),
-                _ => c.send_saved_group_clear(group),
-            }
-            0
-        }
-        EE_SCREENS_SH_SG_FACE => {
-            let button = c.unit_stats_button(a as usize);
-            c.button_set_face(button, b as usize, ctl);
-            f[0] = c.button_cell_u(button);
-            f[1] = c.button_cell_v(button);
-            c.button_texture(button) as i64
-        }
-        EE_SCREENS_SH_SG_TEXTURE_REF => {
-            if a != 0 {
-                if b != 0 {
-                    c.texture_reference(a as usize);
-                } else {
-                    c.texture_dereference(a as usize);
-                }
-            }
-            0
-        }
-        EE_SCREENS_SH_SG_DRAW => {
-            c.bitmap_at_button(a as usize, ctl);
-            c.shell_draw_bitmap(ctl, a as usize);
-            0
         }
         // the icon bar's (shells_icon_bar.rs): the slots let go as its destructor did
         EE_SCREENS_SH_IB_FREE => {

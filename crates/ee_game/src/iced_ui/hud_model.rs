@@ -53,7 +53,7 @@ pub(crate) struct HudModel {
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
-    pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
@@ -104,11 +104,10 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
-#[cfg(not(test))]
-pub(crate) fn record_saved_group(group: u32, occupied: bool) {
+pub(crate) fn record_saved_group(group: u32, value: crate::screens::shells_saved::SavedGroup) {
     super::mailbox::mailbox(|m| {
         if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
-            *slot = occupied;
+            *slot = value;
         }
     });
 }
@@ -355,6 +354,11 @@ impl HudModel {
     }
 
     pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
+        if let Some(group) =
+            slot.checked_sub(super::hud::CTL_CONTROL_GROUP_FIRST).and_then(|g| self.saved_groups.get(g as usize))
+        {
+            return Some(CommandFace { icon_id: group.icon_id, ..Default::default() });
+        }
         self.commands.get(&slot).copied()
     }
 

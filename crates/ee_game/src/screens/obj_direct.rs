@@ -891,18 +891,6 @@ pub(crate) fn sb_button_pressed_is(call: usize, c: i64, icon: i64) -> bool {
     let b = crate::screens::uit_direct::box_control(call, c);
     direct::button_call(ui(b), B::PressedBitmap, 0, 0).unwrap_or(0) as usize == icon_bitmap(icon)
 }
-pub(crate) fn um_button_set_normal(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetNormalBitmap, b as isize, 0);
-}
-pub(crate) fn um_button_set_pressed(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetPressedBitmap, b as isize, 0);
-}
-/// `bitmap->SetLocation(button->GetBitmapLocation())`.
-pub(crate) fn bitmap_at_button(b: usize, c: usize) {
-    let mut f = [0.0; 4];
-    direct::button_call_f(ui(c), B::BitmapLocation, 0, 0, &mut f);
-    bitmap_at(b, f[0], f[1]);
-}
 /// `texture->Reference()` (the count, in place).
 pub(crate) fn texture_reference(texture: usize) {
     if texture != 0 {
@@ -1149,10 +1137,6 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
 /// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
-}
-/// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
-pub(crate) fn um_button_control(button: usize) -> usize {
-    button
 }
 /// `EEShimOutC(out, (const char*)static_cast<UILBString*>(control)->GetData(index))`.
 pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::EeScreensShimOut) {
@@ -1579,10 +1563,6 @@ mod round13 {
     pub(crate) fn sbt_draw_dither(button: usize) {
         control_draw_bitmap(button, sbb_objects(button, |r| r.mDither) as usize);
     }
-    /// A shell control's `GetRasterizer()->Draw(bitmap, GetScreenIndex())`.
-    pub(crate) fn shell_draw_bitmap(c: usize, b: usize) {
-        control_draw_bitmap(c, b);
-    }
     /// The icon bar's slot `slot` (a GEBitmap) drawn.
     pub(crate) fn ib_slot_draw(p: usize, slot: u32) -> i64 {
         let b = with_rec!(p, ShellSlots, crate::screens::hud_fields::EeScreensShellSlots, |r| r.mSlots[slot as usize]);
@@ -1590,16 +1570,13 @@ mod round13 {
     }
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
-    pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
+    pub(crate) fn shell_op(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
         use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
-        use crate::screens::shells_saved::{
-            EE_SCREENS_SH_SG_INDEX, EE_SCREENS_SH_SG_NEW_PORTRAIT, EE_SCREENS_SH_SG_SET_TEXTURE, EE_SCREENS_SH_SG_SHIFT,
-        };
         use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
         match op {
             EE_SCREENS_SH_BG_OPACITY => direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]),
@@ -1611,13 +1588,9 @@ mod round13 {
                 direct::control_call(ui(c), C::FireTrigger, a as u32 as isize, 0);
             }
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
-            EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
-            EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
             EE_SCREENS_SH_FOCUSED_TEXT_COLOR => {
                 direct::button_call_f(ui(c), B::SetFocusedTextColor, 0, 0, &mut [f[0], f[1], f[2], 0.0]);
             }
-            EE_SCREENS_SH_SG_NEW_PORTRAIT => return Some(bitmap_new() as i64),
-            EE_SCREENS_SH_SG_SET_TEXTURE => bitmap_texture(a as usize, b as usize, sh_screen_index(c) as u32),
             EE_SCREENS_SH_WINDOW_SIZE => return Some(window_size(false) as i64 | (window_size(true) as i64) << 32),
             _ => return None,
         }
