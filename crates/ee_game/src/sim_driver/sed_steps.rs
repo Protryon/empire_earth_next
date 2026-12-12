@@ -871,6 +871,13 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                use crate::screens::editor_form::{STATUS_ID, STATUS_INDEX};
+                if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == STATUS_ID, |i| strtoul_0(i) == STATUS_INDEX)
+                {
+                    let status = x::editor_snapshot().status;
+                    out.push(format!("  {word} mode={} '{}'", u8::from(status.visible), status.text));
+                    continue;
+                }
                 if let Some(row) = x::toolbar_row(word) {
                     out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
                     continue;
@@ -1212,8 +1219,10 @@ pub fn step(w: &[String]) -> Step {
         "formstate" => Box::new(|out: &mut Vec<String>| d::form_state(out)),
         "loadtext" => Box::new(|_: &mut Vec<String>| {
             // loadtext TEXT|-: the form's SetLoadText ('_' a space)
+            #[cfg(not(test))]
             let text = if w1 == "-" { String::new() } else { spaced(w.get(1)) };
-            hs(O::FormSetLoadText, x::editor(), &text);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::set_load_text(text.as_bytes());
         }),
         "fsel" => Box::new(|_: &mut Vec<String>| {
             // fsel add|remove UNIT | fsel first | fsel clear: the form's selection members

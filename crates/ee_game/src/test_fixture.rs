@@ -1647,33 +1647,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     rec::rts(unit).mUnitID as i64
                 }
             }
-            O::FormSetLoadText => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct SeEditorForm {
-                    _ui_form: *mut ee_ui::formobj::EeUiForm,
-                    _civ: ee_sim::units::player_civ::EeGameCivFields,
-                    rust: *mut c_void,
-                }
-                let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
-                // SAFETY: w is live; p is a live EEUIFScenarioEditor*
-                {
-                    let non_empty = i32::from(w.length() > 0);
-                    crate::sim_driver::sed_host::ee_screens_sefm_call(
-                        (*(cptr::<SeEditorForm>(p))).rust as usize,
-                        (
-                            crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
-                            non_empty,
-                            core::ptr::from_mut(&mut w) as usize,
-                        ),
-                        None,
-                    );
-                    w.free();
-                }
-                0
-            }
             O::ComboTextLabel => {
                 ee_ui::direct::combo_call(ptr(p), ee_ui::comboobj::EeUiComboCall::Part, 4, 0).unwrap_or(0) as i64
             }

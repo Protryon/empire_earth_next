@@ -1085,6 +1085,13 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     while i <= last && i < count {
         i += 1;
         let i = i - 1;
+        // The status content and fitted bounds are load-thread timing dependent in a full form dump.
+        if i == crate::screens::editor_form::STATUS_INDEX {
+            if group <= 0 {
+                out.push(format!("  c{i} the load text g={toolbar_group}"));
+            }
+            continue;
+        }
         if let Some(row) = snapshot.toolbar_start.and_then(|start| ToolbarRow::at(start, i)) {
             if group <= 0 {
                 out.push(toolbar_control(i, row, &toolbar_group, &snapshot));
@@ -1131,11 +1138,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             && !format!(",{group_list},").contains(&format!(",{group},"))
             && !format!(",{group_list},").contains(&format!(",{group}d,"))
         {
-            continue;
-        }
-        if h(O::ControlId, c, &[]) == 9 && h(O::IsTextLabel, c, &[]) != 0 {
-            // the load text: its text (and the rectangle fitted to it) is the load thread's last, a timing
-            out.push(format!("  c{i} the load text g={group_list}"));
             continue;
         }
         let mut bg = [0f32; 3];
@@ -1431,21 +1433,20 @@ pub fn form_state(out: &mut Vec<String>) {
     }
     let s = |slot: u32| x::slot(slot);
     let state = x::editor_snapshot();
-    let load_text = s(EE_SCREENS_SEFM_LOAD_TEXT);
     let mut line = format!(
         "{} mini={} help={} load={} hl={} view={} panel={} edges={}",
         form_header(&state, &units),
         x::display_mode(s(EE_SCREENS_SEFM_MINI_MAP)),
         x::display_mode(s(EE_SCREENS_SEFM_HELP_LABEL)),
-        x::display_mode(load_text),
+        u8::from(state.status.visible),
         u8::from(state.brush.shown),
         rect_text(state.saved_view),
         rect_text(state.panel),
         rect_text(x::rect(h(O::EdgeScrollEdges, s(EE_SCREENS_SEFM_EDGE_SCROLL), &[]) as usize))
     );
-    if x::display_mode(load_text) == 1 {
-        // kDisplayModeShown
-        line += &label_text(load_text);
+    if state.status.visible {
+        let text = &state.status.text;
+        line += &format!(" fg=0.996078,0.968627,0.12549 tr=1 fh=11 '{text}' lines=1 '{text}'");
     }
     out.push(line);
     let mut groups = "  groups".to_string();

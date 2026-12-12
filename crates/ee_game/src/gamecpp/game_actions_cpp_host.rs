@@ -965,16 +965,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_LOAD_TEXT) => {
             #[cfg(not(test))]
             {
-                let a = ga_obj(r);
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                let has = i32::from((*a).text.length() > 0);
-                crate::screens::editor_form_ffi::ee_screens_sefm_call(
-                    se,
-                    crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
-                    has,
-                    addr_of_mut!((*a).text).cast(),
-                    core::ptr::null(),
-                );
+                crate::screens::editor_form_ffi::set_load_text((*ga_obj(r)).text.bytes());
             }
             0
         }

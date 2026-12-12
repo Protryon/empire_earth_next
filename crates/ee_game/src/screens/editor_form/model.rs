@@ -53,6 +53,7 @@ pub(crate) struct EditorModel {
     /// The last fifteen logical rows belong to the tab strip, toolbar and Hide UI toggle.
     pub toolbar_start: Option<u32>,
     pub viewport: EditorViewport,
+    pub status: EditorStatus,
     pub current_tab: usize,
     pub entity_group: u32,
     pub cargo_units: isize,
@@ -77,6 +78,22 @@ pub(crate) struct EditorModel {
     pub object_mode: crate::screens::editor_object::ObjectMode,
     pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],
+}
+
+/// A completed load hides the status while retaining the last text for label queries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EditorStatus {
+    pub text: String,
+    pub visible: bool,
+}
+
+impl EditorStatus {
+    pub(crate) fn set(&mut self, bytes: &[u8]) {
+        self.visible = !bytes.is_empty();
+        if self.visible {
+            self.text = String::from_utf8_lossy(bytes).into_owned();
+        }
+    }
 }
 
 /// Hide UI changes the viewport asynchronously. Keep the requested state separate from
