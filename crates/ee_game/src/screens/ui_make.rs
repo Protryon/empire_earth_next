@@ -58,7 +58,6 @@ use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_constr
 use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects, EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensUpgradeFields,
 };
-use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
@@ -228,16 +227,6 @@ unsafe fn init_rust_control<T>(
 fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
     let rust = direct::table(table as Cpp).expect("live UIControlsTable");
     ee_ui_controls_table_data(&rust)
-}
-
-fn scratch_plain<T>(slot: S) -> *mut T {
-    // SAFETY: plain POD scratch slot
-    unsafe { ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *mut T }
-}
-
-fn scratch_um_rect() -> UiRect {
-    // SAFETY: `kScratchUMRect` holds a `UiRect` (`GERectangle`)
-    unsafe { *scratch_plain::<UiRect>(S::kScratchUMRect) }
 }
 
 // ---- Controls ----
