@@ -33,6 +33,7 @@ struct State {
     focused: bool,
     dragging: bool,
     edited: bool,
+    preedit: Option<input_method::Preedit>,
     text: String,
     rows: Vec<Range<usize>>,
     anchor: usize,
@@ -51,6 +52,7 @@ impl Focusable for State {
     }
     fn unfocus(&mut self) {
         self.focused = false;
+        self.preedit = None;
         self.dragging = false;
     }
 }
@@ -117,6 +119,18 @@ impl<Message> Input<'_, Message> {
         }
         if state.rows.is_empty() || start < state.text.len() || state.rows.last().is_some_and(|r| r.end < start) {
             state.rows.push(start..state.text.len());
+        }
+    }
+
+    fn caret_rect(&self, state: &State, bounds: Rectangle, row: usize, at: usize) -> Rectangle {
+        let (sx, sy) = (bounds.width / self.size.width, bounds.height / self.size.height);
+        let height = self.geometry.font_height as f32 * sy;
+        let advance = self.font.measure(&state.text[state.rows[row].start..at]) as f32;
+        Rectangle {
+            x: bounds.x + ((self.geometry.border + 1) as f32 + advance) * sx,
+            y: bounds.y + 3.0 * sy + (row - self.top) as f32 * height,
+            width: sx.max(1.0),
+            height,
         }
     }
 
@@ -289,16 +303,32 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
                     return;
                 }
             }
-            Event::InputMethod(input_method::Event::Commit(text)) if state.focused => state.replace(text),
+            Event::InputMethod(input_method::Event::Preedit(content, selection)) if state.focused => {
+                state.preedit = (!content.is_empty()).then(|| input_method::Preedit {
+                    content: content.clone(),
+                    selection: selection.clone(),
+                    text_size: Some(iced_core::Pixels(line_height * bounds.height / self.size.height)),
+                });
+                shell.request_redraw();
+                return;
+            }
+            Event::InputMethod(input_method::Event::Commit(text)) if state.focused => {
+                state.preedit = None;
+                state.replace(text);
+            }
             Event::Window(iced_core::window::Event::Unfocused) => {
                 state.unfocus();
                 return;
             }
             Event::Window(iced_core::window::Event::RedrawRequested(_)) if state.focused => {
-                shell.request_input_method(&input_method::InputMethod::<String>::Enabled {
-                    cursor: bounds,
+                let row = state.row();
+                if row < self.top || row - self.top >= self.geometry.visible() as usize {
+                    return;
+                }
+                shell.request_input_method(&input_method::InputMethod::Enabled {
+                    cursor: self.caret_rect(state, bounds, row, state.caret),
                     purpose: input_method::Purpose::Normal,
-                    preedit: None,
+                    preedit: state.preedit.as_ref().map(input_method::Preedit::as_ref),
                 });
                 return;
             }
@@ -327,25 +357,21 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
             return;
         }
         let b = layout.bounds();
-        let (sx, sy) = (b.width / self.size.width, b.height / self.size.height);
-        let height = self.geometry.font_height as f32 * sy;
         let selected = s.selection();
         for (i, row) in s.rows.iter().enumerate().skip(self.top).take(self.geometry.visible() as usize) {
-            let x = |at: usize| {
-                b.x + ((self.geometry.border + 1) as f32 + self.font.measure(&s.text[row.start..at]) as f32) * sx
-            };
-            let y = b.y + 3.0 * sy + (i - self.top) as f32 * height;
-            let mut quad = |left: f32, width: f32, color: Color| {
-                if let Some(bounds) = b.intersection(&Rectangle { x: left, y, width, height }) {
+            let caret = |at| self.caret_rect(s, b, i, at);
+            let mut quad = |rect: Rectangle, color: Color| {
+                if let Some(bounds) = b.intersection(&rect) {
                     renderer.fill_quad(renderer::Quad { bounds, ..Default::default() }, color);
                 }
             };
             let (start, end) = (selected.start.max(row.start), selected.end.min(row.end));
             if start < end {
-                quad(x(start), x(end) - x(start), Color::from_rgba(0.2, 0.5, 1.0, 0.4));
+                let left = caret(start);
+                quad(Rectangle { width: caret(end).x - left.x, ..left }, Color::from_rgba(0.2, 0.5, 1.0, 0.4));
             }
             if i == s.row() {
-                quad(x(s.caret), sx.max(1.0), Color::from_rgb8(255, 248, 32));
+                quad(caret(s.caret), Color::from_rgb8(255, 248, 32));
             }
         }
     }

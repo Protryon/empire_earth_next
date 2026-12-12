@@ -1270,6 +1270,28 @@ fn instructions_scroll_independently_without_truncating_the_edits() {
 }
 
 #[test]
+fn instructions_publish_only_the_commit_at_the_composition_caret() {
+    use iced_core::{
+        input_method::Event::{Commit, Preedit},
+        Event, Point,
+    };
+    theme::load_test_fonts();
+    let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
+    host.labels.insert(CTL_INSTR_HINTS, "First\nSecond".into());
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    click_at(&mut ui, Point::new(23.0, 244.0));
+    ui.simulate([
+        Event::InputMethod(Preedit("ka".into(), Some(0..2))),
+        Event::Window(iced_core::window::Event::RedrawRequested(iced_core::time::Instant::now())),
+        Event::InputMethod(Commit("か".into())),
+    ]);
+    let edits = ui.into_messages().filter(|m| matches!(m, Message::EditCell { .. })).collect::<Vec<_>>();
+    assert_eq!(edits, vec![Message::EditCell { control: CTL_INSTR_HINTS, text: "First\nかSecond".into() }]);
+}
+
+#[test]
 fn instructions_place_the_caret_at_a_clicked_line_and_resolve_lookup_on_enter() {
     use iced_core::{keyboard::key::Named, Point};
     theme::load_test_fonts();
