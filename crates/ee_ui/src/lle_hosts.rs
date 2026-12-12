@@ -27,16 +27,6 @@ pub unsafe fn dispatch<const MANAGER: bool>(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    if op == EeUiOp::FormEventCall {
-        // The manager retains queued events and a form retains its bindings.
-        // Form-only initialize and uninitialize markers carry no live operation.
-        if b == 1 {
-            chains::ref_release(a as usize);
-        } else if MANAGER || b == 2 {
-            chains::ref_reference(a as usize);
-        }
-        return 0;
-    }
     // SAFETY: the host supplies four writable floats or no buffer.
     let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, 4) } };
     let table = if MANAGER { manager } else { form };
