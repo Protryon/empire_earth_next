@@ -205,10 +205,12 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
     assert_eq!(screen.update(Message::NewCampaign), vec![Action::Event(event_for_control(202))]);
     assert_eq!(screen.update(Message::SaveCampaign), vec![Action::Event(event_for_control(193))]);
     assert_eq!(screen.update(Message::DeleteCampaign), vec![Action::Event(event_for_control(191))]);
+    assert!(screen.update(Message::SelectCampaign(0)).is_empty(), "the initial row is already selected");
     assert_eq!(
         screen.update(Message::SelectCampaign(1)),
         vec![Action::SelectListLine { control: CTL_FILE_LIST, line: 1 }, Action::Event(event_for_control(194))]
     );
+    assert!(screen.update(Message::SelectCampaign(1)).is_empty(), "no second load on a double click");
     assert_eq!(screen.update(Message::OpenScenarioEditor), vec![Action::Event(event_for_control(199))]);
     assert_eq!(screen.update(Message::CloseToMainMenu), vec![Action::Event(event_for_control(198))]);
     screen.update(Message::PasswordChanged("secret".into()));

@@ -509,7 +509,9 @@ impl CampaignEditorScreen {
                 ]
             }
             Message::SelectCampaign(idx) => {
-                if idx >= self.snapshot.campaigns.len() {
+                // As in Model::list_select, the load trigger belongs to a selection
+                // change. Clicking the current row again must not prompt for a save.
+                if idx >= self.snapshot.campaigns.len() || self.snapshot.selected_campaign == Some(idx) {
                     return Vec::new();
                 }
                 self.snapshot.selected_campaign = Some(idx);
