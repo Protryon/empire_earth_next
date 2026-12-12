@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::obj::replay::Replay;
+use crate::obj::write_buf;
 
 const GOLDEN: &str = include_str!("golden_listobj.txt");
 
