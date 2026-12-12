@@ -661,12 +661,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
-    let (labels, lists) = if condition {
-        (Vec::new(), vec![])
-    } else {
-        let t = x::effect_controls();
-        (t.labels.to_vec(), t.lists.to_vec())
-    };
+    let labels = if condition { Vec::new() } else { x::effect_controls().labels.to_vec() };
     out.push(if condition { "  condition controls" } else { "  effect controls" }.into());
     for (i, &l) in labels.iter().enumerate() {
         let first = if h(O::LabelLineCount, l, &[]) > 0 { ht(O::LabelText, l, 0) } else { String::new() };
@@ -742,12 +737,16 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
             ));
         }
     }
-    for (i, &l) in lists.iter().enumerate() {
-        let mut s = format!("{} lines={}", control_text("list", i, l), x::line_count(l));
-        for k in 0..x::line_count(l) {
-            s += &format!("{}'{}'", if k == 0 { " " } else { ", " }, ht(O::ListData, l, k as i64));
+    if !condition {
+        let group = x::editor_snapshot().trigger_draft.military;
+        for i in 0..2 {
+            let lines = group.lines(i);
+            let mut s = format!("  list{i} mode={} lines={}", u8::from(group.visible), lines.len());
+            for (index, line) in lines.iter().enumerate() {
+                s += &format!("{}'{line}'", if index == 0 { " " } else { ", " });
+            }
+            out.push(s);
         }
-        out.push(s);
     }
 }
 

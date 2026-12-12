@@ -1,19 +1,14 @@
 //! The effect screen's remaining controls. The maker stores them in the shared effect
 //! table in constructor order. Each group starts hidden and is freed in destructor order.
 
-use crate::screens::editor_effects::{EE_SCREENS_SEET_A_LABEL, EE_SCREENS_SEET_A_LIST};
+use crate::screens::editor_effects::EE_SCREENS_SEET_A_LABEL;
 use crate::screens::editor_players::{
     display, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_OP_DELETE,
-    EE_SCREENS_SEPL_UNIT_LIST,
 };
 
 /// The control slot i0, i1 (array, index) of the controls p0: its handle into p2's first word, or (i2 = 1) set to
 /// the handle p2.
 pub const EE_SCREENS_SEET_OP_SLOT: u32 = 94;
-
-/// The maker's list kind (`EeScreensSeplCtl::extra[0]` of an `EE_SCREENS_SEPL_UNIT_LIST`): a `UILBString` with the
-/// constructor's flag set and a border of 2 (the effect controls' two lists).
-pub const EE_SCREENS_SEPL_LIST_EFFECT: i32 = 4;
 
 /// The effect screen's group on the trigger form.
 const GROUP_EFFECT: u32 = 13;
@@ -41,25 +36,17 @@ fn label(id: u32, group: u32) -> EeScreensSeplCtl {
         .group(group)
 }
 
-/// The remaining 13 labels and two lists (group 13).
+/// The remaining 13 labels (group 13).
 pub fn effect_controls() -> Vec<ControlSlot> {
     let g = GROUP_EFFECT;
     let mut t = Vec::new();
     t.extend((0..13).map(|k| slot(EE_SCREENS_SEET_A_LABEL, k, label(0x96a + k, g))));
-    t.last_mut().unwrap().skip = 34; // Model-owned fields at indices 189..222.
-    t.extend((0..2).map(|k| {
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x9bf + k, 0.0, 0.0, 150.0, 150.0)
-            .bg(BG)
-            .flags(EE_SCREENS_SEPL_FG)
-            .extra([EE_SCREENS_SEPL_LIST_EFFECT, 0, 0, 0])
-            .group(g);
-        slot(EE_SCREENS_SEET_A_LIST, k, c)
-    }));
+    t.last_mut().unwrap().skip = 36; // Model-owned fields at indices 189..224.
     t
 }
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
-pub const EFFECT_DELETE_ORDER: [(u32, u32); 2] = [(EE_SCREENS_SEET_A_LABEL, 13), (EE_SCREENS_SEET_A_LIST, 2)];
+pub const EFFECT_DELETE_ORDER: [(u32, u32); 1] = [(EE_SCREENS_SEET_A_LABEL, 13)];
 
 fn slot_get<H: SeplHost + ?Sized>(h: &mut H, controls: usize, a: u32, k: u32) -> usize {
     let mut out = 0usize;
@@ -119,9 +106,8 @@ mod tests {
     #[test]
     fn effect_table_reserves_the_old_radio_and_edit_indices() {
         let t = effect_controls();
-        assert_eq!(t.len(), 15);
-        assert_eq!(t[12].skip, 34);
-        assert_eq!(t[13].c.id, 0x9bf);
+        assert_eq!(t.len(), 13);
+        assert_eq!(t[12].skip, 36);
         let n: u32 = EFFECT_DELETE_ORDER.iter().map(|o| o.1).sum();
         assert_eq!(n as usize, t.len());
     }

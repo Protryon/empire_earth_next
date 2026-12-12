@@ -977,6 +977,22 @@ impl Snapshot {
             });
         }
         if active_sub == TriggerSubScreen::Effects && has_sel {
+            if draft.military.visible {
+                use crate::screens::editor_tscreen::military::{FIRST, RECTS};
+                for (index, rect) in RECTS.into_iter().enumerate() {
+                    detail_controls.push(DetailControl {
+                        id: FIRST + index as u32,
+                        kind: DetailControlKind::List,
+                        rect,
+                        text: String::new(),
+                        checked: false,
+                        centered: false,
+                        lines: draft.military.lines(index),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
             for (index, slider) in draft.effect_sliders.iter().enumerate() {
                 if slider.visible {
                     detail_controls.push(DetailControl {
@@ -1980,10 +1996,9 @@ pub enum Action {
         text: String,
         commit_event: Option<u32>,
     },
-    /// A line of the toolkit list `control` clicked: selected with its selection's trigger, as the click does.
-    ClickListLine {
-        control: u32,
-        line: u32,
+    MoveMilitaryObject {
+        side: usize,
+        line: usize,
     },
     /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
     SliderDragTo {
@@ -2597,7 +2612,11 @@ impl EditorTriggersScreen {
                         if control == CTL_OBJECT_UNIT_LIST {
                             vec![Action::SelectObjectUnit(line as u32)]
                         } else {
-                            vec![Action::ClickListLine { control, line: line as u32 }]
+                            use crate::screens::editor_tscreen::military::{FIRST, RECTS};
+                            let Some(side) = control.checked_sub(FIRST).filter(|&id| id < RECTS.len() as u32) else {
+                                return Vec::new();
+                            };
+                            vec![Action::MoveMilitaryObject { side: side as usize, line }]
                         }
                     }
                     _ => Vec::new(),

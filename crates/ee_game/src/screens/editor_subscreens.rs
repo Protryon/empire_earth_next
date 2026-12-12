@@ -106,14 +106,8 @@ fn effect_key(
     (bits, fields)
 }
 
-fn at<H: SeplHost + ?Sized, F>(
-    h: &mut H,
-    model: SharedEditorModel,
-    controls: usize,
-    entry: Entry,
-    me: usize,
-) -> Fx<'_, H, F> {
-    Fx { h, model, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut(), me }
+fn at<H: SeplHost + ?Sized, F>(h: &mut H, model: SharedEditorModel, controls: usize, entry: Entry) -> Fx<'_, H, F> {
+    Fx { h, model, controls, effect: entry.unwrap_or(0), fields: core::ptr::null_mut() }
 }
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
@@ -170,14 +164,8 @@ impl ConditionScreen {
         let before = id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
         let mut local = before;
         let r = {
-            let mut c = Fx {
-                h,
-                model: self.types.model.clone(),
-                controls: 0,
-                effect: entry.unwrap_or(0),
-                fields: &mut local,
-                me: 0,
-            };
+            let mut c =
+                Fx { h, model: self.types.model.clone(), controls: 0, effect: entry.unwrap_or(0), fields: &mut local };
             f(&mut c)
         };
         if let Some(id) = id {
@@ -189,7 +177,7 @@ impl ConditionScreen {
     }
 
     fn cx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
-        at(h, self.types.model.clone(), 0, entry, 0)
+        at(h, self.types.model.clone(), 0, entry)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
@@ -329,29 +317,23 @@ impl EffectScreen {
         index: &mut u32,
         model: SharedEditorModel,
     ) -> EffectScreen {
-        let controls = at::<H, ()>(h, model.clone(), 0, None, 0).controls_new(form, index);
+        let controls = at::<H, ()>(h, model.clone(), 0, None).controls_new(form, index);
         // The original effect form starts its four sliders after 40 logical rows.
         model.lock().trigger_draft.effect_slider_start = Some(*index + 40);
         make_controls(s, h, controls, form, index, &effect_controls());
         // Preserve the form slots of the now model-owned title and selector.
         *index += 2;
-        let types = EffectTypes::new(&mut at(h, model, controls, None, 0));
+        let types = EffectTypes::new(&mut at(h, model, controls, None));
         EffectScreen { controls, types, ty: Cell::new(1) }
     }
 
     /// Destroy the remaining form controls.
-    pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, me: usize) {
+    pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H) {
         delete_controls(s, h, self.controls, &EFFECT_DELETE_ORDER);
-        at::<H, ()>(h, self.types.model.clone(), self.controls, None, me).controls_free();
+        at::<H, ()>(h, self.types.model.clone(), self.controls, None).controls_free();
     }
 
-    fn with_fx<H: SeplHost + ?Sized, R>(
-        &self,
-        h: &mut H,
-        entry: Entry,
-        me: usize,
-        f: impl FnOnce(&mut Fx<'_, H>) -> R,
-    ) -> R {
+    fn with_fx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Fx<'_, H>) -> R) -> R {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
@@ -364,7 +346,6 @@ impl EffectScreen {
                 controls: self.controls,
                 effect: entry.unwrap_or(0),
                 fields: &mut local,
-                me,
             };
             f(&mut c)
         };
@@ -376,56 +357,55 @@ impl EffectScreen {
         r
     }
 
-    fn fx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry, me: usize) -> Fx<'a, H> {
-        at(h, self.types.model.clone(), self.controls, entry, me)
+    fn fx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Fx<'a, H> {
+        at(h, self.types.model.clone(), self.controls, entry)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
-        self.fx(h, None, 0).entry(sel.wrapping_add(1))
+        self.fx(h, None).entry(sel.wrapping_add(1))
     }
 
-    fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, slot: u32, entry: Entry) {
-        self.with_fx(h, entry, me, |c| self.types.call(c, self.ty.get(), slot));
+    fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, slot: u32, entry: Entry) {
+        self.with_fx(h, entry, |c| self.types.call(c, self.ty.get(), slot));
     }
 
-    /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`); `me`
-    /// is the types' handle (their events carry it).
-    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, what: u32, sel: i32) {
+    /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
+    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32) {
         if let Some((op, k)) = list_op(what, sel.wrapping_add(1)) {
-            self.fx(h, None, me).list(op, k);
+            self.fx(h, None).list(op, k);
             if what == EE_SCREENS_SESC_DELETE {
-                self.type_call(h, me, EE_SCREENS_SEET_HIDE, None);
+                self.type_call(h, EE_SCREENS_SEET_HIDE, None);
             }
             return;
         }
         match what {
-            CHOOSE_EFFECT_RADIO => self.fx(h, None, me).choose_radio(sel as usize),
+            CHOOSE_EFFECT_RADIO => self.fx(h, None).choose_radio(sel as usize),
             EE_SCREENS_SESC_ACTIVATE => {
                 {
-                    let mut c = self.fx(h, None, me);
+                    let mut c = self.fx(h, None);
                     let n = c.player_count();
                     for picker in &mut c.model.lock().trigger_draft.effect_players {
                         picker.count = n as u32;
                     }
                 }
-                self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
-                let mut c = self.fx(h, None, me);
+                self.type_call(h, EE_SCREENS_SEET_SHOW, None);
+                let mut c = self.fx(h, None);
                 c.tscreen(EE_SCREENS_SEET_TS_HIDE_TEXT);
                 c.tscreen(EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT);
             }
             EE_SCREENS_SESC_STORE => {
                 // the original reads a missing effect: nothing here
                 let Some(e) = self.entry(h, sel) else { return };
-                self.with_fx(h, Some(e), me, |c| {
+                self.with_fx(h, Some(e), |c| {
                     store_texts(c);
                     self.types.call(c, self.ty.get(), EE_SCREENS_SEET_STORE);
                     c.e().mType = self.ty.get() as u32;
                 });
             }
-            EE_SCREENS_SESC_LOAD => self.load(h, me, sel),
+            EE_SCREENS_SESC_LOAD => self.load(h, sel),
             EE_SCREENS_SESC_REFRESH => {
                 if let Some(e) = self.entry(h, sel) {
-                    self.type_call(h, me, EE_SCREENS_SEET_UPDATE_NAME, Some(e));
+                    self.type_call(h, EE_SCREENS_SEET_UPDATE_NAME, Some(e));
                 }
             }
             EE_SCREENS_SESC_CHANGE_TYPE => {
@@ -434,16 +414,16 @@ impl EffectScreen {
                 if ty == self.ty.get() {
                     return;
                 }
-                self.type_call(h, me, EE_SCREENS_SEET_HIDE, None);
+                self.type_call(h, EE_SCREENS_SEET_HIDE, None);
                 self.ty.set(ty);
-                self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
+                self.type_call(h, EE_SCREENS_SEET_SHOW, None);
                 // the original loads a missing effect: not here
                 if e.is_some() {
-                    self.type_call(h, me, EE_SCREENS_SEET_LOAD, e);
+                    self.type_call(h, EE_SCREENS_SEET_LOAD, e);
                 }
             }
             EE_SCREENS_SESC_AI_ATTRIBUTE => {
-                let mut c = self.fx(h, None, me);
+                let mut c = self.fx(h, None);
                 let line = c.choice(1).selected.unwrap_or(u32::MAX);
                 self.types.ai.show_ranges(&mut c, line);
             }
@@ -451,7 +431,7 @@ impl EffectScreen {
                 // the original passes a missing effect on: not here
                 let e = self.entry(h, sel);
                 if e.is_some() {
-                    self.type_call(h, me, EE_SCREENS_SEET_CHANGE_ACTION, e);
+                    self.type_call(h, EE_SCREENS_SEET_CHANGE_ACTION, e);
                 }
             }
             _ => {}
@@ -459,19 +439,19 @@ impl EffectScreen {
     }
 
     /// `Load`: the selected effect's name and text, its type shown and loaded.
-    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, sel: i32) {
+    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) {
         let Some(e) = self.entry(h, sel) else { return };
-        let entry_ty = self.with_fx(h, Some(e), me, |c| {
+        let entry_ty = self.with_fx(h, Some(e), |c| {
             show_texts(c);
             c.e().mType
         });
-        self.type_call(h, me, EE_SCREENS_SEET_HIDE, None);
+        self.type_call(h, EE_SCREENS_SEET_HIDE, None);
         self.ty.set(entry_ty as u32);
         self.types.model.lock().trigger_types.effect = entry_ty;
         if (1..=6).contains(&entry_ty) {
-            self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
+            self.type_call(h, EE_SCREENS_SEET_SHOW, None);
         }
-        self.type_call(h, me, EE_SCREENS_SEET_LOAD, Some(e));
+        self.type_call(h, EE_SCREENS_SEET_LOAD, Some(e));
     }
 }
 
@@ -563,10 +543,10 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(0);
-        screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
         h.ops.clear();
-        screen.call(&mut h, 0, EE_SCREENS_SESC_DELETE, 2);
+        screen.call(&mut h, EE_SCREENS_SESC_DELETE, 2);
         assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
         assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
@@ -577,7 +557,7 @@ mod tests {
     fn effect_store_writes_the_type_and_the_texts() {
         let screen = EffectScreen { ty: Cell::new(0), ..Default::default() };
         let mut h = log(4);
-        screen.call(&mut h, 0, EE_SCREENS_SESC_STORE, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_STORE, 0);
         // the type written back to the effect in the scenario store, by its id
         assert_eq!(effect_type(&h), 0);
         let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
@@ -599,14 +579,14 @@ mod tests {
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(3);
-        screen.call(&mut h, 0, EE_SCREENS_SESC_ACTIVATE, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
         {
             let target = &mut screen.types.model.lock().trigger_draft.effect_targets.choices[0];
             target.lines = vec![Vec::new(); 6].into();
             target.select(5);
         }
-        screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0);
         let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
@@ -616,13 +596,13 @@ mod tests {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         screen.types.model.lock().trigger_types.effect = 3;
         let mut h = log(0);
-        screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(h.ops.len(), 1);
         assert_eq!(screen.ty.get(), 3);
         // The newly requested type hides the current one before it loads.
         screen.types.model.lock().trigger_types.effect = 1;
         let mut h = log(0);
-        screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(screen.ty.get(), 1);
     }
 
@@ -630,7 +610,7 @@ mod tests {
     fn effect_load_publishes_the_builtin_type() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
         let mut h = log(0);
-        screen.call(&mut h, 0, EE_SCREENS_SESC_LOAD, 0);
+        screen.call(&mut h, EE_SCREENS_SESC_LOAD, 0);
         assert_eq!(screen.ty.get(), 0);
         assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
     }

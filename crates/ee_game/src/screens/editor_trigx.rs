@@ -33,15 +33,8 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 /// p0's `SetAlignment(i0)`; the test's note of it (`gSeetAlignments[p0] = i0`).
 pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
-/// Use transparent yellow text for the control p0 in array i0.
-pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
 /// Names used by the selected effect type.
 pub const EE_SCREENS_SEETX_NAMES_GET: u32 = 13;
-/// The list box's `SetBgOpacity(f0)`, `SetScrollBarBgOpacity(f0)`.
-pub const EE_SCREENS_SEETX_LIST_BG_OPACITY: u32 = 17;
-pub const EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: u32 = 18;
-/// Create an event to edit objects.
-pub const EE_SCREENS_SEETX_EV_OBJECTS: u32 = 24;
 /// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
 /// (double)f0)`; the kept text.
 pub const EE_SCREENS_SEETX_FORMAT_NUMBER: u32 = 26;
@@ -403,7 +396,7 @@ pub fn unit_type_less(x: &mut Trgx, a: u32, b: u32) -> bool {
 /// the C++ host's. p0 the controls, p1 the entry or a handle, p2 a buffer or an out word; i0 the control array, i1
 /// its index, i2 and i3 the arguments.
 pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    let (a, k) = (i[0], i[1]);
+    let k = i[1];
     let at = |x: &mut Trgx, a: u32, k: i32| slot(x, p[0], condition, a, k);
     // a text op's answer into its buffer (p2, capacity i1)
     // SAFETY: p2 holds i1 bytes (the op's contract)
@@ -413,28 +406,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             let label = at(x, EE_SCREENS_SEET_A_LABEL, k);
             st(x, EE_SCREENS_SEETX_ALIGN, [label, 0, 0], [i[2], 0, 0, 0]);
             st(x, EE_SCREENS_SEETX_ALIGN_NOTE, [label, 0, 0], [i[2], 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SEET_OP_YELLOW => {
-            let array = EE_SCREENS_SEET_A_LIST;
-            let c = at(x, array, k);
-            st(x, EE_SCREENS_SEETX_YELLOW, [c, 0, 0], [array as i32, 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SEET_OP_LIST_OPACITY => {
-            let list = at(x, EE_SCREENS_SEET_A_LIST, k);
-            stf(x, EE_SCREENS_SEETX_LIST_BG_OPACITY, [list, 0, 0], [0; 4], *f);
-            let list = at(x, EE_SCREENS_SEET_A_LIST, k);
-            stf(x, EE_SCREENS_SEETX_LIST_SCROLL_OPACITY, [list, 0, 0], [0; 4], *f);
-            0
-        }
-        EE_SCREENS_SEET_OP_EVENT_NEW => {
-            let event = match a {
-                EE_SCREENS_SEET_EV_OBJECTS => find(x, EE_SCREENS_SEETX_EV_OBJECTS, p[0], p[1], [k, 0, 0, 0]),
-                _ => 0,
-            };
-            // SAFETY: p2 is the out word (the op's contract)
-            unsafe { *(p[2] as *mut usize) = event };
             0
         }
         EE_SCREENS_SEET_OP_FORMAT_NUMBER => {

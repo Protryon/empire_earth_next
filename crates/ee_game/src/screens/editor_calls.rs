@@ -12,8 +12,7 @@ mod real {
     use core::ffi::c_void;
 
     use crate::screens::{
-        editor_effects_ffi, editor_form_ffi, editor_groups_ffi, editor_players_ffi, editor_tscreen_ffi,
-        editor_unit_ffi, editor_whole_ffi,
+        editor_form_ffi, editor_groups_ffi, editor_players_ffi, editor_tscreen_ffi, editor_unit_ffi, editor_whole_ffi,
     };
 
     pub use editor_players_ffi::{
@@ -63,9 +62,6 @@ mod real {
     }
     pub fn area_center() -> Option<[f32; 2]> {
         editor_form_ffi::editor_snapshot().trigger_area.center()
-    }
-    pub fn move_military_object(types: usize, controls: usize, add: bool, line: u32) {
-        unsafe { editor_effects_ffi::move_military_object(types as *const _, controls as *mut c_void, add, line) }
     }
     pub fn see_viewport(event: usize, rectangle: &[f32; 4], hidden: bool) {
         if let Some(ev) = editor_whole_ffi::see_from_ui_event(event as *mut c_void) {
@@ -118,7 +114,6 @@ mod real {
     pub(crate) fn area_center() -> Option<[f32; 2]> {
         None
     }
-    pub(crate) fn move_military_object(_: usize, _: usize, _: bool, _: u32) {}
 
     pub(crate) fn see_viewport(_: usize, _: &[f32; 4], _: bool) {}
 }

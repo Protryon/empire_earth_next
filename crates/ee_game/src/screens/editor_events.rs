@@ -2,9 +2,7 @@
 //! `ee/EESEARust.h`): the hide-UI check box (`EESEEHideUI`: the framed or the full game view posted as a viewport
 //! change), the viewport change (`EESEEChangeViewport`: the editor's game view set, its UI shown or hidden, all
 //! redrawn), the toolbar's quick load and quick save (`EESEEQuickLoad`, `EESEEQuickSave`: the editor's shared quick
-//! save/load action, referenced while the event lives, shown loaded or saved through a quick save action); and the
-//! The military group lists move the selected object into or out of the group. Map type controls determine whether
-//! the elevation boxes shown while an elevation file is picked).
+//! save/load action while the event lives).
 
 // ---- the kinds (`EESEERust`'s constructor)
 
@@ -16,8 +14,6 @@ pub const EE_SCREENS_SEE_CHANGE_VIEWPORT: u32 = 2;
 pub const EE_SCREENS_SEE_QUICK_LOAD: u32 = 3;
 /// `EESEEQuickSave` (object: the quick save/load action).
 pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
-/// `EESETSETCAMGModifyObject` (the effect types `EeScreensSeEffects`, the effect controls: `ee_screens_see_objects`).
-pub const EE_SCREENS_SEE_CAMG_MODIFY_OBJECT: u32 = 8;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
@@ -27,9 +23,6 @@ pub const EE_SCREENS_SEE_TERRAIN_TYPE: u32 = 4000;
 /// `EEUIETerrainColorChange` (object: the terrain tab's group): the tab's colour change.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_COLOR: u32 = 4001;
-
-/// The military group's "to add" list: a click there adds (`EESETSETCAMGModifyObject`).
-pub const EE_SCREENS_SEE_TO_ADD_LIST_ID: u32 = 0x9bf;
 
 // ---- the host's ops (`ee_screenscpp_see`: `p`, `q` and `r` pointers, `i` up to 4 integers, `f` up to 4 floats)
 
@@ -51,14 +44,6 @@ pub const EE_SCREENS_SEE_OP_REDRAW_ALL: u32 = 7;
 pub const EE_SCREENS_SEE_OP_SHOW_LOADED: u32 = 8;
 /// A quick save action of the quick save/load action p posted.
 pub const EE_SCREENS_SEE_OP_QUICK_SAVE: u32 = 9;
-/// -> the control p's id (`GetId`).
-pub const EE_SCREENS_SEE_OP_ENTITY_ID: u32 = 15;
-/// -> the list box p's selection, -1 for none.
-pub const EE_SCREENS_SEE_OP_LIST_SELECTION: u32 = 16;
-/// The effect types p's military group `AddObject(i0)` / `RemoveObject(i0)` over the effect controls q
-/// (`move_military_object`).
-pub const EE_SCREENS_SEE_OP_CAMG_ADD: u32 = 17;
-pub const EE_SCREENS_SEE_OP_CAMG_REMOVE: u32 = 18;
 /// -> the combo box p's selection, -1 for none.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_OP_COMBO_SELECTION: u32 = 20;
@@ -115,12 +100,6 @@ pub enum SeeKind {
     QuickSave {
         owner: usize,
     },
-    /// `ty`: the effect types (`EeScreensSeEffects`); `first`: the effect's `EESETSEffectControls`; `second`: none
-    CamgModifyObject {
-        ty: usize,
-        first: usize,
-        second: usize,
-    },
     #[cfg(test)]
     MapType {
         map: usize,
@@ -143,7 +122,6 @@ impl SeeKind {
             #[cfg(test)]
             EE_SCREENS_SEE_HIDE_UI => SeeKind::HideUi { unchecked: [0.0; 4], checked: [0.0; 4] },
             EE_SCREENS_SEE_CHANGE_VIEWPORT => SeeKind::ChangeViewport { rectangle: [0.0; 4], hidden: false },
-            EE_SCREENS_SEE_CAMG_MODIFY_OBJECT => SeeKind::CamgModifyObject { ty: 0, first: 0, second: 0 },
             #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
             #[cfg(test)]
@@ -177,15 +155,6 @@ impl SeeKind {
         }
     }
 
-    /// Associate a military group event with its type and both object lists.
-    pub fn set_objects(&mut self, a: usize, b: usize, c: usize) {
-        if let SeeKind::CamgModifyObject { ty, first, second } = self {
-            *ty = a;
-            *first = b;
-            *second = c;
-        }
-    }
-
     /// The hide-UI event's two views (`EESETriggerScreen::Enter`: the original's inline `SetRectangles`).
     #[cfg(test)]
     pub fn set_hide_ui_views(&mut self, to_unchecked: [f32; 4], to_checked: [f32; 4]) {
@@ -197,6 +166,8 @@ impl SeeKind {
 
     /// `ProcessEvent(form, entity)` for the events that do not read their form.
     pub fn process<H: SeeHost + ?Sized>(&self, h: &mut H, entity: usize) -> i32 {
+        #[cfg(not(test))]
+        let _ = entity;
         match self {
             #[cfg(test)]
             SeeKind::HideUi { unchecked, checked } => {
@@ -219,21 +190,6 @@ impl SeeKind {
             }
             SeeKind::QuickSave { owner } => {
                 call(h, EE_SCREENS_SEE_OP_QUICK_SAVE, *owner, [0; 2], [0.0; 4]);
-                0
-            }
-            SeeKind::CamgModifyObject { ty, first, second } => {
-                let selection = call(h, EE_SCREENS_SEE_OP_LIST_SELECTION, entity, [0; 2], [0.0; 4]);
-                if selection == -1 {
-                    return 0;
-                }
-                let op = if call(h, EE_SCREENS_SEE_OP_ENTITY_ID, entity, [0; 2], [0.0; 4]) as u32
-                    == EE_SCREENS_SEE_TO_ADD_LIST_ID
-                {
-                    EE_SCREENS_SEE_OP_CAMG_ADD
-                } else {
-                    EE_SCREENS_SEE_OP_CAMG_REMOVE
-                };
-                call3(h, op, [*ty, *first, *second], [selection, 0, 0, 0], [0.0; 4]);
                 0
             }
             #[cfg(test)]
@@ -269,7 +225,6 @@ mod tests {
         log: Vec<String>,
         checked: bool,
         editor: bool,
-        id: i32,
         selection: i32,
     }
 
@@ -277,11 +232,10 @@ mod tests {
         fn op(&mut self, op: u32, ptrs: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             let [p, q, r] = ptrs;
             match op {
-                EE_SCREENS_SEE_OP_ENTITY_ID => return self.id,
-                EE_SCREENS_SEE_OP_LIST_SELECTION | EE_SCREENS_SEE_OP_COMBO_SELECTION => {
+                EE_SCREENS_SEE_OP_COMBO_SELECTION => {
                     return self.selection;
                 }
-                EE_SCREENS_SEE_OP_CAMG_ADD | EE_SCREENS_SEE_OP_CAMG_REMOVE | EE_SCREENS_SEE_OP_TERRAIN_CHANGE => {
+                EE_SCREENS_SEE_OP_TERRAIN_CHANGE => {
                     self.log.push(format!("{op} p{p} q{q} r{r} {i:?}"));
                     return 0;
                 }
@@ -299,7 +253,7 @@ mod tests {
     }
 
     fn rec() -> Rec {
-        Rec { log: Vec::new(), checked: false, editor: true, id: 0, selection: 0 }
+        Rec { log: Vec::new(), checked: false, editor: true, selection: 0 }
     }
 
     #[test]
@@ -346,22 +300,6 @@ mod tests {
         let ops: Vec<&str> = h.log.iter().map(|x| x.split(' ').next().unwrap()).collect();
         assert_eq!(ops, ["1", "1", "8", "9", "2", "2"]);
         assert!(h.log.iter().all(|x| x.contains("p64")));
-    }
-
-    #[test]
-    fn military_group_lists_add_from_the_first_and_remove_from_the_second() {
-        let mut h = rec();
-        let mut e = SeeKind::new(&mut h, EE_SCREENS_SEE_CAMG_MODIFY_OBJECT, 0).unwrap();
-        e.set_objects(0x10, 0x20, 0x30);
-        h.selection = 2;
-        h.id = 0x9bf;
-        e.process(&mut h, 7);
-        h.id = 0x9c0;
-        e.process(&mut h, 7);
-        // no selection: nothing moved
-        h.selection = -1;
-        e.process(&mut h, 7);
-        assert_eq!(h.log, ["17 p16 q32 r48 [2, 0, 0, 0]", "18 p16 q32 r48 [2, 0, 0, 0]"]);
     }
 
     #[test]

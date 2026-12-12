@@ -1572,3 +1572,28 @@ fn visible_effect_radio_pairs_toggle_independently() {
     let checked = |id| screen.snapshot.detail_controls.iter().find(|field| field.id == id).unwrap().checked;
     assert!(!checked(0x988) && checked(0x989) && checked(0x98a));
 }
+
+#[test]
+fn military_lists_move_the_clicked_line_and_hide_on_page_change() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    host.draft.military.load(vec![vec![], b"Scout".to_vec(), b"Officer".to_vec()], vec![2]);
+    host.draft.military.visible = true;
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(
+        screen.update(Message::SelectDetailListLine { control: 0x9bf, line: 0 }),
+        vec![Action::MoveMilitaryObject { side: 0, line: 0 }]
+    );
+    host.draft.military.move_line(0, 0);
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    let added = screen.snapshot().detail_controls.iter().find(|d| d.id == 0x9c0).unwrap();
+    assert_eq!(added.lines, ["Scout", "Officer"]);
+    assert_eq!(added.rect, [601.0, 641.0, 796.0, 731.0]);
+    assert_eq!(
+        screen.update(Message::SelectDetailListLine { control: 0x9c0, line: 1 }),
+        vec![Action::MoveMilitaryObject { side: 1, line: 1 }]
+    );
+    host.draft.military.visible = false;
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert!(screen.update(Message::SelectDetailListLine { control: 0x9bf, line: 0 }).is_empty());
+}

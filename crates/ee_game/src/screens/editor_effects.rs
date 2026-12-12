@@ -40,9 +40,6 @@ pub const EE_SCREENS_SEET_A_LABEL: u32 = 0;
 /// `mScenarioComboBoxes` (`EESETSEScenarioComboBox`).
 pub(crate) use crate::screens::editor_tscreen::EffectText;
 pub const EE_SCREENS_SEET_A_SLIDER: u32 = 9;
-/// `mPlayers` (`EESETSUICBPlayer`).
-/// `mListBoxes` (`UILBString`).
-pub const EE_SCREENS_SEET_A_LIST: u32 = 11;
 
 // ---- the host's ops (`ee_screenscpp_seet`: p0 the controls, p1 the effect or a handle, p2 a byte buffer or an
 // out handle; i0 the array, i1 the index, i2 and i3 the arguments; f the floats)
@@ -61,25 +58,13 @@ pub const EE_SCREENS_SEET_OP_TEXT_STRING: u32 = 6;
 pub const EE_SCREENS_SEET_OP_TEXT: u32 = 7;
 /// The label's text set to the number i2 (`SetText(long)`).
 pub const EE_SCREENS_SEET_OP_NUMBER: u32 = 8;
-/// The list entry i2 into p2 (capacity i3), returning its length.
-pub const EE_SCREENS_SEET_OP_LIST_DATA: u32 = 11;
 /// -> the label's first line as an integer (`GetTextAsInt(0)`).
 pub const EE_SCREENS_SEET_OP_TEXT_INT: u32 = 12;
 
-/// Clear a list or append the i2 bytes at p2 to a list.
-pub const EE_SCREENS_SEET_OP_CLEAR: u32 = 15;
-pub const EE_SCREENS_SEET_OP_APPEND: u32 = 17;
 /// The control's trigger i2's event removed / set to the event p1.
 pub const EE_SCREENS_SEET_OP_EVENT_NULL: u32 = 22;
 pub const EE_SCREENS_SEET_OP_EVENT_SET: u32 = 23;
-/// The list box's text is yellow and transparent.
-pub const EE_SCREENS_SEET_OP_YELLOW: u32 = 28;
 /// The combo box's text font set to `gU531930`.
-/// The list box's and its scroll bar's background opacity set to f0.
-pub const EE_SCREENS_SEET_OP_LIST_OPACITY: u32 = 45;
-/// The i2 bytes at p2 inserted as the list box's line i3 / its line i2 deleted.
-pub const EE_SCREENS_SEET_OP_LIST_INSERT: u32 = 46;
-pub const EE_SCREENS_SEET_OP_LIST_DELETE: u32 = 47;
 /// The form's control of id i2 given the display mode i3.
 pub const EE_SCREENS_SEET_OP_FORM_DISPLAY: u32 = 48;
 /// An event made (its handle into p2's first word): i0 the kind (`EE_SCREENS_SEET_EV_*`), i1..i3 its arguments.
@@ -151,8 +136,6 @@ pub const EE_SCREENS_SEET_TS_HIDE_TEXT: i32 = 0;
 pub const EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT: i32 = 1;
 pub const EE_SCREENS_SEET_TS_SHOW_TEXT: i32 = 2;
 
-pub const EE_SCREENS_SEET_EV_OBJECTS: i32 = 6;
-
 /// The effect's texts: its name, new name, message, file name, description.
 pub const EE_SCREENS_SEET_S_NAME: i32 = 0;
 pub const EE_SCREENS_SEET_S_NEW_NAME: i32 = 1;
@@ -191,10 +174,8 @@ pub const EE_SCREENS_SEET_UPDATE_NAME: u32 = 6;
 pub(crate) const LABEL: u32 = EE_SCREENS_SEET_A_LABEL;
 
 pub(crate) const SLIDER: u32 = EE_SCREENS_SEET_A_SLIDER;
-pub(crate) const LIST: u32 = EE_SCREENS_SEET_A_LIST;
 
 /// `kControlTriggerRangeChanged`, `Checked`, `SelectionChanged`, `ButtonUp`.
-pub(crate) const T_BUTTON_UP: i32 = 0x3f0;
 
 /// `kTextAlignLeft`, `Center`, `Right`.
 pub(crate) const AL_LEFT: i32 = 0;
@@ -215,22 +196,18 @@ pub(crate) const NAMES_AREAS: i32 = ee_sim::scenario::lists::EE_SCENARIO_NAMES_A
 pub(crate) const CONTROL_8: i32 = 8;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
-pub(crate) use crate::screens::editor_events::EE_SCREENS_SEE_CAMG_MODIFY_OBJECT;
-
 pub(crate) use crate::screens::editor_effects_ids::*;
 
 // ---- the generic host
 
 /// One call's context: the host, the screen's controls, the entry (0 for a control-only slot) and its numbers
-/// (`F`: an effect's `EeScenarioEffectFields`, a condition's `EeScenarioConditionFields`), the types' own handle
-/// (the events of the military group, dialogue and AI attribute types).
+/// (`F`: an effect's `EeScenarioEffectFields`, a condition's `EeScenarioConditionFields`).
 pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
     pub(crate) model: crate::screens::editor_form::SharedEditorModel,
     pub h: &'a mut H,
     pub controls: usize,
     pub effect: usize,
     pub fields: *mut F,
-    pub me: usize,
 }
 
 impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
@@ -378,23 +355,8 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn number(&mut self, a: u32, k: u32, n: i32) {
         self.op(EE_SCREENS_SEET_OP_NUMBER, a, k, n, 0);
     }
-    pub(crate) fn list_data(&mut self, k: u32, line: u32) -> Vec<u8> {
-        self.read(EE_SCREENS_SEET_OP_LIST_DATA, self.effect, [LIST as i32, k as i32, line as i32, 0], 3)
-            .unwrap_or_default()
-    }
     pub(crate) fn text_int(&mut self, a: u32, k: u32) -> i32 {
         self.op(EE_SCREENS_SEET_OP_TEXT_INT, a, k, 0, 0)
-    }
-    pub(crate) fn clear(&mut self, a: u32, k: u32) {
-        self.op(EE_SCREENS_SEET_OP_CLEAR, a, k, 0, 0);
-    }
-    pub(crate) fn append(&mut self, a: u32, k: u32, text: &[u8]) {
-        self.call(
-            EE_SCREENS_SEET_OP_APPEND,
-            [self.effect, text.as_ptr() as usize],
-            [a as i32, k as i32, text.len() as i32, 0],
-            [0.0; 4],
-        );
     }
     pub(crate) fn event_null(&mut self, a: u32, k: u32, trigger: i32) {
         self.op(EE_SCREENS_SEET_OP_EVENT_NULL, a, k, trigger, 0);
@@ -472,9 +434,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         let radios = &mut self.model.lock().trigger_draft.effect_radios;
         radios[k as usize].checked = true;
         radios[(k ^ 1) as usize].checked = false;
-    }
-    pub(crate) fn yellow(&mut self, a: u32, k: u32) {
-        self.op(EE_SCREENS_SEET_OP_YELLOW, a, k, 0, 0);
     }
     pub(crate) fn slider(&self, k: u32) -> i32 {
         self.model.lock().trigger_draft.effect_sliders[k as usize].track.value
@@ -599,20 +558,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         let field = &mut self.model.lock().trigger_draft.effect_choices[combo as usize];
         field.lines = names.into();
         field.selected = None;
-    }
-    pub(crate) fn list_opacity(&mut self, k: u32, v: f32) {
-        self.opf(EE_SCREENS_SEET_OP_LIST_OPACITY, LIST, k, [v, 0.0, 0.0, 0.0]);
-    }
-    pub(crate) fn list_insert(&mut self, k: u32, text: &[u8], at: u32) {
-        self.call(
-            EE_SCREENS_SEET_OP_LIST_INSERT,
-            [self.effect, text.as_ptr() as usize],
-            [LIST as i32, k as i32, text.len() as i32, at as i32],
-            [0.0; 4],
-        );
-    }
-    pub(crate) fn list_delete(&mut self, k: u32, at: u32) {
-        self.op(EE_SCREENS_SEET_OP_LIST_DELETE, LIST, k, at as i32, 0);
     }
     pub(crate) fn form_display(&mut self, id: i32, shown: bool) {
         self.op(EE_SCREENS_SEET_OP_FORM_DISPLAY, 0, 0, id, shown as i32);

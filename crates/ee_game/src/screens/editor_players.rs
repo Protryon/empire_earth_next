@@ -14,8 +14,6 @@ use options::GameOptions;
 
 /// `UITextLabel`.
 pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
-/// `EESETSOUnitList` (the object screen's picked units).
-pub const EE_SCREENS_SEPL_UNIT_LIST: u32 = 18;
 /// The texts (`EeScreensSeplCtl::text`): none (""), a resource string, the number printed ("%ld"), the resource
 /// string then the number ("%s %ld").
 pub const EE_SCREENS_SEPL_TEXT_NONE: u32 = 0;

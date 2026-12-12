@@ -4,7 +4,6 @@
 
 use core::ffi::c_void;
 
-use crate::screens::editor_effects::EffectTypes;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_subscreens::{ConditionScreen, EffectScreen};
 
@@ -51,11 +50,6 @@ pub struct EeScreensSeConditionScreen(ConditionScreen);
 
 /// The effect screen (opaque to C++).
 pub struct EeScreensSeEffectScreen(EffectScreen);
-
-/// The effect types' handle their events carry (`ee_screens_seet_event`'s `types`).
-fn me(s: &EffectScreen) -> usize {
-    &s.types as *const EffectTypes as usize
-}
 
 /// Allocate the model-backed condition screen, freed by `ee_screens_secd_free`.
 ///
@@ -117,7 +111,7 @@ pub unsafe fn ee_screens_sefx_free(screen: *mut EeScreensSeEffectScreen) {
         return;
     }
     let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Sepl, &mut Seet, me(&b.0));
+    b.0.destroy(&mut Sepl, &mut Seet);
 }
 
 /// The slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `selection`.
@@ -130,7 +124,7 @@ pub unsafe fn ee_screens_sefx_call(screen: *const EeScreensSeEffectScreen, what:
     }
     // shared: a host call can come back into the screen (the type and action combo boxes' events)
     let s = unsafe { &(*screen).0 };
-    s.call(&mut Seet, me(s), what, selection);
+    s.call(&mut Seet, what, selection);
 }
 
 /// The screen’s controls (`EESETSEffectControls`).

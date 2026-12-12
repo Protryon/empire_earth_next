@@ -18,6 +18,7 @@ struct Mock {
     effect_texts: HashMap<i32, Vec<u8>>,
     events: HashMap<(i32, i32, i32), usize>,
     next_event: usize,
+    objects: Vec<u32>,
     behaviors: Vec<[i32; 8]>,
 }
 
@@ -52,13 +53,10 @@ impl SeplHost for Mock {
                 text = format!("{:?}", &f[..2]).into_bytes();
                 0
             }
-            EE_SCREENS_SEET_OP_TEXT | EE_SCREENS_SEET_OP_APPEND => {
+            EE_SCREENS_SEET_OP_TEXT => {
                 text = bytes(p[2], i[2]);
                 0
             }
-            EE_SCREENS_SEET_OP_LIST_DATA => write(p[2], i[3], format!("line{}", i[2]).as_bytes()),
-            EE_SCREENS_SEET_OP_NAMES => 5,
-            EE_SCREENS_SEET_OP_NAME => write(p[2], i[1], format!("Entry{}", i[2]).as_bytes()),
             EE_SCREENS_SEET_OP_EVENT_NEW => {
                 self.next_event += 1;
                 unsafe { *(p[2] as *mut usize) = self.next_event };
@@ -88,6 +86,15 @@ impl SeplHost for Mock {
                 text = bytes(p[2], i[2]);
                 0
             }
+            EE_SCREENS_SEET_OP_NAMES => 4,
+            EE_SCREENS_SEET_OP_NAME => write(p[2], i[1], format!("Target {}", i[2]).as_bytes()),
+            EE_SCREENS_SEET_OP_OBJECT_COUNT => self.objects.len() as i32,
+            EE_SCREENS_SEET_OP_OBJECT => self.objects[i[2] as usize] as i32,
+            EE_SCREENS_SEET_OP_SET_OBJECTS => {
+                // SAFETY: Fx::set_objects borrows the live slice for this call.
+                self.objects = unsafe { core::slice::from_raw_parts(p[2] as *const u32, i[2] as usize) }.to_vec();
+                0
+            }
             EE_SCREENS_SEET_OP_CALAMITY_COUNT => 2,
             EE_SCREENS_SEET_OP_CALAMITY => {
                 // class 1 missing
@@ -109,7 +116,7 @@ impl SeplHost for Mock {
 }
 
 fn run<R>(m: &mut Mock, e: &mut EeScenarioEffectFields, f: impl FnOnce(&mut Fx<Mock>) -> R) -> R {
-    let mut c = Fx { model: m.model.clone(), h: m, controls: 1, effect: 2, fields: e as *mut _, me: 3 };
+    let mut c = Fx { model: m.model.clone(), h: m, controls: 1, effect: 2, fields: e as *mut _ };
     f(&mut c)
 }
 
@@ -189,24 +196,6 @@ fn task_area_lists_the_actions_then_the_calamities() {
     m.model.lock().trigger_draft.effect_choices[4].select(0);
     run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_STORE));
     assert_eq!(e.mTaskAction, want[0] as u32);
-}
-
-#[test]
-fn military_group_moves_keep_the_added_list_sorted() {
-    let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
-    let ai = AiTypes::default();
-    *ai.to_add.borrow_mut() = vec![1, 3, 5];
-    *ai.added.borrow_mut() = vec![2, 4];
-    run(&mut m, &mut e, |c| ai.move_object(c, true, 1));
-    assert_eq!(*ai.added.borrow(), vec![2, 3, 4]);
-    assert_eq!(*ai.to_add.borrow(), vec![1, 5]);
-    let inserted = ops(&m, EE_SCREENS_SEET_OP_LIST_INSERT);
-    assert_eq!((inserted[0][1], inserted[0][3]), (1, 1));
-    run(&mut m, &mut e, |c| ai.move_object(c, false, 0));
-    assert_eq!(*ai.to_add.borrow(), vec![1, 2, 5]);
-    // a line past the list moves nothing
-    run(&mut m, &mut e, |c| ai.move_object(c, true, 9));
-    assert_eq!(ai.to_add.borrow().len(), 3);
 }
 
 #[test]
@@ -377,4 +366,24 @@ pub(super) fn replay_effect_radio(action: RadioAction, first: bool) -> bool {
         RadioAction::Place => ops(&m, EE_SCREENS_SEET_OP_NAMES)[0][2] == NAMES_AREAS,
         _ => unreachable!(),
     }
+}
+
+#[test]
+fn military_group_round_trips_object_ids_through_the_effect_host() {
+    let mut m = Mock { objects: vec![2], ..Mock::default() };
+    let mut e = EeScenarioEffectFields { mAIAction: 1, ..Default::default() };
+    let types = run(&mut m, &mut e, EffectTypes::new);
+    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_SHOW));
+    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_LOAD));
+    {
+        let group = &mut m.model.lock().trigger_draft.military;
+        assert_eq!(group.lines(0), ["Target 1", "Target 3"]);
+        group.move_line(0, 1);
+        group.move_line(1, 0);
+    }
+    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_STORE));
+    assert_eq!(m.objects, [3]);
+    m.model.lock().trigger_draft.military = Default::default();
+    run(&mut m, &mut e, |c| types.call(c, 6, EE_SCREENS_SEET_LOAD));
+    assert_eq!(m.model.lock().trigger_draft.military.lines(1), ["Target 3"]);
 }

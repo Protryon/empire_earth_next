@@ -4,9 +4,8 @@ use super::*;
 fn the_remaining_controls_have_dense_slots() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12), Some(12));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 13), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(14));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_SLIDER, 0), None);
-    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
+    assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LABEL, 12).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
     assert_eq!(controls_new(true), 0);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LABEL, 0), None);
 }
@@ -55,7 +54,6 @@ fn an_op_the_toolkit_does_not_answer_goes_on_to_the_host() {
     unsafe {
         assert_eq!(seet(false, EE_SCREENS_SEET_OP_ALIGN, [0; 3], &mut i, &mut f), None);
         assert_eq!(seet(false, EE_SCREENS_SEET_OP_EVENT_NEW, [0; 3], &mut i, &mut f), None);
-        assert_eq!(seet(true, EE_SCREENS_SEET_OP_LIST_DATA, [0; 3], &mut i, &mut f), None);
     }
 }
 

@@ -14,7 +14,6 @@ use crate::screens::editor_sepl::*;
 use crate::screens::editor_seplx::EE_SCREENS_SEPX_SET_TEXT;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
 /// `EEUIShell::Base`.
 pub(crate) const LIST: u32 = 4;
@@ -103,14 +102,6 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_BG => bg(h),
         EE_SCREENS_SEPX_COLOR_LABEL => crate::screens::editor_seunx::set_control_color(h, i[0] as u32),
-        EE_SCREENS_SEPX_LIST_SCROLL_BG => {
-            if let Some(l) = direct::list(h) {
-                let mut v = [f[0], 0.0, 0.0, 0.0];
-                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
-                // SAFETY: the live list box
-                unsafe { ee_ui::listobj::ee_ui_list_call(&l, call, 0, 0, v.as_mut_ptr()) };
-            }
-        }
         EE_SCREENS_SEPX_ADD_CONTROL => {
             let group = i[0] as u32 as isize;
             direct::form_call(p[1] as Cpp, ee_ui::formobj::EeUiFormCall::AddControl, h as isize, group);
@@ -129,7 +120,7 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
 fn make(op: u32, p: [usize; 3], f: &[f32; 4]) -> Option<usize> {
-    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_EFFECT).contains(&op) {
+    if op != EE_SCREENS_SEPX_MAKE_LABEL {
         return None;
     }
     // SAFETY: the maker's live record p0
@@ -147,11 +138,6 @@ fn make(op: u32, p: [usize; 3], f: &[f32; 4]) -> Option<usize> {
             let mut m = m(c.extra[0] as u32);
             m.style = 0;
             label(m, &text)
-        }
-        EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
-            let mut m = m(2);
-            m.flag_a = true;
-            shell(EE_SCREENS_SHELL_LIST, 0, &[], &m, &[])
         }
         _ => return None,
     })

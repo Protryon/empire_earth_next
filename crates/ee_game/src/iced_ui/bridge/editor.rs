@@ -71,35 +71,6 @@ fn read_control_text(form: Cpp, id: u32) -> String {
 }
 
 #[cfg(not(test))]
-fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() {
-        return Vec::new();
-    }
-    let combo_l = direct::combo_list(ctl);
-    let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-    let mut lines = Vec::new();
-    let mut i = 0isize;
-    while let Some(line) = direct::list_line(list_ctl, i) {
-        lines.push(String::from_utf8_lossy(&line).into_owned());
-        i += 1;
-    }
-    lines
-}
-
-#[cfg(not(test))]
-fn read_list_selection(form: Cpp, id: u32) -> Option<usize> {
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() {
-        return None;
-    }
-    let combo_l = direct::combo_list(ctl);
-    let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-    let sel = direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::SelectionIndex, 0, 0)?;
-    (sel >= 0).then_some(sel as usize)
-}
-
-#[cfg(not(test))]
 fn read_is_checked(form: Cpp, id: u32) -> bool {
     let ctl = direct::form_control_by_id(form, id);
     if ctl.is_null() {
@@ -909,15 +880,6 @@ fn read_control(
         return None;
     }
     let (text, lines, selected, checked) = match kind {
-        K::List => {
-            let lines = read_list_lines(form, id);
-            let sel = read_list_selection(form, id);
-            let text = sel
-                .and_then(|i| lines.get(i).cloned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| read_control_text(form, id));
-            (text, lines, sel, false)
-        }
         K::Check | K::Radio => (read_control_text(form, id), Vec::new(), None, read_is_checked(form, id)),
         _ => (read_control_text(form, id), Vec::new(), None, false),
     };
@@ -936,9 +898,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Effects => {
             for id in 0x96a..=0x976 {
                 push(id, K::Label, false);
-            }
-            for id in 0x9bf..=0x9c0 {
-                push(id, K::List, false);
             }
         }
         Sub::Triggers | Sub::Conditions | Sub::Objects | Sub::Areas => {}
@@ -1082,12 +1041,10 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             }
         }
         editor_triggers::Action::PointerAt { x, y } => pointer_at(form, x, y),
-        editor_triggers::Action::ClickListLine { control, line } => {
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                // a click on a line: the selection and its trigger
-                direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 1);
-            }
+        editor_triggers::Action::MoveMilitaryObject { side, line } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                model.trigger_draft.military.move_line(side, line)
+            });
         }
         editor_triggers::Action::SliderDragTo { control: editor_triggers::CTL_CONDITION_HOUR_SLIDER, x, .. } => {
             crate::screens::editor_tabsx::update_condition_hour(form as usize, |hour| hour.drag(x))

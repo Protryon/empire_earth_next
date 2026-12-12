@@ -22,7 +22,7 @@ use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_tex
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
-const EFFECT: [Member; 2] = [(EE_SCREENS_SEET_A_LABEL, 0, 13), (EE_SCREENS_SEET_A_LIST, 13, 2)];
+const EFFECT: [Member; 1] = [(EE_SCREENS_SEET_A_LABEL, 0, 13)];
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
@@ -113,12 +113,6 @@ fn string(id: i32) -> Vec<u8> {
     resource_string(id as u32 as i64).unwrap_or_default().to_vec()
 }
 
-/// The list box's virtual `AppendLine(text)`.
-pub(crate) fn list_append(c: Cpp, text: &[u8]) {
-    let t = direct::c_text(text);
-    direct::list_op(c, EeUiOp::ListAppendText, t.as_ptr() as isize, 0, 0);
-}
-
 /// The toolkit ops of the generic host answered in Rust: `p` and `i`, `f` as the host takes them (p0 the controls,
 /// p1 the entry or a handle, p2 a buffer or an out word; i0 the array, i1 the index, i2 and i3 the arguments).
 /// The condition host passes no control record.
@@ -205,21 +199,7 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             label_set_long(at(), i[2]);
             0
         }
-        EE_SCREENS_SEET_OP_LIST_DATA if !condition => {
-            let line = direct::list_line(at(), i[2] as u32 as isize).unwrap_or_default();
-            // SAFETY: p2 holds i3 bytes
-            unsafe { write(p[2], i[3], &line) }
-        }
         EE_SCREENS_SEET_OP_TEXT_INT => atoi(&label_text(at())),
-        EE_SCREENS_SEET_OP_CLEAR => {
-            direct::list_op(at(), EeUiOp::ListDeleteAll, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_SEET_OP_APPEND => {
-            // SAFETY: p2 holds i2 bytes.
-            list_append(at(), &unsafe { bytes(p[2], i[2]) });
-            0
-        }
         EE_SCREENS_SEET_OP_EVENT_NULL => {
             direct::control_call(at(), EeUiControlCall::SetTrigger, i[2] as u32 as isize, 0);
             0
@@ -423,11 +403,6 @@ pub fn see(op: u32, p: [usize; 3]) -> Option<i32> {
         EE_SCREENS_SEE_OP_CHECKED => {
             (direct::button_call(c, EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0) as i32
         }
-        EE_SCREENS_SEE_OP_ENTITY_ID => direct::with_fields(c, |r| r.mId).unwrap_or(0) as i32,
-        EE_SCREENS_SEE_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
-            Some((0, f)) => f[0].to_bits() as i32,
-            _ => -1,
-        },
         _ => return None,
     })
 }

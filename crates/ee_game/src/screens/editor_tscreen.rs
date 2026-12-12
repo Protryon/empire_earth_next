@@ -309,11 +309,13 @@ pub struct EffectField {
     pub visible: bool,
 }
 
+pub(crate) mod military;
 pub(crate) mod sliders;
 
 /// The shared trigger entry editors. Keep source bytes intact when an unmodified entry is stored again.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
+    pub(crate) military: military::MilitaryGroup,
     pub effect_radios: [EffectRadio; 6],
     pub effect_checks: [EffectCheck; 2],
     pub effect_amount: EffectAmount,
