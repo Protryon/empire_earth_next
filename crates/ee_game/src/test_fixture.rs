@@ -315,27 +315,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
                 1
             }
-            Op::SelectState if c.h == 0 => 0,
-            #[cfg(not(test))]
-            Op::SelectState => {
-                use crate::screens::ui_objects;
-                let form = c.h as usize;
-                let selection = if form == ui_objects::main_game_form() as usize {
-                    crate::iced_ui::hud_model::world_selection()
-                } else if form == ui_objects::editor_form() as usize {
-                    let Some(selection) = crate::screens::editor_form_ffi::unit_selection(form) else { return Some(0) };
-                    selection
-                } else {
-                    return Some(0);
-                };
-                c.i[0] = i64::from(selection.active());
-                c.i[1] = i64::from(selection.outline().is_some());
-                c.f[0] = selection.end.x;
-                c.f[1] = selection.end.y;
-                1
-            }
-            #[cfg(test)]
-            Op::SelectState => 0,
             #[cfg(not(test))]
             Op::PlayerUnit => {
                 if c.h == 0 {
@@ -1721,7 +1700,6 @@ mod tests {
             EeFixtureOp::FxGroupUnit,
             EeFixtureOp::FxNearestTown,
             EeFixtureOp::FxGoalAttackTarget,
-            EeFixtureOp::SelectState,
             EeFixtureOp::CanGather,
             EeFixtureOp::SeenBy,
             EeFixtureOp::LastQueued,

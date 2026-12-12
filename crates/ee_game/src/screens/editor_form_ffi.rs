@@ -425,8 +425,8 @@ pub(crate) fn show_panels(show: bool) {
 }
 
 /// Copy the latest drag while the form remains in the registry.
-pub(crate) fn unit_selection(shell: usize) -> Option<crate::screens::editor_object::selection::Selection> {
-    read_editor(shell, |form| form.model.lock().unit_selection)
+pub(crate) fn unit_selection() -> Option<crate::screens::editor_object::selection::Selection> {
+    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| form.model.lock().unit_selection)
 }
 
 /// World actions and the paint area share the live editor's brush.

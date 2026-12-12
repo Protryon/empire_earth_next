@@ -465,7 +465,7 @@ def sp_shells(g, _a, summary):
 
 def iced_layers_settle(g, form, screen, what, timeout=30):
     """With an iced screen up, waits until iced's screen stack (the game log's "iced: layers [...]") is `screen` alone
-    and stays so: iced takes the toolkit's stack on its next pump, which runs on a window event, so after a quick open
+    and stays so: iced reads the navigation stack on its next pump, which runs on a window event, so after a quick open
     and close (the civilization builder civ_preempt opens and closes) it can still draw the closed screen a while.
     Pointer moves over the form (window events) make it pump; the stack must hold for 2 s with no new layers line."""
     end = time.monotonic() + timeout
@@ -699,7 +699,8 @@ def pclick(g, form, x, y, what, settle=1.5):
     # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
     # from the state after moving the pointer. The help label is transparent to a real click.
     seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form, what, 30)
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form and s.get('iced_top_form') == form,
+                what, 30)
     under = []
     for i, w in st['iced'].items():
         if w['key'] == 'editor_help_label':
@@ -869,8 +870,7 @@ def editor_players_controls(g, results, form):
 
 def editor_diplomacy_help(g, results, form):
     """The options page's 1-2 diplomacy pair as a person uses it (P3-5c): the button is blank until clicked, a click
-    shows its sprite (the pixels change) and, the pointer resting on it, the form's help label ("Players currently
-    ..."; on an iced screen its `editor_help_label` widget). The pointer then leaves it."""
+    shows its sprite (the pixels change) and, the pointer resting on it, the `editor_help_label` widget. The pointer then leaves it."""
     _, win_h = g.state().get('window') or (1024, 768)
     s = win_h / 768
     pclick(g, form, int(675 * s), int(12 * s), 'the Options page')
@@ -1135,7 +1135,7 @@ def iced_count(raw, name):
 
 def wait_iced_synced(g, what, frames=2, timeout=60):
     """Waits until the UI thread finished a pump of the iced screens begun after this call (they took the game's
-    state as it stands now: the pump copies the toolkit's stack and the screens' snapshots) and the graphics thread
+    state as it stands now: the pump copies the navigation stack and the screens' snapshots) and the graphics thread
     then drew `frames` frames (a capture shows that state). A loaded machine can hold the pump back for seconds, so a
     capture after a fixed sleep could show the screen as it was before (the multiplayer loading screen without its
     full bars, a lobby without its dialog). Nothing to wait for without iced (no iced_pumps line)."""
@@ -1168,7 +1168,7 @@ def iced_listing(g, form, keys, settle=60.0):
     st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
     end = time.monotonic() + settle
     while True:
-        listing = st['iced'] if st['form'] == form and st.get('iced_top_form') in (None, form) else {}
+        listing = st['iced'] if st['form'] == form and st.get('iced_top_form') == form else {}
         if time.monotonic() >= end or any(w['key'] in keys for w in listing.values()):
             return listing
         time.sleep(0.2)
@@ -1418,7 +1418,7 @@ def editor_epoch_list(g, results, form):
 EDITOR_AI_EDITS = (('the Active box', 192, 84), ) + tuple(('the citizen track', 676, 84) for _ in range(6))
 EDITOR_OPTIONS_EDITS = (('the Teams Locked box', 680, 224), ('the Use Carbon Resource box', 680, 299))
 # The options page's 1-2 diplomacy pair (P3-5c): blank until clicked; a click shows its sprite and, the pointer resting
-# on it, the editor form's help label ("Players currently Allies ..."), drawn by iced from the toolkit form's label.
+# on it, the editor's help label ("Players currently Allies ...").
 EDITOR_DIPLOMACY_PAIR = (310, 136)
 
 
@@ -1428,8 +1428,7 @@ def editor_players_edits(g, form, edits, what):
     s = win_h / 768
     for name, x, y in edits:
         pclick(g, form, int(x * s), int(y * s), f'{what}: {name}', settle=1.0)
-    # the pointer off the controls (on the toolkit's side a pointer left on a control shows its help balloon, which
-    # the next milestones would capture in run A only)
+    # Move off the controls so hover help does not obscure the next capture.
     seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
     g.wait(lambda st: st['command'] >= seq, f'{what}: the pointer away', 30)
     time.sleep(1.5)
@@ -1516,7 +1515,7 @@ def iced_tour(g, a, summary):
         ms(name, form, differ=prev_pl)
         prev_pl = name
         edits = {2: EDITOR_AI_EDITS, 4: EDITOR_OPTIONS_EDITS}.get(page_idx)
-        if edits:   # a checked box, a moved slider, a toggled pair: the controls work and draw as the toolkit's
+        if edits:
             editor_players_edits(g, form, edits, f'{name}-edited')
             ms(f'{name}-edited', form, differ=name)
         if page_idx == 4:   # the diplomacy pair clicked, its help label shown (the pointer then leaves it)
