@@ -47716,3 +47716,9 @@ uses the same two adapters as `ee_units_unit_load` and checks that the saved fra
 - Record the first line after the label lays out its text, before locking the mailbox. A resource at zero may
   skip its first write because the refresh compares numbers. Keep the initial toolkit text until a writer
   supplies a line, including when that line is empty. The help strip stays with the toolkit.
+## R4 draw list replay and text boundaries (2026-12-12)
+
+The text and label items own their bytes through replay. Passing a borrowed slice to the raster table removes
+the temporary allocation and the unbounded C string read. Preserve the old first-NUL boundary on replay because
+a Rust string or byte vector can contain a zero followed by padding. The table can point directly at the bar
+and placement-line recorders when it keeps the draw list's slot, optional values and line slice intact.

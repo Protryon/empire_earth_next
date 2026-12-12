@@ -72,14 +72,6 @@ pub enum BarSlot {
 }
 
 impl BarSlot {
-    pub fn from_index(index: u32) -> Option<Self> {
-        match index {
-            0 => Some(Self::Fill),
-            1 => Some(Self::Back),
-            _ => None,
-        }
-    }
-
     pub fn index(self) -> usize {
         match self {
             Self::Fill => 0,

@@ -19,6 +19,7 @@ use crate::gfx::raster_direct::scene;
 use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
+use crate::renderer::world2d::BarSlot;
 use ee_sim::geom::model_handle::ModelHandle;
 pub use ee_sim::world::unit::ModelVolumes;
 
@@ -230,10 +231,10 @@ pub struct EeGfxRaster {
     pub camera_yaw: fn() -> f32,
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
     pub frame_view: fn() -> (crate::geval::viewport::GeViewport, bool),
-    /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the NUL-terminated UTF-8
+    /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
-    pub draw_text: fn(x: f32, y: f32, text: *const u8, color: EeGfxColor),
+    pub draw_text: fn(x: f32, y: f32, text: &[u8], color: EeGfxColor),
     /// the renderer's texture `name` (a game texture name) loaded as `load` asks, sampled with its stage (the
     /// texture manager's `LoadTexture(name, description)` and stage settings, made by the renderer: R4.5b step 5);
     /// none when its file is not found
@@ -244,25 +245,23 @@ pub struct EeGfxRaster {
 
     /// the screen's `Get32BitTextureSupport`
     pub texture_32bit: fn() -> bool,
-    /// the bar rhombus `which` (0 the fill, 1 its back): its rectangle (null: kept) and four vertex colours
-    /// (`SetColorPerVertex`; null: kept)
-    pub bar_set: fn(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor),
-    /// the bar rhombus `which` drawn (`Draw(rhombus, screen)`)
-    pub bar_draw: fn(which: u32) -> i32,
-    /// `count` (at most 64) screen lines in the line texture from u `start_u` to `end_u`, drawn as one batch
-    pub screen_lines: fn(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32,
+    /// Update the bar rectangle and vertex colours independently. Omitted values stay unchanged.
+    pub bar_set: fn(slot: BarSlot, rect: Option<GeRectangle>, colors: Option<[EeGfxColor; 4]>),
+    pub bar_draw: fn(slot: BarSlot),
+    /// One batch of at most 64 lines in the line texture from u `start_u` to `end_u`.
+    pub screen_lines: fn(lines: &[EeGfxScreenLine], start_u: f32, end_u: f32),
     /// a unit's label (`EEROUnits::DrawLabels`, 0x516692): a transparent centred `GEText` in the labels' font (`font`:
-    /// 0 the default, 1 Tahoma 12, 2 Tahoma 16) and `color`, its text the NUL-terminated UTF-8 `text`, at (`x`, `y`),
+    /// 0 the default, 1 Tahoma 12, 2 Tahoma 16) and `color`, its text the UTF-8 `text`, at (`x`, `y`),
     /// drawn clipped by the targets `label_targets` gives for its height (none under the free camera): the main game
     /// form's `view` and `strip`, or the scenario editor's `view`
     pub label: fn(
-        text: *const u8,
+        text: &[u8],
         x: f32,
         y: f32,
         color: EeGfxColor,
         font: u32,
-        view: *const GeRectangle,
-        strip: *const GeRectangle,
+        view: &GeRectangle,
+        strip: &GeRectangle,
         bottom: f32,
     ),
     /// the main viewport's camera inverse (`gU4E8F08.GetCameraInverse()`), the render snapshot's camera pitch

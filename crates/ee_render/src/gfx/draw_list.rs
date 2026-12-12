@@ -937,6 +937,11 @@ fn fog_fade(fog: &FogAttributes, camera_inverse: &GeTransformation, location: &G
     }
 }
 
+/// Preserve the old C string boundary for embedded NULs without allocating a terminated copy.
+fn visible_text(text: &[u8]) -> &[u8] {
+    text.split(|&byte| byte == 0).next().unwrap_or_default()
+}
+
 /// One item handed to the renderer's recorders.
 fn replay_item(table: &EeGfxRaster, item: DrawItem) {
     match item {
@@ -988,34 +993,18 @@ fn replay_item(table: &EeGfxRaster, item: DrawItem) {
         DrawItem::ScreenLine { from, to, opacity } => {
             (table.screen_line)(from.0, from.1, to.0, to.1, opacity.0, opacity.1);
         }
-        DrawItem::Text { x, y, text, color } => {
-            let mut bytes = Vec::with_capacity(text.len() + 1);
-            bytes.extend_from_slice(text.as_bytes());
-            bytes.push(0);
-            (table.draw_text)(x, y, bytes.as_ptr(), color)
-        }
+        DrawItem::Text { x, y, text, color } => (table.draw_text)(x, y, visible_text(text.as_bytes()), color),
         DrawItem::StoreMesh { model, vertices, triangles } => raster_direct::store_mesh(model, &vertices, &triangles),
         DrawItem::FogType(v) => scene(|s| s.fog.kind = v),
         DrawItem::FogColor(c) => scene(|s| s.set_fog_color([c.red, c.green, c.blue])),
         DrawItem::FogRange(start, end) => scene(|s| s.set_fog_range(start, end)),
         DrawItem::AmbientIntensity(v) => scene(|s| s.set_ambient_intensity(v)),
         DrawItem::GroupColor { object, color, part } => raster_direct::group_color(object, color, part),
-        DrawItem::BarSet { slot, rect, colors } => {
-            let r = rect.as_ref().map_or(std::ptr::null(), |r| r as *const GeRectangle);
-            let c = colors.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
-            (table.bar_set)(slot.index() as u32, r, c)
-        }
-        DrawItem::BarDraw(slot) => {
-            (table.bar_draw)(slot.index() as u32);
-        }
-        DrawItem::ScreenLines { lines, start_u, end_u } => {
-            (table.screen_lines)(lines.as_ptr(), lines.len() as u32, start_u, end_u);
-        }
+        DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(slot, rect, colors),
+        DrawItem::BarDraw(slot) => (table.bar_draw)(slot),
+        DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(&lines, start_u, end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
-            let mut bytes = Vec::with_capacity(text.len() + 1);
-            bytes.extend_from_slice(&text);
-            bytes.push(0);
-            (table.label)(bytes.as_ptr(), x, y, color, font, &view, &strip, bottom)
+            (table.label)(visible_text(&text), x, y, color, font, &view, &strip, bottom)
         }
         DrawItem::Sprite(s) => BatchRecorder::new(table).sprite(&s),
         DrawItem::GroundQuad(q) => BatchRecorder::new(table).ground_quad(&q),

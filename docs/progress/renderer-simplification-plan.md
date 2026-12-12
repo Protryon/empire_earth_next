@@ -1930,3 +1930,10 @@ since; iced pinned off):
   `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`: 930 passed, 1 failed);
 - `gates.sh` GATES PASS: tour; ai-game PT 9945, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
   lan-game PT 2925/2931.
+
+### R4 step 5, typed replay callbacks (2026-12-12)
+
+The raster table receives byte slices for both kinds of text, references for label clipping, a slice for line
+batches and a typed bar slot with optional geometry and colours. The bar and line callbacks now point directly at
+the recorders. Replay retains the first-NUL text boundary and avoids allocating a terminated copy of each string.
+The glue split and pixel comparison remain open.
