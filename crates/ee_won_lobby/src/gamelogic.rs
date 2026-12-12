@@ -709,6 +709,12 @@ pub(crate) fn game_routing_host(
             }
             0
         }
+        O::EvJoinAttempt => {
+            if let Some(route) = crate::logicshell::made_route(obj) {
+                route.request_join(a, modelobj::text(a, MT::ClientName).to_string(), rt_message(b, EE_WON_RTT_COMMENT));
+            }
+            0
+        }
         O::EvInvitationRecv | O::EvInvitationSent => {
             if let Some(route) = crate::logicshell::made_route(obj) {
                 let received = op == O::EvInvitationRecv;

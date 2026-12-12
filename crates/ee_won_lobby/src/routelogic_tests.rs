@@ -905,3 +905,59 @@ fn invitation_notices_follow_the_room_and_never_enter_the_game_transcript() {
     assert!(lg.chat_lines().is_empty());
     lg.release_all();
 }
+
+#[test]
+fn only_the_current_host_can_answer_each_request_once_for_the_same_client() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let captain = Rc::new(Cell::new(0x4003));
+    let client = Rc::new(Cell::new(7));
+    let lg = with_script(Box::new({
+        let captain = captain.clone();
+        let client = client.clone();
+        move |op, v| match op {
+            Op::ServerNum if v[1] == S_CONNECTION => 44,
+            Op::ServerNum if v[1] == S_MY_CLIENT_ID => 0x4003,
+            Op::GroupNum if v[1] == G_CAPTAIN_ID => captain.get(),
+            Op::GroupNum if v[1] == G_ID => v[0],
+            Op::ClientNum if v[1] == C_ID => 0x4007,
+            Op::ClientNum if v[1] == C_WON_ID => 700 + v[0],
+            Op::ServerClient if v[1] == 0x4007 => client.get(),
+            _ => 0,
+        }
+    }));
+    lg.current.set(1);
+    lg.set_game_room(6);
+    let request = || {
+        lg.request_join(7, "Ada".into(), "May I play?".into());
+        let requests = lg.join_requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].player, "Ada");
+        assert_eq!(requests[0].comment, "May I play?");
+        requests[0].key
+    };
+    let old = request();
+    let new = request();
+    lg.answer_join_request(old, true);
+    assert_eq!(lg.join_requests()[0].key, new);
+    lg.answer_join_request(new, true);
+    lg.answer_join_request(new, false);
+    lg.answer_join_request(request(), false);
+    let stale = request();
+    client.set(8);
+    lg.answer_join_request(stale, true);
+    client.set(7);
+    let lost_host = request();
+    captain.set(0x4009);
+    lg.answer_join_request(lost_host, true);
+    captain.set(0x4003);
+    let left = request();
+    lg.forget_request(0x4007);
+    lg.answer_join_request(left, true);
+    let previous = request();
+    lg.set_game_room(5);
+    lg.answer_join_request(previous, true);
+    assert!(lg.join_requests().is_empty());
+    assert_eq!(made(Op::ConnAccept), [[44, 6, 0x4007, 1, 0], [44, 6, 0x4007, 0, 0]]);
+    lg.release_all();
+}

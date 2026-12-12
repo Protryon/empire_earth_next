@@ -218,6 +218,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
         internet: false,
+        join_requests: Vec::new(),
     }
 }
 
@@ -250,6 +251,7 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
         internet: false,
+        join_requests: Vec::new(),
     }
 }
 
@@ -915,4 +917,30 @@ fn both_staging_chat_inputs_limit_characters_without_splitting_unicode() {
     s.update(Message::TeamChatInputChanged(format!("{expected}y")));
     assert_eq!(s.update(Message::SendChat), [Action::SendChat(expected.clone())]);
     assert_eq!(s.update(Message::SendTeamChat), [Action::SendTeamChat(expected)]);
+}
+
+#[test]
+fn only_an_internet_host_can_accept_or_reject_a_pending_join_in_game_chat() {
+    theme::load_test_fonts();
+    let mut snap = sample_host_snapshot(false, true);
+    snap.internet = true;
+    snap.join_requests.push(JoinRequest { key: 7, player: "Ada".into(), comment: "Team 1".into() });
+    for (label, accept) in [("Accept", true), ("Reject", false)] {
+        let mut screen = WonStagingScreen::new(Assets::synthetic(), snap.clone());
+        let msg = Message::AnswerJoin { key: 7, accept };
+        for size in [SIZE_800, SIZE_1024] {
+            let mut ui = simulator(&screen, size);
+            ui.find("Ada asks to join the game.  (Team 1) Accept or Reject.").expect("localized question");
+            ui.click(label).expect("host join decision");
+            assert_eq!(ui.into_messages().collect::<Vec<_>>(), [msg.clone()]);
+        }
+        assert!(screen.update(Message::AnswerJoin { key: 6, accept }).is_empty());
+        assert_eq!(screen.update(msg.clone()), [Action::AnswerJoin { key: 7, accept }]);
+        assert!(screen.update(msg).is_empty());
+    }
+    for (internet, is_host) in [(true, false), (false, true)] {
+        let mut screen = WonStagingScreen::new(Assets::synthetic(), Snapshot { internet, is_host, ..snap.clone() });
+        assert!(simulator(&screen, SIZE_1024).find("Accept").is_err());
+        assert!(screen.update(Message::AnswerJoin { key: 7, accept: true }).is_empty());
+    }
 }
