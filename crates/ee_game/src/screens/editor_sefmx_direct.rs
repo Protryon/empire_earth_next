@@ -55,98 +55,95 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
 pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     let form = p[1] as Cpp;
     let seelx = |k: u32| EE_SCREENS_SEFMX_SEELX + k;
-    unsafe {
-        match op {
-            EE_SCREENS_SEFMX_FORM_OPEN => {
-                form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
-            }
-            EE_SCREENS_SEFMX_FORM_CLOSE => {
-                form_base(form, ee_ui::formobj::EeUiFormSlot::Close);
-            }
-            EE_SCREENS_SEFMX_BASE_COPY_DATA => {
-                // This world-layer transfer used to run in the minimap control's CopyData.
-                // The camera lines and map image are sampled by the iced renderer.
-                let map = get!(gMiniMap);
-                if !map.is_null() {
-                    crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
-                }
-                return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData));
-            }
-            EE_SCREENS_SEFMX_FORM_RUST => {
-                return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
-            }
-            // ---- the events and actions
-            EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
-            EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
-            EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(p[0])),
-            EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
-            EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
-            // ---- the form
-            EE_SCREENS_SEFMX_MOUSE_X | EE_SCREENS_SEFMX_MOUSE_Y => {
-                let at = crate::gamecpp::msg_direct::mouse_position();
-                f[0] = if op == EE_SCREENS_SEFMX_MOUSE_X { at.x } else { at.y };
-            }
-            EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
-            EE_SCREENS_SEFMX_REDRAW_ALL => {
-                ee_base::plat_ui::frame::request_redraw();
-            }
-            // ---- the fonts and the game's flags
-            EE_SCREENS_SEFMX_FONT_SMALL => {
-                let font = get!(gU531930);
-                set!(gSeplScreenFont, font)
-            }
-            EE_SCREENS_SEFMX_FONT_LARGE => {
-                let font = get!(gU531938);
-                set!(gSeplScreenFont, font)
-            }
-            EE_SCREENS_SEFMX_FREE_CAMERA => set!(gFreeCamera, i[0] != 0),
-            EE_SCREENS_SEFMX_B529065 => set!(gB529065, i[0] != 0),
-            EE_SCREENS_SEFMX_B529066_OFF => set!(gB529066, false),
-            EE_SCREENS_SEFMX_FOLLOWING_OFF => set!(gCameraFollowing, false),
-            EE_SCREENS_SEFMX_B529068_OFF => set!(gB529068, false),
-            EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF => set!(gSightUpdatesEnabled, false),
-            // ---- the world, the camera and the view
-            EE_SCREENS_SEFMX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
-            EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS => {
-                crate::gamecpp::world::ee_gamecpp_world_rebuild_active(crate::gamecpp::records::g_world() as *mut c_void)
-            }
-            EE_SCREENS_SEFMX_REFRESH_UNITS => crate::gamecpp::world::ee_gamecpp_world_sight_all(
-                crate::gamecpp::records::g_world() as *mut c_void,
-                false,
-            ),
-            EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as i32),
-            EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => {
-                crate::gamecpp::camera_io::set_mode(crate::gamecpp::records::settings().mZoomStyle)
-            }
-            EE_SCREENS_SEFMX_CAMERA_CHANGED => crate::gamecpp::camera_io::set_changed(),
-            EE_SCREENS_SEFMX_VIEW_LEFT
-            | EE_SCREENS_SEFMX_VIEW_TOP
-            | EE_SCREENS_SEFMX_VIEW_RIGHT
-            | EE_SCREENS_SEFMX_VIEW_BOTTOM => {
-                use crate::gamecpp::rast::{game_viewport, view_rectangle};
-                let r = view_rectangle(game_viewport());
-                f[0] = match op {
-                    EE_SCREENS_SEFMX_VIEW_LEFT => r.left,
-                    EE_SCREENS_SEFMX_VIEW_TOP => r.top,
-                    EE_SCREENS_SEFMX_VIEW_RIGHT => r.right,
-                    _ => r.bottom,
-                };
-            }
-            _ if op == seelx(EE_SCREENS_SEELX_MOUSE_X) => f[0] = crate::gamecpp::msg_direct::mouse_position().x,
-            _ if op == seelx(EE_SCREENS_SEELX_MOUSE_Y) => f[0] = crate::gamecpp::msg_direct::mouse_position().y,
-            // ---- the mini map
-            EE_SCREENS_SEFMX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
-            EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
-            EE_SCREENS_SEFMX_MINIMAP_UPDATE => {
-                crate::screens::mini_map_calls::ffi::ee_screens_mm_update(get!(gMiniMap) as usize)
-            }
-            EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
-            // ---- the units
-            EE_SCREENS_SEFMX_UNIT_PLACED => {
-                return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mTileNode.is_some()) as i32);
-            }
-            _ => return objects(op, p, i, f),
+    match op {
+        EE_SCREENS_SEFMX_FORM_OPEN => {
+            form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
         }
+        EE_SCREENS_SEFMX_FORM_CLOSE => {
+            form_base(form, ee_ui::formobj::EeUiFormSlot::Close);
+        }
+        EE_SCREENS_SEFMX_BASE_COPY_DATA => {
+            // This world-layer transfer used to run in the minimap control's CopyData.
+            // The camera lines and map image are sampled by the iced renderer.
+            let map = get!(gMiniMap);
+            if !map.is_null() {
+                crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
+            }
+            return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData));
+        }
+        EE_SCREENS_SEFMX_FORM_RUST => {
+            return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
+        }
+        // ---- the events and actions
+        EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
+        EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
+        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(p[0])),
+        EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
+        EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
+        // ---- the form
+        EE_SCREENS_SEFMX_MOUSE_X | EE_SCREENS_SEFMX_MOUSE_Y => {
+            let at = crate::gamecpp::msg_direct::mouse_position();
+            f[0] = if op == EE_SCREENS_SEFMX_MOUSE_X { at.x } else { at.y };
+        }
+        EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
+        EE_SCREENS_SEFMX_REDRAW_ALL => {
+            ee_base::plat_ui::frame::request_redraw();
+        }
+        // ---- the fonts and the game's flags
+        EE_SCREENS_SEFMX_FONT_SMALL => {
+            let font = get!(gU531930);
+            set!(gSeplScreenFont, font)
+        }
+        EE_SCREENS_SEFMX_FONT_LARGE => {
+            let font = get!(gU531938);
+            set!(gSeplScreenFont, font)
+        }
+        EE_SCREENS_SEFMX_FREE_CAMERA => set!(gFreeCamera, i[0] != 0),
+        EE_SCREENS_SEFMX_B529065 => set!(gB529065, i[0] != 0),
+        EE_SCREENS_SEFMX_B529066_OFF => set!(gB529066, false),
+        EE_SCREENS_SEFMX_FOLLOWING_OFF => set!(gCameraFollowing, false),
+        EE_SCREENS_SEFMX_B529068_OFF => set!(gB529068, false),
+        EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF => set!(gSightUpdatesEnabled, false),
+        // ---- the world, the camera and the view
+        EE_SCREENS_SEFMX_GAME_VIEW => crate::screens::cpp_direct::set_game_view(f[0], f[1], f[2], f[3]),
+        EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS => {
+            crate::gamecpp::world::ee_gamecpp_world_rebuild_active(crate::gamecpp::records::g_world() as *mut c_void)
+        }
+        EE_SCREENS_SEFMX_REFRESH_UNITS => {
+            crate::gamecpp::world::ee_gamecpp_world_sight_all(crate::gamecpp::records::g_world() as *mut c_void, false)
+        }
+        EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as i32),
+        EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => {
+            crate::gamecpp::camera_io::set_mode(crate::gamecpp::records::settings().mZoomStyle)
+        }
+        EE_SCREENS_SEFMX_CAMERA_CHANGED => crate::gamecpp::camera_io::set_changed(),
+        EE_SCREENS_SEFMX_VIEW_LEFT
+        | EE_SCREENS_SEFMX_VIEW_TOP
+        | EE_SCREENS_SEFMX_VIEW_RIGHT
+        | EE_SCREENS_SEFMX_VIEW_BOTTOM => {
+            use crate::gamecpp::rast::{game_viewport, view_rectangle};
+            let r = view_rectangle(game_viewport());
+            f[0] = match op {
+                EE_SCREENS_SEFMX_VIEW_LEFT => r.left,
+                EE_SCREENS_SEFMX_VIEW_TOP => r.top,
+                EE_SCREENS_SEFMX_VIEW_RIGHT => r.right,
+                _ => r.bottom,
+            };
+        }
+        _ if op == seelx(EE_SCREENS_SEELX_MOUSE_X) => f[0] = crate::gamecpp::msg_direct::mouse_position().x,
+        _ if op == seelx(EE_SCREENS_SEELX_MOUSE_Y) => f[0] = crate::gamecpp::msg_direct::mouse_position().y,
+        // ---- the mini map
+        EE_SCREENS_SEFMX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
+        EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
+        EE_SCREENS_SEFMX_MINIMAP_UPDATE => {
+            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(get!(gMiniMap) as usize)
+        }
+        EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
+        // ---- the units
+        EE_SCREENS_SEFMX_UNIT_PLACED => {
+            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mTileNode.is_some()) as i32);
+        }
+        _ => return objects(op, p, i, f),
     }
     Some(0)
 }
