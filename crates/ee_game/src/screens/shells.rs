@@ -66,8 +66,6 @@ pub const EE_SCREENS_SV_UNCHECK: u32 = 19;
 pub const EE_SCREENS_SV_CHANGE_SELECTION: u32 = 20;
 /// A list box's `ChangeSelectionIndex(a, b & 1, b & 2)`.
 pub const EE_SCREENS_SV_CHANGE_SELECTION_INDEX: u32 = 21;
-/// A slider's `ChangeRange(a)`.
-pub const EE_SCREENS_SV_CHANGE_RANGE: u32 = 22;
 /// A form's (`EEUIShellForm`): `Activate()`, `Deactivate()`, `RelayoutForm(f[0..4])`,
 /// `SetHelpTextPopupLocation()`, `UpdateMouse()`, `UpdateTranslatedKey((const char*)a, b)`, `Close()`, `Open()`,
 /// `SetRectangle(f[0..4])` (and the common `CopyData` and `UpdateKeyboard`); rectangles as

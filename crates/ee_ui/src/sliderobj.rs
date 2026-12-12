@@ -2,11 +2,8 @@
 //! object held by address), the style, the pixel scale, the value range, the page size, the track's pixels and the
 //! drag, with every method of `UISlider.cpp` and the header's.
 //!
-//! The C++ `UISlider` stays the type the forms, the scroll bar and the scenario editor hold (a `UIControl` with its
-//! vtable): its methods are one-line forwarders to [`ee_ui_slider_call`], its constructor and destructor make and
-//! free this object, and every call out is an [`EeUiOp`] through its host. `ChangeRange`, `ButtonDown`, `ButtonUp`
-//! and `SetDirty` are virtuals and go through the C++ object (`EEUIFSEESElevation::ChangeRange` overrides one and
-//! reads the slider back), so the state is never borrowed across an op.
+//! Scroll bars own their slider. Each call into the host can reenter the object, so the
+//! slider never borrows its state across an operation.
 //!
 //! The arithmetic is round 1's (`slider.rs`, pinned by its golden); this object is its [`SliderHost`].
 

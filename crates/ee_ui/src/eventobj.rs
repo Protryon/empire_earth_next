@@ -23,7 +23,7 @@ pub struct EeUiEventFields {
     pub mEventKind: EeUiEventKind,
     /// The class's members (its code and arguments, its Rust object, its count: by the kind).
     pub mEventArgs: [usize; 3],
-    /// Optional typed shared payload owned by the event (e.g. `SliderChangeRef`, `SeeEventRef`).
+    /// Optional typed shared payload owned by the event (e.g. `SeeEventRef`).
     pub payload: Option<Arc<dyn Any + Send + Sync>>,
 }
 
@@ -42,8 +42,6 @@ pub enum EeUiEventKind {
     Plain = 0,
     /// `UIEMouseWheelScroll`: the control under the mouse scrolled by the wheel.
     WheelScroll = 1,
-    /// `UIESliderChange`: args[0] its `EeUiSliderChange`.
-    SliderChange = 2,
     /// `EEScreenEvent`: args the code and its two arguments (the game's, ee_game).
     Screen = 3,
     /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
@@ -58,7 +56,6 @@ impl EeUiEventKind {
         match self {
             EeUiEventKind::Plain => "UIEvent",
             EeUiEventKind::WheelScroll => "UIEMouseWheelScroll",
-            EeUiEventKind::SliderChange => "UIESliderChange",
             EeUiEventKind::Screen => "EEScreenEvent",
             EeUiEventKind::ScenarioEditor => "EESEERust",
             EeUiEventKind::SimEditorDone => "EESimEditorDone",
@@ -137,10 +134,6 @@ pub unsafe fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, 
         #[cfg(not(test))]
         EeUiEventKind::WheelScroll => {
             crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0) as i32
-        }
-        EeUiEventKind::SliderChange => {
-            // SAFETY: the contract
-            unsafe { (*rec).payload::<crate::slider_change::EeUiSliderChange>() }.map_or(0, |sc| sc.process(entity))
         }
         _ => EVENT_KINDS.get().map_or(0, |f| f(rec, form, entity, false)),
     }

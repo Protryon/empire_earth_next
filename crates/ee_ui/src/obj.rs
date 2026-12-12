@@ -113,7 +113,7 @@ pub enum EeUiOp {
     Tabable = 19,
 
     // ---- UISlider
-    /// The virtual `ChangeRange(a)` (`EEUIFSEESElevation` overrides it).
+    /// `ChangeRange(a)` through the slider host.
     SliderChangeRange = 20,
     /// The virtual `ButtonDown()` (the slider's, the button's).
     ButtonDown = 21,

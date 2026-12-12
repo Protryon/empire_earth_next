@@ -128,9 +128,8 @@ pub enum EeUiControlKind {
     ShellCheck,
     ShellCombo,
     ShellList,
-    // Preserve the discriminants following the retired edit shell.
-    ShellSlider = Self::ShellList as u8 + 2,
-    ShellControl,
+    // Preserve the discriminant after retiring the edit and slider shells.
+    ShellControl = Self::ShellList as u8 + 3,
 }
 
 impl EeUiControlKind {
@@ -152,7 +151,6 @@ impl EeUiControlKind {
             K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
             K::ShellCheck => K::CheckBox,
-            K::ShellSlider => K::Slider,
         })
     }
 
@@ -183,7 +181,7 @@ impl EeUiControlKind {
             K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
-            K::Slider | K::ShellSlider => "UISlider",
+            K::Slider => "UISlider",
             K::StatusBar => "UIStatusBar",
             K::ScrollBar => "UIScrollBar",
             K::Bitmap => "UIBitmap",
@@ -220,8 +218,6 @@ pub enum EeUiControlSlot {
     UnCheck = 1,
     /// `UIComboBox::ChangeSelection()`.
     ChangeSelection = 2,
-    /// `UISlider::ChangeRange(a)`.
-    ChangeRange = 3,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
     SetDirty = 5,
     // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind

@@ -1042,11 +1042,9 @@ ops! {
         direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
         0
     };
-    /// `s->ChangeRange(a)`: the kind's, else the slider's.
+    /// The scroll bar uses the standard slider range handler.
     slider_change_range => |o, a, b, f| {
-        if !kind_virt(o, Ks::ChangeRange, a) {
-            direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);
-        }
+        direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);
         0
     };
     /// `((UIRadioButton*)s)->Check()`: the kind's, else the radio button's.
