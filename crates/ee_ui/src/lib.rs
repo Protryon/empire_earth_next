@@ -27,6 +27,7 @@ pub mod ctlslots;
 pub mod direct;
 #[cfg(test)]
 pub(crate) mod draw;
+#[cfg(test)]
 pub(crate) mod entity_group;
 #[cfg(test)]
 mod event;

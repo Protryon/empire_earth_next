@@ -15,19 +15,6 @@ tables! {
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
         BitmapRelease => x chains::ref_release_a,
     }
-    /// the entity groups' calls out (Disable/Enable on an entity)
-    group {
-        GrpIsButton => x crate::lle_cpp::gecalls::group_is_button,
-        GrpShown => x chains::group_shown,
-        GrpOnCurrentForm => x chains::group_on_current_form,
-        GrpAddDirty => x chains::group_add_dirty,
-        GrpHide => x chains::part_hide,
-        GrpSetDirty => x chains::group_set_dirty,
-        GrpTabbing => x chains::group_tabbing,
-        GrpIsTabStop => x chains::group_is_tab_stop,
-        GrpTab => x chains::group_tab,
-        GrpSetEnabled => x chains::group_set_enabled,
-    }
     /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
         FormCtlEntityType => x crate::lle_cpp::gecalls::form_ctl_entity_type,
@@ -50,8 +37,6 @@ tables! {
         FormGroupEntity => x chains::form_group_entity,
         FormGroupNew => x crate::lle_cpp::gecalls::form_group_new,
         FormGroupDelete => x crate::lle_cpp::gecalls::form_group_delete,
-        FormGroupAdd => x chains::form_group_add,
-        FormGroupRemove => x chains::form_group_remove,
         FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
         FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,

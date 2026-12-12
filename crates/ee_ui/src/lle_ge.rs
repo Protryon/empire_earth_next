@@ -63,8 +63,6 @@ ops! {
 }
 
 ops! {
-    /// `((UIEntity*)a)->GetType() == kControlTypeButton` (the entity's type is its first member).
-    group_is_button => |o, a, b, c, d, f| (*(a as *const u32) == crate::ids::UIControlType::kControlTypeButton as u32) as isize;
     /// `((UIControl*)a)->UIEntity::GetType()`.
     form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
 }
@@ -121,7 +119,7 @@ ops! {
     /// `new UIEntityGroup`.
     form_group_new => |o, a, b, c, d, f| {
         let g = Box::into_raw(Box::new(None::<crate::groupobj::GroupRef>));
-        *g = Some(crate::groupobj::ee_ui_entity_group_new(g.cast(), Some(crate::lle_hosts::ee_ui_group_host)));
+        *g = Some(crate::groupobj::ee_ui_entity_group_new(g.cast(), None));
         g as isize
     };
     /// `delete (UIEntityGroup*)a`.

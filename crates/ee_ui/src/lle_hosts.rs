@@ -148,30 +148,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     0
 }
 
-macro_rules! hosts {
-    ($( $(#[$m:meta])* $name:ident => [$($t:expr),*]; )*) => {$(
-        $(#[$m])*
-        #[cfg(not(test))]
-        #[allow(clippy::missing_safety_doc)]
-        pub unsafe fn $name(
-            o: *mut c_void,
-            op: EeUiOp,
-            a: isize,
-            b: isize,
-            c: isize,
-            d: isize,
-            f: *mut f32,
-        ) -> isize {
-            // SAFETY: the host contract
-            unsafe { chain_raw(&[$($t),*], o, op, a, b, c, d, f) }
-        }
-    )*};
-}
-
-hosts! {
-    ee_ui_group_host => [group];
-}
-
 /// `UIControl::SetBgOpacity`, `SetBgColor` and `ReleaseCapturedKeyboard` for their C++ callers (only toolkit classes
 /// overrode them; LLE/UI round 3): `which` 0 the opacity `f[0]`, 1 the colour `f[0..3]`, 2 the keyboard's release.
 /// The override of the control's kind (lle_chains.rs `virt_bg`, `virt_release_keyboard`), else UIControl's.
