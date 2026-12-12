@@ -92,14 +92,6 @@ tables! {
         FormLockEnter => x own::lock_enter,
         FormLockLeave => x own::lock_leave,
     }
-    /// the events' calls out (the virtuals on the record, the events file's reads)
-    event {
-        EvInitialize => x event_virt_ok,
-        EvUninitialize => x event_virt_ok,
-        BgtFileOpen => x crate::lle_cpp::gecalls::file_open_o,
-        BgtFileRead => x crate::lle_cpp::gecalls::file_read_o,
-        BgtFileClose => x crate::lle_cpp::gecalls::file_close_o,
-    }
     /// the entity groups' calls out (Disable/Enable on an entity)
     group {
         GrpIsButton => x crate::lle_cpp::gecalls::group_is_button,
@@ -181,7 +173,6 @@ tables! {
         FormTableType => x chains::form_table_type,
         FormTableStringId => x chains::form_table_string_id,
         FormTableCreateControl => x chains::form_table_create_control,
-        FormTableCreateEvent => x chains::form_table_create_event,
         FormTableRelayout => x chains::form_table_relayout,
         FormSurfaces => x chains::form_surfaces,
         FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
@@ -408,9 +399,6 @@ tables! {
         TblFontClosest => x chains::tbl_font_closest,
         TblFontRelease => x chains::ref_release_a,
         TblUserDefined => x hook_create_control,
-        TblEventNew => x chains::tbl_event_new,
-        TblEventRelease => x chains::ref_release_a,
-        TblFormControl => x chains::tbl_form_control,
         TblSet => x table_set,
     }
 }

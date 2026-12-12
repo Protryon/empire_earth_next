@@ -281,11 +281,7 @@ ops! {
         f[1] = y;
         0
     };
-    /// The database files' open, read (b the bytes, c their count) and close (o the file).
-    file_open_o => |o, a, b, c, d, f| { file_open(o as usize); 0 };
-    file_read_o => |o, a, b, c, d, f| file_read(o as usize, EeUiShimU8Out(b as *mut u8), c as u32) as isize;
-    file_close_o => |o, a, b, c, d, f| { file_close(o as usize); 0 };
-    /// The same with the file `a` (the controls table's and the font table's).
+    /// Open, read and close the controls and font tables.
     file_open_a => |o, a, b, c, d, f| { file_open(a as usize); 0 };
     file_close_a => |o, a, b, c, d, f| { file_close(a as usize); 0 };
 }
@@ -463,7 +459,7 @@ pub(crate) fn event_initialize(event: usize) {
     unsafe {
         crate::eventobj::ee_ui_event_call(
             crate::eventobj::fields_of(event as *mut c_void),
-            Some(crate::lle_manager::ee_ui_event_host),
+            None, // No event overrides the initializer or finalizer. A missing host returns kErrorOK.
             crate::eventobj::EeUiEventCall::Initialize,
         );
     }
@@ -474,7 +470,7 @@ pub(crate) fn event_uninitialize(event: usize) {
     unsafe {
         crate::eventobj::ee_ui_event_call(
             crate::eventobj::fields_of(event as *mut c_void),
-            Some(crate::lle_manager::ee_ui_event_host),
+            None, // No event overrides the initializer or finalizer. A missing host returns kErrorOK.
             crate::eventobj::EeUiEventCall::Uninitialize,
         );
     }

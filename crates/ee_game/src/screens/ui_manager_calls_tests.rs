@@ -54,31 +54,22 @@ fn the_editor_start_cases() {
 }
 
 #[test]
-fn the_event_factories() {
-    let mut f = Fake::default();
-    for id in [15, 0xffff_ff00] {
-        assert_eq!(game_event(&mut f, id), 0);
-    }
-    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 0);
-    assert!(f.log.is_empty());
-    f.answer("um_new_load_unit", &[6]);
-    assert_eq!(game_event(&mut f, 27), 6);
-}
-
-#[test]
-fn toolkit_events_match_remaining_database_controls() {
-    use crate::screens::factories::{control_event_for, toolkit_control_event_for};
-
+fn remaining_world_input_controls_have_no_database_events() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
+    let mut checked = 0;
     for control in db.controls() {
-        let form = control.form;
-        for event in db.control_events_at(form, control.form_index) {
-            let id = event.event_id;
-            let expected =
-                if crate::iced_ui::creates_toolkit_form(form) { control_event_for(id, false, false) } else { 0 };
-            assert_eq!(toolkit_control_event_for(id), expected, "form {form}, event {id}");
+        if !crate::iced_ui::creates_toolkit_control(control.form, control.form_index) {
+            continue;
         }
+        checked += 1;
+        assert!(
+            db.control_events_at(control.form, control.form_index).next().is_none(),
+            "form {}, slot {} requires a database event",
+            control.form,
+            control.form_index
+        );
     }
+    assert!(checked > 0);
 }
 
 #[test]

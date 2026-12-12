@@ -273,6 +273,7 @@ pub trait LifeHost: Lists {
     fn table_visible(&self, t: Handle) -> bool;
     fn table_control_type(&self, t: Handle) -> u32;
     fn table_string_id(&self, t: Handle) -> u32;
+    #[cfg(test)]
     fn table_create_event(&mut self, t: Handle);
     /// `AddControl(c, group)`, `RemoveControl(c, group)`, `delete c` (NULL: nothing).
     fn add_control(&mut self, c: Handle, group: u32);
@@ -460,18 +461,16 @@ pub fn open(h: &mut impl LifeHost) {
         h.reset_tabbing();
         i += 1;
     }
-    let mut j = 0;
-    while j < h.db_count() {
-        let t = h.db_table(j);
-        if !t.is_null() {
-            h.table_create_event(t);
-        }
-        j += 1;
-    }
-    // Database form events are only used by the original toolkit replay.
-    // Explicitly installed events (including the lobby return) still fire below.
+    // Database control and form events exist only in the frozen toolkit replay.
+    // Explicitly installed events still fire below.
     #[cfg(test)]
     {
+        for j in 0..h.db_count() {
+            let t = h.db_table(j);
+            if !t.is_null() {
+                h.table_create_event(t);
+            }
+        }
         let mut i = 0;
         while i < h.event_data_count() {
             let (id, kind) = h.event_data(i);

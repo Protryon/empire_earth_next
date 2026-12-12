@@ -104,7 +104,6 @@ fn status_button_constants() {
 /// Once EEUIManager.cpp's "ui_manager_calls.rs' ids".
 #[test]
 fn ui_manager_ids() {
-    assert_eq!(EE_SCREENS_UMC_WNS_CANCEL as i64, 106);
     for (rust, cpp) in [
         (EE_SCREENS_UMC_STATUS_BUTTON, "kDbControlStatusButton"),
         (EE_SCREENS_UMC_MINI_MAP, "kDbControlMiniMap"),

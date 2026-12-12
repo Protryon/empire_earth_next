@@ -1,19 +1,24 @@
-//! Database event IDs used by toolkit controls and the in-game file picker.
+//! In-game file picker events and the original factory replay.
 //! The original registration order is retained only for parity tests.
 
+#[cfg(test)]
 use crate::screens::hot_keys::IdleUnit;
+#[cfg(test)]
 use crate::screens::main_game::*;
+#[cfg(test)]
 use crate::screens::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 
 /// The save and load forms' Cancel (`EEUIECancel`: opens the main game form, or the scenario editor's out of a game).
 pub const EE_SCREENS_CPP_CANCEL_LOAD: u32 = 0x0001_0001;
 /// The main game form's debug unit reload (`EEUIELoadUnit`).
+#[cfg(test)]
 pub const EE_SCREENS_CPP_LOAD_UNIT: u32 = 0x0001_0002;
 /// Original WON statistics form event used by the factory replay.
 #[cfg(test)]
 pub(crate) const WON_STATS_OPEN: u32 = 8;
 
 /// The main game form's (`EECreateMainGameEvent`).
+#[cfg(test)]
 fn main_game_event_for(id: u32) -> u32 {
     match id {
         22 => EE_SCREENS_MG_DISPLAY_STATISTICS,
@@ -48,11 +53,6 @@ pub(crate) fn save_load_event_for(id: u32, screen_active: bool, in_editor: bool)
         return EE_SCREENS_CPP_CANCEL_LOAD;
     }
     crate::screens::save_load::save_load_event_for(id, screen_active, in_editor)
-}
-
-/// Control codes still dispatched through toolkit events.
-pub(crate) fn toolkit_control_event_for(id: u32) -> u32 {
-    main_game_event_for(id)
 }
 
 #[cfg(test)]

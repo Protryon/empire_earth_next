@@ -1,14 +1,11 @@
 //! `UIManager.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 10): the manager's host's cases of
 //! more than one call ([`manager_call`], plugged in as `ee_ui_manager_host` before `UIManager::HostOp`), the UI
-//! texture's load, the events' host ([`event_call`], `ee_ui_event_host`), and the database's load and removal.
+//! texture's load and the database's load and removal.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::lle_cpp::{
-    Cpp, EeUiShimF32Out as F32Out, EeUiShimPtrOut as PtrOut, EeUiShimText as Text, EeUiShimULongOut as ULongOut,
-    HostArgs,
-};
+use crate::lle_cpp::{Cpp, EeUiShimF32Out as F32Out, EeUiShimPtrOut as PtrOut, EeUiShimText as Text, HostArgs};
 use crate::obj::EeUiOp as Op;
 
 /// `kStageOpModulate`.
@@ -140,58 +137,15 @@ pub unsafe fn ee_ui_manager_host(
     unsafe { crate::lle_cpp::host(manager_call, &[crate::lle_hosts::manager], obj, op, a, b, c, d, f) }
 }
 
-/// The events' host's moved cases (`UIEvent::HostOp`: the events file's count, the owner, the event added).
-pub(crate) fn event_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
-    Some(match h.op {
-        Op::BgtFileCount => {
-            let mut count = 0;
-            let result = c.file_read_count(h.obj, ULongOut::of(&mut count));
-            h.set_f_bits(0, u64::from(count) as u32);
-            result as isize
-        }
-        // Form lifecycle events are owned by the screen models. Only database
-        // control events (kind zero) still have toolkit owners.
-        Op::EvOwner if h.a == 0 => c.table_get(h.b as u32) as isize,
-        Op::EvAdd if h.a == 0 => {
-            c.table_add_event(h.pb(), h.c as u32, h.d as u32);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The events' host: [`event_call`], then `UIEvent::HostOp`.
-///
-/// # Safety
-/// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_event_host(
-    obj: *mut core::ffi::c_void,
-    op: crate::obj::EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the host contract, the arguments as given
-    unsafe { crate::lle_cpp::host(event_call, &[crate::lle_hosts::event], obj, op, a, b, c, d, f) }
-}
-
 /// The database's tables in load order: (their file, the find's two assert lines, the create's).
-const DB_TABLES: [(u32, u32, u32); 5] =
-    [(1081, 1082, 1084), (1089, 1090, 1092), (1106, 1107, 0), (1113, 1114, 0), (1127, 1128, 0)];
+const DB_TABLES: [(u32, u32, u32); 4] = [(1081, 1082, 1084), (1089, 1090, 1092), (1106, 1107, 0), (1127, 1128, 0)];
 
 /// The UI database's table files, in load order (once lle/UIManager.h's `gDbUI*FileName` globals).
-const DB_NAMES: [&[u8]; 5] = [
-    b"DB\\dbuifonts.dat",
-    b"DB\\dbuiforms.dat",
-    b"DB\\dbuicontrols.dat",
-    b"DB\\dbuicontrolevents.dat",
-    b"DB\\dbuihotkey.dat",
-];
+const DB_NAMES: [&[u8]; 4] =
+    [b"DB\\dbuifonts.dat", b"DB\\dbuiforms.dat", b"DB\\dbuicontrols.dat", b"DB\\dbuihotkey.dat"];
 
-/// Load fonts, the HUD, controls, events and hot keys. Iced reads its own background data.
+/// Load world input geometry, fonts and hotkeys. Iced owns the control actions, including
+/// the scenario message completion formerly assigned through dbuicontrolevents.
 pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, directory: usize) {
     for (table, &(find_line, file_line, create_line)) in DB_TABLES.iter().enumerate() {
         let mut file = 0usize;
@@ -207,10 +161,6 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
             1 => c.db_hud(file, m),
             2 => {
                 c.db_controls(file, m);
-                0
-            }
-            3 => {
-                c.db_control_events(file);
                 0
             }
             _ => {
