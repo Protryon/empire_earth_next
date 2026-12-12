@@ -781,6 +781,28 @@ pub fn internet_refresh_rooms() {
     }
 }
 
+fn extend_chat_rooms(rooms: &mut Vec<InternetRoom>, server: isize) {
+    let id = endpoint(server);
+    rooms.extend(
+        (0..modelobj::call(server, MC::ServerGroupCount, 0, 0, 0))
+            .filter_map(|i| chat_room(id, modelobj::call(server, MC::ServerGroupAt, i, 0, 0))),
+    );
+}
+
+/// Validate the server row against the current directory before requesting its chat groups.
+pub fn internet_preview_server(id: RoomId, name: &str) {
+    if id.group.is_some() {
+        return;
+    }
+    let Some(route) = internet_route() else { return };
+    let server = route
+        .available_servers()
+        .find(|&s| endpoint(s) == id && modelobj::text(s, ModelText::ServerName).to_string() == name);
+    if let Some(server) = server {
+        route.query_server_groups(server);
+    }
+}
+
 /// Existing rooms first, followed by the available routing servers. When automatic
 /// join fails, the player can still select a server without an active connection.
 pub fn internet_rooms() -> Vec<InternetRoom> {
@@ -788,11 +810,7 @@ pub fn internet_rooms() -> Vec<InternetRoom> {
     let current = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
     let mut rooms = Vec::new();
     if current != 0 {
-        let id = endpoint(current);
-        rooms.extend(
-            (0..modelobj::call(current, MC::ServerGroupCount, 0, 0, 0))
-                .filter_map(|i| chat_room(id, modelobj::call(current, MC::ServerGroupAt, i, 0, 0))),
-        );
+        extend_chat_rooms(&mut rooms, current);
     }
     for server in route.available_servers() {
         if server == current {
@@ -805,6 +823,7 @@ pub fn internet_rooms() -> Vec<InternetRoom> {
             capacity: 0,
             password: false,
         });
+        extend_chat_rooms(&mut rooms, server);
     }
     rooms
 }
@@ -829,14 +848,22 @@ pub fn internet_join_room(id: RoomId, name: &str) {
         }
         return;
     };
-    if current == 0 || group_id == u16::MAX || endpoint(current) != (RoomId { group: None, ..id }) {
+    if group_id == u16::MAX {
         return;
     }
-    let group = modelobj::call(current, MC::ServerGroup, group_id as isize, 0, 0);
+    let address = RoomId { group: None, ..id };
+    let server = if current != 0 && endpoint(current) == address {
+        current
+    } else if let Some(server) = route.available_servers().find(|&s| endpoint(s) == address) {
+        server
+    } else {
+        return;
+    };
+    let group = modelobj::call(server, MC::ServerGroup, group_id as isize, 0, 0);
     if chat_room(id, group)
         .is_some_and(|room| room.id == id && room.name == name && (room.capacity == 0 || room.users < room.capacity))
     {
-        route.join_selected_room(current, group_id);
+        route.join_selected_room(server, group_id);
     }
 }
 

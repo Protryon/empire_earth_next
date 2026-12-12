@@ -440,6 +440,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::RetryInit => {
             ee_won_lobby::lanview::internet_retry_init();
         }
+        won_internet::Action::PreviewServer { id, name } => ee_won_lobby::lanview::internet_preview_server(id, &name),
         won_internet::Action::RefreshRooms => ee_won_lobby::lanview::internet_refresh_rooms(),
         won_internet::Action::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),

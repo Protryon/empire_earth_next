@@ -1258,6 +1258,7 @@ pub enum WonInternetAction {
     DeclineTou,
     CloseCredits,
     RefreshRooms,
+    PreviewServer { id: ee_won_lobby::lanview::RoomId, name: String },
     JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },

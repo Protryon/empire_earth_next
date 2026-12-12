@@ -314,15 +314,19 @@ pub enum EeWonRouteLogicOp {
     /// `mFriend.get()`, 4 its `mAction`, 5 its `mValue`, 6 the jump's `mGroupId`, 7 Quick Play's `mGameType`, 8 the
     /// client action's `GetRoomSpec()`, 9 its `GetClient()`, 10 its `GetAction()`, 11 the join room's `mGroupId`, 12
     /// the join friend's room `mFriend.get()`, 13 `mComponent`.
+    #[cfg(test)]
     EventNum,
     /// `L->GetServer(event a's mAddress)` (a create room, join room or query server groups event).
+    #[cfg(test)]
     EventServer,
     /// `((LobbyServer*)b)->GetAddress() == ((JumpToRoomEvent*)a)->mAddress`.
+    #[cfg(test)]
     EventAddressIs,
     /// `((LobbyGame*)a)->GetName() == ((JumpToRoomEvent*)b)->mRoomName`.
+    #[cfg(test)]
     GameNameIsEvent,
     /// the friend's (`a`) `GetAddress().IsValid()`.
-    FriendAddressValid,
+    FriendAddressValid = 150,
     /// `L->GetServer(((LobbyFriend*)a)->GetAddress())`.
     FriendServer,
     /// `LobbyDoDialog(dialog a)` (1 add friend, 2 admin action, 3 bad user, 4 create room, 5 password).
@@ -378,9 +382,10 @@ pub enum EeWonRouteLogicOp {
     /// `ServerChangedEvent((LobbyServer*)a, b)`.
     EvServerChanged,
     /// `SetChatInputEvent(2, client a's name, b, false)`.
+    #[cfg(test)]
     EvSetChatInput,
     /// `LobbySendEventTo(new ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_NotCaptain_String)), (Component*)a)`.
-    EvNotCaptain,
+    EvNotCaptain = 187,
 
     // ---- the friends' searches, the server and room lists
     /// `LobbyGetUDPManager()`.
@@ -452,11 +457,13 @@ pub enum EeWonRouteLogicOp {
     /// `delete (WriteBuffer*)a`.
     BufFree,
     /// `((ComponentEvent*)a)->mType`.
+    #[cfg(test)]
     EventType,
     /// `L->mServerList->FindServer(event a's Address)`.
+    #[cfg(test)]
     EventFindServer,
     /// the user status op `a`'s Rust object (`EeWonUserStatus*`).
-    StatusOpRust,
+    StatusOpRust = 314,
     /// `ClientModeratedEvent(C(a), b, G(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
     EvModeratedGroup,
     /// `ClientModeratedEvent(C(a), b, S(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
@@ -478,9 +485,10 @@ pub enum EeWonRouteLogicOp {
     /// `L->RunTrackedOp(a, QueryServerGroupsDone, 0)`.
     RunTrackedGroups,
     /// `((ComponentEvent*)a)->mComponent`.
+    #[cfg(test)]
     EventComponent,
     /// `LobbyOnInternetScreen()`.
-    OnInternetScreen,
+    OnInternetScreen = 326,
     /// `LobbyUserCanceledLastStatusOp()`.
     UserCanceledLast,
 }
@@ -529,9 +537,10 @@ pub enum EeWonRouteLogicCall {
     /// friends, 6 refresh the game list.
     Control,
     /// `HandleComponentEvent((ComponentEvent*)a)` of type `b`.
+    #[cfg(test)]
     Event,
     /// a routing notification `a` (1..21, `RoutingOpCompletion`'s code) on op `b`.
-    Notify,
+    Notify = 20,
     /// `GetUserStatusComplete((AsyncOp*)a)`.
     UserStatusDone,
     /// `QueryServerGroupsDone((AsyncOp*)a)`.
@@ -622,18 +631,31 @@ const GM_PASSWORD: isize = 6;
 const GM_CAN_JOIN: isize = 7;
 const GM_PING: isize = 8;
 const GM_SKILL: isize = 9;
+#[cfg(test)]
 const E_ACCEPT_CLIENT: isize = 1;
+#[cfg(test)]
 const E_ACCEPTED: isize = 2;
+#[cfg(test)]
 const E_FRIEND: isize = 3;
+#[cfg(test)]
 const E_FRIEND_ACTION: isize = 4;
+#[cfg(test)]
 const E_FRIEND_VALUE: isize = 5;
+#[cfg(test)]
 const E_JUMP_GROUP: isize = 6;
+#[cfg(test)]
 const E_QUICK_PLAY_TYPE: isize = 7;
+#[cfg(test)]
 const E_CA_SPEC: isize = 8;
+#[cfg(test)]
 const E_CA_CLIENT: isize = 9;
+#[cfg(test)]
 const E_CA_ACTION: isize = 10;
+#[cfg(test)]
 const E_JOIN_GROUP: isize = 11;
+#[cfg(test)]
 const E_JOIN_FRIEND: isize = 12;
+#[cfg(test)]
 const E_COMPONENT: isize = 13;
 
 // Pref
@@ -850,7 +872,11 @@ impl JoinRun {
 /// event-based caller keeps its original event alive until the last pick.
 enum QuickPlay {
     Skill(crate::lanview::QuickPlaySkill),
-    Event { event: isize, held: Option<crate::lobbyevt::HeldEvent> },
+    #[cfg(test)]
+    Event {
+        event: isize,
+        held: Option<crate::lobbyevt::HeldEvent>,
+    },
 }
 
 /// A continuation that gets the routing logic and whether its flow succeeded.
@@ -917,6 +943,7 @@ impl EeWonRouteLogic {
             if let Some(r) = crate::persistobj::game_route_op(op, g(0), g(1)) {
                 return r;
             }
+            #[cfg(test)]
             if op == Op::EventNum {
                 if let Some(r) = crate::lobbyevt::route_event_num(g(0), g(1)) {
                     return r;
@@ -1060,6 +1087,7 @@ impl EeWonRouteLogic {
     fn dialog_do(&self, d: isize) -> isize {
         self.h(Op::DialogDo, &[d])
     }
+    #[cfg(test)]
     fn event_num(&self, e: isize, f: isize) -> isize {
         self.h(Op::EventNum, &[e, f])
     }
@@ -2114,6 +2142,7 @@ impl EeWonRouteLogic {
         self.h(Op::ConnAccept, &[conn, self.gid(game) as isize, request.client_id as isize, accept as isize]);
     }
 
+    #[cfg(test)]
     fn accept_client(&self, event: isize) {
         let current = self.current.get();
         if current == 0 || self.game.get() == 0 {
@@ -2220,6 +2249,7 @@ impl EeWonRouteLogic {
         self.ev_friend(f, 1);
         self.h(Op::RemoveFriend, &[self.user_id(f) as isize]);
     }
+    #[cfg(test)]
     fn friend_action(&self, event: isize) {
         let f = self.event_num(event, E_FRIEND);
         if f == 0 {
@@ -2275,6 +2305,7 @@ impl EeWonRouteLogic {
         }
         best.map_or(0, |(_, g)| g)
     }
+    #[cfg(test)]
     fn jump_to_room(&self, event: isize) {
         let current = self.current.get();
         if self.pending.get() != 0 || current == 0 || !self.b(Op::EventAddressIs, &[event, current]) {
@@ -2293,6 +2324,7 @@ impl EeWonRouteLogic {
             self.join_chat_room(self.current.get(), self.event_num(event, E_JUMP_GROUP) as u16, |_, _| {});
         }
     }
+    #[cfg(test)]
     fn quick_play(&self, event: isize) {
         // the event read at each pick, as the original's (held past the waits in the game)
         self.start_quick_play(QuickPlay::Event { event, held: crate::lobbyevt::HeldEvent::retain(event) });
@@ -2340,6 +2372,7 @@ impl EeWonRouteLogic {
         }
         let skill = match &play {
             QuickPlay::Skill(skill) => *skill as i32,
+            #[cfg(test)]
             QuickPlay::Event { event, held } => {
                 let event = held.as_ref().map_or(*event, crate::lobbyevt::HeldEvent::raw);
                 self.event_num(event, E_QUICK_PLAY_TYPE) as i32
@@ -2465,6 +2498,7 @@ impl EeWonRouteLogic {
         }
     }
 
+    #[cfg(test)]
     fn client_action(&self, event: isize) {
         let current = self.current.get();
         if current == 0 {
@@ -3079,6 +3113,7 @@ impl EeWonRouteLogic {
         self.leave_server();
         self.message_box(Res::RoutingLogic_DisconnectedTitle_String, Res::RoutingLogic_DisconnectedDetails_String);
     }
+    #[cfg(test)]
     fn create_room(&self, event: isize) {
         #[cfg(test)]
         if !self.model {
@@ -3184,6 +3219,7 @@ impl EeWonRouteLogic {
             });
         });
     }
+    #[cfg(test)]
     fn join_room(&self, event: isize) {
         if self.pending.get() != 0 {
             return;
@@ -3205,6 +3241,7 @@ impl EeWonRouteLogic {
         }
         self.join_chat_room(server, id, |_, _| {});
     }
+    #[cfg(test)]
     fn join_friends_room(&self, event: isize) {
         if self.pending.get() != 0 {
             return;
@@ -3402,6 +3439,7 @@ impl EeWonRouteLogic {
         self.rset(op, EE_WON_RTF_BY_WON_ID, 1);
         self.rset(op, EE_WON_RTF_IS_CDKEY, 1);
     }
+    #[cfg(test)]
     fn do_admin_action(&self, action: i32, spec: i32, client: isize) {
         let conn = self.connection();
         if conn == 0 {
@@ -3888,7 +3926,7 @@ impl EeWonRouteLogic {
             self.ev_friend(f, 0);
         }
     }
-    fn query_server_groups_done(&self, op: isize) {
+    fn query_server_groups_done(&self, op: isize, preview: bool) {
         let servers = self.h(Op::LobbyServerList, &[]);
         if servers == 0 {
             return;
@@ -3898,6 +3936,11 @@ impl EeWonRouteLogic {
             return;
         }
         self.snum_do(server, 5, 0);
+        // An older directory preview must not overwrite the connected server's
+        // authoritative group list or one being installed by a new connection.
+        if preview && (server == self.current.get() || server == self.pending.get()) {
+            return;
+        }
         if self.status(op) != 0 {
             self.last_server_refresh.set(0);
             self.snum_do(server, 6, 0);
@@ -3905,8 +3948,18 @@ impl EeWonRouteLogic {
         self.h(Op::SyncGroupsOfQuery, &[server, op]);
         self.h(Op::EvServerChanged, &[server, 2]);
     }
+    #[cfg(test)]
     fn handle_query_server_groups(&self, event: isize) {
-        let server = self.h(Op::EventServer, &[event]);
+        self.request_server_groups(self.h(Op::EventServer, &[event]));
+    }
+
+    pub(crate) fn query_server_groups(&self, server: isize) {
+        if self.pending.get() == 0 && server != self.current.get() {
+            self.request_server_groups(server);
+        }
+    }
+
+    fn request_server_groups(&self, server: isize) {
         if server == 0 {
             return;
         }
@@ -4077,6 +4130,7 @@ impl EeWonRouteLogic {
             _ => {}
         }
     }
+    #[cfg(test)]
     fn event(&self, event: isize, kind: isize) {
         match kind {
             100002 => self.accept_client(event),
@@ -4192,6 +4246,7 @@ impl EeWonRouteLogic {
                 self.control(a);
                 0
             }
+            #[cfg(test)]
             Call::Event => {
                 self.event(a, b);
                 0
@@ -4205,7 +4260,8 @@ impl EeWonRouteLogic {
                 0
             }
             Call::GroupsDone => {
-                self.query_server_groups_done(a);
+                // Only model requests are previews. The original replay also queries active servers.
+                self.query_server_groups_done(a, self.model);
                 0
             }
             Call::ConnectionClosed => {
