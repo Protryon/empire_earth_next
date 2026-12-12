@@ -1933,30 +1933,6 @@ pub fn ee_ui_form_with_layout(
     )
 }
 
-/// `AddHotKey(key, m1, m2, m3, just pressed, pressed, just unpressed, double pressed, group, always)`.
-///
-/// # Safety
-/// The events are NULL or live `UIEvent`s.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_ui_form_add_hot_key(
-    form: &EeUiForm,
-    key: u32,
-    m1: u32,
-    m2: u32,
-    m3: u32,
-    just_pressed: *mut c_void,
-    pressed: *mut c_void,
-    just_unpressed: *mut c_void,
-    double_pressed: *mut c_void,
-    group: u32,
-    always: bool,
-) {
-    form.with(|s| {
-        s.pending_events = [just_pressed as isize, pressed as isize, just_unpressed as isize, double_pressed as isize]
-    });
-    form.add_hot_key_build(crate::lle_form::ee_ui_form_pack_keys(key, m1, m2, m3), group, always);
-}
-
 /// The destructor: the events, hot keys, groups, backgrounds, database controls, poll, form manager and lock
 /// released; the form unregistered.
 pub fn ee_ui_form_free(form: &EeUiForm) {

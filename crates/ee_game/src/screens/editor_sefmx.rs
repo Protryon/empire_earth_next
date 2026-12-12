@@ -44,14 +44,22 @@ pub const EE_SCREENS_SEFMX_FORM_MIDDLE_PRESSED: u32 = 73;
 pub const EE_SCREENS_SEFMX_FORM_MIDDLE_UNPRESSED: u32 = 74;
 /// `new UIHotKey`; p0's `SetKey(key i0)`, `SetJustPressedEvent(p2)`, `SetPressedEvent(p2)`,
 /// `SetJustUnpressedEvent(p2)`; the form's `AddHotKey(*p0, 0)`; `delete` p0.
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_NEW_HOT_KEY: u32 = 75;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_HOT_KEY_KEY: u32 = 76;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED: u32 = 77;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_HOT_KEY_PRESSED: u32 = 78;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED: u32 = 79;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY: u32 = 80;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_HOT_KEY_DELETE: u32 = 81;
 /// The form's `AddHotKey(key i0, i1, i2, kKeyNone, the four events at p0, group i3, false)`.
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS: u32 = 82;
 /// `EECreateGrabScroll(1)`, `EEReleaseGrabScroll(1)`.
 pub const EE_SCREENS_SEFMX_GRAB_SCROLL: u32 = 83;
@@ -207,6 +215,7 @@ pub const EE_SCREENS_SEFMX_TEXT_CLOSE: u32 = 213;
 /// `SetRectangle((f0, f1, f2, f3))`; its civilization's `SetPointsAndMax(the world table's builder points)`; its
 /// `SetMusicFileName(the host's text)` (the constructor's, `ee_screens_sefm_construct`).
 pub const EE_SCREENS_SEFMX_BASE_COPY_DATA: u32 = 2000;
+#[cfg(test)]
 pub const EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD: u32 = 2001;
 pub const EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE: u32 = 2002;
 pub const EE_SCREENS_SEFMX_SET_RECTANGLE: u32 = 2003;
@@ -360,6 +369,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             }
             0
         }
+        #[cfg(test)]
         EE_SCREENS_SEFM_OP_HOT_KEY => unsafe {
             let e = out as *const usize;
             let k = mk(x, EE_SCREENS_SEFMX_NEW_HOT_KEY, [0; 3], [0; 4], none);
@@ -371,6 +381,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             on(x, EE_SCREENS_SEFMX_HOT_KEY_DELETE, k, form);
             0
         },
+        #[cfg(test)]
         EE_SCREENS_SEFM_OP_ADD_HOT_KEY => {
             let mut events = [0usize; 4];
             events[(ii[3] & 3) as usize] = out;

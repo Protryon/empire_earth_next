@@ -9,8 +9,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use ee_base::input::bindings::CachedBinding;
-use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
-use ee_base::input::hotkeyobj::hotkey;
+use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 
@@ -52,12 +51,6 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
     (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as i32 as i32
 }
 
-fn hot_key(key: usize, which: HotKeyEvent, event: usize) {
-    if let Some(k) = hotkey(HotKey(key)) {
-        k.set_event(which, event);
-    }
-}
-
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
 /// `ee_screenscpp_sefmx` takes them); None for the C++ host's.
 pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
@@ -88,22 +81,11 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 }
                 return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData));
             }
-            EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD => {
-                return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::UpdateKeyboard));
-            }
             EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE => {
                 return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::UpdateMouse))
             }
             EE_SCREENS_SEFMX_FORM_RUST => {
                 return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
-            }
-            // ---- the hot keys
-            EE_SCREENS_SEFMX_NEW_HOT_KEY => return Some(out(i, direct::hot_key_new().0)),
-            EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], HotKeyEvent::JustPressed, p[1]),
-            EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], HotKeyEvent::Pressed, p[2]),
-            EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], HotKeyEvent::JustUnpressed, p[2]),
-            EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY => {
-                direct::form_call(form, EeUiFormCall::AddHotKey, p[0] as isize, 0);
             }
             // ---- the events and actions
             EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
@@ -225,7 +207,7 @@ const SEFM_KEYS: [u32; EE_SCREENS_SEFM_KEY_COUNT as usize] = {
 };
 
 /// The key of `EE_SCREENS_SEFM_KEY_*` `k`.
-fn sefm_key(k: i32) -> u32 {
+pub(super) fn sefm_key(k: i32) -> u32 {
     SEFM_KEYS[k as usize]
 }
 
@@ -336,31 +318,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             // ---- the controls and hot keys
             EE_SCREENS_SEFMX_DELETE_CONTROL => Ffi.control_delete(p[0]),
-            EE_SCREENS_SEFMX_HOT_KEY_KEY => {
-                if let Some(k) = hotkey(HotKey(p[0])) {
-                    k.set_key(sefm_key(i[0]));
-                }
-            }
-            EE_SCREENS_SEFMX_HOT_KEY_DELETE => Ffi.hot_key_delete(p[0]),
-            EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS => {
-                if let Some(o) = direct::form(p[1] as Cpp) {
-                    let e = p[0] as *const *mut c_void;
-                    // SAFETY: the live form's Rust object; the four events at p0
-                    ee_ui::formobj::ee_ui_form_add_hot_key(
-                        &o,
-                        sefm_key(i[0]),
-                        sefm_key(i[1]),
-                        sefm_key(i[2]),
-                        ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
-                        *e,
-                        *e.add(1),
-                        *e.add(2),
-                        *e.add(3),
-                        i[3] as u32,
-                        false,
-                    );
-                }
-            }
             // ---- the keyboard's keys
             EE_SCREENS_SEFMX_KEY_FETCH => {
                 SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));

@@ -1,4 +1,4 @@
-//! Main game shortcuts. Permanent bindings survive closing and reopening the HUD.
+//! Main game and editor shortcuts. Permanent bindings survive closing and reopening the HUD.
 //! The selection replaces its own group whenever the command panel refreshes.
 
 use ee_base::input::hotkey::{self, HotKey};
@@ -43,43 +43,74 @@ impl Groups {
 #[cfg(not(test))]
 pub(crate) mod live {
     use super::*;
-    use crate::screens::{obj_direct, ui14a_direct::Shortcuts};
+    use crate::screens::{editor_form::EditorForm, obj_direct, ui14a_direct::Shortcuts};
     use ee_base::input::{
         hotkey::{HotKeyEvent, HotKeyGroups},
         hotkeyobj::{hotkey as lookup, EeUiHotKey},
     };
     use ee_ui::direct::{self, Cpp};
 
-    fn publish(form: Cpp, group: usize, key: HotKey) {
-        let Some(h) = lookup(key) else { return };
-        let binding = Binding { key, always: h.always_fire(), count: h.key_count() };
-        Shortcuts(form).with(|keys| keys.add(group, binding));
+    /// Take only a short borrow for each lookup. Firing an event can change
+    /// the selection and synchronously replace the game's command group.
+    pub(crate) enum Owner<'a> {
+        Hud(Cpp),
+        Editor(&'a EditorForm),
+    }
+
+    impl Owner<'_> {
+        fn with<R>(&self, op: impl FnOnce(&mut Groups) -> R) -> R {
+            match self {
+                Self::Hud(form) => Shortcuts(*form).with(op),
+                Self::Editor(editor) => op(&mut editor.shortcuts.lock().unwrap_or_else(|e| e.into_inner())),
+            }
+        }
+
+        pub(crate) fn dispatch(mut self) {
+            hotkey::fire_hot_keys(&mut self);
+        }
+
+        fn publish(&self, group: usize, key: HotKey) {
+            let Some(h) = lookup(key) else { return };
+            let binding = Binding { key, always: h.always_fire(), count: h.key_count() };
+            self.with(|keys| keys.add(group, binding));
+        }
+
+        /// Retain each event for the binding. The caller owns the original references.
+        pub(crate) fn register(&self, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
+            let target = match self {
+                Self::Hud(form) => form.expose_provenance(),
+                Self::Editor(editor) => editor.shell(),
+            };
+            let key = direct::hot_key_new();
+            let h = lookup(key).expect("freshly registered hot key");
+            h.set_form(target);
+            h.set_key(scan);
+            for (slot, modifier) in modifiers.into_iter().enumerate() {
+                if modifier < hotkey::KEY_NONE {
+                    h.set_modifier(modifier, slot);
+                }
+            }
+            use HotKeyEvent::*;
+            for (kind, event) in [JustPressed, Pressed, JustUnpressed, DoublePressed].into_iter().zip(events) {
+                if event != 0 {
+                    h.set_event(kind, event);
+                }
+            }
+            h.set_always_fire(always);
+            self.publish(group as usize, key);
+        }
     }
 
     pub(crate) fn copy_command(form: Cpp, key: HotKey) {
         let key = direct::hot_key_copy(form.expose_provenance(), key);
-        publish(form, 2, key);
+        Owner::Hud(form).publish(2, key);
     }
 
     pub(crate) fn bind(form: Cpp, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
-        let key = direct::hot_key_new();
-        let h = lookup(key).expect("freshly registered hot key");
-        h.set_form(form.expose_provenance());
-        h.set_key(scan);
-        for (slot, modifier) in modifiers.into_iter().enumerate() {
-            if modifier < hotkey::KEY_NONE {
-                h.set_modifier(modifier, slot);
-            }
+        Owner::Hud(form).register(group, scan, modifiers, events, always);
+        for event in events.into_iter().filter(|event| *event != 0) {
+            obj_direct::ref_release(event);
         }
-        use HotKeyEvent::*;
-        for (kind, event) in [JustPressed, Pressed, JustUnpressed, DoublePressed].into_iter().zip(events) {
-            if event != 0 {
-                h.set_event(kind, event);
-                obj_direct::ref_release(event);
-            }
-        }
-        h.set_always_fire(always);
-        publish(form, group as usize, key);
     }
 
     /// The local player's dock changes with map type and epoch. Its Ctrl+D
@@ -131,13 +162,7 @@ pub(crate) mod live {
         }
     }
 
-    pub(crate) fn fire(form: Cpp) {
-        hotkey::fire_hot_keys(&mut Shortcuts(form));
-    }
-
-    // An event can change the selection or replace a group, so only take a short
-    // borrow for a single lookup and never hold the form record over dispatch.
-    impl HotKeyGroups for Shortcuts {
+    impl HotKeyGroups for Owner<'_> {
         fn groups(&self) -> usize {
             self.with(|keys| keys.0.len())
         }
