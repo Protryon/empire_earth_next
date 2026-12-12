@@ -27,7 +27,6 @@ pub struct EeRtsGraphicsFields {
     pub mScreen: u32,
     /// message 0x40e: the overdraw display mode
     pub mShowOverdraw: bool,
-    pub mL50: i32,
     /// (= true; volatile)
     pub mIsPaused: bool,
     /// PostResume waits for it to clear (volatile)
@@ -39,11 +38,6 @@ pub struct EeRtsGraphicsFields {
     pub mIsWindowed: bool,
     /// message 0x40a
     pub mIsSlowPlayback: bool,
-    /// Reserved legacy frame fields preserve the graphics record layout.
-    pub mLobbySerial: u32,
-    pub mLobbySecondaryWidth: u32,
-    pub mLobbySecondaryHeight: u32,
-    pub mLobbyShownTime: u32,
     /// (named by the ctor's asserts)
     pub mThread: *mut EeCxxTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
@@ -55,8 +49,6 @@ pub struct EeRtsGraphicsFields {
     /// the screen's secondary surface
     pub mSurface: *mut EeCxxGeSurface,
     pub mU38: *mut EeCxxGeSurface,
-    /// Reserved legacy frame pointer. No surface is allocated.
-    pub mLobbyFrame: *mut EeCxxGeSurface,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
     /// changed by the messages 0x404..0x406)
     pub mRenderObjects: [u8; 16],
@@ -279,7 +271,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     c.set_surface_field(graphics, surface);
     c.set_mouse(graphics, mouse);
     f.mScreen = screen;
-    f.mL50 = 0;
     f.mIsPaused = true;
     f.mIsQuitting = false;
     f.mIsPausePending = false;
@@ -287,11 +278,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     f.mIsWindowed = !full_screen;
     f.mIsSlowPlayback = false;
     f.mShowOverdraw = false;
-    f.mLobbySerial = 0;
-    f.mLobbySecondaryWidth = 0;
-    f.mLobbySecondaryHeight = 0;
-    f.mLobbyShownTime = 0;
-    f.mLobbyFrame = core::ptr::null_mut();
     // the render objects' list empty and EEGraphics' own members cleared before the thread starts (the C++
     // object's record is not zeroed; EEGraphics' constructor body, gamecpp render_to.rs, makes the event)
     f.mRenderObjectCount = 0;
@@ -768,17 +754,12 @@ mod tests {
         Box::new(EeRtsGraphicsFields {
             mScreen: 2,
             mShowOverdraw: false,
-            mL50: 0,
             mIsPaused: true,
             mIsPausePending: false,
             mIsResumePending: false,
             mIsQuitting: false,
             mIsWindowed: false,
             mIsSlowPlayback: false,
-            mLobbySerial: 0,
-            mLobbySecondaryWidth: 0,
-            mLobbySecondaryHeight: 0,
-            mLobbyShownTime: 0,
             mThread: core::ptr::null_mut(),
             mRasterizer: core::ptr::null_mut(),
             mRenderNow: core::ptr::null_mut(),
@@ -787,7 +768,6 @@ mod tests {
             mMouse: core::ptr::null_mut(),
             mSurface: core::ptr::null_mut(),
             mU38: core::ptr::null_mut(),
-            mLobbyFrame: core::ptr::null_mut(),
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
             mMessageQueueDone: core::ptr::null_mut(),
