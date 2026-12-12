@@ -408,27 +408,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     ee_render::ge::smallobj::ee_ge_win_size(w, c.op == Op::FxWindowHeight) as i64
                 }
             }
-            Op::FxScreenEventOf => {
-                if c.h == 0 {
-                    return Some(-1);
-                }
-                let ev = ee_ui::direct::control_call(
-                    ptr(c.h as usize),
-                    ee_ui::controlobj::EeUiControlCall::TriggerEvent,
-                    0x3f0,
-                    0,
-                ) as *mut c_void;
-                if !ev.is_null() {
-                    let f = rec::ui_event(ev as usize);
-                    if f.mEventKind == ee_ui::eventobj::EeUiEventKind::Screen {
-                        f.mEventArgs[0] as i64
-                    } else {
-                        -1
-                    }
-                } else {
-                    -1
-                }
-            }
             Op::FxSelectCaptured => {
                 if c.h == 0 {
                     return Some(0);
@@ -2427,7 +2406,6 @@ mod tests {
             let mut c = mk(op);
             assert_eq!(fixture_direct(&mut c), Some(0), "fixture_direct({op:?})");
         }
-        assert_eq!(fixture_direct(&mut mk(EeFixtureOp::FxScreenEventOf)), Some(-1));
 
         let zeros = [0i64; 6];
         let fzeros = [0.0f32; 4];
