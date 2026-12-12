@@ -137,13 +137,10 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     crate::iced_ui::hud_model::record_background(id, visible);
 }
 
-// ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)
-
-/// `((UIEvent*)event)->ProcessEvent(NULL, entity)`.
+/// Dispatch to a live game's event with no originating form.
 pub(crate) fn event_process(event: usize, entity: usize) {
-    let rec = crate::gamecpp::records::ui_event(event);
-    // SAFETY: a live event (the caller's)
-    unsafe { ee_ui::eventobj::ee_ui_event_process(rec, core::ptr::null_mut(), entity as *mut c_void) };
+    // SAFETY: the caller holds the event and its optional originating entity.
+    unsafe { crate::screens::game_event::process(event as *mut c_void, core::ptr::null_mut(), entity as *mut c_void) };
 }
 
 /// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same

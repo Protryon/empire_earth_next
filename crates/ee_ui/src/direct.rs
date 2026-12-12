@@ -355,21 +355,6 @@ pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
 }
 
-/// An empty shortcut which delivers its events to a toolkit form.
-#[cfg(not(test))]
-pub fn hot_key_new() -> crate::hotkey::HotKey {
-    crate::hotkeyobj::EeUiHotKey::create(&crate::lle_hosts::FormEvents)
-}
-
-/// A form-local copy. Keep the same lookup diagnostics as other toolkit handles.
-#[cfg(not(test))]
-pub fn hot_key_copy(form: usize, source: crate::hotkey::HotKey) -> crate::hotkey::HotKey {
-    match hotkey(core::ptr::without_provenance_mut(source.0)) {
-        Some(src) => crate::hotkeyobj::EeUiHotKey::create_copy(&crate::lle_hosts::FormEvents, &src, form),
-        None => hot_key_new(),
-    }
-}
-
 // ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
 // control's Rust record, without a lookup check line (a test asks it of controls of every kind)
 

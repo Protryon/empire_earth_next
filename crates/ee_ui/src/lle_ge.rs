@@ -115,28 +115,6 @@ pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
     }
 }
 
-pub(crate) fn event_initialize(event: usize) {
-    // SAFETY: live UIEvent
-    unsafe {
-        crate::eventobj::ee_ui_event_call(
-            crate::eventobj::fields_of(event as *mut c_void),
-            None, // No event overrides the initializer or finalizer. A missing host returns kErrorOK.
-            crate::eventobj::EeUiEventCall::Initialize,
-        );
-    }
-}
-
-pub(crate) fn event_uninitialize(event: usize) {
-    // SAFETY: live UIEvent
-    unsafe {
-        crate::eventobj::ee_ui_event_call(
-            crate::eventobj::fields_of(event as *mut c_void),
-            None, // No event overrides the initializer or finalizer. A missing host returns kErrorOK.
-            crate::eventobj::EeUiEventCall::Uninitialize,
-        );
-    }
-}
-
 // ---- Host table ops (`lle_hosts_tables.rs` `x`) ----
 
 ops! {

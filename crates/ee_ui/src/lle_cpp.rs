@@ -205,6 +205,8 @@ shims! {
     fn entity_just_double_pressed(entity: usize) -> bool;
     fn mouse_l_button() -> usize;
     fn mouse_r_button() -> usize;
+    fn event_uninitialize(event: usize);
+    fn event_initialize(event: usize);
     fn es_verify(line: u32, expression: &'static str);
     fn mgr_rasterizer_screen(m: usize);
     fn mgr_texture_manager(m: usize) -> usize;
@@ -229,8 +231,6 @@ shims! {
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> i32 = gecalls::form_translated_key;
-    fn event_uninitialize(event: usize) = gecalls::event_uninitialize;
-    fn event_initialize(event: usize) = gecalls::event_initialize;
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
     fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
     fn window_width(w: usize) -> u32 = gecalls::window_width;

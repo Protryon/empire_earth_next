@@ -2069,7 +2069,7 @@ pub(crate) fn um_load_database(manager: usize) {
                     Err(status) => status,
                 },
                 database::Table::Hotkeys => {
-                    ee_ui::lle_form::load_hotkeys(&mut file);
+                    crate::screens::game_event::shortcuts::load(&mut file);
                     0
                 }
             }
@@ -2431,7 +2431,7 @@ pub(crate) fn uh_intro_media_copy() {
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
-    direct::hot_key_copy(mg_head(group).m_owner.expose_provenance(), HotKey(key)).0
+    crate::screens::game_event::shortcuts::copy(mg_head(group).m_owner.expose_provenance(), HotKey(key)).0
 }
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------
