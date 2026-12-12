@@ -69,8 +69,9 @@ pub enum EeWonLogicShellV {
     /// `a` the control id.
     HandleControlEvent,
     /// `a` the event, `b` its type.
+    #[cfg(test)]
     HandleComponentEvent,
-    HostGame,
+    HostGame = 6,
     JoinGame,
     GetMyClient,
     SendToCaptain,
@@ -164,15 +165,18 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
     use EeWonLogicShellV as V;
     match (kind, v) {
         (K::Account, V::HandleControlEvent) => Route::Logic(Lc::AcctControlId, a, 0),
+        #[cfg(test)]
         (K::Account, V::HandleComponentEvent) => Route::Logic(Lc::AcctEvent, a, b),
         (K::Init, V::KillHook) => Route::Logic(Lc::InitKillHook, 0, 0),
         (K::Init, V::HandleControlEvent) => Route::Logic(Lc::InitControlId, a, 0),
+        #[cfg(test)]
         (K::Init, V::HandleComponentEvent) => Route::Logic(Lc::InitEvent, b, 0),
         (K::Dialog, V::KillHook) => Route::Dlg(Dc::KillHook, 0),
         (K::Dialog, V::InitComponent) => Route::Dlg(Dc::Init, a),
         (K::Dialog, V::Reset) => Route::Dlg(Dc::Reset, 0),
         (K::Routing, V::Reset) => Route::Routing(Rc::Reset, 0, 0),
         (K::Routing, V::HandleControlEvent) => Route::Routing(Rc::ControlId, a, 0),
+        #[cfg(test)]
         (K::Routing, V::HandleComponentEvent) => Route::Routing(Rc::Event, a, b),
         (K::Routing, V::HostGame) => Route::Routing(Rc::HostGame, a, 0),
         (K::Routing, V::JoinGame) => Route::Routing(Rc::JoinGame, a, 0),
@@ -192,11 +196,13 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
             0 => Route::Answer(0),
             which => Route::Staging(Sc::Control, 0, 0, which, 0),
         },
+        #[cfg(test)]
         (K::Staging, V::HandleComponentEvent) => Route::Staging(Sc::ComponentEvent, a, 0, b, 0),
         (K::Lan, V::HandleControlEvent) => match lan_control(a) {
             0 => Route::Answer(0),
             which => Route::Lan(Nc::Control, 0, 0, which, 0),
         },
+        #[cfg(test)]
         (K::Lan, V::HandleComponentEvent) => Route::Lan(Nc::ComponentEvent, a, 0, b, 0),
         (K::Lan, V::HostGame) => Route::Lan(Nc::HostGame, a, 0, 0, 0),
         (K::Lan, V::JoinGame) => Route::Lan(Nc::JoinGame, a, 0, 0, 0),
@@ -211,6 +217,7 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
         (K::Lan, V::Resume) => Route::Answer(1),
         (K::Lan, V::Logout) => Route::Lan(Nc::Logout, 0, 0, 0, 0),
         (K::Ping, V::InitComponent) => Route::Logic(Lc::PingInit, 0, 0),
+        #[cfg(test)]
         (K::Ping, V::HandleComponentEvent) => Route::Logic(Lc::PingEvent, a, b),
         _ => Route::Answer(0),
     }

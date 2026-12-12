@@ -3329,6 +3329,7 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
             set(F::GameInProgress, (c != 0) as isize);
             0
         }
+        #[cfg(test)]
         O::GameSetShowDetails => {
             set(F::GameShowDetails, (c != 0) as isize);
             0

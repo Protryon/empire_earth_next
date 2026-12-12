@@ -19,6 +19,7 @@ pub const LobbyEvent_AcceptClient: i32 = 100002;
 #[cfg(test)]
 pub const LobbyEvent_ClientAction: i32 = 100005;
 /// T1 RTTI ChangeDirectConnectEvent: its ctor passes 100008 to LobbyChangeEvent
+#[cfg(test)]
 pub const LobbyEvent_ChangeDirectConnect: i32 = 100008;
 /// T1 RTTI CreateAccountEvent: its ctor passes 100010 to LobbyEvent
 pub const LobbyEvent_CreateAccount: i32 = 100010;
@@ -133,6 +134,7 @@ mod tests {
     fn the_numbers_are_the_original_enums_values() {
         // the events' types run from Alert's 100001 to EELobbySyncPlayer's 100063, with the original's gaps
         assert_eq!(LobbyEvent_Alert, 100001);
+        assert_eq!(LobbyEvent_ChangeDirectConnect, 100008);
         assert_eq!(LobbyEvent_CreateRoom, 100011);
         assert_eq!(LobbyEvent_FriendAction, 100015);
         assert_eq!(LobbyEvent_Login, 100035);
