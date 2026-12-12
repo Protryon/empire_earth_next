@@ -55,6 +55,12 @@ pub struct Target {
     pub name: String,
 }
 
+impl From<&WonPlayerRow> for Target {
+    fn from(p: &WonPlayerRow) -> Self {
+        Self { id: p.id, user_id: p.options.user_id, name: p.name.clone() }
+    }
+}
+
 impl Target {
     pub(super) fn matches(&self, p: &WonPlayerRow) -> bool {
         self.id == p.id && self.user_id == p.options.user_id && self.name == p.name
@@ -119,7 +125,7 @@ impl<'a> WonInternetLobbyView<'a> {
         p: &WonPlayerRow,
         row: Element<'a, Message, R>,
     ) -> Element<'a, Message, R> {
-        let target = Target { id: p.id, user_id: p.options.user_id, name: p.name.clone() };
+        let target = Target::from(p);
         iced_widget::mouse_area(row).on_right_press(Message::Users(Edit::Open(target))).into()
     }
 
