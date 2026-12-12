@@ -384,18 +384,9 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 /// The player tab's host ops on a control p0 (were `ee_screenscpp_sepl` cases); None for the C++ host's.
 pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
-    use crate::screens::shells::{EE_SCREENS_SKOP_COLOR, EE_SCREENS_SKOP_SET_COLOR};
     let c = p[0] as Cpp;
-    // SAFETY: no floats
-    let shell = |op: u32, a: i64| unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(c, op, a, 0, core::ptr::null_mut())
-    };
     match op {
         EE_SCREENS_SEPL_OP_DELETE => direct::control_delete(c),
-        EE_SCREENS_SEPL_OP_COLOR => return Some(shell(EE_SCREENS_SKOP_COLOR, 0) as i32),
-        EE_SCREENS_SEPL_OP_SET_COLOR => {
-            shell(EE_SCREENS_SKOP_SET_COLOR, i[0] as i64);
-        }
         EE_SCREENS_SEPL_OP_SET_STANCE => crate::gamecpp::world::ee_gamecpp_world_set_stance(
             crate::gamecpp::records::g_world() as *mut c_void,
             i[0] as u32,
@@ -412,30 +403,18 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
-    use crate::screens::shells::EE_SCREENS_SKOP_COLOR;
     // SAFETY: (every arm) live controls, players, and buffers per the statement contract
     unsafe {
         match op {
-            EE_SCREENS_SEPX_COLOR_DIFFERS | EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
-                let idx = crate::screens::shells_ffi::ee_screens_shell_op_at(
-                    p[0] as Cpp,
-                    EE_SCREENS_SKOP_COLOR,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                ) as u32 as usize;
-                let mut rgb = [0.0f32; 3];
-                ee_data::tables::ee_data_player_color(idx, 0, &mut rgb);
-                let pl =
-                    ee_sim::units::player_objects::objects_of(crate::gamecpp::records::g_player(i[0] as usize) as u64);
-                if op == EE_SCREENS_SEPX_COLOR_DIFFERS {
-                    return Some(
-                        ((*pl).mColor.red != rgb[0] || (*pl).mColor.green != rgb[1] || (*pl).mColor.blue != rgb[2])
-                            as i32,
-                    );
-                }
-                let pl = &mut *pl;
+            EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
+                let mut rgb = [0.0; 3];
+                ee_data::tables::ee_data_player_color(i[1] as usize, 0, &mut rgb);
+                let pl = &mut *ee_sim::units::player_objects::objects_of(crate::gamecpp::records::g_player(
+                    i[0] as usize,
+                ) as u64);
+                let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
                 ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
+                return Some(i32::from(changed));
             }
             EE_SCREENS_SEPX_POST_406 | EE_SCREENS_SEPX_POST_407 => {
                 let pl = crate::gamecpp::records::g_player(i[0] as usize);

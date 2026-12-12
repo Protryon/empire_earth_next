@@ -87,8 +87,6 @@ const fn bit(v: u32) -> u64 {
 
 // ---- the kinds (one per deleted C++ class; `EEUIShell::KindName` keeps the class's name)
 
-/// `EEUIBColor` (a button; args: the player colour).
-pub const EE_SCREENS_SK_COLOR: u32 = 1;
 /// `EESETSCComboBox` (a combo box).
 pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 /// `EESETSEComboBox` (a combo box).
@@ -102,10 +100,6 @@ pub const EE_SCREENS_SK_ERROR_LOG: u32 = 10;
 
 // ---- the kinds' ops (`EEUIShell::Op`: a deleted class's own methods)
 
-/// `EEUIBColor::GetColor()`.
-pub const EE_SCREENS_SKOP_COLOR: u32 = 1;
-/// `EEUIBColor::SetColor(a)`.
-pub const EE_SCREENS_SKOP_SET_COLOR: u32 = 2;
 /// `EESETSEScenarioComboBox::mMode = a`.
 pub const EE_SCREENS_SKOP_SET_MODE: u32 = 4;
 /// `EESETSEScenarioComboBox::mMode`.
@@ -127,12 +121,8 @@ pub const EE_SCREENS_SH_BASE: u32 = 0x100;
 pub const EE_SCREENS_SH_FORM_BASE: u32 = 0x200;
 /// A form shell's own virtual `a` (through its vtable).
 pub const EE_SCREENS_SH_FORM_SELF: u32 = 0xff;
-/// `SetBgOpacity(f[0])`.
-pub const EE_SCREENS_SH_BG_OPACITY: u32 = 1;
 /// `SetBgColor(GEColor(f[0], f[1], f[2]))`.
 pub const EE_SCREENS_SH_BG_COLOR: u32 = 2;
-/// `SetBgColor(EEGetPlayerColor(a))`.
-pub const EE_SCREENS_SH_BG_PLAYER_COLOR: u32 = 3;
 /// The text (`a` 0: the control's `GetGEText()`, 1: its label's) coloured `f[0..3]` and transparent.
 pub const EE_SCREENS_SH_TEXT_FG: u32 = 4;
 /// A list box's `GetSelectedBackground()->SetColor(f[0..3])`.
@@ -259,7 +249,6 @@ fn arg(args: &[i64], i: usize) -> i64 {
 /// The kind `kind` made with the constructor's arguments `args`; `None` for an unknown kind.
 pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
-        EE_SCREENS_SK_COLOR => Box::new(Color { color: Cell::new(arg(args, 0) as i32) }),
         EE_SCREENS_SK_CONDITION_COMBO => {
             Box::new(RefreshCombo { name: c"EESETSCComboBox", screen: SCREEN_CONDITION, refresh_screen: false })
         }
@@ -276,66 +265,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
 }
 
 // ---- the kinds
-
-/// `EEUIBColor`: the player colour button (a 25x25 square of the colour; left click the next of the 16, right
-/// click the previous).
-struct Color {
-    /// `mColor` (a signed `long`).
-    color: Cell<i32>,
-}
-
-impl Color {
-    /// `SetColor`: wraps one below 0 (0xffffffff) to 15 and 16 or more to 0.
-    fn set(&self, c: &Ctx, color: u32) {
-        let mut m = color as i32;
-        if m as u32 == u32::MAX {
-            m = 15;
-        } else if m >= 16 {
-            m = 0;
-        }
-        self.color.set(m);
-        c.call(EE_SCREENS_SH_BG_PLAYER_COLOR, i64::from(m), 0);
-    }
-}
-
-impl Kind for Color {
-    fn name(&self) -> &'static CStr {
-        c"EEUIBColor"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_MOUSE_L_UP) | bit(EE_SCREENS_SV_MOUSE_R_DOWN) | bit(EE_SCREENS_SV_MOUSE_R_UP)
-    }
-    fn init(&self, c: &Ctx) {
-        c.call(EE_SCREENS_SH_BG_PLAYER_COLOR, i64::from(self.color.get()), 0);
-        c.call_f(EE_SCREENS_SH_BG_OPACITY, 0, [1.0, 0.0, 0.0, 0.0]);
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        match v {
-            EE_SCREENS_SV_MOUSE_L_UP => {
-                self.set(c, (self.color.get() as u32).wrapping_add(1));
-                c.base0(EE_SCREENS_SV_MOUSE_L_UP)
-            }
-            // a right press is a left one
-            EE_SCREENS_SV_MOUSE_R_DOWN => c.base0(EE_SCREENS_SV_MOUSE_L_DOWN),
-            EE_SCREENS_SV_MOUSE_R_UP => {
-                self.set(c, (self.color.get() as u32).wrapping_sub(1));
-                c.base0(EE_SCREENS_SV_MOUSE_L_UP);
-                0
-            }
-            _ => c.base(v, a, b, f),
-        }
-    }
-    fn op(&self, c: &Ctx, op: u32, a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
-        match op {
-            EE_SCREENS_SKOP_COLOR => i64::from(self.color.get()),
-            EE_SCREENS_SKOP_SET_COLOR => {
-                self.set(c, a as u32);
-                0
-            }
-            _ => 0,
-        }
-    }
-}
 
 /// `EESETSCComboBox`, `EESETSEComboBox`: a trigger sub-screen's combo box; a changed selection refreshes the screen.
 struct RefreshCombo {

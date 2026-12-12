@@ -1204,6 +1204,20 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 continue;
             }
             use crate::screens::editor_players::PlayerIdentity;
+            if let Some(player) = PlayerIdentity::color_row(id) {
+                if group < 0 || group == 4 {
+                    let identity = &snapshot.player_identities[player];
+                    let y = 130 + 26 * (player - 1);
+                    out.push(format!(
+                        "  c{i} EEUIBColor id=0x{id:x} ix={i} g={} r=110,{y},134,{} m={} bg=1,{} b=3 h=0 fg=none",
+                        player_groups[0],
+                        y + 24,
+                        u8::from(identity.title_shown),
+                        colour(identity.rgb())
+                    ));
+                }
+                continue;
+            }
             if let Some(player) = PlayerIdentity::title_row(id) {
                 if group < 0 || group == 4 {
                     let y = 130 + (player - 1) * 26;
