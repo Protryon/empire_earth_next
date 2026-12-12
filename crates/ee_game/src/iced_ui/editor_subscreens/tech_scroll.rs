@@ -1,38 +1,19 @@
 //! The two technology lists share a 443-pixel scroll bar and a 20-pixel thumb.
-use super::scroll::{ListScroll, ListScrollCall};
+use super::scroll::{ListScroll, ListScrollCall, ListTrack};
 use crate::screens::editor_players::tech::{Lists, Side, TechList};
 
-const TRACK: i32 = 97;
-const TRAVEL: i32 = 443 - 2 * 20 - 20;
+fn track(side: Side) -> ListTrack {
+    ListTrack { x: if side == Side::Enabled { 471 } else { 771 }, y: 77, height: 443, shown: TechList::SHOWN }
+}
 
 pub(crate) fn window(list: &TechList, side: Side) -> ListScroll {
-    let top = list.top;
-    let last = list.max_top();
-    let x = if side == Side::Enabled { 471 } else { 771 };
-    let thumb = (last != 0).then(|| {
-        let y = TRACK + (top * TRAVEL as usize / last) as i32;
-        [x, y, x + 20, y + 20]
-    });
-    ListScroll { top, shown: TechList::SHOWN, thumb, track_top: Some(TRACK) }
+    track(side).window(list.top, list.ids.len())
 }
 
 pub(crate) fn scroll(lists: &mut Lists, call: ListScrollCall) {
-    use ListScrollCall::*;
-    let control = match call {
-        Step { control, .. } | Wheel { control, .. } | Drag { control, .. } | Release { control, .. } => control,
-    };
-    let Some(side) = Side::from_id(control) else { return };
+    let Some(side) = Side::from_id(call.control()) else { return };
     let list = &mut lists[side as usize];
-    let view = window(list, side);
-    let Some([_, thumb, _, _]) = view.thumb else { return };
-    let last = list.max_top();
-    list.top = match call {
-        Step { by, .. } | Wheel { by, .. } => view.top.saturating_add_signed(by as isize),
-        Drag { y, .. } => (y.clamp(TRACK, TRACK + TRAVEL) - TRACK) as usize * last / TRAVEL as usize,
-        Release { y, .. } if y < thumb => view.top.saturating_sub(view.shown - 1),
-        Release { .. } => view.top + view.shown - 1,
-    }
-    .min(last);
+    list.top = track(side).scroll(list.top, list.ids.len(), &call);
 }
 
 #[test]

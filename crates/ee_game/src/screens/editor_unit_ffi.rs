@@ -6,7 +6,7 @@
 use core::ffi::c_void;
 
 use crate::screens::editor_players::SeplHost;
-use crate::screens::editor_unit::{RotationInput, UnitTab};
+use crate::screens::editor_unit::{classes, RotationInput, UnitSort, UnitTab, EE_SCREENS_SEUN_OP_LIST_ADD};
 
 pub(crate) fn rotate(form: usize, input: RotationInput) {
     let mut turn = None;
@@ -200,6 +200,22 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
 }
 
 impl SeplHost for Host {
+    fn class_row(&mut self, id: i32, sort: UnitSort) -> classes::ClassRow {
+        use crate::screens::{hud_direct::resource_string, uit_direct as ui};
+        let mut row = classes::ClassRow { id, ..Default::default() };
+        crate::screens::editor_world::host(EE_SCREENS_SEUN_OP_LIST_ADD, &mut [id, 0, 0, 0], &mut [0.0; 4], |_, _| {
+            let id = i64::from(id);
+            row.rank = match sort {
+                UnitSort::Alpha => 0,
+                UnitSort::Epoch => ui::sh_class_epoch(id) as i32,
+                UnitSort::Family => ui::sh_class_family(id) as i32,
+            };
+            row.name = resource_string(ui::sh_class_name_id(id)).unwrap_or_default().to_vec();
+            0
+        });
+        row
+    }
+
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let p = p.map(|x| x as *mut c_void);
         unsafe {

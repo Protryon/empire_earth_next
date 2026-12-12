@@ -69,9 +69,6 @@ impl Request {
 impl TechList {
     // 450 pixels with a 3 pixel border at either end and a 16 pixel line height.
     pub const SHOWN: usize = (449 - 6) / 16;
-    pub fn max_top(&self) -> usize {
-        self.ids.len().saturating_sub(Self::SHOWN)
-    }
     pub fn select(&mut self, line: usize) {
         if line >= self.ids.len() {
             return;

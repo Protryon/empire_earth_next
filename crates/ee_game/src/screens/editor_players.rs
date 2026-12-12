@@ -448,6 +448,14 @@ pub trait SeplHost {
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
+    fn class_row(
+        &mut self,
+        id: i32,
+        _sort: crate::screens::editor_unit::UnitSort,
+    ) -> crate::screens::editor_unit::classes::ClassRow {
+        crate::screens::editor_unit::classes::ClassRow { id, ..Default::default() }
+    }
+
     fn technology_lists(&mut self, request: tech::Request) -> tech::Lists {
         self.op(EE_SCREENS_SEPL_OP_FILL_TECHS, [0; 3], &mut request.query(), &mut [0.0; 4]);
         tech::Lists::default()

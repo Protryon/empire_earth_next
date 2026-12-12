@@ -124,12 +124,7 @@ fn the_rest_of_the_shells_round_9() {
     f.answer("sh_line_direction_z", &[3]);
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
-    for op in [
-        EE_SCREENS_SH_UNIT_CLASS,
-        EE_SCREENS_SH_LIST_INSERT_BYTES,
-        EE_SCREENS_SH_UNIT_NAME_AND_ID,
-        EE_SCREENS_SH_MOUSE_BUTTONS,
-    ] {
+    for op in [EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_UNIT_NAME_AND_ID, EE_SCREENS_SH_MOUSE_BUTTONS] {
         let mut f = Fake::default();
         assert!(run(&mut f, op, 1, 2, [0.0; 4]).0.is_some(), "{op}");
     }
