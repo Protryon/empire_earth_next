@@ -94,17 +94,13 @@ pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
-/// `gUIManager->Pop()`.
+/// Play Scenario closes the pause overlay before replacing the world with the picker.
 pub(crate) fn manager_pop() {
-    if let Some(m) = direct::manager(manager()) {
-        m.pop();
-    }
+    crate::iced_ui::close_top(manager());
 }
 
-/// `gUIManager->SwapForm(gUIManager->GetFormByID(form))`.
 pub(crate) fn manager_swap(form: u32) {
-    use crate::screens::hud_views::{ui_message_by_id, ById};
-    ui_message_by_id(ById::Swap(form));
+    crate::iced_ui::navigate(manager(), form, true);
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.
