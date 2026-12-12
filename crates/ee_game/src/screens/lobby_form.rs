@@ -533,14 +533,7 @@ fn selectable_variants<H: LobbyHost + ?Sized>(h: &mut H) -> Vec<bool> {
 
 /// A slot and the lobby's context as the row decisions read them.
 fn slot_view(p: &LobbyPlayer) -> EeScreensLobbySlot {
-    EeScreensLobbySlot {
-        kind: p.r.kind,
-        loaded_type: p.r.loaded_type,
-        slot: p.r.slot,
-        is_local: p.r.is_local,
-        is_ready: p.r.is_ready,
-        b36: p.r.b36,
-    }
+    EeScreensLobbySlot { kind: p.r.kind, slot: p.r.slot, is_local: p.r.is_local, is_ready: p.r.is_ready, b36: p.r.b36 }
 }
 fn context_view<H: LobbyHost + ?Sized>(h: &mut H, host: &LobbyPlayer) -> EeScreensLobbyContext {
     let server = is_server(h);
