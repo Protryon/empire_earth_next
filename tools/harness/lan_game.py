@@ -100,11 +100,6 @@ def pause_iced_on(a):
     return 'pause_menu' in fixture_game.iced_switches(a)
 
 
-def dialogs_iced_on(a):
-    """The run draws the lobby's dialogs with iced WonDialogs (ui_iced.won_dialogs: on unless the run pins it off; fixture_game.iced_switches)."""
-    return 'won_dialogs' in fixture_game.iced_switches(a)
-
-
 def staging_iced_on(a):
     """The run drives the iced staging room (ui_iced.won_staging: on unless the run pins it off; fixture_game.iced_switches)."""
     return 'won_staging' in fixture_game.iced_switches(a)
@@ -286,8 +281,7 @@ CONNECT_KEYS = {True: {'won_connect_abort'}, False: {'won_connect_leave'}}
 def lobby_view(raw):
     """The lobby's view in this run, from the lobby's own state and, when an iced screen draws, its widgets:
     'message_box' (the lobby's OK box: lobbyops MessageBox), 'lan_password_prompt' (asked for a protected game's
-    password: the lobby's own PasswordDialog, a modal of the lobby's with the OK button, or the iced LAN screen's
-    prompt), 'modal' (another modal of the lobby's) or 'none'; '...:iced=<keys>' when the iced widgets drawn are not
+    password through WonDialogs or the iced LAN browser), 'modal' (another modal of the lobby's) or 'none'; '...:iced=<keys>' when the iced widgets drawn are not
     that view's."""
     st = parse_lobby(raw)
     keys = iced_keys(raw)
@@ -306,6 +300,8 @@ def lobby_view(raw):
     else:
         view = 'none'
     want = LOBBY_VIEW_KEYS.get(view)
+    if view == 'lan_password_prompt' and kind == 'password':
+        want = {'won_password_input', 'won_password_ok', 'won_password_cancel'}
     if view == 'connect_wait' and st['lobby'] is not None:
         want = CONNECT_KEYS[st['lobby']['host'] == 1]
     if keys and want is not None and not want <= keys:
@@ -356,24 +352,14 @@ def capture_direct_connect_dialog(g):
     close_lobby_dialog(g, 'direct_connect', 'won_dc_cancel')
 
 
-def direct_connect_check(g, iced):
-    """The joiner's Direct Connect -> Add with a name and the loopback address (through iced WonDialogs or the lobby's
-    own dialog): the lobby lists the game on its Direct Connect tab under that name. Back to the LAN tab after."""
+def direct_connect_check(g):
+    """Add the loopback address through the model prompt, verify the Direct Connect tab and return to LAN."""
     dc = find_wonctl_by_text(g, 'Direct_Connect')
     g.wonclickat(dc['x'] + dc['w'] // 2, dc['y'] + dc['h'] // 2, 'Direct Connect tab')
     open_direct_connect_dialog(g)
-    if iced:
-        g.itype('won_dc_name', DIRECT_NAME, 'the Direct Connect name')
-        g.itype('won_dc_address', DIRECT_ADDRESS, 'the Direct Connect address')
-        g.iclick('won_dc_add', 'Add (the Direct Connect dialog)')
-    else:
-        g.wontype(DIRECT_NAME, 'the Direct Connect name')   # the name input has the focus (RequestFocus)
-        st = g.wait_lobby(lambda s: ID_OK in s['ctls'], "the dialog's Add", 30)
-        add = st['ctls'][ID_OK]
-        # the address input: 10 above Add, centred over the dialog (DirectConnectDialog.cfg)
-        g.wonclickat(add['x'] + add['w'], add['y'] - 10 - (add['h'] - 8) // 2, 'the Direct Connect address')
-        g.wontype(DIRECT_ADDRESS, 'the Direct Connect address')
-        g.wonclick(ID_OK, 'Add (the Direct Connect dialog)')
+    g.itype('won_dc_name', DIRECT_NAME, 'the Direct Connect name')
+    g.itype('won_dc_address', DIRECT_ADDRESS, 'the Direct Connect address')
+    g.iclick('won_dc_add', 'Add (the Direct Connect dialog)')
     st = g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and DIRECT_NAME in s.get('direct', []),
                       'the loopback game in the Direct Connect list', 60)
     g.note(f'LOBBY Direct Connect list: {st.get("direct")}')
@@ -427,6 +413,18 @@ def capture_file_dialog(g):
     time.sleep(1)
     fixture_game.wait_iced_synced(g, 'the file dialog drawn')
     g.capture('dialog-file', view=lobby_view)
+    # A model question over the file picker owns the clicks until it is answered. Cancel must
+    # uncover the same picker and leave the staged saves intact.
+    if 'won_file_delete' in iced_keys(g.raw()):
+        g.iclick('won_file_row_0', 'select the first saved game')
+        g.iclick('won_file_delete', 'ask to delete the saved game')
+        g.wait_lobby(lambda s: s.get('won_dialog') == 'yes_no', 'the delete question', 30)
+        g.iclick('won_confirm_cancel', 'keep the saved game')
+        g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file picker restored', 30)
+        g.iced_index('won_file_row_1', 'both saved games still listed')
+        folder = fixture_game.STAGE / 'Data' / 'Saved Games'
+        if not all((folder / f'{name}.ees').is_file() for name in FIXTURE_SAVES):
+            raise RuntimeError('cancelling delete removed a staged saved game')
     close_lobby_dialog(g, 'lobby_file', 'won_file_cancel')
 
 
@@ -453,21 +451,16 @@ def capture_staging_team_chat(host, joiner, staging_iced=False):
 
 
 def capture_leave_confirm(g, iced):
-    """The host's Leave in the staging room: the lobby asks to dissolve the game (stagingobj leave_game: lobbyops
-    YesNo, drawn by the lobby or by iced WonDialogs' Confirm); captured, answered No (the game stays)."""
+    """Capture the host's dissolve question and answer No to stay in the game."""
     if iced:
         g.iclick('ws_leave', 'Leave')
     else:
         g.wonclick(ID_LEAVE, 'Leave')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the dissolve question', 60)
-    if iced:
-        g.iced_index('won_confirm_cancel', 'the iced question')
+    g.iced_index('won_confirm_cancel', 'the iced question')
     time.sleep(1)
     g.capture('dialog-confirm', view=lobby_view)
-    if iced:
-        g.iclick('won_confirm_cancel', 'No (stay)')
-    else:
-        g.wonclick(ID_CANCEL, 'No (stay)')
+    g.iclick('won_confirm_cancel', 'No (stay)')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 1,
                  'the question answered, still in the game', 60)
 
@@ -726,10 +719,9 @@ def set_lan_name(g, name):
     and the host refuses the joiner ("already being used by another player")."""
     g.wonclick(TAB_OPTIONS, 'the Options tab')
     g.wonclick(ID_ADD_LAN_NAME, 'Add (LAN name)')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and ID_OK in s['ctls'], 'the LAN name dialog', 30)
-    g.wontype(name, 'the LAN name')
-    g.wonclick(ID_OK, 'OK (LAN name)')
-    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and TAB_DIRECT in s['ctls'],
+    g.itype('won_lan_name_input', name, 'the LAN name')
+    g.iclick('won_lan_name_ok', 'OK (LAN name)')
+    st = g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and TAB_DIRECT in s['ctls'],
                       'the name dialog closed', 30)
     tab = st['ctls'][TAB_DIRECT]   # the LAN tab (id 0: not listed) sits left of the Direct Connect tab
     g.wonclickat(tab['x'] - tab['w'] // 2, tab['y'] + tab['h'] // 2, 'the LAN tab')
@@ -836,23 +828,19 @@ def join_password_iced(g):
 
 
 def join_password(g):
-    """The protected game's join through the lobby's own windows: its password dialog captured, a wrong password (the
-    lobby's message box, captured and closed: the dialog asks again), then the right one."""
-    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and ID_OK in s['ctls'],
-                      'the password dialog', 60)
-    g.note(f'LOBBY password dialog: texts {st.get("texts")}')
+    """Join from the toolkit browser through the lobby model's password prompt, including its retry."""
+    g.iced_index('won_password_input', 'the password prompt', timeout=60)
     time.sleep(1)
     g.capture('lan-password', view=lobby_view)
-    g.wontype(WRONG_PASSWORD, 'a wrong password')
-    g.wonclick(ID_OK, 'OK (wrong password)')
+    g.itype('won_password_input', WRONG_PASSWORD, 'a wrong password')
+    g.iclick('won_password_ok', 'OK (wrong password)')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'message_box', 'the wrong password message', 90)
     time.sleep(1)
     g.capture('dialog-error', view=lobby_view)
-    g.wonclick(ID_CANCEL, 'OK (the message)')   # the lobby's message box: its one button carries the Cancel id
-    g.wait_lobby(lambda s: lobby_dialog(g.raw()) in (None, 'password') and s['lobby'] is not None
-                 and s['lobby']['modal'] == 1 and ID_OK in s['ctls'], 'the password dialog again', 60)
-    g.wontype(GAME_PASSWORD, 'the password')
-    g.wonclick(ID_OK, 'OK (the password)')
+    g.iclick('won_error_back', 'OK (the message)')
+    g.iced_index('won_password_input', 'the password prompt again', timeout=60)
+    g.itype('won_password_input', GAME_PASSWORD, 'the password')
+    g.iclick('won_password_ok', 'OK (the password)')
 
 
 def join_game_iced(g, name, timeout, ready_key='lan_ready', password=False):
@@ -988,14 +976,14 @@ def run(a):
             set_lan_name_iced(joiner, 'lanjoiner')
             host_game_iced(host, a.game_name, launch_key=launch_key, password=password)
             if getattr(a, 'lobby_only', False):
-                direct_connect_check(joiner, dialogs_iced_on(a))
+                direct_connect_check(joiner)
             join_game_iced(joiner, a.game_name, a.discovery_timeout, ready_key=ready_key, password=bool(password))
         else:
             set_lan_name(host, 'lanhost')
             set_lan_name(joiner, 'lanjoiner')
             host_game(host, a.game_name, password=password)
             if getattr(a, 'lobby_only', False):
-                direct_connect_check(joiner, dialogs_iced_on(a))
+                direct_connect_check(joiner)
             join_game(joiner, a.game_name, a.discovery_timeout, password=bool(password))
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')

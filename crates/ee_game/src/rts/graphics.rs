@@ -422,6 +422,22 @@ pub fn main_start<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphic
     p.fp_precision24();
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Frame {
+    Game,
+    Lobby,
+}
+
+fn next_frame(c: &mut impl GraphicsCpp, f: &EeRtsGraphicsFields) -> Option<Frame> {
+    // StartLoading can arrive while the joining player still has the connect dialog open.
+    // Once we acknowledge Pause, the UI thread can deactivate the rasterizer and replace
+    // its screens. Neither lobby renderer may touch them until Resume.
+    if vol_read(&f.mIsPaused) || vol_read(&f.mIsQuitting) || c.sim_mode() {
+        return None;
+    }
+    Some(if c.lobby_shown() { Frame::Lobby } else { Frame::Game })
+}
+
 /// One pass of `RTSGraphics::Main`'s loop (its `Sleep(1)` is the C++'s): false when the thread is to end (the done
 /// event set). A message is handled; then, unless paused, quitting or the headless simulation, the mouse is updated
 /// and a frame rendered, or the lobby's frame while the lobby is shown.
@@ -438,20 +454,23 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
     if r == OK {
         c.handle_message(graphics, message, first, second);
     }
-    let paused = vol_read(&f.mIsPaused);
-    if !c.sim_mode() && !c.lobby_shown() && !paused && !vol_read(&f.mIsQuitting) {
-        c.mouse_input_enter();
-        c.mouse_refresh_xy();
-        c.mouse_update();
-        c.mouse_input_leave();
-        c.render(graphics, true, true);
-    } else if !c.sim_mode() && c.lobby_shown() && !vol_read(&f.mIsQuitting) {
-        #[cfg(not(test))]
-        if crate::iced_ui::lobby_covered() {
-            render_iced_lobby(c, graphics);
-            return true;
+    match next_frame(c, f) {
+        None => {}
+        Some(Frame::Game) => {
+            c.mouse_input_enter();
+            c.mouse_refresh_xy();
+            c.mouse_update();
+            c.mouse_input_leave();
+            c.render(graphics, true, true);
         }
-        render_lobby(c, p, graphics);
+        Some(Frame::Lobby) => {
+            #[cfg(not(test))]
+            if crate::iced_ui::lobby_covered() {
+                render_iced_lobby(c, graphics);
+                return true;
+            }
+            render_lobby(c, p, graphics);
+        }
     }
     true
 }
@@ -1028,6 +1047,20 @@ mod tests {
         set_surface(&mut c, 1, 0x10);
         let sets: Vec<_> = c.log.iter().filter(|l| l.starts_with("set_u38")).cloned().collect();
         assert_eq!(sets, ["set_u38(1, 16)", "set_u38(1, 17)"]);
+    }
+
+    #[test]
+    fn a_lobby_frame_waits_for_resume_while_loading_replaces_the_rasterizer() {
+        let mut f = record();
+        let mut c = fake(&mut f);
+        c.answer("lobby_shown", &[1, 1, 0]);
+        handle_message(&mut c, 1, 0x403, 0, 0);
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Lobby));
+        handle_message(&mut c, 1, 0x402, 0, 0);
+        assert_eq!(next_frame(&mut c, &f), None);
+        handle_message(&mut c, 1, 0x403, 0, 0);
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Lobby));
+        assert_eq!(next_frame(&mut c, &f), Some(Frame::Game));
     }
 
     #[test]

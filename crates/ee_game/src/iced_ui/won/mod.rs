@@ -1,5 +1,5 @@
 //! The WON lobby's iced screens (`lan_lobby`, `won_internet`, `won_dialogs`, `won_staging`) in the game: which
-//! one stands in for the lobby's windows, the lobby bridge (the lobby's message loops pump the screens), and the
+//! one stands in for the lobby's windows, the game pump, and the
 //! live hosts over `ee_won_lobby` (`live.rs`).
 
 use super::ScreenId;
@@ -42,6 +42,8 @@ pub(super) struct LobbyState {
     /// an active `lobbyops.rs` / `logicshell.rs` modal dialog (`MessageBox`, `YesNo`, `RunOpWithStatus*`,
     /// `AddFriend`, `Password`) is up for `WonDialogs`
     pub iced_dialog: bool,
+    /// A prompt owned by the lobby model. It has no underlying toolkit window.
+    pub model_dialog: bool,
     /// an active `AccountLogic` modal dialog (`TOUDialog`, `CreditsDialog`) rendered inside `WonInternet`
     pub internet_dialog: bool,
     /// this player is in a game (hosting or joined): the staging room
@@ -66,10 +68,10 @@ pub(super) fn choose_stack(state: Option<LobbyState>, enabled: impl Fn(ScreenId)
     } else {
         None
     };
-    if state.internet_dialog && enabled(ScreenId::WonInternet) {
+    if state.internet_dialog && (state.model_dialog || enabled(ScreenId::WonInternet)) {
         return Some(vec![ScreenId::WonInternet]);
     }
-    if state.iced_dialog && enabled(ScreenId::WonDialogs) {
+    if state.model_dialog || (state.iced_dialog && enabled(ScreenId::WonDialogs)) {
         let mut stack: Vec<ScreenId> = base.into_iter().collect();
         stack.push(ScreenId::WonDialogs);
         return Some(stack);
@@ -78,6 +80,23 @@ pub(super) fn choose_stack(state: Option<LobbyState>, enabled: impl Fn(ScreenId)
         return Some(Vec::new());
     }
     Some(base.into_iter().collect())
+}
+
+/// While a model prompt opens, its stack entry may still be pending until the next pump.
+/// Shield the old surface from input, including keys that iced does not map. Window events
+/// and pointer movement still reach the platform manager.
+fn dialog_input(kind: u32) -> bool {
+    use ee_iced::events::*;
+    matches!(
+        kind,
+        PLAT_EVENT_MOUSE_DOWN
+            | PLAT_EVENT_MOUSE_UP
+            | PLAT_EVENT_MOUSE_WHEEL
+            | PLAT_EVENT_KEY_DOWN
+            | PLAT_EVENT_KEY_UP
+            | PLAT_EVENT_TEXT
+            | PLAT_EVENT_TEXT_EDITING
+    )
 }
 
 #[cfg(test)]
@@ -116,6 +135,32 @@ mod tests {
         let internet_dlg = LobbyState { modal: true, internet_dialog: true, internet: true, ..Default::default() };
         assert_eq!(choose_stack(Some(internet_dlg), all), Some(vec![ScreenId::WonInternet]));
         assert_eq!(choose_stack(Some(internet_dlg), only(ScreenId::LanLobby)), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_model_prompt_always_covers_the_lobby_and_owns_input() {
+        use ee_iced::events::*;
+        let s = LobbyState { model_dialog: true, lan: true, ..Default::default() };
+        assert_eq!(choose_stack(Some(s), |_| false), Some(vec![ScreenId::WonDialogs]));
+        let terms = LobbyState { model_dialog: true, internet_dialog: true, ..Default::default() };
+        assert_eq!(choose_stack(Some(terms), |_| false), Some(vec![ScreenId::WonInternet]));
+        let covered = LobbyState { modal: true, ..s };
+        assert_eq!(
+            choose_stack(Some(covered), only(ScreenId::LanLobby)),
+            Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs])
+        );
+        for input in [
+            PLAT_EVENT_MOUSE_DOWN,
+            PLAT_EVENT_MOUSE_UP,
+            PLAT_EVENT_MOUSE_WHEEL,
+            PLAT_EVENT_KEY_DOWN,
+            PLAT_EVENT_KEY_UP,
+            PLAT_EVENT_TEXT,
+            PLAT_EVENT_TEXT_EDITING,
+        ] {
+            assert!(dialog_input(input));
+        }
+        assert!(!dialog_input(PLAT_EVENT_FOCUS_LOST));
     }
 
     #[test]

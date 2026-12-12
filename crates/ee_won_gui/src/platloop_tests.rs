@@ -142,8 +142,15 @@ fn the_sizes_the_screen_and_the_frame() {
     // a pass without a window system: the wait, the rest of the timeout slept, a frame composited
     let fns = EeWonPlatLoopFns { wait: no_event, now: clock, sleep: nap };
     let wm = crate::wmobj::WmRef::new(std::ptr::null_mut(), None);
+    // A driven pass under iced processes the queue without waiting or making a toolkit frame.
+    let covered = EeWonPlatEventSource::Given { event: None, covered: true };
     // SAFETY: both objects live
-    unsafe { ee_won_plat_wm_next_event(&m, &fns, &wm, None, u32::MAX, EeWonPlatEventSource::Platform) };
+    unsafe {
+        ee_won_plat_wm_next_event(&m, &fns, &wm, None, 0, covered);
+        assert!(m.lock_frame().is_none());
+        assert!(LOOP.with(|l| l.borrow().is_empty()));
+        ee_won_plat_wm_next_event(&m, &fns, &wm, None, u32::MAX, EeWonPlatEventSource::Platform);
+    }
     let log = LOOP.with(|l| l.borrow().clone());
     assert_eq!(log.len(), 2, "{log:?}");
     assert!(log[0].starts_with("wait ") && log[1].starts_with("sleep "), "{log:?}");

@@ -694,14 +694,12 @@ pub mod made {
         pass(m, u32::MAX, crate::platloop::EeWonPlatEventSource::Platform);
     }
 
-    /// One pass of the manager `m` (the lobby driver's, from the game's pump) over `event`, the platform event the
-    /// pump read and its screens did not take (none: none waiting): it handled, the queued ones processed, the
-    /// paint; then its ended dialogs and its driven loop's end.
-    pub fn drive(m: isize, event: Option<crate::platwm::EeWonPlatEvent>) {
-        pass(m, 0, crate::platloop::EeWonPlatEventSource::Given(event));
+    /// Dispatch the remaining platform input and queued events on the game's pump. Only the
+    /// uncovered lobby needs a toolkit frame.
+    pub fn dispatch(m: isize, event: Option<crate::platwm::EeWonPlatEvent>, covered: bool) {
+        pass(m, 0, crate::platloop::EeWonPlatEventSource::Given { event, covered });
         if let Some(wm) = wm_obj(m) {
             wm.run_ended_dialogs();
-            wm.run_ended_loop();
         }
     }
 
@@ -895,33 +893,6 @@ pub fn begin_dialog(
         }
         None => Err(on_end),
     }
-}
-
-/// `MessageLoop()` of the game's window manager without its loop ([`crate::wmobj::EeWonWm::begin_loop`]): the
-/// game's pump drives it ([`drive`]) and `on_end` runs with the result once it is exited. Without a manager or its
-/// windows `on_end` comes back.
-pub fn begin_loop(on_end: crate::wmobj::DialogEnd) -> Result<(), crate::wmobj::DialogEnd> {
-    match made::wm_obj(ee_won_wm_default() as isize) {
-        Some(wm) => wm.begin_loop(on_end),
-        None => Err(on_end),
-    }
-}
-
-/// `ExitMessageLoop()` of the game's window manager (its driven loop's end, at the next pass).
-pub fn exit_loop() {
-    if let Some(wm) = made::wm_obj(ee_won_wm_default() as isize) {
-        wm.exit_message_loop();
-    }
-}
-
-/// The game's window manager is driven from the game's pump (a loop begun and not yet over).
-pub fn driving() -> bool {
-    made::wm_obj(ee_won_wm_default() as isize).is_some_and(|wm| wm.driving())
-}
-
-/// One driven pass of the game's window manager ([`made::drive`]).
-pub fn drive(event: Option<crate::platwm::EeWonPlatEvent>) {
-    made::drive(ee_won_wm_default() as isize, event);
 }
 
 /// The game's window manager's ended dialogs run ([`crate::wmobj::EeWonWm::run_ended_dialogs`]).
