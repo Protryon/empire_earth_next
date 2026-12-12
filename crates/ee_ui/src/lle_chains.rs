@@ -1145,46 +1145,17 @@ ops! {
     combo_q_list_scroll_bar_captured => |o, a, b, f| bl(list(part_of(o, 2), Ls::ScrollBarCaptured, 0, 0, [0.0; 4]));
     /// `CB->GetList()->ChangeWidth(b)`.
     combo_a_list_change_width => |o, a, b, f| list(part_of(o, 2), Ls::ChangeWidth, ul(b), 0, [0.0; 4]) * 0;
-    /// `FILE_LIST->GetCurrentSelection(*(unsigned long*)f)`.
-    fl_list_selection => |o, a, b, f| {
-        if let Some(l) = direct::list(o) {
-            let mut sel: u32 = 0;
-            let r = crate::listobj::ee_ui_list_current_selection(&l, &mut sel) as isize;
-            f[0] = f32::from_bits(sel as u32);
-            r
-        } else {
-            0
-        }
-    };
+
 }
 
-// ---- the list members the combo box, the file lists and the controls table reached through C++ shims (LLE/UI
+// ---- the list members the combo box and the controls table reached through C++ shims (LLE/UI
 // round 11): each the Rust list's own body, on the list direct.rs finds
 
 /// `l`'s Rust list, `g` run on it (`R::default()` for a control that is not a list box).
 fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
     direct::list(l).map_or_else(R::default, |list| g(&list))
 }
-/// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
-unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
-    let t = l.line_text(i as u32 as usize);
-    if t.is_null() {
-        return 0;
-    }
-    // SAFETY: a live line's NUL-terminated bytes
-    let bytes = unsafe { core::ffi::CStr::from_ptr(t) }.to_bytes();
-    if !out.is_null() && size > 0 {
-        let n = bytes.len().min(size - 1);
-        // SAFETY: the caller's buffer of `size` bytes
-        unsafe {
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), out, n);
-            *out.add(n) = 0;
-        }
-    }
-    bytes.len() as isize
-}
-
-/// The combo box's and file lists' list ops (`o` the C++ control, `a`..`d` the shim's numbers).
+/// The combo box's list ops (`o` the C++ control, `a`..`d` the shim's numbers).
 macro_rules! list_ops {
     ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
         $(#[$m])*
@@ -1209,18 +1180,7 @@ list_ops! {
     combo_a_list_delete_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_line_virt(b as u32)); 0 };
     /// `CB->GetList()->DeleteAllEntries()`.
     combo_a_list_delete_all => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_all()); 0 };
-    /// `FILE_LIST->DeleteAllEntries()`.
-    fl_list_delete_all => |o, a, b, c| { on_list(o, |l| l.delete_all()); 0 };
-    /// `FILE_LIST->AppendLine(UWideString(a))`.
-    fl_list_append => |o, a, b, c| { on_list(o, |l| l.with_text_line(a as *const _, |x| l.append(x))); 0 };
-    /// `FILE_LIST->InsertLine(UWideString(a), 0, UINoCaseLess)`.
-    fl_list_insert_sorted => |o, a, b, c| { on_list(o, |l| l.insert_text(a as *const _, 0, true)); 0 };
-    /// `strlen(FILE_LIST->GetData(a))`.
-    fl_list_line_length => |o, a, b, c| on_list(o, |l| line_text_out(l, a, core::ptr::null_mut(), 0));
-    /// `snprintf(b, c, "%s", FILE_LIST->GetData(a))`.
-    fl_list_line_copy => |o, a, b, c| { on_list(o, |l| line_text_out(l, a, b as *mut u8, c as usize)); 0 };
-    /// `FILE_LIST->DeleteLine(a)`.
-    fl_list_delete_line => |o, a, b, c| { on_list(o, |l| l.delete_line_virt(a as u32)); 0 };
+
 }
 
 list_ops! {

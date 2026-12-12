@@ -488,7 +488,6 @@ hosts! {
     ee_ui_list_host => [base, part, list];
     ee_ui_bitmap_host => [base, media];
     ee_ui_group_host => [group];
-    ee_ui_file_list_host => [file_shared, file_list];
     ee_ui_font_table_host => [fonts];
     ee_ui_bg_table_host => [bg_table];
 }
@@ -527,25 +526,6 @@ pub(crate) unsafe fn ee_ui_background_full_host(
 ) -> isize {
     // SAFETY: the contract
     unsafe { crate::lle_bg_edit::ee_ui_background_host(o, op, a, b, c, d, f) }
-}
-
-/// The file lists' `FlDeleteFile`: the file named by the bytes at `a` found on the path `b` and deleted; `f[0]`'s
-/// bits whether it was found; the find's (or the delete's) result.
-#[cfg(not(test))]
-fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    let mut file = core::ptr::null_mut();
-    // SAFETY: the host contract; file is the find's out
-    let mut result = unsafe { crate::lle_cpp::gecalls::fl_find_file(a, b, &mut file) };
-    let found = result == 0;
-    if found {
-        // SAFETY: the file the find made
-        unsafe {
-            result = ee_base::fs::cppfile::ee_fs_file_delete(file.cast()) as isize;
-            crate::lle_cpp::gecalls::file_delete(file as usize);
-        }
-    }
-    f[0] = f32::from_bits(found as u32);
-    result
 }
 
 /// The events' `InitializeEvent` and `UninitializeEvent`, which no event overrides: kErrorOK.

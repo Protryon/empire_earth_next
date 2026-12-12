@@ -140,7 +140,7 @@ pub(crate) fn delete_editor(c: &mut impl Cpp, m: usize) {
 }
 
 /// `EEUIManager::CreateForm`: the main game form as the game's class, others as the base manager makes them; none
-/// (0) for a model-backed screen's form (iced_ui::nav: its screen has no toolkit form).
+/// (0) for retired forms or model-backed screens.
 pub(crate) fn create_form(c: &mut impl Cpp, m: usize, data: usize) -> usize {
     let id = c.um_form_data_id(data);
     if !crate::iced_ui::creates_toolkit_form(id) {
