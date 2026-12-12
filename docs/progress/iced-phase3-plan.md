@@ -2041,3 +2041,15 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   checkpoint's paired WON run passed 31/33, with adapter text and the Credits roll still different.
   A separate summary-return exercise found the lobby could obscure post-game statistics. Its
   navigation fix and the restored Credits roll are in the following integration batch.
+
+- Linux deletion checkpoint `db1d6316f` removes the WON GUI crate, the remaining screen
+  switches, and the old form comparison path. WON networking stays in the session and
+  routing crates. Friends, account menus, Help, News, Credits scrolling and post-game
+  return navigation now run through iced. Both release configurations built. The Rust
+  gate passed with 7,486 tests and 10 ignored, including the corrected HUD help fixture.
+  The unsafe ratchet and 47 comparison tests passed. The tour, AI to PT 10130 and LAN
+  to PT 2661/2659 passed. Through editor step 1557, 810 old control lines were removed
+  and the remaining 13,718 lines matched the pre-deletion run. All 106 available simulation
+  digests and three effects digests matched, with four simulation references missing.
+  WON passed 32/33 frozen comparisons including Credits. Adapter text still differs on
+  Linux (0.63% against 0.20%). The full frozen form comparison remains under review.
