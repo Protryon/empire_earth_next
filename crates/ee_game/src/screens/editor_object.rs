@@ -360,13 +360,13 @@ impl ObjectPlayer {
         }
     }
 
-    pub(crate) fn list(self, fields: &ObjectFields) -> crate::screens::shells::PlayerList {
+    pub(crate) fn list(self, fields: &ObjectFields) -> crate::screens::editor_players::PlayerList {
         let flags = match self {
             Self::Owner => 0xe7,
             Self::VisibleBy => 0xc6,
             Self::SelectedBy => 0x82,
         };
-        crate::screens::shells::PlayerList { flags, count: fields.player_count }
+        crate::screens::editor_players::PlayerList { flags, count: fields.player_count }
     }
 
     pub fn select(self, fields: &mut ObjectFields, line: u32) {

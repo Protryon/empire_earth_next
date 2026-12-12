@@ -3,52 +3,8 @@
 use super::*;
 use crate::screens::game_cpp::Fake;
 
-const CTL: usize = 0x80;
-
-fn run(f: &mut Fake, op: u32, a: i64, b: i64, fl: [f32; 4]) -> (Option<i64>, [f32; 4]) {
-    let mut fl = fl;
-    let r = call(f, CTL, op, a, b, &mut fl);
-    (r, fl)
-}
-
 #[test]
-fn not_here() {
-    assert_eq!(run(&mut Fake::default(), 0xffff, 0, 0, [0.0; 4]).0, None);
-}
-
-#[test]
-fn the_paint_areas() {
-    let mut f = Fake::default();
-    f.answer("pick_tile_xy", &[1]).out("pick_tile_xy", 12).out("pick_tile_xy", 34).answer("shim_tile_exists", &[1]);
-    f.answer("shim_tile_height", &[2]);
-    let (r, fl) = run(&mut f, EE_SCREENS_SH_PICK, 1, 0, [5.0, 6.0, 0.0, 0.0]);
-    assert_eq!((r, fl), (Some(1), [12.0, 34.0, 2.0, 0.0]));
-    assert_eq!(f.log[2], "pick_tile_xy(5.0, 6.0, out, out)");
-    let mut f = Fake::default();
-    f.answer("shim_point_x", &[1]).answer("shim_point_y", &[2]).answer("shim_point_z", &[3]);
-    let (r, fl) = run(&mut f, EE_SCREENS_SH_PICK, 2, 0, [5.0, 6.0, 0.0, 0.0]);
-    assert_eq!((r, fl), (Some(0), [1.0, 2.0, 3.0, 0.0]));
-    assert_eq!(f.log[2], "pick_map_location(5.0, 6.0)");
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_PICK, 0, 0, [5.0, 6.0, 0.0, 0.0]);
-    assert_eq!(f.log[2], "pick_unit_or_tile(5.0, 6.0)");
-    let mut f = Fake::default();
-    f.answer("shim_map_tile_exists", &[1]).answer("shim_map_tile_height", &[7]);
-    let (r, fl) = run(&mut f, EE_SCREENS_SH_MAP_TILE, 3, 4, [0.0; 4]);
-    assert_eq!((r, fl[0]), (Some(1), 7.0));
-    let mut f = Fake::default();
-    f.answer("view_left", &[1]).answer("view_bottom", &[4]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_VIEW_RECT, 0, 0, [0.0; 4]).1, [1.0, 0.0, 0.0, 4.0]);
-    let mut f = Fake::default();
-    f.answer("mouse_x", &[9]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_MOUSE_AT, 1, 0, [0.0; 4]).1[0], 9.0);
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_MOUSE_AT, 0, 0, [0.0; 4]);
-    assert_eq!(f.calls(), "shell_mouse_x(128)\nshell_mouse_y(128)");
-}
-
-#[test]
-fn the_rest_of_the_shells_round_9() {
+fn rotates_turning_ghosts_or_selected_units() {
     // the rotation: the turning ghosts only, inside the lock
     let mut f = Fake::default();
     f.answer("sh_ghost_count", &[2, 2]).answer("sh_ghost_turns", &[0, 1]);
@@ -63,22 +19,4 @@ fn the_rest_of_the_shells_round_9() {
     f.answer("sh_unit_has_complex", &[1]).answer("sh_unit_turns", &[1]);
     rotate(&mut f, 0.25);
     assert!(f.calls().ends_with("sh_tr_from_unit(112)\nsh_tr_orient(0.25)\nsh_tr_to_unit(112)"));
-    let mut f = Fake::default();
-    f.answer("sh_key_value", &[1]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_SPACE, 0, 0, [0.0; 4]).0, Some(1));
-    assert_eq!(f.calls(), "sh_key_load(2)\nsh_key_value()");
-    let mut out = [0.0f32; 6];
-    let mut f = Fake::default();
-    f.answer("sh_line_direction_z", &[3]);
-    run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
-    assert_eq!(out[5], 3.0);
-    {
-        let op = EE_SCREENS_SH_MOUSE_BUTTONS;
-        let mut f = Fake::default();
-        assert!(run(&mut f, op, 1, 2, [0.0; 4]).0.is_some(), "{op}");
-    }
-    let rect = [0i32; 4];
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_PAINT_AREA, 0x50, rect.as_ptr() as i64, [0.0; 4]);
-    assert_eq!(f.calls(), "sh_paint_area(80, 0, 0, 0, 0)");
 }

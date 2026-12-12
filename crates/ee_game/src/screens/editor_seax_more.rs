@@ -5,8 +5,6 @@
 
 use core::ffi::c_void;
 
-use ee_ui::direct::{self, Cpp};
-
 use crate::gamecpp::db_media::EeGameTerrain;
 use crate::screens::editor_actions as a;
 use crate::screens::editor_calls as calls;
@@ -30,12 +28,6 @@ fn editor() -> usize {
 fn unit_tab() -> usize {
     use crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
     calls::segr_tab(calls::sefm_get(editor(), EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32))
-}
-
-/// The editor form's control `id` (`GetControlById`).
-fn control(id: i32) -> Cpp {
-    let form = crate::screens::ui_objects::editor_form();
-    direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp
 }
 
 /// The statements answered here; None for the C++ host's.
@@ -138,18 +130,7 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
             0
         }
         STORE_MOUSE_TILE => {
-            use crate::screens::editor_ids::EE_SCREENS_SE_ELEVATION_PAINT;
-            use crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_STORE_TILE;
-            // SAFETY: the editor form's paint control; no floats
-            unsafe {
-                crate::screens::shells_ffi::ee_screens_shell_op_at(
-                    control(EE_SCREENS_SE_ELEVATION_PAINT),
-                    EE_SCREENS_SKOP_PAINT_STORE_TILE,
-                    0,
-                    0,
-                    core::ptr::null_mut(),
-                )
-            };
+            super::editor_groups_ffi::store_mouse_tile();
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {

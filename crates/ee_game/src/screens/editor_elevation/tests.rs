@@ -1,21 +1,4 @@
 use super::*;
-#[derive(Default)]
-struct Rec {
-    log: Vec<(u32, usize)>,
-}
-impl SeplHost for Rec {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
-        if op == EE_SCREENS_SEEL_OP_PAINT {
-            self.log.push((op, i[0] as usize));
-            // SAFETY: the canvas constructor's output slot.
-            unsafe { *(p[0] as *mut usize) = 0x101 };
-        } else {
-            self.log.push((op, p[0]));
-        }
-        0
-    }
-}
-
 #[test]
 fn elevation_rows_match_the_scripted_editor_form() {
     use crate::sim_driver::sed_digest::elevation_control;
@@ -79,11 +62,10 @@ fn elevation_tools_keep_separate_ranges_and_hide_both_for_paths() {
 }
 
 #[test]
-fn model_panel_only_owns_the_world_canvas() {
-    let mut h = Rec::default();
+fn canvas_slot_precedes_the_elevation_toolbar_without_allocating_a_control() {
+    let model = crate::screens::editor_form::SharedEditorModel::default();
     let mut index = 38;
-    let tab = ElevationTab::canvas(&mut h, 0x50, 0x60, &mut index);
-    assert_eq!(index, 39);
-    tab.destroy(&mut h);
-    assert_eq!(h.log, [(EE_SCREENS_SEEL_OP_PAINT, 38), (EE_SCREENS_SEPL_OP_DELETE, tab.paint)]);
+    ElevationTab::mount(0x50, &model, &mut index);
+    assert_eq!(model.lock().elevation_start, Some(39));
+    assert_eq!(index, 47);
 }

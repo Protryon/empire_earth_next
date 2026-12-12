@@ -49,11 +49,8 @@ impl SeplHost for Host {
     }
 }
 
-/// Terrain table reads, game canvas creation and paint actions.
+/// Terrain table reads and media requests.
 fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    if let Some(r) = crate::screens::editor_shells::setnx(op, q, i, f) {
-        return r;
-    }
     if let Some(r) = crate::screens::editor_sefmx_direct::setnx(op, q, i, f) {
         return r;
     }
@@ -73,26 +70,17 @@ pub fn ee_screens_setnx_terrain_less(first: i32, second: i32) -> bool {
 
 use std::sync::Arc;
 
-/// Load the terrain palette and create the editor's paint canvas.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-pub unsafe fn ee_screens_setn_new(
-    tab: *mut c_void,
-    form: *mut c_void,
-    scroll: *mut c_void,
-    index: *mut u32,
-) -> Arc<TerrainTab> {
-    let mut next = unsafe { *index };
+/// Load the terrain palette.
+pub fn ee_screens_setn_new(form: *mut c_void, index: &mut u32) -> Arc<TerrainTab> {
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
     let mut t = TerrainTab::from_tables(&mut Host, form as usize, model);
-    t.mount(&mut Host, [scroll as usize, tab as usize], &mut next);
+    t.mount(index);
     t.load_previews(|table| {
         let name = crate::gamecpp::db_media::terrain_preview_name(table)?;
         crate::iced_ui::theme::texture(&name).ok()
     });
     t.load_palette(terrain_entry, colour_ramp);
-    unsafe { *index = next };
+
     Arc::new(t)
 }
 
@@ -118,25 +106,24 @@ fn colour_ramp(table: usize) -> Vec<[f32; 3]> {
     (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
-/// The destructor: every control deleted (the original's order), the previews released, the object freed.
-pub fn ee_screens_setn_free(tab: &TerrainTab) {
-    tab.destroy(&mut Host);
-}
-
 /// The lifecycle and mouse callbacks of the game canvas.
 pub fn ee_screens_setn_call(tab: &TerrainTab, what: u32, x: f32, y: f32) {
     match what {
-        EE_SCREENS_SETN_UPDATE => tab.update(&mut Host),
-        EE_SCREENS_SETN_MOUSE_MOVE => tab.mouse_move(&mut Host, [x, y]),
+        EE_SCREENS_SETN_UPDATE => {
+            tab.update(&mut Host);
+            tab.canvas.tick();
+        }
+        EE_SCREENS_SETN_MOUSE_MOVE => {
+            tab.mouse_move(&mut Host, [x, y]);
+            tab.canvas.input([x, y], Some(tab));
+        }
         EE_SCREENS_SETN_ENTER => tab.enter(&mut Host),
-        EE_SCREENS_SETN_LEAVE => tab.leave(&mut Host),
+        EE_SCREENS_SETN_LEAVE => {
+            tab.canvas.cancel();
+            tab.leave(&mut Host);
+        }
         _ => {}
     }
-}
-
-/// The paint area `paint`'s `CreatePaintAction` -> the new `EESEAPaint` (NULL: none).
-pub fn ee_screens_setn_paint(tab: &TerrainTab, paint: *mut c_void) -> *mut c_void {
-    tab.create_paint_action(&mut Host, paint as usize) as *mut c_void
 }
 
 /// The gate's reads (`EE_SCREENS_SETN_GET_*`, `k` an index).

@@ -55,10 +55,6 @@ pub(crate) fn shim_point_y() -> f32 {
     // SAFETY: the slot
     unsafe { (*point()).y }
 }
-pub(crate) fn shim_point_z() -> f32 {
-    // SAFETY: the slot
-    unsafe { (*point()).z }
-}
 /// `EEPointUnitOrTile(GE2DPoint(x, y), tile, point, false)`.
 pub(crate) fn pick_unit_or_tile(x: f32, y: f32) {
     let at = Ge2DPoint { x, y };

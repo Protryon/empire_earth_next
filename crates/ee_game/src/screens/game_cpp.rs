@@ -905,14 +905,11 @@ shims! {
     fn pick_unit_or_tile(x: f32, y: f32) = uit_pick::pick_unit_or_tile;
     fn shim_point_x() -> f32 = uit_pick::shim_point_x;
     fn shim_point_y() -> f32 = uit_pick::shim_point_y;
-    fn shim_point_z() -> f32 = uit_pick::shim_point_z;
     fn map_tile_load(x: u32, y: u32) = ui15a_direct::map_tile_load;
     fn shim_map_tile_exists() -> bool = ui15a_direct::shim_map_tile_exists;
     fn shim_map_tile_height() -> f32 = ui15a_direct::shim_map_tile_height;
     fn mouse_x() -> f32 = input_direct::mouse_x;
     fn mouse_y() -> f32 = input_direct::mouse_y;
-    fn shell_mouse_x(control: usize) -> f32 = tk_direct::shell_mouse_x;
-    fn shell_mouse_y(control: usize) -> f32 = tk_direct::shell_mouse_y;
     fn view_left() -> f32 = obj_direct::view_left;
     fn view_top() -> f32 = obj_direct::view_top;
     fn view_right() -> f32 = obj_direct::view_right;
@@ -1618,9 +1615,6 @@ shims! {
     fn sh_line_direction_x() -> f32 = obj_direct::sh_line_direction_x;
     fn sh_line_direction_y() -> f32 = obj_direct::sh_line_direction_y;
     fn sh_line_direction_z() -> f32 = obj_direct::sh_line_direction_z;
-    fn sh_right_down(control: usize) -> bool = obj_direct::sh_right_down;
-    fn sh_left_down(control: usize) -> bool = obj_direct::sh_left_down;
-    fn sh_has_capture(control: usize) -> bool = obj_direct::sh_has_capture;
     fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 = ui14a_direct::sh_paint_area;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_map(m: usize) -> usize = scr_rec::sci_map;

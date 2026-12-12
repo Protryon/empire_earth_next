@@ -4,13 +4,7 @@ use super::*;
 type Line = (u32, [usize; 3], [i32; 4], [f32; 4]);
 
 /// The ops whose p0 is an out slot.
-const MAKERS: &[u32] = &[
-    EE_SCREENS_SETNX_TT_GET,
-    EE_SCREENS_SETNX_T_AT,
-    EE_SCREENS_SETNX_PAINT_NEW,
-    EE_SCREENS_SETNX_PAINT_TERRAIN,
-    EE_SCREENS_SETNX_PAINT_BULLDOZER,
-];
+const MAKERS: &[u32] = &[EE_SCREENS_SETNX_TT_GET, EE_SCREENS_SETNX_T_AT];
 
 /// The fake C++: records every statement, makes handles 0x100, 0x101, ..., answers `answer(op, i)`.
 struct Fake<A: FnMut(u32, &[i32; 4]) -> i32> {
@@ -109,46 +103,6 @@ fn a_terrains_table_id_and_colour_type() {
     assert_eq!(fake.run(EE_SCREENS_SETN_OP_TERRAIN, [0x30, 0, 0], &mut i, &mut [0.; 4]), Some(0));
     assert_eq!(i, [7, 2, 0, 0]);
     assert_eq!(fake.ops(), [EE_SCREENS_SETNX_T_ID, EE_SCREENS_SETNX_T_COLOR_TYPE]);
-}
-
-#[test]
-fn the_canvas_uses_the_reserved_index_and_the_paint_group() {
-    let mut fake = Fake::new(|_, _| 0);
-    let mut paint = 0usize;
-    fake.run(
-        EE_SCREENS_SETN_OP_PAINT,
-        [&mut paint as *mut usize as usize, 0x77, 0x88],
-        &mut [53, 0, 0, 0],
-        &mut [0.; 4],
-    );
-    assert_eq!(fake.ops(), [EE_SCREENS_SETNX_PAINT_NEW, EE_SCREENS_SETNX_ADD_CONTROL]);
-    assert_eq!((paint, fake.lines[0].2[0]), (0x100, 53));
-    assert_eq!(fake.lines[1].1, [0, 0x77, paint]);
-}
-
-#[test]
-fn the_paint_action() {
-    // the paint action: centred unless i3 < 0; terrain, bulldozer, none
-    let mut action = 1usize;
-    let mut fake = Fake::new(|_, _| 0);
-    fake.run(
-        EE_SCREENS_SETN_OP_PAINT_ACTION,
-        [0x52, &mut action as *mut usize as usize, 0],
-        &mut [0, 3, 4, 1],
-        &mut [0.0; 4],
-    );
-    assert_eq!(fake.ops(), vec![EE_SCREENS_SETNX_PAINT_CENTERED, EE_SCREENS_SETNX_PAINT_TERRAIN]);
-    assert_eq!(fake.lines[1].2[..2], [3, 4]);
-    assert_eq!(action, 0x100);
-    let mut fake = Fake::new(|_, _| 0);
-    fake.run(
-        EE_SCREENS_SETN_OP_PAINT_ACTION,
-        [0x52, &mut action as *mut usize as usize, 0],
-        &mut [2, 0, 0, -1],
-        &mut [0.0; 4],
-    );
-    assert!(fake.lines.is_empty());
-    assert_eq!(action, 0);
 }
 
 #[test]

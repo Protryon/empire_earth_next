@@ -260,26 +260,11 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
 // ---- the destructor by the kind (LLE/UI round 11: UIEntity's family has no vtable; `~UIControl` runs every class's
 // part from the most derived kind up, as the virtual destructors' chain did)
 
-/// A game kind's part of the destructor (exactly that kind's: its base kinds' parts follow).
-pub type ControlDropFn = fn(K, *mut EeUiControlFields);
-
-static GAME_DROP: OnceLock<ControlDropFn> = OnceLock::new();
-
-/// Registers the game's kinds' destructor parts (ee_game's `ee_rust_init`).
-pub fn register_drop(f: ControlDropFn) {
-    let _ = GAME_DROP.set(f);
-}
-
 /// The destructor's parts of every class of the control (its record `r`) but `UIControl`'s, the most derived first.
 pub fn drop_kinds(r: &mut EeUiControlFields) {
     let (mut k, cpp) = (Some(r.mControlKind), r.mCpp);
     while let Some(c) = k {
-        if c.is_game() {
-            if let Some(g) = GAME_DROP.get() {
-                g(c, r);
-            }
-        } else {
-            // SAFETY: the contract
+        if !c.is_game() {
             toolkit_drop(c, cpp);
         }
         k = c.base();
@@ -399,10 +384,10 @@ pub(crate) mod cpp {
 mod tests {
     use super::*;
 
-    /// The game's overrides in this test: a shell control answers its help string by
+    /// The game's overrides in this test: a Rust control answers its help string by
     /// writing a marker into the out text (the cost tooltip), every other slot falls to its base.
     fn game(k: K, _: *mut EeUiControlFields, slot: S, a: isize, _: isize, _: *mut f32) -> Option<isize> {
-        if k == K::ShellControl && slot == S::GetHelpString {
+        if k == K::RustControl && slot == S::GetHelpString {
             // SAFETY: the test's out word
             unsafe { *(a as *mut isize) = 0x16 };
             return Some(1);
@@ -420,7 +405,7 @@ mod tests {
         let cpp = 0x16_0000 as *const core::ffi::c_void;
         direct::put_control(cpp, rec);
         // SAFETY: the live record
-        unsafe { (*rec).mControlKind = K::ShellControl };
+        unsafe { (*rec).mControlKind = K::RustControl };
         let mut out: isize = 0;
         assert!(help_string(cpp as Cpp, &mut out as *mut isize as isize));
         assert_eq!(out, 0x16);

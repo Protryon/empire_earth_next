@@ -63,6 +63,7 @@ pub(crate) struct EditorModel {
     pub elevation_start: Option<u32>,
     pub elevation: crate::screens::editor_elevation::ElevationState,
     pub terrain_start: Option<u32>,
+    pub terrain_centered: bool,
     pub terrain_active: bool,
     pub terrain_preview: Option<crate::screens::editor_terrain::Preview>,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,

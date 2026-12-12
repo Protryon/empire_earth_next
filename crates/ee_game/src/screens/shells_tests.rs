@@ -31,27 +31,6 @@ fn ctx(h: &Rec) -> Ctx<'_> {
 }
 
 #[test]
-fn the_player_list_maps_lines_and_players() {
-    let k = PlayerList { flags: 0x83, count: 4 };
-    assert_eq!(k.player_of(0), 0); // the world
-    assert_eq!(k.player_of(1), 1); // any human
-    assert_eq!(k.player_of(2), 7); // player 1 (players start at 7)
-    assert_eq!(k.player_of(5), 10);
-    assert_eq!(k.player_of(u32::MAX), 0);
-    assert_eq!(k.line_of(0), 0);
-    assert_eq!(k.line_of(1), 1);
-    assert_eq!(k.line_of(7), 2);
-    assert_eq!(k.line_of(10), 5);
-    assert_eq!(k.len(), 6);
-    let label = |i| k.label(i, |id| if id == 29057 { b"Player %d".to_vec() } else { id.to_string().into_bytes() });
-    assert_eq!(label(0), b"29050");
-    assert_eq!(label(1), b"29051");
-    assert_eq!(label(2), b"Player 1");
-    assert_eq!(label(5), b"Player 4");
-    assert!(label(6).is_empty());
-}
-
-#[test]
 fn a_form_kind_reaches_the_form_base_and_its_own_virtuals() {
     let h = Rec::new(&[(EE_SCREENS_SH_FORM_BASE + EE_SCREENS_SV_UPDATE_MOUSE, 7)]);
     let c = ctx(&h);

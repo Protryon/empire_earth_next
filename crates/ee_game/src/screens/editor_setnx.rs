@@ -14,13 +14,8 @@ pub const EE_SCREENS_SETNX_T_AT: u32 = 9;
 pub const EE_SCREENS_SETNX_T_ID: u32 = 10;
 pub const EE_SCREENS_SETNX_T_COLOR_TYPE: u32 = 11;
 pub const EE_SCREENS_SETNX_STRING: u32 = 16;
-pub const EE_SCREENS_SETNX_PAINT_NEW: u32 = 49;
-pub const EE_SCREENS_SETNX_ADD_CONTROL: u32 = 50;
 pub const EE_SCREENS_SETNX_POST_408: u32 = 68;
 pub const EE_SCREENS_SETNX_POST_409: u32 = 69;
-pub const EE_SCREENS_SETNX_PAINT_CENTERED: u32 = 70;
-pub const EE_SCREENS_SETNX_PAINT_TERRAIN: u32 = 71;
-pub const EE_SCREENS_SETNX_PAINT_BULLDOZER: u32 = 72;
 pub const EE_SCREENS_SETNX_TEXT: u32 = 4008;
 
 /// The load thread's terrain post that is 0x408 (the other 0x409).
@@ -53,10 +48,6 @@ fn mk(x: &mut Setnx, op: u32, p1: usize, p2: usize, a: [i32; 4], g: [f32; 4]) ->
 /// `p0` is an array of at least `k + 1` pointers.
 unsafe fn put(p0: usize, k: usize, v: usize) {
     unsafe { *(p0 as *mut usize).add(k) = v };
-}
-
-fn sized(x: f32, y: f32, width: f32, height: f32) -> [f32; 4] {
-    [x, y, x + (width - 1.0), y + (height - 1.0)]
 }
 
 /// The terrain names' order (`EESETerrainNameLess`, 0x1aee71): string `first` before string `second`, compared
@@ -132,30 +123,9 @@ pub unsafe fn compose(x: &mut Setnx, op: u32, p: [usize; 3], i: &mut [i32; 4], _
             i[1] = on(x, EE_SCREENS_SETNX_T_COLOR_TYPE, t, 0, 0);
             0
         }
-        EE_SCREENS_SETN_OP_PAINT => {
-            let rect = sized(0.0, 0.0, crate::screens::editor_form::editor_width(), 606.0);
-            let t = mk(x, EE_SCREENS_SETNX_PAINT_NEW, p[1], p[2], [i[0], 0, 0, 0], rect);
-            on(x, EE_SCREENS_SETNX_ADD_CONTROL, p[1], t, 0);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, t) };
-            0
-        }
         EE_SCREENS_SETN_OP_POST => {
             let s = if i[0] == POST_408 { EE_SCREENS_SETNX_POST_408 } else { EE_SCREENS_SETNX_POST_409 };
             on(x, s, p[0], 0, i[1]);
-            0
-        }
-        EE_SCREENS_SETN_OP_PAINT_ACTION => {
-            if i[3] >= 0 {
-                on(x, EE_SCREENS_SETNX_PAINT_CENTERED, p[0], 0, (i[3] != 0) as i32);
-            }
-            let action = match i[0] {
-                0 => mk(x, EE_SCREENS_SETNX_PAINT_TERRAIN, 0, 0, [i[1], i[2], 0, 0], z),
-                1 => mk(x, EE_SCREENS_SETNX_PAINT_BULLDOZER, 0, 0, [0; 4], z),
-                _ => 0,
-            };
-            // SAFETY: p1 the op's out slot
-            unsafe { put(p[1], 0, action) };
             0
         }
         _ => return None,

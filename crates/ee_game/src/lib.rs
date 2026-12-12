@@ -338,13 +338,12 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
     #[cfg(not(test))]
     ee_ui::formobj::register_form_drop(screens::ui_make::drop_form);
-    // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
+    // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
     #[cfg(not(test))]
     ee_ui::ctlslots::register(screens::ctl_slots::slot);
-    #[cfg(not(test))]
-    ee_ui::ctlslots::register_drop(screens::ctl_slots::drop);
+
     // the game's UIEvent kinds (ee_ui eventobj.rs EeUiEventKind: screens cpp_events.rs)
     #[cfg(not(test))]
     ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);

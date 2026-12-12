@@ -32,7 +32,7 @@ pub fn overrides(tab: u32, slot: i32) -> bool {
     let mask = match tab {
         // (the map's and the player tab's MouseMove were empty overrides of the pure slot)
         TAB_MAP => ENTER,
-        TAB_ELEVATION => UPDATE | MOUSE_MOVE,
+        TAB_ELEVATION => UPDATE | LEAVE | MOUSE_MOVE,
         TAB_TERRAIN => UPDATE | LEAVE | ENTER | MOUSE_MOVE,
         TAB_UNITS => UPDATE | LEAVE | ENTER | MOUSE_MOVE | UPDATE_KEYS,
         TAB_TRIGGERS => UPDATE | LEAVE | DISABLE | LOAD | ENTER | STORE | ENABLE | MOUSE_MOVE | UPDATE_KEYS,

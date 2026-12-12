@@ -596,7 +596,7 @@ pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::U
 }
 
 /// The terrain tab's statements answered in Rust (were `ee_screenscpp_setnx` cases); None for the C++ host's.
-pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
+pub(crate) fn setnx(op: u32, _p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_setnx::*;
     // `GetLoadThread()->Post408(i0)`, `Post409(i0)`: a terrain type's media to load, to unload
     if op == EE_SCREENS_SETNX_POST_408 || op == EE_SCREENS_SETNX_POST_409 {
@@ -604,24 +604,5 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Opti
         crate::screens::editor_selt_direct::post_editor(message, i[0] as isize as usize, 0);
         return Some(0);
     }
-    // SAFETY: (every arm) live controls, terrains, classes, and out slots per the statement contract
-    unsafe {
-        Some(match op {
-            EE_SCREENS_SETNX_PAINT_TERRAIN | EE_SCREENS_SETNX_PAINT_BULLDOZER => {
-                let a = crate::screens::editor_seunx_direct::ga_new(
-                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
-                );
-                let (kind, a0, a1) = if op == EE_SCREENS_SETNX_PAINT_TERRAIN {
-                    (crate::screens::editor_actions::EE_SCREENS_SEA_PAINT_TERRAIN, i[0], i[1])
-                } else {
-                    (crate::screens::editor_actions::EE_SCREENS_SEA_PAINT_BULLDOZER, 0, 0)
-                };
-                (*crate::screens::actions::ga_fields(a)).mPaint =
-                    Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(kind, a0, a1));
-                *(ptr::<usize>(p[0] as usize)) = a;
-                0
-            }
-            _ => return None,
-        })
-    }
+    None
 }

@@ -8,36 +8,28 @@ use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
 use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
-use ee_ui::control_make::EeUiTableMake;
-use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct;
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
     EeUiFormKind, EeUiFormSlot, FormRef,
 };
-use ee_ui::ids::UIControlType;
-use ee_ui::lle_control::{free_box, RustControlHead};
+use ee_ui::lle_control::RustControlHead;
 use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
-use ee_ui::rect::UiRect;
 
 /// cbindgen:ignore
 #[allow(improper_ctypes)]
 mod ui_sys {
 
     // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
-    pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
+
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_destroy;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_host;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
-use ui_sys::{
-    ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start,
-};
+use ui_sys::{ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start};
 
 use crate::screens::hud_fields::EeScreensUpgradeFields;
-use crate::screens::shells::EeScreensShell;
-use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
@@ -48,27 +40,6 @@ pub(crate) struct RustUpgradeHead {
     pub head: RustControlHead,
     pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub upgrade: EeScreensUpgradeFields,
-}
-
-/// `EEUIShell` base subobject (`mState`, `mOver`).
-#[repr(C)]
-pub(crate) struct RustShellData {
-    pub state: *mut EeScreensShell,
-    pub over: u64,
-}
-
-/// `EEUIShellControl`: `EEUIRustControl` + `EEUIShell`.
-#[repr(C)]
-pub(crate) struct RustShellControl {
-    pub head: RustControlHead,
-    pub shell: RustShellData,
-}
-
-/// `EEUIShellForm`: `UIForm` + `EEUIShell`.
-#[repr(C)]
-pub(crate) struct RustShellForm {
-    pub rust: Option<FormRef>,
-    pub shell: RustShellData,
 }
 
 /// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects`.
@@ -118,88 +89,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup => 0,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
-    }
-}
-
-// ---- Helpers ----
-
-fn rect_floats(r: UiRect) -> [f32; 4] {
-    [r.bottom, r.left, r.right, r.top]
-}
-
-#[allow(clippy::too_many_arguments)]
-unsafe fn init_rust_control<T>(
-    ctl: *mut c_void,
-    head: &mut RustControlHead,
-    id: u32,
-    rect: UiRect,
-    form: *mut c_void,
-    index: u32,
-    border: u32,
-    kind_record: *mut c_void,
-) {
-    let rf = rect_floats(rect);
-    // SAFETY: `head` is at the start of `ctl`
-    unsafe {
-        head.entity_type = 1;
-        ee_ui_control_construct(
-            &mut *addr_of_mut!(head.fields),
-            ctl,
-            UIControlType::kControlTypeCustom as u32,
-            id,
-            rf.as_ptr(),
-            form,
-            index,
-            border,
-            0,
-        );
-        head.fields.mRustFree = Some(free_box::<T>);
-        head.fields.mControlKind = EeUiControlKind::RustControl;
-        head.fields.mKindRecord = kind_record;
-    }
-}
-
-// ---- Controls ----
-
-// ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
-
-unsafe fn finish_shell(head: *mut RustControlHead, shell: *mut RustShellData, kind: u32, args: &[i64]) {
-    // SAFETY: `head` and `shell` are freshly allocated inside the same control
-    unsafe {
-        (*head).fields.mControlKind = EeUiControlKind::ShellControl;
-        ee_screens_shell_make(
-            addr_of_mut!((*shell).state),
-            addr_of_mut!((*shell).over),
-            kind,
-            head.cast(),
-            args.as_ptr(),
-            args.len() as u32,
-        );
-    }
-}
-
-/// Allocate the editor paint control and initialize its shell.
-///
-/// # Safety
-/// The form in `m` must be live, and `args` must match `kind`.
-pub(crate) unsafe fn make_shell(m: &EeUiTableMake, kind: u32, args: &[i64]) -> *mut c_void {
-    let form = m.form as *mut c_void;
-    let rect = m.rect;
-    // SAFETY: initialize both the control and shell before publishing the pointer.
-    unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellControl>()));
-        init_rust_control::<RustShellControl>(
-            ctl.cast(),
-            &mut *addr_of_mut!((*ctl).head),
-            m.id,
-            rect,
-            form,
-            m.index,
-            m.border,
-            ptr::null_mut(),
-        );
-        finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), kind, args);
-        ctl.cast()
     }
 }
 
@@ -255,7 +144,7 @@ pub(crate) fn uim_capture_delete(capture: usize) {
 
 // ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----
 
-/// Drops any Rust-allocated `UIForm` (`Plain`, `Shell`, `MainGame`, `ScenarioEditor`).
+/// Drops any Rust-allocated `UIForm` (`Plain`, `MainGame`, `ScenarioEditor`).
 ///
 /// # Safety
 /// `form` is NULL or a live form allocated by `ui_make`.
@@ -273,7 +162,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
         }
         match kind {
             EeUiFormKind::Plain => unreachable!("game forms are tagged by their constructor"),
-            EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
+
             EeUiFormKind::MainGame => drop(Box::from_raw(form as *mut RustMainGameForm)),
             EeUiFormKind::ScenarioEditor => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);

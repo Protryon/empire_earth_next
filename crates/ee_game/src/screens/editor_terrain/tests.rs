@@ -43,19 +43,9 @@ impl SeplHost for Rec {
                 out(p[0], if (1..=3).contains(&i[0]) { 0x10 * i[0] as usize } else { 0 });
                 0
             }
-            EE_SCREENS_SETN_OP_PAINT => {
-                self.log.push(format!("{op} {i:?} {f:?}"));
-                out(p[0], 0x1007);
-                0
-            }
             EE_SCREENS_SEEL_OP_MOUSE => {
                 *f = [5.0, 6.0, 0.0, 0.0];
                 i32::from(self.current)
-            }
-            EE_SCREENS_SETN_OP_PAINT_ACTION => {
-                out(p[1], 0xacc);
-                self.log.push(format!("{op} {:#x} {i:?}", p[0]));
-                0
             }
             _ => {
                 self.log.push(format!("{op} {:#x} {:#x} {i:?} {f:?}", p[0], p[1]));
@@ -67,8 +57,8 @@ impl SeplHost for Rec {
 
 fn tab(h: &mut Rec) -> TerrainTab {
     let mut index = 20;
-    let mut t = TerrainTab::from_tables(h, 0x50, SharedEditorModel::default());
-    t.mount(h, [0x60, 0xabc], &mut index);
+    let t = TerrainTab::from_tables(h, 0x50, SharedEditorModel::default());
+    t.mount(&mut index);
     assert_eq!(index, 28);
     t
 }
@@ -78,8 +68,8 @@ fn palette_rows_keep_the_canvas_and_script_positions() {
     let mut h = Rec::new();
     let t = tab(&mut h);
     assert_eq!(t.model.lock().terrain_start, Some(20));
-    assert_eq!(h.log.len(), 1);
-    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SETN_OP_PAINT} [26,")));
+    assert!(h.log.is_empty());
+    assert!(t.model.lock().terrain_centered);
     let golden = include_str!("../../../../../tools/sim_editor/expected.txt");
     for offset in 0..8 {
         let Some(row) = TerrainRow::at(20, 20 + offset) else {
@@ -133,8 +123,13 @@ fn paint_action_follows_the_radios_and_lists() {
     t.select_terrain(&mut h, 2);
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 2), Some(true)));
     h.log.clear();
-    assert_eq!(t.create_paint_action(&mut h, 0x1007), 0xacc);
-    assert_eq!(h.log[0], "1022 0x1007 [0, 9, 2, 1]");
+    assert_eq!(t.begin_paint(), PaintAction::Terrain(9, 2));
+    assert!(t.model.lock().terrain_centered);
+    t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
+    assert!(t.model.lock().terrain_centered);
+    assert_eq!(t.begin_paint(), PaintAction::Bulldozer);
+    assert!(!t.model.lock().terrain_centered);
+    assert!(h.log.is_empty());
 }
 
 /// The mouse: the highlight centred unless the bulldozer is checked; `Update` only on the current form; the radios'
@@ -199,17 +194,14 @@ fn palette_follows_the_paint_tables_instead_of_control_handles() {
 fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls() {
     let mut h = Rec::new();
     let mut index = 20;
-    let mut t = TerrainTab::from_tables(&mut h, 0x50, SharedEditorModel::default());
-    t.add_canvas(&mut h, [0x60, 0xabc], &mut index);
-    assert_eq!(index, 21);
+    let t = TerrainTab::from_tables(&mut h, 0x50, SharedEditorModel::default());
+    t.mount(&mut index);
+    assert_eq!(index, 28);
     assert_eq!(t.sets, [1, 0, 0]);
     assert_eq!(t.model.lock().terrain.colour, Some(1));
     t.enter(&mut h);
     t.leave(&mut h);
-    t.destroy(&mut h);
-    assert_eq!(h.log.len(), 4);
-    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SETN_OP_PAINT} [20,")));
-    assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{LOAD}, 7,")));
-    assert!(h.log[2].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{UNLOAD}, 7,")));
-    assert!(h.log[3].starts_with(&format!("{EE_SCREENS_SEPL_OP_DELETE} {:#x}", t.paint)));
+    assert_eq!(h.log.len(), 2);
+    assert!(h.log[0].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{LOAD}, 7,")));
+    assert!(h.log[1].starts_with(&format!("{EE_SCREENS_SETN_OP_POST} 0x50 0x0 [{UNLOAD}, 7,")));
 }

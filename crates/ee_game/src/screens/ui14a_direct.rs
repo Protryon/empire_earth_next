@@ -1337,3 +1337,10 @@ pub(crate) fn ui_humans() -> i64 {
         0
     }
 }
+
+/// Own the initial reference for the whole stroke. Each queued action acquires its own reference.
+pub(crate) fn editor_paint(kind: super::editor_actions::SePaintKind) -> crate::gamecpp::OwnedPtr {
+    let p = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
+    ga(p).mPaint = Some(super::editor_actions::PaintRef::new(kind));
+    crate::gamecpp::OwnedPtr::new(p as usize, super::obj_direct::ref_release)
+}
