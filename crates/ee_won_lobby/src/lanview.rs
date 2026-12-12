@@ -611,10 +611,27 @@ pub(crate) fn internet_player(c: isize, me: isize) -> InternetPlayer {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetPlayerAction {
     AddFriend,
     Ignore(bool),
+    Moderate(Moderation),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModerationKind {
+    Warn,
+    Mute,
+    Unmute,
+    Kick,
+    Ban,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moderation {
+    pub kind: ModerationKind,
+    pub duration_mins: u32,
+    pub comment: String,
 }
 
 /// Only resolve the selected player on the lobby thread. The list may have changed since the click.
