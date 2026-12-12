@@ -1992,7 +1992,7 @@ pub enum Action {
 /// Messages produced by the Trigger / Condition / Effect / Action sub-dialog widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
-    RevealEffectRow {
+    RevealTextRow {
         control: u32,
         row: usize,
         visible: usize,
@@ -2100,6 +2100,7 @@ pub struct EditorTriggersScreen {
     open_combo: Option<u32>,
     /// The message and dialogue boxes are mutually exclusive.
     effect_top: usize,
+    description_top: usize,
     /// Fonts for the help label and effect text boxes.
     fonts: super::toolkit_text::FontCache,
 }
@@ -2114,6 +2115,7 @@ impl EditorTriggersScreen {
             action_filter: String::new(),
             open_combo: None,
             effect_top: 0,
+            description_top: 0,
             fonts: super::toolkit_text::FontCache::default(),
         }
     }
@@ -2149,6 +2151,7 @@ impl EditorTriggersScreen {
             || self.snapshot.active_sub != snapshot.active_sub
         {
             self.effect_top = 0;
+            self.description_top = 0;
         }
         self.snapshot.active_sub = snapshot.active_sub;
         self.snapshot.tab_labels = snapshot.tab_labels;
@@ -2497,10 +2500,9 @@ impl EditorTriggersScreen {
                 dc.checked = !dc.checked;
                 vec![Action::SetTriggerFlag(flag, dc.checked)]
             }
-            Message::RevealEffectRow { control, row, visible } => {
-                if self.snapshot.detail_controls.iter().any(|d| d.id == control) {
-                    self.effect_top = self.effect_top.clamp((row + 1).saturating_sub(visible.max(1)), row);
-                }
+            Message::RevealTextRow { control, row, visible } => {
+                let top = if control == CTL_TEXT_EDIT { &mut self.description_top } else { &mut self.effect_top };
+                *top = (*top).clamp((row + 1).saturating_sub(visible.max(1)), row);
                 Vec::new()
             }
             Message::EditText { control, text } => {
@@ -3055,14 +3057,16 @@ impl EditorTriggersScreen {
                     ProbeWrap::new(
                         "et_desc_edit",
                         self.snapshot.entry_description.as_str(),
-                        editor_subscreens::typing_layer(
-                            make_edit(self.snapshot.entry_description.clone(), true),
-                            self.snapshot.entry_description.as_str(),
-                            text_sz,
-                            98.0 * sy,
-                            |text| Message::EditText { control: CTL_TEXT_EDIT, text },
-                            None,
-                        ),
+                        self.description_input(|visible| make_edit(visible, true)).unwrap_or_else(|| {
+                            editor_subscreens::typing_layer(
+                                make_edit(self.snapshot.entry_description.clone(), true),
+                                self.snapshot.entry_description.as_str(),
+                                text_sz,
+                                98.0 * sy,
+                                |text| Message::EditText { control: CTL_TEXT_EDIT, text },
+                                None,
+                            )
+                        }),
                     )
                     .into(),
                 ));
@@ -3207,6 +3211,42 @@ impl EditorTriggersScreen {
         )
     }
 
+    /// Keep the description's text styling and wrap against its own viewport.
+    /// The entry description and the selected media action may both be visible.
+    fn description_input<'a, R: UiRenderer + 'static>(
+        &'a self,
+        render: impl FnOnce(String) -> Element<'a, Message, R>,
+    ) -> Option<Element<'a, Message, R>> {
+        use super::toolkit_text::Face;
+        use ee_base::plat_ui::{
+            rect::UiRect,
+            text_box::{self, TextBoxGeometry},
+        };
+        let value = &self.snapshot.entry_description;
+        let font = self.fonts.get(Face::Sans, 11, false)?;
+        // The visible text area is 200px wide. The original frame reserves
+        // another 20px on its right for the scrollbar.
+        let geometry = TextBoxGeometry { rect: UiRect::new(589.0, 478.0, 808.0, 575.0), border: 4, font_height: 14 };
+        let view = text_box::view(&geometry, value.as_bytes(), self.description_top as u32, &mut |bytes| {
+            font.measure(&String::from_utf8_lossy(bytes)) as f32
+        });
+        let top = view.top as usize;
+        let end = (top + view.visible as usize).min(view.lines.len());
+        let visible = String::from_utf8_lossy(&view.lines[top..end].join(&b'\n')).into_owned();
+        let input = Element::new(super::editor_multiline::Input {
+            control: CTL_TEXT_EDIT,
+            value,
+            geometry,
+            font,
+            top,
+            size: Size::new(200.0, 98.0),
+            edit: |control, text| Message::EditText { control, text },
+            reveal: |control, row, visible| Message::RevealTextRow { control, row, visible },
+            lookup: None,
+        });
+        Some(Stack::with_children(vec![render(visible), input]).width(Length::Fill).height(Length::Fill).into())
+    }
+
     fn media_input<'a, R: UiRenderer + 'static>(
         &'a self,
         dc: &'a DetailControl,
@@ -3258,7 +3298,7 @@ impl EditorTriggersScreen {
             top,
             size,
             edit: |control, text| Message::EditText { control, text },
-            reveal: |control, row, visible| Message::RevealEffectRow { control, row, visible },
+            reveal: |control, row, visible| Message::RevealTextRow { control, row, visible },
             lookup: None,
         });
         let shown = theme::bevel_frame(shown.into(), 2.0, true);

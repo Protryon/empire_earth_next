@@ -1496,3 +1496,33 @@ fn only_visible_effect_sliders_supply_their_model_thumb() {
     host.draft.effect_sliders[0].visible = false;
     assert!(Snapshot::read(&mut host).detail_controls.iter().all(|d| d.id != 0x9a6));
 }
+
+#[test]
+fn description_cursor_selects_the_clicked_line_and_scrolls_independently() {
+    use iced_core::keyboard::key::Named;
+    theme::load_test_fonts();
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    host.draft.set(true, b"first\nsecond");
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert!(screen.snapshot.description_visible);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    let p = Point::new(595.0, 502.0);
+    ui.point_at(p);
+    ui.simulate(ee_iced::events::click_at(p));
+    ui.tap_key(Named::Home);
+    ui.typewrite("new ");
+    ui.tap_key(Named::End);
+    for _ in 0..8 {
+        ui.tap_key(Named::Enter);
+        ui.typewrite("row");
+    }
+    let msgs = ui.into_messages().collect::<Vec<_>>();
+    let actions: Vec<_> = msgs.into_iter().flat_map(|msg| screen.update(msg)).collect();
+    let text = format!("first\nnew second{}", "\nrow".repeat(8));
+    assert_eq!(screen.snapshot.entry_description, text);
+    assert_eq!(actions.last(), Some(&Action::SetEditText { control: CTL_TEXT_EDIT, text, commit_event: None }));
+    assert!(screen.description_top > 0);
+    assert_eq!(screen.effect_top, 0);
+}

@@ -257,11 +257,11 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
-        let line_height = self.font.line_height() as f32;
+        let line_height = self.geometry.font_height as f32;
         let hit = |state: &State, p: iced_core::Point| {
             let row = ((p.y * self.size.height / bounds.height - 3.0) / line_height).floor() as isize;
             let row = self.top.saturating_add_signed(row);
-            (row, self.hit(state, row, p.x * self.size.width / bounds.width - 3.0))
+            (row, self.hit(state, row, p.x * self.size.width / bounds.width - (self.geometry.border + 1) as f32))
         };
 
         match event {
@@ -328,10 +328,12 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
         }
         let b = layout.bounds();
         let (sx, sy) = (b.width / self.size.width, b.height / self.size.height);
-        let height = self.font.line_height() as f32 * sy;
+        let height = self.geometry.font_height as f32 * sy;
         let selected = s.selection();
         for (i, row) in s.rows.iter().enumerate().skip(self.top).take(self.geometry.visible() as usize) {
-            let x = |at: usize| b.x + (3.0 + self.font.measure(&s.text[row.start..at]) as f32) * sx;
+            let x = |at: usize| {
+                b.x + ((self.geometry.border + 1) as f32 + self.font.measure(&s.text[row.start..at]) as f32) * sx
+            };
             let y = b.y + 3.0 * sy + (i - self.top) as f32 * height;
             let mut quad = |left: f32, width: f32, color: Color| {
                 if let Some(bounds) = b.intersection(&Rectangle { x: left, y, width, height }) {
