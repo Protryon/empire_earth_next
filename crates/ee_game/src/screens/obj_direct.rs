@@ -105,9 +105,8 @@ pub(crate) fn mf_mouse_y(rec: usize) -> f32 {
 }
 
 /// `gScreenIndex`.
-fn screen_index() -> u32 {
-    // SAFETY: the reference global's settings member
-    unsafe { *(crate::gamecpp::global_objects::gScreenIndex.0 as *const u32) }
+pub(crate) fn screen_index() -> u32 {
+    crate::gamecpp::global_objects::with_pref(|p| p.mScreenID as u32)
 }
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:

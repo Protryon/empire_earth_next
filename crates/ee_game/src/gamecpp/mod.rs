@@ -320,7 +320,7 @@ enum HostCmd<'a> {
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
-    NewUiManager(u32, u32),
+    NewUiManager(u32),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -470,8 +470,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::ustring::ee_ustring_load_file(us, core::ptr::with_exposed_provenance_mut(file)) as isize
             }
             #[cfg(not(test))]
-            HostCmd::NewUiManager(mode, sid) => {
-                let mgr = crate::screens::ui_make::ui_manager_new(globals::get!(gRasterizer), mode, sid);
+            HostCmd::NewUiManager(mode) => {
+                let mgr = crate::screens::ui_make::ui_manager_new(mode);
                 globals::set!(gUIManager, mgr);
                 0
             }
@@ -1774,8 +1774,8 @@ pub(crate) fn mouse_delete() {
 pub(crate) fn new_ui_manager() {
     #[cfg(not(test))]
     {
-        let (mode, sid) = global_objects::with_pref(|p| ((p.mScreenMode + 1) as u32, p.mScreenID as u32));
-        exec_host(HostCmd::NewUiManager(mode, sid));
+        let mode = global_objects::with_pref(|p| (p.mScreenMode + 1) as u32);
+        exec_host(HostCmd::NewUiManager(mode));
     }
 }
 

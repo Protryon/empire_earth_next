@@ -230,20 +230,15 @@ shims! {
     fn bitmap_set_opacity(b: usize, opacity: f32);
     fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32);
     fn texture_reference(t: usize);
+    fn mgr_window(m: usize) -> usize;
+    fn window_width(w: usize) -> u32;
+    fn window_height(w: usize) -> u32;
     fn mgr_screen(m: usize) -> u32;
     fn mgr_ui_depth(m: usize) -> u32;
     rust:
     // moved from User Interface.cpp to lle_ge.rs
     // the Graphics Engine's and the files' objects (UI round 14: lle_ge.rs)
-    fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
-    fn window_width(w: usize) -> u32 = gecalls::window_width;
-    fn window_height(w: usize) -> u32 = gecalls::window_height;
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
 }
-
-/// The `rust:` part's calls on the Graphics Engine's and the files' objects (UI round 14).
-#[cfg(not(test))]
-#[path = "lle_ge.rs"]
-pub mod gecalls;

@@ -48,7 +48,7 @@ fn changes_the_rasterizer() {
         "game_window_client_origin()\npointer_post(1026)\npointer_shown()\nrasterizer_screen_count()\n\
          rasterizer_release_screen(0)\nrasterizer_screen_count()\nrasterizer_release_screen(1)\nrasterizer_screen_count()\n\
          delete_effect_batch_buffers()\nrasterizer_deactivate()\nverify_rasterizer_deactivated(0)\nrasterizer_select(1)\n\
-         gfx_post_set_rasterizer(0)\nmanager_change_rasterizer()\nmenu_width()\nmenu_height()\npointer_shown()"
+         gfx_post_set_rasterizer(0)\nmenu_width()\nmenu_height()\npointer_shown()"
     ));
     assert!(calls.ends_with("change_game_screen(1024, 768, false)\nmanager_relayout_all()\nmini_map()"));
 }

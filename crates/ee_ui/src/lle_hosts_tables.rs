@@ -23,8 +23,6 @@ tables! {
         FormCtlFireTrigger => x chains::form_ctl_fire_trigger,
         FormCtlReleaseMouse => x chains::form_ctl_release_mouse,
         FormCtlReleaseKeyboard => x chains::form_ctl_release_keyboard,
-        FormWindowWidth => x crate::lle_cpp::gecalls::form_window_width,
-        FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormManagerAddDirty => x chains::form_manager_add_dirty,
         FormNow => x own::now,

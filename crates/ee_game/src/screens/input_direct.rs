@@ -135,11 +135,6 @@ pub(crate) fn manager_relayout_all() {
         manager.relayout_all_forms();
     }
 }
-pub(crate) fn manager_change_rasterizer() {
-    if let Some(manager) = super::ui_objects::live_manager() {
-        manager.change_rasterizer(get!(gRasterizer));
-    }
-}
 pub(crate) fn world_write_lock() {
     crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_LOCK)
 }

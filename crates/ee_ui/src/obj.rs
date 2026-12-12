@@ -449,8 +449,10 @@ pub enum EeUiOp {
     /// *Pure*: the manager's `GetNumberOfSurfaces()`.
     FormSurfaces = 218,
     /// *Pure*: the manager's screen window's `GetWidth()`.
+    #[cfg(test)]
     FormWindowWidth = 219,
     /// *Pure*: the manager's screen window's `GetHeight()`.
+    #[cfg(test)]
     FormWindowHeight = 220,
     /// *Pure*: `UIControlsTable::GetUIControlsTable(a)`.
     #[cfg(test)]
@@ -681,6 +683,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrWindow = 408,
     /// *Pure*: that window's width | height << 32.
+    #[cfg(test)]
     MgrWindowSize = 409,
     /// *Pure*: texture `a`'s `(float)GetWidth()`, `(float)GetHeight()` -> `f[0]`, `f[1]`.
     #[cfg(test)]

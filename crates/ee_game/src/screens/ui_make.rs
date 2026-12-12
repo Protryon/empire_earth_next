@@ -232,16 +232,18 @@ pub(crate) fn um_delete_editor(manager: usize) {
     unsafe { drop_form(editor) };
 }
 
-/// Allocates a `UIManager` / `EEUIManager` (`new EEUIManager(rast, surfaces, screen, _)`).
-///
-/// # Safety
-/// `rast` is the live `GERasterizer*`.
-pub(crate) unsafe fn ui_manager_new(rast: *mut c_void, surfaces: u32, screen: u32) -> *mut c_void {
+/// Layout follows the live game window, independent of rasterizer replacement.
+fn window_size() -> (u32, u32) {
+    (super::obj_direct::window_size(false), super::obj_direct::window_size(true))
+}
+
+/// Allocate the UI manager and register it before the first form opens.
+pub(crate) fn ui_manager_new(surfaces: u32) -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
-    // SAFETY: the newly allocated manager and rasterizer are live.
+    // SAFETY: the newly allocated manager is live until ui_manager_delete.
     unsafe {
-        let rust = ee_ui_manager_new(mgr.cast(), Some(host::<true>), rast, surfaces, screen);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(host::<true>), surfaces, window_size);
         (*mgr).rust = Some(rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }

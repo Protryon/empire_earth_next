@@ -1,5 +1,4 @@
-//! Event, IME and window operations for the manager. Only the historical
-//! replay initializes a texture atlas for controls.
+//! Manager event operations. Historical window and texture operations run only in replays.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
@@ -42,12 +41,14 @@ pub(crate) fn load_ui_texture<C: Cpp + ?Sized>(c: &mut C, m: usize, name: &'stat
 }
 
 /// Two 32-bit numbers in one answer (low, high).
+#[cfg(test)]
 fn pack(low: u64, high: u64) -> isize {
     (low | high << 32) as isize
 }
 
 /// The manager's host's moved cases (`UIManager::HostOp`); `None` for the C++ host's.
 pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
+    #[cfg(test)]
     let m = h.obj;
     Some(match h.op {
         #[cfg(test)]
@@ -63,6 +64,7 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             }
             0
         }
+        #[cfg(test)]
         Op::MgrWindowSize => {
             let window = c.mgr_window(m);
             let width = c.window_width(window);

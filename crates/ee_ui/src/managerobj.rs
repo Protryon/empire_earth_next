@@ -1,4 +1,4 @@
-//! UI manager state for the form stack, input events and shared graphics.
+//! UI manager state for the form stack, input events and layout.
 //! The game initializes the manager before installing the HUD and keyboard bindings.
 //!
 //! The game and manager share the recursive frame lock while processing UI events and copying
@@ -13,7 +13,7 @@ use crate::manager::{self, EventHost, Form, StackHost, Trigger};
 use crate::manager_media::{self, ImeCall, ImeHost};
 #[cfg(test)]
 use crate::manager_media::{Instance, MusicHost};
-use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
+use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
 /// The inward calls (the C++ shim's methods). Rectangles and points travel in `f`.
@@ -71,7 +71,9 @@ pub enum EeUiManagerCall {
     #[cfg(test)]
     StackedForm = 23,
     NumberOfSurfaces = 24,
+    #[cfg(test)]
     Rasterizer = 25,
+    #[cfg(test)]
     Screen = 26,
     #[cfg(test)]
     SoundManager = 27,
@@ -279,6 +281,7 @@ struct State {
     /// The track's lower-cased name (bytes, no NUL).
     #[cfg(test)]
     music_name: Vec<u8>,
+    #[cfg(test)]
     rasterizer: isize,
     #[cfg(test)]
     sound: isize,
@@ -295,6 +298,7 @@ struct State {
     #[cfg(test)]
     music_volume: f32,
     surfaces: u32,
+    #[cfg(test)]
     screen: u32,
     #[cfg(test)]
     depth: u32,
@@ -318,6 +322,8 @@ pub type ManagerRef = Arc<EeUiManager>;
 /// The Rust UIManager.
 pub struct EeUiManager {
     host: Host,
+    #[cfg(not(test))]
+    window_size: fn() -> (u32, u32),
     s: Mutex<State>,
 }
 
@@ -333,12 +339,16 @@ fn bits2(a: f32, b: f32) -> isize {
 /// The constructor's arguments.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Config {
+    #[cfg(not(test))]
+    window_size: fn() -> (u32, u32),
+    #[cfg(test)]
     pub(crate) rasterizer: isize,
     #[cfg(test)]
     pub sound: isize,
     pub surfaces: u32,
     #[cfg(test)]
     pub depth: u32,
+    #[cfg(test)]
     pub screen: u32,
 }
 
@@ -366,6 +376,7 @@ impl EeUiManager {
             copied: Vec::new(),
             #[cfg(test)]
             music_name: Vec::new(),
+            #[cfg(test)]
             rasterizer: c.rasterizer,
             #[cfg(test)]
             sound: c.sound,
@@ -382,6 +393,7 @@ impl EeUiManager {
             #[cfg(test)]
             music_volume: 1.0,
             surfaces: c.surfaces,
+            #[cfg(test)]
             screen: c.screen,
             #[cfg(test)]
             depth: c.depth,
@@ -396,7 +408,12 @@ impl EeUiManager {
             force_update: false,
             top_covered: false,
         };
-        EeUiManager { host, s: Mutex::new(s) }
+        EeUiManager {
+            host,
+            #[cfg(not(test))]
+            window_size: c.window_size,
+            s: Mutex::new(s),
+        }
     }
 
     /// The state, for a closure that makes no call out.
@@ -664,13 +681,27 @@ impl EeUiManager {
         self.finish_update();
     }
 
+    #[cfg(test)]
     pub fn change_rasterizer(&self, rasterizer: *mut c_void) {
         self.with(|s| s.rasterizer = rasterizer as isize);
     }
 
+    /// Read the client area at layout time, including after a graphics mode change.
+    pub(crate) fn window_size(&self) -> (u32, u32) {
+        #[cfg(not(test))]
+        {
+            (self.window_size)()
+        }
+        #[cfg(test)]
+        {
+            let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
+            (size as u32, (size >> 32) as u32)
+        }
+    }
+
     pub fn relayout_all_forms(&self) {
-        let size = self.op(Op::MgrWindowSize, 0, 0, 0, 0) as u64;
-        manager::relayout_all_forms(&mut Stack(self), size as u32, (size >> 32) as u32);
+        let (width, height) = self.window_size();
+        manager::relayout_all_forms(&mut Stack(self), width, height);
     }
 
     /// The original virtual calls are only recorded by the manager replay.
@@ -806,7 +837,9 @@ impl EeUiManager {
             #[cfg(test)]
             C::StackedForm => return self.with(|s| at(&s.stack, a as usize)),
             C::NumberOfSurfaces => return self.with(|s| s.surfaces as isize),
+            #[cfg(test)]
             C::Rasterizer => return self.with(|s| s.rasterizer),
+            #[cfg(test)]
             C::Screen => return self.with(|s| s.screen as isize),
             #[cfg(test)]
             C::SoundManager => return self.with(|s| s.sound),
@@ -1162,22 +1195,14 @@ impl ImeHost for Media<'_> {
 // ---- the C ABI
 
 /// Register the manager before its host can call back into the game.
+#[cfg(not(test))]
 pub fn ee_ui_manager_new(
     manager: *mut c_void,
-    host: EeUiHostFn,
-    rasterizer: *mut c_void,
+    host: crate::obj::EeUiHostFn,
     surfaces: u32,
-    screen: u32,
+    window_size: fn() -> (u32, u32),
 ) -> ManagerRef {
-    let c = Config {
-        rasterizer: rasterizer as isize,
-        #[cfg(test)]
-        sound: 0,
-        surfaces,
-        #[cfg(test)]
-        depth: 0,
-        screen,
-    };
+    let c = Config { surfaces, window_size };
     crate::direct::made_ref(
         crate::direct::Kind::Manager,
         manager,
