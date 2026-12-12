@@ -129,9 +129,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | 2 | `test_form` | Legacy developer test form; unreachable in normal game flow |
 | 10 | `choose_campaign_screen` | Superseded by play_campaign_form (Form 8) in retail flow |
 | 14 | `campaign_screen` | Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33) |
-| 21 | `won_net_stat_screen` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21 |
-| 37 | `update_sierra_account_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut()) |
-| 38 | `select_server_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC) |
+| 21 | `won_net_stat_screen` | Retired WON statistics form. The StatsOpen and StatsCancel handlers remain only in the legacy replay tests. |
+| 37 | `update_sierra_account_form` | Retired WON account form. The Internet lobby now edits accounts through its own session. |
+| 38 | `select_server_form` | Retired WON server picker. No game code posts the old 0x441 request and the UI thread ignores it. |
 | 39 | `demo_outro_form` | Retail demo-only outro screen; unreachable in full game |
 
 ## Not In The Original (removed)

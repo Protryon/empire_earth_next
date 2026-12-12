@@ -1757,17 +1757,17 @@
     {
       "form_id": 21,
       "id": "won_net_stat_screen",
-      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21"
+      "reason": "Retired WON statistics form. The StatsOpen and StatsCancel handlers remain only in the legacy replay tests."
     },
     {
       "form_id": 37,
       "id": "update_sierra_account_form",
-      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut())"
+      "reason": "Retired WON account form. The Internet lobby now edits accounts through its own session."
     },
     {
       "form_id": 38,
       "id": "select_server_form",
-      "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC)"
+      "reason": "Retired WON server picker. No game code posts the old 0x441 request and the UI thread ignores it."
     },
     {
       "form_id": 39,
