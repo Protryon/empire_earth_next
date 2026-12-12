@@ -99,7 +99,6 @@ pub(crate) enum Rec {
     Portrait = 1,
     MiniMap = 2,
     Upgrade = 3,
-    Attribute = 4,
     StatusBar = 5,
     StatusButton = 6,
     StatusButtonObjects = 7,
@@ -163,8 +162,8 @@ macro_rules! with_rec {
 pub(crate) use with_rec;
 
 use crate::screens::hud_fields::{
-    EeScreensAttributeFields as AttF, EeScreensMiniMapFields as MmF, EeScreensPortraitFields as PtF,
-    EeScreensStatusBarFields as SbaF, EeScreensStatusButtonObjects as SboF, EeScreensUpgradeFields as UpF,
+    EeScreensMiniMapFields as MmF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
+    EeScreensStatusButtonObjects as SboF, EeScreensUpgradeFields as UpF,
 };
 use crate::screens::main_form_fields::EeScreensStatusButtonFields as SbbF;
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
@@ -189,14 +188,6 @@ pub(crate) fn pt_set_second_bar(p: usize, v: bool) {
 }
 pub(crate) fn pt_set_show_level(p: usize, v: bool) {
     with_rec!(p, Portrait, PtF, |r| r.mShowLevel = v)
-}
-
-/// The attribute's queued count (its improvement button's).
-pub(crate) fn att_queued(attr: usize) -> i64 {
-    with_rec!(attr, Upgrade, UpF, |r| r.mNumQueued as i64)
-}
-pub(crate) fn att_set_show(attr: usize, show: bool) {
-    with_rec!(attr, Attribute, AttF, |r| r.mShowLevel = show)
 }
 
 pub(crate) fn sba_set_pressed(bar: usize, pressed: bool) {

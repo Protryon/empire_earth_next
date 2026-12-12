@@ -23,8 +23,8 @@ use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::ge::bmpobj::{ee_ge_bmp_set_location, EeGeBitmap};
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{
-    ee_ge_text_color, ee_ge_text_location, ee_ge_text_set_alignment, ee_ge_text_set_transparent, ee_ge_win_os,
-    ee_ge_win_size, text_set_c_string, EeGeText, EeGeWin,
+    ee_ge_text_color, ee_ge_text_location, ee_ge_text_set_transparent, ee_ge_win_os, ee_ge_win_size, text_set_c_string,
+    EeGeText, EeGeWin,
 };
 use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
@@ -37,9 +37,7 @@ use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::CppWide;
-use crate::screens::hud_fields::{
-    EeScreensAttributeFields as AttF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
-};
+use crate::screens::hud_fields::{EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF};
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
 
@@ -90,18 +88,6 @@ fn contains(r: &UiRect, (x, y): (f32, f32)) -> bool {
 /// `GetBorderThickness()`.
 fn border(c: usize) -> u32 {
     ctl(c, 0, |r| r.mBorderThickness)
-}
-
-/// `UIControl::DrawTextA()`: the draw count less one, `kErrorOK`.
-fn control_draw_text(c: usize) -> i64 {
-    ctl(c, (), |r| r.mDrawCount = r.mDrawCount.wrapping_sub(1));
-    0
-}
-
-/// The form's `DrawClippedText(rectangle, text, control)` (`(left, top, right, bottom)`), its `long`.
-fn draw_clipped(form: Cpp, (left, top, right, bottom): (f32, f32, f32, f32), text: usize, control: usize) -> i32 {
-    let mut f = [bottom, left, right, top];
-    direct::form_call_f(form, F::DrawClippedText, text as isize, control as isize, &mut f) as i32
 }
 
 /// A `long` answer of a toolkit call (`(long)Call(...)`) widened as the shim's `int64_t`.
@@ -334,85 +320,14 @@ pub(crate) fn sba_value_copy_data(bar: usize, which: u32) -> i64 {
     long(direct::label_call(ui(sba_value(bar, which)), L::CopyData, 0, 0))
 }
 
-// ---- the attribute's (`ATT(attr)`, an EEUIFMGAttribute: an improvement button with its record)
-
-fn att_text(attr: usize) -> usize {
-    with_rec!(attr, Attribute, AttF, |r| r.mLevelText) as usize
-}
-
-pub(crate) fn att_text_transparent(attr: usize) {
-    text_transparent(att_text(attr));
-}
-/// `mLevelText->SetFgColor(*color)`.
-pub(crate) fn att_text_fg(attr: usize, color: usize) {
-    if color != 0 {
-        // SAFETY: the shim's contract: a live GEColor (three floats)
-        text_fg(att_text(attr), unsafe { *(color as *const [f32; 3]) });
-    }
-}
-pub(crate) fn att_left(attr: usize) -> f32 {
-    rect(attr).left
-}
-pub(crate) fn att_top(attr: usize) -> f32 {
-    rect(attr).top
-}
-pub(crate) fn att_border(attr: usize) -> u32 {
-    border(attr) as u32
-}
-pub(crate) fn att_text_set_location(attr: usize, x: f32, y: f32) {
-    text_at(att_text(attr), x, y);
-}
-/// `EEUIBUpgrade::CopyData()` (its Rust body).
-#[cfg(not(test))]
-pub(crate) fn att_base_copy_data(attr: usize) -> i64 {
-    crate::screens::hud_bodies_ffi::ee_screens_upb_copy_data(attr) as i32 as i64
-}
-pub(crate) fn att_level_text(attr: usize, t: EeScreensShimText) {
-    text_set(att_text(attr), t);
-}
-
 // ---- the portrait's (`PT(p)`, an EEUICPortrait: a Rust control with its record)
 
-fn pt_text_of(p: usize) -> usize {
-    with_rec!(p, Portrait, PtF, |r| r.mText) as usize
-}
-
-pub(crate) fn pt_text(p: usize, t: EeScreensShimText) {
-    text_set(pt_text_of(p), t);
-}
 /// `GERectangle(left, top, right, bottom).Contains(GetMouseLocation())`.
 pub(crate) fn pt_contains(p: usize, left: f32, top: f32, right: f32, bottom: f32) -> bool {
     contains(&UiRect { bottom, left, right, top }, mouse(p))
 }
 pub(crate) fn pt_bitmap_location(p: usize, x: f32, y: f32) {
     bitmap_at(with_rec!(p, Portrait, PtF, |r| r.mPortrait) as usize, x, y);
-}
-/// `mText->SetAlignment(kTextAlignRight)`.
-pub(crate) fn pt_text_align_right(p: usize) {
-    let t = text(pt_text_of(p));
-    if !t.is_null() {
-        // SAFETY: a live text
-        unsafe { ee_ge_text_set_alignment(t, TEXT_ALIGN_RIGHT) };
-    }
-}
-pub(crate) fn pt_text_transparent(p: usize) {
-    text_transparent(pt_text_of(p));
-}
-/// `mText->SetFgColor(GEColor())` (white).
-pub(crate) fn pt_text_color(p: usize) {
-    text_fg(pt_text_of(p), [1.0, 1.0, 1.0]);
-}
-pub(crate) fn pt_text_location(p: usize, x: f32, y: f32) {
-    text_at(pt_text_of(p), x, y);
-}
-/// `UIControl::DrawTextA()`.
-pub(crate) fn pt_draw_text_base(p: usize) {
-    control_draw_text(p);
-}
-/// `GetForm()->DrawClippedText(GetCopiedDrawRectangle(), mText, this)`.
-pub(crate) fn pt_draw_level(p: usize) -> i32 {
-    let r = ctl(p, UiRect::default(), |r| r.mCopiedDrawRectangle);
-    draw_clipped(form(p), (r.left, r.top, r.right, r.bottom), pt_text_of(p), p) as i32
 }
 
 // ---- more of a control's record and forwarders
@@ -1243,19 +1158,6 @@ mod round13 {
     pub(crate) fn pt_new_bitmap(p: usize) {
         let b = bitmap_new();
         with_rec!(p, Portrait, PtF, |r| r.mPortrait = b as *mut c_void);
-    }
-    /// The level text in the 0x36 font closest to `height`.
-    pub(crate) fn pt_new_text(p: usize, height: f32) {
-        let t = text_new(closest_font(0x36, height as u32));
-        with_rec!(p, Portrait, PtF, |r| r.mText = t as *mut c_void);
-    }
-    pub(crate) fn pt_delete_text(p: usize) {
-        text_delete(pt_text_of(p));
-    }
-    pub(crate) fn att_new_text(attr: usize, font: usize) -> usize {
-        let t = text_new(font);
-        with_rec!(attr, Attribute, AttF, |r| r.mLevelText = t as *mut c_void);
-        t
     }
     pub(crate) fn sbt_icon_new(button: usize) {
         let b = bitmap_new();

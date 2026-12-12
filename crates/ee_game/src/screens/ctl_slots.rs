@@ -42,7 +42,7 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
 #[cfg(not(test))]
 pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
     use crate::screens::game_cpp::{Cpp, Ffi};
-    use crate::screens::hud_fields::{EeScreensAttributeFields as AttF, EeScreensCommandUnitsObjects as CuF};
+    use crate::screens::hud_fields::EeScreensCommandUnitsObjects as CuF;
     use crate::screens::uit_direct::with_rec;
     // SAFETY: ee_ui's contract: the live control's record
     let ctl = unsafe { (*r).mCpp };
@@ -68,12 +68,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         }
         K::MiniMap => {
             crate::screens::mini_map_calls::ffi::ee_screens_mm_destroy(c);
-        }
-        K::Attribute => {
-            let text = with_rec!(c, Attribute, AttF, |r| core::mem::replace(&mut r.mLevelText, core::ptr::null_mut()));
-            if !text.is_null() {
-                Ffi.text_delete(text as usize);
-            }
         }
         K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
         K::StatusButton => crate::screens::status_button_calls::ffi::ee_screens_sbt_destroy(c),
@@ -135,7 +129,6 @@ fn rust_control(k: K, r: *mut EeUiControlFields, ctl: *mut c_void, s: S, a: isiz
     let which = match s {
         S::CopyData => EE_SCREENS_RCV_COPY_DATA,
         S::DrawPolygons => EE_SCREENS_RCV_DRAW_POLYGONS,
-        S::DrawText => EE_SCREENS_RCV_DRAW_TEXT,
         S::GetHelpString => EE_SCREENS_RCV_HELP_STRING,
         S::GetTabable => EE_SCREENS_RCV_GET_TABABLE,
         S::MouseLButtonDown => EE_SCREENS_RCV_MOUSE_L_DOWN,

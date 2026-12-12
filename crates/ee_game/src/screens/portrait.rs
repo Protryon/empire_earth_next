@@ -43,7 +43,8 @@ pub const EE_SCREENS_PT_OP_PROGRESS: u32 = 15;
 pub const EE_SCREENS_PT_OP_TOTAL_COST: u32 = 16;
 /// -> the world table's improvement points maximum (unsigned).
 pub const EE_SCREENS_PT_OP_POINTS_MAX: u32 = 17;
-/// (bytes, length) the level's text.
+/// Original text update retained only for the recorded control traces.
+#[cfg(test)]
 pub const EE_SCREENS_PT_OP_TEXT: u32 = 18;
 /// The form's help text updated.
 pub const EE_SCREENS_PT_OP_UPDATE_HELP: u32 = 19;
@@ -221,6 +222,7 @@ pub fn update<H: PortraitHost + ?Sized>(h: &mut H) {
         s.level = maximum;
     }
     s.write(h);
+    #[cfg(test)]
     if s.level != old.level {
         let text = if s.level > 0 { (s.level as i32).to_string() } else { String::new() };
         h.op(EE_SCREENS_PT_OP_TEXT, text.as_ptr() as i64, text.len() as i64, &mut []);

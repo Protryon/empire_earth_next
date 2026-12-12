@@ -188,11 +188,6 @@ pub fn ee_screens_portrait_free(portrait: *mut c_void) {
     crate::screens::portrait_calls::free(&mut crate::screens::game_cpp::Ffi, portrait as usize)
 }
 
-/// `EEUICPortrait::DrawTextA` -> its result.
-pub fn ee_screens_portrait_draw_text(portrait: *mut c_void) -> i64 {
-    crate::screens::portrait_calls::draw_text(&mut crate::screens::game_cpp::Ffi, portrait as usize)
-}
-
 /// `EEUICPortrait::MouseMove` -> 0.
 pub fn ee_screens_portrait_mouse_move(portrait: *mut c_void) -> i64 {
     crate::screens::portrait_calls::mouse_move(&mut crate::screens::game_cpp::Ffi, portrait as usize)

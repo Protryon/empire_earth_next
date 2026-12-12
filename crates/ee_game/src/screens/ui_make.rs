@@ -59,11 +59,9 @@ use crate::screens::hud_ctl::{
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
-    EeScreensAttributeFields, EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensPortraitFields,
-    EeScreensSelectUnitsObjects, EeScreensShellSlots, EeScreensStatusBarFields, EeScreensStatusButtonObjects,
-    EeScreensUpgradeFields,
+    EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensPortraitFields, EeScreensSelectUnitsObjects,
+    EeScreensShellSlots, EeScreensStatusBarFields, EeScreensStatusButtonObjects, EeScreensUpgradeFields,
 };
-use crate::screens::hud_more_ffi::ee_screens_att_construct;
 use crate::screens::main_form_fields::{ee_screens_status_button_fields, EeScreensStatusButtonFields};
 use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::portrait_ffi::ee_screens_portrait_init;
@@ -100,13 +98,6 @@ pub(crate) struct RustUpgradeHead {
     pub head: RustControlHead,
     pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub upgrade: EeScreensUpgradeFields,
-}
-
-/// `EEUIFMGAttribute`: `EEUIBUpgrade` + `EeScreensAttributeFields`.
-#[repr(C)]
-pub(crate) struct RustAttribute {
-    pub base: RustUpgradeHead,
-    pub attribute: EeScreensAttributeFields,
 }
 
 /// `EEUIFMGStatusBar`: `EEUIBUpgrade` + `EeScreensStatusBarFields`.
@@ -221,7 +212,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::Portrait => offset_of!(RustPortrait, fields) as isize,
         Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
-        Rec::Attribute => offset_of!(RustAttribute, attribute) as isize,
         Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
         Rec::StatusButton => offset_of!(RustStatusButton, fields) as isize,
         Rec::StatusButtonObjects => offset_of!(RustStatusButton, objects) as isize,
@@ -540,35 +530,24 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
     }
 }
 
-/// `new EEUIFMGAttribute(font, form, rect, index, id, text_color, scenario_editor, border)`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn make_attribute(
-    font: usize,
-    form: usize,
-    rect: UiRect,
-    index: u32,
-    id: u32,
-    text_color: [f32; 3],
-    scenario_editor: bool,
-    border: u32,
-) -> usize {
+/// Construct an editor attribute button with the shared upgrade state and mouse handling.
+pub(crate) fn make_attribute(form: usize, rect: UiRect, index: u32, id: u32) -> usize {
     // SAFETY: zeroed storage initialized immediately below
     unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustAttribute>()));
-        init_upgrade_in_place::<RustAttribute>(
-            addr_of_mut!((*ctl).base),
-            id as u32,
+        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustUpgradeHead>()));
+        init_upgrade_in_place::<RustUpgradeHead>(
+            ctl,
+            id,
             rect.left,
             rect.top,
             rect.width() as u32,
             rect.height() as u32,
             form as *mut c_void,
-            index as u32,
-            scenario_editor,
-            border as u32,
+            index,
+            true,
+            0,
             EE_SCREENS_UPK_ATTRIBUTE,
         );
-        ee_screens_att_construct(ctl as usize, font, text_color.as_ptr() as usize);
         ctl as usize
     }
 }

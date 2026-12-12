@@ -1,9 +1,9 @@
 //! `EEUICPortrait.cpp`'s C++ logic in Rust over one-statement shims (UI lane round 11): the class's own ops (its
 //! `RustOp`, gone: the unit's handle and button, the bar state, the nodes' and improvements' reads, the level text,
-//! the tooltip's texts, the click's sound), its constructor's and destructor's bodies, `DrawTextA` and `MouseMove`.
+//! the tooltip's texts, the click's sound), its constructor's and destructor's bodies and `MouseMove`.
 //! `portrait_ffi.rs`' host asks [`op`] before the C++ host.
 
-use crate::screens::game_cpp::{Cpp, EeScreensShimText};
+use crate::screens::game_cpp::Cpp;
 use crate::screens::portrait::*;
 
 /// The class op `op` (`EE_SCREENS_PT_OP_*`, without `EE_SCREENS_HC_CLASS`) on the portrait `p`; `None` for one of
@@ -74,14 +74,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, p: usize, op: u32, a: i64, b: i64, 
         EE_SCREENS_PT_OP_PROGRESS => c.pt_progress(unit).to_bits() as i64,
         EE_SCREENS_PT_OP_TOTAL_COST => c.pt_total_cost(unit),
         EE_SCREENS_PT_OP_POINTS_MAX => c.pt_points_max(),
-        // a: the text's address, b: its length
-        EE_SCREENS_PT_OP_TEXT => {
-            c.pt_text(
-                p,
-                EeScreensShimText { ptr: core::ptr::with_exposed_provenance::<u8>(a as usize), len: b as usize },
-            );
-            0
-        }
         EE_SCREENS_PT_OP_UPDATE_HELP => {
             c.pt_update_help(p);
             0
@@ -119,9 +111,9 @@ pub(crate) fn op<C: Cpp + ?Sized>(c: &mut C, p: usize, op: u32, a: i64, b: i64, 
 }
 
 /// The constructor's body: the portrait bitmap at the top left, no bars shown, no unit,
-/// level 0, the level text right aligned at the top right in a font half the rectangle's height.
+/// level 0.
 pub(crate) fn init<C: Cpp + ?Sized>(c: &mut C, p: usize, rect: [f32; 4], show_level: bool) {
-    let [left, top, right, bottom] = rect;
+    let [left, top, _, _] = rect;
     c.pt_new_bitmap(p);
     c.pt_bitmap_location(p, left, top);
     c.pt_set_first_bar(p, false);
@@ -129,31 +121,15 @@ pub(crate) fn init<C: Cpp + ?Sized>(c: &mut C, p: usize, rect: [f32; 4], show_le
     c.pt_set_unit(p, 0);
     c.pt_set_level(p, 0);
     c.pt_set_show_level(p, show_level);
-    c.pt_new_text(p, (bottom - top) * 0.5);
-    c.pt_text_align_right(p);
-    c.pt_text_transparent(p);
-    c.pt_text_color(p);
-    c.pt_text_location(p, right, top);
 }
 
-/// The destructor's body: the level text deleted, the unit and its button released, the bitmap released.
+/// The destructor's body: the unit and its button released, the bitmap released.
 pub(crate) fn free<C: Cpp + ?Sized>(c: &mut C, p: usize) {
-    c.pt_delete_text(p);
     if c.pt_has_unit(p) {
         c.pt_button_release(p);
         c.pt_unit_release(p);
     }
     c.pt_bitmap_release(p);
-}
-
-/// `DrawTextA`: the base's draw count, then the improvement level when above 0.
-pub(crate) fn draw_text<C: Cpp + ?Sized>(c: &mut C, p: usize) -> i64 {
-    c.pt_draw_text_base(p);
-    if c.pt_level(p) > 0 {
-        c.pt_draw_level(p) as i64
-    } else {
-        0
-    }
 }
 
 /// `MouseMove`: the help text updated over a portrait showing both bars.
@@ -224,21 +200,10 @@ mod tests {
         let mut fake = Fake::default();
         init(&mut fake, 1, [10.0, 20.0, 50.0, 60.0], true);
         assert!(fake.calls().contains("pt_bitmap_location(1, 10.0, 20.0)"));
-        assert!(fake.calls().ends_with(
-            "pt_new_text(1, 20.0)\npt_text_align_right(1)\npt_text_transparent(1)\n\
-             pt_text_color(1)\npt_text_location(1, 50.0, 20.0)"
-        ));
+        assert!(fake.calls().ends_with("pt_set_level(1, 0)\npt_set_show_level(1, true)"));
         let mut fake = Fake::default();
         free(&mut fake, 1);
-        assert_eq!(fake.calls(), "pt_delete_text(1)\npt_has_unit(1)\npt_bitmap_release(1)");
-    }
-
-    #[test]
-    fn the_level_draws_above_0() {
-        let mut fake = Fake::default();
-        assert_eq!(draw_text(&mut fake, 1), 0);
-        fake.answer("pt_level", &[2]).answer("pt_draw_level", &[7]);
-        assert_eq!(draw_text(&mut fake, 1), 7);
+        assert_eq!(fake.calls(), "pt_has_unit(1)\npt_bitmap_release(1)");
     }
 
     #[test]

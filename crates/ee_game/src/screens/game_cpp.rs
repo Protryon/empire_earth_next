@@ -2131,7 +2131,6 @@ shims! {
     fn pt_progress(unit: usize) -> f32 = ui14a_direct::pt_progress;
     fn pt_total_cost(unit: usize) -> i64 = ui15a_direct::pt_total_cost;
     fn pt_points_max() -> i64 = uit_lobby::pt_points_max;
-    fn pt_text(p: usize, text: EeScreensShimText) = obj_direct::pt_text;
     fn pt_update_help(p: usize) = uit_direct::pt_update_help;
     fn pt_contains(p: usize, left: f32, top: f32, right: f32, bottom: f32) -> bool = obj_direct::pt_contains;
     fn pt_unit_building(p: usize) -> bool = ui15a_direct::pt_unit_building;
@@ -2150,15 +2149,7 @@ shims! {
     fn pt_new_bitmap(p: usize) = obj_direct::pt_new_bitmap;
     fn pt_bitmap_location(p: usize, x: f32, y: f32) = obj_direct::pt_bitmap_location;
     fn pt_bar_width(p: usize, bar: usize, width: f32) = uit_direct::pt_bar_width;
-    fn pt_new_text(p: usize, height: f32) = obj_direct::pt_new_text;
-    fn pt_text_align_right(p: usize) = obj_direct::pt_text_align_right;
-    fn pt_text_transparent(p: usize) = obj_direct::pt_text_transparent;
-    fn pt_text_color(p: usize) = obj_direct::pt_text_color;
-    fn pt_text_location(p: usize, x: f32, y: f32) = obj_direct::pt_text_location;
-    fn pt_delete_text(p: usize) = obj_direct::pt_delete_text;
     fn pt_bitmap_release(p: usize) = obj_direct::pt_bitmap_release;
-    fn pt_draw_text_base(p: usize) = obj_direct::pt_draw_text_base;
-    fn pt_draw_level(p: usize) -> i32 = obj_direct::pt_draw_level;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
     fn cu_screen() -> u32 = cu_direct::cu_screen;
     fn cu_save_ambient_color() = cu_direct::cu_save_ambient_color;
@@ -2611,18 +2602,7 @@ shims! {
     fn disp_current_refresh(screen: u32) -> u64 = es_direct::disp_current_refresh;
     fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
-    // the attribute button's and the status button's bodies (hud_more.rs, UI lane round 13)
-    fn att_new_text(attr: usize, font: usize) -> usize = obj_direct::att_new_text;
-    fn att_text_transparent(attr: usize) = obj_direct::att_text_transparent;
-    fn att_text_fg(attr: usize, color: usize) = obj_direct::att_text_fg;
-    fn att_left(attr: usize) -> f32 = obj_direct::att_left;
-    fn att_top(attr: usize) -> f32 = obj_direct::att_top;
-    fn att_border(attr: usize) -> u32 = obj_direct::att_border;
-    fn att_text_set_location(attr: usize, x: f32, y: f32) = obj_direct::att_text_set_location;
-    fn att_base_copy_data(attr: usize) -> i64 = obj_direct::att_base_copy_data;
-    fn att_queued(attr: usize) -> i64 = uit_direct::att_queued;
-    fn att_level_text(attr: usize, text: EeScreensShimText) = obj_direct::att_level_text;
-    fn att_set_show(attr: usize, show: bool) = uit_direct::att_set_show;
+    // the status button's bodies (hud_more.rs, UI lane round 13)
     fn sbm_is_command(button: usize) -> bool = uit_direct::sbm_is_command;
     fn sbm_capture_mouse(button: usize) = tk_direct::sbm_capture_mouse;
     fn sbm_base_button_down(button: usize) = tk_direct::sbm_base_button_down;
