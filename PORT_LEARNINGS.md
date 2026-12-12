@@ -47436,3 +47436,42 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   text's lines. Only the in-game briefing's scroll to its end read it, and the iced screen scrolls its own text.
 - **Python and backslashes.** A Python string's `\\n`, written into a Rust test, became a real line break and
   `\\\\` a single backslash; build such literals with `chr(92)` or edit the file with the editor.
+
+## The campaign editor made model-backed (p3-5d, 2026-12-11)
+
+- **The control calls typed, the rest op-coded.** The campaign editor's events (`campaign_editor.rs`) spoke to the
+  toolkit through op codes. Decoding those ops back into typed calls in the model-backed host added three integer
+  dispatchers (the census' `int_dispatch` ratchet failed, and renaming the parameter would only hide it). The host
+  trait got a typed `control(control, ControlOp)` instead: the logic asks for `ListSelect { line, scroll }`,
+  `SetEditText`, `FillBackgrounds { setup }` and so on; the production host `apply`s them to the screen's
+  `nav::Model`, and the golden driver answers them with the same lines it printed for the ops (the golden file is
+  unchanged). The editor's model's ops and the host's other ops stay op-coded. The driver also keeps a model beside
+  its fakes, fed by the same `apply`, and the replay compares the two after each case where every control is of its
+  class (460 of 2,000): the toolkit-only lines checked on the model.
+- **`dynamic_cast` is a table now.** `EE_SCREENS_OP_CE_IS` asked the form's control for its class; with no form the
+  answer is the form row's class (`control_kind`, `ControlOp::IsKind`). The shims that asked the toolkit (`sc_ce_is_*`), the list append
+  scratch (`tp_ce_lines_*`), the background compare (`tp_ce_bg_equals`), the file combo's set-up (the `combo_*`
+  shims and `GAME_CE_OPEN` / `CE_BG_NONE` in `game_calls_more`) and the toolkit's CE list/combo/edit ops are gone.
+- **A file combo box without a toolkit.** `UIFileComboBox::CreateEntries(1)` listed every file of the search path and
+  kept those whose last four bytes are exactly an extension (`.jpg`, `.JPG`: not `.Jpg`), whole, each inserted at the
+  list's `lower_bound` with the case folded, so an equal name goes *before* the ones already there (not a stable
+  sort). `background_lines` does that over `startup_files::file_names` (shared with the civilization builder's
+  dialogs, whose listing it came from).
+- **A multi-line edit box without a toolkit.** The description box wrapped its text in the toolkit's edit model and
+  scrolled with its bar's slider. `ee_ui::text_box` runs the same `edit::Edit::set_text` and `slider` code over pure
+  hosts: the model keeps only the text and the bar's value; the screen lays out the lines, the visible count and the
+  thumb with the control's toolkit font (`ToolkitFont::measure`, `line_height`), and an arrow, drag or track click
+  gives a new value (`Action::DescriptionTop`). Two things the toolkit's box did that the model must do too: `SetText`
+  puts the caret at the start, so the bar goes back to the top on every set; and the box's text area loses the border
+  on its first frame (`CheckScrollBar`), so the steady width is `rect.right - 20 - border`. A single-line box keeps at
+  most `mMaxChars` (50) characters; the multi-line one drops `\r` and turns a tab into four spaces
+  (`edit_box_text`).
+- **Questions on a form with no form.** `ASK_MAIN` / `ASK_EDITOR` were displayed on the form's manager
+  (`form_manager(form)`), which for a null form is null: no question. Form 24's manager was the game's, so every
+  campaign editor question goes to `tp_ui_manager()`; its callbacks get a null form and reach the model-backed host.
+- **The scenario store takes no nested access.** EE-SIM's editor script (`tools/sim_editor.py`) panicked in
+  `sed_digest`: a condition's, effect's, object's or trigger's name was read (`with_condition`, ...) inside the
+  closure that borrowed its fields mutably (`with_condition_mut`). Each name is read before the borrow now.
+- **The fixture.** A model-backed screen's lists are reported from its `nav::Model` (`list` lines); `mselect` on the
+  campaign editor selects as `lselect` did (the list's hung event fires: the campaign list's `CE_SELECTED`) and the new
+  `medit` puts a number into an edit box (the old `editnum`).
