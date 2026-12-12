@@ -246,8 +246,12 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         hud::Action::Command { control, right_button, shift } => {
-            let ctl = direct::control(form, control);
-            crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
+            let Some((target, mut last)) = mailbox(|m| m.hud.command_input(control)) else { return };
+            let previous = last;
+            crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);
+            if last != previous {
+                mailbox(|m| m.hud.command_refused(control, last));
+            }
         }
         hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());

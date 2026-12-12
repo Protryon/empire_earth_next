@@ -7,9 +7,11 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts to the shims' `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
+use crate::iced_ui::hud_model::bind_command;
 use crate::screens::command_panel::*;
 use crate::screens::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::screens::main_group::*;
+use crate::screens::status_button::{CommandTarget, Research};
 use crate::screens::status_button_calls;
 use crate::screens::ui_ids::EEMainGameControl;
 
@@ -59,6 +61,7 @@ pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: 
         EE_SCREENS_MGR_OP_SET_COMMAND => {
             let button = c.mg_button(group, a as u32);
             status_button_calls::set_command(c, button, b as u32);
+            bind_command(a as u32, CommandTarget::Button(b as u32));
         }
         EE_SCREENS_MGR_OP_BEHAVIOR => {
             for k in [0, 1, 2, 5] {
@@ -221,6 +224,7 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, mut mem
         } else if entry.kind == EE_SCREENS_PANEL_STOP {
             let button = c.mg_button(group, EE_SCREENS_MGC_ACTION_BUTTON1);
             status_button_calls::set_command(c, button, 3);
+            bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Button(3));
             c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
         } else {
             let m = entry.research as usize;
@@ -230,6 +234,10 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, mut mem
             let technology = c.mg_research_tech(unit, m as i64);
             let (kind, id) = (c.mg_unit_class_type(unit), c.mg_unit_id(unit));
             status_button_calls::set_tech(c, button, technology, kind, id);
+            bind_command(
+                control,
+                CommandTarget::Research(Research { technology: technology as i32, unit_id: id, unit_type: kind }),
+            );
             c.mg_show(group, control);
             if c.sbt_node_hot_key(node) != 0 {
                 for how in [0, 2, 1] {

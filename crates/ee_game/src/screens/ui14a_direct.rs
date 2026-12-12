@@ -339,13 +339,18 @@ pub(crate) fn sbt_send_unload(rec: usize) {
 }
 pub(crate) fn sbt_send_research(rec: usize, shift: bool) {
     let b = call_button(rec);
-    let values = [V::integer(b.mUnitID as i64), V::integer(b.mTechnology as i64), V::integer(shift as i64)];
+    send_research(b.mUnitID, b.mTechnology, shift)
+}
+pub(crate) fn send_research(unit: u32, technology: i32, shift: bool) {
+    let values = [V::integer(unit as i64), V::integer(technology as i64), V::integer(shift as i64)];
     send(M::kMessageResearchTechnology, &values);
 }
 pub(crate) fn sbt_send_remove(rec: usize, shift: bool) {
     let b = call_button(rec);
-    let values =
-        [V::integer(b.mUnitID as i64), V::integer(b.mTechnology as i64), V::integer(0), V::integer(shift as i64)];
+    send_remove_research(b.mUnitID, b.mTechnology, shift)
+}
+pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
+    let values = [V::integer(unit as i64), V::integer(technology as i64), V::integer(0), V::integer(shift as i64)];
     send(M::kMessageRemoveTechnology, &values);
 }
 /// `gUnitClassTable[index]`.
@@ -802,7 +807,7 @@ pub(crate) fn uim_delete_error_data(data: usize) {
 // ---- the main game form's members on a call record of the form alone (`EEUIFMGFormCall(form)`)
 
 /// `f` over a new call record of `form` (its three strings empty).
-fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
+pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
     use crate::screens::hud_direct::EeScreensFormCallObjects;
     use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
     let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
@@ -922,8 +927,13 @@ fn can_produce(technology: i32, class: i32, count: i32, reason: *mut c_void) -> 
 }
 pub(crate) fn sbt_can_produce(rec: usize, count: i64) -> bool {
     let b = call_button(rec);
+    let research =
+        super::status_button::Research { unit_id: b.mUnitID, technology: b.mTechnology, unit_type: b.mUnitType };
+    can_produce_research(rec, research, count)
+}
+pub(crate) fn can_produce_research(rec: usize, research: super::status_button::Research, count: i64) -> bool {
     let reason = &mut fc(rec).text as *mut _ as *mut c_void;
-    can_produce(b.mTechnology, b.mUnitType as i32, count as i32, reason)
+    can_produce(research.technology, research.unit_type as i32, count as i32, reason)
 }
 pub(crate) fn sbt_can_produce_quiet(rec: usize) -> bool {
     let b = call_button(rec);
@@ -963,7 +973,10 @@ pub(crate) fn mg_node_available(node: usize) -> bool {
     tt::is_available(tt::live(node))
 }
 pub(crate) fn sbt_node(rec: usize) -> usize {
-    tt::handle_of(tt::get(current_tree(), call_button(rec).mTechnology))
+    research_node(call_button(rec).mTechnology)
+}
+pub(crate) fn research_node(technology: i32) -> usize {
+    tt::handle_of(tt::get(current_tree(), technology))
 }
 pub(crate) fn mf_node_load(rec: usize, technology: i64) {
     fc(rec).o.mNode = tt::get(current_tree(), technology as i32)
