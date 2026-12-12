@@ -109,18 +109,6 @@ fn digest(keys: &[Option<HotKeyRef>; 2]) -> isize {
     h.0 as isize
 }
 
-fn call_from_u32(call: u32) -> EeUiHotKeyCall {
-    match call {
-        3 => EeUiHotKeyCall::Release,
-        4 => EeUiHotKeyCall::SetEvent,
-        5 => EeUiHotKeyCall::SetModifier,
-        6 => EeUiHotKeyCall::SetKey,
-        7 => EeUiHotKeyCall::CountKeys,
-        8 => EeUiHotKeyCall::FireEvents,
-        _ => panic!("unexpected hotkey call {call}"),
-    }
-}
-
 fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isize {
     match call {
         90 => {
@@ -142,7 +130,23 @@ fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isi
         _ => {
             let (who, call) = if (50..90).contains(&call) { (1, call - 50) } else { (0, call) };
             let hk = keys[who].clone().expect("hotkey created");
-            return hk.call(call_from_u32(call), a, b);
+            match call {
+                3 => hk.release(),
+                4 => {
+                    let e = match a {
+                        0 => HotKeyEvent::DoublePressed,
+                        1 => HotKeyEvent::JustPressed,
+                        2 => HotKeyEvent::Pressed,
+                        _ => HotKeyEvent::JustUnpressed,
+                    };
+                    hk.set_event(e, b as usize);
+                }
+                5 => hk.set_modifier(a as u32, b as usize),
+                6 => hk.set_key(a as u32),
+                7 => hk.count_keys(),
+                8 => return hk.fire_events() as isize,
+                _ => panic!("unexpected hotkey call {call}"),
+            }
         }
     }
     0

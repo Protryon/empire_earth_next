@@ -8,6 +8,8 @@ use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use ee_base::input::hotkeyobj::hotkey;
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
@@ -86,15 +88,10 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
     (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as i32 as i32
 }
 
-/// The hot key's event `which` set (`SetDoublePressedEvent` 0, `SetJustPressedEvent` 1, `SetPressedEvent` 2,
-/// `SetJustUnpressedEvent` 3).
-fn hot_key(key: usize, which: isize, event: usize) {
-    hot_key_call(key, ee_base::input::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
-}
-
-/// The hot key's `call(a, b)`.
-fn hot_key_call(key: usize, call: ee_base::input::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
+fn hot_key(key: usize, which: HotKeyEvent, event: usize) {
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_event(which, event);
+    }
 }
 
 /// `gUIManager`.
@@ -188,9 +185,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
             // ---- the hot keys
             EE_SCREENS_SEFMX_NEW_HOT_KEY => return Some(out(i, direct::hot_key_new() as usize)),
-            EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], 1, p[1]),
-            EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], 2, p[2]),
-            EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], 3, p[2]),
+            EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], HotKeyEvent::JustPressed, p[1]),
+            EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], HotKeyEvent::Pressed, p[2]),
+            EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], HotKeyEvent::JustUnpressed, p[2]),
             EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY => {
                 direct::form_call(form, EeUiFormCall::AddHotKey, p[0] as isize, 0);
             }
@@ -492,7 +489,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // ---- the controls and hot keys
             EE_SCREENS_SEFMX_DELETE_CONTROL => Ffi.control_delete(p[0]),
             EE_SCREENS_SEFMX_HOT_KEY_KEY => {
-                hot_key_call(p[0], ee_base::input::hotkeyobj::EeUiHotKeyCall::SetKey, sefm_key(i[0]) as isize, 0)
+                if let Some(k) = hotkey(HotKey(p[0])) {
+                    k.set_key(sefm_key(i[0]));
+                }
             }
             EE_SCREENS_SEFMX_HOT_KEY_DELETE => Ffi.hot_key_delete(p[0]),
             EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS => {

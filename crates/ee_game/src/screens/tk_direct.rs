@@ -738,28 +738,32 @@ pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
-use ee_base::input::hotkeyobj::EeUiHotKeyCall as Hk;
+use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use ee_base::input::hotkeyobj::hotkey;
 
-fn hot_key_call(key: usize, call: Hk, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
-}
 pub(crate) fn mg_hot_key_always_fire(key: usize) {
-    if let Some(k) = ee_base::input::hotkeyobj::hotkey(ee_base::input::hotkey::HotKey(key)) {
+    if let Some(k) = hotkey(HotKey(key)) {
         k.set_always_fire(true);
     }
 }
 /// `SetModifier(kKeyShift, 0)`.
 pub(crate) fn mg_hot_key_shift(key: usize) {
-    hot_key_call(key, Hk::SetModifier, 225, 0);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_modifier(0xe1, 0);
+    }
 }
 pub(crate) fn mg_hot_key_delete(key: usize) {
     direct::hot_key_delete(key as Cpp);
 }
 pub(crate) fn mg_hot_key_pressed_event(key: usize, event: usize) {
-    hot_key_call(key, Hk::SetEvent, 1, event as isize);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_event(HotKeyEvent::JustPressed, event);
+    }
 }
 pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
-    hot_key_call(key, Hk::SetEvent, 3, event as isize);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_event(HotKeyEvent::JustUnpressed, event);
+    }
 }
 
 // ---- the backgrounds (their toolkit records), the fonts (their ee_render objects behind the reference count)

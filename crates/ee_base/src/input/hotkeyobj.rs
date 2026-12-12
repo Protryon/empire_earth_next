@@ -55,10 +55,6 @@ pub fn display_name(handle: HotKey) -> Vec<u8> {
     super::ffi::shortcut_name(modifiers, key)
 }
 
-pub fn hotkey_call(handle: HotKey, call: EeUiHotKeyCall, a: isize, b: isize) -> isize {
-    hotkey(handle).map_or(0, |hk| hk.call(call, a, b))
-}
-
 #[derive(Debug, Default)]
 struct HotKeyState {
     key: usize,
@@ -83,28 +79,6 @@ pub struct EeUiHotKey {
 
 /// Shared handle to an [`EeUiHotKey`].
 pub type HotKeyRef = Arc<EeUiHotKey>;
-
-/// The inward calls (legacy op dispatcher, being migrated to typed methods on [`EeUiHotKey`]).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeUiHotKeyCall {
-    /// The default constructor's state.
-    Init = 1,
-    /// The copy constructor `UIHotKey(form b, *(record a))`.
-    Copy = 2,
-    /// The destructor: the four events released.
-    Release = 3,
-    /// `Set*Event(b)`: a 0 double-pressed, 1 just-pressed, 2 pressed, 3 just-unpressed (`HotKeyEvent`).
-    SetEvent = 4,
-    /// `SetModifier(a, slot b)`.
-    SetModifier = 5,
-    /// `SetKey(a)`.
-    SetKey = 6,
-    /// `CalculateKeyCount()`.
-    CountKeys = 7,
-    /// `FireEvents()`.
-    FireEvents = 8,
-}
 
 impl EeUiHotKey {
     fn lock(&self) -> std::sync::MutexGuard<'_, HotKeyState> {
@@ -268,29 +242,6 @@ impl EeUiHotKey {
             r.enabled,
             r.always_fire,
         )
-    }
-
-    /// One method ([`EeUiHotKeyCall`]).
-    pub fn call(&self, call: EeUiHotKeyCall, a: isize, b: isize) -> isize {
-        use EeUiHotKeyCall as C;
-        match call {
-            C::Init | C::Copy => unreachable!("use EeUiHotKey::create / create_copy"),
-            C::Release => self.release(),
-            C::SetEvent => {
-                let e = match a {
-                    0 => HotKeyEvent::DoublePressed,
-                    1 => HotKeyEvent::JustPressed,
-                    2 => HotKeyEvent::Pressed,
-                    _ => HotKeyEvent::JustUnpressed,
-                };
-                self.set_event(e, b as usize);
-            }
-            C::SetModifier => self.set_modifier(a as u32, b as usize),
-            C::SetKey => self.set_key(a as u32),
-            C::CountKeys => self.count_keys(),
-            C::FireEvents => return self.fire_events() as isize,
-        }
-        0
     }
 }
 
