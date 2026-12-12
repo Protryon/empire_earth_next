@@ -24,7 +24,7 @@ pub mod users;
 mod documents;
 mod usernames;
 use super::won::browser;
-use super::won::chat::{parse_chat_commands, whisper_prefix, with_history, ChatInput, Recall};
+use super::won::chat::{parse_chat_commands, with_history, ChatInput, Recall};
 pub use super::won::chat::{parse_chat_input, whisper_commands, ParsedChat};
 pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
@@ -752,6 +752,14 @@ pub struct WonPlayerRow {
 }
 
 impl WonPlayerRow {
+    fn whisper_target(&self) -> WhisperTarget {
+        WhisperTarget {
+            id: ee_won_lobby::lanview::ClientId(self.id),
+            user_id: self.options.user_id,
+            name: self.name.clone(),
+        }
+    }
+
     /// The player's marks in `texts`' words (moderator, friend, muted, ignored), each in brackets.
     pub fn badges(&self, texts: &Texts) -> String {
         [
@@ -1062,6 +1070,12 @@ impl Default for WonInternetSnapshot {
 }
 
 impl WonInternetSnapshot {
+    fn named_peer(&self, name: &str) -> Option<WhisperTarget> {
+        let mut peers = self.players.iter().filter(|p| p.name.eq_ignore_ascii_case(name));
+        let peer = peers.next()?;
+        (!peer.is_local && peers.next().is_none()).then(|| peer.whisper_target())
+    }
+
     /// Builds a [`WonInternetSnapshot`] by querying `host`.
     pub fn read(host: &mut impl WonInternetHost) -> Self {
         let is_logged_in = host.is_logged_in();
@@ -1279,7 +1293,7 @@ pub enum WonInternetAction {
     SendRoomChat(String),
     ClearChat,
     ChatCommand(String),
-    SendWhisper { target: String, text: String },
+    SendWhisper { target: WhisperTarget, text: String },
     Reply { target: WhisperTarget, text: String },
     Friend(InternetFriendAction),
     PlayerMenu { target: users::Target, command: ee_won_lobby::lanview::PlayerCommand },
@@ -2124,8 +2138,8 @@ impl WonRootScreen {
             Message::PrepareWhisperSelected => {
                 if let Some(p) = self.selected_player() {
                     if !p.is_local {
-                        let draft = whisper_prefix(&self.snapshot.texts.whisper_commands, &p.name);
-                        self.chat_input.edit(draft);
+                        let peer = p.whisper_target();
+                        self.chat_input.prepare_whisper(&self.snapshot.texts.whisper_commands, peer);
                     }
                 }
                 Vec::new()
@@ -2219,6 +2233,7 @@ impl WonRootScreen {
                     &t.whisper_commands,
                     &t.reply_commands,
                     self.snapshot.reply_target.as_ref(),
+                    |name| self.snapshot.named_peer(name),
                 );
                 Vec::new()
             }
@@ -2232,7 +2247,7 @@ impl WonRootScreen {
                 ) else {
                     return Vec::new();
                 };
-                if !matches!(parsed, ParsedChat::Reply(_)) {
+                if matches!(parsed, ParsedChat::Room(_) | ParsedChat::Clear) {
                     self.chat_input.submit();
                 }
                 let sender = self.snapshot.texts.user_name(&self.snapshot.username).to_owned();
@@ -2268,10 +2283,14 @@ impl WonRootScreen {
                         vec![WonInternetAction::SendRoomChat(text)]
                     }
                     ParsedChat::Whisper { target, text } => {
+                        let Some(target) = self.snapshot.named_peer(&target) else { return Vec::new() };
+                        if !self.chat_input.submit_whisper(&target) {
+                            return Vec::new();
+                        }
                         self.snapshot.chat.push(WonChatEntry {
                             timestamp: String::new(),
                             sender,
-                            recipient: Some(target.clone()),
+                            recipient: Some(target.name.clone()),
                             text: text.clone(),
                             channel: ChatChannel::Whisper,
                         });

@@ -721,7 +721,7 @@ fn whisper_preserves_the_full_selected_name_and_rejects_incomplete_commands() {
     s.update(Message::ChatInputChanged(format!("{}hello", s.chat_input())));
     assert_eq!(
         s.update(Message::SendChat),
-        [WonInternetAction::SendWhisper { target: r#"Jules "Le Grand""#.into(), text: "hello".into() }]
+        [WonInternetAction::SendWhisper { target: s.snapshot.players[1].whisper_target(), text: "hello".into() }]
     );
     for line in ["/d", "/dire name", r#"/D "Jules César"hi"#, r#"/d "Jules César hi"#, r#"/d "" hi"#] {
         s.update(Message::ChatInputChanged(line.into()));
@@ -732,6 +732,33 @@ fn whisper_preserves_the_full_selected_name_and_rejects_incomplete_commands() {
         parse_chat_input(r#"/W "Jules César"   salut"#, ""),
         Some(ParsedChat::Whisper { target: "Jules César".into(), text: "salut".into() })
     );
+}
+
+#[test]
+fn selected_and_recalled_whispers_never_follow_a_reused_player_name() {
+    let mut snapshot = sample_lobby_snapshot(false);
+    let mut screen = WonRootScreen::new(Assets::synthetic(), snapshot.clone());
+    screen.update(Message::SelectPlayer((&snapshot.players[1]).into()));
+    screen.update(Message::PrepareWhisperSelected);
+    let line = "/w Hannibal hello";
+    screen.update(Message::ChatInputChanged(line.into()));
+    snapshot.players[1].options.user_id += 1;
+    screen.refresh_snapshot(snapshot.clone());
+    let count = screen.snapshot.chat.len();
+    assert!(screen.update(Message::SendChat).is_empty());
+    assert_eq!(screen.chat_input(), line);
+    assert_eq!(screen.snapshot.chat.len(), count);
+    snapshot.players[1].options.user_id -= 1;
+    screen.refresh_snapshot(snapshot.clone());
+    assert!(matches!(screen.update(Message::SendChat).as_slice(), [Action::SendWhisper { .. }]));
+    screen.update(Message::RecallChat(Recall::Older));
+    snapshot.players[1].id += 10;
+    screen.refresh_snapshot(snapshot.clone());
+    assert!(screen.update(Message::SendChat).is_empty());
+    snapshot.players.remove(1);
+    screen.refresh_snapshot(snapshot);
+    assert!(screen.update(Message::SendChat).is_empty());
+    assert_eq!(screen.chat_input(), line);
 }
 
 #[test]
@@ -773,7 +800,10 @@ fn multi_channel_chat_and_whisper_routing() {
     s.update(Message::ChatInputChanged("/w Hannibal see you in room 2".into()));
     assert_eq!(
         s.update(Message::SendChat),
-        vec![WonInternetAction::SendWhisper { target: "Hannibal".into(), text: "see you in room 2".into() }]
+        vec![WonInternetAction::SendWhisper {
+            target: s.snapshot.players[1].whisper_target(),
+            text: "see you in room 2".into()
+        }]
     );
     assert_eq!(s.snapshot().chat.last().unwrap().channel, ChatChannel::Whisper);
 }

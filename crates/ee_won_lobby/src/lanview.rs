@@ -1224,10 +1224,10 @@ pub fn internet_chat_lines() -> Vec<InternetChatLine> {
 }
 
 /// The target may have left since the input was composed. Never turn a failed whisper into room chat.
-pub fn internet_send_chat(text: &str, target: Option<&str>) {
+pub fn internet_send_chat(text: &str, target: Option<&WhisperTarget>) {
     let Some(route) = internet_route() else { return };
-    let recipient = if let Some(name) = target {
-        let Some(id) = whisper_recipient(&internet_players(), name) else { return };
+    let recipient = if let Some(peer) = target {
+        let Some(id) = whisper_recipient(&internet_players(), peer) else { return };
         Some(id.0)
     } else {
         None
@@ -1235,10 +1235,15 @@ pub fn internet_send_chat(text: &str, target: Option<&str>) {
     route.send_chat_line(text, recipient);
 }
 
-fn whisper_recipient(players: &[InternetPlayer], name: &str) -> Option<ClientId> {
-    let mut matches = players.iter().filter(|p| p.name.eq_ignore_ascii_case(name));
+fn whisper_recipient(players: &[InternetPlayer], target: &WhisperTarget) -> Option<ClientId> {
+    let mut matches = players.iter().filter(|p| p.name.eq_ignore_ascii_case(&target.name));
     let player = matches.next()?;
-    (!player.is_me && matches.next().is_none() && !name.trim().is_empty()).then_some(player.id)
+    (!player.is_me
+        && matches.next().is_none()
+        && !target.name.trim().is_empty()
+        && player.id == target.id
+        && player.options.user_id == target.user_id)
+        .then_some(player.id)
 }
 
 /// Logs out of the Internet routing server and returns to the login screen.
@@ -2542,7 +2547,7 @@ mod tests {
         assert!(internet_players().is_empty());
         assert!(internet_chat_lines().is_empty());
         internet_send_chat("test", None);
-        internet_send_chat("test", Some("someone"));
+        internet_send_chat("test", Some(&WhisperTarget { id: ClientId(7), user_id: 42, name: "someone".into() }));
     }
 
     #[test]
@@ -2557,12 +2562,15 @@ mod tests {
             muted: false,
             moderator: false,
         }];
-        assert_eq!(whisper_recipient(&players, "alice"), Some(ClientId(0x4007)));
-        assert_eq!(whisper_recipient(&players, "Al"), None);
+        let target = WhisperTarget { id: ClientId(0x4007), user_id: 0, name: "alice".into() };
+        assert_eq!(whisper_recipient(&players, &target), Some(ClientId(0x4007)));
+        assert_eq!(whisper_recipient(&players, &WhisperTarget { name: "Al".into(), ..target.clone() }), None);
+        assert_eq!(whisper_recipient(&players, &WhisperTarget { user_id: 1, ..target.clone() }), None);
+        assert_eq!(whisper_recipient(&players, &WhisperTarget { id: ClientId(0x4008), ..target.clone() }), None);
         players[0].is_me = true;
-        assert_eq!(whisper_recipient(&players, "Alice"), None);
+        assert_eq!(whisper_recipient(&players, &target), None);
         players.push(InternetPlayer { id: ClientId(0x4008), is_me: false, ..players[0].clone() });
-        assert_eq!(whisper_recipient(&players, "alice"), None);
+        assert_eq!(whisper_recipient(&players, &target), None);
     }
 
     #[test]

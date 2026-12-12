@@ -876,6 +876,12 @@ impl Snapshot {
         })
     }
 
+    fn named_peer(&self, name: &str) -> Option<&WhisperTarget> {
+        let mut peers = self.chat_peers.iter().filter(|peer| peer.name.eq_ignore_ascii_case(name));
+        let peer = peers.next()?;
+        peers.next().is_none().then_some(peer)
+    }
+
     fn reply_target(&self) -> Option<&WhisperTarget> {
         self.chat
             .iter()
@@ -1248,7 +1254,9 @@ impl WonStagingScreen {
     fn edit_chat(&mut self, value: String, team: bool) {
         let t = &self.snapshot.texts;
         let input = if team { &mut self.team_chat_input } else { &mut self.chat_input };
-        input.edit_message(value, &t.whisper_commands, &t.reply_commands, self.snapshot.reply_target());
+        input.edit_message(value, &t.whisper_commands, &t.reply_commands, self.snapshot.reply_target(), |name| {
+            self.snapshot.named_peer(name).cloned()
+        });
     }
 
     fn submit_chat(&mut self, team: bool) -> Vec<Action> {
@@ -1260,9 +1268,10 @@ impl WonStagingScreen {
         };
         let action = match parsed {
             ParsedChat::Whisper { target, text } => {
-                let mut peers = self.snapshot.chat_peers.iter().filter(|peer| peer.name.eq_ignore_ascii_case(&target));
-                let (Some(peer), None) = (peers.next(), peers.next()) else { return Vec::new() };
-                input.submit();
+                let Some(peer) = self.snapshot.named_peer(&target) else { return Vec::new() };
+                if !input.submit_whisper(peer) {
+                    return Vec::new();
+                }
                 Action::SendWhisper { target: peer.clone(), text }
             }
             ParsedChat::Clear => {

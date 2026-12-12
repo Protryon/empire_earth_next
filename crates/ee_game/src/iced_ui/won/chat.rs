@@ -33,11 +33,20 @@ pub fn whisper_prefix(aliases: &str, name: &str) -> String {
 }
 
 pub fn parse_chat_commands(raw: &str, whisper: &str, reply: &str, clear: &str) -> Option<ParsedChat> {
+    match parse_draft(raw, whisper, reply, clear)? {
+        ParsedChat::Whisper { text, .. } if text.is_empty() => None,
+        message => Some(message),
+    }
+}
+
+// A trailing space completes a recipient even before a message is present.
+// That lets the draft retain its identity when the user erases the body.
+fn parse_draft(raw: &str, whisper: &str, reply: &str, clear: &str) -> Option<ParsedChat> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let Some(command) = trimmed.strip_prefix('/') else { return Some(ParsedChat::Room(trimmed.to_owned())) };
+    let Some(command) = raw.trim_start().strip_prefix('/') else { return Some(ParsedChat::Room(trimmed.to_owned())) };
     let (name, rest) = command.split_once(char::is_whitespace).unwrap_or((command, ""));
     if ["r", "reply"]
         .into_iter()
@@ -76,7 +85,7 @@ pub fn parse_chat_commands(raw: &str, whisper: &str, reply: &str, clear: &str) -
         (target.to_owned(), msg)
     };
     let msg = msg.trim();
-    if target.trim().is_empty() || msg.is_empty() {
+    if target.trim().is_empty() {
         return None;
     }
     Some(ParsedChat::Whisper { target, text: msg.to_owned() })
@@ -88,12 +97,18 @@ pub enum Recall {
     Newer,
 }
 
+#[derive(Clone, Default)]
+struct Line {
+    text: String,
+    target: Option<WhisperTarget>,
+}
+
 #[derive(Default)]
 pub struct ChatInput {
     pub value: String,
-    reply_draft: Option<WhisperTarget>,
-    sent: VecDeque<String>,
-    browsing: Option<(usize, String)>,
+    target: Option<WhisperTarget>,
+    sent: VecDeque<Line>,
+    browsing: Option<(usize, Line)>,
 }
 
 impl ChatInput {
@@ -102,18 +117,49 @@ impl ChatInput {
         self.browsing = None;
     }
 
-    /// Bind /r at the start of the edit, so incoming chat cannot redirect a draft.
-    pub fn edit_message(&mut self, value: String, whisper: &str, reply: &str, peer: Option<&WhisperTarget>) {
-        let is_reply =
-            |value: &str| matches!(parse_chat_commands(value, whisper, reply, ""), Some(ParsedChat::Reply(_)));
-        if is_reply(&value) && !is_reply(&self.value) {
-            self.reply_draft = peer.cloned();
+    pub fn prepare_whisper(&mut self, aliases: &str, target: WhisperTarget) {
+        self.edit(whisper_prefix(aliases, &target.name));
+        self.target = Some(target);
+    }
+
+    pub fn submit_whisper(&mut self, peer: &WhisperTarget) -> bool {
+        if self.target.as_ref().is_some_and(|prior| prior != peer) {
+            return false;
+        }
+        self.target = Some(peer.clone());
+        self.submit();
+        true
+    }
+
+    /// Bind a draft once the recipient is known. Later roster and chat
+    /// updates cannot redirect the draft or a recalled command.
+    pub fn edit_message(
+        &mut self,
+        value: String,
+        whisper: &str,
+        reply: &str,
+        peer: Option<&WhisperTarget>,
+        lookup: impl FnOnce(&str) -> Option<WhisperTarget>,
+    ) {
+        let parse = |line: &str| parse_draft(line, whisper, reply, "");
+        match parse(&value) {
+            Some(ParsedChat::Reply(_)) => {
+                if !matches!(parse(&self.value), Some(ParsedChat::Reply(_))) {
+                    self.target = peer.cloned();
+                }
+            }
+            Some(ParsedChat::Whisper { target, .. }) => {
+                if self.target.as_ref().is_none_or(|prior| !prior.name.eq_ignore_ascii_case(&target)) {
+                    self.target = lookup(&target);
+                }
+            }
+            _ => self.target = None,
         }
         self.edit(value);
     }
 
     pub fn reply(&mut self, aliases: &str, peer: Option<&WhisperTarget>, text: &str) -> Option<WhisperTarget> {
-        let target = self.reply_draft.clone().filter(|t| peer == Some(t))?;
+        let target = self.target.clone().filter(|t| peer == Some(t))?;
         let prefix = whisper_prefix(aliases, &target.name);
         if text.is_empty() {
             self.edit(prefix);
@@ -126,12 +172,16 @@ impl ChatInput {
     }
 
     pub fn submit(&mut self) {
-        self.reply_draft = None;
         self.browsing = None;
         if self.sent.len() == 100 {
             self.sent.pop_front();
         }
-        self.sent.push_back(std::mem::take(&mut self.value));
+        let line = self.take_line();
+        self.sent.push_back(line);
+    }
+
+    fn take_line(&mut self) -> Line {
+        Line { text: std::mem::take(&mut self.value), target: self.target.take() }
     }
 
     pub fn recall(&mut self, direction: Recall) {
@@ -141,17 +191,19 @@ impl ChatInput {
         let (index, draft) = match self.browsing.take() {
             Some(state) => state,
             None if direction == Recall::Newer => return,
-            None => (self.sent.len(), std::mem::take(&mut self.value)),
+            None => (self.sent.len(), self.take_line()),
         };
         let next = match direction {
             Recall::Older => index.saturating_sub(1),
             Recall::Newer => index + 1,
         };
         if let Some(line) = self.sent.get(next) {
-            self.value.clone_from(line);
+            self.value.clone_from(&line.text);
+            self.target.clone_from(&line.target);
             self.browsing = Some((next, draft));
         } else {
-            self.value = draft;
+            self.value = draft.text;
+            self.target = draft.target;
         }
     }
 }
@@ -169,6 +221,20 @@ pub fn with_history<'a, M: Clone + 'a, R: ee_iced::UiRenderer + 'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_whisper_binds_at_the_delimiter_even_after_erasing_the_body() {
+        let mut field = ChatInput::default();
+        let original = WhisperTarget { id: ee_won_lobby::lanview::ClientId(7), user_id: 22, name: "Mara".into() };
+        let replacement = WhisperTarget { user_id: 33, ..original.clone() };
+        field.edit_message("/tell Mara ".into(), "w", "", None, |_| Some(original.clone()));
+        assert!(parse_chat_input(&field.value, "w").is_none());
+        for value in ["/tell Mara text", "/tell Mara ", "/tell Mara new text"] {
+            field.edit_message(value.into(), "w", "", None, |_| Some(replacement.clone()));
+        }
+        assert!(!field.submit_whisper(&replacement));
+        assert!(field.submit_whisper(&original));
+    }
 
     #[test]
     fn recall_stops_at_one_hundred_lines_and_restores_the_unsent_draft() {

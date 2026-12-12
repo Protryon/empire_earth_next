@@ -1032,6 +1032,16 @@ fn private_commands_from_either_staging_field_never_broadcast() {
         assert_eq!(s.update(Message::SendChat), [Action::SendWhisper { target: peer.clone(), text: "private".into() }]);
         s.update(Message::RecallChat(Recall::Older));
         assert_eq!(s.chat_input(), "/dire \"Jules César\" private");
+        let mut replacement = snap.clone();
+        replacement.chat_peers[0].user_id += 1;
+        s.update(Message::TeamChatInputChanged("/w Scipio draft".into()));
+        replacement.chat_peers[1].id = ee_won_lobby::lanview::ClientId(0x400f);
+        s.refresh_snapshot(replacement);
+        assert!(s.update(Message::SendTeamChat).is_empty());
+        assert_eq!(s.team_chat_input(), "/w Scipio draft");
+        assert!(s.update(Message::SendChat).is_empty());
+        assert_eq!(s.chat_input(), "/dire \"Jules César\" private");
+        s.refresh_snapshot(snap.clone());
         s.update(Message::TeamChatInputChanged("/r secret".into()));
         snap.chat.push(incoming(&other));
         s.refresh_snapshot(snap.clone());
