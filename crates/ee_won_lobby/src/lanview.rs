@@ -6,7 +6,7 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
-pub use account::{submit_account, AccountRequest};
+pub use account::{submit_account, AccountHelp, AccountRequest};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;

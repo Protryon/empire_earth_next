@@ -1272,3 +1272,28 @@ fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
     screen.refresh_snapshot(lobby);
     assert_eq!(screen.lobby_modal(), &LobbyModal::None);
 }
+
+#[test]
+fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
+    theme::load_test_fonts();
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
+    for (key, kind, value) in [
+        ("won_login_lost_username", AccountHelp::Username, "a@example.org"),
+        ("won_login_lost_password", AccountHelp::Password, "Example"),
+    ] {
+        let open = Message::OpenAccountHelp(kind);
+        assert_eq!(click_key(&s, SIZE_1024, key), [open.clone()]);
+        assert_eq!(s.update(open), [WonInternetAction::OpenAccountHelp(kind)]);
+        assert!(click_key(&s, SIZE_1024, "won_account_help_submit").is_empty());
+        s.update(Message::HelpInputChanged(kind, "a".into()));
+        assert!(s.update(Message::SubmitHelp(kind)).is_empty());
+        s.update(Message::HelpInputChanged(kind, value.into()));
+        assert_eq!(click_key(&s, SIZE_1024, "won_account_help_submit"), [Message::SubmitHelp(kind)]);
+        assert_eq!(s.update(Message::SubmitHelp(kind)), [WonInternetAction::RequestHelp(kind, value.into())]);
+        assert!(s.update(Message::SubmitHelp(kind)).is_empty());
+        assert_eq!(s.update(Message::OpenRootOverview), [WonInternetAction::SelectRootTab(RootTab::Internet)]);
+        assert_eq!(s.sub_view(), WonSubView::Login);
+        s.update(Message::HelpInputChanged(kind, value.into()));
+        assert!(s.update(Message::SubmitHelp(kind)).is_empty());
+    }
+}

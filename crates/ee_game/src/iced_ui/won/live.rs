@@ -238,10 +238,14 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
         if ee_won_lobby::lanview::on_internet_screen() {
             Some(won_internet::WonSubView::InternetLobby)
-        } else if ee_won_lobby::lanview::internet_on_create_account() {
-            Some(won_internet::WonSubView::CreateAccount)
         } else {
-            Some(won_internet::WonSubView::Login)
+            use ee_won_lobby::{gameprv::LoginPage, lanview::AccountHelp};
+            Some(match ee_won_lobby::gameprv::login_page() {
+                LoginPage::Announcements => won_internet::WonSubView::Login,
+                LoginPage::CreateAccount => won_internet::WonSubView::CreateAccount,
+                LoginPage::LostPassword => won_internet::WonSubView::AccountHelp(AccountHelp::Password),
+                LoginPage::LostUsername => won_internet::WonSubView::AccountHelp(AccountHelp::Username),
+            })
         }
     }
 }
@@ -366,6 +370,10 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         }
         won_internet::Action::OpenOptions => {
             ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options)
+        }
+        won_internet::Action::OpenAccountHelp(kind) => kind.open(),
+        won_internet::Action::RequestHelp(kind, input) => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Help(kind, &input));
         }
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
