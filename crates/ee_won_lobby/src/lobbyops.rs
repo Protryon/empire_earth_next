@@ -171,12 +171,10 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
     if !ee_won_net::cppnet::bound() {
         return None;
     }
-    use crate::dlglogic::EeWonDlgLogicCall as DC;
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
-    use crate::lobbyprv::{dlg_call, logic_call, run_with_status, staging_call, Logic as L};
+    use crate::lobbyprv::{logic_call, staging_call, Logic as L};
     use crate::logics::EeWonLogicCall as LC;
     use crate::netdisp::EeWonNetDispCall as NC;
-    use crate::resource::string_slot;
     use crate::stagingobj::EeWonStagingCall as SC;
     if let Some(r) = crate::modelobj::game_lobby_op(op, a as isize, b as isize, c) {
         return Some(r);
@@ -213,35 +211,6 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
             let rows = if op == Op::MessageBoxRows { c } else { crate::lobbyhost::lobby_text(c) };
             begin_message_box(rows, Box::new(|| {}));
             return Some(0);
-        }
-        Op::YesNo => {
-            let rows = crate::lobbyhost::lobby_text(c);
-            let (title, details) =
-                (string_slot((rows & 0xffff) as usize), string_slot(((rows >> 16) & 0xffff) as usize));
-            let _dialog = crate::lanview::push_dialog_rows(
-                crate::lanview::LobbyDialogKind::YesNo,
-                (rows & 0xffff) as usize,
-                ((rows >> 16) & 0xffff) as usize,
-            );
-            return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
-        }
-        Op::RunOpWithStatusMode => {
-            let (title_row, details_row) = (c & 0xffff, (c >> 16) & 0xffff);
-            let _dialog = crate::lanview::push_dialog_rows(
-                crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
-                title_row as usize,
-                details_row as usize,
-            );
-            return run_with_status(a as isize, title_row, details_row, d, 500);
-        }
-        Op::RunOpWithStatusRows => {
-            let (title_row, details_row) = (c & 0xffff, (c >> 16) & 0xffff);
-            let _dialog = crate::lanview::push_dialog_rows(
-                crate::lanview::LobbyDialogKind::StatusWait { cancelable: true },
-                title_row as usize,
-                details_row as usize,
-            );
-            return run_with_status(a as isize, title_row, details_row, 1, 0);
         }
         Op::KillPings => return logic_call(L::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
         // `LobbyPingGame(g, false)`, `LobbyPingGame(g, true)`, `LobbyQueryGameDetails(g)`: PingGame(g, details, force)

@@ -645,7 +645,6 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         // `((Container*)a)->AddChild(b)`, `RemoveChild(b)`
         O::AddChild => zero(container(a)?.call(EeWonCtCall::AddChild, b, 0, 0)),
         O::RemoveChild => zero(kcall(a, K::RemoveChild, b, 0)),
-        O::RootWindowOf => kcall(a, K::RootWindow, 0, 0),
         O::LobbySuspended => {
             (crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize
         }

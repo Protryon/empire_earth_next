@@ -12,6 +12,7 @@
 //! - OkCancelSetText: the OK/Cancel or Yes/No button texts (the host's two-pointer local) on the OK/Cancel dialog.
 
 use crate::dlglogic::EeWonDlgLogicOp as Op;
+#[cfg(test)]
 use crate::resource::EeWonLobbyRes as R;
 
 /// The calls out: a DialogLogic op to the host the logic was made with.
@@ -27,6 +28,8 @@ pub(crate) fn game_dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: O
 
 /// The op answered here (`None`: the host's).
 pub(crate) fn dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -> Option<isize> {
+    #[cfg(not(test))]
+    let _ = (c, d);
     let on = |op: Op, x: isize| out(op, x, 0, 0, 0);
     let r = match op {
         // `if (GetDefaultWindowManager() == NULL) return -1; return GetDefaultWindowManager()->GetPopups..() ? 1 : 0`
@@ -66,6 +69,7 @@ pub(crate) fn dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -
             0
         }
         // `GUIString aStatus = GetWONStatusString(b); a->SetStatus(aStatus, false)`
+        #[cfg(test)]
         Op::StatusSetStatus => {
             on(Op::StatusTextOf, b);
             on(Op::StatusSetHeldText, a);
@@ -73,6 +77,7 @@ pub(crate) fn dlg_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out) -
             0
         }
         // `const GUIString* aButtons[2] = {&(Yes or OK), &(No or Cancel)}; a->SetText(b, c, aButtons)`
+        #[cfg(test)]
         Op::OkCancelSetText => {
             let (first, second) = if d != 0 {
                 (R::LobbyGlobal_Yes_String, R::LobbyGlobal_No_String)

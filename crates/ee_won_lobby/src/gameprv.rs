@@ -9,7 +9,7 @@ use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 
 use crate::chatobj;
-use crate::dlglogic::{ee_won_dlglogic_new, EeWonDlgLogicCall};
+use crate::dlglogic::ee_won_dlglogic_new;
 use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
@@ -1253,11 +1253,6 @@ pub(crate) fn ee_won_lobby_play_sound(sound: *mut c_void) {
     }
 }
 
-/// `LobbyDoDialog(dialog)`.
-pub(crate) fn ee_won_lobby_do_dialog(dialog: *mut c_void) -> i32 {
-    lobbyprv::dlg_call(EeWonDlgLogicCall::DoDialog, dialog as isize, 0, 0).map_or(-1, |r| r as i32)
-}
-
 /// `LobbyDoErrorDialog(title, status)` uses the title resource row and the status text,
 /// copied to the model before its temporary status text is released.
 pub(crate) fn show_lobby_error(title_row: usize, status: i32) {
@@ -1752,7 +1747,6 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
                 crate::widgets::font_string_width(ee_won_gui::platfont::made_plat_font(font).as_ref(), data)
             }
         }
-        O::DoDialog => ee_won_lobby_do_dialog(dialog as *mut c_void) as isize,
         O::EndDialog => {
             let wm = gamewin::ee_won_wm_default() as isize;
             if let Some(w) = gamewin::made::wm_obj(wm) {
@@ -1767,36 +1761,11 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
 /// `DialogLogicHost` ops answered in Rust (`dlglogic.rs::op` delegates here).
 pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::dlglogic::EeWonDlgLogicOp as O;
-    use crate::lobbydlg::EeWonLobbyDlgKind as DK;
     use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
     if !compobj::is_real_game() {
         return None;
     }
     Some(match op {
-        O::FindOkCancel | O::FindStatus => {
-            let (kind, name, line) = if op == O::FindStatus {
-                (DK::Status, c"StatusDialog", 49)
-            } else {
-                (DK::OkCancel, c"OkCancelDialog", 48)
-            };
-            let d = ee_won_gui::compcfg::game_child_component(a, name.to_bytes());
-            let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
-            if r.is_none_or(|dlg| dlg.kind() != kind) {
-                ee_won_gui::compcfg::raise_missing(name.to_bytes(), c"DialogLogic.cpp", line);
-                return Some(0);
-            }
-            if !d.is_null() {
-                rc(true, d as isize);
-            }
-            d as isize
-        }
-        O::EndDialog => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            if let Some(w) = gamewin::made::wm_obj(wm) {
-                w.call(EeWonWmCall::EndDialog, -1, 0, a, 0);
-            }
-            0
-        }
         O::LobbyRoot => lobby_container() as isize,
         O::RootWindow => ee_won_lobby_root_window() as isize,
         O::WindowClose => {
@@ -1898,10 +1867,6 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
             if let Some(p) = gamewin::parts(a) {
                 crate::widgets::kcall(p.root, EeWonCompCall::SetColorScheme, ee_won_lobby_color_scheme() as isize, 0);
             }
-            0
-        }
-        O::InvalidateRect => {
-            crate::widgets::kcall(a, EeWonCompCall::InvalidateRect, b, 0);
             0
         }
         _ => return None,
