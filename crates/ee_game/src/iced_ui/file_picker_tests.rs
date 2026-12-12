@@ -6,8 +6,8 @@ use super::*;
 use crate::iced_ui::nav::GameState;
 use crate::screens::factories::EE_SCREENS_CPP_CANCEL_LOAD;
 use crate::screens::save_load::{
-    save_load_event_for, scenario_load_event_for, sp_load_event_for, EE_SCREENS_GAME_IN_EDITOR,
-    EE_SCREENS_GAME_SCREEN_ACTIVE, EE_SCREENS_SL_LOAD_GAME, EE_SCREENS_SL_LOAD_SCENARIO,
+    save_load_event_for, scenario_load_event_for, sp_load_event_for, EE_SCREENS_SL_LOAD_GAME,
+    EE_SCREENS_SL_LOAD_SCENARIO,
 };
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -15,46 +15,6 @@ use iced_test::simulator::Simulator;
 type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
-
-struct FakeSaveLoadHost {
-    files: Vec<String>,
-    selected: Option<u32>,
-    in_editor: bool,
-    screen_active: bool,
-    /// the title its opener set on the form's label
-    title: Vec<u8>,
-}
-
-impl SaveLoadHost for FakeSaveLoadHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-        match op {
-            EE_SCREENS_OP_FORM_LIST_COUNT => self.files.len() as u32,
-            EE_SCREENS_OP_FORM_LIST_SELECTED => self.selected.unwrap_or(u32::MAX),
-            EE_SCREENS_GAME_IN_EDITOR => u32::from(self.in_editor),
-            EE_SCREENS_GAME_SCREEN_ACTIVE => u32::from(self.screen_active),
-            _ => 0,
-        }
-    }
-
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
-        if which == EE_SCREENS_TEXT_FORM_LIST_DATA {
-            let line = (arg & 0xffff) as usize;
-            return self.files.get(line).map(|s| s.as_bytes().to_vec()).unwrap_or_default();
-        }
-        if which == EE_SCREENS_TEXT_FORM_LABEL {
-            return self.title.clone();
-        }
-        Vec::new()
-    }
-
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
-        0
-    }
-
-    fn string(&mut self, id: u32) -> Vec<u8> {
-        format!("S{id}").into_bytes()
-    }
-}
 
 fn load_game_snapshot(selected: Option<usize>) -> Snapshot {
     Snapshot {
@@ -164,15 +124,18 @@ fn selecting_file_updates_selection_and_second_click_loads() {
 }
 
 #[test]
-fn snapshot_reads_strings_files_and_selection_from_host() {
-    let mut host = FakeSaveLoadHost {
-        files: vec!["Alpha".into(), "Beta".into()],
-        selected: Some(1),
-        in_editor: false,
-        screen_active: true,
-        title: Vec::new(),
+fn snapshot_reads_strings_files_and_selection_from_model() {
+    let mut model = crate::iced_ui::nav::Model::default();
+    let read = |kind, model: &crate::iced_ui::nav::Model| {
+        let mut snap = Snapshot::localized(kind, |id| format!("S{id}"));
+        snap.read_model(kind, model);
+        snap
     };
-    let snap = Snapshot::read(&mut host, FilePickerKind::LoadGame);
+    let control = FilePickerKind::LoadGame.list_control();
+    model.list_append(control, b"Alpha");
+    model.list_append(control, b"Beta");
+    model.list_select(control, 1, false);
+    let snap = read(FilePickerKind::LoadGame, &model);
     assert_eq!(snap.title, "S7059");
     assert_eq!(snap.list_label, "S7005");
     assert_eq!(snap.load_label, "S7000");
@@ -181,30 +144,19 @@ fn snapshot_reads_strings_files_and_selection_from_host() {
     assert_eq!(snap.files, ["Alpha", "Beta"]);
     assert_eq!(snap.selected, Some(1));
 
-    let mut ig_host = FakeSaveLoadHost {
-        files: vec!["QuickSave".into()],
-        selected: Some(0),
-        in_editor: true,
-        screen_active: false,
-        title: Vec::new(),
-    };
-    let ig = Snapshot::read(&mut ig_host, FilePickerKind::InGameLoad);
+    model.list_clear(control);
+    model.list_append(control, b"QuickSave");
+    model.list_select(control, 0, false);
+    let ig = read(FilePickerKind::InGameLoad, &model);
     assert_eq!(ig.title, "S7059");
     assert_eq!(ig.list_label, "S7005");
     assert_eq!(ig.files, ["QuickSave"]);
     assert_eq!(ig.selected, Some(0));
     // the lobby's load screen titles form 4 itself (its label, the model's)
-    ig_host.title = b"Play Scenario".to_vec();
-    assert_eq!(Snapshot::read(&mut ig_host, FilePickerKind::InGameLoad).title, "Play Scenario");
+    model.set_label(FilePickerKind::InGameLoad.text_controls()[0], b"Play Scenario");
+    assert_eq!(read(FilePickerKind::InGameLoad, &model).title, "Play Scenario");
 
-    let mut empty_host = FakeSaveLoadHost {
-        files: Vec::new(),
-        selected: None,
-        in_editor: false,
-        screen_active: false,
-        title: Vec::new(),
-    };
-    let scen = Snapshot::read(&mut empty_host, FilePickerKind::Scenario);
+    let scen = read(FilePickerKind::Scenario, &model);
     assert_eq!(scen.title, "S7082");
     assert_eq!(scen.list_label, "S7081");
     assert!(scen.files.is_empty());
