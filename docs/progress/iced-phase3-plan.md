@@ -1592,3 +1592,53 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     view's input (`render_object.rs` SelectUnits from control 28), so form 11 cannot simply go: the first step is a
     HUD model the writers fill beside the controls, read by `LiveHudHost`, one view kind at a time. `EE_GX_STATS` was
     not measured.
+- 2026-12-11, `p3-6i` (P3-6 step 3's last leftover, steps 4 and 5; branch `p3-6i`, not merged):
+  - Step 0 (17691755b): the config reader's parse-time box (`ShowParseTime`) is begun like the other boxes
+    (`shell_msgbox::ee_won_msgbox_begin` over `gamewin::begin_dialog`; the host op `MsgRunDialog` gone). No game code
+    runs a nested WON loop now. `EeWonWm::do_dialog`, `message_loop` and their `DoDialog` / `MessageLoop` calls are
+    `#[cfg(test)]`: golden_wmobj's replay (its `call 5` and `call 8` lines) and wmobj_tests' `-1 without windows`
+    test still run them. The game arms that named them (gameprv's `WindowRunFailureDialog` and DialogLogic's
+    `RunDialog`, lobbyrun's `MessageLoop`) were unreachable and are deleted. Kept: `EndDialog`'s loop path, because a
+    driven loop (`begin_loop`) also ends through it; DialogLogic's nested halves (golden_dlglogic runs them over its
+    driver host, which answers `RunDialog`; P3-7).
+  - Step 4 (568dc43f1), lan_lobby:
+    - **the tab**: `rootscreen::TabModel` on the screen's `GameRoot` (the Internet screen's too). It is filled from
+      the tab control at InitComponent and has the control's rules (range, selected, disabled, the neighbour on a
+      disable). The logic's `SetCurTab`, `SetCurTabByName` and `EnableTab` change it, and the control mirrors it. A
+      new `TabChanged` call runs `HandleTabCtrlTabSelected`'s body. The control's own event runs it only for a
+      selection of the control's own (switches off), and that selection is taken into the model.
+    - **the help page**: GameBrowserCtrl's `BrowserPage` (location, text). Reset, home and refresh set it, and the
+      browser shows it (`EeWonBrowser::page_for` / `show_page`). It is shown as the help tab is selected and after
+      Home (paint still does it for the toolkit).
+    - **the options**: the preferences are the model. `apply_check` (LobbyOptionsCtrl's check box arms, shared with
+      its `HandleButton`) applies an option with or without an options tab up, and a live tab's check box mirrors it.
+    - iced reads all three through `lanview`, unchanged.
+  - Step 5 (5a8481f9a), won_staging:
+    - **the bottom tab**: GameStagingCtrl's model (`lanview::StagingBottomTab`); its BottomTabCtrl mirrors it.
+    - **the game type**: given as a typed `StagingGameType` to `game_type_chosen`, ChangeGameType past its combo box
+      read (the control's own path still reads the combo box); the combo box mirrors it.
+  - Goldens unchanged (no re-record). New tests: `the_tab_model_selects_as_the_tab_control_does`,
+    `disabling_the_selected_tab_selects_its_neighbour_first`, `the_message_box_is_begun_in_its_own_window`.
+  - Census (ee_won_lobby, against origin/rust cb7469e17): unsafe blocks 578 -> 577, unsafe total 659 -> 658, raw
+    pointer fns 302 -> 301, ptr casts 820 -> 818, C types 874 -> 873; ee_won_gui unchanged. The ratchet passes. (A
+    draft's `screen: *mut c_void` helpers and a 3-int op fn tripped it: the screen is `GameRoot::screen` now, the op
+    a closure, the combo box found again from its member slot.)
+  - Checks (Windows):
+    - Before merging origin/rust, on 5a8481f9a: both builds; `iced_compare --reference --exercise won` COMPARE PASS,
+      33/33 (host-lobby-help 2.35%, host-lobby-options 1.48%, host-staging-ready 2.13%: their frozen values; both LAN
+      games PASS, `--password-join` included).
+    - On the merge with origin/rust 67b40fd41 (p3-3a):
+      - both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet PASS;
+      - `gates.sh` GATES PASS: tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+        lan-game;
+      - workspace tests 6,726 pass, 0 fail. ee_render's test binary aborted under load (STATUS_STACK_BUFFER_OVERRUN,
+        the known flake). In the gate's own run it ran: 930 pass, with only
+        `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` failing.
+    - The won compare on the merged tip failed twice, each time on two different milestones, and both runs' LAN
+      games PASS. Every milestone passed in one of the two runs:
+      - run 1, 31/33: host-dialog-add-friend (the capture equals the Internet lobby: the box not yet up) and
+        host-pause-menu-mp (the splash's "Waiting for players" captured instead of p3-3a's model-backed pause menu);
+      - run 2, 31/33: joiner-lan-screen and joiner-lobby-open (the joiner still on the Internet init failure, "Unable
+        to locate master servers", p3-6c's network-init timing).
+      None of these screens is drawn from this lane's models. They are timing under the machine's load. The pause
+      menu is new from the merge; it is still to confirm on a quieter machine or on rust alone.
