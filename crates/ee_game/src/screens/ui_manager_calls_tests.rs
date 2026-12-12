@@ -74,13 +74,9 @@ fn the_event_factories() {
     for id in [15, 0xffff_ff00] {
         assert_eq!(game_event(&mut f, id), 0);
     }
-    for id in [1, 0xffff_ff00] {
-        assert_eq!(form_event(&mut f, id), 0);
-    }
+    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 0);
     assert!(f.log.is_empty());
-    f.answer("um_new_wns_cancel", &[4]).answer("um_new_wns_open", &[5]).answer("um_new_load_unit", &[6]);
-    assert_eq!(game_event(&mut f, EE_SCREENS_UMC_WNS_CANCEL), 4);
-    assert_eq!(form_event(&mut f, 8), 5);
+    f.answer("um_new_load_unit", &[6]);
     assert_eq!(game_event(&mut f, 27), 6);
 }
 
@@ -132,6 +128,21 @@ fn the_superseded_choose_campaign_record_has_no_runtime_form() {
 }
 
 #[test]
+fn obsolete_won_forms_are_skipped_but_the_lobby_return_form_is_live() {
+    for id in [21, 31, 32, 36, 37, 38] {
+        let mut f = Fake::default();
+        f.answer("um_form_data_id", &[id]);
+        assert_eq!(create_form(&mut f, 1, 2), 0);
+        assert_eq!(f.calls(), "um_form_data_id(2)");
+        assert!(!crate::iced_ui::creates_toolkit_control(id as u32, 0));
+    }
+    let mut f = Fake::default();
+    f.answer("um_form_data_id", &[30]).answer("um_base_create_form", &[42]);
+    assert_eq!(create_form(&mut f, 1, 2), 42);
+    assert!(crate::iced_ui::creates_toolkit_control(30, 29));
+}
+
+#[test]
 fn the_generic_background() {
     let mut f = Fake::default();
     f.answer("bt_type", &[5]);
@@ -157,6 +168,9 @@ fn retired_database_factories_have_no_toolkit_owners() {
         T::kDbControlVerticalScrollBar as u32,
         T::kDbControlHorizontalSlider as u32,
         T::kDbControlVerticalSlider as u32,
+        EE_SCREENS_UMC_WON_STAT_BOX,
+        EE_SCREENS_UMC_WON_ROOMS_BOX,
+        EE_SCREENS_UMC_WON_GAMES_BOX,
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
     ];

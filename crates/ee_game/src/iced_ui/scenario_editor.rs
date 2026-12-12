@@ -43,9 +43,8 @@ pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
 
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_form.rs`, `editor_brush.rs`, `editor_elevation.rs`,
 // `editor_terrain.rs`, `editor_map.rs`, `editor_unit.rs`, `editor_tscreen.rs`).
-pub const CTL_HIDE_UI_CHECKBOX: u32 =
-    crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
-pub const CTL_TAB_BASE: u32 = 220;
+pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::screens::editor_form::HIDE_UI;
+pub const CTL_TAB_BASE: u32 = crate::screens::editor_form::TAB_BASE;
 
 /// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`
 /// shows the box checked (the panels shown) and its `Leave` hides the box (`editor_trigx.rs` `sets_view`, the box made
@@ -104,8 +103,8 @@ pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
 pub const CTL_TOOLBAR_SAVE: u32 = 11;
-pub const CTL_TOOLBAR_QUICK_LOAD: u32 = 12;
-pub const CTL_TOOLBAR_QUICK_SAVE: u32 = 13;
+pub const CTL_TOOLBAR_QUICK_LOAD: u32 = crate::screens::editor_form::TOOLBAR_QUICK_LOAD;
+pub const CTL_TOOLBAR_QUICK_SAVE: u32 = crate::screens::editor_form::TOOLBAR_QUICK_SAVE;
 pub const CTL_TOOLBAR_TEST: u32 = 14;
 pub const CTL_TOOLBAR_EXIT: u32 = 15;
 pub const CTL_CIV_BUILDER: u32 = 17;
@@ -878,7 +877,12 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     }
 
     // Civ Builder icon at x = rect(TAB_BUTTON + 6)[2] + 12 = (6*44 + 31) + 12 = 307, y = 735
-    let civ_rect = Rectangle { x: 307.0 * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
+    let civ_rect = Rectangle {
+        x: crate::screens::editor_form::CIV_LEFT as f32 * sx,
+        y: 735.0 * sy,
+        width: 32.0 * sx,
+        height: 32.0 * sy,
+    };
     let civ_btn = button(
         image::Image::new(chrome.tab_icons[7].0.clone())
             .width(Length::Fill)

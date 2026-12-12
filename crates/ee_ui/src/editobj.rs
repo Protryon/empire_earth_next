@@ -1,7 +1,6 @@
 //! `UIEditBox` as a whole Rust object (R6 ui round 14): the box's state (its lines, the display copies, the caret,
 //! selection and IME records, the rectangles, colours and flags) and every method of `UIEditBox.cpp` and the
-//! header's. The C++ class stays the type the forms, combo boxes and game screens hold (and the scenario editor's
-//! `EESETSAEditBox` derives from): its methods are one-line forwarders to [`ee_ui_edit_call`], the constructor makes
+//! header's. The forms, combo boxes and game screens forward to [`ee_ui_edit_call`]. The constructor makes
 //! this object and the destructor frees it. Every call out is an [`EeUiOp`] through the host: `UIControl`'s members,
 //! the box's virtuals (`ProcessEnterKey`, `ReleaseCapturedKeyboard`, `ButtonDown`, `SetRectangle`, `SetBgOpacity`,
 //! `ReleaseCapturedMouse`, so an override runs), the scroll bar (a part held by address), the two `GEText`s, the

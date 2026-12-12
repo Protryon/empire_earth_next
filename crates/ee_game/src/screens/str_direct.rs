@@ -31,10 +31,10 @@ use ee_base::string_ids::{
     IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY,
 };
 use ee_base::ustring::{
-    ee_ustring_assign, ee_ustring_delete, ee_ustring_new_text, ee_ustring_text, ee_uwstring_append, ee_uwstring_assign,
-    ee_uwstring_assign_text, ee_uwstring_blank, ee_uwstring_byte_length, ee_uwstring_clear, ee_uwstring_concat,
-    ee_uwstring_delete, ee_uwstring_insert, ee_uwstring_length, ee_uwstring_new, ee_uwstring_new_text,
-    ee_uwstring_text, EeUString, EeUStringObj, EeUWideString,
+    ee_ustring_text, ee_uwstring_append, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_blank,
+    ee_uwstring_byte_length, ee_uwstring_clear, ee_uwstring_concat, ee_uwstring_delete, ee_uwstring_insert,
+    ee_uwstring_length, ee_uwstring_new, ee_uwstring_new_text, ee_uwstring_text, EeUString, EeUStringObj,
+    EeUWideString,
 };
 use ee_base::util::strings::ee_util_resource_string_get;
 use ee_ui::direct;
@@ -454,16 +454,6 @@ pub(crate) fn sbt_string_clear() {
 /// `gResource->GetString(id, EEScratch<UWideString>(kScratchSBTString))` (the id a `long`).
 pub(crate) fn sbt_string_load(id: i64) {
     get_string(id as i32, scratch(S::kScratchSBTString));
-}
-/// `gGamePreferences.mSettings.mWonNetPassword = UString("")`: the temporary made, assigned, freed.
-pub(crate) fn won_password_clear() {
-    let password = ustring_at((gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_WON_NET_PASSWORD) as *const c_void);
-    // SAFETY: the settings' live string; the temporary is this call's own
-    unsafe {
-        let temp = ee_ustring_new_text(c"".as_ptr());
-        ee_ustring_assign(password, temp);
-        ee_ustring_delete(temp);
-    }
 }
 /// `EEScratch<UWideString>(kScratchShText).InsertString("", EEScratch<UWideString>(kScratchShText).GetLength() - 4,
 /// true)`.

@@ -87,6 +87,8 @@ pub(crate) mod staging;
 pub(crate) mod stagingobj;
 pub mod statusstr;
 pub(crate) mod widgets;
+// Historical replay of the superseded front-end controls.
+#[cfg(test)]
 pub mod wonfront;
 pub mod wonnet;
 // R6 WON round 34 (the dialog lane)

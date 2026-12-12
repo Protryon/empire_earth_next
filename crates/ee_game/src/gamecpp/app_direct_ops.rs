@@ -620,7 +620,6 @@ mod imp {
                         g::get!(gRasterizer) as usize,
                         sid,
                         g::get!(gMouse) as usize,
-                        g::get!(gUIManager) as usize,
                         ee_dx7sc_flag(screen_dx7_at(sid), 1),
                         0,
                     );

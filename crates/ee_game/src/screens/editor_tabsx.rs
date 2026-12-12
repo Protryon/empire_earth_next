@@ -475,6 +475,17 @@ pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigg
     }
 }
 
+/// Enter on either object count commits the entry before recalculating its automatic name.
+#[cfg(not(test))]
+pub(crate) fn commit_object_counts(form: usize) {
+    use crate::screens::editor_object::{EE_SCREENS_SEOB_STORE, EE_SCREENS_SEOB_UPDATE_SELECTION};
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_STORE, 0, 0);
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
+    }
+}
+
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
 pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::AreaMode) {

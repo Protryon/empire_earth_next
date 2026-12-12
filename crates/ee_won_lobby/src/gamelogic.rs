@@ -559,7 +559,7 @@ pub(crate) fn game_routing_host(
         O::LastInputTick => crate::lobbyqueue::last_input() as isize,
         O::OnInternetScreen => isize::from(ee_won_lobby_on_internet_screen()),
         O::Sound => {
-            ee_won_lobby_play_sound(resource::sound(a as usize) as *mut c_void);
+            ee_won_lobby_play_sound(a as usize);
             0
         }
         O::ErrorDialog => {
@@ -858,7 +858,7 @@ pub(crate) fn game_lobbycpp_host(
             0
         }
         O::PlaySound => {
-            ee_won_lobby_play_sound(resource::sound(in_c as usize) as *mut c_void);
+            ee_won_lobby_play_sound(in_c as usize);
             0
         }
         O::GameScreenType => ee_won_lobby_game_screen_type() as isize,
@@ -1020,9 +1020,7 @@ pub(crate) fn game_lobbycpp_host(
         }
         O::CdKeyValid => isize::from(ee_won_lobby_is_cdkey_valid()),
         O::PlayWhisperSound => {
-            ee_won_lobby_play_sound(
-                resource::sound(EeWonLobbyRes::LobbyGlobal_WhisperRecv_Sound as usize) as *mut c_void
-            );
+            ee_won_lobby_play_sound(EeWonLobbyRes::LobbyGlobal_WhisperRecv_Sound as usize);
             0
         }
         O::LanSetBroadcastPortTo => {
