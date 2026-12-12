@@ -327,10 +327,13 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             }
         }
         EE_SCREENS_SH_FORM_CHECKED => {
-            let control = c.sh_form_control(ctl, a);
-            if c.sh_is_radio(control) {
-                c.sh_radio_checked(control) as i64
+            use crate::screens::editor_players::TechFilter;
+            if let Some(filter) = TechFilter::from_id(a as u32) {
+                // Tech type radios live in the editor model, including during a scripted list rebuild.
+                let form = crate::screens::uit_direct::sh_control_form(ctl);
+                (crate::screens::editor_form_ffi::tech_filter(form as usize) == filter) as i64
             } else {
+                let control = c.sh_form_control(ctl, a);
                 c.sh_check_checked(control) as i64
             }
         }
