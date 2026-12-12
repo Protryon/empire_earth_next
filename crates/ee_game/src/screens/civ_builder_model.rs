@@ -166,7 +166,7 @@ pub fn form_op(
     text: &[u8],
     out: &mut EeScreensCbOut,
 ) -> Option<FormOp> {
-    if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_DRAW_END).contains(&op) {
+    if (EE_SCREENS_CBW_L_COUNT..=EE_SCREENS_CBW_L_SET_FLAG).contains(&op) {
         return m
             .upgrade_list(p)
             .map(|list| FormOp::Answer(OwnList::<dyn CbHost> { host: None, list }.op(op, p, a, b, c, text, out)));
