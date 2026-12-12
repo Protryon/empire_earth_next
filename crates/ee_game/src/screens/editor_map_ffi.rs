@@ -63,16 +63,11 @@ pub fn ee_screens_semp_call(tab: &MapTab, what: u32, a: i32) {
             tab.enter(h);
         }
         EE_SCREENS_SEMP_CREATE_MAP => {
-            // Only the compatibility button reads the old fields. Capture them before the world action.
-            let blank = tab.model.lock().map_mode == MapMode::Blank;
-            let elevation = if blank {
-                tab.elevation_input(h, |row| {
-                    crate::screens::editor_direct::combo_line(tab.elevation_file as _, row as isize)
-                })
+            if tab.model.lock().map_mode == MapMode::Blank {
+                capture_elevation(tab);
             } else {
-                None
-            };
-            tab.model.lock().map_elevation = elevation;
+                tab.model.lock().map_elevation = None;
+            }
             tab.create_map(h);
         }
         EE_SCREENS_SEMP_SHOW_ELEVATION => tab.show_elevation(h, a != 0),
@@ -93,6 +88,21 @@ fn refresh_files(tab: &MapTab) {
     use crate::screens::startup_files::{directory, file_names};
     let names = file_names(&directory(b"data\\Scenarios\\Elevation Maps\\"));
     tab.model.lock().map_mut().refresh_files(names);
+}
+
+fn capture_elevation(tab: &MapTab) {
+    let elevation = tab.elevation_input(&mut Host, |row| {
+        crate::screens::editor_direct::combo_line(tab.elevation_file as _, row as isize)
+    });
+    tab.model.lock().map_elevation = elevation;
+}
+
+/// The scripted editor's `blank` command bypasses the button after setting the file and levels.
+pub(crate) fn capture_blank_map_inputs() {
+    let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP);
+    if let Some(tab) = crate::screens::editor_groups_ffi::map_tab(group) {
+        capture_elevation(&tab);
+    }
 }
 
 pub(crate) fn create_from_model() {
