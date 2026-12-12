@@ -509,7 +509,11 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
             return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).1;
         }
-        read_control_text(self.0, control)
+        if let Some(row) = crate::screens::editor_map::MapRow::from_id(control) {
+            let draft = crate::screens::editor_form_ffi::editor_snapshot().map;
+            return row.value(&draft, &mut |id| self.string(id)).0;
+        }
+        <Self as scenario_editor::ScenarioEditorHost>::label_text(self, control)
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
@@ -542,11 +546,11 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
             return field.lines(row, |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id));
         }
-        if matches!(control, scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_PLAYER_COMBO) {
-            <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
-        } else {
-            read_list_lines(self.0, control)
+        if crate::screens::editor_map::MapRow::from_id(control).is_some() {
+            let draft = crate::screens::editor_form_ffi::editor_snapshot().map;
+            return draft.choices(control, &mut |id| self.string(id)).0;
         }
+        <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
@@ -569,18 +573,18 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
             return Some(field.index(row) as usize);
         }
-        if matches!(control, scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_PLAYER_COMBO) {
-            <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
-        } else {
-            read_list_selection(self.0, control)
+        if crate::screens::editor_map::MapRow::from_id(control).is_some() {
+            let draft = crate::screens::editor_form_ffi::editor_snapshot().map;
+            return draft.choices(control, &mut |id| self.string(id)).1;
         }
+        <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
         if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
             return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).1;
         }
-        read_is_checked(self.0, control)
+        false
     }
 
     fn map_mode(&mut self) -> editor_subscreens::MapMode {
@@ -606,7 +610,10 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
             return crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row).shown;
         }
-        read_is_visible(self.0, control)
+        if let Some(row) = crate::screens::editor_players::PlayerIdentity::color_row(control) {
+            return crate::screens::editor_form_ffi::player_identity(self.0 as usize, row).title_shown;
+        }
+        false
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {
@@ -728,18 +735,8 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                     let value = check.value(&mut m.player_checks);
                     *value = !*value;
                 });
-            } else if !dispatch_toolbar(control) {
-                let ctl = direct::form_control_by_id(form, control);
-                if !ctl.is_null() {
-                    let mut f = [0.0f32; 4];
-                    // a button's (a check box's, a shell button's) virtual ButtonUp, as a click ends in: the record's
-                    // ButtonUp op does not reach a check box's toggle
-                    if direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::Button) {
-                        direct::button_virtual_up(ctl);
-                    } else {
-                        direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
-                    }
-                }
+            } else {
+                dispatch_scenario_editor_action(form, scenario_editor::Action::TriggerControl(control));
             }
         }
         editor_subscreens::Action::SelectListLine { control, line } => {
@@ -747,15 +744,9 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                 return crate::screens::editor_form_ffi::select_unit_class(form as usize, line);
             }
             if let Some(side) = crate::screens::editor_players::tech::Side::from_id(control) {
-                return crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                crate::screens::editor_form_ffi::update_model(form as usize, |state| {
                     state.tech_lists[side as usize].select(line)
                 });
-            }
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                let combo_l = direct::combo_list(ctl);
-                let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
             }
         }
         editor_subscreens::Action::SelectPlayer(idx) => {
@@ -785,16 +776,10 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                     field.select(&mut m.player_epochs, line as u32)
                 });
             }
-            if control == scenario_editor::CTL_PLAYER_COMBO {
-                return crate::screens::editor_form_ffi::choose_player(line);
-            }
             if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
                 return crate::screens::ui15a_direct::choose_player_count(line as usize);
             }
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
-            }
+            dispatch_scenario_editor_action(form, scenario_editor::Action::CommitComboLine { control, line });
         }
         editor_subscreens::Action::SetEditText { control, text } => {
             if let Some(player) = crate::screens::editor_players::PlayerIdentity::name_row(control) {
