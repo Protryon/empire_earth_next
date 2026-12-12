@@ -57,7 +57,7 @@ mod tests {
         assert!(overrides(TAB_TERRAIN, EE_SCREENS_SEFM_GROUP_LEAVE));
         assert!(!overrides(TAB_UNITS, EE_SCREENS_SEFM_GROUP_STORE));
         for slot in 0..10 {
-            assert!(overrides(TAB_TRIGGERS, slot), "the trigger tab overrides every slot ({slot})");
+            assert_eq!(overrides(TAB_TRIGGERS, slot), slot != 2, "slot {slot} (2 was panel drawing)");
         }
         assert!(overrides(TAB_PLAYERS, EE_SCREENS_SEFM_GROUP_STORE));
         assert!(!overrides(TAB_PLAYERS, EE_SCREENS_SEFM_GROUP_UPDATE));
