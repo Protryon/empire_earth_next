@@ -105,22 +105,6 @@ pub(crate) fn label_line(control: Cpp, index: usize) -> Vec<u8> {
     unsafe { wide_bytes(line) }
 }
 
-/// All lines of a multi-line `UITextLabel` joined with `'\n'`.
-pub(crate) fn label_all_lines(control: Cpp) -> Vec<u8> {
-    let count = direct::label_call(control, EeUiLabelCall::LineCount, 0, 0).unwrap_or(0).max(0) as usize;
-    if count <= 1 {
-        return label_line(control, 0);
-    }
-    let mut out = Vec::new();
-    for i in 0..count {
-        if i > 0 {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(&label_line(control, i));
-    }
-    out
-}
-
 /// `UITextLabel::SetText(text)` (the replacing `SetText(text, true)`).
 pub(crate) fn label_set_text(control: Cpp, text: &[u8]) {
     let t = direct::c_text(text);

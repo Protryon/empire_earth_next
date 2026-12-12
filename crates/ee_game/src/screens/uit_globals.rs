@@ -123,7 +123,7 @@ pub(crate) fn sbt_game_clock() -> f32 {
 use crate::screens::dialog::request::Answer;
 
 pub(crate) fn uim_error_has_callback(data: usize) -> bool {
-    // SAFETY: the live boxed answer from the dialog shell.
+    // SAFETY: the live boxed answer from a popped dialog.
     unsafe { (*(data as *const Option<Answer>)).is_some() }
 }
 
@@ -132,7 +132,7 @@ pub(crate) fn uim_error_callback(data: usize) {
     // callback's argument. A password prompt supplies the owned line until its callback returns.
     unsafe {
         match (*(data as *mut Option<Answer>)).take() {
-            Some(Answer::Call(callback, argument)) => callback(argument),
+            Some(Answer::Call(callback, argument)) => callback(argument.into_inner()),
             Some(Answer::Edit(callback, mut text)) => callback(text.as_mut_ptr().cast()),
             Some(Answer::Delete(target)) => crate::screens::save_load_ffi::delete_answered(target),
             None => {}

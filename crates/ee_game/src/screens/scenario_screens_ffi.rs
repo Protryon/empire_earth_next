@@ -12,6 +12,9 @@ use crate::screens::scenario_screens::*;
 
 /// The manager's form of an id (`gUIManager->GetFormByID`, on the manager's Rust object: `ee_ui direct.rs`).
 pub(crate) fn ee_screenscpp_form(id: u32) -> *mut c_void {
+    if model_backed(id) {
+        return core::ptr::null_mut();
+    }
     ee_ui::direct::form_by_id(ee_ui::direct::manager_of(core::ptr::null_mut()), id as u32)
 }
 

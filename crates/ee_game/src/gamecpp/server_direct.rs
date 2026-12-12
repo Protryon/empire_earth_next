@@ -291,11 +291,12 @@ pub(crate) fn error_display(
     second: Option<Callback>,
     flag: bool,
 ) {
+    let _ = manager; // the display no longer constructs a toolkit form
     #[cfg(not(test))]
     {
         use crate::screens::dialog::request::{Answer, Request};
-        let answers = [first, second].map(|cb| cb.map(|f| Answer::Call(f, data)));
-        crate::screens::dialog_inputs_ffi::show(manager, kind, Request::new(text.to_vec(), answers), flag);
+        let answers = [first, second].map(|cb| cb.map(|f| Answer::Call(f, core::sync::atomic::AtomicPtr::new(data))));
+        crate::screens::dialog_inputs_ffi::show(kind, Request::new(text.to_vec(), answers), flag);
     }
     #[cfg(test)]
     let _ = (manager, kind, text, data, first, second, flag);

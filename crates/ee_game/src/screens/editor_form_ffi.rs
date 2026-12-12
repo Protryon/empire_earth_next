@@ -77,22 +77,29 @@ fn editors() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize,
 
 /// Copy data under the registry lock so destruction cannot race the read.
 /// The reader must not call the host or reenter the registry.
-fn read_editor<T: Default>(read: impl FnOnce(&EditorForm) -> T) -> T {
-    let form = crate::screens::ui_objects::editor_form();
+fn read_editor<T>(shell: usize, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
     let registry = editors();
-    let Some(&object) = registry.get(&(form as usize)) else {
-        return T::default();
-    };
+    let &object = registry.get(&shell)?;
     // SAFETY: construct registers the live form before build. Destroy removes it before freeing it.
-    read(unsafe { &(*(object as *const EeScreensSeForm)).0 })
+    Some(read(unsafe { &(*(object as *const EeScreensSeForm)).0 }))
+}
+
+/// During construction the editor is registered but the manager may still point at a different form.
+pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
+    read_editor(shell, |form| form.model.clone()).expect("editor registered before building its controls")
+}
+
+/// A radio check can immediately run the elevation file callback. Publish the mode first.
+pub(crate) fn select_map_mode(shell: usize, mode: crate::screens::editor_map::MapMode) {
+    read_editor(shell, |form| form.model.lock().map_mode = mode);
 }
 
 pub(crate) fn editor_snapshot() -> EditorModel {
-    read_editor(EditorForm::snapshot)
+    read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }
 
 pub(crate) fn editor_handle(slot: u32) -> usize {
-    read_editor(|form| form.get(slot))
+    read_editor(crate::screens::ui_objects::editor_form() as usize, |form| form.get(slot)).unwrap_or_default()
 }
 
 pub(crate) fn tab_button(index: u32) -> usize {

@@ -161,10 +161,9 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_IN_GAME_LOAD => {
             crate::iced_ui::set_nav_open_event(a, b);
         }
-        // the in-game options menu's too: its one opener hangs its one open event, which its screen's push runs
-        // (`main_game_options_ffi::opened`)
-        EE_SCREENS_OP_OPEN_EVENT
-            if a == crate::iced_ui::FORM_PAUSE_MENU && b == crate::screens::main_game_options::EE_SCREENS_GO_OPEN => {}
+        // Other model-backed screens have fixed lifecycle handlers in navigation (e.g. Single Player and
+        // Campaign). There is no toolkit form to hold an event or release it at close.
+        EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT if !crate::iced_ui::creates_toolkit_form(a) => {}
         EE_SCREENS_OP_OPEN_EVENT | EE_SCREENS_OP_CLOSE_EVENT | EE_SCREENS_OP_TRIGGER => {
             let event = new_event(if op == EE_SCREENS_OP_TRIGGER { d } else { b });
             let target = form_by_id(form, a);
@@ -584,6 +583,9 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         }
         EE_SCREENS_OP_CURRENT_FORM_IS => match crate::iced_ui::nav_top_form() {
             Some(top) => (top == a) as u32,
+            // An empty manager and a model-backed form both have null toolkit handles. Only navigation
+            // can establish that the model is current.
+            None if !crate::iced_ui::creates_toolkit_form(a) => 0,
             None => {
                 let m = mgr(form);
                 let current = direct::manager_call(m, EeUiManagerCall::CurrentForm, 0, 0, 0);

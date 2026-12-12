@@ -88,8 +88,7 @@ pub fn dialog(forced: ForcedDialog) {
     let _ = forced.screens_kind();
 }
 
-/// The message box's ui-state line, read from the toolkit's box (its controls' visibility, as the iced screen reads
-/// it): `modal_dialog mode <message|question|yes_no_cancel|password|cancel>`.
+/// The message box's ui-state line, read from the foremost modal model: `modal_dialog mode <message|question|yes_no_cancel|password|cancel>`.
 pub fn modal_dialog_line(mode: crate::iced_ui::modal_dialog::DialogMode) -> String {
     use crate::iced_ui::modal_dialog::DialogMode;
     let name = match mode {

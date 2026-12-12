@@ -222,9 +222,6 @@ pub(crate) fn gb_window_width() -> f32 {
 pub(crate) fn gb_window_height() -> f32 {
     window_size(true) as f32
 }
-pub(crate) fn dlg_window_width() -> f32 {
-    window_size(false) as f32
-}
 pub(crate) fn dlg_window_height() -> f32 {
     window_size(true) as f32
 }
@@ -589,9 +586,6 @@ pub(crate) fn control_height(c: usize) -> f32 {
 }
 pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
     display_mode(c, mode as u32);
-}
-pub(crate) fn dlg_show_button(button: usize) {
-    display_mode(button, DISPLAY_SHOWN);
 }
 pub(crate) fn sci_button_shown(button: usize) {
     display_mode(button, DISPLAY_SHOWN);
@@ -1118,7 +1112,7 @@ pub(crate) fn mff_error_leave(form: usize) {
 
 use ee_base::ts::{ee_ts_section_enter, ee_ts_section_leave, EeTsSection};
 
-// ---- the shells' and the dialogs' controls (`C(control)`, `DLG_BUTTON(button)`, `SF(control)`)
+// ---- the shells' controls (`C(control)`, `SF(control)`)
 
 /// The control's manager (`GetForm()->GetManager()`).
 fn ctl_manager(c: usize) -> usize {
@@ -1150,18 +1144,6 @@ pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
 pub(crate) fn form_exclusive_coords(form: usize) -> bool {
     direct::form_call(ui(form), F::UseExclusiveCoords, 0, 0) != 0
 }
-/// The button's `GetGEText()`.
-fn button_text(button: usize) -> usize {
-    direct::button_call(ui(button), B::Text, 0, 0).unwrap_or(0) as usize
-}
-/// `GetGEText()->SetFgColor(kMessageTextColor)` (black).
-pub(crate) fn dlg_button_text_color(button: usize) {
-    text_fg(button_text(button), [0.0, 0.0, 0.0]);
-}
-pub(crate) fn dlg_button_text_transparent(button: usize) {
-    text_transparent(button_text(button));
-}
-
 // ---- the combo boxes' drop-down lists (`GetListBox()`: the combo box's UILBString)
 
 /// `list->GetCurrentSelection(*selection)` of the combo box `combo`'s list.
@@ -1483,27 +1465,6 @@ fn scratch<T: Copy>(slot: EeScreensScratch) -> T {
     unsafe { *(ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *const T) }
 }
 
-/// `GERectangle(GE2DPoint(0, 0), width, height)` of the dialog's scratch floats 0 and 1.
-fn dialog_rect() -> UiRect {
-    let f = scratch::<[f32; 9]>(EeScreensScratch::kScratchDialogFloats);
-    UiRect::new(0.0, 0.0, 0.0 + (f[0] - 1.0), 0.0 + (f[1] - 1.0))
-}
-
-/// `new UITextLabel(UWideString(""), dialog font, 0, dialog rect, dialog, 1, 0, 0)`.
-pub(crate) fn dlg_new_label(dialog: usize) -> usize {
-    let mut m = Make::of(K::TextLabel, 0, ui(dialog), 0, 0, dialog_rect());
-    m.font = scratch::<usize>(EeScreensScratch::kScratchDialogFont) as isize;
-    (m.style, m.chars) = (1, c"".as_ptr());
-    direct::make(&m) as usize
-}
-/// `new UIEditBox(4, dialog font, 0x32, false, dialog rect, dialog, 4, 2, false, false)`.
-pub(crate) fn dlg_new_edit(dialog: usize) -> usize {
-    let mut m = Make::of(K::EditBox, 4, ui(dialog), 4, 2, dialog_rect());
-    m.font = scratch::<usize>(EeScreensScratch::kScratchDialogFont) as isize;
-    m.max_chars = 0x32;
-    direct::make(&m) as usize
-}
-
 /// A part of the status bar `bar` (its id and index; border 0) in `form`.
 fn sba_part(bar: usize, kind: K, form: usize, rect: UiRect) -> Make {
     let (id, index) = ctl(bar, (0, 0), |r| (r.mId, r.mIndex));
@@ -1565,7 +1526,7 @@ pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { cppobj::release(object) }
 }
-/// `EEScratch<T*>(slot)->Dereference()` (the message box's cell and image surfaces, the dialog's font).
+/// `EEScratch<T*>(slot)->Dereference()` (the message box's cell and image surfaces).
 fn scratch_release(slot: EeScreensScratch) {
     ref_release(scratch::<usize>(slot))
 }
@@ -1574,9 +1535,6 @@ pub(crate) fn mb_cell_dereference() {
 }
 pub(crate) fn mb_image_dereference() {
     scratch_release(EeScreensScratch::kScratchMBImage)
-}
-pub(crate) fn dlg_font_release() {
-    scratch_release(EeScreensScratch::kScratchDialogFont)
 }
 /// The mini map's bitmap `i` (map, world, flare) released.
 pub(crate) fn mm_bitmap_dereference(i: u32) {
@@ -1859,10 +1817,10 @@ mod round13 {
     /// 13); `None` for the C++ host's other cases.
     pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
+        use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
-        use crate::screens::shells_dialog::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
         use crate::screens::shells_editor::{
             EE_SCREENS_SH_BITMAP_OFFSET, EE_SCREENS_SH_BITMAP_SCALE, EE_SCREENS_SH_SET_NORMAL,
             EE_SCREENS_SH_SET_PRESSED,
@@ -1927,26 +1885,6 @@ mod round13 {
         unsafe {
             &mut *(ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *mut T)
         }
-    }
-    /// The dialog's font: `UIFontTable::CreateClosestFont(0x1c, height)`.
-    pub(crate) fn dlg_font_create(height: i32) {
-        *scratch_mut::<usize>(EeScreensScratch::kScratchDialogFont) = closest_font(0x1c, height as i32 as u32);
-    }
-    /// The button's text in the dialog's font.
-    pub(crate) fn dlg_button_font(button: usize) {
-        let t = text(button_text(button));
-        if !t.is_null() {
-            // SAFETY: the button's live text; the scratch font
-            unsafe {
-                ee_render::ge::smallobj::ee_ge_text_set_font(
-                    t,
-                    scratch::<usize>(EeScreensScratch::kScratchDialogFont) as *mut c_void,
-                )
-            }
-        }
-    }
-    pub(crate) fn dlg_float(index: u32) -> f32 {
-        scratch::<[f32; 9]>(EeScreensScratch::kScratchDialogFloats)[index as usize]
     }
     /// The unit hack's point (a `GE3DPoint`).
     pub(crate) fn uh_point_x() -> f32 {
@@ -2226,23 +2164,5 @@ mod round13 {
         // SAFETY: the live form call
         let picked = unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mPicked };
         crate::gamecpp::unit_dereference(picked as _);
-    }
-
-    /// The dialog's float register `index` (`EE_SCREENS_DLG_FLOAT`: the value's bits).
-    pub(crate) fn dlg_float_set(index: u32, bits: u32) {
-        if let Some(v) = scratch_mut::<[f32; 9]>(EeScreensScratch::kScratchDialogFloats).get_mut(index as usize) {
-            *v = f32::from_bits(bits);
-        }
-    }
-    /// The dialog's layout rectangle's side `side` (left, top, right, bottom; `EE_SCREENS_DLG_SET_RECT`).
-    pub(crate) fn dlg_rect_side(side: u32, bits: u32) {
-        let r = scratch_mut::<GeRectangle>(EeScreensScratch::kScratchDialogRectangle);
-        let v = f32::from_bits(bits);
-        match side {
-            0 => r.left = v,
-            1 => r.top = v,
-            2 => r.right = v,
-            _ => r.bottom = v,
-        }
     }
 }

@@ -794,7 +794,7 @@ pub(crate) fn menu_height() -> u32 {
 }
 pub(crate) fn uim_delete_error_data(data: usize) {
     if data != 0 {
-        // SAFETY: the boxed answer from the dialog shell, released once after delivery or a failed post.
+        // SAFETY: the boxed answer from a popped dialog, released once after delivery or a failed post.
         drop(unsafe { Box::from_raw(data as *mut Option<crate::screens::dialog::request::Answer>) });
     }
 }

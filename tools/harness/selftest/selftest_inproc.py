@@ -368,8 +368,14 @@ def fixture(arch, d):
         problems.append("log collection changed the ordering timestamp")
     if not log or [p["kind"] for p in log["players"].values()].count("computer") != 2 or 3 not in log["last_sample"]:
         problems.append(f"game log {log}")
-    # the iced exercise's HUD pace: the training check's halt follows the server's schedule; the lead's limit
     import fixture_game
+    # Preserve the editor's pointer position when the window center already hovers Multiplayer.
+    button = (312, 328, 400, 84)
+    for window, expected in (((1024, 768), (512, 384)), ((1024, 824), (512, 370)), (None, (512, 370))):
+        actual = fixture_game.multiplayer_hover(button, window)
+        if actual != expected:
+            problems.append(f"Multiplayer hover at {window}: {actual} != {expected}")
+    # the iced exercise's HUD pace: the training check's halt follows the server's schedule; the lead's limit
     ticks = [fixture_game.iced_check_tick(3600, due, 15) for due in (3495, 3600, 3750)]
     if ticks != [3600, 3630, 3780]:
         problems.append(f"iced check ticks {ticks}")

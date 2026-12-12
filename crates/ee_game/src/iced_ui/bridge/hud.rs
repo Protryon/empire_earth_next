@@ -258,6 +258,14 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             let ctl = direct::control(form, control);
             crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
         }
+        hud::Action::IdleCitizen { shift } => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::hot_keys::select_idle_citizen(&mut host, shift);
+        }
+        hud::Action::SavedGroup { group, click } => {
+            let ctl = direct::control(form, hud::CTL_CONTROL_GROUP_FIRST + group);
+            crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_saved_group_click(c, group, click));
+        }
         hud::Action::TriggerControl { control, right_button } => {
             let ctl = direct::control(form, control);
             if !ctl.is_null() {
@@ -294,23 +302,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
         }
         hud::Action::UnitIconClick(click) => {
             let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
-            if !ctl.is_null() {
-                let (icon_w, spacing) = mailbox(|m| (m.hud.icon_bar.icon_w, m.hud.icon_bar.spacing));
-                if let Some(r) = direct::with_fields(ctl, |f| {
-                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
-                }) {
-                    let w = if icon_w > 1.0 { icon_w } else { (r[3] - r[1]).max(1.0) };
-                    let step = w * spacing.clamp(0.05, 1.0) + 1.0;
-                    let mx = (r[0] + (click.slot as f32 + 0.5) * step).clamp(r[0], r[2]);
-                    let my = (r[1] + r[3]) * 0.5;
-                    set_form_mouse(mx, my);
-                }
-                if click.right_button {
-                    slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
-                } else {
-                    slot_of(ctl, S::MouseLButtonUp, 0, 0, &NO_F);
-                }
-            }
+            crate::screens::shells_ffi::with_kind(ctl, |kind, c| kind.hud_unit_icon_click(c, click));
         }
     }
 }

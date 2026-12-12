@@ -1,6 +1,5 @@
-//! Message boxes share the UI manager's form lifetime and the same deferred answer post.
-//! The iced path owns a control-free shell with a [`model`]. The legacy path builds the
-//! original controls and stores them in the slots of [`Dialog`].
+//! The original shell's button and layout contracts, kept only for the recorded tests.
+//! Production dialogs live on the navigation stack in `dialog::model`.
 
 use core::cell::Cell;
 use core::ffi::CStr;
@@ -8,36 +7,9 @@ use core::ffi::CStr;
 use crate::screens::dialog::{self, DialogHost, EE_SCREENS_DLG_MODE};
 use crate::screens::shells::*;
 
-pub(crate) mod model;
-
-#[cfg(not(test))]
-fn post_answer(form: Cpp, answer: Option<dialog::request::Answer>) {
-    // The close message owns the selected answer until the UI thread consumes it.
-    if crate::screens::ui_objects::ui().is_some() {
-        let data = Box::into_raw(Box::new(answer));
-        if crate::screens::ui_objects::ui_post(0x417, form, data.cast()) != 0 {
-            crate::screens::ui14a_direct::uim_delete_error_data(data as usize);
-        }
-    }
-}
-
 /// `EEUIFEBOK`, `EEUIFEBCancel` (buttons; no args).
 pub const EE_SCREENS_SK_DIALOG_OK: u32 = 0x69;
 pub const EE_SCREENS_SK_DIALOG_CANCEL: u32 = 0x6a;
-
-/// A clip closes a covered box too. It must retain its request until the manager pops it.
-#[cfg(not(test))]
-fn closing_top(form: Cpp) -> bool {
-    use ee_ui::{direct, managerobj::EeUiManagerCall};
-    direct::manager_call(direct::manager_of(form), EeUiManagerCall::CurrentForm, 0, 0, 0) as Cpp == form
-}
-
-/// A button's text focused colour `f[0..3]` (`SetFocusedTextColor`).
-pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
-/// The copied draw rectangle filled with `f[0..3]` at the opacity `f[3]` (the 2D draw list's `ee_ge_draw2d_fill`).
-pub const EE_SCREENS_SH_FILL: u32 = 0x95;
-/// `gUserInterface->CloseForm(a)`.
-pub const EE_SCREENS_SH_CLOSE_FORM: u32 = 0x96;
 
 /// The slots: the message label, OK, No, Cancel, the edit box, the background.
 const SLOTS: usize = 6;
@@ -45,158 +17,6 @@ const SLOTS: usize = 6;
 /// The box's host, `ee_screenscpp_dialog(box, slots, op, a, b)`.
 pub(crate) trait DialogCpp {
     fn dialog(&self, form: Cpp, slots: *mut usize, op: u32, a: u32, b: u32) -> u32;
-}
-
-/// The box's host: the plain toolkit calls on its controls answered on their Rust objects (the toolkit's direct
-/// path, `ee_ui::direct`), the rest `ee_screenscpp_dialog`'s. The float register is kept here as well (the C++'s
-/// copy feeds its own ops: the controls' sizes, the background).
-#[cfg(not(test))]
-pub(crate) struct CppDialog {
-    floats: Cell<[f32; 9]>,
-    request: core::cell::RefCell<Option<dialog::request::Request>>,
-}
-
-#[cfg(not(test))]
-impl CppDialog {
-    pub(crate) fn new(request: dialog::request::Request) -> Self {
-        CppDialog { floats: Cell::new([0.0; 9]), request: core::cell::RefCell::new(Some(request)) }
-    }
-
-    /// The op on the toolkit's Rust objects, `None` for the C++'s.
-    fn direct(&self, form: Cpp, slots: *mut usize, op: u32, a: u32, b: u32) -> Option<u32> {
-        use crate::screens::dialog::*;
-        use ee_ui::direct;
-        use ee_ui::editobj::EeUiEditCall;
-        use ee_ui::formobj::EeUiFormCall;
-        use ee_ui::labelobj::EeUiLabelCall;
-        use ee_ui::obj::EeUiOp;
-        // SAFETY: the box's live slots (six controls' addresses)
-        let slot = |i: u32| unsafe { *slots.add((i as usize).min(SLOTS - 1)) } as Cpp;
-        let (label, edit) = (slot(0), slot(4));
-        let f = self.floats.get();
-        let rgb = |i: usize| [f[i], f[i + 1], f[i + 2], 0.0];
-        Some(match op {
-            EE_SCREENS_DLG_MESSAGE => {
-                direct::label_call(label, EeUiLabelCall::SetAlignment, a as isize, 0);
-                if let Some(request) = self.request.borrow().as_ref() {
-                    crate::screens::hud_direct::label_set_text(label, &request.message);
-                }
-                0
-            }
-            EE_SCREENS_DLG_BUTTON => {
-                if let Some(request) = self.request.borrow_mut().as_mut() {
-                    request.button(a, b);
-                }
-                return None; // the host still sets the button's text and visibility
-            }
-            EE_SCREENS_DLG_FLOAT => {
-                let mut r = self.floats.get();
-                if let Some(v) = r.get_mut(a as usize) {
-                    *v = f32::from_bits(b);
-                }
-                self.floats.set(r);
-                crate::screens::obj_direct::dlg_float_set(a, b);
-                0
-            }
-            EE_SCREENS_DLG_SET_RECT => {
-                crate::screens::obj_direct::dlg_rect_side(a, b);
-                0
-            }
-            EE_SCREENS_DLG_SHOW => {
-                direct::control_virtual(slot(a), EeUiOp::SetDisplayMode, b as isize, 0, &mut [0.0; 4]);
-                0
-            }
-            EE_SCREENS_DLG_TABBING => {
-                let index = direct::with_fields(edit, |r| r.mIndex)?;
-                direct::form_call(form, EeUiFormCall::SetTabbing, 1, 0);
-                direct::form_call(form, EeUiFormCall::SetTabStop, index as isize, 0);
-                0
-            }
-            EE_SCREENS_DLG_PASSWORD => {
-                direct::edit_call(edit, EeUiEditCall::SetIsPasswordBox, (a != 0) as isize, 0)?;
-                0
-            }
-            EE_SCREENS_DLG_LINES => direct::label_call(label, EeUiLabelCall::LineCount, 0, 0)? as u32,
-            EE_SCREENS_DLG_SCROLL_BAR => {
-                direct::label_call_f(label, EeUiLabelCall::SetScrollBarBgColor, 0, 0, &mut rgb(0))?;
-                direct::label_call_f(label, EeUiLabelCall::SetScrollBarBgOpacity, 0, 0, &mut [f[3], 0.0, 0.0, 0.0])?;
-                0
-            }
-            EE_SCREENS_DLG_ALIGN => {
-                direct::label_call(label, EeUiLabelCall::SetAlignment, a as isize, 0)?;
-                0
-            }
-            EE_SCREENS_DLG_TEXT_COLOR => {
-                let text = if a == 0 {
-                    direct::label_call(label, EeUiLabelCall::Text, 0, 0)?
-                } else {
-                    direct::edit_call(edit, EeUiEditCall::Text, 0, 0)?
-                };
-                let text = text as *const *mut ee_render::ge::smallobj::EeGeText;
-                if text.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: the control's live GEText (its one member: the Rust text)
-                unsafe {
-                    let t = *text;
-                    ee_render::ge::smallobj::ee_ge_text_set_transparent(t, true);
-                    let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
-                    core::slice::from_raw_parts_mut(c, 3).copy_from_slice(&f[..3]);
-                }
-                0
-            }
-            EE_SCREENS_DLG_ADD => {
-                direct::form_call(form, EeUiFormCall::AddControl, slot(a) as isize, 0);
-                0
-            }
-            EE_SCREENS_DLG_ENABLE => {
-                let group = direct::form_call(form, EeUiFormCall::EntityGroup, 0, 0) as Cpp;
-                direct::group_call(group, ee_ui::groupobj::EeUiEntityGroupCall::Enable, 0);
-                0
-            }
-            EE_SCREENS_DLG_MESSAGE_SIZE => {
-                crate::screens::ui15a_direct::control_set_rect(label, 0.0, 0.0, a as f32 - 1.0, b as f32 - 1.0);
-                0
-            }
-            EE_SCREENS_DLG_SWITCH => {
-                crate::screens::ui15a_direct::ui_switch_to_form(form);
-                0
-            }
-            EE_SCREENS_DLG_PLACE => {
-                crate::screens::ui15a_direct::dlg_place(slot(a));
-                0
-            }
-            EE_SCREENS_DLG_LINE_HEIGHT => crate::screens::ui15a_direct::dlg_line_height(),
-            _ => return None,
-        })
-    }
-}
-
-#[cfg(not(test))]
-impl DialogCpp for CppDialog {
-    fn dialog(&self, form: Cpp, slots: *mut usize, op: u32, a: u32, b: u32) -> u32 {
-        if let Some(r) = self.direct(form, slots, op, a, b) {
-            return r;
-        }
-        // SAFETY: the kind's six slots, live for the call
-        let slots = unsafe { &mut *(slots as *mut [usize; 6]) };
-        let mut host = crate::screens::game_cpp::Ffi;
-        if op == EE_SCREENS_DLG_POST_CLOSED {
-            if !closing_top(form) {
-                return 0;
-            }
-            let Some(request) = self.request.take() else { return 0 };
-            let pressed = crate::screens::dialog_calls::pressed(&mut host, slots);
-            let answer = request.finish(pressed, || {
-                ee_ui::direct::edit_lines(slots[4] as Cpp)
-                    .and_then(|lines| lines.into_iter().next())
-                    .unwrap_or_default()
-            });
-            post_answer(form, answer);
-            return 0;
-        }
-        crate::screens::dialog_calls::call(&mut host, form as usize, slots, op, a, b).unwrap_or(0)
-    }
 }
 
 /// `EEUIFError`: the slots and the mode (`mMode`, 0..4).
@@ -319,14 +139,6 @@ impl Kind for DialogButton {
     fn dialog_pressed(&self) -> bool {
         self.pressed.get()
     }
-}
-
-pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
-    Some(match kind {
-        EE_SCREENS_SK_DIALOG_OK => Box::new(DialogButton::new(false)),
-        EE_SCREENS_SK_DIALOG_CANCEL => Box::new(DialogButton::new(true)),
-        _ => return crate::screens::shells_saved::make(kind, args),
-    })
 }
 
 #[cfg(test)]

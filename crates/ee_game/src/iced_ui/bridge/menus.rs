@@ -16,8 +16,6 @@ use super::super::{
 #[cfg(not(test))]
 use super::campaign_editor::read_campaign_editor_snapshot;
 #[cfg(not(test))]
-use super::dialogs::read_modal_dialog_snapshot;
-#[cfg(not(test))]
 use super::editor::{read_editor_subscreens_snapshot, read_editor_triggers_snapshot, read_scenario_editor_snapshot};
 #[cfg(not(test))]
 use super::hud::read_hud_snapshot;
@@ -134,7 +132,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             let snap = won::read_won_staging_snapshot();
             OpenedTexts::WonStaging(Box::new(snap))
         }
-        ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot(form)),
+        ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot()),
     }
 }
 
@@ -296,7 +294,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::ModalDialog {
-        let snap = read_modal_dialog_snapshot(form);
+        let snap = read_modal_dialog_snapshot();
         mailbox(|m| {
             if m.last_modal_dialog.as_ref() != Some(&snap) {
                 m.last_modal_dialog = Some(snap.clone());
@@ -304,6 +302,11 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     }
+}
+
+#[cfg(not(test))]
+fn read_modal_dialog_snapshot() -> super::super::modal_dialog::Snapshot {
+    mailbox(|m| m.nav.modal().map(|model| model.snapshot.clone())).unwrap_or_default()
 }
 
 /// The loading screen's snapshot, from its model.
@@ -545,7 +548,8 @@ pub(super) fn run_menu_action(form: Cpp, action: MenuAction) {
             }
         },
         MenuAction::ModalDialog(act) => {
-            if crate::screens::shells_ffi::with_kind(form, |kind, _| kind.modal_action(act)) == Some(true) {
+            let toolkit = super::super::toolkit_stack();
+            if mailbox(|m| m.nav.modal_action(&toolkit, act)) {
                 crate::screens::ui15a_direct::ui_close_form(std::ptr::null_mut());
             }
         }

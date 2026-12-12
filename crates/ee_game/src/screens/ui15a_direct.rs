@@ -916,7 +916,7 @@ pub(crate) fn rc_start_editor(manager: usize) {
     }
 }
 
-// ---- Batch 2: dialog, hud_ctl, shell host cases, icon bar, shell/bars/sf shims
+// ---- Batch 2: hud_ctl, shell host cases, icon bar, shell/bars/sf shims
 
 /// `gScreenIndex`.
 pub(crate) fn screen_index() -> u32 {
@@ -935,63 +935,9 @@ pub(crate) fn control_set_rect(ctl: Cpp, left: f32, top: f32, right: f32, bottom
     unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(fields, ctl, f.as_mut_ptr()) };
 }
 
-/// `UIControl::SetRectangle(r)`.
-pub(crate) fn control_set_rect_ge(ctl: Cpp, r: ee_base::math::types::GeRectangle) {
-    control_set_rect(ctl, r.left, r.top, r.right, r.bottom);
-}
-
-/// `gUserInterface->SwitchToForm(form)` (`Post(0x414, form)`).
-pub(crate) fn ui_switch_to_form(form: Cpp) {
-    ui_post(0x414, form as usize, 0);
-}
-
 /// `gUserInterface->CloseForm(form)` (`Post(0x419, form)`).
 pub(crate) fn ui_close_form(form: Cpp) {
     ui_post(0x419, form as usize, 0);
-}
-
-/// `font->GetHeight()` (`ee_ge_font_value(font->mRust, Height)`).
-pub(crate) fn font_height(font: usize) -> i32 {
-    use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFont, EeGeFontValue};
-    if font == 0 {
-        return 0;
-    }
-    // SAFETY: live `GEFont` (`UReferenceCounter` subclass; `mRust` via `cppobj::counted`)
-    unsafe {
-        let f = cppobj::counted::<EeGeFont>(font);
-        ee_ge_font_value(f, EeGeFontValue::Height)
-    }
-}
-
-/// `EE_SCREENS_DLG_LINE_HEIGHT`: `gFontTahoma12->GetHeight()`.
-pub(crate) fn dlg_line_height() -> u32 {
-    font_height(get!(gFontTahoma12) as usize) as u32
-}
-
-/// `EE_SCREENS_DLG_PLACE`: `slot->SetRectangle(EEScratch<GERectangle>(kScratchDialogRectangle))`.
-pub(crate) fn dlg_place(ctl: Cpp) {
-    // SAFETY: plain scratch rectangle slot
-    let r = unsafe { *plain::<ee_base::math::types::GeRectangle>(S::kScratchDialogRectangle) };
-    control_set_rect_ge(ctl, r);
-}
-
-/// `dialog->SetLayout(EEScratch<UILayoutUtility>(kScratchDialogLayout))`.
-pub(crate) fn dlg_box_set_layout(dialog: usize) {
-    // SAFETY: plain scratch layout slot (`UILayoutUtility` derives solely from `ee_ui::Layout`)
-    let l = unsafe { *plain::<ee_ui::Layout>(S::kScratchDialogLayout) };
-    let packed = ee_ui::lle_form::ee_ui_form_pack_types(l.left_type, l.right_type, l.top_type, l.bottom_type);
-    let mut f = [l.left_offset, l.right_offset, l.top_offset, l.bottom_offset];
-    direct::form_call_f(dialog as Cpp, ee_ui::formobj::EeUiFormCall::SetLayout, packed, 0, &mut f);
-}
-
-/// `bg->SetScale(win_w / 1024.0, win_h / 768.0)`.
-pub(crate) fn dlg_scale_background(background: usize) {
-    let sx = crate::screens::obj_direct::window_size(false) as f32 * (1.0 / 1024.0);
-    let sy = crate::screens::obj_direct::window_size(true) as f32 * (1.0 / 768.0);
-    with_rec!(background, Background, crate::screens::hud_fields::EeScreensBackgroundFields, |r| {
-        r.mScaleX = sx;
-        r.mScaleY = sy;
-    });
 }
 
 /// `(new EESEARust(kind, NULL, args[0..4]))->Dereference()`.
@@ -1113,12 +1059,12 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_tscreen::{EE_SCREENS_SETS_SCREEN_REFRESH, EE_SCREENS_SETS_SCREEN_STORE};
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
+        use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_BRUSH_SIZE, EE_SCREENS_SH_COPY_FIRST_TO_ALL,
             EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
             EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
-        use crate::screens::shells_dialog::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells_editor::{
             EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
         };
@@ -1209,7 +1155,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_BRUSH_GROUP_SIZE => {
                 // SAFETY: live brush group
-                (*(a as *const EeScreensSeBrushGroup)).brush_size as i64
+                (*(a as *const EeScreensSeBrushGroup)).brush().size as i64
             }
             EE_SCREENS_SH_TERRAIN_RUST => {
                 // SAFETY: live editor tab group
@@ -1290,7 +1236,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_BRUSH_SIZE => {
                 // SAFETY: live brush group
-                (*(a as *mut EeScreensSeBrushGroup)).brush_size = b as i32 as u32;
+                (*(a as *mut EeScreensSeBrushGroup)).set_size(b as u32);
                 0
             }
             _ => return None,

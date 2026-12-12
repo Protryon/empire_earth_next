@@ -1928,3 +1928,26 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     results were 57/70, the same 12 editor views and diplomacy outside limits. All five HUD, four modal,
     seven post-game and one splash views passed. No new WON visual comparison on the combined build.
     Retail data.ssa and the Windows-only selftest remain unavailable here.
+
+- 2026-12-12, P3 screen integration from 20621a4b1.
+  - P3-3, 20bcddc28. Command buttons carry their form slot, mouse button and Shift state. Generic triggers no
+    longer use the status button record. All 105 focused tests passed. Live XTest left, right, right clicks on
+    Capitol slot 111 changed the queue from 1 to 2 to 1 to 0.
+  - P3-5, 7b6b92aa2. Nineteen editor state slots moved into EditorModel. The presentation layer and scripted
+    editor read the same state. The release EE-SIM run of all 1,557 script steps matched the pre-change run
+    line for line (14,528 lines). The older checked-in expectation already differs on the initial build.
+    Debug EE-SIM has an existing world guard assertion in the placement step. The isolated 44-line form-state
+    exercise passed on debug. No editor references changed.
+  - P3-6, 0ccc85629. Internet lobby room rows now come from chat groups on the current server. The player list
+    reads chat mute, ignore, moderator and friend status. Selection survives a refresh by id and name, and the
+    UI thread resolves selected rows again before submitting join, friend or ignore operations. The scripted
+    routing host and model tests cover disconnected, local and pending actions, game-group exclusion, player
+    status and selection changes. The original Internet servers are unavailable. Login, game listings,
+    messaging, account, moderation and other Internet operations still need work.
+  - P3-1 step 8, 45f6e2cde. The manager's empty modal shell and live toolkit path have been removed.
+    The queued request owns the model. Covering a question leaves its callback on the stack. The four
+    forced dialogs matched prior panels at tolerance zero, including the disabled-switch run. Nested
+    Cancel then No and Cancel then Yes preserved or removed the selected scratch save respectively.
+  - Integrated Linux checks at d7fba44eb passed both release builds, the unsafe ratchet, workspace
+    tests (7,702 passed, 10 ignored), Clippy, rustfmt, tour with input checks, AI game and LAN game
+    through the lobby on converted data. The screenshot comparisons are separate from these checks.
