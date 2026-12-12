@@ -466,13 +466,11 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
     !matches!(id, 2 | 10 | 14 | 21 | 31 | 32 | 36..=39) && nav::model_backed(id).is_none()
 }
 
-/// Keep the world input form and the lobby's return form. The lobby itself is
-/// model-backed. Only its message of the day still has a legacy label.
+/// The lobby uses form 30 only to signal a return from gameplay. Its views own all controls.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
-    if form == FORM_LAN_LOBBY {
-        return slot == crate::screens::ui_calls::MULTIPLAYER_MESSAGE_OF_THE_DAY;
-    }
-    creates_toolkit_form(form) && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
+    form != FORM_LAN_LOBBY
+        && creates_toolkit_form(form)
+        && !(form == hud::FORM_MAIN_GAME && hud_model::owns_control(slot))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the

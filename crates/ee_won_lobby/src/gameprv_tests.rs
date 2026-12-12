@@ -1,4 +1,12 @@
-use super::LoginPage;
+use super::{announcement, LoginPage};
+
+#[test]
+fn announcements_keep_game_before_system_and_skip_missing_lines() {
+    assert_eq!(announcement("game", "system"), "game\nsystem");
+    assert_eq!(announcement("game", ""), "game");
+    assert_eq!(announcement("", "system"), "system");
+    assert_eq!(announcement("", ""), "");
+}
 
 #[test]
 fn login_panel_indices_are_stable_and_invalid_requests_are_ignored() {

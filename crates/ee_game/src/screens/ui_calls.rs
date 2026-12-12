@@ -1,5 +1,5 @@
 //! The UI thread's calls (`User Interface Thread/EEUserInterface.cpp`) in Rust (UI lane round 7): the members
-//! `ChangeRasterizer`, `ResizeGameScreen`, `ShowMessageOfTheDay`, `PauseGraphics` and
+//! `ChangeRasterizer`, `ResizeGameScreen`, `PauseGraphics` and
 //! `UpdateInterface` (their C++ bodies forward here), and the multi-statement cases of the UI object's hosts
 //! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`, `ee_screenscpp_ui_event`, `ee_screenscpp_action`), over the
 //! one-statement shims of [`Cpp`] (`game_cpp.rs`). The hosts' adapters ask these before the C++ host.
@@ -31,15 +31,10 @@ const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
 /// cbindgen:ignore
 const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 const FORM_CIV_BUILDER: u32 = 7;
-const FORM_MULTIPLAYER: u32 = crate::iced_ui::FORM_LAN_LOBBY;
-pub(crate) const MULTIPLAYER_MESSAGE_OF_THE_DAY: u32 = 29;
 /// The mouse pointer thread's hide and show messages.
 const POINTER_HIDE: u32 = 0x402;
 const POINTER_SHOW: u32 = 0x404;
 const POINTER_SURFACE: i64 = 0x405;
-/// `kDisplayModeShown`.
-const DISPLAY_SHOWN: u32 = 1;
-
 /// The civilization builder's menu music while the builder runs (`EE_SCREENS_UG_OP_CB_MUSIC`'s static).
 static BUILDER_MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
@@ -99,19 +94,6 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, scr
     c.manager_change_rasterizer();
     let (w, h) = (c.menu_width(), c.menu_height());
     resize_game_screen(c, w, h, true, false);
-}
-
-/// `EEUserInterface::ShowMessageOfTheDay`: WON's game and system messages on the multiplayer form when visible.
-pub(crate) fn show_message_of_the_day<C: Cpp + ?Sized>(c: &mut C, game: usize, system: usize) {
-    c.manager_lock_for_copy();
-    if c.manager_form_visible(FORM_MULTIPLAYER) {
-        let label = c.manager_form_control(FORM_MULTIPLAYER, MULTIPLAYER_MESSAGE_OF_THE_DAY);
-        c.control_set_display_mode(label, DISPLAY_SHOWN);
-        c.label_delete_array(label);
-        c.label_append_wide(label, game);
-        c.label_append_wide(label, system);
-    }
-    c.manager_unlock_for_copy();
 }
 
 /// `EEUserInterface::UpdateInterface`: the keyboard and mouse input, the UI under the world's read lock, then the

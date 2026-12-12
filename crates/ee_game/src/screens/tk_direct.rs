@@ -136,12 +136,6 @@ pub(crate) fn sh_combo_append_text(control: usize) {
     let t = unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchShText)) };
     combo_append(ui(control), &t);
 }
-/// `label->AppendText(*text)`: `SetText(text, false)`.
-pub(crate) fn label_append_wide(label: usize, w: usize) {
-    // SAFETY: the caller's live string
-    let t = direct::c_text(&unsafe { wide_bytes(w as *const CppWide) });
-    direct::label_call(ui(label), ee_ui::labelobj::EeUiLabelCall::SetText, t.as_ptr() as isize, 0);
-}
 
 // ---- the unit hack's object list (the main game form's kMainGameTempObjectList combo box)
 

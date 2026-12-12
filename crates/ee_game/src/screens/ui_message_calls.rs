@@ -137,6 +137,13 @@ mod tests {
     }
 
     #[test]
+    fn lobby_announcement_forwards_game_then_system() {
+        let mut fake = Fake::default();
+        ui_message(&mut fake, 1, EE_SCREENS_UI_OP_MOTD, 100, 200, 0);
+        assert_eq!(fake.calls(), "uim_motd(1, 100, 200)");
+    }
+
+    #[test]
     fn retired_server_picker_message_does_not_touch_the_lobby() {
         let mut fake = Fake::default();
         assert_eq!(ui_message(&mut fake, 1, EE_SCREENS_UI_OP_SELECT_SERVER, 0, 0, 0), 0);

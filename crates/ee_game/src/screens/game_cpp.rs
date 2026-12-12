@@ -660,9 +660,7 @@ shims! {
     fn menu_height() -> u32 = ui14a_direct::menu_height;
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
-    fn manager_form_visible(form: u32) -> bool = uit_direct::manager_form_visible;
     fn control_set_display_mode(control: usize, mode: u32) = obj_direct::control_set_display_mode;
-    fn label_append_wide(label: usize, text: usize) = tk_direct::label_append_wide;
     fn civ_choice_push() = crate::screens::civ_choice_ffi::push;
     fn manager_form(form: u32) -> usize = uit_direct::manager_form;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
@@ -2612,7 +2610,7 @@ shims! {
     fn uim_post_event(event: usize) = es_direct::post_event;
     fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
     fn uim_saved_group(main: usize, control: u64) = ui15a_direct::uim_saved_group;
-    fn uim_motd(ui: usize, a: usize, b: usize) = ui14a_direct::uim_motd;
+    fn uim_motd(ui: usize, a: usize, b: usize) = str_direct::uim_motd;
     fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
