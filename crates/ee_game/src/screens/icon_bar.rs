@@ -6,6 +6,8 @@
 //! whose ops are each one read of the world or one toolkit, rasterizer or message call; units and buttons cross as
 //! opaque handles. The C++ class keeps its bitmaps, sounds and the mouse captures.
 
+use ee_iced::UnitIconClick;
+
 // ---- the host's ops (ee_screenscpp_icon_bar(bar, op, a, b, f)): units are handles (0: none), f the op's floats.
 /// -> the local player's selected group's unit count (-1: no group).
 pub const EE_SCREENS_IB_OP_GROUP_COUNT: u32 = 0;
@@ -303,67 +305,86 @@ impl IconBar {
         }
     }
 
+    /// The HUD has already resolved the icon, even for overlapping slots. Ignore a stale
+    /// index after the selection shrinks. The toolkit path retains its own hit test and capture.
+    pub(crate) fn hud_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, click: UnitIconClick) {
+        if click.slot >= self.buttons.len().min(MAX_ICONS) {
+            return;
+        }
+        if click.right_button {
+            self.right_click(h, click.slot as i32);
+        } else {
+            self.left_click(h, click.slot as i32, Some(click));
+        }
+    }
+
     /// `MouseLButtonUp`: on an icon, selects its unit (Ctrl: all of its type; Shift or collecting: marks it), or
     /// unloads the cargo unit, or scrambles the idle aircraft from the air base; the mouse released.
     pub fn mouse_l_up<H: IconBarHost + ?Sized>(&mut self, h: &mut H) -> i64 {
         if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut []) != 0 {
             let index = self.icon_index(h);
-            let unit = self.unit(h, index as u32);
-            if unit != 0 {
-                let first = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
-                if !self.show_cargo {
-                    if h.op(EE_SCREENS_IB_OP_CTRL, 0, 0, &mut []) != 0 {
-                        let mut ids = Vec::new();
-                        let unit_type = h.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit, 0, &mut []);
-                        self.unit_ids(h, unit_type, &mut ids);
-                        h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_SELECT_THESE, ids.as_ptr() as i64, ids.len() as i64, &mut []);
-                    } else if !self.selecting && h.op(EE_SCREENS_IB_OP_SHIFT, 0, 0, &mut []) == 0 {
-                        let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_SELECT, id, 0, &mut []);
-                    } else {
-                        self.selecting = true;
-                        let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-                        self.select_ids.push(id as i32);
-                        self.select_icons.push(index);
-                        h.op(EE_SCREENS_IB_OP_SOUND, SOUND_UP, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_DIRTY, 0, 0, &mut []);
-                    }
+            self.left_click(h, index, None);
+        }
+        h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
+        0
+    }
+
+    fn left_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, index: i32, click: Option<UnitIconClick>) {
+        let unit = self.unit(h, index as u32);
+        if unit != 0 {
+            let first = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
+            if !self.show_cargo {
+                if click.map_or_else(|| h.op(EE_SCREENS_IB_OP_CTRL, 0, 0, &mut []) != 0, |c| c.ctrl) {
+                    let mut ids = Vec::new();
+                    let unit_type = h.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit, 0, &mut []);
+                    self.unit_ids(h, unit_type, &mut ids);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+                    h.op(EE_SCREENS_IB_OP_SELECT_THESE, ids.as_ptr() as i64, ids.len() as i64, &mut []);
+                } else if !self.selecting
+                    && !click.map_or_else(|| h.op(EE_SCREENS_IB_OP_SHIFT, 0, 0, &mut []) != 0, |c| c.shift)
+                {
+                    let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+                    h.op(EE_SCREENS_IB_OP_SELECT, id, 0, &mut []);
                 } else {
-                    let class = h.op(EE_SCREENS_IB_OP_CLASS, first, 0, &mut []);
-                    if class & EE_SCREENS_IB_CLASS_TRANSPORT != 0 {
-                        let (transport, cargo) = (
-                            h.op(EE_SCREENS_IB_OP_UNIT_ID, first, 0, &mut []),
-                            h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []),
-                        );
+                    self.selecting = true;
+                    let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
+                    self.select_ids.push(id as i32);
+                    self.select_icons.push(index);
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_UP, 0, &mut []);
+                    h.op(EE_SCREENS_IB_OP_DIRTY, 0, 0, &mut []);
+                }
+            } else {
+                let class = h.op(EE_SCREENS_IB_OP_CLASS, first, 0, &mut []);
+                if class & EE_SCREENS_IB_CLASS_TRANSPORT != 0 {
+                    let (transport, cargo) = (
+                        h.op(EE_SCREENS_IB_OP_UNIT_ID, first, 0, &mut []),
+                        h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []),
+                    );
+                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+                    h.op(EE_SCREENS_IB_OP_UNLOAD, transport, cargo, &mut []);
+                } else if class & EE_SCREENS_IB_CLASS_AIR_BASE != 0 {
+                    let class = h.op(EE_SCREENS_IB_OP_CLASS, unit, 0, &mut []);
+                    let family = class >> 8;
+                    let goal = if family == FAMILY_AIRCRAFT || family == FAMILY_SPACE_FIGHTER {
+                        h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 1, &mut []) != 0
+                    } else if family == FAMILY_BOMBER {
+                        class & EE_SCREENS_IB_CLASS_PARATROOPER_BOMBER == 0
+                            && h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 2, &mut []) != 0
+                    } else if family == FAMILY_ATOMIC_BOMBER {
+                        h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 3, &mut []) != 0
+                    } else {
+                        false
+                    };
+                    if !goal && h.op(EE_SCREENS_IB_OP_NO_GOALS, unit, 0, &mut []) != 0 {
+                        let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
+                        let tile = h.op(EE_SCREENS_IB_OP_TILE, first, 0, &mut []);
                         h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                        h.op(EE_SCREENS_IB_OP_UNLOAD, transport, cargo, &mut []);
-                    } else if class & EE_SCREENS_IB_CLASS_AIR_BASE != 0 {
-                        let class = h.op(EE_SCREENS_IB_OP_CLASS, unit, 0, &mut []);
-                        let family = class >> 8;
-                        let goal = if family == FAMILY_AIRCRAFT || family == FAMILY_SPACE_FIGHTER {
-                            h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 1, &mut []) != 0
-                        } else if family == FAMILY_BOMBER {
-                            class & EE_SCREENS_IB_CLASS_PARATROOPER_BOMBER == 0
-                                && h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 2, &mut []) != 0
-                        } else if family == FAMILY_ATOMIC_BOMBER {
-                            h.op(EE_SCREENS_IB_OP_QUEUED_GOAL, first, 3, &mut []) != 0
-                        } else {
-                            false
-                        };
-                        if !goal && h.op(EE_SCREENS_IB_OP_NO_GOALS, unit, 0, &mut []) != 0 {
-                            let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-                            let tile = h.op(EE_SCREENS_IB_OP_TILE, first, 0, &mut []);
-                            h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                            h.op(EE_SCREENS_IB_OP_SCRAMBLE, id, tile, &mut []);
-                        }
+                        h.op(EE_SCREENS_IB_OP_SCRAMBLE, id, tile, &mut []);
                     }
                 }
             }
         }
-        h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
-        0
     }
 
     /// `MouseRButtonUp`: on an icon, drops its unit from the selection, or unloads the cargo unit; the mouse
@@ -371,27 +392,31 @@ impl IconBar {
     pub fn mouse_r_up<H: IconBarHost + ?Sized>(&mut self, h: &mut H) -> i64 {
         if h.op(EE_SCREENS_IB_OP_CONTAINS, 0, 0, &mut []) != 0 {
             let index = self.icon_index(h);
-            let unit = self.unit(h, index as u32);
-            if unit != 0 && !self.show_cargo {
-                let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
-                h.op(EE_SCREENS_IB_OP_REMOVE, id, 0, &mut []);
-                h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-            } else if self.show_cargo && unit != 0 {
-                let transport = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
-                if transport != 0
-                    && h.op(EE_SCREENS_IB_OP_CLASS, transport, 0, &mut []) & EE_SCREENS_IB_CLASS_TRANSPORT != 0
-                {
-                    let (t, c) = (
-                        h.op(EE_SCREENS_IB_OP_UNIT_ID, transport, 0, &mut []),
-                        h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []),
-                    );
-                    h.op(EE_SCREENS_IB_OP_UNLOAD, t, c, &mut []);
-                    h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
-                }
-            }
+            self.right_click(h, index);
         }
         h.op(EE_SCREENS_IB_OP_RELEASE_MOUSE, 0, 0, &mut []);
         0
+    }
+
+    fn right_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, index: i32) {
+        let unit = self.unit(h, index as u32);
+        if unit != 0 && !self.show_cargo {
+            let id = h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_REMOVE, id, 0, &mut []);
+            h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+        } else if self.show_cargo && unit != 0 {
+            let transport = h.op(EE_SCREENS_IB_OP_GROUP_UNIT, 0, 0, &mut []);
+            if transport != 0
+                && h.op(EE_SCREENS_IB_OP_CLASS, transport, 0, &mut []) & EE_SCREENS_IB_CLASS_TRANSPORT != 0
+            {
+                let (t, c) = (
+                    h.op(EE_SCREENS_IB_OP_UNIT_ID, transport, 0, &mut []),
+                    h.op(EE_SCREENS_IB_OP_UNIT_ID, unit, 0, &mut []),
+                );
+                h.op(EE_SCREENS_IB_OP_UNLOAD, t, c, &mut []);
+                h.op(EE_SCREENS_IB_OP_SOUND, SOUND_DOWN, 0, &mut []);
+            }
+        }
     }
 
     /// `MouseMove`: while collecting, sends the marked units as the selection once Shift is up.

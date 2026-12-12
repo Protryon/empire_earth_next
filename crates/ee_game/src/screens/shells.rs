@@ -260,6 +260,8 @@ pub trait Kind {
     fn modal_action(&self, _action: crate::iced_ui::modal_dialog::Action) -> bool {
         false
     }
+    /// A selected unit's icon, already hit-tested by the HUD.
+    fn hud_unit_icon_click(&self, _c: &Ctx, _click: ee_iced::UnitIconClick) {}
     /// The overridden virtuals (bits of `EE_SCREENS_SV_*`).
     fn overrides(&self) -> u64 {
         0
