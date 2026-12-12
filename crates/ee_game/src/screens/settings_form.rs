@@ -52,6 +52,7 @@ pub const EE_SCREENS_OP_CHECK_RADIO: u32 = 0x125; // (control) UIRadioButton::Ch
 pub const EE_SCREENS_OP_COMBO_SELECT: u32 = 0x129; // (control, line) UIComboBox::SetCurrentSelection
 pub const EE_SCREENS_OP_COMBO_CLEAR: u32 = 0x12b; // (control) DeleteAllEntries
 pub const EE_SCREENS_OP_LIST_CLEAR: u32 = 0x12c; // (control)
+#[cfg(test)] // The post-game golden replay still records this operation.
 pub const EE_SCREENS_OP_LABEL_NUMBER: u32 = 0x12e; // (control, value) UITextLabel::SetText(long)
 pub const EE_SCREENS_OP_CONTROL_ID: u32 = 0x130; // (control) -> GetId
 pub const EE_SCREENS_OP_TRIGGER_HERE: u32 = 0x131; // (control, trigger, event) on the event's form

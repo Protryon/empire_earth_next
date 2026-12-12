@@ -388,11 +388,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             0
         }
         // ---- the labels'
-        EE_SCREENS_OP_LABEL_NUMBER => {
-            let t = direct::label_number_text(b as i32);
-            label(ctl(form, a), EeUiLabelCall::SetText, t.as_ptr() as isize, 1);
-            0
-        }
         EE_SCREENS_OP_LABEL_CLEAR => {
             label(ctl(form, a), EeUiLabelCall::DeleteArray, 0, 0);
             0

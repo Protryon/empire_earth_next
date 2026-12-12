@@ -1084,7 +1084,14 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+        fn set_label(&mut self, _control: u32, _text: &[u8]) {}
+        fn label_number(&mut self, _control: u32) -> i32 {
+            0
+        }
+        fn tribute(&mut self, _control: u32) -> i32 {
+            0
+        }
+        fn set_tribute(&mut self, _control: u32, _amount: i32) {}
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
