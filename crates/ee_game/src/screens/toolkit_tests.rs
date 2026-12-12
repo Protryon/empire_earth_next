@@ -54,6 +54,8 @@ fn unknown_controls_answer_as_missing_ones() {
     }
     // no current form and no such form: equal, as the C++'s two NULLs
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, 1, 0, 0), Some(1));
+    // A model-backed screen never has a toolkit handle. An empty manager must not make it current.
+    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CURRENT_FORM_IS, crate::iced_ui::FORM_PAUSE_MENU, 0, 0), Some(0));
     assert_eq!(text(f, EE_SCREENS_TEXT_EDIT, 2), Some(Vec::new()));
     assert_eq!(put_text(f, EE_SCREENS_TEXT_LABEL, 2, b"x"), Some(0));
 }
@@ -76,11 +78,25 @@ fn events() -> Vec<(u32, usize, u32)> {
 }
 
 #[test]
+fn model_screen_lifecycle_does_not_install_toolkit_events() {
+    use crate::iced_ui::{
+        FORM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_CUSTOM_CAMPAIGN, FORM_PAUSE_MENU, FORM_SINGLE_PLAYER,
+    };
+    events();
+    for id in [FORM_SINGLE_PLAYER, FORM_CAMPAIGN, FORM_CUSTOM_CAMPAIGN, FORM_CAMPAIGN_SCENARIO, FORM_PAUSE_MENU] {
+        for operation in [EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_CLOSE_EVENT] {
+            assert_eq!(op(null_mut(), null_mut(), operation, id, 5, 0), Some(0));
+        }
+        assert!(events().is_empty(), "unexpected toolkit events for form {id}");
+    }
+}
+
+#[test]
 fn the_event_group_makes_and_releases_its_events() {
     let f = p(0x6600);
     events();
     // an open event: made, handed to the form (none here), released
-    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_OPEN_EVENT, 3, 5, 0), Some(0));
+    assert_eq!(op(f, null_mut(), EE_SCREENS_OP_OPEN_EVENT, 1, 5, 0), Some(0));
     assert_eq!(events(), vec![(0, 0x9005, 5), (2, 0x9005, 0)]);
     // no event for code 0, nothing to release
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_TRIGGER_HERE, 1, 2, 0), Some(0));
