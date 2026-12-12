@@ -55,8 +55,7 @@ pub enum EeSimDriverSed {
     CheckIsChecked,
     CheckTextLabel,
     CheckSetChecked,
-    TriStateCheckState,
-    ButtonGeText,
+    ButtonGeText = Self::CheckSetChecked as u32 + 2,
     ButtonUp,
     ComboList,
     ComboSelection,
@@ -656,7 +655,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             button(B::CheckSetChecked, (a[0] != 0) as isize);
             0
         }
-        O::TriStateCheckState => button(B::TriCheckState, 0) as u32 as i64,
+
         O::ButtonGeText => button(B::Text, 0),
         // the combo boxes, lists, edit boxes, sliders and labels
         O::ComboList => ui::combo_list(cpp) as i64,

@@ -66,6 +66,11 @@ impl FakeTriggersHost {
             (30313, "Min"),
             (30314, "Max"),
             (30315, "Dynamic"),
+            (30316, "In Area"),
+            (30317, "Visible By"),
+            (30318, "Has State"),
+            (30319, "Selected By"),
+            (30320, "Has Attribute"),
             (30321, "Object Details"),
             (30323, "Select Area Type"),
             (30325, "Center Camera On Area"),
@@ -501,7 +506,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
-        vec![Action::ScenarioEvent(EE_SCREENS_SE_OBJECT_CHECK)]
+        vec![Action::CycleObjectFilter(ObjectFilter::Area)]
     );
     assert_eq!(
         screen.update(Message::SelectMapUnit(1)),
@@ -1118,4 +1123,23 @@ fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
         vec![Action::SetObjectFlag(ObjectFlag::Dynamic, true)]
     );
     assert_eq!(screen.update(Message::CommitObjectCounts), vec![Action::CommitObjectCounts]);
+}
+
+#[test]
+fn negated_filter_has_a_distinct_visual_state_and_cycles_to_off() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(3);
+    h.object_mode = Some(ObjectMode::Map);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
+    for filter in ObjectFilter::ALL {
+        for next in [FilterState::On, FilterState::Negated, FilterState::Off] {
+            assert_eq!(
+                screen.update(Message::ClickDetailControl(filter.id())),
+                vec![Action::CycleObjectFilter(filter)]
+            );
+            let c = screen.snapshot.detail_controls.iter().find(|c| c.id == filter.id()).unwrap();
+            assert_eq!(c.kind, DetailControlKind::Filter(next));
+            assert_eq!(c.checked, next != FilterState::Off);
+        }
+    }
 }

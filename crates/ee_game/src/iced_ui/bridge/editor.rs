@@ -914,9 +914,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x841, 0x842, 0x843, 0x847, 0x849, 0x84b, 0x84f, 0x851, 0x853, 0x854, 0x859] {
                 push(id, K::Combo, false);
             }
-            for id in [0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852] {
-                push(id, K::Check, false);
-            }
         }
         Sub::Areas => {}
     }
@@ -956,6 +953,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::SetObjectNumber(field, text) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| field.edit(&mut m.object_fields, &text))
+        }
+        editor_triggers::Action::CycleObjectFilter(filter) => {
+            crate::screens::editor_tabsx::cycle_object_filter(form as usize, filter)
         }
         editor_triggers::Action::SetObjectFlag(flag, value) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| flag.set(&mut m.object_fields, value))

@@ -82,7 +82,11 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
         EE_SCREENS_SEOB_REFRESH => o.refresh(h),
         EE_SCREENS_SEOB_SHOW => o.show(h),
         EE_SCREENS_SEOB_HIDE => o.hide(h),
-        EE_SCREENS_SEOB_CHECK_CHANGED => o.check_changed(h, a, b as i32),
+        EE_SCREENS_SEOB_CYCLE_FILTER => {
+            if let Some(filter) = ObjectFilter::from_id(a) {
+                o.cycle_filter(h, filter);
+            }
+        }
         EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(h),
         EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
         EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),

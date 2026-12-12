@@ -105,6 +105,20 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_filter(word: &str) -> Option<crate::screens::editor_object::ObjectFilter> {
+    use crate::screens::editor_object::ObjectFilter;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(245) => Some(ObjectFilter::Area),
+        Some(247) => Some(ObjectFilter::Near),
+        Some(250) => Some(ObjectFilter::Attribute),
+        Some(258) => Some(ObjectFilter::VisibleBy),
+        Some(260) => Some(ObjectFilter::HasState),
+        Some(262) => Some(ObjectFilter::SelectedBy),
+        Some(_) => None,
+        None => ObjectFilter::from_id(strtoul_0(word)),
+    }
+}
+
 fn object_flag(word: &str) -> Option<crate::screens::editor_object::ObjectFlag> {
     use crate::screens::editor_object::ObjectFlag;
     match (word, strtoul_0(word)) {
@@ -898,6 +912,11 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
                     continue;
                 }
+                if let Some(filter) = object_filter(word) {
+                    let state = x::editor_snapshot().object_fields.filters[filter as usize];
+                    out.push(format!("  {word} mode=1 state={}", state as u32));
+                    continue;
+                }
                 if let Some(row) = x::terrain_row(word) {
                     use crate::screens::editor_terrain::TerrainRow;
                     let mut line =
@@ -946,10 +965,6 @@ pub fn step(w: &[String]) -> Step {
                         String::new()
                     };
                     s += &format!(" '{first}'");
-                }
-                if kind == 12 {
-                    // kControlTypeTriStateCheckBox
-                    s += &format!(" state={}", h(O::TriStateCheckState, control, &[]) as u32);
                 }
                 out.push(s);
             }
@@ -1106,6 +1121,10 @@ pub fn step(w: &[String]) -> Step {
             }
             if let Some(page) = x::player_page(w1) {
                 return x::select_player_page(page);
+            }
+            #[cfg(not(test))]
+            if let Some(filter) = object_filter(w1) {
+                return crate::screens::editor_tabsx::cycle_object_filter(x::editor(), filter);
             }
             if let Some(filter) = x::unit_filter(w1) {
                 return x::select_unit_filter(filter);
@@ -1375,6 +1394,8 @@ mod tests {
         assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
         assert_eq!(object_radio("228"), None);
         assert_eq!(object_radio("%230"), None);
+        assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
+        assert_eq!(object_filter("0x84a"), object_filter("%250"));
         assert_eq!(object_number("%253"), object_number("0x84a"));
         assert_eq!(object_flag("%234"), Some(crate::screens::editor_object::ObjectFlag::Dynamic));
     }
