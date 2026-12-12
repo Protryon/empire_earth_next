@@ -50,6 +50,7 @@ pub(crate) mod lobbymap;
 pub(crate) mod lobbyops;
 pub(crate) mod lobbypopup;
 pub mod lobbyprv;
+pub(crate) mod lobbyqueue;
 pub mod lobbyrun;
 pub(crate) mod lobbyscreens;
 pub mod lobbystrings;

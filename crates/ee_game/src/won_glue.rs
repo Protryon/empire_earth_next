@@ -498,12 +498,6 @@ fn glue(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize) -> isize {
     0
 }
 
-/// `EELobbySendConnectStatus` (the user event the lobby posts): the glue's SendConnectStatus.
-#[cfg(not(test))]
-unsafe extern "C" fn send_connect_status(connected: i32) {
-    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::SendConnectStatus, connected as isize);
-}
-
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod crt {
@@ -1326,15 +1320,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 entry::lobby_unlock();
                 0
             }
-            // `a->PostEvent(NewUserEvent(EELobbySendConnectStatus, b), true)` (the one manager's; EELobbyGlueHost.cpp's
-            // until R6 WON round 54)
-            Op::PostSendConnectStatus => {
-                ee_won_gui::gamewin::post_event(ee_won_gui::wmobj::ee_won_wm_user_event(
-                    Some(send_connect_status),
-                    b as i32,
-                ) as isize);
-                0
-            }
             // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff)`
             Op::StartLoading => {
                 // SAFETY: the CRT's generator, as the C++ called it
@@ -1380,8 +1365,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 }
                 0
             }
-            // `GetLobbyWindow()`: the default window manager
-            Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
             Op::RootSetSurfaceSize => {
                 if let Some(m) = ROOT_PLAT.lock().ok().and_then(|g| g.clone()) {
                     m.call(ee_won_gui::platwm::EeWonPlatWmCall::SetSurfaceSize, 1024, 768);
