@@ -964,6 +964,7 @@ fn chat_lines_fill_the_lobby_templates() {
         })
     };
     assert_eq!(line(ChatChannel::Room, None), "Hannibal: gl hf");
+    assert_eq!(line(ChatChannel::Emote, None), "Hannibal gl hf");
     assert_eq!(line(ChatChannel::Whisper, Some("Caesar")), "You whisper to Caesar: gl hf");
     assert_eq!(line(ChatChannel::Whisper, None), "Hannibal whispers to you: gl hf");
     assert_eq!(line(ChatChannel::System, None), "gl hf");
@@ -2375,5 +2376,16 @@ fn clear_room_chat_is_local_and_never_broadcasts() {
         assert_eq!(s.update(Message::SendChat), [WonInternetAction::ClearChat]);
         assert!(s.snapshot.chat.is_empty());
         assert_eq!(s.chat_input(), "");
+    }
+}
+
+#[test]
+fn room_commands_do_not_echo_even_when_unknown() {
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+    let before = s.snapshot.chat.clone();
+    for line in ["/h", "/team", "/me waves", "/i Caesar", "/away", "/invite Caesar", "/bogus"] {
+        s.update(Message::ChatInputChanged(line.into()));
+        assert_eq!(s.update(Message::SendChat), [Action::ChatCommand(line.into())]);
+        assert_eq!(s.snapshot.chat, before);
     }
 }

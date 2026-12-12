@@ -303,3 +303,76 @@ fn internet_rows_read_routing_flags_and_exclude_game_groups() {
     host(EeWonModelOp::Release, group, 0, 0);
     host(EeWonModelOp::Release, client, 0, 0);
 }
+
+#[test]
+fn typed_chat_command_holds_only_an_authorized_target_for_one_dispatch() {
+    use crate::{
+        chatobj::{EeWonChatParser, EeWonChatParserNumber as N, EeWonChatParserText as T},
+        lanview::ChatField,
+    };
+    use ee_won_net::chat;
+    let list = held(EeWonModelKind::ClientList);
+    let me = held(EeWonModelKind::Client);
+    let peer = held(EeWonModelKind::Client);
+    for (client, id, name) in [(me, 7, "Alice"), (peer, 8, "Bob")] {
+        set(client, EeWonModelField::ClientId, id);
+        model(client).set_text(ModelText::ClientName, WonText::from(name));
+        call(list, EeWonModelCall::ListAdd, client, 0, 0);
+    }
+    let wide = |s: &str| s.chars().map(u32::from).collect::<Vec<_>>();
+    let mut p = EeWonChatParser::new();
+    for (cmd, names) in [
+        (chat::HELP, "?, h, help"),
+        (chat::SHOW_TEAM, "team"),
+        (chat::IGNORE, "i, ignore"),
+        (chat::EMOTE, "me, em"),
+        (chat::INVITE, "invite"),
+        (chat::MUTE, "mute"),
+        (chat::SERVER_BAN, "sban"),
+        (chat::AWAY, "afk"),
+        (chat::ALERT, "alert"),
+        (chat::WHISPER, "w"),
+    ] {
+        p.add_commands(&wide(names), cmd);
+    }
+    for line in [
+        "/ignore",
+        "/i Alice",
+        "/ignore Nobody",
+        "/invite Bob",
+        "/mute Bob 2h",
+        "/alert hi",
+        "/sban Bob 1d",
+        "/w Bob hi",
+        "/bogus",
+        "/team",
+        "not a command",
+        "/me",
+    ] {
+        assert!(p.prepare_command(line, ChatField::Room, list, me).is_some(), "{line}");
+        p.finish_command();
+        assert_eq!(rc(list), 1);
+        assert_eq!(rc(peer), 2);
+    }
+    assert!(p.prepare_command("/ignore Bob", ChatField::Room, list, me).is_none());
+    assert_eq!(p.object(1), peer);
+    assert_eq!(rc(peer), 3);
+    p.finish_command();
+    assert_eq!(rc(peer), 2);
+    assert!(p.prepare_command("/afk", ChatField::Room, list, me).is_none());
+    p.finish_command();
+    assert!(p.prepare_command("/me waves 🌍", ChatField::Team, list, me).is_none());
+    assert_eq!(p.number(N::RoomFlags), 0x1a);
+    assert_eq!(p.text(T::Text), wide("waves 🌍"));
+    p.finish_command();
+    call(me, EeWonModelCall::ClientSetCaptain, 1, 0, 0);
+    for (line, duration) in [("/mute Bob 2h", 7200), ("/mute Bob infinite", 0)] {
+        assert!(p.prepare_command(line, ChatField::Room, list, me).is_none());
+        assert_eq!(p.object(1), peer);
+        assert_eq!(p.number(N::Duration), duration);
+        p.finish_command();
+    }
+    release(list);
+    release(peer);
+    release(me);
+}

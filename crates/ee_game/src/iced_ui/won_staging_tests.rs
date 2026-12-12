@@ -208,6 +208,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
                 is_system: false,
                 is_team: false,
                 whisper: None,
+                emote: false,
             },
             ChatEntry {
                 sender: "Hannibal".into(),
@@ -215,6 +216,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
                 is_system: false,
                 is_team: false,
                 whisper: None,
+                emote: false,
             },
         ],
         status_banner: String::new(),
@@ -251,6 +253,7 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
             is_system: false,
             is_team: false,
             whisper: None,
+            emote: false,
         }],
         status_banner: String::new(),
         active_tab: StagingTab::GameOptions,
@@ -842,6 +845,7 @@ fn team_chat_simulator_and_golden() {
             is_system: false,
             is_team: true,
             whisper: None,
+            emote: false,
         },
         ChatEntry {
             sender: "Scipio".into(),
@@ -849,6 +853,7 @@ fn team_chat_simulator_and_golden() {
             is_system: false,
             is_team: true,
             whisper: None,
+            emote: false,
         },
     ];
     let mut s = WonStagingScreen::new(Assets::synthetic(), snap);
@@ -1053,4 +1058,21 @@ fn clear_empties_only_the_current_staging_transcript_and_keeps_history() {
     s.update(Message::RecallTeamChat(Recall::Older));
     s.update(Message::RecallTeamChat(Recall::Older));
     assert_eq!(s.team_chat_input(), "team");
+}
+
+#[test]
+fn commands_dispatch_separately_and_use_the_staging_chat_template() {
+    let mut s = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
+    let before = s.snapshot.chat.clone();
+    for line in ["/help", "/team", "/me waves", "/i Caesar", "/invalid"] {
+        s.update(Message::ChatInputChanged(line.into()));
+        assert_eq!(s.update(Message::SendChat), [Action::ChatCommand { line: line.into(), team: false }]);
+        s.update(Message::TeamChatInputChanged(line.into()));
+        assert_eq!(s.update(Message::SendTeamChat), [Action::ChatCommand { line: line.into(), team: true }]);
+        assert_eq!(s.snapshot.chat, before);
+    }
+    let mut emote = ChatEntry { sender: "Caesar".into(), text: "waves".into(), emote: true, ..Default::default() };
+    assert_eq!(emote.display(&s.snapshot.texts).0, "Caesar waves");
+    emote.is_team = true;
+    assert_eq!(emote.display(&s.snapshot.texts).0, "Caesar waves");
 }

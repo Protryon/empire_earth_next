@@ -199,6 +199,7 @@ pub struct Texts {
     /// `ChatCtrl.NormalChat`, `.YouWhisper`, `.SomeoneWhispersToYou`: chat lines (`<l1>` the sender, `<l2>` the
     /// receiver, `<s1>` the text; colour and font marks are dropped)
     pub normal_chat: String,
+    pub emote: String,
     pub you_whisper: String,
     pub whispers_to_you: String,
     /// `AdminActionDialog.Warn`, `.Mute`, `.UnMute`, `.Kick`, `.Ban`
@@ -340,6 +341,7 @@ impl Texts {
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             send: get("ChatCtrl", "Send"),
             normal_chat: get("ChatCtrl", "NormalChat"),
+            emote: get("ChatCtrl", "Emote"),
             you_whisper: get("ChatCtrl", "YouWhisper"),
             whispers_to_you: get("ChatCtrl", "SomeoneWhispersToYou"),
             warn: get("AdminActionDialog", "Warn"),
@@ -422,7 +424,7 @@ impl Texts {
     pub fn channel(&self, channel: Option<ChatChannel>) -> &str {
         match channel {
             None => &self.lobby_chat,
-            Some(ChatChannel::Room) => &self.lobby,
+            Some(ChatChannel::Room | ChatChannel::Emote) => &self.lobby,
             Some(ChatChannel::Whisper) => &self.whisper,
             Some(ChatChannel::System | ChatChannel::Motd) => &self.status_title,
         }
@@ -450,6 +452,7 @@ impl Texts {
             (ChatChannel::Whisper, Some(_)) => &self.you_whisper,
             (ChatChannel::Whisper, None) => &self.whispers_to_you,
             (ChatChannel::Room, _) => &self.normal_chat,
+            (ChatChannel::Emote, _) => &self.emote,
         };
         fill_marks(template, &entry.sender, entry.recipient.as_deref().unwrap_or(""), &entry.text)
     }
@@ -644,6 +647,7 @@ impl GameStatus {
 pub enum ChatChannel {
     #[default]
     Room,
+    Emote,
     Whisper,
     System,
     Motd,
@@ -652,7 +656,7 @@ pub enum ChatChannel {
 impl ChatChannel {
     pub const fn color(self) -> Color {
         match self {
-            ChatChannel::Room => Color::WHITE,
+            ChatChannel::Room | ChatChannel::Emote => Color::WHITE,
             ChatChannel::Whisper => WHISPER_COLOR,
             ChatChannel::System => SYSTEM_CHAT_COLOR,
             ChatChannel::Motd => MOTD_COLOR,
@@ -1124,6 +1128,7 @@ impl WonInternetSnapshot {
             .iter()
             .filter(|c| match self.chat_filter {
                 None => true,
+                Some(ChatChannel::Room) => matches!(c.channel, ChatChannel::Room | ChatChannel::Emote),
                 Some(ch) => c.channel == ch,
             })
             .collect()
@@ -1262,6 +1267,7 @@ pub enum WonInternetAction {
     StopRefresh,
     SendRoomChat(String),
     ClearChat,
+    ChatCommand(String),
     SendWhisper { target: String, text: String },
     Reply { target: WhisperTarget, text: String },
     Friend(InternetFriendAction),
@@ -2227,6 +2233,7 @@ impl WonRootScreen {
                         });
                         vec![WonInternetAction::Reply { target, text }]
                     }
+                    ParsedChat::Room(text) if text.starts_with('/') => vec![Action::ChatCommand(text)],
                     ParsedChat::Room(text) => {
                         self.snapshot.chat.push(WonChatEntry {
                             timestamp: String::new(),

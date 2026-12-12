@@ -289,6 +289,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
             .map(|line| {
                 let (channel, recipient) = match line.channel {
                     Room => (ChatChannel::Room, None),
+                    Emote => (ChatChannel::Emote, None),
                     System => (ChatChannel::System, None),
                     IncomingWhisper => (ChatChannel::Whisper, None),
                     OutgoingWhisper(name) => (ChatChannel::Whisper, Some(name)),
@@ -522,6 +523,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
         ),
         won_internet::Action::Reply { target, text } => ee_won_lobby::lanview::reply_to_whisper(&target, &text),
+        won_internet::Action::ChatCommand(line) => {
+            ee_won_lobby::lanview::chat_command(ee_won_lobby::lanview::ChatField::Room, &line)
+        }
         won_internet::Action::ClearChat => ee_won_lobby::lanview::clear_room_chat(),
         won_internet::Action::SendRoomChat(text) => ee_won_lobby::lanview::internet_send_chat(&text, None),
         won_internet::Action::SendWhisper { target, text } => {

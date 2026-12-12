@@ -141,7 +141,8 @@ impl ws::WonStagingHost for LiveWonStagingHost {
             .map(|l| ws::ChatEntry {
                 sender: l.sender,
                 text: l.text,
-                is_system: false,
+                is_system: l.system,
+                emote: l.emote,
                 is_team: l.team,
                 whisper: l.whisper,
             })
@@ -227,6 +228,9 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             option(flag, value as usize);
         }
         A::SendWhisper { target, text } => lanview::send_game_whisper(&target, &text),
+        A::ChatCommand { line, team } => {
+            lanview::chat_command(if team { lanview::ChatField::Team } else { lanview::ChatField::Game }, &line)
+        }
         A::ClearChat { team } => lanview::clear_game_chat(team),
         A::SendChat(text) => {
             lanview::send_chat(&text, false);

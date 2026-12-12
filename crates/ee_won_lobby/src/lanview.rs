@@ -1062,6 +1062,7 @@ pub fn reply_to_whisper(target: &WhisperTarget, text: &str) {
 /// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetChatChannel {
+    Emote,
     System,
     Room,
     IncomingWhisper,
@@ -1073,6 +1074,78 @@ pub struct InternetChatLine {
     pub sender: String,
     pub channel: InternetChatChannel,
     pub text: String,
+}
+
+/// Slash commands are parsed on the lobby thread against its current client
+/// list. Do not hold the parser mutex while the network logic reads it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatField {
+    Room,
+    Game,
+    Team,
+}
+
+impl ChatField {
+    pub(crate) fn room_flags(self) -> u32 {
+        match self {
+            Self::Room => 5,
+            Self::Game | Self::Team => {
+                let network = if on_internet_screen() { 4 } else { 8 };
+                network | 2 | if self == Self::Team { 0x10 } else { 0 }
+            }
+        }
+    }
+}
+
+pub fn chat_command(field: ChatField, line: &str) {
+    use crate::routelogic::EeWonRouteLogicCall as Call;
+    use crate::{chatobj, lobbyprv};
+    if !line.starts_with('/') || line.chars().count() > 256 {
+        return;
+    }
+    let Some(parser) = lobbyprv::chat_parser() else { return };
+    let route = internet_route();
+    let team = field == ChatField::Team;
+    let list = if field == ChatField::Room {
+        let Some(route) = route.as_ref() else { return };
+        route.call(Call::ClientList, 0, 0)
+    } else {
+        let game = my_game();
+        if game == 0 {
+            return;
+        }
+        modelobj::get(game, MF::GameClients)
+    };
+    let me = if let Some(route) = route.as_ref() { route.call(Call::MyClient, 0, 0) } else { my_client() };
+    if me == 0 || list == 0 {
+        return;
+    }
+    let notices = chatobj::with_parser_mut(parser, |p| p.prepare_command(line, field, list, me));
+    if let Some(notices) = notices {
+        for text in notices {
+            if field == ChatField::Room {
+                if let Some(route) = route.as_ref() {
+                    route.invitation_notice(text);
+                }
+            } else {
+                let entry = LanChatLine { team, text, system: true, ..Default::default() };
+                if let Some(route) = route.as_ref() {
+                    route.push_game_line(entry);
+                } else if !on_internet_screen() {
+                    if let Some(lan) = crate::gameprv::lan_logic() {
+                        lan.push_game_line(entry);
+                    }
+                }
+            }
+        }
+    } else if let Some(route) = route {
+        route.chat_input(0);
+    } else if !on_internet_screen() {
+        if let Some(lan) = crate::gameprv::lan_logic() {
+            lan.handle_chat_command(std::ptr::null_mut());
+        }
+    }
+    chatobj::with_parser_mut(parser, |p| p.finish_command());
 }
 
 /// Clear only the visible chat buffer. This is local to the current session.

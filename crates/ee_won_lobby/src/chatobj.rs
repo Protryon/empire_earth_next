@@ -13,7 +13,6 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 
 use ee_won_net::chat;
-#[cfg(test)]
 use ee_won_net::chat::{CrtChat, Input, BROADCAST, EMOTE};
 use ee_won_net::strcase;
 
@@ -41,6 +40,14 @@ pub enum EeWonChatParserText {
     #[cfg(test)]
     TargetName = 1,
     Text = 2,
+}
+
+fn string(units: &[u32]) -> String {
+    units.iter().copied().filter_map(char::from_u32).collect()
+}
+
+fn notice(resource: crate::resource::EeWonLobbyRes, value: &str) -> String {
+    crate::lobbystrings::chat_line(&string(&crate::resource::text(resource as usize)), [""; 3], [value, ""])
 }
 
 fn wide(u: &[u32]) -> Vec<i64> {
@@ -130,7 +137,6 @@ impl EeWonChatParser {
     }
 
     /// The command id of a command word (`mCommands.find`), if any.
-    #[cfg(test)]
     pub fn lookup(&self, word: &[u32]) -> Option<i32> {
         self.search(word).ok().map(|i| self.commands[i].1)
     }
@@ -181,7 +187,6 @@ impl EeWonChatParser {
 
     /// `ParseCommand`: the command word, its id, chat.rs's parse applied; the target (`Some(None)`: cleared,
     /// `Some(Some(i))`: the i-th client) when the parse set it.
-    #[cfg(test)]
     fn parse_command(&mut self, text: &[u32], clients: &[Vec<u32>]) -> (bool, Option<Option<usize>>) {
         let mut pos = 1;
         let word = chat::get_token(text, &mut pos, true, false, &CrtChat);
@@ -208,7 +213,6 @@ impl EeWonChatParser {
 
     /// `HandleInput`: the error, target and target name reset, then a command, an emote or a broadcast; the result
     /// and the target to set (always set: cleared first, then whatever the parse chose).
-    #[cfg(test)]
     pub fn handle_input(&mut self, text: &[u32], clients: &[Vec<u32>], has_clients: bool) -> (bool, Option<usize>) {
         self.error = 0;
         self.target_name.clear();
@@ -303,12 +307,10 @@ pub(crate) fn with_parser_mut<R>(shell: isize, f: impl FnOnce(&mut EeWonChatPars
 // statements)
 
 use crate::modelobj;
-#[cfg(test)]
 use crate::modelobj::{EeWonModelCall as MC, ModelText};
 
 impl EeWonChatParser {
     /// The room's clients and their names, in the list's order (`ChatClients`: `ClientAt(i)->GetName()`).
-    #[cfg(test)]
     fn clients(&self) -> (Vec<isize>, Vec<Vec<u32>>) {
         let list = self.clients.get();
         if list == 0 {
@@ -343,7 +345,6 @@ impl EeWonChatParser {
     }
 
     /// `HandleInput` over the held list: the target cleared, the parse, the target the parse chose held.
-    #[cfg(test)]
     pub fn handle_input_list(&mut self, text: &[u32]) -> bool {
         modelobj::assign(&self.target, 0);
         let (shells, names) = self.clients();
@@ -402,7 +403,6 @@ impl EeWonChatParser {
     }
 
     /// `GetHelp(client_id)`: the header, then each help line the client is shown, each with a line break.
-    #[cfg(test)]
     pub fn help(&mut self, client_id: u16) -> &[u32] {
         let (mut admin, mut moderator, mut room_captain, mut game_captain) = (false, false, false, false);
         let list = self.clients.get();
@@ -425,6 +425,82 @@ impl EeWonChatParser {
         }
         self.out = out;
         &self.out
+    }
+
+    /// Set up the parser for a single input and authorize the command against
+    /// the same local role and room state as GetHelp. Only secondary commands
+    /// pass here. The typed controls own broadcasts, whispers and replies.
+    pub(crate) fn prepare_command(
+        &mut self,
+        line: &str,
+        scope: crate::lanview::ChatField,
+        list: isize,
+        me: isize,
+    ) -> Option<Vec<String>> {
+        self.room_flags = scope.room_flags();
+        self.duration = 0;
+        self.text.clear();
+        modelobj::assign(&self.clients, list);
+        let units: Vec<u32> = line.chars().map(u32::from).collect();
+        let invalid = || Some(vec![notice(R::RoutingLogic_InvalidCommand_String, "")]);
+        if !self.handle_input_list(&units) {
+            let message = match self.error {
+                2 => R::RoutingLogic_RequireName_String,
+                3 => R::RoutingLogic_ClientNotFound_String,
+                4 => R::RoutingLogic_ClientAmbiguous_String,
+                7 => R::RoutingLogic_BadTimeSpec_String,
+                _ => R::RoutingLogic_InvalidCommand_String,
+            };
+            return Some(vec![notice(message, &string(&self.target_name))]);
+        }
+        let allowed = chat::help_commands(
+            self.room_flags,
+            modelobj::call(me, MC::ClientModerator, 0, 0, 0) != 0,
+            modelobj::call(me, MC::ClientIsCaptain, ((self.room_flags >> 1) & 1) as isize, 0, 0) != 0,
+            modelobj::call(me, MC::ClientIsCaptain, 1, 0, 0) != 0,
+            modelobj::call(me, MC::ClientAdmin, 0, 0, 0) != 0,
+        );
+        if !allowed.contains(&self.command) || matches!(self.command, chat::WHISPER | chat::REPLY | chat::CLEAR) {
+            return invalid();
+        }
+        match self.command {
+            chat::HELP => {
+                let id = modelobj::get(me, crate::modelobj::EeWonModelField::ClientId) as u16;
+                Some(
+                    string(self.help(id))
+                        .split("<n>")
+                        .filter(|line| !line.is_empty())
+                        .map(|line| crate::lobbystrings::chat_line(line, [""; 3], [""; 2]))
+                        .collect(),
+                )
+            }
+            chat::SHOW_TEAM => Some(vec![self.list_notice(R::ChatCtrl_TeamMembers_String, |client| {
+                modelobj::call(me, MC::ClientIsTeammate, client, 0, 0) != 0
+            })]),
+            chat::IGNORE if self.target.get() == 0 => Some(vec![self
+                .list_notice(R::ChatCtrl_IgnoreList_String, |client| {
+                    modelobj::get(client, crate::modelobj::EeWonModelField::ClientIgnored) != 0
+                })]),
+            _ if self.target.get() == me => invalid(),
+            _ => None,
+        }
+    }
+
+    fn list_notice(&self, template: R, include: impl Fn(isize) -> bool) -> String {
+        let (clients, names) = self.clients();
+        let entries = clients
+            .into_iter()
+            .zip(names)
+            .filter(|(client, _)| include(*client))
+            .map(|(_, name)| string(&name))
+            .collect::<Vec<_>>();
+        notice(template, &entries.join(", "))
+    }
+
+    pub(crate) fn finish_command(&mut self) {
+        self.release_members();
+        self.room_flags = 0;
+        self.command = chat::NONE;
     }
 
     /// The destructor's member releases: the target, then the client list (reverse member order).
@@ -475,7 +551,6 @@ pub(crate) fn init_command(i: usize) -> Option<(i32, i32)> {
 }
 
 /// A command's help line's resource row (`ChatHelpString`: the warning's for any other command).
-#[cfg(test)]
 pub(crate) fn ee_won_chat_help_row(command: i32) -> i32 {
     (match command {
         chat::HELP => R::ChatCommandLogic_HelpHelp_String,

@@ -234,6 +234,7 @@ pub struct Texts {
     /// `ChatCtrl.NormalChat` ("<l1>: <c1><s1>"): a line in a chat room (the team's room too: its lines need no
     /// "(Team)", which `.TeamChat` puts on a team line shown in another room)
     pub normal_chat_line: String,
+    pub emote: String,
     /// `GameStagingCtrl.Ready`, `.NotReady`, `.StartGame`, `.LeaveGame`, `.DissolveGame`
     pub ready: String,
     pub not_ready: String,
@@ -321,6 +322,7 @@ impl Texts {
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             team_chat: get("GameStagingCtrl", "TeamChat"),
             normal_chat_line: get("ChatCtrl", "NormalChat"),
+            emote: get("ChatCtrl", "Emote"),
             ready: get("GameStagingCtrl", "Ready"),
             not_ready: get("GameStagingCtrl", "NotReady"),
             start_game: get("GameStagingCtrl", "StartGame"),
@@ -721,8 +723,28 @@ pub struct ChatEntry {
     pub sender: String,
     pub text: String,
     pub is_system: bool,
+    pub emote: bool,
     pub is_team: bool,
     pub whisper: Option<GameWhisper>,
+}
+
+impl ChatEntry {
+    fn display(&self, t: &Texts) -> (String, Color) {
+        if self.is_system {
+            return (format!("* {}", self.text), SYSTEM_CHAT_COLOR);
+        }
+        let private = super::won_internet::ChatChannel::Whisper.color();
+        let (template, recipient, color) = match &self.whisper {
+            Some(GameWhisper::Incoming(_)) => (&t.whispers_to_you, "", private),
+            Some(GameWhisper::Outgoing(name)) => (&t.you_whisper, name.as_str(), private),
+            None if self.emote => (&t.emote, "", Color::WHITE),
+            None if self.is_team => {
+                return (chat_text_with(&t.normal_chat_line, &self.sender, Some(&self.text)), Color::WHITE)
+            }
+            None => return (format!("{}: {}", self.sender, self.text), Color::WHITE),
+        };
+        (ee_won_lobby::lobbystrings::chat_line(template, [&self.sender, recipient, ""], [&self.text, ""]), color)
+    }
 }
 
 /// Why the Host's Launch button is currently blocked, if at all.
@@ -1062,6 +1084,7 @@ pub enum Action {
     SendChat(String),
     SendTeamChat(String),
     ClearChat { team: bool },
+    ChatCommand { line: String, team: bool },
     SendWhisper { target: WhisperTarget, text: String },
     SelectTab(StagingTab),
     Browse(StagingBrowser),
@@ -1163,6 +1186,7 @@ impl WonStagingScreen {
             is_system: true,
             is_team: false,
             whisper: None,
+            emote: false,
         });
     }
 
@@ -1197,6 +1221,10 @@ impl WonStagingScreen {
                 };
                 Action::SendWhisper { target, text }
             }
+            ParsedChat::Room(line) if line.starts_with('/') => {
+                input.submit();
+                Action::ChatCommand { line, team }
+            }
             ParsedChat::Room(text) => {
                 input.submit();
                 let sender = self.snapshot.local_player_name.clone();
@@ -1206,6 +1234,7 @@ impl WonStagingScreen {
                     is_system: false,
                     is_team: team,
                     whisper: None,
+                    emote: false,
                 });
                 if team {
                     Action::SendTeamChat(text)
@@ -1681,20 +1710,7 @@ impl WonStagingScreen {
             }
         }
         for entry in self.snapshot.chat.iter().filter(|e| !e.is_team) {
-            let (line_str, color) = if let Some(whisper) = &entry.whisper {
-                let (template, recipient) = match whisper {
-                    GameWhisper::Incoming(_) => (&t.whispers_to_you, ""),
-                    GameWhisper::Outgoing(name) => (&t.you_whisper, name.as_str()),
-                };
-                (
-                    ee_won_lobby::lobbystrings::chat_line(template, [&entry.sender, recipient, ""], [&entry.text, ""]),
-                    super::won_internet::ChatChannel::Whisper.color(),
-                )
-            } else if entry.is_system {
-                (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
-            } else {
-                (format!("{}: {}", entry.sender, entry.text), Color::WHITE)
-            };
+            let (line_str, color) = entry.display(t);
             let line = self.won_label::<R>(&line_str, LobbyFontId::Default, sy, color);
             lines = lines.push(line);
         }
@@ -1909,20 +1925,7 @@ impl WonStagingScreen {
             lines = lines.push(self.won_label::<R>(&entering, LobbyFontId::Default, sy, ENTERING_CHAT_COLOR));
         }
         for entry in self.snapshot.chat.iter().filter(|e| e.is_team) {
-            let (line_str, color) = if let Some(whisper) = &entry.whisper {
-                let (template, recipient) = match whisper {
-                    GameWhisper::Incoming(_) => (&t.whispers_to_you, ""),
-                    GameWhisper::Outgoing(name) => (&t.you_whisper, name.as_str()),
-                };
-                (
-                    ee_won_lobby::lobbystrings::chat_line(template, [&entry.sender, recipient, ""], [&entry.text, ""]),
-                    super::won_internet::ChatChannel::Whisper.color(),
-                )
-            } else if entry.is_system {
-                (format!("* {}", entry.text), SYSTEM_CHAT_COLOR)
-            } else {
-                (chat_text_with(&t.normal_chat_line, &entry.sender, Some(&entry.text)), Color::WHITE)
-            };
+            let (line_str, color) = entry.display(t);
             lines = lines.push(self.won_label::<R>(&line_str, LobbyFontId::Default, sy, color));
         }
         layers.push(place_design(TEAM_CHAT_LOG, size, SunkenFrame3D { thickness: 2.0, fill: None }));

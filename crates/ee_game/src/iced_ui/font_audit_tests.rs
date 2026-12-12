@@ -869,6 +869,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             is_system: false,
             is_team: false,
             whisper: None,
+            emote: false,
         }],
         ..Default::default()
     };

@@ -131,6 +131,8 @@ pub struct LanChatLine {
     pub sender: String,
     pub text: String,
     pub whisper: Option<crate::lanview::GameWhisper>,
+    pub system: bool,
+    pub emote: bool,
     pub team: bool,
 }
 
@@ -764,7 +766,13 @@ impl EeWonLan {
                 }
             },
             team: flags & lan::CHAT_TEAM != 0,
+            system: false,
+            emote: flags & 2 != 0,
         };
+        self.push_game_line(line);
+    }
+
+    pub(crate) fn push_game_line(&self, line: LanChatLine) {
         let mut chat = self.chat.lock().unwrap_or_else(|e| e.into_inner());
         if chat.len() >= CHAT_KEPT {
             chat.remove(0);
@@ -825,7 +833,7 @@ impl EeWonLan {
     }
 
     /// Sends a typed LAN chat line, emote or whisper, or toggles ignore; else reports an error.
-    fn handle_chat_command(&self, component: *mut c_void) {
+    pub(crate) fn handle_chat_command(&self, component: *mut c_void) {
         if !self.is_connected() {
             return;
         }

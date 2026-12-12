@@ -2720,10 +2720,17 @@ impl EeWonRouteLogic {
             if team && (!self.cb(sender, C_IN_GAME) || self.cnum(sender, C_GAME_ID) as u16 != self.gid(game)) {
                 return;
             }
-            self.push_game_line(crate::lanobj::LanChatLine { sender: name(sender), text, whisper: None, team });
+            self.push_game_line(crate::lanobj::LanChatLine {
+                sender: name(sender),
+                text,
+                emote: flags & 2 != 0,
+                team,
+                ..Default::default()
+            });
             return;
         }
         let channel = match (spec, flags & 4 != 0, target) {
+            (5, false, None) if flags & 2 != 0 => Emote,
             (5, false, None) => Room,
             (4, true, Some(target)) => {
                 let me = self.my_client();
@@ -2738,7 +2745,7 @@ impl EeWonRouteLogic {
                             sender: peer.name.clone(),
                             text: text.clone(),
                             whisper: Some(crate::lanview::GameWhisper::Incoming(peer.clone())),
-                            team: false,
+                            ..Default::default()
                         });
                     }
                     if self.chat.get() != 0 {
@@ -2751,7 +2758,7 @@ impl EeWonRouteLogic {
                             sender: name(sender),
                             text: text.clone(),
                             whisper: Some(crate::lanview::GameWhisper::Outgoing(name(target))),
-                            team: false,
+                            ..Default::default()
                         });
                     }
                     OutgoingWhisper(name(target))
@@ -2771,7 +2778,7 @@ impl EeWonRouteLogic {
         game != 0 && self.cb(client, C_IN_GAME) && self.cnum(client, C_GAME_ID) as u16 == self.gid(game)
     }
 
-    fn push_game_line(&self, line: crate::lanobj::LanChatLine) {
+    pub(crate) fn push_game_line(&self, line: crate::lanobj::LanChatLine) {
         let mut lines = self.game_lines.lock().unwrap_or_else(|e| e.into_inner());
         if lines.len() >= 200 {
             lines.pop_front();
@@ -2904,7 +2911,7 @@ impl EeWonRouteLogic {
 
     // the original's switch, a command's target checked in its case
     #[allow(clippy::collapsible_match)]
-    fn chat_input(&self, target: isize) {
+    pub(crate) fn chat_input(&self, target: isize) {
         let current = self.current.get();
         if current == 0 {
             return;
