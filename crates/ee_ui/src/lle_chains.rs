@@ -56,10 +56,6 @@ fn form_call(form: Cpp, call: F, a: isize, b: isize) -> isize {
 fn mgr_call(m: Cpp, call: M, a: isize, b: isize, c: isize) -> isize {
     direct::manager_call(m, call, a, b, c)
 }
-fn mgr_f(m: Cpp, call: M, a: isize, f: &[f32]) -> isize {
-    let mut v = f4(f);
-    direct::manager_call_f(m, call, a, 0, 0, &mut v)
-}
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
     if let Some(o) = direct::form(form) {
@@ -69,8 +65,6 @@ fn form_rect(form: Cpp, f: &mut [f32]) {
 ops! {
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
-    /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
-    form_manager_add_dirty => |o, a, b, f| mgr_f(mgr(o), M::AddDirtyRectangle, o as isize, f) * 0;
     // ---- the manager's (o the manager, a the form or control)
     /// `f = a->GetRectangle()` (a form).
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
@@ -78,8 +72,7 @@ ops! {
     mgr_form_id => |o, a, b, f| ul(form_call(p(a), F::FormId, 0, 0));
 }
 
-/// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
-/// RedrawIntersectControls, AddClipRectangle, UpdateMouseLocation on a form).
+/// Forward pointer coordinates for a form update.
 pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
     let mut v = f4(f);
     if call == F::UpdateMouseLocation {

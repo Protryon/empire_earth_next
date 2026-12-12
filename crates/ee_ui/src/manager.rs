@@ -61,6 +61,7 @@ pub trait StackHost {
     /// The virtual `Deactivate()`.
     fn deactivate(&mut self, form: Form);
     /// `form->AddDirtyRectangle(rect)`.
+    #[cfg(test)]
     fn add_dirty(&mut self, form: Form, rect: UiRect);
     /// `form->RedrawIntersectControls(rect)`.
     #[cfg(test)]
@@ -84,6 +85,7 @@ fn contains(outer: &UiRect, inner: &UiRect) -> bool {
 }
 
 /// `GERectangle::And(rect, out)`: the overlap, `None` when the rectangles are apart (touching edges overlap).
+#[cfg(test)]
 fn intersection(a: &UiRect, b: &UiRect) -> Option<UiRect> {
     if a.left > b.right || a.right < b.left || a.top > b.bottom || a.bottom < b.top {
         return None;
@@ -171,6 +173,7 @@ pub(crate) fn add_to_visible_forms(h: &mut impl StackHost, form: Form) -> usize 
 
 /// `AddDirtyRectangle(rect, form)`: on the top form directly; on any other visible form, the overlap of the
 /// rectangle with it and with every visible form above it (those redraw the controls it cuts).
+#[cfg(test)]
 pub(crate) fn add_dirty_rectangle(h: &mut impl StackHost, rect: UiRect, form: Form) {
     if h.stack_len() == 0 {
         return;
@@ -186,7 +189,6 @@ pub(crate) fn add_dirty_rectangle(h: &mut impl StackHost, rect: UiRect, form: Fo
                 let above = h.visible(i);
                 if let Some(cut) = intersection(&h.rect(above), &rect) {
                     h.add_dirty(above, cut);
-                    #[cfg(test)]
                     h.redraw_intersect(above, cut);
                 }
                 i += 1;
@@ -202,6 +204,7 @@ pub(crate) fn add_dirty_rectangle(h: &mut impl StackHost, rect: UiRect, form: Fo
 pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
     let own = h.visible(index);
     let rect = h.rect(own);
+    #[cfg(test)]
     let mut removed = false;
     let mut i = index + 1;
     while i < h.visible_len() {
@@ -209,11 +212,15 @@ pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
         if contains(&h.rect(above), &rect) {
             h.close(above);
             h.visible_erase(i);
-            removed = true;
+            #[cfg(test)]
+            {
+                removed = true;
+            }
             break;
         }
         i += 1;
     }
+    #[cfg(test)]
     if !removed {
         add_dirty_rectangle(h, rect, own);
     }
@@ -256,9 +263,12 @@ pub fn pop(h: &mut impl StackHost) {
         if h.visible_len() > 0 {
             let last = h.visible_len() - 1;
             add_clipped_forms(h, last);
-            let bottom = h.visible(0);
-            let rect = h.rect(form);
-            add_dirty_rectangle(h, rect, bottom);
+            #[cfg(test)]
+            {
+                let bottom = h.visible(0);
+                let rect = h.rect(form);
+                add_dirty_rectangle(h, rect, bottom);
+            }
         }
         h.stack_pop();
         h.visible_pop();
@@ -294,10 +304,12 @@ pub fn push(h: &mut impl StackHost, form: Form) {
     h.activate(form);
     let last = h.visible_len() - 1;
     remove_clipped_forms(h, last);
-    let rect = h.rect(form);
-    add_dirty_rectangle(h, rect, form);
     #[cfg(test)]
-    reset_clipped_forms(h);
+    {
+        let rect = h.rect(form);
+        add_dirty_rectangle(h, rect, form);
+        reset_clipped_forms(h);
+    }
 }
 
 /// `SwapForm(form)`: replaces the top form with another (unless already stacked), showing again what the old one
@@ -316,9 +328,12 @@ pub fn swap_form(h: &mut impl StackHost, form: Form) {
         let top_visible = h.visible(last);
         if !contains(&h.rect(form), &h.rect(top_visible)) {
             add_clipped_forms(h, last);
-            let bottom = h.visible(0);
-            let rect = h.rect(old);
-            add_dirty_rectangle(h, rect, bottom);
+            #[cfg(test)]
+            {
+                let bottom = h.visible(0);
+                let rect = h.rect(old);
+                add_dirty_rectangle(h, rect, bottom);
+            }
         }
         h.stack_pop();
         h.visible_pop();
@@ -330,20 +345,22 @@ pub fn swap_form(h: &mut impl StackHost, form: Form) {
     h.visible_push(form);
     let last = h.visible_len() - 1;
     remove_clipped_forms(h, last);
-    let rect = h.rect(form);
-    add_dirty_rectangle(h, rect, form);
     #[cfg(test)]
-    reset_clipped_forms(h);
+    {
+        let rect = h.rect(form);
+        add_dirty_rectangle(h, rect, form);
+        reset_clipped_forms(h);
+    }
 }
 
 /// `RedrawAll`: every visible form and all its controls dirty.
+#[cfg(test)]
 pub fn redraw_all(h: &mut impl StackHost) {
     let mut i = 0;
     while i < h.visible_len() {
         let form = h.visible(i);
         let rect = h.rect(form);
         h.add_dirty(form, rect);
-        #[cfg(test)]
         h.set_all_dirty(form);
         i += 1;
     }

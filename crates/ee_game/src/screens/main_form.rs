@@ -35,10 +35,12 @@ pub const EE_SCREENS_MF_OP_SET_FIELD: u32 = 7;
 /// The error log's (control 0x1b) `SetLine(a, mStrings[a])`.
 pub const EE_SCREENS_MF_OP_LOG_LINE: u32 = 8;
 /// `gViewport.GetViewRectangle()` into io.f (left, top, right, bottom).
+#[cfg(test)]
 pub const EE_SCREENS_MF_OP_VIEW_RECT: u32 = 9;
 /// `GetManager()->GetCurrentForm() == this`.
 pub const EE_SCREENS_MF_OP_IS_CURRENT: u32 = 10;
 /// `GetManager()->AddDirtyRectangle(io.f, this)`.
+#[cfg(test)]
 pub const EE_SCREENS_MF_OP_ADD_DIRTY: u32 = 11;
 /// `mPoll->Poll()`: the elapsed ticks.
 pub const EE_SCREENS_MF_OP_POLL: u32 = 12;
@@ -360,6 +362,8 @@ fn um_ceil(value: f32) -> i32 {
 
 /// `EEUIFMainGame::CopyData` (0x264dc4): `UIForm::CopyData`'s result.
 pub fn copy_data(h: &mut impl FormHost) -> i64 {
+    // Iced draws the entire overlay. Only the original replay needs damage rectangles.
+    #[cfg(test)]
     let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default());
     h.a(EE_SCREENS_MF_OP_ERROR_LOCK, 1);
     let selected =
@@ -372,6 +376,7 @@ pub fn copy_data(h: &mut impl FormHost) -> i64 {
         h.set_field(EE_SCREENS_MF_FIELD_STRINGS_CHANGED, 0);
     }
     h.a(EE_SCREENS_MF_OP_ERROR_LOCK, 0);
+    #[cfg(test)]
     if !h.t(EE_SCREENS_MF_OP_IS_CURRENT) {
         let mut dirty = view;
         dirty.f[2] -= 1.0;
@@ -1049,11 +1054,16 @@ pub fn set_entity_group(h: &mut impl FormHost, group: i64) {
     h.set_field(EE_SCREENS_MF_FIELD_ENTITY_GROUP, group);
     h.a(EE_SCREENS_MF_OP_GROUP, EE_SCREENS_MF_GROUP_SELECT);
     set_ui_state(h, 0);
-    let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default()).f;
-    let size = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default()).n;
-    let dirty =
-        EeScreensMainFormIo { f: [0.0, view[3], size[0] as u32 as f32, size[1] as u32 as f32], ..Default::default() };
-    h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, dirty);
+    #[cfg(test)]
+    {
+        let view = h.io(EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, EeScreensMainFormIo::default()).f;
+        let size = h.io(EE_SCREENS_MF_OP_WINDOW_SIZE, 1, 0, EeScreensMainFormIo::default()).n;
+        let dirty = EeScreensMainFormIo {
+            f: [0.0, view[3], size[0] as u32 as f32, size[1] as u32 as f32],
+            ..Default::default()
+        };
+        h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, dirty);
+    }
     h.a(EE_SCREENS_MF_OP_ALL_DIRTY, 0);
 }
 
@@ -1431,8 +1441,11 @@ pub fn update_background_media(h: &mut impl FormHost, only_if_visible: bool) {
         }
         if h.t(EE_SCREENS_MF_OP_IS_CURRENT) {
             h.a(EE_SCREENS_MF_OP_ALL_DIRTY, 0);
-            let (w, hh) = window_size(h);
-            h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, EeScreensMainFormIo { f: [0.0, 0.0, w, hh], n: [0; 2] });
+            #[cfg(test)]
+            {
+                let (w, hh) = window_size(h);
+                h.io(EE_SCREENS_MF_OP_ADD_DIRTY, 0, 0, EeScreensMainFormIo { f: [0.0, 0.0, w, hh], n: [0; 2] });
+            }
         }
     } else {
         if old {

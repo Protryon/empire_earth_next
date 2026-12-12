@@ -13,7 +13,9 @@ use crate::manager::{self, EventHost, Form, StackHost, Trigger};
 use crate::manager_media::{self, ImeCall, ImeHost};
 #[cfg(test)]
 use crate::manager_media::{Instance, MusicHost};
-use crate::obj::{buf_rect, read_buf, rect_buf, write_buf, EeUiOp as Op, Host};
+#[cfg(test)]
+use crate::obj::buf_rect;
+use crate::obj::{read_buf, rect_buf, write_buf, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
 /// The inward calls (the C++ shim's methods). Rectangles and points travel in `f`.
@@ -21,6 +23,7 @@ use crate::rect::{UiPoint, UiRect};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiManagerCall {
     /// `AddDirtyRectangle(f, form a)`.
+    #[cfg(test)]
     AddDirtyRectangle = 1,
     /// `AddEventToTrigger(event a, form b, entity c)`.
     AddEventToTrigger = 2,
@@ -248,6 +251,7 @@ const F_UPDATE_KEYBOARD: isize = 9;
 const F_UPDATE_MOUSE: isize = 10;
 const F_DELETE: isize = 11;
 // MgrFormRectCall's
+#[cfg(test)]
 const R_ADD_DIRTY: isize = 0;
 #[cfg(test)]
 const R_REDRAW: isize = 1;
@@ -529,19 +533,14 @@ impl EeUiManager {
         self.leave();
     }
 
-    /// Copy the visible forms once per frame. Only the toolkit uses dirty rectangles, so
-    /// avoid consulting the rasterizer when there is no active form.
-    pub fn copy_frame(&self, needs_full_redraw: impl FnOnce() -> bool) {
-        let redraw = ee_base::plat_ui::frame::take_redraw() || (self.top() != 0 && needs_full_redraw());
-        self.copy_data(redraw);
+    /// Copy every visible form on each frame. Iced renders the whole overlay,
+    /// so neither anti-aliasing nor rasterizer damage tracking affects this pass.
+    pub fn copy_frame(&self) {
+        ee_base::plat_ui::frame::take_redraw();
+        self.copy_data();
     }
 
-    fn copy_data(&self, redraw: bool) -> isize {
-        // The frame already owns either the copy and world read locks or the exclusive world lock.
-        // Invalidate the visible controls here so background work never walks the UI stack.
-        if redraw {
-            manager::redraw_all(&mut Stack(self));
-        }
+    fn copy_data(&self) -> isize {
         let mut result = 0;
         #[cfg(test)]
         self.with(|s| s.copied.clear());
@@ -793,6 +792,7 @@ impl EeUiManager {
         #[cfg(test)]
         let point = UiPoint { x: fl[0], y: fl[1] };
         match call {
+            #[cfg(test)]
             C::AddDirtyRectangle => manager::add_dirty_rectangle(&mut Stack(self), buf_rect(&fl), a as Form),
             C::AddEventToTrigger => {
                 self.op(Op::FormEventCall, a, 2, 0, 0);
@@ -815,7 +815,7 @@ impl EeUiManager {
             #[cfg(test)]
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
             #[cfg(test)]
-            C::CopyData => return self.copy_data(false),
+            C::CopyData => return self.copy_data(),
             #[cfg(test)]
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
             #[cfg(test)]
@@ -1001,6 +1001,7 @@ impl StackHost for Stack<'_> {
     fn deactivate(&mut self, form: Form) {
         self.0.op(Op::MgrFormCall, form as isize, F_DEACTIVATE, 0, 0);
     }
+    #[cfg(test)]
     fn add_dirty(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_ADD_DIRTY, 0, rect_buf(rect));
     }

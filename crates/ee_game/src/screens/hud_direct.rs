@@ -10,7 +10,6 @@ use core::ffi::{c_char, c_void};
 use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::main_form::*;
 
@@ -134,8 +133,8 @@ pub(crate) unsafe fn main_form(
     let text = || unsafe { wide_bytes(&(*call).text) };
     let set_text = |t: &[u8]| unsafe { wide_assign(&mut (*call).text, t) };
     Some(match op {
-        // ---- the held text and the chat line's
         // ---- the viewport's view rectangle (ee_gfx input_views.rs: gViewport; zeros before the graphics made it)
+        #[cfg(test)]
         EE_SCREENS_MF_OP_VIEW_RECT => {
             let v = ee_render::gfx::input_views::main_viewport().map(|v| v.view_rectangle).unwrap_or_default();
             io.f[..4].copy_from_slice(&[v.left, v.top, v.right, v.bottom]);
@@ -212,13 +211,8 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_MOUSE_CAPTURED | crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_CAPTURED => {
             i64::from(crate::iced_ui::hud_model::world_capture())
         }
-        EE_SCREENS_MF_OP_ADD_DIRTY => {
-            // io.f is (left, top, right, bottom); the manager's call takes a GERectangle's order (bottom, left,
-            // right, top: UIManager.cpp's UIManagerPutRect)
-            let mut f = [io.f[3], io.f[0], io.f[2], io.f[1]];
-            direct::manager_call_f(manager(form), EeUiManagerCall::AddDirtyRectangle, form as isize, 0, 0, &mut f);
-            0
-        }
+        #[cfg(test)]
+        EE_SCREENS_MF_OP_ADD_DIRTY => 0,
         EE_SCREENS_MF_OP_ENTITY_GROUP => {
             crate::iced_ui::hud_model::record_group(a as u32, b != 0);
             0

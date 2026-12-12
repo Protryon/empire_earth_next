@@ -105,13 +105,12 @@ fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: 
     }
 }
 
-/// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_ADD_DIRTY .. R_MOUSE_LOCATION).
+/// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_RELAYOUT or R_MOUSE_LOCATION).
 #[cfg(not(test))]
 fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
-        0 => F::AddDirtyRectangle,
         3 => {
             let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
             // SAFETY: the host contract: `a` a live form, `f` its rectangle
@@ -126,7 +125,8 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
             };
             return 0;
         }
-        _ => F::UpdateMouseLocation,
+        4 => F::UpdateMouseLocation,
+        _ => return 0,
     };
     chains::form_floats(a, call, f);
     0

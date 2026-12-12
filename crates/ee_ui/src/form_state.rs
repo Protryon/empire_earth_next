@@ -210,6 +210,7 @@ pub trait LifeHost {
     #[cfg(test)]
     fn surfaces(&self) -> u32;
     /// `mRectangle`.
+    #[cfg(test)]
     fn rect(&self) -> UiRect;
     /// `mLayout.CalculateRectangle(screen, mRectangle, false)`.
     fn layout(&mut self, screen: UiRect);
@@ -225,6 +226,7 @@ pub trait LifeHost {
     /// The event's `ProcessEvent(this, NULL)` when the form has one -> its result.
     fn process_event(&mut self, which: FormEvent) -> Option<i32>;
     /// `mManager->AddDirtyRectangle(r, this)`.
+    #[cfg(test)]
     fn manager_add_dirty(&mut self, r: UiRect);
     /// `mManager->ProcessAllEventsForForm(this)`.
     fn manager_process_events(&mut self);
@@ -430,9 +432,11 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
         let v = if v > 0.0 { v } else { 0.0 }; // max(.., 0.0f)
         h.set_fade_opacity(v);
         #[cfg(test)]
-        set_all_controls_dirty(h);
-        let r = h.rect();
-        h.manager_add_dirty(r);
+        {
+            set_all_controls_dirty(h);
+            let r = h.rect();
+            h.manager_add_dirty(r);
+        }
     } else {
         h.set_fade_opacity(1.0);
     }

@@ -192,6 +192,7 @@ pub enum EeUiFormCall {
     CheckedRadioButton = 67,
     #[cfg(test)]
     AddCopyDirtyRectangle = 68,
+    #[cfg(test)]
     AddDirtyRectangle = 69,
     #[cfg(test)]
     Control = 70,
@@ -558,6 +559,7 @@ impl EeUiForm {
         self.host.op(op, a, b, 0, 0)
     }
 
+    #[cfg(test)]
     fn op_rect(&self, op: Op, a: isize, r: UiRect) -> isize {
         self.host.op_rect(op, a, 0, r)
     }
@@ -1520,18 +1522,14 @@ impl EeUiForm {
             }
             #[cfg(test)]
             C::AddCopyDirtyRectangle => form_state::add_copy_dirty_rectangle(&mut Life(self), rect),
+            #[cfg(test)]
             C::AddDirtyRectangle => {
-                #[cfg(test)]
                 let popup = self.with(|s| s.popup);
-                #[cfg(test)]
                 if popup != 0 && intersects(&rect, &self.ctl_rect(popup)) {
                     self.op(Op::FormCtlSetDirty, popup, 1);
                 }
-                #[cfg(test)]
-                {
-                    let n = self.op(Op::FormSurfaces, 0, 0) as u32;
-                    form_state::add_dirty_rectangle(&mut Life(self), rect, n);
-                }
+                let n = self.op(Op::FormSurfaces, 0, 0) as u32;
+                form_state::add_dirty_rectangle(&mut Life(self), rect, n);
             }
             #[cfg(test)]
             C::Control => return self.control(a as u32 as i32),
@@ -1648,6 +1646,7 @@ impl LifeHost for Life<'_> {
     fn surfaces(&self) -> u32 {
         self.0.op(Op::FormSurfaces, 0, 0) as u32
     }
+    #[cfg(test)]
     fn rect(&self) -> UiRect {
         self.0.with(|s| s.rect)
     }
@@ -1688,6 +1687,7 @@ impl LifeHost for Life<'_> {
         };
         self.0.fire(i).map(|r| r as i32)
     }
+    #[cfg(test)]
     fn manager_add_dirty(&mut self, r: UiRect) {
         self.0.op_rect(Op::FormManagerAddDirty, 0, r);
     }

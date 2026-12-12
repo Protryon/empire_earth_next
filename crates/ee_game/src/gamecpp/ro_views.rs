@@ -61,9 +61,7 @@ fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
 pub fn ee_gamecpp_gu_frame_starting() {
-    crate::screens::ui_objects::copy_forms(|| {
-        super::global_objects::with_pref(|p| p.mAntiAliasing) || !rast().dirty_rectangle_support()
-    });
+    crate::screens::ui_objects::copy_forms();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && ((super::pobj(player).mSelectedGroup.raw() != 0

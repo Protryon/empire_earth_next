@@ -15,7 +15,6 @@ tables! {
     /// the form's calls out (a the control, group, background, hot key, event, table or other object)
     form {
         FormManagerProcessEvents => x chains::form_manager_process_events,
-        FormManagerAddDirty => x chains::form_manager_add_dirty,
         FormNow => x own::now,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,

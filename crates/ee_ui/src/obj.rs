@@ -595,6 +595,7 @@ pub enum EeUiOp {
     /// The manager's `ProcessAllEventsForForm(this)`.
     FormManagerProcessEvents = 277,
     /// The manager's `AddDirtyRectangle(f, this)`.
+    #[cfg(test)]
     FormManagerAddDirty = 278,
     /// The manager's `StopMusic()`.
     #[cfg(test)]
@@ -1173,6 +1174,7 @@ impl Host {
     }
 
     /// An op taking a rectangle.
+    #[cfg(test)]
     pub fn op_rect(&self, op: EeUiOp, a: isize, b: isize, r: UiRect) -> isize {
         let mut f = rect_buf(r);
         self.op_f(op, a, b, 0, 0, &mut f)
