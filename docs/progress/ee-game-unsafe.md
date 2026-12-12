@@ -1,5 +1,27 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Winit update
+
+At `0988b9297`, the same Linux audit found **1,366 distinct locations**
+across 197 files. The only file whose compiler counts changed was
+[`screens/es_direct.rs`](../../crates/ee_game/src/screens/es_direct.rs).
+Setting window size, fixed sizing and fullscreen now uses safe platform
+calls. The fourth textual removal was the unsafe signature of the Windows
+message hook, excluded from the Linux build.
+
+| Measure | Phase 3 | After winit |
+|---|---:|---:|
+| Textual occurrences | 1,429 | 1,425 |
+| Compiler reports | 3,157 | 3,154 |
+| Distinct locations | 1,369 | 1,366 |
+| Locations in `screens/` | 1,058 | 1,055 |
+| Locations and reports in `screens/es_direct.rs` | 101 | 98 |
+
+The [per-file CSV](ee-game-unsafe-by-file.csv) compares both snapshots.
+The detailed breakdown below preserves the Phase 3 baseline.
+
+## Phase 3 baseline
+
 Snapshot taken on 2026-12-12 at `2e40b6b4c`, after removal of `ee_ui` and before
 the winit migration. The compiler run used Linux x86-64, rustc 1.99.1, the
 default feature set and the dev profile. See the [full per-file counts](ee-game-unsafe-by-file.csv)
