@@ -365,6 +365,19 @@ fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
 // ---- Level 2: Interaction
 
 #[test]
+fn summary_navigation_uses_the_original_control_events() {
+    let event = |control| nav::control_event(ScreenId::PostGame, control, nav::GameState::default());
+    for index in 0..7 {
+        assert_eq!(event(34 + index), Some(event_for_control(144 + index)));
+    }
+    assert_eq!(event(33), Some(event_for_control(151)));
+    assert_eq!(event(42), Some(event_for_control(184)));
+    for unrelated in [0, 32, 41, 43, u32::MAX] {
+        assert_eq!(event(unrelated), None);
+    }
+}
+
+#[test]
 fn clicking_tabs_and_exit_produces_expected_messages() {
     let mut s = screen(true);
     for (idx, def) in TABS.iter().enumerate() {

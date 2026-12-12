@@ -641,12 +641,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
         ScreenId::Campaign => super::campaign::control_event(control),
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
-        ScreenId::PostGame => match control {
-            33 => Some(crate::screens::post_game::EE_SCREENS_PGS_EXIT),
-            34..=40 => Some(crate::screens::post_game::EE_SCREENS_PGS_TAB + control - 34),
-            42 => Some(crate::screens::post_game::EE_SCREENS_PGS_NEXT_GRAPH),
-            _ => None,
-        },
+        ScreenId::PostGame => super::post_game::control_event(control),
         ScreenId::ChatLog => super::chat_log::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         ScreenId::CampaignEditor => super::campaign_editor::control_event(control),

@@ -2538,6 +2538,7 @@ def run(a):
         else:
             ai_game(g, a, summary)
     except Exception as e:
+        summary['result'] = 'FAIL'
         summary['error'] = str(e)
         g.note(f'FAIL {e}')
     finally:

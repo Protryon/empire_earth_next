@@ -481,6 +481,15 @@ const CTL_EXIT: u32 = 33;
 const CTL_TAB_FIRST: u32 = 34;
 const CTL_NEXT_GRAPH: u32 = 42;
 const CTL_MAIN_TITLE: u32 = 43;
+
+/// Fixture and simulator clicks use the same tab order as the rendered summary.
+pub(super) fn control_event(control: u32) -> Option<u32> {
+    match control {
+        CTL_EXIT => Some(EE_SCREENS_PGS_EXIT),
+        CTL_NEXT_GRAPH => Some(EE_SCREENS_PGS_NEXT_GRAPH),
+        _ => TABS.get(control.checked_sub(CTL_TAB_FIRST)? as usize).map(|def| def.tab.event()),
+    }
+}
 const SUMMARY_TITLES: [u32; 5] = [435, 436, 437, 438, 439];
 const MILITARY_TITLES: [u32; 6] = [44, 45, 46, 47, 48, 49];
 const ECONOMY_TITLES: [u32; 7] = [146, 147, 148, 149, 150, 151, 152];
