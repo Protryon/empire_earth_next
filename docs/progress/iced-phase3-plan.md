@@ -1519,3 +1519,35 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Old code deleted: `bridge::menus::control_shown`, the chat input's and diplomacy's toolkit-control executors
     (`form_control_by_id` entities, the radio's second dispatch), `ToggleCheckbox`'s and `SelectRecipient`'s event
     fields.
+  - **The help strip under an overlay.** The first reference compare of steps 1 and 2 failed chat-log and pause-menu
+    (non-text drift 0.20%): the main game form stays the toolkit's top under a model-backed overlay and its mouse pass
+    showed its help strip again on a hover. The HUD hides the strip while a model-backed screen covers it
+    (`LiveHudHost::is_visible`); the form's other hover effects still run under the overlay (the manager's mouse pass
+    should skip a covered form: an `ee_ui` change for the HUD step).
+  - Checks (Windows, tip 60f279b28 merged with origin/rust at 913433733):
+    - both builds link; `cargo clippy -p ee_game --all-targets -D warnings` and rustfmt clean (the workspace clippy
+      ran clean on steps 1 and 2); the census ratchet against origin/rust passes (an op-coded `model_op` helper and a
+      `ModelHost` per screen were the first draft: +6 int-dispatch, +2 untyped fns; the mapping in `Form::op` keeps
+      both flat);
+    - ee_game's 1,729 tests pass; `rust_build.py gate` on steps 1 and 2: all but ee_won_net `golden_asyncop` (the
+      known wall-clock flake; passes alone);
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+      lan-game), on steps 1-2 and again on the tip;
+    - `iced_compare --reference --exercise iced`: COMPARE PASS, 71 milestones (session timeout raised to 2400 s with
+      `-- --timeout 2400`: the default 900 s ran out twice on the loaded machine, at settings-in-game and at the
+      confirm dialog). pause-menu 1.25% (non-text 0.30%, drift 0.00 / 0.00), chat-log 0.69% (0.37%, 0.01 / 0.00),
+      chat-input 1.02% (0.48%, 0.00 / 0.00), chat-input-observer 0.57% (0.28%), diplomacy 1.15% (0.39%, 0.10 / 0.00),
+      hud 0.46%, hud-selected 0.64%, hud-one-unit 0.48%, hud-building 0.56%, hud-training-queue 0.89% (drift 0.00),
+      settings-in-game, save-game, in-game-load, confirm-dialog and post-game at their frozen values;
+    - EE-SIM oracle seed 2 (steps 1-4): the trace equals the main checkout's `ref` in every line but the first (the AI
+      folder hash) and the AIPROF timing lines; report-2.json equal but the wall-clock fields; time-cap PT 43204;
+      `sim_capture check --profile effects --seeds 2`: PASS (3 digests);
+    - the harness selftest's fixture and slot parts: ALL PASS.
+  - **The HUD (step 5) not started.** What it needs, from the census: `LiveHudHost` reads 17 kinds of toolkit state
+    from form 11 (labels, visibility with entity groups, rects, pressed, bars and their side labels, icons, disabled,
+    queue counts, help ids, the unit icon bar, the portrait's progress, the minimap, covering rects); the writers are
+    the game's main form, status box and icon bar code (`status_box_calls`, `shells_icon_bar`, `main_form*`), and the
+    clicks are synthesized mouse slots (`hud::Action::TriggerControl`). The main game form also carries the world
+    view's input (`render_object.rs` SelectUnits from control 28), so form 11 cannot simply go: the first step is a
+    HUD model the writers fill beside the controls, read by `LiveHudHost`, one view kind at a time. `EE_GX_STATS` was
+    not measured.
