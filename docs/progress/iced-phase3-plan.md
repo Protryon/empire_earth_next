@@ -2086,3 +2086,17 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   The 1,557-step editor replay retained 13,429 identical lines from the local
   pre-deletion trace. The raw comparison fails on the 1,099 removed controls.
   Frozen screens, simulation digests and effects checks are still running.
+
+- Linux checkpoint `8fb16f81c` retires background and tile drawing, moves HUD
+  chat and status, editor Players, Units and trigger inputs into models, and
+  updates WON invitations, requests and chat. Both release profiles linked at
+  `e201942ff`. That build passed tour, AI to PT 10025 and LAN to PT 2693/2692,
+  106 simulation digests (four without references) and all three effects digests.
+  Its 1,557-step editor replay retained 12,944 identical lines. The raw comparison
+  differs by 1,583 retired controls and one continuation line. The follow-up
+  typed WON routing reads also linked. The final Rust gate passed 7,446 tests
+  with eight ignored. The unsafe ratchet and callback inventory passed.
+  Frozen tour passed 8/8. Full iced and WON comparisons are pending. The prior
+  checkpoint matched 58/70 iced frames and 29/33 WON frames, or 32/33 after
+  accounting for the removed form 30 on the three exact launch paths. The
+  remaining WON difference involved the Linux network adapter display.
