@@ -741,7 +741,7 @@ pub(crate) fn control_delete(control: usize) {
 }
 /// `delete key` (a `UIHotKey*`).
 pub(crate) fn hot_key_delete(key: usize) {
-    direct::hot_key_delete(ui(key));
+    ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
 }
 
 /// `background->Open()` (UIBackground's record is its first base).

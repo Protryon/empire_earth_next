@@ -312,3 +312,19 @@ fn release_callbacks_see_the_handle_already_removed() {
     EeUiHotKey::destroy(key);
     assert_eq!(live.event(HotKeyEvent::JustPressed), 0);
 }
+
+#[test]
+fn temporary_key_is_registered_with_its_form_and_binding() {
+    fn keyboard(_: HotKey, op: Op, a: isize, _: isize) -> isize {
+        match op {
+            Op::Entity => a + 1000,
+            Op::EntityResult => 0,
+            _ => panic!("unexpected {op:?}"),
+        }
+    }
+    let handle = EeUiHotKey::create_bound(&Trace(keyboard), 23, ScanCode(37));
+    let key = hotkey(handle).unwrap();
+    assert_eq!((key.form(), key.key(), key.key_count()), (23, 1037, 1));
+    EeUiHotKey::destroy(handle);
+    assert!(hotkey(handle).is_none());
+}

@@ -185,7 +185,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
             }
             // ---- the hot keys
-            EE_SCREENS_SEFMX_NEW_HOT_KEY => return Some(out(i, direct::hot_key_new() as usize)),
+            EE_SCREENS_SEFMX_NEW_HOT_KEY => return Some(out(i, direct::hot_key_new().0)),
             EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], HotKeyEvent::JustPressed, p[1]),
             EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], HotKeyEvent::Pressed, p[2]),
             EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], HotKeyEvent::JustUnpressed, p[2]),

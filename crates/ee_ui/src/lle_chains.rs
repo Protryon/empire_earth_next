@@ -786,12 +786,8 @@ ops! {
     form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.modifier(2)) as isize;
     /// `a->mEnabled = b != 0`.
     form_hot_key_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
-    /// `a->mForm = theForm`.
-    form_hot_key_set_form => |o, a, b, f| { hot_key(p(a), |k| k.set_form(o as usize)); 0 };
     /// `a->mAlwaysFire = b != 0`.
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
-    /// `a->SetKey(b)`.
-    form_hot_key_set_key => |o, a, b, f| { hot_key(p(a), |k| k.set_key(b as u32)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     // a control's scroll bar (a the bar)

@@ -640,20 +640,19 @@ pub fn control_delete(control: Cpp) {
     let _ = control;
 }
 
-/// `delete key` (a `UIHotKey*`); nothing in a build without the C++.
-pub fn hot_key_delete(key: Cpp) {
-    #[cfg(not(test))]
-    crate::lle_hosts::makers::hot_key_delete(key);
-    #[cfg(test)]
-    let _ = key;
+/// An empty shortcut which delivers its events to a toolkit form.
+#[cfg(not(test))]
+pub fn hot_key_new() -> crate::hotkey::HotKey {
+    crate::hotkeyobj::EeUiHotKey::create(&crate::lle_hosts::FormEvents)
 }
 
-/// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
-pub fn hot_key_new() -> Cpp {
-    #[cfg(not(test))]
-    return crate::lle_hosts::makers::hot_key_new();
-    #[cfg(test)]
-    core::ptr::null_mut()
+/// A form-local copy. Keep the same lookup diagnostics as other toolkit handles.
+#[cfg(not(test))]
+pub fn hot_key_copy(form: usize, source: crate::hotkey::HotKey) -> crate::hotkey::HotKey {
+    match hotkey(core::ptr::without_provenance_mut(source.0)) {
+        Some(src) => crate::hotkeyobj::EeUiHotKey::create_copy(&crate::lle_hosts::FormEvents, &src, form),
+        None => hot_key_new(),
+    }
 }
 
 // ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the

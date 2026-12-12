@@ -1456,7 +1456,7 @@ pub(crate) fn sh_radio_checked(control: usize) -> bool {
 
 /// `new UIHotKey`.
 pub(crate) fn hot_key_new() -> usize {
-    direct::hot_key_new() as usize
+    direct::hot_key_new().0
 }
 
 /// A plain scratch value `EEScratch<T>(slot)` (zeros until a shim writes it).

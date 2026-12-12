@@ -15,7 +15,7 @@ use ee_base::fs::cppobj::ee_fs_arch_find_file;
 use ee_base::fs::path_obj::{ee_fs_path_find_file, EeFsPath};
 use ee_base::fs::spec::{ee_fs_spec_assign, EeFsSpec, EeFsString};
 use ee_base::input::bindings::CachedBinding;
-use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
+use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::lle_enums::ISMouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::{
@@ -3068,7 +3068,7 @@ pub(crate) fn sbt_load_dither(manager: usize) -> usize {
 
 /// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
 pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
-    let name = ee_base::input::hotkeyobj::display_name(ee_base::input::hotkey::HotKey(hk));
+    let name = ee_base::input::hotkeyobj::display_name(HotKey(hk));
     // SAFETY: the form call owns the live destination text record.
     unsafe {
         let fc = rec as *mut crate::screens::hud_direct::FormCallHead;
@@ -3766,7 +3766,7 @@ pub(crate) fn uh_intro_media_copy() {
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
-    ee_ui::lle_make::hot_key_copy(mg_head(group).m_owner, cptr::<c_void>(key as usize)) as usize
+    direct::hot_key_copy(mg_head(group).m_owner.expose_provenance(), HotKey(key)).0
 }
 
 /// `new UIGraph(table.id, kScratchUMRect, form, table.index, table.border, PostGame, ee_screens_pgs_format)`.

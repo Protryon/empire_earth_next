@@ -98,6 +98,14 @@ impl EeUiHotKey {
         register(hk)
     }
 
+    /// Bind a temporary shortcut before publishing its handle to the form.
+    pub fn create_bound(host: &'static dyn HotKeyHost, form: usize, scan: ScanCode) -> HotKey {
+        let key = Self::new_detached(host);
+        key.set_form(form);
+        key.set_key(scan.0);
+        register(key)
+    }
+
     /// Copies `other` into a new detached `EeUiHotKey` bound to `form`.
     pub fn copy_detached(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: usize) -> HotKeyRef {
         let (key, modifiers) = {
