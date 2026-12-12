@@ -772,7 +772,7 @@ pub(crate) unsafe fn db_fonts(file: usize, m: usize) -> i32 {
 /// Initialize the game HUD from the forms file.
 pub(crate) fn db_hud(file: usize, manager: usize) -> i32 {
     let hooks = crate::lle_hosts::hooks();
-    crate::lle_form::load_hud(&mut crate::lle_cpp::Ffi, file, manager, hooks.hud_id, hooks.create_hud)
+    crate::lle_form::load_hud(&mut crate::lle_cpp::Ffi, file, manager, hooks.hud)
 }
 /// `UIControlsTable::Create(*file, m)`.
 ///

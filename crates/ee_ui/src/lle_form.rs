@@ -140,25 +140,19 @@ fn read_hud(
 }
 
 /// The HUD must be in the manager before loading the controls and hotkeys.
-pub(crate) fn load_hud(
-    c: &mut impl Cpp,
-    file: usize,
-    manager: usize,
-    hud_id: u32,
-    make: fn(usize, &DbForm) -> usize,
-) -> i32 {
+pub(crate) fn load_hud(c: &mut impl Cpp, file: usize, manager: usize, hud: crate::lle_hosts::HudFactory) -> i32 {
     let mut count = 0;
     c.file_open(file);
     let result = c.file_read_count(file, ULongOut::of(&mut count));
     let record = if result == ERROR_OK {
-        read_hud(count, hud_id, |out| c.file_read(file, U8Out(out.as_mut_ptr()), RECORD_SIZE as u32))
+        read_hud(count, hud.id, |out| c.file_read(file, U8Out(out.as_mut_ptr()), RECORD_SIZE as u32))
     } else {
         Err(result)
     };
     c.file_close(file);
     match record {
         Ok(Some(data)) => {
-            let form = make(manager, &data);
+            let form = (hud.create)(manager, &data);
             c.mgr_add_form(manager, form);
             c.form_enable_group0(form);
             ERROR_OK

@@ -15,12 +15,17 @@ use std::sync::OnceLock;
 
 use crate::obj::EeUiOp;
 
+/// The sole form loaded from dbuiforms. The editor creates its shell on demand.
+#[derive(Copy, Clone)]
+pub struct HudFactory {
+    pub id: u32,
+    pub create: fn(manager: usize, data: &crate::formobj::DbForm) -> usize,
+}
+
 /// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
-    /// The one form loaded from dbuiforms. The editor creates its shell on demand.
-    pub hud_id: u32,
-    pub create_hud: fn(manager: usize, data: &crate::formobj::DbForm) -> usize,
+    pub hud: HudFactory,
     /// A form kept for world input may have model-owned controls.
     pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
