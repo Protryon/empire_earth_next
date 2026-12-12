@@ -32,7 +32,6 @@ tables! {
         MgrMouseShouldUpdate => x input::mouse_should_update,
         MgrHotKeyPoll => x polls::hot_key,
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
-        MgrTextureRelease => x chains::texture_release_a,
         BitmapRelease => x chains::ref_release_a,
     }
     /// the entity groups' calls out (Disable/Enable on an entity)
@@ -140,7 +139,6 @@ tables! {
         Key => x base_key,
         CaptureKeyboard => x chains::obj_capture_keyboard,
         ReleaseKeyboard => x chains::ctl_release_keyboard,
-        ManagerBitmap => x chains::obj_manager_bitmap,
         BaseSetRectangle => x chains::obj_base_set_rectangle,
         ControlCount => x chains::obj_control_count,
         AlwaysDirty => x fields::always_dirty,
@@ -153,7 +151,6 @@ tables! {
     media {
         BitmapReference => x chains::ref_reference_a,
         BitmapRelease => x chains::ref_release_a,
-        BitmapTextureWidth => x crate::lle_cpp::gecalls::obj_bitmap_texture_width,
         StringLength => x own::string_length,
         TextCreate => x ge::text_create,
         TextDelete => x ge::text_delete,

@@ -1,29 +1,14 @@
-// The toolkit's calls on the Graphics Engine's objects (UI round 14): the manager's
-// rasterizer, its screen's window and texture manager, the textures, the bitmaps. Each was a C++
-// shim of one statement (`ee_uicpp_*`, User Interface.cpp) over a header's forwarder to the Rust object, so the call
-// is made here on that object: a `GERasterizer` is its Rust rasterizer then its DX7 one, a `GEWindow` and a
-// `GETextureManager` their Rust object alone, a `GETexture` and a `GEBitmap` reference-counted shells (ee_render
-// cppobj.rs). Included by lle_cpp.rs as `gecalls` (the typed shims' `rust:` part) and
-// named by lle_hosts_tables.rs (the host ops).
+// Window, text and audio operations for the remaining input forms.
 
 use core::ffi::c_void;
-
-use ee_render::ge::bmpobj::{
-    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_texture, EeGeBitmap, EeGeBmpQuadCall,
-};
-use ee_render::ge::cppobj::{counted, plain, str_text, surface_logical_size, CppScreen};
-use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};
-use ee_render::ge::smallobj::{ee_ge_win_origin, ee_ge_win_size};
-use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription};
-use ee_render::ge::texobj_tex::{
-    ee_ge_tex_get, ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexStageField, EeGeTexVal, EeGeTexture,
-};
 
 use crate::controlobj::EeUiControlFields;
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
-use crate::lle_cpp::EeUiShimText;
 use crate::managerobj::EeUiManagerCall as M;
+use ee_render::ge::cppobj::{plain, str_text};
+use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};
+use ee_render::ge::smallobj::{ee_ge_win_origin, ee_ge_win_size};
 
 fn mgr_call(m: usize, call: M) -> isize {
     direct::manager_call(m as Cpp, call, 0, 0, 0)
@@ -50,43 +35,6 @@ unsafe fn window_size(m: usize, height: bool) -> isize {
     // SAFETY: the screen's live window
     unsafe { ee_ge_win_size(plain((*rast_screen(m)).window as usize), height) as isize }
 }
-fn tex(t: usize) -> *mut EeGeTexture {
-    // SAFETY: a live GETexture (or NULL)
-    unsafe { counted(t) }
-}
-fn bmp(b: usize) -> *mut EeGeBitmap {
-    // SAFETY: a live GEBitmap (or NULL)
-    unsafe { counted(b) }
-}
-/// The text's bytes up to its first NUL, as a C string (`UIShimString`).
-fn c_text(text: EeUiShimText) -> std::ffi::CString {
-    // SAFETY: a text lives for the call it is handed to
-    let bytes = if text.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(text.ptr, text.len) } };
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
-}
-/// `GETextureDescription{1, 0, depth, 0, false, false, alpha, true}` (the texture pack on: the default).
-fn ui_description(depth: u32, alpha: bool) -> EeGeTextureDescription {
-    EeGeTextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
-        pixel_depth: depth,
-        num_mip_levels_to_drop: 0,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        has_alpha: alpha,
-        create_mipmaps: true,
-        use_texture_pack: true,
-    }
-}
-
-// ---- the typed shims (lle_cpp.rs `shims!`'s `rust:` part)
-
-/// `m->GetRasterizer()->GetScreen(m->GetScreen())` (its value unused).
-pub(crate) fn mgr_rasterizer_screen(m: usize) {
-    // SAFETY: the manager's rasterizer
-    unsafe { rast_screen(m) };
-}
 /// `m->GetRasterizer()->GetWindow(m->GetScreen())`.
 pub(crate) fn mgr_window(m: usize) -> usize {
     // SAFETY: the manager's rasterizer
@@ -110,83 +58,6 @@ pub(crate) fn window_height(w: usize) -> u32 {
     // SAFETY: a live GEWindow
     unsafe { ee_ge_win_size(plain(w), true) as u32 }
 }
-/// `m->GetRasterizer()->GetScreen(m->GetScreen())->GetTextureManager()` (`GetTextureManager(screen)` is the same).
-pub(crate) fn mgr_texture_manager(m: usize) -> usize {
-    // SAFETY: the manager's rasterizer, its live screen (cppobj.rs CppScreen)
-    unsafe { (*((*rast_screen(m)).screen as *const CppScreen)).texture_manager as usize }
-}
-/// `manager->LoadTexture(name, GETextureDescription{1, 0, depth, 0, false, false, alpha, true})`.
-pub(crate) fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
-    let name = c_text(name);
-    // SAFETY: a live GETextureManager; the name and description for the call
-    unsafe { ee_ge_texman_load(plain(manager), name.as_ptr(), &ui_description(depth, alpha)) as usize }
-}
-/// [`texture_load_ui`] under its C++ shim's name: ee_game's editor (screens editor_sefmx_direct.rs) still calls it.
-///
-/// cbindgen:ignore
-pub fn ee_uicpp_texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize {
-    texture_load_ui(manager, name, depth, alpha)
-}
-fn stage(t: usize, field: EeGeTexStageField, mode: u32) {
-    // SAFETY: a live GETexture
-    unsafe { ee_ge_tex_set_stage(tex(t), field, mode) }
-}
-pub(crate) fn texture_stage_alpha(t: usize, mode: u32) {
-    stage(t, EeGeTexStageField::AlphaMode, mode)
-}
-pub(crate) fn texture_stage_color(t: usize, mode: u32) {
-    stage(t, EeGeTexStageField::ColorMode, mode)
-}
-pub(crate) fn texture_stage_min(t: usize, mode: u32) {
-    stage(t, EeGeTexStageField::MinFilterMode, mode)
-}
-pub(crate) fn texture_stage_mag(t: usize, mode: u32) {
-    stage(t, EeGeTexStageField::MagFilterMode, mode)
-}
-pub(crate) fn texture_stage_mip(t: usize, mode: u32) {
-    stage(t, EeGeTexStageField::MipFilterMode, mode)
-}
-pub(crate) fn texture_stage_address(t: usize, mode: u32) {
-    stage(t, EeGeTexStageField::TextureAddressingMode, mode)
-}
-pub(crate) fn texture_stage_bias(t: usize, bias: f32) {
-    // SAFETY: a live GETexture
-    unsafe { ee_ge_tex_set_stage_bias(tex(t), bias) }
-}
-/// `t->GetWidth()` (`height` false) or `GetHeight()`: its surface's logical size.
-fn texture_size(t: usize, height: bool) -> u32 {
-    // SAFETY: a live GETexture and its surface
-    unsafe { surface_logical_size(ee_ge_tex_get(tex(t), EeGeTexVal::Surface) as usize, height) }
-}
-pub(crate) fn texture_width(t: usize) -> u32 {
-    texture_size(t, false)
-}
-pub(crate) fn texture_height(t: usize) -> u32 {
-    texture_size(t, true)
-}
-/// `GEBitmap::Make()`.
-pub(crate) fn bitmap_new() -> usize {
-    ee_render::ge::cppobj::made::ee_ge_bitmap_make() as usize
-}
-pub(crate) fn bitmap_set_texture(b: usize, t: usize, screen: u32) {
-    // SAFETY: a live GEBitmap
-    unsafe { ee_ge_bmp_set_texture(bmp(b), t as *mut c_void, screen) }
-}
-pub(crate) fn bitmap_texture(b: usize, screen: u32) -> usize {
-    // SAFETY: a live GEBitmap
-    unsafe { ee_ge_bmp_texture(bmp(b), screen) as usize }
-}
-pub(crate) fn bitmap_set_opacity(b: usize, opacity: f32) {
-    // SAFETY: a live GEBitmap
-    unsafe { ee_ge_bmp_set_values(bmp(b), false, opacity, opacity, opacity, opacity) }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) {
-    let uv = [[u0, v0], [u1, v1], [u2, v2], [u3, v3]];
-    let at = |i: usize| uv[i].as_ptr() as *const c_void;
-    // SAFETY: a live GEBitmap; four texture coordinates
-    unsafe { ee_ge_bmp_quad(bmp(b), EeGeBmpQuadCall::SetUvs, at(0), at(1), at(2), at(3)) }
-}
 // ---- the host ops (lle_hosts_tables.rs `x`): o the host's object, a..d its numbers, f its floats
 
 macro_rules! ops {
@@ -201,8 +72,6 @@ macro_rules! ops {
 }
 
 ops! {
-    /// `bitmap a->GetTexture(ctl->GetScreenIndex())->GetWidth()`.
-    obj_bitmap_texture_width => |o, a, b, c, d, f| texture_size(bitmap_texture(a as usize, screen(ctl_mgr(o as usize)) as u32), false) as isize;
     /// The window's size of the form `o`'s manager.
     form_window_width => |o, a, b, c, d, f| window_size(form_mgr(o as usize), false);
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
