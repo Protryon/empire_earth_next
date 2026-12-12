@@ -585,15 +585,11 @@ pub unsafe fn ee_screens_sefm_call(
             f.copy_data(h);
             return whole(&mut cpp, f.shell(), true, EE_SCREENS_SEFMX_BASE_COPY_DATA);
         }
-        EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE => {
-            if f.update_keyboard(h) {
-                super::hud_shortcuts::live::Owner::Editor(f).dispatch();
-            }
+        EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE if f.update_keyboard(h) => {
+            super::hud_shortcuts::live::Owner::Editor(f).dispatch();
         }
-        EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE => {
-            if f.update_mouse(h) {
-                super::camera_ffi::pointer(super::camera::View::Editor);
-            }
+        EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE if f.update_mouse(h) => {
+            super::camera_ffi::pointer(super::camera::View::Editor);
         }
         _ => {}
     }

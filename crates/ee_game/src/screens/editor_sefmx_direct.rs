@@ -14,7 +14,6 @@ use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 
 use ee_ui::direct::{self, Cpp};
-use ee_ui::formobj::EeUiFormCall;
 
 use crate::gamecpp::globals::{get, set};
 use crate::screens::actions;
