@@ -298,7 +298,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn active_tab_index(&mut self) -> usize {
-        crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB)
+        crate::screens::editor_form_ffi::editor_snapshot().current_tab
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
@@ -358,9 +358,7 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
         }
         scenario_editor::Action::TriggerControl(control) => match classify_trigger_control(control) {
             TriggerControlTarget::Tab(tab_idx) => {
-                let btn = crate::sim_driver::sed_host::slot(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_TAB_BUTTON + tab_idx,
-                );
+                let btn = crate::screens::editor_form_ffi::tab_button(tab_idx);
                 crate::sim_driver::sed_host::shell_op(
                     btn,
                     crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
@@ -544,9 +542,7 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
         editor_subscreens::Action::TriggerControl(control) => {
             if (editor_subscreens::CTL_TAB_BASE..editor_subscreens::CTL_TAB_BASE + 7).contains(&control) {
                 let tab_idx = control - editor_subscreens::CTL_TAB_BASE;
-                let btn = crate::sim_driver::sed_host::slot(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_TAB_BUTTON + tab_idx,
-                );
+                let btn = crate::screens::editor_form_ffi::tab_button(tab_idx);
                 crate::sim_driver::sed_host::shell_op(
                     btn,
                     crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
@@ -871,9 +867,7 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::TriggerControl(control) => match classify_trigger_control(control) {
             TriggerControlTarget::Tab(tab_idx) => {
-                let btn = crate::sim_driver::sed_host::slot(
-                    crate::screens::editor_form::EE_SCREENS_SEFM_TAB_BUTTON + tab_idx,
-                );
+                let btn = crate::screens::editor_form_ffi::tab_button(tab_idx);
                 crate::sim_driver::sed_host::shell_op(
                     btn,
                     crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,

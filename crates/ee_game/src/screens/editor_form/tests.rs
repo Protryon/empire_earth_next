@@ -188,6 +188,10 @@ impl SeplHost for Rec {
                 out(if i[0] as u32 == u32::MAX { 0 } else { 0x1000 + i[0] as usize });
                 return 0;
             }
+            EE_SCREENS_SEFM_OP_OPEN_WORLD => {
+                *f = [0.0, 25.0, 1382.0, 783.0];
+                return 0;
+            }
             EE_SCREENS_SEFM_OP_UNIT_ID => return (p[0] - 0x1000) as i32,
             EE_SCREENS_SEFM_OP_UNIT_CARGO => return i32::from(p[0] >= 0x1000 + 100),
             EE_SCREENS_SEFM_OP_CAPTURED => return i32::from(self.captured[i[0] as usize]),
@@ -381,4 +385,86 @@ fn tables() {
     assert_eq!(EDITOR_TABS.iter().filter(|t| t.full_view).count(), 2);
     assert_eq!(EDITOR_TABS.iter().filter(|t| t.brush).map(|t| t.group).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(TOOLBAR_BUTTONS.iter().map(|t| t.id).collect::<Vec<_>>(), [12, 13, 11, 10, 14, 15]);
+}
+
+/// Replay the form operations in tools/sim_editor/script.txt round 7. The fake host uses
+/// local unit IDs. Selection IDs and display modes belong to the world and toolkit respectively.
+#[test]
+fn editor_model_matches_sim_form_states() {
+    let golden =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/sim_editor/expected.txt")).unwrap();
+    let mut rows = golden.lines().filter(|line| line.starts_with("  form tab="));
+    let form = EditorForm::new(0x50);
+    let mut host = Rec::default();
+    let mut check = || {
+        let row = rows.next().unwrap();
+        let state = form.snapshot();
+        use crate::sim_driver::sed_digest::{form_header, rect_text};
+        let (prefix, rest) = row.split_once(" sel=[").unwrap();
+        let (units, flags) = rest.split_once("] ").unwrap();
+        assert_eq!(form.selected_count(), units.split(',').filter(|id| !id.is_empty()).count());
+        assert_eq!(form_header(&state, ""), format!("{prefix} sel=[] {}", flags.split_once(" mini=").unwrap().0));
+        assert_eq!(
+            row.split_once("view=").unwrap().1.split_once(" edges=").unwrap().0,
+            format!("{} panel={}", rect_text(state.saved_view), rect_text(state.panel))
+        );
+    };
+    form.build(&mut host);
+    form.open(&mut host);
+    for tab in [0, 2, 5, 1, 3] {
+        form.select_tab(&mut host, EDITOR_TABS[tab].flag, tab);
+        check();
+    }
+    for empty in [false, true] {
+        form.set_load_text(&mut host, 0, empty);
+        check();
+    }
+    for (bottom, hidden) in [(700.0, true), (606.0, false)] {
+        form.set_game_view(&mut host, [0.0, 0.0, 1024.0, bottom], hidden);
+        check();
+    }
+    form.store_group(&mut host);
+    form.resume_group(&mut host);
+    check();
+    let (carrier, citizen, clubman) = (0x1000 + 150, 0x1000 + 7, 0x1000 + 8);
+    form.select_unit(&mut host, carrier);
+    check();
+    for unit in [citizen, clubman, carrier] {
+        form.select_unit(&mut host, unit);
+    }
+    check();
+    form.deselect_unit(&mut host, citizen);
+    check();
+    form.deselect_first(&mut host);
+    check();
+    form.deselect_unit(&mut host, clubman);
+    check();
+    form.select_unit(&mut host, citizen);
+    form.select_unit(&mut host, carrier);
+    check();
+    form.clear_selection(&mut host);
+    check();
+    form.select_tab(&mut host, EDITOR_TABS[0].flag, 0);
+    check();
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
+fn editor_model_legacy_slots_round_trip() {
+    let form = EditorForm::new(0);
+    let values = [6, 7, usize::MAX, 1, 0, 1, 0, 1, 1, 0, 1, 0x80000000, 1, 0x7fc01234, 3, 4, 5, 6, 7];
+    for (k, &value) in values.iter().enumerate() {
+        form.set(EE_SCREENS_SEFM_CURRENT_TAB + k as u32, value);
+    }
+    let state = form.snapshot();
+    assert_eq!((state.current_tab, state.entity_group, state.cargo_units), (6, 7, -1));
+    assert!(state.entity_group_enabled && !state.b2b1 && state.b2b2 && !state.switching && state.suspended);
+    assert!(state.ui_hidden && !state.was_ui_hidden && state.exit_after_save);
+    assert_eq!(state.saved_view.map(f32::to_bits), [0x80000000, 1, 0x7fc01234, 3]);
+    assert_eq!(state.panel.map(f32::to_bits), [4, 5, 6, 7]);
+    for (k, &value) in values.iter().enumerate() {
+        assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB + k as u32), value);
+    }
+    form.set(u32::MAX, 1);
+    assert_eq!(form.get(u32::MAX), 0);
 }

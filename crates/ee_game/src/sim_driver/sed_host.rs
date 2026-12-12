@@ -502,10 +502,16 @@ mod screens_sys {
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
     }
-    pub fn ee_screens_sefm_get(form: usize, slot: u32) -> usize {
-        let _ = (form, slot);
-        fwd_unsafe!(crate::screens::editor_form_ffi::ee_screens_sefm_get(form as *const _, slot))
+    pub(crate) fn editor_snapshot() -> crate::screens::editor_form::EditorModel {
+        fwd!(crate::screens::editor_form_ffi::editor_snapshot())
     }
+
+    /// One of the live editor form's handles.
+    pub fn slot(s: u32) -> usize {
+        let _ = s;
+        fwd!(crate::screens::editor_form_ffi::editor_handle(s))
+    }
+
     pub fn ee_screens_sefm_selected(form: usize, index: isize) -> u32 {
         let _ = (form, index);
         fwd_unsafe!(crate::screens::editor_form_ffi::ee_screens_sefm_selected(form as *const _, index))
@@ -1001,11 +1007,6 @@ pub fn editor() -> usize {
 /// The editor form `e`'s Rust record (`mRust`).
 fn form(e: usize) -> *const c_void {
     h(O::FormRust, e, &[]) as usize as *const c_void
-}
-
-/// One of the form's slots (`GetSlot`; editor_form.rs EE_SCREENS_SEFM_*).
-pub fn slot(s: u32) -> usize {
-    ee_screens_sefm_get(form(editor()) as usize, s)
 }
 
 /// The form `e`'s selected unit count (`GetSelectedUnitCount`).

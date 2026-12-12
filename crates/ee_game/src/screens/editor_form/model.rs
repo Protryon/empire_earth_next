@@ -1,0 +1,82 @@
+//! Editor state shared by the live form, the presentation layer and the scripted editor.
+//! Control handles stay on the form. Only the legacy slot adapter encodes state as machine words.
+
+use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct EditorModel {
+    pub current_tab: usize,
+    pub entity_group: u32,
+    pub cargo_units: isize,
+    pub entity_group_enabled: bool,
+    pub b2b1: bool,
+    pub b2b2: bool,
+    pub switching: bool,
+    pub suspended: bool,
+    pub ui_hidden: bool,
+    pub was_ui_hidden: bool,
+    pub exit_after_save: bool,
+    pub saved_view: [f32; 4],
+    pub panel: [f32; 4],
+}
+
+impl EditorModel {
+    /// Capture the active group and mark it disabled before the host updates its controls.
+    pub(super) fn disable_group(&mut self) -> Option<u32> {
+        std::mem::take(&mut self.entity_group_enabled).then_some(self.entity_group)
+    }
+
+    pub(super) fn enable_group(&mut self, flag: u32) {
+        self.entity_group_enabled = true;
+        self.entity_group = flag;
+    }
+
+    /// Read the original form's numbered state slots for callers outside the model.
+    pub(super) fn slot(&self, slot: u32) -> usize {
+        match slot {
+            EE_SCREENS_SEFM_CURRENT_TAB => self.current_tab,
+            EE_SCREENS_SEFM_ENTITY_GROUP => self.entity_group as usize,
+            EE_SCREENS_SEFM_NUM_CARGO_UNITS => self.cargo_units as usize,
+            EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED => self.entity_group_enabled as usize,
+            EE_SCREENS_SEFM_B2B1 => self.b2b1 as usize,
+            EE_SCREENS_SEFM_B2B2 => self.b2b2 as usize,
+            EE_SCREENS_SEFM_SWITCHING => self.switching as usize,
+            EE_SCREENS_SEFM_SUSPENDED => self.suspended as usize,
+            EE_SCREENS_SEFM_UI_HIDDEN => self.ui_hidden as usize,
+            EE_SCREENS_SEFM_WAS_UI_HIDDEN => self.was_ui_hidden as usize,
+            EE_SCREENS_SEFM_EXIT_AFTER_SAVE => self.exit_after_save as usize,
+            EE_SCREENS_SEFM_SAVED_VIEW..EE_SCREENS_SEFM_PANEL => {
+                self.saved_view[(slot - EE_SCREENS_SEFM_SAVED_VIEW) as usize].to_bits() as usize
+            }
+            EE_SCREENS_SEFM_PANEL.. => {
+                self.panel.get((slot - EE_SCREENS_SEFM_PANEL) as usize).map_or(0, |v| v.to_bits() as usize)
+            }
+            _ => 0,
+        }
+    }
+
+    pub(super) fn set_slot(&mut self, slot: u32, value: usize) {
+        match slot {
+            EE_SCREENS_SEFM_CURRENT_TAB => self.current_tab = value,
+            EE_SCREENS_SEFM_ENTITY_GROUP => self.entity_group = value as u32,
+            EE_SCREENS_SEFM_NUM_CARGO_UNITS => self.cargo_units = value as isize,
+            EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED => self.entity_group_enabled = value != 0,
+            EE_SCREENS_SEFM_B2B1 => self.b2b1 = value != 0,
+            EE_SCREENS_SEFM_B2B2 => self.b2b2 = value != 0,
+            EE_SCREENS_SEFM_SWITCHING => self.switching = value != 0,
+            EE_SCREENS_SEFM_SUSPENDED => self.suspended = value != 0,
+            EE_SCREENS_SEFM_UI_HIDDEN => self.ui_hidden = value != 0,
+            EE_SCREENS_SEFM_WAS_UI_HIDDEN => self.was_ui_hidden = value != 0,
+            EE_SCREENS_SEFM_EXIT_AFTER_SAVE => self.exit_after_save = value != 0,
+            EE_SCREENS_SEFM_SAVED_VIEW..EE_SCREENS_SEFM_PANEL => {
+                self.saved_view[(slot - EE_SCREENS_SEFM_SAVED_VIEW) as usize] = f32::from_bits(value as u32);
+            }
+            EE_SCREENS_SEFM_PANEL.. => {
+                if let Some(v) = self.panel.get_mut((slot - EE_SCREENS_SEFM_PANEL) as usize) {
+                    *v = f32::from_bits(value as u32);
+                }
+            }
+            _ => {}
+        }
+    }
+}

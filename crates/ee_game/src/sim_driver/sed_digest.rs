@@ -1092,6 +1092,23 @@ pub fn tech_digest(out: &mut Vec<String>) {
     }
 }
 
+/// Stable prefix shared with the model replay of the editor script.
+pub(crate) fn form_header(state: &crate::screens::editor_form::EditorModel, units: &str) -> String {
+    format!(
+        "  form tab={} eg={} on={} cargo={} sel=[{units}] b={}{} sw={} sus={} hid={} exit={}",
+        state.current_tab as i32,
+        state.entity_group as i32,
+        u8::from(state.entity_group_enabled),
+        state.cargo_units as i32,
+        u8::from(state.b2b1),
+        u8::from(state.b2b2),
+        u8::from(state.switching),
+        u8::from(state.suspended),
+        u8::from(state.ui_hidden),
+        u8::from(state.exit_after_save),
+    )
+}
+
 /// The editor form's own state: its tab and control group, the selection and its cargo count, its flags, the mini
 /// map's, help label's and load text's display modes (the load text's text after the load thread is idle), the
 /// brush highlight, the saved view and panel rectangles, the edge scroll's edges.
@@ -1112,29 +1129,18 @@ pub fn form_state(out: &mut Vec<String>) {
         }
     }
     let s = |slot: u32| x::slot(slot);
-    let r = |slot: u32| -> [f32; 4] { [0, 1, 2, 3].map(|k| f32::from_bits(s(slot + k) as u32)) };
+    let state = x::editor_snapshot();
     let load_text = s(EE_SCREENS_SEFM_LOAD_TEXT);
-    let b01 = |v: usize| if v != 0 { 1 } else { 0 };
     let mut line = format!(
-        "  form tab={} eg={} on={} cargo={} sel=[{units}] b={}{} sw={} sus={} hid={} exit={} mini={} help={} load={} \
-         hl={} view={} panel={} edges={}",
-        s(EE_SCREENS_SEFM_CURRENT_TAB) as i32,
-        s(EE_SCREENS_SEFM_ENTITY_GROUP) as i32,
-        b01(s(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED)),
-        s(EE_SCREENS_SEFM_NUM_CARGO_UNITS) as i32,
-        b01(s(EE_SCREENS_SEFM_B2B1)),
-        b01(s(EE_SCREENS_SEFM_B2B2)),
-        b01(s(EE_SCREENS_SEFM_SWITCHING)),
-        b01(s(EE_SCREENS_SEFM_SUSPENDED)),
-        b01(s(52)), // kSlotUIHidden: GetIsUIHidden
-        b01(s(EE_SCREENS_SEFM_EXIT_AFTER_SAVE)),
+        "{} mini={} help={} load={} hl={} view={} panel={} edges={}",
+        form_header(&state, &units),
         x::display_mode(s(EE_SCREENS_SEFM_MINI_MAP)),
         x::display_mode(s(EE_SCREENS_SEFM_HELP_LABEL)),
         x::display_mode(load_text),
         h(O::BrushHighlight, x::brush_group(), &[]),
-        rect_text(r(EE_SCREENS_SEFM_SAVED_VIEW)),
-        rect_text(r(EE_SCREENS_SEFM_PANEL)),
-        rect_text(x::rect(h(O::EdgeScrollEdges, s(1), &[]) as usize)) // kSlotEdgeScroll
+        rect_text(state.saved_view),
+        rect_text(state.panel),
+        rect_text(x::rect(h(O::EdgeScrollEdges, s(EE_SCREENS_SEFM_EDGE_SCROLL), &[]) as usize))
     );
     if x::display_mode(load_text) == 1 {
         // kDisplayModeShown
