@@ -169,11 +169,10 @@ pub(crate) fn manager_update_ui() {
 }
 pub(crate) fn manager_relayout_all() {
     let (width, height) = super::world_form::window_size();
-    let client = ee_base::plat_ui::rect::UiRect::new(0., 0., width as f32 - 1., height as f32 - 1.);
     // A covered form must also fit the window when it becomes visible again.
     for address in super::world_stack::stacked_forms() {
         if let Some(form) = super::world_form::get(core::ptr::with_exposed_provenance_mut(address)) {
-            form.relayout(client);
+            form.relayout_at(width, height);
         }
     }
 }
