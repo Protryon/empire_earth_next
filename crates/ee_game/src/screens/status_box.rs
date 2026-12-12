@@ -525,11 +525,17 @@ pub fn update_queued_counts<T: BoxHost + ?Sized>(host: &mut T) {
 struct Cell {
     top_left: (f32, f32),
     bottom_right: (f32, f32),
+    #[cfg(test)]
     size: (i32, i32),
 }
 
-const fn c(l: f32, t: f32, r: f32, b: f32, w: i32, h: i32) -> Cell {
-    Cell { top_left: (l, t), bottom_right: (r, b), size: (w, h) }
+const fn c(l: f32, t: f32, r: f32, b: f32, _w: i32, _h: i32) -> Cell {
+    Cell {
+        top_left: (l, t),
+        bottom_right: (r, b),
+        #[cfg(test)]
+        size: (_w, _h),
+    }
 }
 
 /// The original's `sIconCells` (0x564890): every cell's texture flag is set.

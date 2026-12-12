@@ -1,12 +1,12 @@
 //! The database's media tables in Rust (game core lane, round 10; was EETerrainTable.cpp, EEButtonObject.cpp,
 //! EEAnimal.cpp): the db loaders' read of a counted record file, the terrains (their load, the mesh textures' use
 //! count and attach, the list-box previews, the dump), the cliff terrains, the button images (their load, the
-//! texture's use count and cell, the bitmaps, the reload) and the animal types (their load with their media and
+//! texture's use count and reload) and the animal types (their load with their media and
 //! sounds). The records and their copies are ee_data's (tables.rs), the use count pattern is ee_data's media.rs.
 //!
 //! Game core round 27: the objects are Rust allocations ([`EeGameTerrain`], [`EeGameCliff`], [`EeGameButton`],
 //! [`EeGameAnimal`], [`EeGameTerrainColor`]); their C++ classes are views over them (never constructed in C++), and
-//! the C++ calls the bodies made (textures, bitmaps, files, media) are ee_base's and ee_render's functions on the
+//! the C++ calls the bodies made (textures, files, media) are ee_base's and ee_render's functions on the
 //! objects' Rust parts (EEDataTextFile.cpp, which held their cases, is gone). The use counts' lock is one Rust
 //! section (was that unit's `sDatabaseLock`).
 
@@ -15,21 +15,17 @@
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 
-use ee_base::math::types::{GeColor, GeRectangle};
+use ee_base::math::types::GeColor;
 use ee_base::ustring::EeUStringObj;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{
-    ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_cell, ee_data_button_cell_offset,
-    ee_data_button_from_record, ee_data_button_record_size, ee_data_cliff_terrain_from_record,
-    ee_data_cliff_terrain_record_size, ee_data_terrain_from_record, ee_data_terrain_record_size, terrain_default,
-    terrain_texture_file, EeDataAnimalFields, EeDataAnimalMedia, EeDataButtonFields, EeDataButtonTexture,
-    EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
+    ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_from_record, ee_data_button_record_size,
+    ee_data_cliff_terrain_from_record, ee_data_cliff_terrain_record_size, ee_data_terrain_from_record,
+    ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalFields, EeDataAnimalMedia,
+    EeDataButtonFields, EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::ge::bmpobj::{
-    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, EeGeBitmap, EeGeBmpQuadCall,
-};
-use ee_render::ge::cppobj::{counted, surface_logical_size};
+use ee_render::ge::cppobj::surface_logical_size;
 use ee_render::ge::texobj::{ee_ge_texman_load, ee_ge_texman_reload, EeGeTextureDescription, EeGeTextureManager};
 use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
 use ee_render::gfx::raster::EeGfxTextureLoad;
@@ -110,8 +106,6 @@ pub struct EeGameButtonMembers {
     pub mName: EeUStringObj,
     /// The texture (a `GETexture*`, referenced; NULL while unloaded).
     pub mTexture: *mut c_void,
-    pub mCellU: f32,
-    pub mCellV: f32,
 }
 
 /// An `EEButtonObject` (db\dbbuttons.dat's row).
@@ -258,18 +252,17 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
     usage.count()
 }
 
-// ---- the textures, bitmaps and surfaces (their C++ objects' Rust parts)
+// ---- the textures and surfaces (their C++ objects' Rust parts)
 
 enum DbGeCmd<'a> {
     TexOp(P, Option<EeGeTexVal>, bool),
     SurfaceSize(P, bool),
     LoadTexture(*const c_char, &'a EeGeTextureDescription),
     ReloadTexture(*const c_char, &'a EeGeTextureDescription),
-    ButtonBitmap(P, P, u32, &'a EeDataButtonTexture, f32, f32, bool, &'a GeRectangle),
 }
 
 fn exec_ge(cmd: DbGeCmd<'_>) -> isize {
-    // SAFETY: live GE texture/surface/bitmap/terrain-mesh objects managed by the database media tables
+    // SAFETY: live GE texture and surface objects managed by the database media tables
     unsafe {
         match cmd {
             DbGeCmd::TexOp(texture, val, set_frame_zero) => {
@@ -287,27 +280,6 @@ fn exec_ge(cmd: DbGeCmd<'_>) -> isize {
             DbGeCmd::SurfaceSize(surface, height) => surface_logical_size(surface, height) as isize,
             DbGeCmd::LoadTexture(name, desc) => ee_ge_texman_load(texture_manager(), name, desc) as isize,
             DbGeCmd::ReloadTexture(name, desc) => ee_ge_texman_reload(texture_manager(), name, desc) as isize,
-            DbGeCmd::ButtonBitmap(bitmap, texture, screen, size, cell_u, cell_v, face, r) => {
-                let bmp = counted::<EeGeBitmap>(bitmap);
-                ee_ge_bmp_set_texture(bmp, texture as *mut c_void, screen);
-                let cell = ee_data_button_cell(size, cell_u, cell_v, face, r.right - r.left, r.bottom - r.top);
-                let corners: [[f32; 2]; 4] = [
-                    [cell.left, cell.top],
-                    [cell.right, cell.top],
-                    [cell.left, cell.bottom],
-                    [cell.right, cell.bottom],
-                ];
-                ee_ge_bmp_quad(
-                    bmp,
-                    EeGeBmpQuadCall::SetUvs,
-                    corners[0].as_ptr().cast(),
-                    corners[1].as_ptr().cast(),
-                    corners[2].as_ptr().cast(),
-                    corners[3].as_ptr().cast(),
-                );
-                ee_ge_bmp_set_xy_scale(bmp, cell.scale_x, cell.scale_y);
-                0
-            }
         }
     }
 }
@@ -332,16 +304,6 @@ pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
 
 fn surface_size(surface: P, height: bool) -> u32 {
     exec_ge(DbGeCmd::SurfaceSize(surface, height)) as u32
-}
-
-/// `texture->GetSurface()`.
-fn tex_surface(texture: P) -> P {
-    tex_get(texture, EeGeTexVal::Surface) as P
-}
-
-/// `texture->GetWidth()` (`height` false) or `GetHeight()`: its surface's logical size.
-fn tex_size(texture: P, height: bool) -> u32 {
-    surface_size(tex_surface(texture), height)
 }
 
 /// `gTextureManager`'s Rust object.
@@ -822,12 +784,7 @@ pub fn ee_gamecpp_db_button_load(file: *mut c_void) -> i32 {
             let b = Box::into_raw(Box::new(EeGameButton {
                 fields: EeDataButtonFields::default(),
                 usage: EeDataMediaUse::default(),
-                members: EeGameButtonMembers {
-                    mName: new_string(),
-                    mTexture: std::ptr::null_mut(),
-                    mCellU: 0.0,
-                    mCellV: 0.0,
-                },
+                members: EeGameButtonMembers { mName: new_string(), mTexture: std::ptr::null_mut() },
             }));
             buttons().set(i as usize, b as *mut c_void);
             let o = button_obj(b as P);
@@ -891,18 +848,8 @@ pub fn ee_gamecpp_db_button_release(button: *mut c_void) -> i32 {
     button_release(button as P)
 }
 
-/// A texture's size for the cell arithmetic (`surface_height`: its surface's height too).
-fn button_texture(texture: P, surface_height: bool) -> EeDataButtonTexture {
-    EeDataButtonTexture {
-        width: tex_size(texture, false),
-        height: tex_size(texture, true),
-        drop: tex_get(texture, EeGeTexVal::NumMipLevelsToDrop) as u32,
-        surface_height: if surface_height { tex_size(texture, true) } else { 0 },
-    }
-}
-
-/// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50)
-/// and its cell's offset; 3 when the texture is missing.
+/// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50).
+/// Returns 3 when the texture is missing.
 pub fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> i32 {
     let b = button as P;
     let pixel_depth = pixel_depth();
@@ -929,45 +876,10 @@ pub fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> i32 {
     tex_stage(texture, TexStage::MagFilterMode, 0);
     tex_stage(texture, TexStage::MipFilterMode, DB_MIP_NONE);
     tex_mip_bias(texture, 0.0);
-    let size = button_texture(texture, false);
-    let mut cell = [0f32; 2];
-    ee_data_button_cell_offset(fields.mColumn, fields.mRow, &size, &mut cell);
-    let m = &mut button_obj(b).members;
-    m.mCellU = cell[0];
-    m.mCellV = cell[1];
     DB_OK as i32
 }
 
-/// EEButtonObject::SetFaceBitmap (`face`: inset by one texel; skipped without a texture or its surface) and
-/// SetPressedBitmap: the button's cell on a bitmap scaled to a rectangle.
-pub fn ee_gamecpp_db_button_bitmap(
-    button: *mut c_void,
-    face: bool,
-    bitmap: *mut c_void,
-    rectangle: *const c_void,
-    screen: u32,
-) {
-    let b = button as P;
-    let texture = button_obj(b).members.mTexture as P;
-    if face && (texture == 0 || tex_surface(texture) == 0) {
-        return;
-    }
-    let (cell_u, cell_v) = (button_obj(b).members.mCellU, button_obj(b).members.mCellV);
-    let size = button_texture(texture, true);
-    exec_ge(DbGeCmd::ButtonBitmap(
-        bitmap as P,
-        texture,
-        screen,
-        &size,
-        cell_u,
-        cell_v,
-        face,
-        super::records::ref_of(rectangle as *const GeRectangle),
-    ));
-}
-
-/// EEButtonObject::Reload: every referenced button image's texture reloaded (as on its first load), under the lock;
-/// the first error.
+/// Reload referenced button textures under the table lock and return the first error.
 pub fn ee_gamecpp_db_button_reload() -> i32 {
     let mut description = EeGeTextureDescription {
         surface_volatility: 1,

@@ -257,12 +257,6 @@ pub(crate) fn ib_contains(p: usize) -> bool {
     contains(&rect(p), mouse(p))
 }
 
-// ---- the status button's (`SBB(button)`, an EEUIFMGStatusButton: a button with its records)
-
-/// The manager's `GetScreen()`.
-fn manager_screen(manager: usize) -> u32 {
-    direct::manager_call(ui(manager), ee_ui::managerobj::EeUiManagerCall::Screen, 0, 0, 0) as u32
-}
 
 // ---- the improvement button's (`UPB(call)` / `UPX_BUTTON`: the call record's button; `UPBB(button)`)
 
@@ -362,7 +356,6 @@ pub(crate) fn cu_load_texture() -> u64 {
     crate::gamecpp::ro_models::load_animated("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
 
-use core::ffi::c_void;
 
 use crate::screens::hud_fields::{EeScreensCommandUnitsObjects as CuO, EeScreensUpgradeCallObjects as UpCall};
 
@@ -439,11 +432,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
 
 // ---- the shells' controls (`C(control)`, `SF(control)`)
 
-/// The control's manager (`GetForm()->GetManager()`).
-fn ctl_manager(c: usize) -> usize {
-    direct::form_call(form(c), F::Manager, 0, 0) as usize
-}
-
 pub(crate) fn sh_right_down(c: usize) -> bool {
     direct::control_call(ui(c), C::RightButtonDown, 0, 0) != 0
 }
@@ -452,10 +440,6 @@ pub(crate) fn sh_left_down(c: usize) -> bool {
 }
 pub(crate) fn sh_has_capture(c: usize) -> bool {
     direct::control_call(ui(c), C::HasMouseCapture, 0, 0) != 0
-}
-/// `GetScreenIndex()`: `GetForm()->GetManager()->GetScreen()`.
-pub(crate) fn sh_screen_index(c: usize) -> u32 {
-    manager_screen(ctl_manager(c)) as u32
 }
 /// `SetAlwaysDirty(on)` (the record's member).
 pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
@@ -601,7 +585,7 @@ mod round13 {
     }
     /// A `UIControlsTable*`'s data (its Rust table's).
     fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
-        let rust = ee_ui::direct::table(table as *mut c_void).expect("live UIControlsTable");
+        let rust = ee_ui::direct::table(table as *mut core::ffi::c_void).expect("live UIControlsTable");
         ee_ui::tableobj::ee_ui_controls_table_data(&rust)
     }
 
