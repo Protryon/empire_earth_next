@@ -588,7 +588,6 @@ shims! {
     fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
     fn selected_group_set_formation(formation: usize) = ui15a_direct::selected_group_set_formation;
     fn formation_dereference(formation: usize) = es_direct::formation_dereference;
-    fn bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
@@ -808,7 +807,6 @@ shims! {
     fn mf_wall_start_y(rec: usize) -> f32 = uit_direct::mf_wall_start_y;
     fn team_wonder_countdown(team: u32, value: EeScreensShimULongOut) -> usize = crate::gamecpp::teams::ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: usize) = tk_direct::mf_info_set_text;
-    fn mf_control(rec: usize, control: u32) -> usize = obj_direct::mf_control;
     fn mf_info_unit_type(rec: usize) -> u32 = uit_direct::mf_info_unit_type;
     fn unit_class_count() -> u32 = ui14a_direct::unit_class_count;
     fn unit_class_exists(kind: u32) -> bool = ui14a_direct::unit_class_exists;
@@ -860,7 +858,6 @@ shims! {
     fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
     fn mf_media_load(rec: usize) = ui14a_direct::mf_media_load;
     fn mf_old_media_unload(rec: usize) = ui14a_direct::mf_old_media_unload;
-    fn shell_op(control: usize, op: u32) = tk_direct::shell_op;
     fn mf_fps(rec: usize) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
@@ -873,10 +870,6 @@ shims! {
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
     fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
-    fn shell_slot(control: usize, slot: u32) -> usize = uit_direct::shell_slot;
-    fn shell_clear_slot(control: usize, slot: u32) = uit_direct::shell_clear_slot;
-    fn control_width(control: usize) -> f32 = obj_direct::control_width;
-    fn control_height(control: usize) -> f32 = obj_direct::control_height;
     fn shim_tile_clear() = uit_pick::shim_tile_clear;
     fn shim_point_clear() = uit_pick::shim_point_clear;
     fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = uit_pick::pick_tile_xy;
@@ -1002,7 +995,6 @@ shims! {
     fn mg_remove_hot_keys(group: usize) = ui15a_direct::mg_remove_hot_keys;
     fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
     fn mg_show(group: usize, control: u32) = tk_direct::mg_show;
-    fn mg_control(group: usize, control: u32) -> usize = tk_direct::mg_control;
     fn mg_cancel_hidden(group: usize) -> bool = tk_direct::mg_cancel_hidden;
     fn mg_mode(group: usize) -> i64 = uit_direct::mg_mode;
     fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
@@ -1052,7 +1044,7 @@ shims! {
     fn mg_box_refresh(group: usize, unit: usize) = ui15a_direct::mg_box_refresh;
     fn mg_box_hide(group: usize) = ui15a_direct::mg_box_hide;
     fn mg_box_queued(group: usize, unit: usize) = ui15a_direct::mg_box_queued;
-    fn mg_icon_bar_update(control: usize) = tk_direct::mg_icon_bar_update;
+    fn hud_icon_bar_update() -> bool = hud_model::refresh_icons;
     fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> usize = ui14a_direct::mg_object_hot_key;
@@ -1991,13 +1983,6 @@ shims! {
     fn ib_goal_front_none(unit: usize) -> bool = ui14a_direct::ib_goal_front_none;
     fn ib_select_these(ids: usize, count: u64) -> usize = ui15a_direct::ib_select_these;
     fn ib_send(message: usize) = ui14a_direct::ib_send;
-    fn ib_sound(p: usize, slot: u32) = tk_direct::ib_sound;
-    fn ib_ctrl() -> bool = obj_direct::ib_ctrl;
-    fn ib_shift() -> bool = obj_direct::ib_shift;
-    fn ib_mouse_x(p: usize) -> f32 = obj_direct::ib_mouse_x;
-    fn ib_contains(p: usize) -> bool = obj_direct::ib_contains;
-    fn ib_button_acquire(button: usize) = uit_globals::ib_button_acquire;
-    fn ib_button_release(button: usize) = uit_globals::ib_button_release;
     // EECBCivilizationFiles.cpp's (civ_file_calls.rs)
     fn civf_load(ctx: usize, user: bool) -> i64 = civ_direct2::civf_load;
     fn civf_name_string(ctx: usize, id: i64) = str_direct::civf_name_string;
@@ -2297,15 +2282,6 @@ shims! {
     fn civc_civ_max(civ: usize) -> u32 = civ_direct::civc_civ_max;
     fn civc_civ_no_points(civ: usize) -> bool = civ_direct::civc_civ_no_points;
     fn civc_civ_unchanged(civ: usize) -> bool = civ_direct::civc_civ_unchanged;
-    // EEUIShell.cpp's factories and bars (shell_factories.rs, UI lane round 12)
-    fn sf_shell_op(control: usize, op: u32, a: i64, b: i64, f: EeScreensShimF32Out) -> i64 = tk_direct::sf_shell_op;
-    fn sf_slot_set(control: usize, slot: u32, value: usize) = uit_direct::sf_slot_set;
-    fn sf_bitmap_new() -> usize = obj_direct::bitmap_new;
-    fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ui15a_direct::sf_normal_bitmap;
-    fn sf_sound(id: u32) -> usize = ui14a_direct::sf_sound;
-    fn sf_sound_load(sound: usize) = ui14a_direct::sf_sound_load;
-    fn sf_sound_sample(sound: usize) -> usize = tk_direct::sf_sound_sample;
-    fn sf_icon_bar_new(table: usize, form: usize) -> usize = ui_make::sf_icon_bar_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
     fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;

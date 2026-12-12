@@ -58,15 +58,14 @@ use crate::screens::hud_ctl::{
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensSelectUnitsObjects, EeScreensShellSlots,
-    EeScreensStatusBarFields, EeScreensUpgradeFields,
+    EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensSelectUnitsObjects, EeScreensStatusBarFields,
+    EeScreensUpgradeFields,
 };
 use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
-use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::uit_direct::Rec;
 
 // ---- Layouts ----
@@ -116,12 +115,11 @@ pub(crate) struct RustShellList {
     pub shell: RustShellData,
 }
 
-/// `EEUIShellControl`: `EEUIRustControl` + `EEUIShell` + `EeScreensShellSlots`.
+/// `EEUIShellControl`: `EEUIRustControl` + `EEUIShell`.
 #[repr(C)]
 pub(crate) struct RustShellControl {
     pub head: RustControlHead,
     pub shell: RustShellData,
-    pub slots: EeScreensShellSlots,
 }
 
 /// `EEUIMiniMap`: `EEUIRustControl` + `EeScreensMiniMapFields`.
@@ -195,7 +193,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
         Rec::CommandUnits => offset_of!(RustCommandUnits, objects) as isize,
         Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup => 0,
-        Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
     }
@@ -649,22 +646,6 @@ pub(crate) unsafe fn make_shell(
             }
         }
     }
-}
-
-/// `new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, {}, table.id, kScratchUMRect, form, table.index, 0)`.
-pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    let m = EeUiTableMake::of(
-        EeUiTableKind::Button,
-        d.fields.id as u32,
-        form as *mut c_void,
-        d.fields.form_index as u32,
-        0,
-        scratch_um_rect(),
-    );
-    // SAFETY: live form
-    unsafe { make_shell(&m, SH_CONTROL, EE_SCREENS_SK_ICON_BAR, &[], ptr::null(), 0) as usize }
 }
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----

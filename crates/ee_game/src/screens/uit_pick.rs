@@ -88,8 +88,3 @@ pub(crate) fn pick_map_location(x: f32, y: f32) {
     // SAFETY: the slot
     unsafe { *tile() = t }
 }
-/// `((EESoundObject*)sound)->GetSampleID()` (its member at the world layout's offset).
-pub(crate) fn sound_sample_id(sound: usize) -> u32 {
-    // SAFETY: a live sound object's member
-    crate::preload_media::sound_sample_id(sound)
-}

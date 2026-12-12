@@ -146,11 +146,6 @@ pub(crate) fn cur_pick(ctx: usize, flags: u32) {
     unsafe { (*(ctx as *mut crate::screens::hud_direct::EeScreensCursorRead)).target = u as *mut c_void };
 }
 
-/// The icon bar's sound in slot `slot` (a sound manager id) played.
-pub(crate) fn ib_sound(p: usize, slot: u32) {
-    crate::screens::civ_direct::cbh_sound_play(crate::screens::uit_direct::shell_slot(p, slot) as u32);
-}
-
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
 /// `ee_screenscpp_hud_ctl`'s cases on the mouse, the game window, the viewport, the picker and a unit's reference,
@@ -602,14 +597,11 @@ pub(crate) fn mg_show(group: usize, control: u32) {
     }
     crate::iced_ui::hud_model::record_visible(control, true);
 }
-pub(crate) fn mg_control(group: usize, control: u32) -> usize {
-    mg_control_of(group, control) as usize
-}
 pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
     crate::iced_ui::hud_model::cancel_hidden()
 }
 
-// ---- a controls table's type, the UI manager's window, a shell's mouse, a sound object's sample
+// ---- a controls table's type, the UI manager's window, a shell's mouse
 
 /// `table.GetControlType()` (a `UIControlsTable`).
 pub(crate) fn ct_type(table: usize) -> u32 {
@@ -645,9 +637,6 @@ pub(crate) fn shell_mouse_x(c: usize) -> f32 {
 }
 pub(crate) fn shell_mouse_y(c: usize) -> f32 {
     shell_mouse(c).1
-}
-pub(crate) fn sf_sound_sample(sound: usize) -> usize {
-    crate::screens::uit_pick::sound_sample_id(sound) as usize
 }
 
 // ---- the scenario's dialog message (owned in `ee_sim::scenario::store`): the information panel's text, a chat entry's
@@ -708,20 +697,4 @@ pub(crate) fn sb_text_append_suffix(call: usize) {
     t.extend(unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchSBSuffix)) });
     // SAFETY: the call's live held text
     unsafe { crate::screens::hud_direct::wide_assign(&mut (*(call as *mut BoxCallHead)).text, &t) };
-}
-
-// ---- the shells' ops (`EEUIShell::Op`: the shell Rust registered for the control)
-
-fn shell(c: usize, op: u32, a: i64, b: i64, f: *mut f32) -> i64 {
-    // SAFETY: a control (or NULL); the floats NULL or four
-    unsafe { crate::screens::shells_ffi::ee_screens_shell_op_at(c as *const c_void, op, a, b, f) }
-}
-pub(crate) fn shell_op(c: usize, op: u32) {
-    shell(c, op, 0, 0, core::ptr::null_mut());
-}
-pub(crate) fn sf_shell_op(c: usize, op: u32, a: i64, b: i64, f: crate::screens::game_cpp::EeScreensShimF32Out) -> i64 {
-    shell(c, op, a, b, f.0)
-}
-pub(crate) fn mg_icon_bar_update(c: usize) {
-    shell_op(c, crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE);
 }

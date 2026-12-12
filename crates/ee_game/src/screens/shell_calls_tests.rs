@@ -17,21 +17,6 @@ fn not_here() {
 }
 
 #[test]
-fn the_toolkit_shells() {}
-
-#[test]
-fn the_icon_bar() {
-    let mut f = Fake::default();
-    f.answer("sound_object", &[5, 0]).answer("shell_slot", &[0, 8]);
-    run(&mut f, EE_SCREENS_SH_IB_FREE, 0, 0, [0.0; 4]);
-    assert_eq!(
-        f.calls(),
-        "sound_object(519)\nsound_unload_media(5)\nsound_object(520)\nshell_slot(128, 0)\nshell_slot(128, 1)\n\
-         bitmap_dereference(8)\nshell_clear_slot(128, 0)\nshell_clear_slot(128, 1)"
-    );
-}
-
-#[test]
 fn the_paint_areas() {
     let mut f = Fake::default();
     f.answer("pick_tile_xy", &[1]).out("pick_tile_xy", 12).out("pick_tile_xy", 34).answer("shim_tile_exists", &[1]);

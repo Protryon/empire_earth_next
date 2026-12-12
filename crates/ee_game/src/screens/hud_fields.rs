@@ -45,13 +45,6 @@ pub struct EeScreensMiniMapFields {
     pub mOrigin: ee_base::math::types::Ge2DPoint,
 }
 
-/// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
-/// and sounds), untyped; NULL until set.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensShellSlots {
-    pub mSlots: [*mut c_void; 4],
-}
-
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSciFormFields {

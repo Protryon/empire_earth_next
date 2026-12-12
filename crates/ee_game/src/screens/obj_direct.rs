@@ -203,14 +203,6 @@ fn control_set_location(c: usize, x: f32, y: f32) {
     direct::control_call_f(ui(c), C::SetLocation, 0, 0, &mut [x, y, 0.0, 0.0]);
 }
 
-pub(crate) fn control_width(c: usize) -> f32 {
-    let r = rect(c);
-    r.right - r.left
-}
-pub(crate) fn control_height(c: usize) -> f32 {
-    let r = rect(c);
-    r.bottom - r.top
-}
 /// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
 pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
     let c = direct::control(ui(form), control as u32);
@@ -246,15 +238,6 @@ pub(crate) fn mm_base_copy_data(map: usize) -> i64 {
 }
 pub(crate) fn mm_base_set_location(map: usize, x: f32, y: f32) {
     control_set_location(map, x, y);
-}
-
-// ---- the icon bar's (`IB(p)`, an EEUIShellControl with its slots record)
-
-pub(crate) fn ib_mouse_x(p: usize) -> f32 {
-    mouse(p).0
-}
-pub(crate) fn ib_contains(p: usize) -> bool {
-    contains(&rect(p), mouse(p))
 }
 
 // ---- the status button's (`SBB(button)`, an EEUIFMGStatusButton: a button with its records)
@@ -486,9 +469,6 @@ pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
 
 use crate::screens::ui_ids::EEMainGameControl as Mg;
 
-pub(crate) fn mf_control(rec: usize, control: u32) -> usize {
-    direct::control(ui(crate::screens::uit_direct::call_form(rec)), control as u32) as usize
-}
 /// `CR(ctx)->mForm->GetControl(kMainGameCommandUnits)`.
 pub(crate) fn cur_command_units(ctx: usize) -> usize {
     // SAFETY: the shim's contract: a live cursor read
@@ -593,12 +573,6 @@ pub(crate) use round13::*;
 mod round13 {
     use super::*;
 
-    use ee_render::ge::cppobj::made::ee_ge_bitmap_make;
-
-    /// `new GEBitmap`.
-    pub(crate) fn bitmap_new() -> usize {
-        ee_ge_bitmap_make() as usize
-    }
     /// A `UIControlsTable*`'s data (its Rust table's).
     fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
         let rust = ee_ui::direct::table(table as *mut c_void).expect("live UIControlsTable");
@@ -747,16 +721,8 @@ mod round13 {
 
     use ee_base::input::bindings::{pressed, UiKeyPress};
 
-    /// `UIControl::ControlKeyPressed()`.
-    pub(crate) fn ib_ctrl() -> bool {
-        pressed(UiKeyPress::Control)
-    }
-    /// `UIControl::ShiftKeyPressed()`.
-    pub(crate) fn ib_shift() -> bool {
-        pressed(UiKeyPress::Shift)
-    }
     pub(crate) fn sbt_shift() -> bool {
-        ib_shift()
+        pressed(UiKeyPress::Shift)
     }
     pub(crate) fn sleep(milliseconds: u32) {
         ee_base::plat_core::time::PlatSleep(milliseconds)

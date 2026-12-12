@@ -26,6 +26,7 @@ pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
 pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
@@ -133,7 +134,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
         EE_SCREENS_UMC_MINI_MAP => c.ct_new_mini_map(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
-        EE_SCREENS_UMC_UNIT_ICON_BAR => crate::screens::shell_factories::icon_bar(c, t, form),
         _ => 0,
     };
     c.um_strings_clear();
