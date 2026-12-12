@@ -409,6 +409,11 @@ impl Mailbox {
                 self.last_modal_dialog = Some(s.clone());
                 self.updated_modal_dialog = None;
             }
+            OpenedTexts::ChatInput(s) => {
+                if let Some(model) = self.nav.model_of(super::FORM_CHAT_INPUT) {
+                    model.chat_observer = Some(s.is_observer);
+                }
+            }
             OpenedTexts::MainMenu(_)
             | OpenedTexts::SinglePlayer(_)
             | OpenedTexts::Settings(_)
@@ -417,8 +422,7 @@ impl Mailbox {
             | OpenedTexts::ChatLog(_)
             | OpenedTexts::PostGame(_)
             | OpenedTexts::GameTools(_)
-            | OpenedTexts::ScenarioIntro(_)
-            | OpenedTexts::ChatInput(_) => {}
+            | OpenedTexts::ScenarioIntro(_) => {}
         }
     }
 }

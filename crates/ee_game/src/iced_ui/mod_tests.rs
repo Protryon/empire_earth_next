@@ -1989,3 +1989,24 @@ fn the_top_screen_shows_its_help_once_its_forms_delay_passed() {
     assert!(!rt.layers[0].help_shown(Duration::from_millis(1999)), "the main menu's delay is 2 s");
     assert!(rt.layers[0].help_shown(Duration::from_millis(2000)));
 }
+
+#[test]
+fn chat_fixture_reads_the_opening_snapshot_and_live_recipient_controls() {
+    let mut m = mailbox::Mailbox::default();
+    for is_observer in [true, false] {
+        m.nav.push(ScreenId::ChatInput, &[]);
+        assert_eq!(chat_input_line(m.nav.model_of(FORM_CHAT_INPUT).unwrap()), None);
+        m.remember_opened(&OpenedTexts::ChatInput(chat_input::Snapshot { is_observer, ..Default::default() }));
+        let model = m.nav.model_of(FORM_CHAT_INPUT).unwrap();
+        if is_observer {
+            assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 4\n"));
+            for c in [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM] {
+                model.set_display_mode(c, 0);
+            }
+            assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 0\n"));
+        } else {
+            assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 0 radios 4\n"));
+        }
+        assert_eq!(m.nav.pop(&[]), Some(ScreenId::ChatInput));
+    }
+}

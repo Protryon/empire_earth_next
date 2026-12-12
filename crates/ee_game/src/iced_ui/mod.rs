@@ -1644,18 +1644,18 @@ pub fn fixture_splash_line() -> String {
 /// answer the screens read, and how many of the four recipient radios its open left shown on its model).
 #[cfg(not(test))]
 pub fn fixture_chat_input_line() -> Option<String> {
-    use crate::screens::chat::ChatHost;
     if nav_top_form() != Some(FORM_CHAT_INPUT) {
         return None;
     }
-    let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
-    let observer = host.call(crate::screens::chat::EE_SCREENS_GAME_CH_OBSERVER, 0, 0, 0) != 0;
-    let radios = mailbox(|m| {
-        let model = m.nav.model_of(FORM_CHAT_INPUT)?;
-        let radios = [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM];
-        Some(radios.into_iter().filter(|&c| model.shown(c) != Some(false)).count())
-    })?;
-    Some(format!("chat_input observer {} radios {radios}\n", u8::from(observer)))
+    mailbox(|m| chat_input_line(m.nav.model_of(FORM_CHAT_INPUT)?))
+}
+
+// The poll holds the UI lock. Reading the game view here would require the world lock in the opposite order.
+fn chat_input_line(model: &nav::Model) -> Option<String> {
+    let observer = model.chat_observer?;
+    let radios = [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM];
+    let shown = radios.into_iter().filter(|&c| model.shown(c) != Some(false)).count();
+    Some(format!("chat_input observer {} radios {shown}\n", u8::from(observer)))
 }
 
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
