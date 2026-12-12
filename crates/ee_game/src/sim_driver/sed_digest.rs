@@ -1658,17 +1658,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 .string_id(id)
                 .unwrap_or_else(|| h(O::ControlStringTableId, c, &[]) as u32)
         );
-        let checked = |op: O| if h(op, c, &[]) != 0 { "1" } else { "0" };
-        if h(O::IsRadio, c, &[]) != 0 {
-            line += &format!(
-                " k={}{} btn{}",
-                checked(O::RadioIsChecked),
-                label_text(h(O::RadioTextLabel, c, &[]) as usize),
-                ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize)
-            );
-        } else if h(O::IsCheck, c, &[]) != 0 {
-            line += &format!(" k={}{}", checked(O::CheckIsChecked), label_text(h(O::CheckTextLabel, c, &[]) as usize));
-        } else if h(O::IsButton, c, &[]) != 0 {
+        if h(O::IsButton, c, &[]) != 0 {
             line += &ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize);
         } else if h(O::IsCombo, c, &[]) != 0 {
             line += &format!(

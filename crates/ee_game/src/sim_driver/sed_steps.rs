@@ -757,7 +757,6 @@ pub fn step(w: &[String]) -> Step {
                     return;
                 }
             }
-            h(O::CheckSetChecked, x::editor_control(w1), &[(l(2) != 0) as i64]);
         }),
         "view" => Box::new(|out: &mut Vec<String>| {
             let r = x::rect(h(O::ViewportRect, 0, &[]) as usize);
@@ -1177,9 +1176,7 @@ pub fn step(w: &[String]) -> Step {
                     return;
                 }
             }
-            if c == "radio" {
-                h(O::RadioCheck, x::editor_control(w1), &[]);
-            } else if c == "combo" {
+            if c == "combo" {
                 let control = x::editor_control(w1);
                 h(O::ComboSetSelection, control, &[l(2) as u32 as i64]);
                 fire(control, x::TRIGGER_SELECTION_CHANGED);

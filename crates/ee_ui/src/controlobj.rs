@@ -93,10 +93,8 @@ pub enum EeUiControlKind {
     Plain = 0,
     Button,
     BlinkingButton,
-    CheckBox,
-    RadioButton,
-    TriStateCheckBox,
-    ComboBox,
+    // 3..=5 were the check, radio and tri-state controls.
+    ComboBox = 6,
     // 7 was UIFileComboBox.
     EditBox = 8,
     TextLabel,
@@ -131,7 +129,7 @@ impl EeUiControlKind {
             K::Plain => return None,
             K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
             K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
-            K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
+            K::BlinkingButton | K::Upgrade => K::Button,
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
@@ -161,9 +159,6 @@ impl EeUiControlKind {
             K::Plain => "UIControl",
             K::Button => "UIButton",
             K::BlinkingButton => "UIBlinkingButton",
-            K::CheckBox => "UICheckBox",
-            K::RadioButton => "UIRadioButton",
-            K::TriStateCheckBox => "UITriStateCheckBox",
             K::ComboBox | K::ShellCombo => "UIComboBox",
             K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
@@ -262,28 +257,6 @@ pub unsafe fn ee_ui_control_kind_virt(
     // SAFETY: the contract
     let kind = unsafe { (*fields).mControlKind };
     kind.is_game() && CONTROL_KINDS.get().is_some_and(|f| f(kind, control, slot, a))
-}
-
-/// `UIControl::GetType()` by the kind (once a virtual: the check boxes and the radio button answered their own type;
-/// LLE/UI round 10).
-///
-/// # Safety
-/// `fields` a live control's record.
-pub unsafe fn ee_ui_control_type(fields: *const EeUiControlFields) -> u32 {
-    use crate::ids::UIControlType as T;
-    use EeUiControlKind as K;
-    // SAFETY: the contract
-    let r = unsafe { &*fields };
-    let k = r.mControlKind;
-    if k.is_a(K::TriStateCheckBox) {
-        T::kControlTypeTriStateCheckBox as u32
-    } else if k.is_a(K::CheckBox) {
-        T::kControlTypeCheckBox as u32
-    } else if k.is_a(K::RadioButton) {
-        T::kControlTypeRadioButton as u32
-    } else {
-        r.mControlType
-    }
 }
 
 /// `UIControl::SetRectangle(f)` by the kind (once a virtual: the text label's sets its own; LLE/UI round 10). `f` the

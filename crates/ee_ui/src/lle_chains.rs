@@ -837,8 +837,7 @@ ops! {
     };
     /// `((UIControl*)a)->GetType()`.
     form_ctl_type => |o, a, b, f| {
-        let r = direct::fields(p(a));
-        if r.is_null() { 0 } else { crate::controlobj::ee_ui_control_type(r) as isize }
+        direct::with_fields(p(a), |r| r.mControlType as isize).unwrap_or(0)
     };
 }
 

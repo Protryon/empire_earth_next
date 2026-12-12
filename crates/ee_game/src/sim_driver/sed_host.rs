@@ -39,20 +39,12 @@ pub enum EeSimDriverSed {
     ControlBorder,
     ControlStringTableId,
     ProcessEvent,
-    IsRadio,
-    IsCheck,
-    IsButton,
+    IsButton = Self::ProcessEvent as u32 + 3,
     IsCombo,
     IsList,
     IsEdit,
     IsTextLabel = Self::IsEdit as u32 + 2,
-    RadioIsChecked,
-    RadioTextLabel,
-    RadioCheck,
-    CheckIsChecked,
-    CheckTextLabel,
-    CheckSetChecked,
-    ButtonGeText = Self::CheckSetChecked as u32 + 2,
+    ButtonGeText = Self::IsTextLabel as u32 + 8,
     ButtonUp,
     ComboList,
     ComboSelection,
@@ -614,28 +606,18 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::GroupEntity => ui::group_call(cpp, G::Entity, a[0] as u32 as isize) as i64,
         // the controls' records (UIControl's inline getters)
         O::DisplayMode => field(|r| r.mDisplayMode as i64),
+        O::ControlType => field(|r| r.mControlType as i64),
         O::ControlId => field(|r| r.mId as i64),
         O::ControlIndex => field(|r| r.mIndex as i64),
         O::ControlBorder => field(|r| r.mBorderThickness as i64),
         O::ControlStringTableId => field(|r| r.mStringTableID as i64),
         O::ControlRect => field(|r| std::ptr::addr_of!(r.mRectangle) as i64),
         // the kind tests (dynamic_cast, by the control's Rust object)
-        O::IsRadio => i64::from(ui::is_radio(cpp)),
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
-        O::IsCheck => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CheckBox)),
         O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
         O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
-        // the buttons, check boxes and radio buttons (ee_ui buttonobj.rs)
-        O::RadioIsChecked => i64::from(button(B::RadioIsChecked, 0) != 0),
-        O::RadioTextLabel | O::CheckTextLabel => button(B::TextLabel, 0),
-        O::CheckIsChecked => i64::from(button(B::CheckIsChecked, 0) != 0),
-        O::CheckSetChecked => {
-            button(B::CheckSetChecked, (a[0] != 0) as isize);
-            0
-        }
-
         O::ButtonGeText => button(B::Text, 0),
         // the combo boxes, lists, edit boxes and labels
         O::ComboList => ui::combo_list(cpp) as i64,

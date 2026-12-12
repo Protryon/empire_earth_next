@@ -131,7 +131,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 S::CopyData => ee_ui_control_call(r, C::CopyData, 0, 0, f),
                 _ => 0,
             }),
-            K::Button | K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox => {
+            K::Button | K::BlinkingButton => {
                 let o = direct::get_ref::<EeUiButton>(Kind::Button, cpp)?;
                 let call = match (k, slot) {
                     (K::Button, S::CopyData) => B::VirtCopyData,
@@ -149,22 +149,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     (K::Button, S::TabbedTo) => B::TabbedTo,
                     (K::Button, S::TabbedFrom) => B::TabbedFrom,
                     (K::BlinkingButton, S::CopyData) => B::BlinkCopyData,
-                    (K::CheckBox, S::CopyData) => B::CheckCopyData,
-                    (K::CheckBox, S::SetLocation) => B::CheckSetLocation,
-                    (K::CheckBox, S::ButtonUp) => B::CheckButtonUp,
-                    (K::CheckBox, S::ButtonDown) => B::CheckButtonDown,
-                    (K::CheckBox, S::MouseLButtonDown) => B::CheckMouseLButtonDown,
-                    (K::CheckBox, S::MouseLButtonUp) => B::CheckMouseLButtonUp,
-                    (K::CheckBox, S::MouseMove) => B::CheckMouseMove,
-                    (K::CheckBox, S::MouseRButtonDown | S::MouseRButtonUp) => return zero(),
-                    (K::RadioButton, S::CopyData) => B::RadioCopyData,
-                    (K::RadioButton, S::GetTabable) => B::RadioTabable,
-                    (K::RadioButton, S::SetLocation) => B::RadioSetLocation,
-                    (K::RadioButton, S::ButtonUp) => B::RadioButtonUp,
-                    (K::RadioButton, S::MouseLButtonDown) => B::RadioMouseLButtonDown,
-                    (K::TriStateCheckBox, S::CopyData) => B::TriCopyData,
-                    (K::TriStateCheckBox, S::SetLocation) => B::TriSetLocation,
-                    (K::TriStateCheckBox, S::ButtonUp) => B::TriButtonUp,
                     _ => return None,
                 };
                 Some(ee_ui_button_call(&o, call, 0, 0, f))

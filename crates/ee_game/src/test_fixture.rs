@@ -978,15 +978,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
     let r = unsafe {
         match op {
             O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
-            O::ControlType => {
-                let fields = ee_ui::direct::fields(ptr(p));
-                if fields.is_null() {
-                    0
-                } else {
-                    // SAFETY: fields is a live UIControl's EeUiControlFields
-                    ee_ui::controlobj::ee_ui_control_type(fields) as i64
-                }
-            }
             O::ControlBgColor => {
                 if p == 0 || a[0] == 0 {
                     return Some(0);
@@ -1007,10 +998,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                         );
                     }
                 }
-                0
-            }
-            O::RadioCheck => {
-                ee_ui::direct::button_call(ptr(p), ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
                 0
             }
             O::ButtonUp => {
