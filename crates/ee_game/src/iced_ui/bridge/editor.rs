@@ -260,7 +260,14 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        read_control_text(self.0, control)
+        match control {
+            scenario_editor::CTL_ELEV_TITLE => self.string(20018),
+            scenario_editor::CTL_ELEV_STRENGTH_TITLE => self.string(20019),
+            scenario_editor::CTL_ELEV_STRENGTH_LABEL => {
+                crate::screens::editor_form_ffi::editor_snapshot().elevation.label().to_string()
+            }
+            _ => read_control_text(self.0, control),
+        }
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
@@ -287,6 +294,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
             return crate::screens::editor_form_ffi::editor_snapshot().terrain.mode == mode;
         }
+        if let Some(tool) = scenario_editor::ElevationTool::from_radio(control) {
+            return crate::screens::editor_form_ffi::editor_snapshot().elevation.tool == tool;
+        }
         read_is_checked(self.0, control)
     }
 
@@ -299,7 +309,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {
-        read_slider_value(self.0, control)
+        let elevation = crate::screens::editor_form_ffi::editor_snapshot().elevation;
+        (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
     fn unit_type_mode(&mut self) -> usize {
@@ -338,7 +349,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
-        read_slider_thumb(self.0, control)
+        let elevation = crate::screens::editor_form_ffi::editor_snapshot().elevation;
+        (elevation.tool.slider() == control).then(|| elevation.thumb())
     }
 
     fn help_popup(&mut self) -> Option<editor_subscreens::help::HelpPopup> {
@@ -374,6 +386,9 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::SelectElevationTool(tool) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.tool = tool);
+        }
         scenario_editor::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
@@ -441,9 +456,8 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
         scenario_editor::Action::SetEditText { control, text } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().edit(control, text));
         }
-        scenario_editor::Action::SliderDragTo { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            direct::slider_call_f(control_by_id(form, control), ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
+        scenario_editor::Action::SliderDragTo { control, y, .. } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.drag(control, y));
         }
         scenario_editor::Action::ListScroll(call) => {
             let mut handled = false;
@@ -465,10 +479,8 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 crate::sim_driver::sed_host::shell_op(ctl as usize, op, i64::from(step), 0);
             }
         }
-        scenario_editor::Action::SliderReleaseAt { control, x, y } => {
-            let mut f = [x as f32, y as f32, 0.0, 0.0];
-            let call = ee_ui::sliderobj::EeUiSliderCall::ButtonUpAt;
-            direct::slider_call_f(control_by_id(form, control), call, 0, 0, &mut f);
+        scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.page(control, y));
         }
         scenario_editor::Action::SelectPlayer(idx) => {
             let ctl = control_by_id(form, scenario_editor::CTL_PLAYER_COMBO);

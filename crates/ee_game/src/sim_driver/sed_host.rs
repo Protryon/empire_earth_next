@@ -489,6 +489,10 @@ mod screens_sys {
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
     }
+    pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
+        let _ = tool;
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.tool = tool))
+    }
     pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
         let _ = (at, centered);
         fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.highlight(at[0], at[1], centered)))
