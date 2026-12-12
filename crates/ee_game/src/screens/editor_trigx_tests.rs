@@ -593,7 +593,6 @@ fn the_views_leave_and_enter() {
             EE_SCREENS_SETSX_CLEAR_529068,
             EE_SCREENS_SETSX_MINIMAP,
             EE_SCREENS_SETSX_REDRAW_ALL,
-            EE_SCREENS_SETSX_ALL_DIRTY
         ]
     );
     assert_eq!(fake.seen[0].f[3], 606.0);
@@ -605,7 +604,7 @@ fn the_views_leave_and_enter() {
         ops[..3],
         [EE_SCREENS_SETSX_GAME_VIEW_RECT, EE_SCREENS_SETSX_SET_GAME_VIEW, EE_SCREENS_SETSX_CLEAR_529066]
     );
-    assert!(ops.contains(&EE_SCREENS_SETSX_MINIMAP_REFRESH));
+    assert!(ops.ends_with(&[EE_SCREENS_SETSX_MINIMAP_REFRESH, EE_SCREENS_SETSX_REDRAW_ALL]));
     assert_eq!(fake.seen[1].f, [0.0, 0.0, crate::screens::editor_form::editor_width(), 447.0]);
 }
 

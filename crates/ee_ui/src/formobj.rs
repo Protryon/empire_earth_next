@@ -99,7 +99,6 @@ pub enum EeUiFormCall {
     DrawClippedText = 29,
     /// `GetAvailableIndex` -> the index, or -1 for false.
     AvailableIndex = 30,
-    ControlById = 32,
     EntityGroupById = 33,
     ShouldFadeIn = 34,
     /// `GetToolTipShadowRectangle(f) -> f`.
@@ -940,18 +939,6 @@ impl EeUiForm {
         })
     }
 
-    fn control_by_id(&self, id: u32) -> isize {
-        let mut i = self.with(|s| s.control_count) - 1;
-        while i >= 0 {
-            let c = self.control(i);
-            if c != 0 && self.op(Op::FormCtlId, c, 0) as u32 == id {
-                return c;
-            }
-            i -= 1;
-        }
-        0
-    }
-
     pub(crate) fn mouse_location(&self) -> (f32, f32) {
         self.with(|s| (s.mouse.x, s.mouse.y))
     }
@@ -1326,7 +1313,6 @@ impl EeUiForm {
             #[cfg(test)]
             C::DrawClippedText => return self.draw_clipped_text(rect, a, b),
             C::AvailableIndex => return self.available_index().map_or(-1, |i| i as isize),
-            C::ControlById => return self.control_by_id(a as u32),
             C::EntityGroupById => return self.entity_group_by_id(a as u32),
             C::ShouldFadeIn => return 0,
             #[cfg(test)]

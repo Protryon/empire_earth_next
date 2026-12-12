@@ -170,7 +170,6 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             c.hide(Slider, 0);
             c.hide(Caption, 7);
             c.hide(Caption, 8);
-            c.form_display(CONTROL_8, true);
         }
         (2, EE_SCREENS_SEET_LOAD) => {
             let (p, d, o, v) = (c.e().mMessagePlayer, c.e().mDuration, c.e().mObject, c.e().mIntValue1);
@@ -222,7 +221,6 @@ fn media<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32, slot: u32) {
             label(c, 6, IDS_TRIGGER_SCREEN_TAB_OBJECT, 10.0, 690.0, 200.0, 20.0);
             let y = c.bottom(Caption, 6) + 2.0;
             c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NAMES_OBJECTS)));
-            c.form_display(CONTROL_8, false);
         }
         // send chat message (`EESETSETMediaSendMessage`)
         (3, EE_SCREENS_SEET_STORE) => {
@@ -642,7 +640,6 @@ impl AiTypes {
                 c.hide(Caption, 5);
                 c.align(5, AL_LEFT);
                 c.model.lock().trigger_draft.military.visible = false;
-                c.form_display(CONTROL_8, true);
             }
             EE_SCREENS_SEET_LOAD => {
                 let e = *c.e();
@@ -677,7 +674,6 @@ impl AiTypes {
                 c.align(5, AL_RIGHT);
                 c.show(Caption, 5);
                 c.model.lock().trigger_draft.military.visible = true;
-                c.form_display(CONTROL_8, false);
             }
             _ => {}
         }
