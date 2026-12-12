@@ -7,7 +7,6 @@ use ee_audio::sound::managerobj::{
     ee_sound_manager_stop_all_one_shots,
 };
 use ee_sim::game_ids::EESoundID;
-use ee_ui::direct;
 
 use crate::gamecpp::gameops_direct::sound_object_get;
 use crate::gamecpp::globals::get;
@@ -46,11 +45,4 @@ pub(crate) fn ui_set_master_volume(volume: f32) {
 /// `gSoundManager->SetMasterVolume(gMasterVolume)` (the preferences' sound volume).
 pub(crate) fn mf_master_volume() {
     ui_set_master_volume(crate::gamecpp::records::settings().mSoundVolume)
-}
-
-// ---- the controls' toolkit members (the Rust control by its C++ pointer: ee_ui::direct)
-
-/// `SetAlwaysDirty(true)`.
-pub(crate) fn cu_always_dirty(control: usize) {
-    direct::with_fields(control as direct::Cpp, |r| r.mAlwaysDirty = true);
 }

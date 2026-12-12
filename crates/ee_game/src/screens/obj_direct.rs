@@ -251,13 +251,6 @@ fn screen_index() -> u32 {
     unsafe { *(crate::gamecpp::global_objects::gScreenIndex.0 as *const u32) }
 }
 
-/// The right-drag command's `mTexture->Dereference()`: its use of the renderer's texture given back.
-pub(crate) fn cu_texture_dereference(cu: usize) {
-    let texture = with_rec!(cu, CommandUnits, CuO, |r| std::mem::take(&mut r.mTexture));
-    if let Some(texture) = ee_render::renderer::textures::AnimatedTextureId::from_raw(texture) {
-        crate::gamecpp::ro_models::release_loaded(texture);
-    }
-}
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
 /// 16 or 32 bits with alpha and MIP maps, no texture pack; then its stage: the texture's colour and alpha, bilinear
 /// with point MIP filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0
@@ -283,7 +276,7 @@ pub(crate) fn cu_load_texture() -> u64 {
     crate::gamecpp::ro_models::load_animated("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
 
-use crate::screens::hud_fields::{EeScreensCommandUnitsObjects as CuO, EeScreensUpgradeCallObjects as UpCall};
+use crate::screens::hud_fields::EeScreensUpgradeCallObjects as UpCall;
 
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
 
@@ -390,15 +383,6 @@ pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
 }
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
-use crate::screens::ui_ids::EEMainGameControl as Mg;
-
-/// `CR(ctx)->mForm->GetControl(kMainGameCommandUnits)`.
-pub(crate) fn cur_command_units(ctx: usize) -> usize {
-    // SAFETY: the shim's contract: a live cursor read
-    let f = unsafe { (*(ctx as *const crate::screens::hud_direct::EeScreensCursorRead)).form };
-    direct::control(f, Mg::kMainGameCommandUnits as u32) as usize
-}
-
 /// `kStageOpTexture`, `kMipFilterPoint`, `kAddressingClamp` (gestate.h).
 const STAGE_OP_TEXTURE: u32 = 1;
 const MIP_FILTER_POINT: u32 = 1;
@@ -434,22 +418,6 @@ pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to
     unsafe { cppobj::release(object) }
 }
-/// The command units' listener (an `EEAMouseClick`) and model.
-pub(crate) fn cu_listener_reference(cu: usize) {
-    ref_reference(with_rec!(cu, CommandUnits, CuO, |r| r.mListener) as usize)
-}
-pub(crate) fn cu_listener_dereference(cu: usize) {
-    ref_release(with_rec!(cu, CommandUnits, CuO, |r| r.mListener) as usize)
-}
-/// The control's arrow model (`CU(ctl)->mModel`: a model built in Rust, kept as its id; none before it is made).
-pub(crate) fn arrow_model(ctl: usize) -> ee_render::gfx::raster::EeGfxModel {
-    use ee_render::gfx::raster::EeGfxModel;
-    let raw = with_rec!(ctl, CommandUnits, CuO, |r| r.mModel);
-    ee_render::renderer::built_models::BuiltModelId::from_raw(raw).map_or(EeGfxModel::NULL, EeGfxModel::Built)
-}
-pub(crate) fn cu_model_reference(cu: usize) {
-    reference_arrow(arrow_model(cu));
-}
 pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
         let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
@@ -457,9 +425,6 @@ pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
         x.model_reference(model);
         x.replay(table);
     }
-}
-pub(crate) fn cu_model_dereference(cu: usize) {
-    release_arrow(arrow_model(cu));
 }
 pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {

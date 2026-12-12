@@ -21,6 +21,7 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
+#[cfg(test)]
 use ee_ui::obj::EeUiOp;
 
 use crate::screens::main_form::*;
@@ -446,12 +447,14 @@ pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
 // ------------------------------------------------------------------------------------------ the HUD controls
 
 /// The control's rectangle record as an op's floats (left, top, right, bottom).
+#[cfg(test)]
 fn put_ltrb(r: &ee_ui::rect::UiRect, f: &mut [f32]) {
     f[..4].copy_from_slice(&[r.left, r.top, r.right, r.bottom]);
 }
 
 /// Any HUD control's base ops (`EEUIRustControl::HostOp`, `EE_SCREENS_HC_*`) on the control's toolkit record:
 /// `ctl` the control (an `EEUIRustControl*`), `f` the op's floats (rectangles left, top, right, bottom).
+#[cfg(test)]
 pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
     use crate::screens::hud_ctl::*;
     let virt = |op: EeUiOp, a: isize, f0: f32| {
@@ -534,12 +537,8 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
 
 // ------------------------------------------------------------------------------------------------ the cursor
 
-/// The cursor's reads for one `UpdateCursorKind` (the C++'s `EeScreensCursorRead`, EEUIFMainGame.cpp's shims read
-/// it): the form, the local player, its selected group, the group's first unit and the picked target.
-///
-/// cbindgen:field-names=[mForm, mPlayer, mGroup, mFirst, mTarget]
+/// Local player, selection and target for one cursor update.
 pub struct EeScreensCursorRead {
-    pub(crate) form: *mut c_void,
     pub(crate) player: *mut c_void,
     pub(crate) group: *mut c_void,
     pub(crate) first: *mut c_void,
@@ -547,10 +546,10 @@ pub struct EeScreensCursorRead {
 }
 
 impl EeScreensCursorRead {
-    /// The reads of one `UpdateCursorKind`: the form, the local player, its selected group and the group's first
+    /// The reads of one `UpdateCursorKind`: the local player, its selected group and the group's first
     /// unit (no target yet).
-    pub(crate) fn new(form: Cpp, player: *mut c_void, group: *mut c_void, first: *mut c_void) -> Self {
-        Self { form, player, group, first, target: core::ptr::null_mut() }
+    pub(crate) fn new(player: *mut c_void, group: *mut c_void, first: *mut c_void) -> Self {
+        Self { player, group, first, target: core::ptr::null_mut() }
     }
 }
 

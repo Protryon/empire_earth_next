@@ -312,8 +312,7 @@ pub mod hot_keys;
 mod hot_keys_ffi;
 pub mod hud;
 pub mod hud_ctl;
-#[cfg(not(test))]
-mod hud_ctl_ffi;
+
 pub(crate) mod hud_direct;
 // the game UI classes' members as Rust records (round 15)
 pub mod hud_fields;
@@ -383,6 +382,7 @@ pub mod scenario_screens;
 pub(crate) mod scenario_screens_ffi;
 // the C++ objects the shims keep between calls (the files' scratch statics), Rust-owned slots
 pub mod scratch;
+#[cfg(test)]
 pub mod select_units;
 pub mod settings;
 pub mod settings_form;
@@ -479,6 +479,7 @@ pub(crate) mod scr_direct;
 pub(crate) mod scr_rec;
 pub(crate) mod screens_calls;
 pub(crate) mod screens_more_calls;
+#[cfg(test)]
 pub(crate) mod select_units_ops;
 #[cfg(not(test))]
 pub(crate) mod startup_files;

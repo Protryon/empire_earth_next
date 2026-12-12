@@ -78,6 +78,9 @@ mod tests {
         let origin = Ge3DPoint { x: 2., y: 3., z: 4. };
         let target = Ge3DPoint { x: 1., y: 3., z: 9. };
         g.begin(down, origin, true);
+        let from_right = g.group_facing(Ge2DPoint { x: 3., y: 3. });
+        assert!((from_right - std::f32::consts::FRAC_PI_2).abs() < 0.001);
+        assert_eq!(g.facing, None, "a plain group-facing order is not a drag");
         assert_eq!(g.down, Ge2DPoint { x: 1., y: 33. });
         assert_eq!(g.update(Ge2DPoint { x: 21., y: 33. }, target, 1000.), None);
         let angle = g.update(Ge2DPoint { x: 22., y: 33. }, target, 1000.).unwrap();

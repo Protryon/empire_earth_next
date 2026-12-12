@@ -148,45 +148,6 @@ pub(crate) fn cur_pick(ctx: usize, flags: u32) {
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
-/// `ee_screenscpp_hud_ctl`'s cases on the mouse, the game window, the viewport, the picker and a unit's reference,
-/// answered here; `None` for the C++ host's other cases.
-pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64> {
-    use crate::screens::command_units::{EE_SCREENS_CU_PICK, EE_SCREENS_CU_UNIT_RELEASE};
-    use crate::screens::hud_ctl::{
-        EE_SCREENS_HC_MOUSE_BOUNDS, EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW, EE_SCREENS_HC_VIEW_HAS_MOUSE,
-        EE_SCREENS_HC_WINDOW_WIDTH,
-    };
-    let window = |height: bool| crate::screens::obj_direct::window_size(height);
-    Some(match op {
-        EE_SCREENS_HC_MOUSE_BOUNDS => {
-            mouse_set_bounds(f[0], f[1], f[2], f[3]);
-            0
-        }
-        EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW => {
-            mouse_set_bounds(0.0, 0.0, window(false) as f32, window(true) as f32);
-            0
-        }
-        EE_SCREENS_HC_WINDOW_WIDTH => window(false) as i64,
-        EE_SCREENS_HC_VIEW_HAS_MOUSE => {
-            let v = ee_render::gfx::input_views::main_viewport().map(|v| v.view_rectangle).unwrap_or_default();
-            let form = direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-            let p = direct::form_call(form, ee_ui::formobj::EeUiFormCall::MouseLocation, 0, 0) as *const f32;
-            if p.is_null() {
-                return Some(0);
-            }
-            // SAFETY: the Rust form's GE2DPoint (two floats), live with the form
-            let (x, y) = unsafe { (*p, *p.add(1)) };
-            (x >= v.left && x <= v.right && y >= v.top && y <= v.bottom) as i64
-        }
-        EE_SCREENS_CU_PICK => pick_at_mouse(0) as i64,
-        EE_SCREENS_CU_UNIT_RELEASE => {
-            crate::gamecpp::unit_dereference(a as usize as _);
-            0
-        }
-        _ => return None,
-    })
-}
-
 // Find campaign and scenario maps in the save resources or on the data path.
 /// A plain scratch slot (`&EEScratch<T>(slot)`, zeros until written).
 fn scratch<'a, T>(s: S) -> &'a mut T {

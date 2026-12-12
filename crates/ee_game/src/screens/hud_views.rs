@@ -338,6 +338,7 @@ pub(crate) fn own_live(handle: usize) -> bool {
 }
 
 /// The box selection's reads (`EEUICSelectUnits::RustOp`): of the unit `a` (an `EEUnit*`).
+#[cfg(test)]
 pub(crate) fn select_units(op: u32, a: i64) -> Option<i64> {
     use crate::screens::select_units::{EE_SCREENS_SU_HAS_COMPLEX, EE_SCREENS_SU_OWN_LIVE};
     let t = token();
@@ -360,6 +361,7 @@ pub(crate) fn selection_takes_facing() -> bool {
 
 /// The right-drag command's reads (`EEUICCommandUnits::RustOp`): the selection's count and its unit `a`'s class
 /// category.
+#[cfg(test)]
 pub(crate) fn command_units(op: u32, a: i64) -> Option<i64> {
     use crate::screens::command_units::{EE_SCREENS_CU_CATEGORY, EE_SCREENS_CU_GROUP_COUNT};
     let t = token();

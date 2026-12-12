@@ -112,13 +112,8 @@ pub enum EeUiControlKind {
     // 18 was UIFileListBox.
     /// The game's: `EEUIRustControl` and its subclasses.
     RustControl = 19,
-    CommandUnits,
-    // Preserve subsequent tags after retiring the ping meter (21) and portrait (22).
-    SelectUnits = 23,
-    /// The scenario editor's trigger selection box (`EEUICSelectUnits` of its own kind).
-    TriggerSelectUnits = 25,
-    /// `EEUIBUpgrade` and its subclasses.
-    Upgrade,
+    // Keep the remaining tags stable after retiring the world input controls.
+    Upgrade = 26,
     Attribute,
     MgStatusBar,
     // Preserve remaining shell discriminants after retiring the button shells.
@@ -141,9 +136,8 @@ impl EeUiControlKind {
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
             K::ShellList => K::LBString,
-            K::CommandUnits | K::SelectUnits | K::ShellControl => K::RustControl,
+            K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
-            K::TriggerSelectUnits => K::SelectUnits,
         })
     }
 
@@ -180,8 +174,6 @@ impl EeUiControlKind {
             K::ListBox => "UIListBox<class UWideString>",
             K::LBString | K::ShellList => "UILBString",
             K::RustControl | K::ShellControl => "EEUIRustControl",
-            K::CommandUnits => "EEUICCommandUnits",
-            K::SelectUnits | K::TriggerSelectUnits => "EEUICSelectUnits",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
             K::MgStatusBar => "EEUIFMGStatusBar",

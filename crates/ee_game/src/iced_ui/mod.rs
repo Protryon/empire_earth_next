@@ -1040,6 +1040,20 @@ pub(crate) fn fixture_navigation() -> (u64, u32, Option<u32>, Vec<u32>) {
     })
 }
 
+/// Reuse the HUD's panel bounds. A drag stays with the world across the edge of a panel.
+#[cfg(not(test))]
+pub(crate) fn cursor_on_map() -> bool {
+    let p = crate::gamecpp::msg_direct::mouse_position();
+    mailbox(|m| map_cursor(m, Point::new(p.x, p.y)))
+}
+
+fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
+    m.stack.last() == Some(&ScreenId::Hud)
+        && m.top_form == hud::FORM_MAIN_GAME
+        && !m.hud_mouse_captured
+        && (m.hud.world_capture() || !hud::is_point_in_rects(point, &m.hud_hit_rects))
+}
+
 /// Match the HUD's input routing. Reject order clicks when another screen is up,
 /// input is still starting, or the pointer is captured by the UI.
 pub(crate) fn fixture_mouseover() -> Option<i64> {

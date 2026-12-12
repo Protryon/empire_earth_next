@@ -68,7 +68,6 @@ mod sys {
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
-    pub(crate) use ee_ui::mouse_ffi::ee_ui_control_update_mouse;
 }
 
 /// `EEScratch<T>(slot)` of a plain type (zeros until written).
@@ -909,43 +908,6 @@ pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, botto
     unsafe { (*ga_tail(action)).edges = ee_base::math::types::GeRectangle { bottom, left, right, top } };
 }
 
-/// `ee_screenscpp_hud_ctl`'s remaining 5 cases (`EEUIRustControl::HostOp`).
-pub(crate) fn hud_op(ctl: Cpp, op: u32, a: i64, f: &[f32]) -> Option<i64> {
-    use crate::screens::command_units::{EE_SCREENS_CU_DELETE, EE_SCREENS_CU_ROTATE};
-    use crate::screens::hud_ctl::{
-        EE_SCREENS_HC_SET_BG_RECTANGLE, EE_SCREENS_HC_SET_RECTANGLE, EE_SCREENS_HC_UPDATE_MOUSE,
-    };
-    Some(match op {
-        EE_SCREENS_HC_SET_RECTANGLE => {
-            control_set_rect(ctl, f[0], f[1], f[2], f[3]);
-            0
-        }
-        EE_SCREENS_HC_SET_BG_RECTANGLE => {
-            let mut r = [f[3], f[0], f[2], f[1]];
-            direct::control_call_f(ctl, ee_ui::controlobj::EeUiControlCall::SetBgRectangle, 0, 0, &mut r);
-            0
-        }
-        EE_SCREENS_HC_UPDATE_MOUSE => {
-            let p = Ge2DPoint { x: f[0], y: f[1] };
-            // SAFETY: live control and point
-            unsafe { sys::ee_ui_control_update_mouse(ctl, core::ptr::from_ref(&p).cast()) as i64 }
-        }
-        EE_SCREENS_CU_ROTATE => {
-            let act =
-                with_rec!(ctl as usize, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |r| r
-                    .mRotateAction
-                    as usize);
-            rotate_units(act, f[0]);
-            0
-        }
-        EE_SCREENS_CU_DELETE => {
-            delete_unit(a as usize);
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// The live scenario editor form's Rust object (`EEUIFScenarioEditor::mRust`).
 fn se_rust() -> *const crate::screens::editor_form_ffi::EeScreensSeForm {
     crate::screens::editor_form_ffi::editor_rust()
@@ -1408,15 +1370,6 @@ pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     x.replay(table);
     model
 }
-pub(crate) fn cu_model_new(cu: usize) {
-    use ee_render::gfx::raster::EeGfxModel;
-    let raw = match arrow_mesh_model() {
-        EeGfxModel::Built(id) => id.to_raw(),
-        EeGfxModel::None | EeGfxModel::Loaded(_) => 0,
-    };
-    with_rec!(cu, CommandUnits, crate::screens::hud_fields::EeScreensCommandUnitsObjects, |f| f.mModel = raw);
-}
-
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(unit).mStats);
     // SAFETY: live unit upgrade's 16 improvement levels
@@ -1466,11 +1419,6 @@ pub(crate) fn portrait_improvement_name(u: usize) {
     }
 }
 
-pub(crate) fn su_lasso_type(ctl: usize, unit: usize, mode: i64) {
-    let lasso =
-        with_rec!(ctl, SelectUnits, crate::screens::hud_fields::EeScreensSelectUnitsObjects, |f| f.mLasso as usize);
-    select_visible_type(lasso, unit, mode);
-}
 pub(super) fn select_visible_type(lasso: usize, unit: usize, mode: i64) {
     let vp = core::ptr::addr_of!(gobj::gViewport) as *const GeViewport;
     let unit_type = r::uc(r::unit_class(unit)).mUnitType as u32;
@@ -1487,10 +1435,6 @@ pub(super) fn select_visible_type(lasso: usize, unit: usize, mode: i64) {
     }
 }
 
-pub(crate) fn su_point_at(ctl: usize) {
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(crate::screens::uit_direct::sh_control_form(ctl));
-    selection_point(Ge2DPoint { x, y });
-}
 pub(super) fn selection_point(p: Ge2DPoint) {
     crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
         core::ptr::from_ref(&p).cast(),
@@ -1537,10 +1481,6 @@ fn can_attack_class(cx: usize, target_class: usize) -> bool {
     stats.mAttack > 0.0
         && !is_flare
         && ee_sim::combat::damage_table::ee_combat_damage_factor(target.mFamily as i32, own_uc.mAmmoType as i32) > 0.0
-}
-
-pub(crate) fn cur_mouse_over(ctx: usize) -> usize {
-    direct::form_call(cursor_read(ctx).form, ee_ui::formobj::EeUiFormCall::MouseOverControl, 0, 0) as usize
 }
 
 pub(crate) fn cur_t_has_model(ctx: usize) -> bool {

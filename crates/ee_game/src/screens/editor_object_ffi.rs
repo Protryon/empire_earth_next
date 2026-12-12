@@ -76,12 +76,12 @@ impl ObjectHost for Host<'_> {
             Gesture::Box(Button::Left, rect) => self.0.add_in(rect),
             Gesture::Box(Button::Right, rect) => self.0.remove_in(rect),
             Gesture::SameType => {
-                let unit = Ffi.su_pick();
+                let unit = crate::screens::tk_direct::su_pick();
                 if unit != 0 {
                     if Ffi.unit_has_complex(unit) {
                         self.0.add_visible_type(unit);
                     }
-                    Ffi.su_unit_release(unit);
+                    crate::screens::obj_direct::su_unit_release(unit);
                 }
             }
         }
