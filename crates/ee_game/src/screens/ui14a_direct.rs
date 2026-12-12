@@ -884,8 +884,11 @@ pub(crate) fn improvement_maxed(unit: i64, attribute: i64) -> i64 {
     (up_econ(attribute, unit, kind, core::ptr::null_mut()) != 0) as i64
 }
 pub(crate) fn upx_level(call: usize, a: i64, _b: i64) -> i64 {
+    improvement_level(a, up_attribute(call))
+}
+pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
     let kind = ee_sim::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL;
-    up_econ(up_attribute(call), a, kind, core::ptr::null_mut()) as i32 as i64
+    up_econ(attribute, unit, kind, core::ptr::null_mut()) as i32 as i64
 }
 pub(crate) fn upx_text_string(call: usize, a: i64, _b: i64) {
     load_string(a as i32 as i64, &mut upc(call).text)
@@ -1009,7 +1012,10 @@ pub(crate) fn sbt_text_node_cost(rec: usize, node: usize) {
     crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), call_button(rec).mUnitType as i32, 1.0, out)
 }
 pub(crate) fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) {
-    let out = &mut upc(call).text as *mut _ as *mut c_void;
+    improvement_cost(node, unit, factor, &mut upc(call).text)
+}
+pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut crate::screens::hud_direct::CppWide) {
+    let out = out as *mut _ as *mut c_void;
     let class = r::uc(class_of(unit)).mUnitType as i32;
     crate::tech_tree::host::ee_gamecpp_tech_cost_string(tt::live(node), class, factor, out)
 }

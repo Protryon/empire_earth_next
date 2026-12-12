@@ -1469,24 +1469,38 @@ pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
     // SAFETY: live `EEUIBUpgradeCall`, live `EEUnit*` and `EEUIBUpgrade*`
     let btn = unsafe { (*c).o.mButton as usize };
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(a as usize).mStats);
-    let uc = r::class_handle(r::stats_links(stats).mUnitClass);
-    // SAFETY: live class fields and upgrade call string handle
+    // SAFETY: live upgrade call string handle
     unsafe {
-        if let Some(name) = ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr) {
+        if let Some(name) = improvement_name(a, attr) {
             ee_base::ustring::ee_uwstring_assign_text((*c).text.rec, name.as_ptr().cast());
         }
     }
 }
 
+pub(crate) fn improvement_stats(unit: i64) -> Option<ee_sim::ids::StatsHandle> {
+    r::un(unit as usize).mStats
+}
+
+pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
+    let stats = ee_sim::ids::StatsHandle::opt_raw(improvement_stats(unit));
+    let uc = r::class_handle(r::stats_links(stats).mUnitClass);
+    ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr)
+}
+
 pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
     let c = call as *mut UpgradeCallHead;
     // SAFETY: live `EEUIBUpgradeCall`
-    let btn = unsafe { (*c).o.mButton as usize };
+    let (btn, output) = unsafe { ((*c).o.mButton as usize, &mut (*c).text) };
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
-    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(a as usize).mStats);
+    let text = improvement_gain(improvement_stats(a), b as i32, attr);
+    output.assign_str(&text);
+}
+
+pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i32, attr: i32) -> String {
+    let Some(stats) = stats else { return String::new() };
+    let stats = ee_sim::ids::StatsHandle::opt_raw(Some(stats));
     let uc = r::class_handle(r::stats_links(stats).mUnitClass);
-    // SAFETY: live unit class, upgrade table, stats, levels, and call text
+    // SAFETY: live unit class, upgrade table, stats and levels
     unsafe {
         let levels = (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels();
         let gain = ee_sim::units::improve::ee_units_improve_gain_records(
@@ -1494,11 +1508,10 @@ pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
             r::uc_links(uc).mImprovements.as_ptr().as_ref(),
             r::stats(stats),
             levels,
-            b as i32,
+            level,
             attr,
         );
-        let text = format!(" + {gain}");
-        crate::screens::hud_direct::wide_assign(&mut (*c).text, text.as_bytes());
+        format!(" + {gain}")
     }
 }
 
@@ -2474,20 +2487,6 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize) {
     with_box_call(box_, core::ptr::null_mut(), cx, |c| {
         crate::screens::status_box_ffi::ee_screens_status_box_update_queued(c);
     });
-}
-
-pub(crate) fn mg_box_pair(group: usize, index: u32) {
-    let h = mg_head(group);
-    let icon = direct::control(h.m_owner, (index + 0x45) as u32);
-    // SAFETY: live status box record
-    unsafe {
-        crate::screens::main_form_fields::ee_screens_status_box_set_controls(
-            h.m_status_box.cast(),
-            index as i32 as i64,
-            icon,
-            core::ptr::null_mut(),
-        );
-    }
 }
 
 pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {

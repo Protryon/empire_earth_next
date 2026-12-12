@@ -162,14 +162,22 @@ fn improvement_slot(index: u32) -> Option<usize> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn bar_attribute(index: u32) -> i64 {
+pub(crate) fn box_attribute(index: u32) -> i64 {
     super::mailbox::mailbox(|m| {
         improvement_slot(index).and_then(|slot| m.hud.box_visuals.improvements[slot]).unwrap_or(-1) as i64
     })
 }
 
 #[cfg(not(test))]
-pub(crate) fn bar_shown(index: u32) -> bool {
+pub(crate) fn box_icon_is(index: u32, pressed: bool, cell: usize) -> bool {
+    super::mailbox::mailbox(|m| {
+        let (normal, down) = m.hud.attr_icons(index);
+        (if pressed { down } else { normal }) == Some(cell)
+    })
+}
+
+#[cfg(not(test))]
+pub(crate) fn box_shown(index: u32) -> bool {
     super::mailbox::mailbox(|m| m.hud.shown.get(&index).copied().unwrap_or(false))
 }
 

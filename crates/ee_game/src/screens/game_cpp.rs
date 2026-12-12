@@ -965,7 +965,6 @@ shims! {
     fn ct_new_mini_map(table: usize, form: usize) -> usize = ui_make::ct_new_mini_map;
     fn ct_new_status_button(manager: usize, table: usize) -> usize = ui_make::ct_new_status_button;
     fn ct_new_error_log(table: usize, form: usize) -> usize = ui_make::ct_new_error_log;
-    fn ct_new_attribute(table: usize, form: usize) -> usize = ui_make::ct_new_attribute;
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
@@ -1195,7 +1194,6 @@ shims! {
     fn mg_box_refresh(group: usize, unit: usize) = ui15a_direct::mg_box_refresh;
     fn mg_box_hide(group: usize) = ui15a_direct::mg_box_hide;
     fn mg_box_queued(group: usize, unit: usize) = ui15a_direct::mg_box_queued;
-    fn mg_box_pair(group: usize, index: u32) = ui15a_direct::mg_box_pair;
     fn mg_icon_bar_update(control: usize) = tk_direct::mg_icon_bar_update;
     fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
