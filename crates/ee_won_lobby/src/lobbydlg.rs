@@ -1,47 +1,24 @@
-//! The lobby's small dialogs as one Rust object (R6 WONLobby round 1): LanNameDialog, PasswordDialog,
-//! AddFriendDialog, DirectConnectDialog, LanPortDialog, CreateRoomDialog, CreateGameDialog and AdminActionDialog.
-//! Each was a `Dialog` subclass whose code was its controls' look-up in the dialog's resource config, a Reset, an
-//! input check and getters; their members were the controls (`SmartPtr`s) and a few scalars. One table here names
-//! each kind's controls (in the original's member order, with the order `InitComponent` looked them up), and one
-//! object per dialog holds the controls (by reference, as the `SmartPtr`s) and the scalars and runs every method of
-//! the eight units.
-//!
-//! The C++ keeps one shell, `LobbyRustDialog : Dialog` (its InitComponent and HandleComponentEvent forward here),
-//! and the eight class names as thin subclasses with one-line forwarders, so their holders (LanLogic, StagingLogic,
-//! RoutingLogic) did not change. Every call on a control, the dialog's base, a lobby game or a global string is one
-//! op of the host given to `ee_won_lobbydlg_new` (`LobbyDialogHost` in `WONLobby/LobbyDialogHost.cpp`); an op is
-//! the original's statements with no decision between them. A control's `SetText` with a typed input fires an
-//! event that re-enters this object (AddFriendDialog's `Clear(true)` reaches its CheckInput), so the state is in
-//! `Cell`s behind a shared reference and no borrow lives across a call out.
-//!
-//! The pure reads the original made as one call's arguments (the create button's `create_enabled(name, shown,
-//! password)`) are made left to right here; they change nothing, so their order is not behaviour.
+//! Scripted reference dialogs retained for reproducing the original control, layout and event traces.
+//! The live lobby uses the models in lanview and does not register these classes.
 
-#[cfg(test)]
 use std::collections::HashMap;
-#[cfg(test)]
 use std::ffi::CStr;
 use std::ffi::{c_char, c_void};
 use std::ops::Deref;
-#[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-#[cfg(test)]
 use std::sync::{Mutex, Weak};
 
-#[cfg(test)]
 use ee_won_core::handles::StateCell;
 use ee_won_core::handles::SyncCell;
 
 use crate::dialogs;
-#[cfg(test)]
 use crate::eegame::{game_call, EeWonEeGameCall as GC};
 
 /// A NUL-terminated string's bytes (none for NULL).
 ///
 /// # Safety
 /// `p` is NULL or a NUL-terminated string.
-#[cfg(test)]
 unsafe fn cstr_bytes(p: isize) -> Vec<u8> {
     if p == 0 {
         return Vec::new();
@@ -50,72 +27,35 @@ unsafe fn cstr_bytes(p: isize) -> Vec<u8> {
     unsafe { CStr::from_ptr(p as *const c_char) }.to_bytes().to_vec()
 }
 
-/// The dialog host's ops on a control's `Component` base (R6 WONLobby round 18), answered in Rust for a game dialog:
-/// the original's `aComp->Width()` .. `SetPos(b, c)` are the members' block (compmem.rs) and Component's non-virtual
-/// calls, which the C++ made as `ee_won_comp_call(this, the registered component host, ...)` (WONLobbyGUI.h `KCall`).
-/// `a` is the control or the dialog itself (single inheritance: its `Component*` is the same address). `None`: not one.
-pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Option<isize> {
-    use ee_won_gui::compmem as m;
-    use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
-    use EeWonLobbyDlgOp as O;
-    let call = |k: K, x: isize, y: isize| Comp::new(host()).call(a, k, x, y, 0);
-    Some(match op {
-        O::Width => m::width(a) as isize,
-        O::Height => m::height(a) as isize,
-        O::IsVisible => m::is_visible(a) as isize,
-        O::RequestFocus => {
-            call(K::RequestFocus, 0, 0);
-            0
-        }
-        O::SetSize => {
-            call(K::SetSize, b as i32 as isize, c as i32 as isize);
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// The dialog kinds (each one of the original classes).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonLobbyDlgKind {
-    #[cfg(test)]
     LanName = 0,
-    #[cfg(test)]
     Password = 1,
-    #[cfg(test)]
     AddFriend = 2,
-    #[cfg(test)]
     DirectConnect = 3,
-    #[cfg(test)]
     LanPort = 4,
     CreateRoom = 5,
-    #[cfg(test)]
     CreateGame = 6,
     AdminAction = 7,
     /// StatusDialog (round 2): DialogLogic's status box.
-    #[cfg(test)]
     Status = 8,
     /// OkCancelDialog (round 2): DialogLogic's OK/Cancel and Yes/No box.
-    #[cfg(test)]
     OkCancel = 9,
     /// RoomDialog (round 3): no control (its RoomCtrl member was never set).
     Room = 10,
     /// TOUDialog (round 3): the terms of use.
-    #[cfg(test)]
     Tou = 11,
     /// BadUserDialog (round 3): the moderators' banned and muted users.
     BadUser = 12,
     /// ChooseNetworkAdapterDialog (round 3): InitLogic's adapter choice.
-    #[cfg(test)]
     ChooseAdapter = 13,
     /// CreditsDialog (round 3): AccountLogic's credits, with the scrolling text it holds.
     Credits = 14,
     /// EELobbyConnectDialog (round 5): the players' connection wait before a launch.
-    #[cfg(test)]
     Connect = 15,
     /// EELobbyFileDialog (round 6): the game room's saved games, loaded or deleted.
-    #[cfg(test)]
     File = 16,
 }
 
@@ -130,10 +70,8 @@ pub enum EeWonLobbyDlgType {
     /// a plain `Component` (round 2)
     Component = 4,
     /// a `WONFrameComponent` (round 2)
-    #[cfg(test)]
     Frame = 5,
     /// a `BrowserComponent` (round 3)
-    #[cfg(test)]
     Browser = 6,
     /// a `MultiListArea` (round 3)
     MultiList = 7,
@@ -171,26 +109,12 @@ pub enum EeWonLobbyDlgString {
     /// `LobbyGlobal_Cancel_String` (round 2)
     Cancel = 9,
     /// `gEELobbyConnectDialog_AbortLaunch` (round 5)
-    #[cfg(test)]
     AbortLaunch = 10,
     /// `gEELobbyConnectDialog_LeaveGame` (round 5)
-    #[cfg(test)]
     LeaveGame = 11,
 }
 
-/// The event an inward `Event` carries (the C++ shell maps the `ComponentEvent`'s type).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeWonLobbyDlgEvent {
-    Other = 0,
-    InputTextChanged = 1,
-    ButtonPressed = 2,
-    ComboSelChanged = 3,
-    /// `LobbyEvent_GotHTTPDocument` (round 3: a `GotHTTPDocumentEvent`, broadcast when a download finished)
-    GotHttpDocument = 4,
-    /// `ComponentEvent_ListItemClicked` (round 6: a `ListItemClickedEvent`)
-    ListItemClicked = 5,
-}
+use crate::evmap::EeWonLobbyDlgEvent;
 
 /// The ops (`a`, `b`, `c` as documented; a control is a `Component*` this object holds).
 #[repr(u32)]
@@ -220,21 +144,16 @@ pub enum EeWonLobbyDlgOp {
     /// `((InputBox*)a)->mText.length()` (the shown text: a password box's stars).
     InputShownLength,
     /// `((InputBox*)a)->GetText().mData->ToInt(0)`.
-    #[cfg(test)]
     InputToInt,
     /// `((InputBox*)a)->mInputFilter = InputBox::NumericFilter` (the game: inputobj.rs set_numeric).
-    #[cfg(test)]
     InputSetNumeric,
     /// `sprintf(aBuf, "%d", b); ((InputBox*)a)->SetText(GUIString(new GUIStringData(aBuf)), c != 0)`.
-    #[cfg(test)]
     InputSetNumber,
     /// `((InputBox*)a)->SetText(GUIString(""), b != 0)`.
     InputSetEmpty,
     /// `((InputBox*)a)->SelectRange(b, c)`.
-    #[cfg(test)]
     InputSelectRange,
     /// `sprintf(aBuf, "%d", b); ((Label*)a)->SetText(GUIString(new GUIStringData(aBuf)), true)`.
-    #[cfg(test)]
     LabelSetNumber,
     /// `((Label*)a)->SetText(the string b, true)` (`EeWonLobbyDlgString`).
     LabelSetString,
@@ -244,7 +163,6 @@ pub enum EeWonLobbyDlgOp {
     /// ((Label*)a)->SetText(aTitle, true)`.
     AdminTitle,
     /// `((Button*)a)->IsDisabled()` (0 or 1).
-    #[cfg(test)]
     ButtonIsDisabled,
     /// `((Button*)a)->IsChecked()` (0 or 1).
     ButtonIsChecked,
@@ -255,22 +173,16 @@ pub enum EeWonLobbyDlgOp {
     /// `((ComboBox*)a)->SetSelItem(b, c != 0)`.
     ComboSetSel,
     /// `LobbyGame::CreateGame((LobbyGameType)b)` with a reference added (the original's local `SmartPtr`).
-    #[cfg(test)]
     GameCreate,
     /// `((LobbyGame*)a)->SetName(((InputBox*)b)->GetText())`.
-    #[cfg(test)]
     GameSetName,
     /// `((LobbyGame*)a)->SetPassword(((InputBox*)b)->GetText())`.
-    #[cfg(test)]
     GameSetPassword,
     /// `((LobbyGame*)a)->SetAskToJoin(b != 0)`.
-    #[cfg(test)]
     GameSetAskToJoin,
     /// `((LobbyGame*)a)->SetInviteOnly(b != 0)`.
-    #[cfg(test)]
     GameSetInviteOnly,
     /// `((LobbyGame*)a)->SetSkill(b)`.
-    #[cfg(test)]
     GameSetSkill,
     // ---- round 2: the status and OK/Cancel boxes' sizing (`a` a control or the dialog itself)
     /// `a->Width()`.
@@ -278,87 +190,61 @@ pub enum EeWonLobbyDlgOp {
     /// `a->Height()`.
     Height,
     /// `a->Left()`.
-    #[cfg(test)]
     Left,
     /// `a->Top()`.
-    #[cfg(test)]
     Top,
     /// `a->SetSize(b, c)`.
     SetSize,
     /// `a->SetSizeAtLeast(b, c)`.
-    #[cfg(test)]
     SetSizeAtLeast,
     /// `a->SetDesiredSize(b, c)`.
-    #[cfg(test)]
     SetDesiredSize,
     /// `a->SetDesiredWidth(b)`.
-    #[cfg(test)]
     SetDesiredWidth,
     /// `a->SetPos(b, c)`.
-    #[cfg(test)]
     SetPos,
     /// `((Label*)a)->SetVertPad(b, c)`.
-    #[cfg(test)]
     SetVertPad,
     /// `((Label*)a)->SetText(*(const GUIString*)b, true)`, `gEmptyGUIString` for a NULL `b`.
     LabelSetText,
     /// `((Button*)a)->SetText(*(const GUIString*)b, true)`.
-    #[cfg(test)]
     ButtonSetText,
     /// `((WONFrameComponent*)a)->GetFrameLeft()`.
-    #[cfg(test)]
     FrameLeft,
     /// `((WONFrameComponent*)a)->GetFrameRight()`.
-    #[cfg(test)]
     FrameRight,
     /// `GetLobbyRoot()->Width()`.
-    #[cfg(test)]
     RootWidth,
     /// `GetLobbyRoot()->Height()`.
-    #[cfg(test)]
     RootHeight,
     /// `((Label*)a)->mWrappedText->mFont->GetStringWidth(*(const GUIString*)b)`.
-    #[cfg(test)]
     FontStringWidth,
     /// `aFont->GetStringWidth(s, 0, s.length())` of the label `a`'s font and the string `b`.
-    #[cfg(test)]
     FontStringWidthRange,
     /// `((Label*)a)->mWrappedText->mFont->GetCharacterWidth(b)`.
-    #[cfg(test)]
     FontCharWidth,
     /// `((Label*)a)->mWrappedText->mFont->GetHeight()`.
-    #[cfg(test)]
     FontHeight,
     /// `WONTickCount()`.
-    #[cfg(test)]
     TickCount,
     /// `a->Invalidate()` (the dialog).
-    #[cfg(test)]
     Invalidate,
     /// `((Dialog*)a)->IsDragging()` (0 or 1).
-    #[cfg(test)]
     IsDragging,
     /// `((Dialog*)a)->SetDragging(b != 0)`.
-    #[cfg(test)]
     SetDragging,
     /// `&((Label*)a)->mWrappedText->mText` (the title's own text, as SetStatus passed it on).
-    #[cfg(test)]
     TitleText,
     // ---- round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     /// `((Button*)a)->mControlId = b`.
-    #[cfg(test)]
     ButtonSetControlId,
     /// `((Component*)a)->SubscribeToBroadcast(b != 0)` (the dialog).
-    #[cfg(test)]
     SubscribeBroadcast,
     /// `((BrowserComponent*)a)->ShowFiles(LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false)`.
-    #[cfg(test)]
     BrowserShowTou,
     /// `((BrowserComponent*)a)->GetHTMLView()->SetOffsets(0, 0)`.
-    #[cfg(test)]
     BrowserTop,
     /// `((GotHTTPDocumentEvent*)a)->mOp->GetNum(EE_WON_HTTPDOC_TYPE)`.
-    #[cfg(test)]
     HttpDocType,
     /// `((ListArea*)a)->BeginUpdate()`.
     ListBeginUpdate,
@@ -383,49 +269,34 @@ pub enum EeWonLobbyDlgOp {
     IdsPush,
     /// `InsertItem(new NetworkAdapterListItem(0), -1); SetString(0, 0, ChooseNetworkAdapterDialog_Default_String,
     /// NULL)` on the list `a`.
-    #[cfg(test)]
     AdapterAddDefault,
     /// `IPAddr::GetLocalHost()`.
-    #[cfg(test)]
     LocalHost,
     /// `((ListArea*)a)->SetSelItem(b, c != 0)`.
-    #[cfg(test)]
     ListSetSel,
     /// `((ListArea*)a)->GetNumItems()`.
-    #[cfg(test)]
     ListNumItems,
     /// `LobbyGetNetAddresses(aList, true)` into a new list; the list (freed by `AdaptersFree`).
-    #[cfg(test)]
     AdaptersGet,
     /// the number of addresses in the list `a`.
-    #[cfg(test)]
     AdaptersCount,
     /// the `b`-th address's `mHandle` of the list `a`.
-    #[cfg(test)]
     AdapterHandle,
     /// the `b`-th address's `GUIString(mName).length()` of the list `a`.
-    #[cfg(test)]
     AdapterNameLength,
     /// `((MultiListArea*)a)->InsertItem(new NetworkAdapterListItem(b), -1)`.
-    #[cfg(test)]
     AdapterInsertRow,
     /// `SetString(GetNumItems() - 1, 0, GUIString(the c-th address of the list b's mName), NULL)` on the list `a`.
-    #[cfg(test)]
     AdapterSetName,
     /// `SetString(GetNumItems() - 1, 0, ChooseNetworkAdapterDialog_Unknown_String, NULL)` on the list `a`.
-    #[cfg(test)]
     AdapterSetUnknownName,
     /// `SetString(GetNumItems() - 1, 1, IPAddr(b, 0).GetHostString(true), NULL)` on the list `a`.
-    #[cfg(test)]
     AdapterSetAddress,
     /// frees the list `a` (the original's local list).
-    #[cfg(test)]
     AdaptersFree,
     /// `((ListArea*)a)->GetSelItem()`.
-    #[cfg(test)]
     ListGetSel,
     /// `((NetworkAdapterListItem*)a)->mHost`.
-    #[cfg(test)]
     AdapterHost,
     // ---- round 3: CreditsDialog
     /// `a->AddRef()` (a `SmartPtr` assignment's).
@@ -447,83 +318,59 @@ pub enum EeWonLobbyDlgOp {
     DefaultFontStringWidth,
     // ---- round 5: EELobbyConnectDialog
     /// `((EELobbyGame*)a)->GetIsHost()` (0 or 1).
-    #[cfg(test)]
     GameIsHost,
     /// `((EELobbyGame*)a)->mRust`: the game's Rust object, which this object calls directly (round 6: the slots'
     /// states were ops through the C++ slot views).
-    #[cfg(test)]
     GameRust,
     /// `((ListArea*)a)->InsertItem(new ConnectListItem(GUIString(b), image, c & 0xff), -1)` (`b` the slot's name, a
     /// `GUIStringData`),
     /// the image `GameUserListCtrl_Ready_Image` for `c >> 8` 0, else `LobbyGlobal_Searching_Image`; 1 when that
     /// image is not the ready one.
-    #[cfg(test)]
     ConnectInsert,
     /// `LobbyDoDialog(this)`.
-    #[cfg(test)]
     DoDialog,
     /// `this->GetRootWindow()`.
-    #[cfg(test)]
     RootWindow,
     /// `((Window*)a)->EndDialog(b, this)`.
-    #[cfg(test)]
     EndDialog,
     /// `((ListArea*)a)->GetItem(b)`.
-    #[cfg(test)]
     ListGetItem,
     /// `((ConnectListItem*)a)->mSlot`.
-    #[cfg(test)]
     ConnectItemSlot,
     /// `((ConnectListItem*)a)->mImage = ` `GameUserListCtrl_Ready_Image` (`b` 0) or `ServerListCtrl_PingFailed_Image`.
-    #[cfg(test)]
     ConnectItemSetImage,
     /// `((ConnectListItem*)a)->mImage.mPtr != GameUserListCtrl_Ready_Image.mPtr` (0 or 1).
-    #[cfg(test)]
     ConnectItemNotReady,
     // ---- round 6: EELobbyFileDialog
     /// `PlatFindFirst((const char*)a, &data)` into a new find record (the find and its data); NULL when nothing
     /// was found (the record freed).
-    #[cfg(test)]
     FindFirst,
     /// `GUIString(data.mName).length()` of the find record `a`.
-    #[cfg(test)]
     FindNameLength,
     /// `GUIString theName(data.mName); theName.resize(c); ((ListArea*)a)->InsertString(theName, -1)` (`b` the
     /// find record).
-    #[cfg(test)]
     FileListInsert,
     /// `PlatFindNext(find, &data) == PLAT_FILE_OK` of the find record `a` (0 or 1).
-    #[cfg(test)]
     FindNext,
     /// `PlatFindClose(find)` and the find record freed.
-    #[cfg(test)]
     FindClose,
     /// `static_cast<TextListItem*>(a)->mText.mData->GetString()`, NUL-terminated (valid until the next op).
-    #[cfg(test)]
     ItemText,
     /// `EELobbyLoadSavedGame((const char*)a)` (0 or 1).
-    #[cfg(test)]
     LoadSavedGame,
     /// `this->GetRoot()`.
-    #[cfg(test)]
     Root,
     /// `LobbyMessageBoxYesNo(gEELobbyFileDialog_DeleteTitle, gEELobbyFileDialog_DeleteDetails, true)`.
-    #[cfg(test)]
     FileAskDelete,
     /// `WONFile theFile((const char*)a); theFile.Delete(true)`.
-    #[cfg(test)]
     FileDelete,
     /// `((ListArea*)a)->RemoveItem((ListItem*)b)`.
-    #[cfg(test)]
     ListRemove,
     /// `((ListItemClickedEvent*)a)->mDoubleClick` (0 or 1).
-    #[cfg(test)]
     EventDoubleClick,
     /// `((ListItemClickedEvent*)a)->mButton`.
-    #[cfg(test)]
     EventButton,
     /// `((ListArea*)a)->RefreshItem((ListItem*)b)`.
-    #[cfg(test)]
     ListRefresh,
     // R6 WONLobby round 17: in the game the strings are resource rows (`string_row`), the C++ switch gone
     /// `((Label*)a)->SetText(gLobbyResources[b].mString, true)`.
@@ -550,13 +397,10 @@ pub enum EeWonLobbyDlgOp {
     /// `delete (GUIString*)a`.
     TitleFree,
     /// `((MultiListArea*)a)->SetString(0, 0, ChooseNetworkAdapterDialog_Default_String, NULL)`.
-    #[cfg(test)]
     AdapterSetDefaultName,
     /// `GUIString((const char*)a).length()` (a found file's name).
-    #[cfg(test)]
     NameLength,
     /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
-    #[cfg(test)]
     FileListInsertName,
 }
 
@@ -597,19 +441,14 @@ pub enum EeWonLobbyDlgCall {
     /// `UpdatePasswordVisibility()` (CreateRoom, CreateGame).
     UpdatePasswordVisibility,
     /// LanPort: `SetPort(a)`.
-    #[cfg(test)]
     SetPort,
     /// LanPort: `SetGamePort(a)`.
-    #[cfg(test)]
     SetGamePort,
     /// LanPort: `GetPort()`.
-    #[cfg(test)]
     GetPort,
     /// CreateGame: `SetGameType(a)`.
-    #[cfg(test)]
     SetGameType = 10,
     /// CreateGame: `GetGame()`, the game with a reference added.
-    #[cfg(test)]
     GetGame,
     /// CreateRoom: `GetPassword()`'s input box, or NULL for the empty string.
     GetPassword = 12,
@@ -623,20 +462,16 @@ pub enum EeWonLobbyDlgCall {
     Field,
     /// StatusDialog: `SetText(*(GUIString*)a, *(GUIString*)b, c != 0)`; OkCancelDialog: `SetText(title a, body b,
     /// ((GUIString**)c)[0], ((GUIString**)c)[1])`.
-    #[cfg(test)]
     SetText,
     /// StatusDialog: `SetStatus(*(GUIString*)a, b != 0)`.
-    #[cfg(test)]
     SetStatus,
     /// StatusDialog: `mStartTick = a`.
-    #[cfg(test)]
     SetStartTick,
     /// BadUserDialog: `SetUserList((const EeWonRouteOp*)a, b != 0)` (the routing op's bad users).
     SetUserList = 19,
     /// BadUserDialog: `GetIds(*(IdList*)a)`.
     GetIds,
     /// ChooseNetworkAdapterDialog: `GetSelectedAddress()`.
-    #[cfg(test)]
     SelectedAddress,
     /// CreditsDialog's constructor: `mScrollingText = (ScrollingTextComponent*)a` (held).
     HoldScrollText = 22,
@@ -649,16 +484,12 @@ pub enum EeWonLobbyDlgCall {
     /// CreditsDialog: `AddLine(*(const GUIString*)a, (Component*)b, (unsigned long)c)`.
     AddLine,
     /// EELobbyConnectDialog: `Run((EELobbyGame*)a)` (0 or 1).
-    #[cfg(test)]
     ConnectRun,
     /// EELobbyConnectDialog: `End(a != 0)`.
-    #[cfg(test)]
     ConnectEnd,
     /// EELobbyConnectDialog: `SetConnected(a, b != 0)`.
-    #[cfg(test)]
     ConnectSetConnected,
     /// EELobbyFileDialog: `ListFiles(a, b)` (the directory and the extension, NUL-terminated).
-    #[cfg(test)]
     FileListFiles,
     /// `HandleComponentEvent(a)` with `b` the event's `mType` (evmap.rs chooses the kind), `c` its component.
     RawEvent = 31,
@@ -676,32 +507,27 @@ macro_rules! slot {
     };
 }
 
-#[cfg(test)]
 static LAN_NAME: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"LanNameInput", c"LanNameDialog.cpp", 31, Input),
     slot!(c"OkButton", c"LanNameDialog.cpp", 32, Button),
     slot!(c"CancelButton", c"LanNameDialog.cpp", 33, Button),
 ];
-#[cfg(test)]
 static PASSWORD: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"PasswordInput", c"PasswordDialog.cpp", 24, Input),
     slot!(c"OkButton", c"PasswordDialog.cpp", 25, Button),
     slot!(c"CancelButton", c"PasswordDialog.cpp", 26, Button),
 ];
-#[cfg(test)]
 static ADD_FRIEND: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"NameInput", c"AddFriendDialog.cpp", 25, Input),
     slot!(c"OkButton", c"AddFriendDialog.cpp", 26, Button),
     slot!(c"CancelButton", c"AddFriendDialog.cpp", 27, Button),
 ];
-#[cfg(test)]
 static DIRECT_CONNECT: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"NameInput", c"DirectConnectDialog.cpp", 25, Input),
     slot!(c"AddressInput", c"DirectConnectDialog.cpp", 26, Input),
     slot!(c"AddButton", c"DirectConnectDialog.cpp", 27, Button),
     slot!(c"CancelButton", c"DirectConnectDialog.cpp", 28, Button),
 ];
-#[cfg(test)]
 static LAN_PORT: [EeWonLobbyDlgSlot; 3] = [
     slot!(c"PortInput", c"LanPortDialog.cpp", 32, Input),
     slot!(c"GamePortLabel", c"LanPortDialog.cpp", 35, Label),
@@ -714,7 +540,6 @@ static CREATE_ROOM: [EeWonLobbyDlgSlot; 5] = [
     slot!(c"PasswordCheck", c"CreateRoomDialog.cpp", 28, Button),
     slot!(c"CreateButton", c"CreateRoomDialog.cpp", 29, Button),
 ];
-#[cfg(test)]
 static CREATE_GAME: [EeWonLobbyDlgSlot; 9] = [
     slot!(c"GameNameInput", c"CreateGameDialog.cpp", 34, Input),
     slot!(c"SkillCombo", c"CreateGameDialog.cpp", 35, Combo),
@@ -738,7 +563,6 @@ static ADMIN_ACTION: [EeWonLobbyDlgSlot; 10] = [
     slot!(c"ApplyToRoomRadio", c"AdminActionDialog.cpp", 112, Button),
     slot!(c"ApplyToServerRadio", c"AdminActionDialog.cpp", 113, Button),
 ];
-#[cfg(test)]
 static STATUS: [EeWonLobbyDlgSlot; 6] = [
     slot!(c"TitleLabel", c"StatusDialog.cpp", 28, Label),
     slot!(c"CloseButton", c"StatusDialog.cpp", 29, Button),
@@ -747,7 +571,6 @@ static STATUS: [EeWonLobbyDlgSlot; 6] = [
     slot!(c"DialogComponent", c"StatusDialog.cpp", 34, Component),
     slot!(c"Back", c"StatusDialog.cpp", 33, Frame),
 ];
-#[cfg(test)]
 static OK_CANCEL: [EeWonLobbyDlgSlot; 7] = [
     slot!(c"TitleLabel", c"OkCancelDialog.cpp", 26, Label),
     slot!(c"BodyLabel", c"OkCancelDialog.cpp", 28, Label),
@@ -762,7 +585,6 @@ static CREDITS: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"CreditsButton", c"CreditsDialog.cpp", 271, Button),
     slot!(c"CancelButton", c"CreditsDialog.cpp", 272, Button),
 ];
-#[cfg(test)]
 static TOU: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"Browser", c"TOUDialog.cpp", 30, Browser),
     slot!(c"AgreeCheck", c"TOUDialog.cpp", 31, Button),
@@ -775,17 +597,14 @@ static BAD_USER: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"UserListBox", c"BadUserDialog.cpp", 159, Component),
     slot!(c"SimpleUserListBox", c"BadUserDialog.cpp", 160, Component),
 ];
-#[cfg(test)]
 static CHOOSE_ADAPTER: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"AdapterList", c"ChooseNetworkAdapterDialog.cpp", 60, MultiList),
     slot!(c"ActivateButton", c"ChooseNetworkAdapterDialog.cpp", 61, Button),
 ];
-#[cfg(test)]
 static CONNECT: [EeWonLobbyDlgSlot; 2] = [
     slot!(c"ConnectList", c"EELobbyConnectDialog.cpp", 61, List),
     slot!(c"CancelButton", c"EELobbyConnectDialog.cpp", 62, Button),
 ];
-#[cfg(test)]
 static FILE: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"FileList", c"EELobbyFileDialog.cpp", 37, List),
     slot!(c"DeleteButton", c"EELobbyFileDialog.cpp", 40, Button),
@@ -793,54 +612,38 @@ static FILE: [EeWonLobbyDlgSlot; 4] = [
     slot!(c"CancelButton", c"EELobbyFileDialog.cpp", 39, Button),
 ];
 /// StatusDialog looked its frame up before its body.
-#[cfg(test)]
 const STATUS_INIT_ORDER: [usize; 6] = [0, 1, 2, 3, 5, 4];
 /// OkCancelDialog looked up its title, close button, body, buttons, frame, then its body component.
-#[cfg(test)]
 const OK_CANCEL_INIT_ORDER: [usize; 7] = [0, 4, 1, 2, 3, 6, 5];
 /// AdminActionDialog looked its title up last.
 const ADMIN_INIT_ORDER: [usize; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 /// EELobbyFileDialog looked its list, load, cancel, then delete button up.
-#[cfg(test)]
 const FILE_INIT_ORDER: [usize; 4] = [0, 2, 3, 1];
 
 /// A kind's controls in member order (the order the `SmartPtr` members were destroyed in reverse).
 pub fn slots(kind: EeWonLobbyDlgKind) -> &'static [EeWonLobbyDlgSlot] {
     match kind {
-        #[cfg(test)]
         EeWonLobbyDlgKind::LanName => &LAN_NAME,
-        #[cfg(test)]
         EeWonLobbyDlgKind::Password => &PASSWORD,
-        #[cfg(test)]
         EeWonLobbyDlgKind::AddFriend => &ADD_FRIEND,
-        #[cfg(test)]
         EeWonLobbyDlgKind::DirectConnect => &DIRECT_CONNECT,
-        #[cfg(test)]
         EeWonLobbyDlgKind::LanPort => &LAN_PORT,
         EeWonLobbyDlgKind::CreateRoom => &CREATE_ROOM,
-        #[cfg(test)]
         EeWonLobbyDlgKind::CreateGame => &CREATE_GAME,
         EeWonLobbyDlgKind::AdminAction => &ADMIN_ACTION,
-        #[cfg(test)]
         EeWonLobbyDlgKind::Status => &STATUS,
-        #[cfg(test)]
         EeWonLobbyDlgKind::OkCancel => &OK_CANCEL,
         EeWonLobbyDlgKind::Room => &ROOM,
-        #[cfg(test)]
         EeWonLobbyDlgKind::Tou => &TOU,
         EeWonLobbyDlgKind::BadUser => &BAD_USER,
-        #[cfg(test)]
         EeWonLobbyDlgKind::ChooseAdapter => &CHOOSE_ADAPTER,
         EeWonLobbyDlgKind::Credits => &CREDITS,
-        #[cfg(test)]
         EeWonLobbyDlgKind::Connect => &CONNECT,
-        #[cfg(test)]
         EeWonLobbyDlgKind::File => &FILE,
     }
 }
 
 /// A slot's name (for the tests' traces).
-#[cfg(test)]
 pub fn slot_name(slot: &EeWonLobbyDlgSlot) -> &'static str {
     // SAFETY: the table's names are static C string literals
     unsafe { CStr::from_ptr(slot.name) }.to_str().unwrap_or("")
@@ -850,33 +653,21 @@ use EeWonLobbyDlgOp as Op;
 
 // the controls of each kind, by member index
 const S_INPUT: usize = 0; // the first input of every kind
-#[cfg(test)]
 const LP_LABEL: usize = 1;
-#[cfg(test)]
 const LP_OK: usize = 2;
-#[cfg(test)]
 const AF_OK: usize = 1;
-#[cfg(test)]
 const DC_ADDRESS: usize = 1;
 const CR_PASSWORD: usize = 1;
 const CR_LABEL: usize = 2;
 const CR_CHECK: usize = 3;
 const CR_CREATE: usize = 4;
-#[cfg(test)]
 const CG_SKILL: usize = 1;
-#[cfg(test)]
 const CG_PASSWORD: usize = 2;
-#[cfg(test)]
 const CG_LABEL: usize = 3;
-#[cfg(test)]
 const CG_OPEN: usize = 4;
-#[cfg(test)]
 const CG_PASSWORD_RADIO: usize = 5;
-#[cfg(test)]
 const CG_INVITE: usize = 6;
-#[cfg(test)]
 const CG_ASK: usize = 7;
-#[cfg(test)]
 const CG_CREATE: usize = 8;
 const AA_TITLE: usize = 0;
 const AA_HEADER: usize = 1;
@@ -887,105 +678,69 @@ const AA_SEGMENT: usize = 5;
 const AA_DO: usize = 6;
 const AA_ROOM: usize = 8;
 const AA_SERVER: usize = 9;
-#[cfg(test)]
 const ST_TITLE: usize = 0;
-#[cfg(test)]
 const ST_CLOSE: usize = 1;
-#[cfg(test)]
 const ST_STATUS: usize = 2;
-#[cfg(test)]
 const ST_CANCEL: usize = 3;
-#[cfg(test)]
 const ST_BODY: usize = 4;
-#[cfg(test)]
 const ST_BACK: usize = 5;
-#[cfg(test)]
 const OC_TITLE: usize = 0;
-#[cfg(test)]
 const OC_BODY: usize = 1;
-#[cfg(test)]
 const OC_OK: usize = 2;
-#[cfg(test)]
 const OC_CANCEL: usize = 3;
-#[cfg(test)]
 const OC_CLOSE: usize = 4;
-#[cfg(test)]
 const OC_COMPONENT: usize = 5;
-#[cfg(test)]
 const OC_BACK: usize = 6;
-#[cfg(test)]
 const TOU_BROWSER: usize = 0;
-#[cfg(test)]
 const TOU_AGREE: usize = 1;
-#[cfg(test)]
 const TOU_ACCEPT: usize = 2;
-#[cfg(test)]
 const TOU_REJECT: usize = 3;
 const BU_LIST: usize = 0;
 const BU_SIMPLE_LIST: usize = 1;
 const BU_BOX: usize = 2;
 const BU_SIMPLE_BOX: usize = 3;
-#[cfg(test)]
 const AD_LIST: usize = 0;
 const CD_CREDITS: usize = 0;
-#[cfg(test)]
 const CN_LIST: usize = 0;
-#[cfg(test)]
 const CN_CANCEL: usize = 1;
-#[cfg(test)]
 const FD_LIST: usize = 0;
-#[cfg(test)]
 const FD_DELETE: usize = 1;
-#[cfg(test)]
 const FD_LOAD: usize = 2;
 /// The dialogs' OK (100001) and Cancel (100002) results.
 pub(crate) const DIALOG_OK: isize = 100001;
-#[cfg(test)]
 const DIALOG_CANCEL: isize = 100002;
 /// `HTTPDocType_TOU` (WONRouting.h): the terms of use document.
-#[cfg(test)]
 const HTTPDOC_TYPE_TOU: isize = 1;
 
 /// One lobby dialog's Rust half.
 pub struct EeWonLobbyDlg {
-    #[cfg(test)]
     id: usize,
     dialog: usize,
     host: EeWonLobbyDlgHostFn,
     kind: EeWonLobbyDlgKind,
-    /// made by the game (`LobbyDlgRef::new_model`): its strings go out as resource rows
-    model: SyncCell<bool>,
     controls: [SyncCell<isize>; MAX_SLOTS],
     /// LanPortDialog's `mGamePort`.
-    #[cfg(test)]
     game_port: SyncCell<u16>,
     /// CreateGameDialog's `mGameType` (the constructor set 0).
-    #[cfg(test)]
     game_type: SyncCell<i32>,
     /// AdminActionDialog's `mActionType` (the constructor left it unset: 0 here).
     action_type: SyncCell<i32>,
     /// AdminActionDialog's `mIsReasonOptional` (unset by the constructor: false here).
     reason_optional: SyncCell<bool>,
     /// StatusDialog's `mStartTick` (its constructor's tick, set through `SetStartTick`).
-    #[cfg(test)]
     start_tick: SyncCell<u32>,
     /// TOUDialog's `mNeedGenHTML` (false from its constructor).
-    #[cfg(test)]
     need_gen_html: SyncCell<bool>,
     /// BadUserDialog's `mIsSimple` (false from its constructor).
     is_simple: SyncCell<bool>,
     /// CreditsDialog's `mScrollingText` (its first member: released after the controls).
     scroll_text: SyncCell<isize>,
     /// EELobbyConnectDialog's `mIsRunning` (false from its constructor).
-    #[cfg(test)]
     running: SyncCell<bool>,
     /// EELobbyConnectDialog's `mIsEnded` (unset by its constructor: false here).
-    #[cfg(test)]
     ended: SyncCell<bool>,
     /// EELobbyFileDialog's `mDirectory` and `mExtension` (`std::string`s: bytes).
-    #[cfg(test)]
     directory: StateCell<Vec<u8>>,
-    #[cfg(test)]
     extension: StateCell<Vec<u8>>,
 }
 
@@ -1000,14 +755,11 @@ impl Deref for LobbyDlgRef {
     }
 }
 
-#[cfg(test)]
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
 /// Weak back-references by unique id (for `Op::DialogRust` bridges).
-#[cfg(test)]
 static BY_ID: Mutex<Option<HashMap<usize, Weak<EeWonLobbyDlg>>>> = Mutex::new(None);
 
 /// Looks up a live `LobbyDlgRef` by its unique id (upgrading its `Weak` back-reference).
-#[cfg(test)]
 pub fn lookup(id: isize) -> Option<LobbyDlgRef> {
     if id <= 0 {
         return None;
@@ -1018,10 +770,8 @@ pub fn lookup(id: isize) -> Option<LobbyDlgRef> {
 
 impl LobbyDlgRef {
     fn insert(d: EeWonLobbyDlg) -> Self {
-        #[cfg(test)]
         let id = d.id;
         let arc = Arc::new(d);
-        #[cfg(test)]
         BY_ID
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1031,36 +781,17 @@ impl LobbyDlgRef {
     }
 
     /// Creates a new dialog object for `dialog` of `kind`.
-    #[cfg(test)]
     pub fn new(dialog: *mut c_void, kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> Self {
         Self::insert(EeWonLobbyDlg::new(dialog, kind, host))
     }
 
-    /// Creates a new dialog object made by the game: its strings go out as resource rows.
-    pub fn new_model(dialog: *mut c_void, kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> Self {
-        let d = EeWonLobbyDlg::new(dialog, kind, host);
-        d.model.set(true);
-        if kind == EeWonLobbyDlgKind::Credits {
-            let text = crate::scrolltext::make();
-            d.call(EeWonLobbyDlgCall::HoldScrollText, text, 0, 0);
-        }
-        Self::insert(d)
-    }
-
-    /// The dialog's kind.
-    pub fn kind(&self) -> EeWonLobbyDlgKind {
-        self.0.kind
-    }
-
     /// The unique non-zero id for `isize`-typed op bridges (`Op::DialogRust`).
-    #[cfg(test)]
     pub fn id(&self) -> isize {
         self.0.id as isize
     }
 
     /// Releases the controls (reverse member order) and removes the weak entry.
     pub fn free(&self) {
-        #[cfg(test)]
         if let Some(m) = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             m.remove(&self.0.id);
         }
@@ -1071,77 +802,27 @@ impl LobbyDlgRef {
 impl EeWonLobbyDlg {
     pub fn new(dialog: *mut c_void, kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> Self {
         Self {
-            #[cfg(test)]
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             dialog: dialog as usize,
             host,
             kind,
-            model: SyncCell::new(false),
             controls: Default::default(),
-            #[cfg(test)]
             game_port: SyncCell::new(0),
-            #[cfg(test)]
             game_type: SyncCell::new(0),
             action_type: SyncCell::new(0),
             reason_optional: SyncCell::new(false),
-            #[cfg(test)]
             start_tick: SyncCell::new(0),
-            #[cfg(test)]
             need_gen_html: SyncCell::new(false),
             is_simple: SyncCell::new(false),
             scroll_text: SyncCell::new(0),
-            #[cfg(test)]
             running: SyncCell::new(false),
-            #[cfg(test)]
             ended: SyncCell::new(false),
-            #[cfg(test)]
             directory: StateCell::new(Vec::new()),
-            #[cfg(test)]
             extension: StateCell::new(Vec::new()),
         }
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        let (op, b) = if self.model.get() { Self::game_op(op, b) } else { (op, b) };
-        if self.model.get() {
-            // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
-            if ee_won_net::cppnet::bound() {
-                if let Some(r) = crate::hostops::dlg_ref(op, a) {
-                    return r;
-                }
-            }
-            if let Some(r) = comp_op(op, a, b, c) {
-                return r;
-            }
-            if op == Op::Find && ee_won_core::game::is_game() {
-                return game_find(a, b);
-            }
-            if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::lobbytext::dlg_op(op, a, b) {
-                return r;
-            }
-            // the compound cases' statements (R6 WON round 34), while the network core is bound
-            if ee_won_net::cppnet::bound() {
-                let out = |o, x, y, z| {
-                    crate::lobbytext::dlg_op(o, x, y)
-                        .or_else(|| crate::widgets::dlg_op(self.dialog as isize, o, x, y, z))
-                        .unwrap_or_else(|| self.host_op(o, x, y, z))
-                };
-                if let Some(r) = crate::dlgsplit::game_op(op, a, b, c, &out, self.host) {
-                    return r;
-                }
-            }
-        }
-        self.host_op(op, a, b, c)
-    }
-
-    /// An op of the C++ host itself.
-    fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        if let Some(r) = crate::gameprv::dlg_op(self.dialog as isize, op, a, b) {
-            return r;
-        }
         match self.host {
             Some(f) => f(self.dialog as *mut c_void, op, a, b, c),
             None => 0,
@@ -1181,11 +862,8 @@ impl EeWonLobbyDlg {
         let table = slots(self.kind);
         let order: Vec<usize> = match self.kind {
             EeWonLobbyDlgKind::AdminAction => ADMIN_INIT_ORDER.to_vec(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::Status => STATUS_INIT_ORDER.to_vec(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::OkCancel => OK_CANCEL_INIT_ORDER.to_vec(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::File => FILE_INIT_ORDER.to_vec(),
             _ => (0..table.len()).collect(),
         };
@@ -1195,7 +873,6 @@ impl EeWonLobbyDlg {
             if old != 0 {
                 self.op(Op::Release, old, 0, 0);
             }
-            #[cfg(test)]
             if self.kind == EeWonLobbyDlgKind::LanPort && i == S_INPUT {
                 self.on(S_INPUT, Op::InputSetNumeric, 0, 0);
             }
@@ -1209,7 +886,6 @@ impl EeWonLobbyDlg {
             self.op(Op::AddChild, self.scroll_text.get(), 0, 0);
             self.on(CD_CREDITS, Op::SetVisible, 0, 0);
         }
-        #[cfg(test)]
         if self.kind == EeWonLobbyDlgKind::Tou {
             self.on(TOU_ACCEPT, Op::ButtonSetControlId, 1, 0);
             self.on(TOU_REJECT, Op::ButtonSetControlId, -1, 0);
@@ -1220,7 +896,6 @@ impl EeWonLobbyDlg {
 
     /// TOUDialog::Reset: the terms page rebuilt if new terms arrived, scrolled to the top, agree unticked, accept
     /// disabled.
-    #[cfg(test)]
     fn tou_reset(&self) {
         if self.need_gen_html.get() {
             self.need_gen_html.set(false);
@@ -1263,7 +938,6 @@ impl EeWonLobbyDlg {
 
     /// ChooseNetworkAdapterDialog::Reset: the default row and one row per adapter (name, address), the one in use
     /// selected.
-    #[cfg(test)]
     fn adapter_reset(&self) {
         let list = self.ctl(AD_LIST);
         self.op(Op::ListBeginUpdate, list, 0, 0);
@@ -1295,7 +969,6 @@ impl EeWonLobbyDlg {
     }
 
     /// ChooseNetworkAdapterDialog::GetSelectedAddress: the selected row's address, else the local host.
-    #[cfg(test)]
     fn selected_address(&self) -> u32 {
         let item = self.op(Op::ListGetSel, self.ctl(AD_LIST), 0, 0);
         let host = if item != 0 { Some(self.op(Op::AdapterHost, item, 0, 0) as u32) } else { None };
@@ -1306,23 +979,19 @@ impl EeWonLobbyDlg {
     fn event(&self, event: isize, kind: u32, component: isize) {
         let text_changed = kind == EeWonLobbyDlgEvent::InputTextChanged as u32;
         match self.kind {
-            #[cfg(test)]
             EeWonLobbyDlgKind::Tou if kind == EeWonLobbyDlgEvent::GotHttpDocument as u32 => {
                 // HandleHTTPDocEvent: a terms of use download marks the page for rebuilding
                 if self.op(Op::HttpDocType, event, 0, 0) == HTTPDOC_TYPE_TOU {
                     self.need_gen_html.set(true);
                 }
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::Tou
                 if kind == EeWonLobbyDlgEvent::ButtonPressed as u32 && component == self.ctl(TOU_AGREE) =>
             {
                 let checked = self.flag(TOU_AGREE, Op::ButtonIsChecked);
                 self.on(TOU_ACCEPT, Op::SetEnabled, checked as isize, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::AddFriend if text_changed => self.check_input(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::LanPort if text_changed && component == self.ctl(S_INPUT) => self.check_input(),
             EeWonLobbyDlgKind::CreateRoom
                 if kind == EeWonLobbyDlgEvent::ButtonPressed as u32 && component == self.ctl(CR_CHECK) =>
@@ -1330,15 +999,12 @@ impl EeWonLobbyDlg {
                 self.update_password_visibility()
             }
             EeWonLobbyDlgKind::CreateRoom if text_changed => self.check_input(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame if kind == EeWonLobbyDlgEvent::ButtonPressed as u32 => {
                 // the original fell through to the dialog's handler after the update
                 self.update_password_visibility();
                 self.op(Op::BaseEvent, event, 0, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame if text_changed => self.check_input(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame
                 if kind == EeWonLobbyDlgEvent::ComboSelChanged as u32 && component == self.ctl(CG_SKILL) =>
             {
@@ -1347,7 +1013,6 @@ impl EeWonLobbyDlg {
             EeWonLobbyDlgKind::AdminAction if text_changed && component == self.ctl(AA_EXPLANATION) => {
                 self.check_input()
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::File => self.file_event(event, kind, component),
             _ => {
                 self.op(Op::BaseEvent, event, 0, 0);
@@ -1357,23 +1022,19 @@ impl EeWonLobbyDlg {
 
     fn reset(&self, a: isize, b: isize) {
         match self.kind {
-            #[cfg(test)]
             EeWonLobbyDlgKind::LanName | EeWonLobbyDlgKind::Password => {
                 self.on(S_INPUT, Op::InputClear, 0, 0);
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::AddFriend => {
                 self.on(S_INPUT, Op::InputClear, 1, 0);
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::DirectConnect => {
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
                 self.on(S_INPUT, Op::InputClear, 0, 0);
                 self.on(DC_ADDRESS, Op::InputClear, 0, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::LanPort => {
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
                 self.check_input();
@@ -1388,7 +1049,6 @@ impl EeWonLobbyDlg {
                 }
                 self.check_input();
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame => {
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
                 if a != 0 {
@@ -1401,16 +1061,14 @@ impl EeWonLobbyDlg {
                 self.check_input();
             }
             EeWonLobbyDlgKind::AdminAction => self.admin_reset(a as i32, b),
-            #[cfg(test)]
             EeWonLobbyDlgKind::Tou => self.tou_reset(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::ChooseAdapter => self.adapter_reset(),
-            #[cfg(test)]
             EeWonLobbyDlgKind::Status
             | EeWonLobbyDlgKind::OkCancel
             | EeWonLobbyDlgKind::Connect
             | EeWonLobbyDlgKind::File => {}
-            EeWonLobbyDlgKind::Room | EeWonLobbyDlgKind::BadUser | EeWonLobbyDlgKind::Credits => {}
+            EeWonLobbyDlgKind::Room | EeWonLobbyDlgKind::BadUser => {}
+            EeWonLobbyDlgKind::Credits => {}
         }
     }
 
@@ -1455,12 +1113,10 @@ impl EeWonLobbyDlg {
 
     fn check_input(&self) {
         match self.kind {
-            #[cfg(test)]
             EeWonLobbyDlgKind::AddFriend => {
                 let len = self.on(S_INPUT, Op::InputShownLength, 0, 0) as u32;
                 self.on(AF_OK, Op::SetEnabled, dialogs::name_enabled(len) as isize, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::LanPort => {
                 let port = self.on(S_INPUT, Op::InputToInt, 0, 0) as i32;
                 if dialogs::lan_port_ok(port, self.game_port.get()) {
@@ -1477,7 +1133,6 @@ impl EeWonLobbyDlg {
                 let password = self.on(CR_PASSWORD, Op::InputShownLength, 0, 0) as u32;
                 self.on(CR_CREATE, Op::SetEnabled, dialogs::create_enabled(name, shown, password) as isize, 0);
             }
-            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame => {
                 let name = self.on(S_INPUT, Op::InputTextLength, 0, 0) as u32;
                 let shown = self.flag(CG_PASSWORD, Op::IsVisible);
@@ -1496,7 +1151,6 @@ impl EeWonLobbyDlg {
     fn update_password_visibility(&self) {
         let (input, label, check) = match self.kind {
             EeWonLobbyDlgKind::CreateRoom => (CR_PASSWORD, CR_LABEL, CR_CHECK),
-            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame => (CG_PASSWORD, CG_LABEL, CG_PASSWORD_RADIO),
             _ => return,
         };
@@ -1507,7 +1161,6 @@ impl EeWonLobbyDlg {
         self.check_input();
     }
 
-    #[cfg(test)]
     fn set_game_type(&self, game_type: i32) {
         self.game_type.set(game_type);
         let internet = dialogs::internet_access(game_type);
@@ -1518,7 +1171,6 @@ impl EeWonLobbyDlg {
         self.on(CG_ASK, Op::SetVisible, internet as isize, 0);
     }
 
-    #[cfg(test)]
     fn get_game(&self) -> isize {
         let game = self.op(Op::GameCreate, 0, self.game_type.get() as isize, 0);
         self.op(Op::GameSetName, game, self.ctl(S_INPUT), 0);
@@ -1568,21 +1220,16 @@ impl EeWonLobbyDlg {
             C::Slot => return if (a as usize) < MAX_SLOTS { self.ctl(a as usize) } else { 0 },
             C::CheckInput => self.check_input(),
             C::UpdatePasswordVisibility => self.update_password_visibility(),
-            #[cfg(test)]
             C::SetPort => {
                 self.on(S_INPUT, Op::InputSetNumber, a as u16 as isize, 1);
                 self.on(S_INPUT, Op::InputSelectRange, 0, -1);
             }
-            #[cfg(test)]
             C::SetGamePort => {
                 self.game_port.set(a as u16);
                 self.on(LP_LABEL, Op::LabelSetNumber, a as u16 as isize, 0);
             }
-            #[cfg(test)]
             C::GetPort => return self.on(S_INPUT, Op::InputToInt, 0, 0) as u16 as isize,
-            #[cfg(test)]
             C::SetGameType => self.set_game_type(a as i32),
-            #[cfg(test)]
             C::GetGame => return self.get_game(),
             C::GetPassword => {
                 return if self.flag(CR_CHECK, Op::ButtonIsChecked) { self.ctl(CR_PASSWORD) } else { 0 };
@@ -1591,25 +1238,18 @@ impl EeWonLobbyDlg {
             C::NumSeconds => return self.num_seconds() as isize,
             C::Field => {
                 return match a {
-                    #[cfg(test)]
                     0 => self.game_port.get() as isize,
-                    #[cfg(test)]
                     1 => self.game_type.get() as isize,
                     2 => self.action_type.get() as isize,
                     3 => self.reason_optional.get() as isize,
-                    #[cfg(test)]
                     4 => self.start_tick.get() as isize,
-                    #[cfg(test)]
                     5 => self.need_gen_html.get() as isize,
                     6 => self.is_simple.get() as isize,
-                    #[cfg(test)]
                     7 => self.running.get() as isize,
-                    #[cfg(test)]
                     8 => self.ended.get() as isize,
                     _ => 0,
                 }
             }
-            #[cfg(test)]
             C::SetText => match self.kind {
                 EeWonLobbyDlgKind::Status => self.status_set_text(a, b, c != 0),
                 EeWonLobbyDlgKind::OkCancel => {
@@ -1624,14 +1264,12 @@ impl EeWonLobbyDlg {
                 }
                 _ => {}
             },
-            #[cfg(test)]
             C::SetStatus => {
                 if self.kind == EeWonLobbyDlgKind::Status {
                     let title = self.on(ST_TITLE, Op::TitleText, 0, 0);
                     self.status_set_text(title, a, b != 0);
                 }
             }
-            #[cfg(test)]
             C::SetStartTick => self.start_tick.set(a as u32),
             C::SetUserList => {
                 if self.kind == EeWonLobbyDlgKind::BadUser {
@@ -1643,7 +1281,6 @@ impl EeWonLobbyDlg {
                     self.get_ids(a)
                 }
             }
-            #[cfg(test)]
             C::SelectedAddress => {
                 if self.kind == EeWonLobbyDlgKind::ChooseAdapter {
                     return self.selected_address() as isize;
@@ -1672,25 +1309,21 @@ impl EeWonLobbyDlg {
                 self.op(Op::ScrollReset, self.scroll_text.get(), 0, 0);
             }
             C::AddLine => self.credits_add_line(a, b, c as u32),
-            #[cfg(test)]
             C::ConnectRun => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
                     return self.connect_run(a) as isize;
                 }
             }
-            #[cfg(test)]
             C::ConnectEnd => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
                     self.connect_end(a != 0)
                 }
             }
-            #[cfg(test)]
             C::ConnectSetConnected => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
                     self.connect_set_connected(a as u8, b != 0)
                 }
             }
-            #[cfg(test)]
             C::FileListFiles => {
                 if self.kind == EeWonLobbyDlgKind::File {
                     // SAFETY: the caller's two NUL-terminated strings (the contract)
@@ -1704,7 +1337,6 @@ impl EeWonLobbyDlg {
 }
 
 // Only the golden traces exercise the original control messages for both dialogs.
-#[cfg(test)]
 impl EeWonLobbyDlg {
     // ---- EELobbyFileDialog
 
@@ -2068,15 +1700,16 @@ impl EeWonLobbyDlg {
                 self.op(Op::Release, c, 0, 0);
             }
         }
-        let s = self.scroll_text.replace(0);
-        if s != 0 {
-            self.op(Op::Release, s, 0, 0);
+        {
+            let s = self.scroll_text.replace(0);
+            if s != 0 {
+                self.op(Op::Release, s, 0, 0);
+            }
         }
     }
 }
 
 /// `OkCancelDialog::SetText`: the message's width: its text's width up to 250, 250 up to 800, else 400.
-#[cfg(test)]
 pub(crate) fn ok_cancel_body_width(text_width: i32) -> i32 {
     if text_width < 250 {
         text_width
@@ -2087,94 +1720,5 @@ pub(crate) fn ok_cancel_body_width(text_width: i32) -> i32 {
     }
 }
 
-/// The game's `Find` of the config `config`'s slot (an `EeWonLobbyDlgSlot`; LobbyDialogHost's until R6 WON round
-/// 55): the named component held when it is of the slot's type, else reported missing and NULL.
-fn game_find(config: isize, slot: isize) -> isize {
-    use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
-    use EeWonLobbyDlgType as T;
-    // SAFETY: the table's slot; its names are static C string literals
-    let s = unsafe { &*(slot as *const EeWonLobbyDlgSlot) };
-    let (name, file) = unsafe { (std::ffi::CStr::from_ptr(s.name), std::ffi::CStr::from_ptr(s.file)) };
-    let c = ee_won_gui::compcfg::game_child_component(config, name.to_bytes());
-    let made = |k: M| ee_won_comp_made_is(c, k);
-    let fits = match s.ty {
-        T::Input => made(M::InputBox),
-        T::Button => made(M::Button),
-        T::Label => made(M::Label),
-        T::Combo => made(M::ComboBox),
-        T::Component => !c.is_null(),
-        #[cfg(test)]
-        T::Frame => ee_won_gui::registry::lookup::<ee_won_gui::shell::EeWonShell>(c as isize)
-            .is_some_and(|s| s.kind() == ee_won_gui::shell::EeWonShellKind::WonFrameComponent),
-        #[cfg(test)]
-        T::Browser => made(M::Browser),
-        T::MultiList => made(M::MultiListArea),
-        T::List => made(M::ListArea),
-    };
-    if !fits {
-        ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, s.line);
-        return 0;
-    }
-    // SAFETY: the live component
-    unsafe { ee_won_net::rc::add(c) };
-    c as isize
-}
-
-/// The lobby dialog's layer on its Rust-made Dialog.
-fn dlg_layer(
-    _me: isize,
-    dlg: &EeWonLobbyDlg,
-    k: ee_won_gui::compobj::EeWonCompCall,
-    [a, _b, _c]: [isize; 3],
-    done: &mut bool,
-) -> isize {
-    use ee_won_gui::compobj::EeWonCompCall as K;
-    match k {
-        K::InitComponent => {
-            // SAFETY: a live ComponentInit: its type, then (type 2) the config after it
-            unsafe {
-                if *(a as *const i32) == 2 {
-                    dlg.call(EeWonLobbyDlgCall::Init, *((a + 8) as *const isize), 0, 0);
-                }
-            }
-            0
-        }
-        K::HandleEvent => {
-            // SAFETY: a live ComponentEvent: its record at `mEv`
-            let r = unsafe {
-                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
-                    as *const ee_won_gui::compobj::EeWonCompEventRec)
-            };
-            dlg.call(EeWonLobbyDlgCall::RawEvent, a, r.kind as isize, r.comp);
-            0
-        }
-        _ => {
-            *done = false;
-            0
-        }
-    }
-}
-
-/// The lobby dialog's free at its component's end: its layer popped, then its Rust object.
-fn dlg_sub_free(c: isize, dlg: Arc<EeWonLobbyDlg>) {
-    ee_won_gui::compkind::pop_arc::<EeWonLobbyDlg>(c);
-    LobbyDlgRef(dlg).free();
-}
-
-/// `new LobbyRustDialog(kind)`: a Rust-made Dialog with the kind's Rust object over `host`.
-pub(crate) fn ee_won_lobbydlg_make(kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> *mut c_void {
-    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);
-    let d = LobbyDlgRef::new_model(c, kind, host);
-    ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&d.0), dlg_sub_free);
-    ee_won_gui::compkind::push_arc(c as isize, &d.0, dlg_layer);
-    c
-}
-
-/// The lobby dialog's Rust object of the component `c`, `None` for any other component.
-pub(crate) fn ee_won_lobbydlg_of(c: *const c_void) -> Option<LobbyDlgRef> {
-    ee_won_gui::compmade::sub_of_arc::<EeWonLobbyDlg>(c as isize).map(LobbyDlgRef)
-}
-
-#[cfg(test)]
 #[path = "lobbydlg_tests.rs"]
 mod tests;

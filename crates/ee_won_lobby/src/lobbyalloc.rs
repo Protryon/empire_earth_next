@@ -1,32 +1,24 @@
-//! The lobby's resource-table allocators in the game (R6 WON round 54): GetLobbyResourceConfigTable's and the EE
-//! glue's `AddAllocator` lines, each a config kind and a maker, added to ee_won_gui's table (compcfg.rs
-//! `add_allocator`) without their C++ host cases (WONLobbyPrv.cpp's `PrvHost` and `GlueHost`). The makers that are
-//! still C++ (the controls' and dialogs' hosts, the root screen, the platform's browser) are given once by the game
-//! ([`ee_won_lobby_alloc_hosts`]); the drivers give none, so their hosts keep answering the ops.
+//! Register config readers and component makers with the lobby resource table.
+//! The live prompt models use plain dialog containers for layout declarations.
 
 use crate::eeglue::EeWonEeGlueOp as G;
 use crate::imgtext::EeWonImgTextKind as I;
 use crate::lobbyctl::EeWonLobbyCtlKind as K;
-use crate::lobbydlg::EeWonLobbyDlgKind as D;
 use crate::lobbyprv::EeWonLobbyPrvOp as Op;
 use ee_won_gui::cfgkind::EeWonCfgKind as C;
 use ee_won_gui::compcfg::Make;
 use ee_won_gui::compmade::EeWonMadeClass as M;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The game's makers.
 pub struct EeWonLobbyAllocHosts {
     /// The lobby controls' host (`LobbyCtrlHost`).
     pub ctl: crate::lobbyctl::EeWonLobbyCtlHostFn,
-    /// `LobbyNewDialog(kind)`.
-    pub dialog: Option<unsafe extern "C" fn(kind: crate::lobbydlg::EeWonLobbyDlgKind) -> *mut c_void>,
     /// The caption buttons' browser (`ImgTextBrowse`).
     pub browse: crate::imgtext::EeWonImgTextHostFn,
 }
 
 static CTL: AtomicUsize = AtomicUsize::new(0);
-static DIALOG: AtomicUsize = AtomicUsize::new(0);
 static BROWSE: AtomicUsize = AtomicUsize::new(0);
 
 /// The game gives its makers (once, before the lobby starts).
@@ -37,7 +29,6 @@ pub unsafe fn ee_won_lobby_alloc_hosts(h: *const EeWonLobbyAllocHosts) {
     // SAFETY: the contract
     let Some(h) = (unsafe { h.as_ref() }) else { return };
     CTL.store(h.ctl.map_or(0, |f| f as usize), Ordering::Relaxed);
-    DIALOG.store(h.dialog.map_or(0, |f| f as usize), Ordering::Relaxed);
     BROWSE.store(h.browse.map_or(0, |f| f as usize), Ordering::Relaxed);
 }
 
@@ -52,8 +43,6 @@ enum Mk {
     Ctl(K),
     /// A lobby control on a dialog (`DlgCtlFactory`).
     DlgCtl(K),
-    /// A lobby dialog (`NewLobbyDialog`).
-    Dialog(D),
     /// The internet (false) or LAN (true) root screen.
     Screen(bool),
     /// A caption button (`NewImgText`).
@@ -70,7 +59,6 @@ const PLAIN_DIALOG: Mk = Mk::Gui(Make::Made(M::Dialog));
 
 const CTL_AT: isize = 0;
 const DLG_CTL_AT: isize = 1;
-const DIALOG_AT: isize = 2;
 const SCREEN_AT: isize = 3;
 const IMG_TEXT_AT: isize = 4;
 const COLOR_AT: isize = 5;
@@ -91,16 +79,6 @@ fn make(x: isize) -> isize {
                     crate::lobbyctl::ee_won_lobbyctl_make_dialog(k, host) as isize
                 }
             }
-            DIALOG_AT => {
-                let d = std::mem::transmute::<u32, D>(kind as u32);
-                let p = word(&DIALOG);
-                if p != 0 {
-                    let f = std::mem::transmute::<usize, unsafe extern "C" fn(D) -> *mut c_void>(p);
-                    f(d) as isize
-                } else {
-                    crate::lobbydlg::ee_won_lobbydlg_make(d, None) as isize
-                }
-            }
             SCREEN_AT => crate::rootscreen::make(kind != 0),
             IMG_TEXT_AT => {
                 let host = std::mem::transmute::<usize, crate::imgtext::EeWonImgTextHostFn>(word(&BROWSE));
@@ -117,7 +95,6 @@ fn add(name: &str, config: C, mk: Mk) {
     let component = match mk {
         Mk::Ctl(k) => ext(CTL_AT, k as isize),
         Mk::DlgCtl(k) => ext(DLG_CTL_AT, k as isize),
-        Mk::Dialog(d) => ext(DIALOG_AT, d as isize),
         Mk::Screen(lan) => ext(SCREEN_AT, isize::from(lan)),
         Mk::ImgText(i) => ext(IMG_TEXT_AT, i as isize),
         Mk::Color => ext(COLOR_AT, 0),
@@ -159,18 +136,18 @@ pub(crate) fn prv(op: Op) -> bool {
         Op::AllocUpdateAccountCtrl => ("UpdateAccountCtrl", C::Container, Mk::Ctl(K::UpdateAccount)),
         Op::AllocUserListCtrl => ("UserListCtrl", C::LobbyUserList, Mk::Ctl(K::Users)),
         Op::AllocAddFriendDialog => ("AddFriendDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocAdminActionDialog => ("AdminActionDialog", C::Dialog, Mk::Dialog(D::AdminAction)),
-        Op::AllocBadUserDialog => ("BadUserDialog", C::Dialog, Mk::Dialog(D::BadUser)),
+        Op::AllocAdminActionDialog => ("AdminActionDialog", C::Dialog, PLAIN_DIALOG),
+        Op::AllocBadUserDialog => ("BadUserDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocChooseNetworkAdapterDialog => ("ChooseNetworkAdapterDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, Mk::Dialog(D::Credits)),
+        Op::AllocCreditsDialog => ("CreditsDialog", C::LobbyCredits, PLAIN_DIALOG),
         Op::AllocCreateGameDialog => ("CreateGameDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocCreateRoomDialog => ("CreateRoomDialog", C::Dialog, Mk::Dialog(D::CreateRoom)),
+        Op::AllocCreateRoomDialog => ("CreateRoomDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocDirectConnectDialog => ("DirectConnectDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocLanNameDialog => ("LanNameDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocLanPortDialog => ("LanPortDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocOkCancelDialog => ("OkCancelDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocPasswordDialog => ("PasswordDialog", C::Dialog, PLAIN_DIALOG),
-        Op::AllocRoomDialog => ("RoomDialog", C::Dialog, Mk::Dialog(D::Room)),
+        Op::AllocRoomDialog => ("RoomDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocStatusDialog => ("StatusDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocTOUDialog => ("TOUDialog", C::Dialog, PLAIN_DIALOG),
         Op::AllocCrossPromotionButton => {

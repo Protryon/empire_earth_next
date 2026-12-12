@@ -1,24 +1,11 @@
-//! DialogLogic whole in Rust (R6 WONLobby round 2): the lobby's modal boxes (status waits, errors, OK/Cancel and
-//! Yes/No questions) and the dialog stack they run on, inline in the lobby window or in popup windows.
-//!
-//! The C++ class stays the type its callers hold (`gLobbyData->mDialogLogic`, a `LobbyLogic` in the logic manager)
-//! with one member, this object; its methods forward here. Every call on another object (a window, a component,
-//! an async operation, the status and OK/Cancel dialogs, the lobby's globals) is one op of the host given to
-//! `ee_won_dlglogic_new` (`DialogLogicHost` in `WONLobby/DialogLogic.cpp`).
-//!
-//! What the original held by `SmartPtr` (the two dialogs, the status operation, each stack entry's window and
-//! component) is held here by reference: an op hands a pointer with a reference added and `Release*` ends it, in
-//! the order the original's assignments and destructors did (an assignment releases the old pointer, then adds a
-//! reference to the new one, and does nothing when they are equal).
-//!
-//! Re-entry in the test driver: `RunDialog` runs a modal loop in which any lobby code runs, this object's calls included (a nested
-//! dialog, the status operation's completion, a reset); `RunOp` may complete at once. So the state is in `Cell`s and
-//! one `RefCell` stack that is never borrowed across an op, and DoDialog finds its own entry again by id after the
-//! loop (the original kept a reference into its `std::list`, which a nested ClearDialogs never erases: the entry
-//! is modal then).
+//! Lobby notices, questions and cancellable asynchronous operations.
+//! The live UI owns the modal stack in lanview. Scripted tests replay the original
+//! stack and its window operations to verify callback ordering and re-entry.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// `WS_Success`.
@@ -38,17 +25,22 @@ pub enum EeWonDlgLogicOp {
     #[cfg(test)]
     FindStatus,
     /// `WindowManager::GetDefaultWindowManager()`: -1 when NULL, else its `GetPopupsInOwnWindow()` (0 or 1).
+    #[cfg(test)]
     WmPopups = 3,
     /// `a->Release()` of a component (a dialog, a container).
+    #[cfg(test)]
     ReleaseComponent,
     /// `a->AddRef()` of a component.
+    #[cfg(test)]
     AddRefComponent,
     /// `a->Release()` of a window.
+    #[cfg(test)]
     ReleaseWindow,
     /// `a->AddRef()` of a window.
+    #[cfg(test)]
     AddRefWindow,
     /// `a->Release()` of an async operation.
-    ReleaseOp,
+    ReleaseOp = 8,
     /// `a->AddRef()` of an async operation.
     AddRefOp,
     /// `((AsyncOp*)a)->Kill(true)`.
@@ -63,38 +55,54 @@ pub enum EeWonDlgLogicOp {
     #[cfg(test)]
     EndDialog,
     /// `GetLobbyRoot()` (not held).
+    #[cfg(test)]
     LobbyRoot = 15,
     /// `LobbyGetRootWindow()` (not held).
+    #[cfg(test)]
     RootWindow,
     /// `a->mParent` (a component).
+    #[cfg(test)]
     Parent,
     /// `((Container*)a)->RemoveChild(b)`.
+    #[cfg(test)]
     RemoveChild,
     /// `((Window*)a)->Close()`.
+    #[cfg(test)]
     WindowClose,
     /// `a->Width()` (a component).
+    #[cfg(test)]
     Width,
     /// `a->Height()`.
+    #[cfg(test)]
     Height,
     /// `a->GetBounds()` into `*(int(*)[4])b`: x, y, width, height.
+    #[cfg(test)]
     Bounds,
     /// `CreateNativeWindow()` into a `SmartPtr<Window>`, then its `SetOneComponentWindow(true)`: the window with a
     /// reference added.
+    #[cfg(test)]
     NewWindow,
     /// `a->SetParent(b); a->SetStyle(0x22); a->Create(WONRectangle(0, 0, 100, 100));
     /// LobbyAddLogicListener(a->mRoot); a->mRoot->SetColorScheme(LobbyGetColorScheme())`.
+    #[cfg(test)]
     SetUpPopup,
     /// `((Window*)a)->SetClientSize(b, c)`.
+    #[cfg(test)]
     SetClientSize,
     /// `((Window*)a)->mRoot.get()` (not held).
+    #[cfg(test)]
     WindowRoot,
     /// `((Window*)a)->Center(true)`.
+    #[cfg(test)]
     WindowCenter,
     /// `CenterLayout::Center((Container*)a, b, true, true)`.
+    #[cfg(test)]
     CenterLayout,
     /// `((Container*)a)->AddChild(b)`.
+    #[cfg(test)]
     AddChild,
     /// `((Window*)a)->Show(true)`.
+    #[cfg(test)]
     WindowShow,
     /// `((Window*)a)->RunDialog(b)`: the dialog's result.
     #[cfg(test)]
@@ -126,34 +134,49 @@ pub enum EeWonDlgLogicOp {
     InvalidateRect,
     // R6 WON lobby and network round 35: the statements of the cases logicsplit.rs composes in the game
     /// `WindowManager::GetDefaultWindowManager()` (not held).
+    #[cfg(test)]
     WmDefault = 41,
     /// `((WindowManager*)a)->GetPopupsInOwnWindow()` (0 or 1).
+    #[cfg(test)]
     WmPopupsOf,
     /// `a->GetBounds().x` (a component).
+    #[cfg(test)]
     BoundsX,
     /// `a->GetBounds().y`.
+    #[cfg(test)]
     BoundsY,
     /// `a->GetBounds().width`.
+    #[cfg(test)]
     BoundsWidth,
     /// `a->GetBounds().height`.
+    #[cfg(test)]
     BoundsHeight,
     /// `sDlgNewWindow = CreateNativeWindow()` (NewWindow's local).
+    #[cfg(test)]
     NewWindowMake,
     /// `sDlgNewWindow->SetOneComponentWindow(true)`.
+    #[cfg(test)]
     NewWindowOneComponent,
     /// `sDlgNewWindow.get()`.
+    #[cfg(test)]
     NewWindowGet,
     /// `sDlgNewWindow = NULL`.
+    #[cfg(test)]
     NewWindowDrop,
     /// `((Window*)a)->SetParent((Window*)b)`.
+    #[cfg(test)]
     WindowSetParent,
     /// `((Window*)a)->SetStyle(0x22)`.
+    #[cfg(test)]
     WindowSetPopupStyle,
     /// `((Window*)a)->Create(WONRectangle(0, 0, 100, 100))`.
+    #[cfg(test)]
     WindowCreatePopup,
     /// `LobbyAddLogicListener(((Window*)a)->mRoot.get())`.
+    #[cfg(test)]
     WindowListenRoot,
     /// `((Window*)a)->mRoot->SetColorScheme(LobbyGetColorScheme())`.
+    #[cfg(test)]
     WindowRootSetScheme,
     /// `sDlgStatusText = GetWONStatusString(a)` (StatusSetStatus's local).
     #[cfg(test)]
@@ -219,6 +242,7 @@ pub type EeWonDlgLogicHostFn =
 
 /// One entry of the dialog stack (the original's `DialogInfo`).
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg(test)]
 struct Entry {
     id: u64,
     window: isize,
@@ -231,6 +255,7 @@ use EeWonDlgLogicOp as Op;
 
 /// A dialog DoDialog runs: its stack entry and the root and window it holds over the run.
 #[derive(Clone, Copy)]
+#[cfg(test)]
 struct DialogRun {
     id: u64,
     root: isize,
@@ -241,8 +266,11 @@ struct DialogRun {
 pub struct EeWonDlgLogic {
     logic: usize,
     host: EeWonDlgLogicHostFn,
+    #[cfg(test)]
     stack: Mutex<Vec<Entry>>,
+    #[cfg(test)]
     next_id: AtomicU64,
+    #[cfg(test)]
     popup_windows: AtomicBool,
     status_cancelled: AtomicBool,
     #[cfg(test)]
@@ -261,8 +289,11 @@ impl EeWonDlgLogic {
         Self {
             logic: logic as usize,
             host,
+            #[cfg(test)]
             stack: Mutex::new(Vec::new()),
+            #[cfg(test)]
             next_id: AtomicU64::new(1),
+            #[cfg(test)]
             popup_windows: AtomicBool::new(false),
             status_cancelled: AtomicBool::new(false),
             #[cfg(test)]
@@ -279,24 +310,9 @@ impl EeWonDlgLogic {
         if let Some(r) = crate::logicshell::dlg_op(self.logic as *mut c_void, op, a, b) {
             return r;
         }
-        if let Some(r) = crate::widgets::dlglogic_op(op, a, b) {
+        if let Some(r) = crate::gameprv::dlglogic_op(op) {
             return r;
         }
-        if let Some(r) = crate::gameprv::dlglogic_op(op, a, b, c) {
-            return r;
-        }
-        let out = |op, a, b, c, d| {
-            crate::widgets::dlglogic_op(op, a, b)
-                .or_else(|| crate::gameprv::dlglogic_op(op, a, b, c))
-                .unwrap_or_else(|| self.host_op(op, a, b, c, d))
-        };
-        if let Some(r) = crate::logicsplit::game_dlg_op(op, a, b, c, d, &out) {
-            return r;
-        }
-        self.host_op(op, a, b, c, d)
-    }
-
-    fn host_op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
         match self.host {
             Some(f) => f(self.logic as *mut c_void, op, a, b, c, d),
             None => 0,
@@ -341,10 +357,10 @@ impl EeWonDlgLogic {
         {
             self.find(&self.ok_cancel, Op::FindOkCancel, _config);
             self.find(&self.status, Op::FindStatus, _config);
-        }
-        let popups = self.op(Op::WmPopups, 0, 0, 0, 0);
-        if popups >= 0 {
-            self.popup_windows.store(popups != 0, Ordering::Relaxed);
+            let popups = self.op(Op::WmPopups, 0, 0, 0, 0);
+            if popups >= 0 {
+                self.popup_windows.store(popups != 0, Ordering::Relaxed);
+            }
         }
     }
 
@@ -354,6 +370,7 @@ impl EeWonDlgLogic {
             self.op1(Op::OpKill, op);
             self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
         }
+        #[cfg(test)]
         self.clear_dialogs();
     }
 
@@ -383,10 +400,12 @@ impl EeWonDlgLogic {
         }
     }
 
+    #[cfg(test)]
     fn back(&self) -> Option<Entry> {
         self.stack.lock().unwrap().last().copied()
     }
 
+    #[cfg(test)]
     fn clear_dialogs(&self) {
         if self.stack.lock().unwrap().is_empty() || self.op(Op::LobbyRoot, 0, 0, 0, 0) == 0 {
             return;
@@ -429,6 +448,7 @@ impl EeWonDlgLogic {
     }
 
     /// `CheckDialog`: whether `dialog` is the top entry, and whether its size changed since it was shown.
+    #[cfg(test)]
     fn check_dialog(&self, dialog: isize) -> (bool, bool) {
         let Some(e) = self.back() else { return (false, true) };
         if e.component != dialog {
@@ -439,6 +459,7 @@ impl EeWonDlgLogic {
     }
 
     /// `GetDialogWindow`: the window held (a reference added), or 0.
+    #[cfg(test)]
     fn get_dialog_window(&self, reuse: bool) -> isize {
         if !self.popup_windows.load(Ordering::Relaxed) {
             let w = self.op(Op::RootWindow, 0, 0, 0, 0);
@@ -472,24 +493,9 @@ impl EeWonDlgLogic {
         result
     }
 
-    /// DoDialog without its nested loop: the dialog set up on the stack as DoDialog sets it up and shown modal by
-    /// the window manager (`begin_dialog`); this returns at once, and `on_end` runs with the dialog's result once
-    /// it has ended and its entry is out of the modal state, as DoDialog returned it. Without a window `on_end` runs
-    /// at once with -1 (DoDialog's), without a window manager with 0 (`RunDialog`'s).
-    pub(crate) fn begin_dialog(self: &Arc<Self>, dialog: isize, on_end: ee_won_gui::wmobj::DialogEnd) {
-        let Some(run) = self.enter_dialog(dialog) else { return on_end(-1) };
-        let me = Arc::clone(self);
-        let end: ee_won_gui::wmobj::DialogEnd = Box::new(move |result| {
-            me.leave_dialog(run);
-            on_end(result);
-        });
-        if let Err(end) = ee_won_gui::gamewin::begin_dialog(run.window, dialog, end) {
-            end(0);
-        }
-    }
-
     /// DoDialog up to its run: the stack's entry (reused or new) given the window and the dialog, laid out and
     /// marked modal. None (nothing held) without a window or a root.
+    #[cfg(test)]
     fn enter_dialog(&self, dialog: isize) -> Option<DialogRun> {
         let (reuse, size_changed) = self.check_dialog(dialog);
         if !reuse {
@@ -543,23 +549,27 @@ impl EeWonDlgLogic {
     }
 
     /// DoDialog after its run: the entry no longer modal, the root and the window given back.
+    #[cfg(test)]
     fn leave_dialog(&self, run: DialogRun) {
         self.with_entry(run.id, |e| e.in_modal = false);
         self.op1(Op::ReleaseComponent, run.root);
         self.op1(Op::ReleaseWindow, run.window);
     }
 
+    #[cfg(test)]
     fn with_entry(&self, id: u64, f: impl FnOnce(&mut Entry)) {
         if let Some(e) = self.stack.lock().unwrap().iter_mut().find(|e| e.id == id) {
             f(e);
         }
     }
 
+    #[cfg(test)]
     fn entry_field(&self, id: u64, window: bool) -> Option<isize> {
         self.stack.lock().unwrap().iter().find(|e| e.id == id).map(|e| if window { e.window } else { e.component })
     }
 
     /// `anInfo.mWindow = aWindow.get()`: the SmartPtr assignment on the entry.
+    #[cfg(test)]
     fn set_entry_window(&self, id: u64, window: isize) {
         let Some(old) = self.entry_field(id, true) else { return };
         if old == window {
@@ -575,6 +585,7 @@ impl EeWonDlgLogic {
     }
 
     /// `anInfo.mComponent = inDialog`.
+    #[cfg(test)]
     fn set_entry_component(&self, id: u64, component: isize) {
         let Some(old) = self.entry_field(id, false) else { return };
         if old == component {
@@ -753,7 +764,10 @@ impl EeWonDlgLogic {
         match call {
             C::Init => self.init(a),
             C::KillHook => self.kill_hook(),
-            C::Reset | C::ClearDialogs => self.clear_dialogs(),
+            C::Reset | C::ClearDialogs => {
+                #[cfg(test)]
+                self.clear_dialogs();
+            }
             C::StatusOpComplete => self.status_op_complete(a),
             #[cfg(test)]
             C::DoDialog => return self.do_dialog(a) as isize,
@@ -772,6 +786,7 @@ impl EeWonDlgLogic {
             C::Field => {
                 return match a {
                     0 => self.status_cancelled.load(Ordering::Relaxed) as isize,
+                    #[cfg(test)]
                     1 => self.popup_windows.load(Ordering::Relaxed) as isize,
                     2 => self.status_visible.load(Ordering::Relaxed) as isize,
                     3 => self.status_mode.load(Ordering::Relaxed) as isize,
@@ -780,6 +795,7 @@ impl EeWonDlgLogic {
                     5 => self.ok_cancel.load(Ordering::Relaxed),
                     #[cfg(test)]
                     6 => self.status.load(Ordering::Relaxed),
+                    #[cfg(test)]
                     7 => self.stack.lock().unwrap().len() as isize,
                     _ => 0,
                 }
@@ -802,13 +818,16 @@ impl EeWonDlgLogic {
                 self.op1(Op::ReleaseComponent, c);
             }
         }
-        let entries = std::mem::take(&mut *self.stack.lock().unwrap());
-        for e in entries {
-            if e.component != 0 {
-                self.op1(Op::ReleaseComponent, e.component);
-            }
-            if e.window != 0 {
-                self.op1(Op::ReleaseWindow, e.window);
+        #[cfg(test)]
+        {
+            let entries = std::mem::take(&mut *self.stack.lock().unwrap());
+            for e in entries {
+                if e.component != 0 {
+                    self.op1(Op::ReleaseComponent, e.component);
+                }
+                if e.window != 0 {
+                    self.op1(Op::ReleaseWindow, e.window);
+                }
             }
         }
     }

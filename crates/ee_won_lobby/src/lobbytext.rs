@@ -591,38 +591,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     r
 }
 
-/// The dialogs' text and event ops (lobbydlg.rs and dlgsplit.rs, in the game; `None`: the host's).
-pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
-    use crate::lobbydlg::EeWonLobbyDlgOp as D;
-    if !is_game() {
-        return None;
-    }
-    let r = match op {
-        D::TextCompare => read(GRead::Compare, a, b, 0, 0),
-        D::TextRecord => held_units(&wide_units(a, b as usize)),
-        D::TextFormatRes => format(res(a), b),
-        D::TitleNew => gstring_new(res(a)),
-        D::TitleAppendSpace => {
-            // SAFETY: a GUIString TitleNew made
-            unsafe { append_str(a as *mut *mut EeWonGstr, " ") };
-            0
-        }
-        // `((GUIString*)a)->append(((LobbyClient*)b)->GetName())` (WONLobbyPrv.cpp's until R6 WON round 54)
-        D::TitleAppendName => {
-            let n = GuiText::new(&crate::modelobj::name_of(b, true, false));
-            // SAFETY: a GUIString TitleNew made; the name's text, live for the call
-            unsafe { append(a as *mut *mut EeWonGstr, n.data()) };
-            0
-        }
-        D::TitleFree => {
-            gstring_free(a);
-            0
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
 /// The popups' event ops (lobbypopup.rs, in the game).
 pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize) -> Option<isize> {
     use crate::lobbypopup::EeWonLobbyPopupOp as P;
