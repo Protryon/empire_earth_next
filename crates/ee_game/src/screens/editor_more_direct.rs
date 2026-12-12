@@ -16,7 +16,7 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
 use ee_ui::slider_change::slider_change_event_new;
 
-use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
+use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
 
 /// cbindgen:ignore
 mod sys {
@@ -174,13 +174,6 @@ fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
     i[0] = v as u32 as i32;
     i[1] = (v >> 32) as u32 as i32;
     0
-}
-
-/// The editor's placement tools share this allocation with the simulation driver.
-#[allow(non_snake_case)]
-pub(crate) struct EeScreensSeUnitParts {
-    pub mBuildWall: EeScreensBuildWallFields,
-    pub mBuildGate: EeScreensBuildGateFields,
 }
 
 fn unit_parts_new() -> usize {
