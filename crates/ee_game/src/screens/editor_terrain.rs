@@ -185,7 +185,7 @@ pub struct TerrainTab {
     colours: Vec<(usize, i32)>,
     /// each terrain's colour set (the colour list's line)
     pub(crate) sets: Vec<i32>,
-    pub(crate) previews: Vec<Option<ee_iced::Rgba>>,
+    pub(crate) previews: std::sync::Arc<[Option<iced_core::image::Handle>]>,
     paint: usize,
     model: SharedEditorModel,
 }

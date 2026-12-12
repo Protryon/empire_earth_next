@@ -184,6 +184,9 @@ impl ScenarioEditorHost for FakeEditorHost {
         self.terrain_entries.clone()
     }
 
+    fn terrain_thumbnails(&mut self) -> std::sync::Arc<[Option<iced_core::image::Handle>]> {
+        vec![self.terrain_preview.clone()].into()
+    }
     fn terrain_preview(&mut self) -> Option<iced_core::image::Handle> {
         self.terrain_preview.clone()
     }
@@ -236,6 +239,7 @@ fn refreshed_preview_tracks_the_palette_selection() {
     host.terrain_preview = Some(image.clone());
     editor.refresh_snapshot(Snapshot::read(&mut host));
     assert_eq!(editor.snapshot().terrain_preview.as_ref(), Some(&image));
+    assert_eq!(editor.snapshot().terrain_thumbnails[0].as_ref(), Some(&image));
 }
 
 #[test]
