@@ -305,6 +305,7 @@ pub(crate) fn size_at_least_layout(sizes: &[(i32, i32)], horz_pad: i32, vert_pad
 
 /// `PercentLayoutParam::SetBorders`' anchors as indices 0-3 (left, top, right, bottom; -1 none) of the four
 /// given ones: a missing edge takes the opposite edge on its axis, then the last anchor given.
+#[cfg(test)]
 pub(crate) fn percent_borders(given: [bool; 4]) -> [i32; 4] {
     // the original's statements over the slots' identities: each slot holds the index of the anchor it took
     let id = |i: usize| if given[i] { i as i32 } else { -1 };
@@ -390,6 +391,7 @@ pub(crate) fn percent_layout(target: EeWonRect, edges: [i32; 4], p: EeWonPercent
 }
 
 /// The LAYOUT rule's instruction names and their flags, in the order the original tested them.
+#[cfg(test)]
 pub const LAYOUT_KEYWORDS: [(&str, i32); 15] = [
     ("SameWidth", 0x1),
     ("SameHeight", 0x2),
@@ -410,6 +412,7 @@ pub const LAYOUT_KEYWORDS: [(&str, i32); 15] = [
 
 /// The LAYOUT rule's offsets: whether the ones it did not give (from `read`, of 4) are zeroed. A chained or
 /// repeated rule that gave none keeps the previous rule's.
+#[cfg(test)]
 pub(crate) fn layout_zero_rest(chain: bool, repeat: bool, read: i32) -> bool {
     (!chain && !repeat) || read != 0
 }

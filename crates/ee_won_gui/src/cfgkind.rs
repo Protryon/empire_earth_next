@@ -82,7 +82,7 @@ pub enum EeWonCfgKind {
     LobbyRoomLabel,
     /// UserListCtrlConfig (a container's)
     LobbyUserList,
-    /// ServerListCtrlConfig (a container's; its header and column count in the config's [`crate::compcfg`] slots)
+    /// ServerListCtrlConfig (a container's; its header and column count in the config's `compcfg` slots)
     LobbyServerList,
     /// GameBrowserCtrlConfig (a container's)
     LobbyGameBrowser,
@@ -386,6 +386,7 @@ pub const STEP_OWN: i32 = -1;
 
 /// The steps of `k`'s `Virtual24`, in order: a table of cfgtab.rs (run with the key) or [`STEP_OWN`]. The first
 /// that handles the key ends the call (the classes' `||`).
+#[cfg(test)]
 pub(crate) fn v24_steps(k: EeWonCfgKind) -> Vec<i32> {
     let c = class(k);
     let base = || c.base.map(v24_steps).unwrap_or_default();
@@ -432,6 +433,7 @@ pub fn predefined(mut k: EeWonCfgKind, name: &[u8]) -> Option<(EeWonCfgKind, EeW
 /// `GetNamedValue(name)`'s own names of a `k` config: the WON frame's LEFTPAD, RIGHTPAD, TOPPAD, BOTTOMPAD, HORZPAD
 /// and VERTPAD, each the sum of these frame borders (0 left, 1 top, 2 right, 3 bottom, read in this order); None for
 /// any other kind or name (the base config's own then answer).
+#[cfg(test)]
 pub(crate) fn named_borders(k: EeWonCfgKind, name: &[u8]) -> Option<&'static [i32]> {
     if k != EeWonCfgKind::WonFrameComponent {
         return None;
@@ -450,6 +452,7 @@ pub(crate) fn named_borders(k: EeWonCfgKind, name: &[u8]) -> Option<&'static [i3
 // ---- the C ABI
 
 /// Whether kind `k` is `ancestor` or derives from it (the C++'s `dynamic_cast` of the original classes).
+#[cfg(test)]
 pub(crate) fn ee_won_cfg_kind_is(k: EeWonCfgKind, ancestor: EeWonCfgKind) -> bool {
     is_a(k, ancestor)
 }

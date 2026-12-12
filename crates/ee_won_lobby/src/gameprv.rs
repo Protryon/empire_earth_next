@@ -12,6 +12,7 @@ use crate::chatobj;
 use crate::dlglogic::ee_won_dlglogic_new;
 use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
+use crate::lobby_data::set_resource_folder;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
 use crate::lobbyevt::EeWonLobbyEvtKind;
 use crate::lobbyprv::{
@@ -29,7 +30,6 @@ use crate::routelogic::EeWonRouteLogicCall;
 use crate::routelogic::RouteLogicRef;
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_core::sound::SoundCall;
-use ee_won_gui::compcfg::set_resource_folder;
 use ee_won_gui::compobj::{self, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};

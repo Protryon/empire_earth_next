@@ -22,9 +22,10 @@ pub enum EeWonCursorOp {
     /// `((Cursor*)a)->Release()`.
     Release,
     /// `((Component*)a)->AddRef()`.
+    #[cfg(test)]
     CompHold,
     /// `((Component*)a)->Release()`.
-    CompRelease,
+    CompRelease = 4,
     /// `((Cursor*)a)->GetNative()`.
     Native,
     /// `((Cursor*)a)->GetComponent(*(int*)b, *(int*)c)`.
@@ -140,8 +141,14 @@ pub(crate) fn take_pending(id: usize) -> Option<CursorRef> {
 impl EeWonCursor {
     fn host(&self, op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
         use EeWonCursorOp as O;
-        if let O::Hold | O::Release | O::CompHold | O::CompRelease = op {
-            if let Some(r) = crate::gamewin::rf(a, matches!(op, O::Hold | O::CompHold)) {
+        #[cfg(test)]
+        if op == O::CompHold {
+            if let Some(r) = crate::gamewin::rf(a, true) {
+                return r;
+            }
+        }
+        if let O::Hold | O::Release | O::CompRelease = op {
+            if let Some(r) = crate::gamewin::rf(a, op == O::Hold) {
                 return r;
             }
         }
@@ -255,6 +262,7 @@ pub fn new_ref(host: EeWonCursorHost, cursor: isize) -> CursorRef {
 }
 
 /// `ComponentCursor(component, mouseX, mouseY)`: holds the component (NULL: none).
+#[cfg(test)]
 pub(crate) fn new_component(host: EeWonCursorHost, component: isize, x: i32, y: i32) -> CursorRef {
     let c = boxed(host, Kind::Component(component, x, y));
     if component != 0 {
@@ -366,7 +374,9 @@ pub(crate) fn handle_apply(handle: isize, show: unsafe extern "C" fn(show: i32))
 pub(crate) fn ee_won_cursor_game_host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
     use EeWonCursorOp as O;
     match op {
-        O::Hold | O::CompHold => crate::gamewin::rf(a, true).unwrap_or(0),
+        #[cfg(test)]
+        O::CompHold => crate::gamewin::rf(a, true).unwrap_or(0),
+        O::Hold => crate::gamewin::rf(a, true).unwrap_or(0),
         O::Release | O::CompRelease => crate::gamewin::rf(a, false).unwrap_or(0),
         O::Native => handle_native(a),
         // SAFETY: `b` and `c` the writable hot spot (the op's contract)

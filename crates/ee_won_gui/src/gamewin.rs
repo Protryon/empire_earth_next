@@ -742,6 +742,7 @@ static BLANK_IMAGE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIs
 
 /// `Window::SetSkipDecodeImages(skip)`: image decoding off or on for every window (WindowManager.cpp until R6 WON
 /// round 52).
+#[cfg(test)]
 pub(crate) fn ee_won_win_set_skip_decode(skip: bool) {
     SKIP_DECODE.store(skip, std::sync::atomic::Ordering::Relaxed);
 }
@@ -788,6 +789,7 @@ pub unsafe fn ee_won_win_decode_image(window: *mut c_void, path: *const c_char) 
 ///
 /// # Safety
 /// `path` is a C string.
+#[cfg(test)]
 pub(crate) unsafe fn ee_won_win_decode_raw(path: *const c_char) -> *mut c_void {
     if SKIP_DECODE.load(std::sync::atomic::Ordering::Relaxed) {
         let Some(host) = image_host() else { return std::ptr::null_mut() };
@@ -801,6 +803,7 @@ pub(crate) unsafe fn ee_won_win_decode_raw(path: *const c_char) -> *mut c_void {
 }
 
 /// The default window manager's colour scheme (`mColorScheme.get()`), None before a manager bound itself.
+#[cfg(test)]
 pub(crate) fn default_scheme() -> Option<isize> {
     let m = MANAGER.lock().ok()?.me;
     // SAFETY: the bound manager's live member
