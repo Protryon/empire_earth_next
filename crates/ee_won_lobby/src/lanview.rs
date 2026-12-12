@@ -508,6 +508,7 @@ pub fn internet_is_moderator() -> bool {
 /// snapshot until superseded so a coalesced pump cannot lose the request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetPrompt {
+    ChooseRoom,
     CreateRoom,
     Moderate { id: ClientId, name: String, kind: ModerationKind },
     Restrictions,
@@ -703,6 +704,24 @@ pub(crate) fn chat_room(endpoint: RoomId, group: isize) -> Option<InternetRoom> 
 fn endpoint(server: isize) -> RoomId {
     let addr = modelobj::server_address(server).sa;
     RoomId { address: addr.mAddress, port: addr.mPort, group: None }
+}
+
+/// The accepted room, independent of a pending choice in the browser.
+pub fn internet_current_room() -> Option<RoomId> {
+    use crate::routelogic::EeWonRouteLogicCall as Call;
+    let route = internet_route()?;
+    let current = route.call(Call::Field, 0, 0);
+    let chat = route.call(Call::Field, 1, 0);
+    if current == 0 || chat == 0 {
+        return None;
+    }
+    Some(RoomId { group: Some(modelobj::get(chat, MF::GroupId) as u16), ..endpoint(current) })
+}
+
+pub fn internet_refresh_rooms() {
+    if let Some(route) = internet_route() {
+        route.refresh_rooms();
+    }
 }
 
 /// Existing rooms first, followed by the available routing servers. When automatic

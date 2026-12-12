@@ -189,6 +189,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::active_credits()
     }
 
+    fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
+        ee_won_lobby::lanview::internet_current_room()
+    }
+
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
         ee_won_lobby::lanview::internet_rooms()
             .into_iter()
@@ -410,6 +414,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::RetryInit => {
             ee_won_lobby::lanview::internet_retry_init();
         }
+        won_internet::Action::RefreshRooms => ee_won_lobby::lanview::internet_refresh_rooms(),
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::QuickPlay(skill) => ee_won_lobby::lanview::internet_quick_play(skill),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),

@@ -266,6 +266,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         tou_text: "1. Respect all players.".into(),
         credits: vec![ee_won_lobby::lanview::CreditLine { text: "Stainless Steel Studios".into(), color: 0 }],
         rooms: sample_rooms(),
+        current_room: Some(sample_rooms()[0].id),
         selected_room: Some(0),
         games: sample_games(),
         selected_game: Some(0),
@@ -1807,4 +1808,76 @@ fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
         assert_eq!(s.lobby_modal(), &LobbyModal::AdminAction { target_id: 2, target_name: "Hannibal".into() });
         assert_eq!(s.admin_form.kind, AdminActionKind::Kick);
     }
+}
+
+#[test]
+fn room_picker_waits_for_confirmed_membership_and_rechecks_reordered_rows() {
+    theme::load_test_fonts();
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+    assert_eq!(s.current_room_label(), "Main Lobby");
+    assert_eq!(click_key(&s, SIZE_1024, "won_change_room"), [Message::ChangeRoom]);
+    assert_eq!(s.update(Message::ChangeRoom), [Action::RefreshRooms]);
+    assert!(click_key(&s, SIZE_1024, "won_picker_join").is_empty());
+    let room = s.snapshot.rooms[1].clone();
+    let mut ui = simulator_at(&s, SIZE_1024);
+    ui.click("14/64").unwrap();
+    let picked = ui.into_messages().collect::<Vec<_>>();
+    assert_eq!(picked, [Message::PickRoom(room.id, room.name.clone())]);
+    s.update(picked[0].clone());
+    let mut next = s.snapshot.clone();
+    next.rooms.swap(0, 1);
+    s.refresh_snapshot(next.clone());
+    assert_eq!(s.current_room_label(), "Main Lobby");
+    assert_eq!(click_key(&s, SIZE_1024, "won_picker_join"), [Message::JoinPickedRoom]);
+    assert_eq!(s.update(Message::JoinPickedRoom), [Action::JoinRoom { room_id: room.id, room_name: room.name }]);
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+    assert_eq!(s.current_room_label(), "Main Lobby");
+    next.current_room = Some(room.id);
+    s.refresh_snapshot(next);
+    assert_eq!(s.current_room_label(), "Clan Wars");
+    assert_eq!(s.snapshot.selected_room, Some(0));
+}
+
+#[test]
+fn compact_change_room_opens_the_picker_and_dismisses_without_reopening() {
+    theme::load_test_fonts();
+    let mut empty = sample_lobby_snapshot(false);
+    empty.rooms.clear();
+    empty.current_room = None;
+    empty.selected_room = None;
+    let mut s = WonRootScreen::new(Assets::synthetic(), empty.clone());
+    assert_eq!(click_key(&s, SIZE_800, "won_change_room"), [Message::ChangeRoom]);
+    assert_eq!(s.update(Message::ChangeRoom), [Action::RefreshRooms]);
+    assert_eq!(s.lobby_modal(), &LobbyModal::ChooseRoom);
+    assert_eq!(click_key(&s, SIZE_800, "won_picker_refresh"), [Message::RefreshRooms]);
+    assert!(click_key(&s, SIZE_800, "won_picker_join").is_empty());
+    assert_eq!(click_key(&s, SIZE_800, "won_picker_create"), [Message::OpenCreateRoomModal]);
+    assert_eq!(click_key(&s, SIZE_800, "won_picker_cancel"), [Message::CancelLobbyModal]);
+    s.update(Message::CancelLobbyModal);
+    empty.routing_prompt = Some((4, ee_won_lobby::lanview::InternetPrompt::ChooseRoom));
+    s.refresh_snapshot(empty.clone());
+    assert_eq!(s.lobby_modal(), &LobbyModal::ChooseRoom);
+    s.update(Message::CancelLobbyModal);
+    s.refresh_snapshot(empty);
+    assert_eq!(s.lobby_modal(), &LobbyModal::None);
+}
+
+#[test]
+fn room_picker_will_not_join_full_or_replaced_groups() {
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
+    s.update(Message::ChangeRoom);
+    let room = s.snapshot.rooms[1].clone();
+    s.update(Message::PickRoom(room.id, room.name.clone()));
+    let mut snapshot = s.snapshot.clone();
+    snapshot.rooms[1].user_count = room.max_users;
+    s.refresh_snapshot(snapshot.clone());
+    assert!(s.update(Message::JoinPickedRoom).is_empty());
+    snapshot.rooms[1].user_count = 1;
+    snapshot.rooms[1].name = "Replacement".into();
+    s.refresh_snapshot(snapshot);
+    assert!(s.update(Message::JoinPickedRoom).is_empty());
+    s.update(Message::PickRoom(room.id, room.name));
+    assert!(s.update(Message::JoinPickedRoom).is_empty());
+    s.update(Message::CancelLobbyModal);
+    assert_eq!(s.snapshot.selected_room, Some(0));
 }
