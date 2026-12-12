@@ -2132,7 +2132,6 @@ shims! {
     fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
     fn uh_class_placeable(index: i32) -> bool = uit_direct::uh_class_placeable;
     fn uh_class_name(index: i32, name: EeScreensShimOut) = ui15a_direct::uh_class_name;
-    fn event_reference(event: usize) = obj_direct::ref_reference;
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
     fn uh_point(x: f32, y: f32) -> bool = ui15a_direct::uh_point;
