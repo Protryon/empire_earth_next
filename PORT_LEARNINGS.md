@@ -47772,3 +47772,9 @@ publish them together. The main group independently resets and accumulates the c
 110 through 205. Mirror changes to an already displayed count between CopyData calls and clear the faces
 when ShowCommands releases the old selection. On the capitol the Citizen click at the second grid position
 affected research slot 111. The grid position alone cannot identify the writer.
+
+The shutdown test also made the graphics runtime's thread-local slot reachable in the Linux test binary.
+The inline runtime reserved space for its screen assets on every thread and the menu replacement test
+overflowed the default test stack, even when run alone. Boxing the runtime once on the graphics thread
+reduced the ELF TLS segment's memory size from 0x23e00 to 0x37e8 bytes. The menu replacement test then
+passed with the default stack size. The debug menu fixture exited with status 0 after explicit teardown.

@@ -999,7 +999,8 @@ impl Drop for Runtime {
 }
 
 thread_local! {
-    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
+    // Keep the screen assets off the static TLS block charged to every thread.
+    static RUNTIME: RefCell<Option<Box<Runtime>>> = const { RefCell::new(None) };
 }
 
 /// Drop the overlay while the graphics thread can still use wgpu's thread-local lock tracking.
@@ -1093,7 +1094,7 @@ pub fn draw_frame() {
         return;
     }
     RUNTIME.with_borrow_mut(|slot| {
-        let rt = slot.get_or_insert_with(Runtime::new);
+        let rt = slot.get_or_insert_with(|| Box::new(Runtime::new()));
         for texts in opened {
             if let Err((id, problem)) = rt.open(texts) {
                 debug_out(&format!(
@@ -1418,7 +1419,7 @@ pub fn draw_frame() {
 
 #[test]
 fn graphics_shutdown_clears_the_runtime_even_if_called_twice() {
-    RUNTIME.set(Some(Runtime::new()));
+    RUNTIME.set(Some(Box::new(Runtime::new())));
     release_graphics_runtime();
     RUNTIME.with_borrow(|slot| assert!(slot.is_none()));
     release_graphics_runtime();
