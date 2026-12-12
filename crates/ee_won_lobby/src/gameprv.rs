@@ -462,17 +462,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
                 1
             }
         }
-        O::InitFuncRun => {
-            if a != 0 {
-                // SAFETY: `a` is `fn(*mut c_void)` from `add_loader`
-                let f: fn(*mut c_void) = unsafe { std::mem::transmute(a) };
-                f(p.tmp_comp_cfg as *mut c_void);
-                if ee_won_net::exc::kind() != ee_won_net::exc::EeWonExcKind::None {
-                    return EE_WON_LOBBY_THROWN;
-                }
-            }
-            1
-        }
+        O::InitFuncRun => 1, // Only the scripted host supplies a post-initialization callback.
         O::InitErrorSet => {
             let g = gstr_from_ascii(prv_text(a));
             let old = std::mem::replace(&mut p.init_error, g);
@@ -818,8 +808,8 @@ fn lobby_remove_event_hooks() {
     }
 }
 
-/// `LobbyAddComponentLoader(table, initFunc)`: creates and initializes the lobby singleton in Rust.
-pub(crate) fn add_loader(table: *mut c_void, init_func: Option<fn(*mut c_void)>) -> bool {
+/// Create and initialize the lobby singleton from its resource table.
+pub(crate) fn add_loader(table: *mut c_void) -> bool {
     let (old_err, old_dlg, old_prv) = {
         let mut g = lock();
         let e = rc_assign(&mut g.init_error, guistrobj::ee_won_gstr_empty() as usize);
@@ -861,13 +851,7 @@ pub(crate) fn add_loader(table: *mut c_void, init_func: Option<fn(*mut c_void)>)
     }
     // Construct + Init without holding `GLOBALS`'s lock (re-entrant calls read `GLOBALS`)
     ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Construct, 0, 0);
-    let ok = ee_won_lobbyprv_call(
-        raw,
-        Some(game_prv_host),
-        EeWonLobbyPrvCall::Init,
-        table as isize,
-        init_func.map_or(0, |f| f as usize as isize),
-    );
+    let ok = ee_won_lobbyprv_call(raw, Some(game_prv_host), EeWonLobbyPrvCall::Init, table as isize, 0);
     if ok == 0 || ok == EE_WON_LOBBY_THROWN {
         let wm = gamewin::ee_won_wm_default() as isize;
         if wm != 0 {
@@ -1277,27 +1261,6 @@ pub(crate) fn ask_file_delete(then: Box<dyn FnOnce(bool) + Send>) {
         details: crate::eeresource::named_text(c"gEELobbyFileDialog_DeleteDetails"),
     };
     logic.begin_question(dialog, then);
-}
-
-/// `SafeGetDialog` + AddRef for `GlueHost`'s `FindConnectDialog` / `FindFileDialog`.
-/// Finds a dialog of `kind` named `name` inside `config`, holding one reference.
-pub(crate) fn find_dialog_held(
-    config: *mut c_void,
-    kind: crate::lobbydlg::EeWonLobbyDlgKind,
-    name: &std::ffi::CStr,
-    file: &std::ffi::CStr,
-    line: i32,
-) -> *mut c_void {
-    let d = ee_won_gui::compcfg::game_child_component(config as isize, name.to_bytes());
-    let r = crate::lobbydlg::ee_won_lobbydlg_of(d);
-    if r.is_none_or(|dlg| dlg.kind() != kind) {
-        ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, line);
-        return null_mut();
-    }
-    if !d.is_null() {
-        rc(true, d as isize);
-    }
-    d
 }
 
 /// `StagingHandleBytes(gLobbyData->mStagingLogic, ReadBuffer(data, len), client)`.
