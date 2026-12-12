@@ -37,7 +37,7 @@ pub enum EeRefKind {
     MusicObject,
     /// `FSPath` made in Rust (ee_base fs path_obj.rs `path_object_new`; LLE/UI round 13)
     FsPathRust,
-    /// `UIEvent` made in Rust (ee_ui eventobj.rs `event_new`)
+    /// Game event registered by `ee_game::screens::game_event`
     UiEventRust,
     /// `GEFont` made in Rust (ee_render cppobj.rs `ee_ge_font_make`)
     GeFontRust,
