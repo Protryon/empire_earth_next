@@ -104,20 +104,10 @@ pub(crate) fn sepl_font(font: u32) -> usize {
 
 thread_local! {
     /// The maker's text (`EE_SCREENS_SEPX_SET_TEXT`), the lines of its next combo box (`_LINES_*`) and the pending
-    /// lines (`_PENDING_*`, [`ee_screens_sepl_line_push`]).
+    /// lines (`_PENDING_*`).
     static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static LINES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
     static PENDING: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// A line for the next combo box made with the pending lines (the map tab's host; was `SeplLinePush`).
-///
-/// # Safety
-/// `text` is NULL or a NUL-terminated text.
-pub unsafe fn ee_screens_sepl_line_push(text: *const c_char) {
-    // SAFETY: the contract
-    let t = unsafe { direct::c_bytes(text as *const c_void) };
-    PENDING.with(|l| l.borrow_mut().push(t));
 }
 
 /// The shared maker's statements answered in Rust (were `ee_screenscpp_sepx` cases): the controls it makes on the
@@ -452,34 +442,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     // SAFETY: p0 the statement's out slot
     unsafe { *(p[0] as *mut usize) = c };
     Some(0)
-}
-
-/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases): its create button and elevation
-/// file combo box on the form p1 (out in i0 and i1).
-pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_ids::EE_SCREENS_SE_MAP_ELEVATION_FILE;
-    use crate::screens::editor_tabsx::{EE_SCREENS_SEMPX_NEW_BUTTON, EE_SCREENS_SEMPX_NEW_FILE_COMBO};
-    if op == EE_SCREENS_SEMPX_NEW_FILE_COMBO {
-        let c = crate::screens::ui_make::make_file_combo(
-            p[0],
-            c"*.dat",
-            EE_SCREENS_SE_MAP_ELEVATION_FILE as u32,
-            font!(gSeplScreenFont),
-            f[0],
-            f[1],
-            200,
-            p[1],
-            i[2] as u32,
-        );
-        return Some(out(i, c));
-    }
-    if op != EE_SCREENS_SEMPX_NEW_BUTTON {
-        return None;
-    }
-    let h = (font_height(font!(gSeplScreenFont)) + 10.0) as u32 as f32;
-    let m = args(0x65, p[1], i[2] as u32, 2, sized(f[0], f[1], 260.0, h));
-    let c = shell(BUTTON, EE_SCREENS_SK_MAP_BUTTON, &[p[2] as i64], &m, b"", &[]);
-    Some(out(i, c))
 }
 
 /// The terrain tab's statements answered in Rust (were `ee_screenscpp_setnx` cases): its paint area on the form p1,

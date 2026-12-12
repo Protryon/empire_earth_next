@@ -1,7 +1,7 @@
 //! Map tab initialization, elevation file discovery and submission to the world.
 use core::ffi::c_void;
 
-use crate::screens::editor_map::{MapMode, MapRow, MapTab};
+use crate::screens::editor_map::{MapRow, MapTab};
 use crate::screens::editor_players::SeplHost;
 
 struct Host;
@@ -44,11 +44,6 @@ pub fn ee_screens_semp_new(form: *mut c_void, index: &mut u32) -> Arc<MapTab> {
     Arc::new(tab)
 }
 
-pub fn ee_screens_semp_kind(form: *mut c_void, id: u32) {
-    if let Some(mode) = MapMode::from_radio(id) {
-        crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
-    }
-}
 pub(super) fn refresh_files(tab: &MapTab) {
     use crate::screens::startup_files::{directory, file_names};
     let names = file_names(&directory(b"data\\Scenarios\\Elevation Maps\\"));

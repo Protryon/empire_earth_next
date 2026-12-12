@@ -29,28 +29,6 @@ pub const EE_SCREENS_SEPL_OP_LINE_PUSH: u32 = 67;
 /// NULL, `mIsInEditor`), its id into i1 and its name string into i2.
 pub const EE_SCREENS_SEMP_OP_TERRAIN_COUNT: u32 = 500;
 pub const EE_SCREENS_SEMP_OP_TERRAIN: u32 = 501;
-/// The random map generators' display names / the rules' map sizes' names pushed as the next combo box's lines.
-pub const EE_SCREENS_SEMP_OP_LINES_GENERATORS: u32 = 502;
-pub const EE_SCREENS_SEMP_OP_LINES_MAP_SIZES: u32 = 503;
-/// -> the kind radio buttons' height: the form p1's manager's radio bitmap's, at least the screen font's.
-pub const EE_SCREENS_SEMP_OP_RADIO_HEIGHT: u32 = 504;
-/// A kind radio button (`UIRBMap`) made on the form p1: id i0, the string i1, the index i2, checked i3, at
-/// (f0, f1), f2 high; its label's opacity 0.4 and text yellow; group 1 -> its handle into p0.
-pub const EE_SCREENS_SEMP_OP_MAKE_RADIO: u32 = 505;
-/// The create button (`UIBMap`, id 0x65, 260 wide, the font's height + 10 high, over the tab p2) made on the form
-/// p1 at the index i2, at (f0, f1); opacity 1; group 1 -> into p0.
-pub const EE_SCREENS_SEMP_OP_MAKE_BUTTON: u32 = 506;
-/// The create button p0's text ("Create Map" in the screen font, white).
-pub const EE_SCREENS_SEMP_OP_BUTTON_TEXT: u32 = 507;
-/// The elevation file box (`EEUIFileComboBox` over `data\Scenarios\Elevation Maps\*.dat`, id 0x75, 200 wide, its
-/// selection's `EESEERust` map type event over the tab p2, its help string) made on the form p1 at the index i2, at
-/// (f0, f1); group 1 -> into p0.
-pub const EE_SCREENS_SEMP_OP_MAKE_FILE_COMBO: u32 = 508;
-/// The text label's rectangle (left, top, right, bottom into f) of the combo box p0 (i0 = 0) or the radio button
-/// p0 (i0 = 1).
-pub const EE_SCREENS_SEMP_OP_LABEL_RECT: u32 = 509;
-/// -> the combo box p0's label's first line as `atoi` reads it.
-pub const EE_SCREENS_SEMP_OP_COMBO_ATOI: u32 = 510;
 /// The blank map action (width i0, height i1, terrain id i2) / the random map action (size i0, style i1) made.
 pub const EE_SCREENS_SEMP_OP_BLANK_MAP: u32 = 511;
 pub const EE_SCREENS_SEMP_OP_RANDOM_MAP: u32 = 512;
@@ -60,16 +38,6 @@ pub const EE_SCREENS_SEMP_OP_SEED_DRAW: u32 = 513;
 pub const EE_SCREENS_SEMP_OP_SEED_SET: u32 = 514;
 /// The form p0's control i0 (`GetControlById`) -> into p1.
 pub const EE_SCREENS_SEMP_OP_CONTROL: u32 = 515;
-/// The control p0's selection event processed (with no form).
-pub const EE_SCREENS_SEMP_OP_PROCESS_SELECTION: u32 = 516;
-/// The file combo box p0's entries made again (`CreateEntries`).
-pub const EE_SCREENS_SEMP_OP_FILE_ENTRIES: u32 = 517;
-
-/// The tab's members (`ee_screens_semp_call`): `Enter`, `CreateMap`, `ShowElevationControls(a != 0)`.
-pub const EE_SCREENS_SEMP_ENTER: u32 = 1;
-pub const EE_SCREENS_SEMP_CREATE_MAP: u32 = 2;
-pub const EE_SCREENS_SEMP_SHOW_ELEVATION: u32 = 3;
-
 // the language's strings (`ee/EEStringIDs.h`; a unit test reads them)
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_SE_MAP_MAP_HEIGHT: u32 = 20001;
