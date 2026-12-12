@@ -48,9 +48,11 @@ pub enum EeUiManagerCall {
     /// The control bitmap `a` ([`Bitmap`]).
     Bitmap = 16,
     CandidateWindow = 17,
+    #[cfg(test)]
     CurrentForm = 18,
     DrawCandidateWindow = 19,
     /// `GetFormByID(a)` -> the form or NULL.
+    #[cfg(test)]
     FormById = 21,
     /// The stack's size.
     #[cfg(test)]
@@ -64,21 +66,27 @@ pub enum EeUiManagerCall {
     SoundManager = 27,
     TextureBitDepth = 29,
     VisibleFormCount = 30,
+    #[cfg(test)]
     IsFormOnStack = 31,
+    #[cfg(test)]
     IsFormVisible = 32,
     /// `LockUIForCopyData` (`a` 0) / `UnlockUIForCopyData` (1).
     #[cfg(test)]
     LockForCopy = 33,
     OpenCandidateWindow = 34,
     OpenComposition = 35,
+    #[cfg(test)]
     Pop = 36,
+    #[cfg(test)]
     PopTo = 37,
     ProcessAllEventsForForm = 38,
+    #[cfg(test)]
     Push = 39,
     #[cfg(test)]
     RedrawAll = 40,
     #[cfg(test)]
     RelayoutAllForms = 43,
+    #[cfg(test)]
     SwapForm = 45,
     /// `SetMusicVolume(f[0])`.
     #[cfg(test)]
@@ -454,7 +462,7 @@ impl EeUiManager {
     }
 
     /// `Push`, `Pop`, `PopTo` and `SwapForm`: the body under the frame lock -> OK.
-    fn locked(&self, body: impl FnOnce(&mut Stack)) -> isize {
+    fn locked(&self, body: impl FnOnce(&mut Stack)) {
         self.enter();
         #[cfg(test)]
         self.enter_draw();
@@ -462,7 +470,6 @@ impl EeUiManager {
         #[cfg(test)]
         self.leave_draw();
         self.leave();
-        0
     }
 
     /// Copy the visible forms once per frame. Only the toolkit uses dirty rectangles, so
@@ -658,6 +665,34 @@ impl EeUiManager {
         core::ptr::with_exposed_provenance_mut(self.top() as usize)
     }
 
+    pub fn form_by_id(&self, id: u32) -> Form {
+        manager::form_by_id(&Stack(self), id).unwrap_or(core::ptr::null_mut())
+    }
+
+    pub fn on_stack(&self, form: Form) -> bool {
+        self.with(|s| s.stack.contains(&(form as isize)))
+    }
+
+    pub fn is_visible(&self, form: Form) -> bool {
+        self.with(|s| s.visible.contains(&(form as isize)))
+    }
+
+    pub fn push(&self, form: Form) {
+        self.locked(|h| manager::push(h, form));
+    }
+
+    pub fn pop(&self) {
+        self.locked(|h| manager::pop(h));
+    }
+
+    pub fn pop_to(&self, form: Form) {
+        self.locked(|h| manager::pop_to(h, form));
+    }
+
+    pub fn swap(&self, form: Form) {
+        self.locked(|h| manager::swap_form(h, form));
+    }
+
     /// Read the stack bottom first, including hidden forms so navigation keeps its indices.
     pub fn stack_snapshot(&self) -> Vec<(crate::direct::Cpp, bool)> {
         self.with(|s| {
@@ -709,11 +744,11 @@ impl EeUiManager {
             C::DrawText => return self.draw_text(),
             C::Bitmap => return self.bitmap(a),
             C::CandidateWindow => return self.with(|s| s.candidate),
+            #[cfg(test)]
             C::CurrentForm => return self.top(),
             C::DrawCandidateWindow => return self.with(|s| s.draw_candidate) as isize,
-            C::FormById => {
-                return manager::form_by_id(&Stack(self), a as u32).unwrap_or(core::ptr::null_mut()) as isize
-            }
+            #[cfg(test)]
+            C::FormById => return self.form_by_id(a as u32) as isize,
             #[cfg(test)]
             C::FormCount => return self.with(|s| s.stack.len() as isize),
             #[cfg(test)]
@@ -726,8 +761,10 @@ impl EeUiManager {
             C::SoundManager => return self.with(|s| s.sound),
             C::TextureBitDepth => return self.with(|s| s.depth as isize),
             C::VisibleFormCount => return self.with(|s| s.visible.len() as isize),
-            C::IsFormOnStack => return self.with(|s| s.stack.contains(&a)) as isize,
-            C::IsFormVisible => return self.with(|s| s.visible.contains(&a)) as isize,
+            #[cfg(test)]
+            C::IsFormOnStack => return self.on_stack(a as Form) as isize,
+            #[cfg(test)]
+            C::IsFormVisible => return self.is_visible(a as Form) as isize,
             #[cfg(test)]
             C::LockForCopy => {
                 if a == 0 {
@@ -740,10 +777,13 @@ impl EeUiManager {
                 return manager_media::open_candidate_window(&mut Media { m: self, args: 0 }) as isize
             }
             C::OpenComposition => return self.ime(ImeCall::OpenComposition, 0),
-            C::Pop => return self.locked(|h| manager::pop(h)),
-            C::PopTo => return self.locked(|h| manager::pop_to(h, a as Form)),
+            #[cfg(test)]
+            C::Pop => self.pop(),
+            #[cfg(test)]
+            C::PopTo => self.pop_to(a as Form),
             C::ProcessAllEventsForForm => manager::process_all_events_for_form(&mut Events(self), a as *mut c_void),
-            C::Push => return self.locked(|h| manager::push(h, a as Form)),
+            #[cfg(test)]
+            C::Push => self.push(a as Form),
             #[cfg(test)]
             C::RedrawAll => {
                 self.enter();
@@ -752,7 +792,8 @@ impl EeUiManager {
             }
             #[cfg(test)]
             C::RelayoutAllForms => self.relayout_all_forms(),
-            C::SwapForm => return self.locked(|h| manager::swap_form(h, a as Form)),
+            #[cfg(test)]
+            C::SwapForm => self.swap(a as Form),
             #[cfg(test)]
             C::SetMusicVolume => manager_media::set_music_volume(&mut Media { m: self, args: 0 }, fl[0]),
             #[cfg(test)]

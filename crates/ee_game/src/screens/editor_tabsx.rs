@@ -691,13 +691,7 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
     match op {
         EE_SCREENS_SEELX_IS_CURRENT => {
             let form = p[0] as direct::Cpp;
-            let current = direct::manager_call(
-                direct::manager_of(form),
-                ee_ui::managerobj::EeUiManagerCall::CurrentForm,
-                0,
-                0,
-                0,
-            );
+            let current = direct::manager_current_form(direct::manager_of(form));
             (current as usize == p[0]) as i32
         }
         EE_SCREENS_SEELX_VIEW_HOLDS => {

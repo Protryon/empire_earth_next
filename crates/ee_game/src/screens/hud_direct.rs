@@ -285,9 +285,7 @@ pub(crate) unsafe fn main_form(
             ee_base::plat_ui::frame::request_redraw();
             0
         }
-        EE_SCREENS_MF_OP_FORM_VISIBLE => {
-            (direct::manager_call(manager(form), EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0) as i64
-        }
+        EE_SCREENS_MF_OP_FORM_VISIBLE => direct::manager(manager(form)).is_some_and(|m| m.is_visible(form)) as i64,
         EE_SCREENS_MF_OP_BASE_COPY_DATA => direct::form_call(form, EeUiFormCall::CopyData, 0, 0) as i32 as i64,
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {

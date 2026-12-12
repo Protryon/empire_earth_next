@@ -318,18 +318,14 @@ pub(crate) fn error_display_at(
     let _ = (manager, kind, text, data, first, second, flag);
 }
 
-fn manager(call: ee_ui::managerobj::EeUiManagerCall, a: isize) -> isize {
-    ee_ui::direct::manager_call(get!(gUIManager), call, a, 0, 0)
-}
-
 /// `gUIManager->GetFormByID(id)`.
 pub(crate) fn form_by_id(id: i64) -> P {
-    manager(ee_ui::managerobj::EeUiManagerCall::FormById, id as isize) as P
+    ee_ui::direct::form_by_id(get!(gUIManager), id as u32) as P
 }
 
 /// `gUIManager->GetCurrentForm()`.
 pub fn current_form() -> P {
-    manager(ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0) as P
+    ee_ui::direct::manager_current_form(get!(gUIManager)) as P
 }
 
 /// Whether form `id` is the current form; a model-backed form (`iced_ui::nav`) is current when its screen tops
@@ -343,7 +339,7 @@ pub(crate) fn form_is_current(id: i64) -> bool {
 
 /// `gUIManager->IsFormVisible(gUIManager->GetFormByID(id))`.
 pub(crate) fn form_visible(id: i64) -> bool {
-    manager(ee_ui::managerobj::EeUiManagerCall::IsFormVisible, form_by_id(id) as isize) != 0
+    ee_ui::direct::manager(get!(gUIManager)).is_some_and(|m| m.is_visible(m.form_by_id(id as u32)))
 }
 
 /// `gUIManager->Push(gUIManager->GetFormByID(id))`.
@@ -354,7 +350,9 @@ pub(crate) fn push_form(id: i64) {
         crate::screens::lobby_form_ffi::push();
         return;
     }
-    manager(ee_ui::managerobj::EeUiManagerCall::Push, form_by_id(id) as isize);
+    if let Some(m) = ee_ui::direct::manager(get!(gUIManager)) {
+        m.push(m.form_by_id(id as u32));
+    }
 }
 
 /// `EELobbyPostConnectStatus(connected)`.

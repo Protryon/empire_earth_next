@@ -20,7 +20,6 @@ use ee_sim::world::{ClassView, GroupView, PlayerView, UnitView, WorldRead};
 use ee_ui::direct;
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
-use ee_ui::managerobj::EeUiManagerCall;
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -512,8 +511,8 @@ pub(crate) fn main_form_toolkit(form: direct::Cpp, op: u32, a: i64, b: i64) -> O
         // The HUD refreshes the minimap every frame.
         EE_SCREENS_MF_OP_SET_DIRTY => 0,
         EE_SCREENS_MF_OP_IS_CURRENT => {
-            let current = direct::manager_call(direct::manager_of(form), EeUiManagerCall::CurrentForm, 0, 0, 0);
-            (current as direct::Cpp == form) as i64
+            let current = direct::manager_current_form(direct::manager_of(form));
+            (current == form) as i64
         }
         _ => return None,
     })
@@ -612,7 +611,6 @@ pub(crate) fn ui_message_by_id(by_id: ById) -> i64 {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
     use crate::screens::ui_thread::*;
-    let call = |c: EeUiManagerCall, x: isize| direct::manager_call(manager(), c, x, 0, 0) as i64;
     Some(match op {
         EE_SCREENS_UI_OP_LOCK | EE_SCREENS_UI_OP_UNLOCK if a == 0 => {
             if op == EE_SCREENS_UI_OP_LOCK {
@@ -623,7 +621,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_OP_HAS_MANAGER => (!manager().is_null()) as i64,
-        EE_SCREENS_UI_OP_CURRENT_FORM => call(EeUiManagerCall::CurrentForm, 0),
+        EE_SCREENS_UI_OP_CURRENT_FORM => direct::manager_current_form(manager()) as i64,
         EE_SCREENS_UI_OP_CURRENT_FORM_IS => {
             let null = core::ptr::null_mut();
             let is = crate::screens::save_load::EE_SCREENS_OP_CURRENT_FORM_IS;
@@ -633,7 +631,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         // form stands for it (the loading screen swaps the lobby's screen as it swapped its form)
         EE_SCREENS_UI_OP_FORM_BY_ID if !crate::iced_ui::creates_toolkit_form(a as u32) => {
             if crate::iced_ui::nav_top_form() == Some(a as u32) {
-                call(EeUiManagerCall::CurrentForm, 0)
+                direct::manager_current_form(manager()) as i64
             } else {
                 0
             }
@@ -642,20 +640,28 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_SWAP => {
             // a model-backed screen on top of all is swapped out (the screen stack's), the form pushed in its place
             if crate::iced_ui::nav_pop_swapped() {
-                call(EeUiManagerCall::Push, a as isize);
+                if let Some(m) = direct::manager(manager()) {
+                    m.push(a as direct::Cpp);
+                }
             } else {
-                call(EeUiManagerCall::SwapForm, a as isize);
+                if let Some(m) = direct::manager(manager()) {
+                    m.swap(a as direct::Cpp);
+                }
             }
             0
         }
         EE_SCREENS_UI_OP_PUSH => {
-            call(EeUiManagerCall::Push, a as isize);
+            if let Some(m) = direct::manager(manager()) {
+                m.push(a as direct::Cpp);
+            }
             0
         }
         EE_SCREENS_UI_OP_POP => {
             // `CloseForm(NULL)`: the top screen of all, a model-backed one's (iced_ui::nav) when it is
             if !crate::iced_ui::nav_pop() {
-                call(EeUiManagerCall::Pop, 0);
+                if let Some(m) = direct::manager(manager()) {
+                    m.pop();
+                }
             }
             0
         }
@@ -674,14 +680,16 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_POP_TO => {
             // the form the toolkit's top: the model-backed screens over it close (the chat input over the main game
             // form), as the toolkit's forms over it did
-            if call(EeUiManagerCall::CurrentForm, 0) == a {
+            if direct::manager_current_form(manager()) as i64 == a {
                 crate::iced_ui::nav_pop_over_toolkit();
             }
-            call(EeUiManagerCall::PopTo, a as isize);
+            if let Some(m) = direct::manager(manager()) {
+                m.pop_to(a as direct::Cpp);
+            }
             0
         }
-        EE_SCREENS_UI_OP_ON_STACK => (call(EeUiManagerCall::IsFormOnStack, a as isize) != 0) as i64,
-        EE_SCREENS_UI_OP_VISIBLE => (call(EeUiManagerCall::IsFormVisible, a as isize) != 0) as i64,
+        EE_SCREENS_UI_OP_ON_STACK => direct::manager(manager()).is_some_and(|m| m.on_stack(a as direct::Cpp)) as i64,
+        EE_SCREENS_UI_OP_VISIBLE => direct::manager(manager()).is_some_and(|m| m.is_visible(a as direct::Cpp)) as i64,
         EE_SCREENS_UI_OP_REDRAW => {
             ee_base::plat_ui::frame::request_redraw();
             0
@@ -695,7 +703,6 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::ui_game::*;
-    let call = |c: EeUiManagerCall, x: isize| direct::manager_call(manager(), c, x, 0, 0) as i64;
     let t = token();
     Some(match op {
         EE_SCREENS_UG_OP_NUM_PLAYERS => world(&t).map_or(0, |w| w.num_players() as i64),
@@ -726,7 +733,9 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UG_OP_POP => {
-            call(EeUiManagerCall::Pop, 0);
+            if let Some(m) = direct::manager(manager()) {
+                m.pop();
+            }
             0
         }
         EE_SCREENS_UG_OP_SWAP => {
@@ -734,12 +743,16 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
             // overlays without resuming play, then replace the game form itself. A push
             // would reopen the HUD on summary exit after the world has been cleared.
             while crate::iced_ui::nav_pop_swapped() {}
-            call(EeUiManagerCall::SwapForm, a as isize);
+            if let Some(m) = direct::manager(manager()) {
+                m.swap(a as direct::Cpp);
+            }
             0
         }
         EE_SCREENS_UG_OP_FORM => direct::form_by_id(manager(), a as u32) as i64,
         EE_SCREENS_UG_OP_PUSH => {
-            call(EeUiManagerCall::Push, a as isize);
+            if let Some(m) = direct::manager(manager()) {
+                m.push(a as direct::Cpp);
+            }
             0
         }
         EE_SCREENS_UG_OP_COPY_LOCK => {

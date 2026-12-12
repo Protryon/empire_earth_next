@@ -221,7 +221,7 @@ pub fn manager_call_f(manager: Cpp, call: EeUiManagerCall, a: isize, b: isize, c
 
 /// The manager's `GetFormByID(id)`.
 pub fn form_by_id(manager: Cpp, id: u32) -> Cpp {
-    manager_call(manager, EeUiManagerCall::FormById, id as isize, 0, 0) as Cpp
+    self::manager(manager).map_or(core::ptr::null_mut(), |m| m.form_by_id(id))
 }
 
 /// The manager's `GetCurrentForm()`, or null if the stack is empty.

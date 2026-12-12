@@ -251,13 +251,17 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         EE_SCREENS_OP_PUSH => {
             if !crate::iced_ui::nav_push(a) {
                 let m = mgr(form);
-                direct::manager_call(m, EeUiManagerCall::Push, direct::form_by_id(m, a as u32) as isize, 0, 0);
+                if let Some(m) = direct::manager(m) {
+                    m.push(m.form_by_id(a));
+                }
             }
             0
         }
         EE_SCREENS_OP_POP => {
             if !crate::iced_ui::nav_pop() {
-                direct::manager_call(mgr(form), EeUiManagerCall::Pop, 0, 0, 0);
+                if let Some(m) = direct::manager(mgr(form)) {
+                    m.pop();
+                }
             }
             0
         }
@@ -266,12 +270,18 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             if crate::iced_ui::nav_pop_swapped() {
                 // the top screen of all was a model-backed one: it goes, and `a` comes over the toolkit's top
                 if !crate::iced_ui::nav_push(a) {
-                    direct::manager_call(m, EeUiManagerCall::Push, direct::form_by_id(m, a as u32) as isize, 0, 0);
+                    if let Some(m) = direct::manager(m) {
+                        m.push(m.form_by_id(a));
+                    }
                 }
             } else if crate::iced_ui::creates_toolkit_form(a) {
-                direct::manager_call(m, EeUiManagerCall::SwapForm, direct::form_by_id(m, a as u32) as isize, 0, 0);
+                if let Some(m) = direct::manager(m) {
+                    m.swap(m.form_by_id(a));
+                }
             } else {
-                direct::manager_call(m, EeUiManagerCall::Pop, 0, 0, 0);
+                if let Some(m) = direct::manager(m) {
+                    m.pop();
+                }
                 crate::iced_ui::nav_push(a);
             }
             0
@@ -283,8 +293,8 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
             None if !crate::iced_ui::creates_toolkit_form(a) => 0,
             None => {
                 let m = mgr(form);
-                let current = direct::manager_call(m, EeUiManagerCall::CurrentForm, 0, 0, 0);
-                (current == direct::form_by_id(m, a as u32) as isize) as u32
+                let current = direct::manager_current_form(m);
+                (current == direct::form_by_id(m, a)) as u32
             }
         },
         // ---- the form's

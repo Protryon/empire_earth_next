@@ -155,7 +155,7 @@ fn user_interface() -> *mut c_void {
 /// `gUIManager->GetMainGameForm()`.
 fn main_game_form() -> *mut c_void {
     let m = get!(gUIManager);
-    direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::FormById, 0x64, 0, 0) as *mut c_void
+    direct::form_by_id(m, 0x64)
 }
 
 /// The trigger tab family's statements (were `ee_screenscpp_seetx` cases: p0 and p1 the objects, p2 the out word);
