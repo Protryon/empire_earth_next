@@ -67,7 +67,7 @@ fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isi
         }
         92 => {
             if let Some(k) = keys[b as usize].as_ref() {
-                k.set_form(a as *mut c_void);
+                k.set_form(a as usize);
             }
         }
         99 => return digest(keys),
@@ -94,7 +94,7 @@ thread_local! {
 
 const ZERO: &str = "00000000 00000000 00000000 00000000";
 
-fn host_current(_: *mut c_void, op: Op, a: isize, b: isize) -> isize {
+fn host_current(_: HotKey, op: Op, a: isize, b: isize) -> isize {
     WORLD.with_borrow_mut(|world| match op {
         Op::HkEventCall | Op::HkProcess => {
             world.trace.push_back(format!("op {} {a} {b} 0 0 {ZERO}", op as u32));
@@ -124,7 +124,7 @@ fn replay(golden: &str) -> usize {
             "new" => keys[0] = Some(EeUiHotKey::new_detached(host_current)),
             "copy" => {
                 let src = keys[0].as_ref().expect("source hotkey");
-                keys[1] = Some(EeUiHotKey::copy_detached(host_current, src, number(1) as *mut c_void));
+                keys[1] = Some(EeUiHotKey::copy_detached(host_current, src, number(1) as usize));
             }
             "free" => {
                 // Release the events, retaining both snapshots for the next digest as the driver did.
@@ -185,7 +185,7 @@ fn database_slots_and_copies_have_separate_lifetimes() {
             assert_eq!(self.0, 3);
         }
     }
-    fn keyboard(_: *mut c_void, op: Op, a: isize, _: isize) -> isize {
+    fn keyboard(_: HotKey, op: Op, a: isize, _: isize) -> isize {
         match op {
             Op::HkEntity => a + 1000,
             Op::HkModifierState => 1,
@@ -197,18 +197,18 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     assert!(table().is_empty());
     assert_eq!(create_all(&mut File(0), keyboard), 0);
     assert_eq!(table().len(), 3);
-    assert_ne!(table()[0], 0, "slot zero is populated but reserved");
+    assert_ne!(table()[0], HotKey::default(), "slot zero is populated but reserved");
     for i in [-1, 0, 2, 3, i32::MAX] {
-        assert!(database_key(i).is_null());
+        assert_eq!(database_key(i), HotKey::default());
     }
     let key = database_key(1);
     let src = hotkey(key).unwrap();
-    assert_eq!(src.key() as usize, 1037);
-    assert_eq!(src.modifier(0) as usize, 1042);
+    assert_eq!(src.key(), 1037);
+    assert_eq!(src.modifier(0), 1042);
     assert_eq!(src.key_count(), 2);
-    let copy = EeUiHotKey::create_copy(keyboard, &src, core::ptr::null_mut());
+    let copy = EeUiHotKey::create_copy(keyboard, &src, 0);
     delete_all();
-    assert!(database_key(1).is_null());
+    assert_eq!(database_key(1), HotKey::default());
     assert!(hotkey(key).is_none());
     assert_eq!(hotkey(copy).unwrap().key_count(), 2);
     EeUiHotKey::destroy(copy);
@@ -217,16 +217,16 @@ fn database_slots_and_copies_have_separate_lifetimes() {
 
 #[test]
 fn release_callbacks_see_the_handle_already_removed() {
-    fn host(key: *mut c_void, op: Op, _: isize, call: isize) -> isize {
+    fn host(key: HotKey, op: Op, _: isize, call: isize) -> isize {
         assert_eq!(op, Op::HkEventCall);
         let releasing = call == EventCall::Uninitialize as isize || call == EventCall::Dereference as isize;
         assert_eq!(hotkey(key).is_none(), releasing);
         0
     }
     let key = EeUiHotKey::create(host);
-    let event = core::ptr::dangling_mut();
+    let event = 1;
     let live = hotkey(key).unwrap();
     live.set_event(HotKeyEvent::JustPressed, event);
     EeUiHotKey::destroy(key);
-    assert!(live.event(HotKeyEvent::JustPressed).is_null());
+    assert_eq!(live.event(HotKeyEvent::JustPressed), 0);
 }

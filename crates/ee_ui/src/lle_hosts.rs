@@ -564,7 +564,7 @@ fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f
 
 /// Connect a shortcut to the live keyboard and the form's event targets.
 #[cfg(not(test))]
-pub(crate) fn ee_ui_hotkey_host(o: *mut c_void, op: crate::hotkeyobj::HotKeyOp, a: isize, b: isize) -> isize {
+pub(crate) fn ee_ui_hotkey_host(o: crate::hotkey::HotKey, op: crate::hotkeyobj::HotKeyOp, a: isize, b: isize) -> isize {
     use crate::hotkeyobj::HotKeyOp::*;
     let call = match op {
         HkValue => input::entity_value,
@@ -579,7 +579,7 @@ pub(crate) fn ee_ui_hotkey_host(o: *mut c_void, op: crate::hotkeyobj::HotKeyOp, 
         HkEntityResult => hotkey_entity_result,
         HkEventCall => hotkey_event_call,
     };
-    call(o, a, b, 0, 0, &mut [0.0; 4])
+    call(core::ptr::without_provenance_mut(o.0), a, b, 0, 0, &mut [0.0; 4])
 }
 
 /// The hot keys' `HkEntity`: the keyboard's entity of key `a` (`a` itself when there is none, the original's

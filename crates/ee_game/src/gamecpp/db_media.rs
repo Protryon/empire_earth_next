@@ -1049,7 +1049,7 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
 
 /// EEButtonObject::GetHotKey (and the node's): the hot key of an index (its `UIHotKey*`), NULL out of range.
 pub fn ee_gamecpp_db_hot_key(index: i32) -> *mut c_void {
-    ee_base::input::hotkeyobj::database_key(index)
+    core::ptr::without_provenance_mut(ee_base::input::hotkeyobj::database_key(index).0)
 }
 
 // ---- the animal types
