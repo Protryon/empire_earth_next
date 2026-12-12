@@ -118,6 +118,16 @@ of seed 2 checksums between `ee-sim` and `ee-aoc --sim`. The latter also
 loaded a save created by the former. A two-game batch completed in one
 process. The editor replay matched all 9,358 retained Linux lines.
 
+At `0988b9297`, both normal and test-profile Linux releases built. The
+workspace gate passed 7,297 tests with 8 ignored, strict Clippy and
+rustfmt. All 20 platform tests also passed with both displays unset.
+The native input probe, 120-second gameplay tour, AI match and two-process
+LAN game passed. The LAN host reached physics tick 2,662 and the joiner
+reached 2,669. Seed 2 matched all 106 available C++ simulation digests.
+Four streams had no reference. The repository unsafe census passed its
+ratchet at 4,598 occurrences. See [the game breakdown](ee-game-unsafe.md)
+for the Linux compiler counts.
+
 ### Coverage limits
 
 Windows Rust metadata checks covered the game library and binaries in
