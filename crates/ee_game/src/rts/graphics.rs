@@ -428,6 +428,7 @@ pub fn main_start<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphic
 pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) -> bool {
     let f = gf(c, graphics);
     if vol_read(&f.mIsQuitting) {
+        crate::iced_ui::release_graphics_runtime();
         p.event_set(f.mThreadDone.cast());
         return false;
     }

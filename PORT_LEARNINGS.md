@@ -47748,3 +47748,11 @@ Cancel in slot 3. Posting 0x419 with that target pops one box and leaves the und
 Capture the save screen instance, list control, source and filename when asking. On Yes, check that the
 original list still contains the file before touching disk. Release the mailbox for I/O and look up the row
 again by name after success. The selected row and even the top screen can change before the answer runs.
+
+## The iced overlay must drop before graphics-thread exit (2026-12-12)
+
+The Linux debug game could pass the fixture's menu assertions, then panic on SIGTERM. The destructor of the
+thread-local iced runtime dropped a wgpu buffer after wgpu's lock-tracking thread local had already gone away.
+The stack included `LockTrace::enter`, `Buffer::unmap_inner` and the iced overlay. Release the runtime on the
+graphics thread before signalling `mThreadDone`. A menu-only Xvfb run reproduced the panic before this change
+and completed without it afterwards. Inspect game.log after the fixture stops the game, even for a PASS.

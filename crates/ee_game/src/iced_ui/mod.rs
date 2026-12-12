@@ -70,6 +70,7 @@ pub(crate) use mailbox::{clear_hud_box_visuals, record_hud_attr_icon, record_hud
 #[cfg(not(test))]
 pub(crate) use mailbox::{clear_hud_icon_bar_snapshot, set_hud_icon_bar_snapshot};
 pub use runtime::draw_frame;
+pub(crate) use runtime::release_graphics_runtime;
 
 use std::collections::BTreeSet;
 

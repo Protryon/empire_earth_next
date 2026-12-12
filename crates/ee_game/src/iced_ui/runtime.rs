@@ -1002,6 +1002,12 @@ thread_local! {
     static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
 }
 
+/// Drop the overlay while the graphics thread can still use wgpu's thread-local lock tracking.
+/// Waiting for TLS destruction lets wgpu's own state disappear before the overlay's buffers.
+pub(crate) fn release_graphics_runtime() {
+    drop(RUNTIME.take());
+}
+
 /// The top screen's clipboard on the graphics thread: what the UI thread read for a paste, and what the screen
 /// copied (handed back to the UI thread, which owns the platform's clipboard).
 #[derive(Default)]
@@ -1408,4 +1414,13 @@ pub fn draw_frame() {
             }
         });
     });
+}
+
+#[test]
+fn graphics_shutdown_clears_the_runtime_even_if_called_twice() {
+    RUNTIME.set(Some(Runtime::new()));
+    release_graphics_runtime();
+    RUNTIME.with_borrow(|slot| assert!(slot.is_none()));
+    release_graphics_runtime();
+    RUNTIME.with_borrow(|slot| assert!(slot.is_none()));
 }
