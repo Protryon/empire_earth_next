@@ -456,17 +456,24 @@ const PLAYER_LIST_ENTRIES: [(u32, i64); 7] =
 const PLAYER_LIST_PLAYERS: u32 = 0x80;
 const IDS_TRIGGER_PLAYER: i64 = 29_057;
 
-impl PlayerCombo {
+/// Player selection and display order shared by the object model and the remaining player combos.
+#[derive(Clone, Copy)]
+pub(crate) struct PlayerList {
+    pub flags: u32,
+    pub count: u32,
+}
+
+impl PlayerList {
     /// `GetSelectedPlayer`: the player of selection line `selection`.
-    fn player_of(&self, selection: u32) -> u32 {
-        let flags = self.flags.get();
+    pub fn player_of(&self, selection: u32) -> u32 {
+        let flags = self.flags;
         let mut index = 0u32;
         let mut player = 0u32;
         if selection != u32::MAX {
             let mut b = 1u32;
             while b <= 0x80 {
                 if flags & b != 0 {
-                    if b == 0x80 && selection < self.count.get().wrapping_add(index) {
+                    if b == 0x80 && selection < self.count.wrapping_add(index) {
                         player = player.wrapping_add(selection.wrapping_sub(index));
                         break;
                     }
@@ -482,8 +489,8 @@ impl PlayerCombo {
         player
     }
     /// `SetSelectedPlayer`: the line of player `player`.
-    fn line_of(&self, player: u32) -> u32 {
-        let flags = self.flags.get();
+    pub fn line_of(&self, player: u32) -> u32 {
+        let flags = self.flags;
         let mut selection = 0u32;
         let mut p = 0u32;
         let mut b = 1u32;
@@ -492,7 +499,7 @@ impl PlayerCombo {
                 break;
             }
             if flags & b != 0 {
-                if b == 0x80 && selection < self.count.get().wrapping_add(p) {
+                if b == 0x80 && selection < self.count.wrapping_add(p) {
                     selection = selection.wrapping_sub(7).wrapping_add(player);
                     break;
                 }
@@ -506,6 +513,31 @@ impl PlayerCombo {
         }
         selection
     }
+
+    pub fn len(self) -> u32 {
+        (self.flags & 0x7f).count_ones() + if self.flags & PLAYER_LIST_PLAYERS != 0 { self.count } else { 0 }
+    }
+
+    pub fn label(self, line: u32, mut string: impl FnMut(u32) -> Vec<u8>) -> Vec<u8> {
+        use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+        if line >= self.len() {
+            return Vec::new();
+        }
+        let player = self.player_of(line);
+        if let Some((_, id)) = PLAYER_LIST_ENTRIES.get(player as usize) {
+            string(*id as u32)
+        } else {
+            let format = string(IDS_TRIGGER_PLAYER as u32);
+            c_format(&format, &[EeScreensSeltArg::Number((player - 6) as i64)])
+        }
+    }
+}
+
+impl PlayerCombo {
+    fn choices(&self) -> PlayerList {
+        PlayerList { flags: self.flags.get(), count: self.count.get() }
+    }
+
     /// `FillList`.
     fn fill(&self, c: &Ctx) {
         let flags = self.flags.get();
@@ -538,10 +570,10 @@ impl Kind for PlayerCombo {
     fn op(&self, c: &Ctx, op: u32, a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
         match op {
             EE_SCREENS_SKOP_SELECTED_PLAYER => {
-                i64::from(self.player_of(c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0) as u32))
+                i64::from(self.choices().player_of(c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0) as u32))
             }
             EE_SCREENS_SKOP_SET_SELECTED_PLAYER => {
-                c.call(EE_SCREENS_SH_SET_SELECTION, i64::from(self.line_of(a as u32)), 0);
+                c.call(EE_SCREENS_SH_SET_SELECTION, i64::from(self.choices().line_of(a as u32)), 0);
                 0
             }
             EE_SCREENS_SKOP_SET_FLAGS => {
