@@ -55,7 +55,7 @@ fn editor_size() -> (f32, f32) {
 fn read_help_popup() -> Option<editor_subscreens::help::HelpPopup> {
     use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
     use crate::screens::editor_form_ffi;
-    use ee_base::plat_ui::label_fit::{help_popup_location, location_rects, TEXT_LABEL_MARGIN};
+    use ee_base::plat_ui::label_fit::{fit_block, help_popup_location, location_rects};
     use ee_base::plat_ui::rect::{UiPoint, UiRect};
 
     let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
@@ -72,18 +72,15 @@ fn read_help_popup() -> Option<editor_subscreens::help::HelpPopup> {
         let font = ToolkitFont::new(font.face, font.px, font.bold)?;
         let (_, text_rect) = location_rects(UiRect::new(0.0, 0.0, 399.0, 399.0), 0, false);
         let lines = font.wrap(&help.text, text_rect.width());
-        let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
+        let width = lines.iter().map(|line| font.measure(line)).max()?;
         let height = font.line_height() * lines.len() as i32;
+        let label = fit_block(UiPoint::default(), width as f32, height as f32);
         let [x, y] = help.pointer;
-        let at = help_popup_location(
-            UiPoint { x: x as f32, y: y as f32 },
-            UiRect::new(0.0, 0.0, width as f32, height as f32),
-            editor_form_ffi::editor_bounds()?,
-        );
+        let at = help_popup_location(UiPoint { x: x as f32, y: y as f32 }, label, editor_form_ffi::editor_bounds()?);
         let (x, y) = (at.x as i32, at.y as i32);
         editor_form_ffi::update_model(form, |state| {
             if state.help == help {
-                help.rect = [x, y, x + width, y + height];
+                help.rect = [x, y, x + label.width() as i32, y + label.height() as i32];
                 help.lines = lines;
                 help.visible = true;
                 state.help = help.clone();

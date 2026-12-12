@@ -1919,7 +1919,7 @@ pub(crate) fn fits_text(index: u32) -> bool {
     matches!(index, CTL_HELP_INFO..=23 | CTL_GAME_CLOCK)
 }
 
-/// Size the font from the original row and then fit the text, as label_fit::compute_rect does.
+/// Size the font from the original row and then fit the text, as label_fit::fit_line does.
 /// MainGame's SetHelpTextPopupLocation leaves the help strip on its database row.
 fn fitted_label(
     fonts: &FontCache,
@@ -1933,16 +1933,15 @@ fn fitted_label(
     // lower and right edges (controls_table::font_rect) before computing the size.
     let rect = Rectangle { x: left, y: top, width: right - left + 2.0, height: bottom - top + 2.0 };
     let font = fonts.control(def.font?, rect, def.border_width, size.1 + 1.0, designed_height)?;
-    let height = font.line_height() as f32;
-    let top = top + (bottom - top - height) * 0.5;
-    let width = font.measure(text) as f32;
-    let left = match def.align {
-        TextAlign::Left => left,
-        TextAlign::Center => left + (right - left - width) * 0.5,
-        TextAlign::Right => right - width,
+    use ee_base::plat_ui::label_fit::{fit_line, Align};
+    let align = match def.align {
+        TextAlign::Left => Align::Left,
+        TextAlign::Center => Align::Center,
+        TextAlign::Right => Align::Right,
     };
-    let right = left + ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN + width;
-    Some([left.round(), top.round(), right.round(), (top + height).round()])
+    let row = ee_base::plat_ui::rect::UiRect::new(left, top, right, bottom);
+    let r = fit_line(row, align, font.measure(text) as f32, font.line_height() as f32);
+    Some([r.left, r.top, r.right, r.bottom])
 }
 
 fn rgba_color(c: [u8; 4]) -> Color {

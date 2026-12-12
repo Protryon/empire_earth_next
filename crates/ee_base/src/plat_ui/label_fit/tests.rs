@@ -138,52 +138,7 @@ impl L {
     }
 }
 
-impl LabelHost for L {
-    fn fit(&self) -> bool {
-        self.fit
-    }
-    fn label_type(&self) -> u32 {
-        self.label_type
-    }
-    fn alignment(&self) -> u32 {
-        self.align
-    }
-    fn original(&self) -> UiRect {
-        self.original
-    }
-    fn rect(&self) -> UiRect {
-        self.rect
-    }
-    fn lines(&self) -> usize {
-        self.lines.len()
-    }
-    fn displayed(&self) -> u32 {
-        self.displayed
-    }
-    fn measure(&mut self, i: usize) -> (f32, f32) {
-        (width_of(&self.lines[i], self.font), self.font as f32)
-    }
-    fn has_scroll_bar(&self) -> bool {
-        self.bar.is_some()
-    }
-    fn removed(&self) -> bool {
-        self.removed
-    }
-    fn set_removed(&mut self, removed: bool) {
-        self.removed = removed;
-    }
-    fn scroll_value(&mut self) -> i32 {
-        self.bar.unwrap().value
-    }
-    fn set_rectangle(&mut self, r: UiRect) {
-        self.set_rect(r);
-    }
-    fn set_dirty(&mut self) {
-        self.dirty = true;
-    }
-    fn set_bg_rectangle(&mut self, r: UiRect) {
-        self.bg = bg_of(r);
-    }
+impl L {
     fn set_range(&mut self, max: u32) {
         self.log.push(format!("  sb range 0 {max}"));
         let b = self.bar.as_mut().unwrap();
@@ -212,12 +167,59 @@ impl LabelHost for L {
         self.log.push("  sb color 3e800000 3f000000 3f400000".to_string());
         self.log.push("  sb opacity 3f000000".to_string());
     }
-    fn scroll_bar_rect(&self) -> UiRect {
-        self.sbr
+}
+
+/// Recreate the recorded widget state around the live geometry functions.
+fn compute_rect(label: &mut L) {
+    if !label.fit {
+        return;
     }
-    fn scroll_bar_control_rect(&self) -> UiRect {
-        self.bar.unwrap().rect
+    let height = label.font as f32;
+    let rect = if label.label_type == 0 && !label.lines.is_empty() {
+        let align = match label.align {
+            1 => Align::Center,
+            2 => Align::Right,
+            _ => Align::Left,
+        };
+        fit_line(label.original, align, width_of(&label.lines[0], label.font), height)
+    } else {
+        let visible = match label.bar.filter(|_| !label.removed) {
+            Some(bar) => {
+                let start = bar.value as usize;
+                &label.lines[start..start + label.displayed as usize]
+            }
+            None => &label.lines[..],
+        };
+        let width = visible.iter().map(|line| width_of(line, label.font)).fold(0.0, f32::max);
+        fit_block(label.original.top_left(), width, height * visible.len() as f32)
+    };
+    if rect != label.rect {
+        label.set_rect(rect);
     }
+}
+
+fn check_scroll_bar(label: &mut L) {
+    let lines = label.lines.len() as u32;
+    if lines > label.displayed {
+        let new = label.bar.is_none();
+        if new {
+            label.create_scroll_bar(label.sbr.bottom + 1.0 - label.sbr.top);
+        }
+        label.set_range(lines - label.displayed);
+        if new {
+            label.set_page_size(if label.displayed > 1 { label.displayed - 1 } else { label.displayed });
+            label.set_scroll_bar_colors();
+            let mut bg = label.rect;
+            bg.right = label.bar.unwrap().rect.left - 1.0;
+            label.bg = bg_of(bg);
+        }
+        label.removed = false;
+    } else if label.bar.is_some() && !label.removed {
+        label.removed = true;
+        label.dirty = true;
+        label.bg = bg_of(label.rect);
+    }
+    compute_rect(label);
 }
 
 #[test]

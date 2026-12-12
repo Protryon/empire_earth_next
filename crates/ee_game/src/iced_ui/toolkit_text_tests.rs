@@ -128,6 +128,17 @@ fn a_one_line_label_aligns_in_its_text_rectangle() {
 }
 
 #[test]
+fn fitted_labels_round_negative_half_pixels_toward_the_positive_edge() {
+    let font = plain14();
+    let width = font.measure("Model") as f32;
+    let height = font.line_height() as f32;
+    // Inclusive right and bottom edges leave the centred line half a pixel outside the row.
+    let row = Rectangle { width, height, ..LABEL };
+    let glyphs = label_line(&font, "Model", row, 0.0, Align::Center, true);
+    assert_eq!((glyphs[0].x, glyphs[0].baseline), (3.0, font.ascent() as f32));
+}
+
+#[test]
 fn a_button_centres_its_text_inside_the_border() {
     let f = plain14();
     let rect = Rectangle { x: 20.0, y: 730.0, width: 230.0, height: 31.0 };

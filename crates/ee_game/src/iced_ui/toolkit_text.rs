@@ -233,15 +233,8 @@ pub fn centered_label(font: &ToolkitFont, text: &str, rect: Rectangle) -> Vec<Pl
     label_line(font, text, rect, 0.0, Align::Center, false)
 }
 
-/// A label's text alignment (`mTextAlignment`: 0 left, 1 centred, any other right).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Align {
-    Left,
-    Center,
-    Right,
-}
+pub use ee_base::plat_ui::label_fit::Align;
 
-/// `UITextLabel`'s margin (`kTextLabelMargin`, `ee_ui::draw::TEXT_LABEL_MARGIN`).
 const LABEL_MARGIN: f32 = ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN;
 
 /// The toolkit's inclusive rectangle of an iced one (`UiRect`: `right - left` is a pixel less than the count).
@@ -261,7 +254,7 @@ fn line_at(font: &ToolkitFont, text: &str, x: f32, y: f32) -> Vec<PlacedGlyph> {
 /// its control rectangle `rect` (inclusive pixels): the text rectangle is the control's inset by the border and a
 /// pixel (`label_fit::location_rects`); the line is placed by `align` and centred vertically. A label fitted to its
 /// text (`mFitRectToText`) first takes its text's width plus the margin, placed by the alignment and rounded
-/// (`label_fit::compute_rect`), and keeps half the margin from its left or right edge.
+/// (`label_fit::fit_line`), and keeps half the margin from its left or right edge.
 pub fn label_line(
     font: &ToolkitFont,
     text: &str,
@@ -271,18 +264,14 @@ pub fn label_line(
     fit: bool,
 ) -> Vec<PlacedGlyph> {
     let (w, h) = (font.measure(text) as f32, font.line_height() as f32);
-    let (mut left, mut top, mut right, mut bottom) = ui_rect(rect);
-    if fit {
-        match align {
-            Align::Center => left = (right - left) * 0.5 + left - w * 0.5,
-            Align::Right => left = right - w,
-            Align::Left => {}
-        }
-        top = (bottom - top) * 0.5 + top - h * 0.5;
-        right = left + LABEL_MARGIN + w;
-        bottom = top + h;
-        (left, top, right, bottom) = (left.round(), top.round(), right.round(), bottom.round());
-    }
+    let (left, top, right, bottom) = ui_rect(rect);
+    let (left, top, right, bottom) = if fit {
+        let row = ee_base::plat_ui::rect::UiRect::new(left, top, right, bottom);
+        let r = ee_base::plat_ui::label_fit::fit_line(row, align, w, h);
+        (r.left, r.top, r.right, r.bottom)
+    } else {
+        (left, top, right, bottom)
+    };
     let inset = border + 1.0;
     let (tl, tt, tr, tb) = (left + inset, top + inset, right - inset, bottom - inset);
     let half_margin = if fit { LABEL_MARGIN * 0.5 } else { 0.0 };
