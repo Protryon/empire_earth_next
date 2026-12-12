@@ -451,7 +451,7 @@ pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::wor
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
             editor.copy_data(&mut Host);
-            super::editor_sefmx_direct::copy_data(core::ptr::with_exposed_provenance_mut(world.address())) as isize
+            super::editor_sefmx_direct::copy_data(world) as isize
         }),
     }
 }
