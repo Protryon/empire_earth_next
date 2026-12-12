@@ -849,11 +849,6 @@ shims! {
     fn mf_lasso_new(rec: usize) = ui14a_direct::mf_lasso_new;
     fn mf_build_new(rec: usize) = ui14a_direct::mf_build_new;
     fn mf_calamity_new(rec: usize) = ui14a_direct::mf_calamity_new;
-    fn mf_wheel_zoom_new(rec: usize, code: u32) = ui15a_direct::mf_wheel_zoom_new;
-    fn mf_set_wheel_event(rec: usize) = tk_direct::mf_set_wheel_event;
-    fn mf_grab_scroll_new(rec: usize, code: u32) = ui15a_direct::mf_grab_scroll_new;
-    fn mf_set_middle_pressed_event(rec: usize) = tk_direct::mf_set_middle_pressed_event;
-    fn mf_set_middle_unpressed_event(rec: usize) = tk_direct::mf_set_middle_unpressed_event;
     fn mf_add_hot_key(rec: usize, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, event1: usize, event2: usize, event3: usize, event4: usize, id: u32, flag: bool) = tk_direct::mf_add_hot_key;
     fn mf_unit_load(rec: usize, unit: u32) = ui15a_direct::mf_unit_load;
     fn mf_unit(rec: usize) -> usize = uit_direct::mf_unit;
@@ -1569,7 +1564,6 @@ shims! {
     fn mf_using_carbon() -> bool = uit_direct::mf_using_carbon;
     fn mf_media_get(rec: usize, media: i64) = ui14a_direct::mf_media_get;
     fn mf_has_media(rec: usize) -> bool = uit_direct::mf_has_media;
-    fn md_captured(rec: usize) -> bool = tk_direct::md_captured;
     fn md_point_reset() = obj_direct::md_point_reset;
     fn md_point(rec: usize, x: f32, y: f32) -> bool = ui15a_direct::md_point;
     fn md_point_x() -> f32 = obj_direct::md_point_x;
@@ -2241,9 +2235,7 @@ shims! {
     fn civc_civ_unchanged(civ: usize) -> bool = civ_direct::civc_civ_unchanged;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
-    fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
-    fn mfb_wheel_zoom_dereference(form: usize) = obj_direct::mfb_wheel_zoom_dereference;
     fn mfb_scroll_dereference(form: usize) = obj_direct::mfb_scroll_dereference;
     fn mfb_mouse_click_dereference(form: usize) = obj_direct::mfb_mouse_click_dereference;
     fn mfb_lasso_dereference(form: usize) = obj_direct::mfb_lasso_dereference;

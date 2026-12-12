@@ -196,8 +196,10 @@ pub const EE_SCREENS_MF_OP_MOUSE_TEST: u32 = 85;
 /// `mKeyboardModes[a]` = b (the keyboard mode: 2 the cinematic's, `EE_SCREENS_MF_KEYBOARD_CINEMATIC`; else none).
 pub const EE_SCREENS_MF_OP_KEYBOARD_TEST: u32 = 86;
 /// `mWheelZoom = EECreateScreenEvent(a)`; `SetMouseWheelMoveEvent(mWheelZoom)`.
+#[cfg(test)]
 pub const EE_SCREENS_MF_OP_WHEEL_ZOOM: u32 = 87;
 /// `mGrabScroll = EECreateGrabScroll(a)`; the middle button's pressed and unpressed event.
+#[cfg(test)]
 pub const EE_SCREENS_MF_OP_GRAB_SCROLL: u32 = 88;
 /// `AddHotKey`: a the key and three modifiers (16 bits each, low first), b the group (low 32 bits) and the always
 /// flag (bit 32), io.n[0] the just pressed (low) and pressed events, io.n[1] the just unpressed (low) and double
@@ -987,7 +989,10 @@ pub fn construct(h: &mut impl FormHost) {
     for (mode, test) in KEYBOARD_TESTS {
         h.ab(EE_SCREENS_MF_OP_KEYBOARD_TEST, mode, test);
     }
+    // Only the recorded constructor trace registers toolkit mouse events.
+    #[cfg(test)]
     h.a(EE_SCREENS_MF_OP_WHEEL_ZOOM, EE_SCREENS_CAM_WHEEL_ZOOM as i64);
+    #[cfg(test)]
     h.a(EE_SCREENS_MF_OP_GRAB_SCROLL, 0);
     for k in hot_keys() {
         add_hot_key(h, &k);

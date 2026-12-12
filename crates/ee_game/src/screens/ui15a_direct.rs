@@ -865,17 +865,6 @@ pub(crate) fn rc_start_editor(manager: usize) {
 
 // ---- Batch 2: hud_ctl, shell host cases, icon bar, shell/bars/sf shims
 
-/// `UIControl::SetRectangle(GERectangle(left, top, right, bottom))`.
-pub(crate) fn control_set_rect(ctl: Cpp, left: f32, top: f32, right: f32, bottom: f32) {
-    let fields = direct::fields(ctl);
-    if fields.is_null() {
-        return;
-    }
-    let mut f = [bottom, left, right, top];
-    // SAFETY: live control and its record
-    unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(fields, ctl, f.as_mut_ptr()) };
-}
-
 /// `gUserInterface->CloseForm(form)` (`Post(0x419, form)`).
 pub(crate) fn ui_close_form(form: Cpp) {
     ui_post(0x419, form as usize, 0);
@@ -1710,22 +1699,6 @@ pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, len
 pub(crate) fn mf_scroll_set_edges(call: usize, left: f32, top: f32, right: f32, bottom: f32) {
     let scroll = mf_objects(fc(call).o.mForm).mScroll as usize;
     ga_set_edges(scroll, left, top, right, bottom);
-}
-
-pub(crate) fn mf_wheel_zoom_new(call: usize, code: u32) {
-    let ev = crate::screens::cpp_direct::screen_event_new(code);
-    mf_objects(fc(call).o.mForm).mWheelZoom = ptr::<c_void>(ev as usize);
-}
-
-pub(crate) fn mf_grab_scroll_new(call: usize, code: u32) {
-    crate::screens::camera_ffi::ee_screens_camera_grab_reset(code);
-    let ev_code = if code != 0 {
-        crate::screens::camera::EE_SCREENS_CAM_GRAB_EDITOR
-    } else {
-        crate::screens::camera::EE_SCREENS_CAM_GRAB_MAIN
-    };
-    let ev = crate::screens::cpp_direct::screen_event_new(ev_code);
-    mf_objects(fc(call).o.mForm).mGrabScroll = ptr::<c_void>(ev as usize);
 }
 
 pub(crate) fn mf_unit_load(call: usize, unit: u32) {

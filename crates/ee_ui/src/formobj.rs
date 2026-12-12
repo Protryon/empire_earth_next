@@ -1005,6 +1005,11 @@ impl EeUiForm {
         keys.copy_from_slice(&sorted);
     }
 
+    /// The HUD has hot keys but no toolkit keyboard focus or tab stops.
+    pub fn fire_hot_keys(&self) -> bool {
+        hotkey::fire_hot_keys(&mut Life(self))
+    }
+
     pub fn add_hot_key(&self, source: isize, group: u32) {
         let k = self.op(Op::FormHotKeyCopy, source, 0);
         let mut keys = self.with(|s| {

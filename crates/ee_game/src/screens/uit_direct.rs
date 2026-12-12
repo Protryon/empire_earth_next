@@ -32,10 +32,6 @@ fn form_by_id(id: u32) -> Cpp {
 pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
     form_mouse(form)
 }
-/// `control->GetForm()` for the other direct modules.
-pub(crate) fn sh_control_form(c: usize) -> Cpp {
-    ctl_form(c)
-}
 /// The control's form (`GetForm()`), NULL for an unknown control.
 fn ctl_form(c: usize) -> Cpp {
     direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut())

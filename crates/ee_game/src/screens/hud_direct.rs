@@ -251,8 +251,9 @@ pub(crate) unsafe fn main_form(
             0
         }
         // ---- the form
-        EE_SCREENS_MF_OP_MOUSE_CAPTURED if crate::iced_ui::hud_model::world_capture() => 1,
-        EE_SCREENS_MF_OP_MOUSE_CAPTURED => (direct::form_call(form, EeUiFormCall::MouseCaptured, 0, 0) != 0) as i64,
+        EE_SCREENS_MF_OP_MOUSE_CAPTURED | crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_CAPTURED => {
+            i64::from(crate::iced_ui::hud_model::world_capture())
+        }
         EE_SCREENS_MF_OP_ADD_DIRTY => {
             // io.f is (left, top, right, bottom); the manager's call takes a GERectangle's order (bottom, left,
             // right, top: UIManager.cpp's UIManagerPutRect)
@@ -302,6 +303,17 @@ pub(crate) unsafe fn main_form(
             }
             0
         }
+        #[cfg(not(test))]
+        EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE => {
+            crate::screens::camera_ffi::hud_pointer();
+            0
+        }
+        EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
+            if let Some(form) = direct::form(form) {
+                form.fire_hot_keys();
+            }
+            0
+        }
         EE_SCREENS_MF_OP_BASE => {
             #[cfg(not(test))]
             if matches!(a, EE_SCREENS_MF_BASE_CLOSE | EE_SCREENS_MF_BASE_DEACTIVATE) {
@@ -313,17 +325,10 @@ pub(crate) unsafe fn main_form(
                 EE_SCREENS_MF_BASE_DEACTIVATE => EeUiFormCall::Deactivate,
                 EE_SCREENS_MF_BASE_OPEN => EeUiFormCall::Open,
                 EE_SCREENS_MF_BASE_CLOSE => EeUiFormCall::Close,
-                EE_SCREENS_MF_BASE_UPDATE_MOUSE => EeUiFormCall::UpdateMouse,
-                EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => EeUiFormCall::UpdateKeyboard,
                 _ => return None,
             };
-            let r = direct::form_call(form, call, 0, 0) as i32 as i64;
-            // the four void members answer 0
-            if (EE_SCREENS_MF_BASE_ACTIVATE..=EE_SCREENS_MF_BASE_CLOSE).contains(&a) {
-                0
-            } else {
-                r
-            }
+            direct::form_call(form, call, 0, 0);
+            0
         }
         _ => return None,
     })

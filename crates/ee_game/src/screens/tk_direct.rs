@@ -417,35 +417,10 @@ pub(crate) fn mf_tooltip_shadow(rec: usize) -> bool {
 pub(crate) fn mf_set_tooltip_shadow(rec: usize, value: bool) {
     form_call(rec, F::SetDrawToolTipShadow, value as isize, 0);
 }
-pub(crate) fn md_captured(rec: usize) -> bool {
-    form_call(rec, F::MouseCaptured, 0, 0) != 0
-}
 /// `GetEntityGroup(group)->GetIsEnabled()`.
 pub(crate) fn md_entity_enabled(rec: usize, group: i64) -> bool {
     let g = form_call(rec, F::EntityGroup, group as u32 as isize, 0) as Cpp;
     direct::group_call(g, ee_ui::groupobj::EeUiEntityGroupCall::IsEnabled, 0) != 0
-}
-/// The form's mouse event `which` set to its record's event (`SetMouseWheelMoveEvent(mWheelZoom)`, the middle
-/// button's pressed and unpressed `mGrabScroll`).
-fn set_form_event(rec: usize, which: isize, grab: bool) {
-    let form = rec_form(rec) as usize;
-    let event = with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| {
-        if grab {
-            r.mGrabScroll
-        } else {
-            r.mWheelZoom
-        }
-    });
-    form_call(rec, F::SetEvent, which, event as isize);
-}
-pub(crate) fn mf_set_wheel_event(rec: usize) {
-    set_form_event(rec, 12, false);
-}
-pub(crate) fn mf_set_middle_pressed_event(rec: usize) {
-    set_form_event(rec, 5, true);
-}
-pub(crate) fn mf_set_middle_unpressed_event(rec: usize) {
-    set_form_event(rec, 6, true);
 }
 /// `AddHotKey(key, modifiers, the four events, group, always fire)`.
 #[allow(clippy::too_many_arguments)]

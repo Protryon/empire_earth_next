@@ -291,17 +291,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             }
             0
         }
-        EE_SCREENS_MF_OP_WHEEL_ZOOM => {
-            c.mf_wheel_zoom_new(rec, a as u32);
-            c.mf_set_wheel_event(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_GRAB_SCROLL => {
-            c.mf_grab_scroll_new(rec, a as u32);
-            c.mf_set_middle_pressed_event(rec);
-            c.mf_set_middle_unpressed_event(rec);
-            0
-        }
         EE_SCREENS_MF_OP_ADD_HOT_KEY => {
             let mut events = [0usize; 4];
             for (i, e) in events.iter_mut().enumerate() {
@@ -621,7 +610,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         // the mouse modes' (mouse_modes.rs): the picked unit, the first selected unit and the pointed tile held in
         // the call; io.f[0..2] the mouse location where an op takes one
-        EE_SCREENS_MF_OP_MD_CAPTURED => c.md_captured(rec) as i64,
         EE_SCREENS_MF_OP_MD_POINTER => {
             c.sc_mg_pointer(a as i32);
             0

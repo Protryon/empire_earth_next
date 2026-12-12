@@ -126,6 +126,7 @@ pub fn ee_screens_main_form_show_information(call: *mut c_void) {
 
 /// `EEUIFMainGame`'s constructor after `UIForm`'s, over the host's call record (it reads no control).
 pub fn ee_screens_main_form_construct(call: *mut c_void) {
+    crate::screens::camera_ffi::ee_screens_camera_grab_reset(0);
     main_form::construct(&mut Host(call));
 }
 

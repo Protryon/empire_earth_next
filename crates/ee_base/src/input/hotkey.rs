@@ -148,36 +148,43 @@ pub trait KeyboardHost {
     fn tab_stop_update(&mut self) -> i32;
 }
 
+/// Run the highest-priority enabled group that fires. An always-fire binding
+/// can still run after a normal binding. Only a normal binding consumes the key.
+pub fn fire_hot_keys(h: &mut impl KeyboardHost) -> bool {
+    let mut fired = false;
+    let n = h.groups();
+    let mut group_fired = vec![false; n];
+    let mut skip = false;
+    for i in (0..n).rev() {
+        group_fired[i] = false;
+        // the C++ compares with the list's size as it is now
+        skip = i != h.groups().wrapping_sub(1) && (skip || group_fired.get(i + 1).copied().unwrap_or(false));
+        let mut j = h.hot_keys(i);
+        while j > 0 && !skip {
+            j -= 1;
+            let k = h.hot_key(i, j);
+            if (fired && !h.always_fire(k)) || !h.fire(k) {
+                continue;
+            }
+            group_fired[i] = true;
+            if !h.always_fire(k) {
+                fired = true;
+            }
+        }
+    }
+
+    fired
+}
+
 /// `UIForm::UpdateKeyboard`: unless an IME control holds the keyboard, the hot keys fire, the highest group first
 /// (a group is skipped once a group above it fired; after one key that is not always-fire fires, only always-fire
 /// keys are tried), then Tab and Shift+Tab move the tab stop; unhandled, the keyboard goes to the capturing control
 /// or, with tabbing, to the tab stop -> its result.
 pub fn update_keyboard(h: &mut impl KeyboardHost) -> i32 {
     let mut result = 0;
-    let mut fired = false;
     let mut handled = false;
     if !h.captured() || !h.captured_ime_enabled() {
-        let n = h.groups();
-        let mut group_fired = vec![false; n];
-        let mut skip = false;
-        for i in (0..n).rev() {
-            group_fired[i] = false;
-            // the C++ compares with the list's size as it is now
-            skip = i != h.groups().wrapping_sub(1) && (skip || group_fired.get(i + 1).copied().unwrap_or(false));
-            let mut j = h.hot_keys(i);
-            while j > 0 && !skip {
-                j -= 1;
-                let k = h.hot_key(i, j);
-                if (fired && !h.always_fire(k)) || !h.fire(k) {
-                    continue;
-                }
-                group_fired[i] = true;
-                if !h.always_fire(k) {
-                    fired = true;
-                }
-            }
-        }
-        if fired {
+        if fire_hot_keys(h) {
             handled = true;
         } else if h.tabbing() {
             if h.tab_just_pressed() && h.shift_value() != 0 {
