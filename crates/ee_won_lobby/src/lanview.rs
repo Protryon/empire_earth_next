@@ -781,7 +781,9 @@ pub fn internet_join_room(id: RoomId, name: &str) {
         return;
     }
     let group = modelobj::call(current, MC::ServerGroup, group_id as isize, 0, 0);
-    if chat_room(id, group).is_some_and(|room| room.id == id && room.name == name) {
+    if chat_room(id, group)
+        .is_some_and(|room| room.id == id && room.name == name && (room.capacity == 0 || room.users < room.capacity))
+    {
         route.join_selected_room(current, group_id);
     }
 }
@@ -945,14 +947,17 @@ pub struct Moderation {
 }
 
 /// Only resolve the selected player on the lobby thread. The list may have changed since the click.
-pub fn internet_player_action(id: ClientId, name: &str, action: InternetPlayerAction) {
+pub fn internet_player_action(id: ClientId, name: &str, user_id: u32, action: InternetPlayerAction) {
     let Some(route) = internet_route() else { return };
     let list = route.call(crate::routelogic::EeWonRouteLogicCall::ClientList, 0, 0);
     if list == 0 {
         return;
     }
     let client = modelobj::call(list, MC::ListFind, id.0 as isize, 0, 0);
-    if client != 0 && modelobj::text(client, ModelText::ClientName).to_string() == name {
+    if client != 0
+        && modelobj::get(client, MF::ClientWonUserId) as u32 == user_id
+        && modelobj::text(client, ModelText::ClientName).to_string() == name
+    {
         route.selected_player_action(client, action);
     }
 }
