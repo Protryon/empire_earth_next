@@ -492,11 +492,21 @@ def pause_scenario(g):
     press(g, None, PAUSE, 'play_scenario', (SCENARIO_LOAD,), 'in-game scenario picker')
     picker = g.wait(lambda s: s.get('iced_top_form') == SCENARIO_LOAD, 'iced scenario picker', 30)
     press(g, None, SCENARIO_LOAD, 'cancel', (GAME,), 'back to gameplay from scenario picker')
-    g.wait(lambda s: s.get('iced_top_form') == GAME, 'HUD after scenario picker', 30)
+    hud = g.wait(lambda s: s.get('iced_top_form') == GAME, 'HUD after scenario picker', 30)['telemetry']
+    # Server pause requests arrive several communications ticks later. The client can still
+    # consume physics ticks already granted by the server, even while the game stays paused.
+    # Allow two four-tick deliveries, then require fresh server ticks and an unpaused client.
+    def resumed(state):
+        tel = state['telemetry']
+        return (tel.get('ct', 0) >= hud['ct'] + 8 and tel.get('paused') == 0
+                and tel.get('server_pt', -1) > hud['server_pt'])
+
+    resumed_at = g.wait(resumed, 'server unpaused and advancing after scenario picker', 30)['telemetry']
     after = fixture_driver.wait_running(g, before['world_players'])
-    if after['ticks'] <= before['ticks'] or after['map'] != before['map']:
+    if after.get('paused') != 0 or after['ticks'] <= before['ticks'] or after['map'] != before['map']:
         raise RuntimeError('scenario picker did not resume the original world')
-    return dict(picker_stack=picker['stack'], before=before['ticks'], after=after['ticks'])
+    return dict(picker_stack=picker['stack'], before=before['ticks'], after=after['ticks'],
+                cancel_ct=hud['ct'], resumed_ct=resumed_at['ct'], resumed_server_pt=resumed_at['server_pt'])
 
 
 def tour(g, a, summary):
