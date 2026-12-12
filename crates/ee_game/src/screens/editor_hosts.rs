@@ -48,8 +48,8 @@ pub(crate) fn seet_alignment_get(obj: usize) -> u32 {
 }
 
 thread_local! {
-    /// The effect/condition name lists (NAMES and sequences).
-    static NAMES: RefCell<[EeScenarioNames; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
+    /// Names read by the active effect selector.
+    static NAMES: RefCell<EeScenarioNames> = const { RefCell::new(Vec::new()) };
 }
 
 /// The area screen's kept point, its tile's coordinates, the screen line and its ground location (were the C++'s
@@ -67,17 +67,14 @@ thread_local! {
     static SEAR: RefCell<Sear> = RefCell::new(Sear::default());
 }
 
-/// The kept list `k`, borrowed for `f`.
-fn with_names<R>(k: usize, f: impl FnOnce(&mut EeScenarioNames) -> R) -> R {
-    NAMES.with(|n| f(&mut n.borrow_mut()[k]))
-}
-
-/// The kept list `k` filled from the scenario manager's names `which`.
-fn names_get(k: usize, which: u32) {
-    let mut v = with_names(k, core::mem::take);
+/// Keep the selected type's names for the following text reads.
+fn names_get(which: u32) -> i32 {
+    let mut names = Vec::new();
     let m = crate::screens::editor_trigx_ffi::scenario_manager();
-    ee_scenario_en_list_names(m, which, &mut v);
-    with_names(k, |n| *n = v);
+    ee_scenario_en_list_names(m, which, &mut names);
+    let count = names.len() as i32;
+    NAMES.set(names);
+    count
 }
 
 /// The `n` bytes at `p` up to a NUL (`UWideString(std::string(p, n).c_str())`).
@@ -333,25 +330,11 @@ fn minimap() -> *mut c_void {
 
 /// The trigger tab family's statements (`EE_SCREENS_SEETX_*`, 0..199).
 pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    let k = i[0] as usize;
     // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word or a buffer of i3
     // bytes where named
     unsafe {
         match op {
-            EE_SCREENS_SEETX_NAMES_CLEAR => with_names(k, |n| n.clear()),
-            EE_SCREENS_SEETX_NAMES_GET => names_get(k, i[1] as u32),
-            EE_SCREENS_SEETX_NAMES_COUNT => return with_names(k, |n| n.len() as i32),
-            EE_SCREENS_SEETX_NAMES_AT => {
-                let t = with_names(k, |n| n[i[1] as usize].clone());
-                return write(p[2], i[3], &t);
-            }
-            EE_SCREENS_SEETX_COMBO_APPEND_NAMES => {
-                let names = with_names(k, |n| n.clone());
-                crate::screens::editor_direct::combo_append_lines(p[0] as Cpp, &names);
-            }
-            EE_SCREENS_SEETX_EV_SCREEN => {
-                found(p[2], Ffi.screen_event_new(i[0] as u32));
-            }
+            EE_SCREENS_SEETX_NAMES_GET => return names_get(i[0] as u32),
             EE_SCREENS_SEETX_EV_OBJECTS => {
                 let e = crate::screens::editor_whole_ffi::ee_screens_see_new_objects(
                     i[0] as u32,
@@ -363,15 +346,6 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEETX_TRIGGER_CALL => {
                 calls::sets_call(trigger_tab(), i[0] as u32, 0);
-            }
-            EE_SCREENS_SEETX_SHELL_OP => {
-                return crate::screens::shells_ffi::ee_screens_shell_op_at(
-                    p[0] as *mut c_void,
-                    i[0] as u32,
-                    i[1] as u32 as i64,
-                    0,
-                    core::ptr::null_mut(),
-                ) as i32;
             }
             EE_SCREENS_SEETX_ALIGN_NOTE => seet_alignment_note(p[0], i[0] as u32),
             EE_SCREENS_SEETX_CALAMITY => {
@@ -428,7 +402,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
     unsafe {
         match op {
             EE_SCREENS_SEET_OP_NAME => {
-                let t = with_names(0, |n| n[i[2] as usize].clone());
+                let t = NAMES.with_borrow(|n| n[i[2] as usize].clone());
                 write(p[2], i[1], &t)
             }
             EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {

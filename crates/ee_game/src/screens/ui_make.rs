@@ -8,7 +8,6 @@ use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
 use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
-use ee_ui::comboobj::EeUiCombo;
 use ee_ui::control_make::{EeUiTableKind, EeUiTableMake};
 use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct;
@@ -19,7 +18,7 @@ use ee_ui::formobj::{
 use ee_ui::ids::UIControlType;
 use ee_ui::listobj::EeUiListKind;
 use ee_ui::lle_control::{free_box, RustControlHead};
-use ee_ui::lle_make::{init_head, init_lbstring_in_place, CppWideVec, RustLBString};
+use ee_ui::lle_make::{init_lbstring_in_place, CppWideVec, RustLBString};
 use ee_ui::managerobj::{ee_ui_manager_new, ManagerRef};
 use ee_ui::rect::UiRect;
 
@@ -28,7 +27,6 @@ use ee_ui::rect::UiRect;
 mod ui_sys {
 
     // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
-    pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;
     pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_destroy;
@@ -36,13 +34,10 @@ mod ui_sys {
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
 use ui_sys::{
-    ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host,
-    ee_ui_manager_start,
+    ee_ui_control_construct, ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start,
 };
 
-use crate::screens::editor_shells::{
-    COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO, LIST as SH_LIST,
-};
+use crate::screens::editor_shells::{CONTROL as SH_CONTROL, LIST as SH_LIST};
 use crate::screens::hud_fields::{EeScreensStatusBarFields, EeScreensUpgradeFields};
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
@@ -70,14 +65,6 @@ pub(crate) struct RustStatusBar {
 pub(crate) struct RustShellData {
     pub state: *mut EeScreensShell,
     pub over: u64,
-}
-
-/// Shell controls holding a typed `Arc<T>`.
-#[repr(C)]
-pub(crate) struct RustShellObj<T> {
-    pub head: RustControlHead,
-    pub rust: Option<std::sync::Arc<T>>,
-    pub shell: RustShellData,
 }
 
 /// `EEUIShellList`: `UILBString` + `EEUIShell`.
@@ -196,7 +183,6 @@ unsafe fn init_rust_control<T>(
 
 fn shell_control_kind(base: u32) -> EeUiControlKind {
     match base {
-        SH_COMBO => EeUiControlKind::ShellCombo,
         SH_LIST => EeUiControlKind::ShellList,
         _ => EeUiControlKind::ShellControl,
     }
@@ -218,7 +204,7 @@ unsafe fn finish_shell(head: *mut RustControlHead, shell: *mut RustShellData, ba
 }
 
 /// Replaces `ee_screenscpp_shell_new` (EEUIFScenarioEditor.cpp): allocates `EEUIShell*`
-/// control classes or toolkit combo boxes and lists directly in Rust.
+/// control classes or toolkit lists directly in Rust.
 ///
 /// # Safety
 /// `m` holds valid pointers for `base`; `lines` points to `line_count` live `UWideString`s (or is null).
@@ -236,38 +222,6 @@ pub(crate) unsafe fn make_shell(
     // SAFETY: every arm mirrors its C++ shell constructor's exact base-init sequence
     unsafe {
         match base {
-            SH_COMBO => {
-                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiCombo> {
-                    head: core::mem::zeroed(),
-                    rust: None,
-                    shell: core::mem::zeroed(),
-                }));
-                init_head::<RustShellObj<EeUiCombo>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeComboBox,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    0,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::ComboBox;
-                let vec = CppWideVec::from_raw(lines, line_count as usize);
-                (*ctl).rust = ee_ui_combo_construct(
-                    ctl.cast(),
-                    m.style as u32,
-                    core::ptr::from_ref(&vec).cast(),
-                    font,
-                    &rect,
-                    m.list_height as u32,
-                    m.max_chars as u32,
-                    m.border,
-                );
-                finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
-                ctl.cast()
-            }
             SH_LIST => {
                 let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellList>()));
                 let vec = CppWideVec::from_raw(lines, line_count as usize);
@@ -300,13 +254,6 @@ pub(crate) unsafe fn make_shell(
                 );
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
-            }
-            EE_SCREENS_SHELL_COMBO => {
-                let vec = CppWideVec::from_raw(lines, line_count as usize);
-                let mut m2 = *m;
-                m2.kind = EeUiTableKind::ComboBox;
-                m2.strings = (&vec as *const CppWideVec) as isize;
-                ee_ui::lle_make::make_control(&m2)
             }
             _ => {
                 let vec = CppWideVec::from_raw(lines, line_count as usize);

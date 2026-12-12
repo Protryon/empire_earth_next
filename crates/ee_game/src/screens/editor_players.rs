@@ -14,11 +14,6 @@ use options::GameOptions;
 
 /// `UITextLabel`.
 pub const EE_SCREENS_SEPL_LABEL: u32 = 1;
-/// `UIComboBox` (extra: the lines (`EE_SCREENS_SEPL_LINES_*`), the first selection or -1).
-pub const EE_SCREENS_SEPL_COMBO: u32 = 3;
-/// A combo box of the trigger screens (extra: the class, the lines, the border, always dirty): its text box's
-/// opacity, always dirty, the text colour, the selected line's colour, its opacity, in that order.
-pub const EE_SCREENS_SEPL_LIST_COMBO: u32 = 17;
 /// `EESETSOUnitList` (the object screen's picked units).
 pub const EE_SCREENS_SEPL_UNIT_LIST: u32 = 18;
 /// The texts (`EeScreensSeplCtl::text`): none (""), a resource string, the number printed ("%ld"), the resource
@@ -65,9 +60,6 @@ pub struct EeScreensSeplCtl {
     pub bg2: f32,
     pub groups: u32,
     pub extra: [i32; 4],
-    /// a combo box's list's height and its text's characters (400 and 0 unless set)
-    pub list_height: i32,
-    pub max_chars: i32,
 }
 
 impl EeScreensSeplCtl {
@@ -90,8 +82,6 @@ impl EeScreensSeplCtl {
             bg2: -1.0,
             groups: 0,
             extra: [0; 4],
-            list_height: 400,
-            max_chars: 0,
         }
     }
     pub(crate) fn flags(mut self, f: u32) -> Self {
@@ -100,10 +90,6 @@ impl EeScreensSeplCtl {
     }
     pub(crate) fn bg(mut self, bg: f32) -> Self {
         self.bg = bg;
-        self
-    }
-    pub(crate) fn bg2(mut self, bg: f32) -> Self {
-        self.bg2 = bg;
         self
     }
     pub(crate) fn group(mut self, g: u32) -> Self {

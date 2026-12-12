@@ -27,15 +27,7 @@ pub const EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: u32 = 208;
 pub const EE_SCREENS_SEPX_PLAYER_CIV_POINTS: u32 = 209;
 pub const EE_SCREENS_SEPX_PLAYER_SET_CIV: u32 = 210;
 pub const EE_SCREENS_SEPX_PLAYER_APPLY_CIV: u32 = 211;
-/// Clear the host's pending lines.
-pub const EE_SCREENS_SEPX_LINES_CLEAR: u32 = 212;
-/// The maker's text and lines (the C++'s `SeplText`, `SeplComboLines`, `SeplMaxPlayerLines`, `SeplEpochLines`, built
-/// here before a making statement, [`prestep`]): the text the next statements take (`sSepxText`); the host's lines
-/// swapped with the pending ones (`sSeplLines`), the pending ones cleared, a pending line pushed.
 pub const EE_SCREENS_SEPX_SET_TEXT: u32 = 225;
-pub const EE_SCREENS_SEPX_LINES_TAKE_PENDING: u32 = 226;
-pub const EE_SCREENS_SEPX_PENDING_CLEAR: u32 = 227;
-pub const EE_SCREENS_SEPX_PENDING_PUSH: u32 = 228;
 /// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
 pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
 pub const EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION: i64 = 30464;
@@ -119,43 +111,14 @@ pub(crate) fn civ_apply(x: &mut Sepx, player: i32, selected: Option<&[u8]>) -> b
     true
 }
 
-/// Whether the making or setting statement `op` takes the maker's text or lines ([`prestep`]).
 pub fn needs_prestep(op: u32) -> bool {
-    use crate::screens::editor_sepl::*;
-    matches!(op, EE_SCREENS_SEPX_MAKE_LABEL | EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO)
+    op == crate::screens::editor_sepl::EE_SCREENS_SEPX_MAKE_LABEL
 }
-
-/// Prepare a newly made control's text or pending lines.
-pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
+/// Prepare a new control’s text.
+pub fn prestep(x: &mut Sepx, c: &EeScreensSeplCtl) {
     use crate::screens::editor_direct::sepl_text;
-    use crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING;
-    use crate::screens::editor_sepl::*;
-    match op {
-        EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
-            st(x, EE_SCREENS_SEPX_LINES_CLEAR, 0, [0; 4]);
-            if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
-                st(x, EE_SCREENS_SEPX_LINES_TAKE_PENDING, 0, [0; 4]);
-                st(x, EE_SCREENS_SEPX_PENDING_CLEAR, 0, [0; 4]);
-            }
-        }
-        _ => {
-            st_text(x, EE_SCREENS_SEPX_SET_TEXT, 0, 0, &sepl_text(c.text, c.string, c.number as i32));
-        }
-    }
+    st_text(x, EE_SCREENS_SEPX_SET_TEXT, 0, 0, &sepl_text(c.text, c.string, c.number as i32));
 }
-
-/// The player tab's ops composed here, or `None` (editor_sepl.rs's fallthrough).
-pub fn compose(x: &mut Sepx, op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
-    Some(match op {
-        crate::screens::editor_map::EE_SCREENS_SEPL_OP_LINE_PUSH => {
-            let line = crate::screens::editor_direct::sepl_text(i[0] as u32, i[1] as u32, i[2] as i32);
-            st_text(x, EE_SCREENS_SEPX_PENDING_PUSH, 0, 0, &line);
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's
 /// game options, player i0's shared line of sight, its computer player's flags (set to i3 != 0, `SetActive` aside)
 /// and citizen percentage (f0); None for the C++'s.

@@ -192,7 +192,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             }
             0
         }
-        _ => return crate::screens::editor_seplx::compose(x, op, p, i, f),
+        _ => return None,
     })
 }
 
@@ -201,20 +201,14 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
 /// `SeplFont(i0)->GetHeight()`.
 pub const EE_SCREENS_SEPX_FONT_HEIGHT: u32 = 120;
 /// The controls by kind (their handle answered), each with the record's font, text, numbers and the rectangle f:
-/// a label, combo boxes and the effect list.
+/// a label or the effect list.
 pub const EE_SCREENS_SEPX_MAKE_LABEL: u32 = 121;
-pub const EE_SCREENS_SEPX_MAKE_COMBO: u32 = 123;
-pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 /// Text colors, alignment, background opacity, selection and registration.
 pub const EE_SCREENS_SEPX_ALIGN: u32 = 150;
 pub const EE_SCREENS_SEPX_BG: u32 = 151;
 pub const EE_SCREENS_SEPX_COLOR_LABEL: u32 = 153;
-pub const EE_SCREENS_SEPX_COLOR_COMBO: u32 = 155;
 pub const EE_SCREENS_SEPX_COLOR_LIST: u32 = 156;
-pub const EE_SCREENS_SEPX_COMBO_TEXT_BG: u32 = 162;
-pub const EE_SCREENS_SEPX_COMBO_SELECT: u32 = 164;
-pub const EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY: u32 = 165;
 pub const EE_SCREENS_SEPX_LIST_SCROLL_BG: u32 = 169;
 pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 
@@ -228,8 +222,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_area::EE_SCREENS_SEPL_FG_RED;
     use crate::screens::editor_controls::EE_SCREENS_SEPL_LIST_EFFECT;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
-    use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_SCENARIO;
-    use crate::screens::shells::*;
     // SAFETY: the contract
     let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
     let (ctl, form) = (p[1], p[2]);
@@ -267,44 +259,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             }
             if colored {
                 set(x, h, EE_SCREENS_SEPX_COLOR_LABEL, [flags, 0, 0, 0], 0.0);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_COMBO => {
-            let h = made(x, EE_SCREENS_SEPX_MAKE_COMBO, rect, [0; 4]);
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
-            }
-            if c.bg2 >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_TEXT_BG, [0; 4], c.bg2);
-            }
-            if fg {
-                set(x, h, EE_SCREENS_SEPX_COLOR_COMBO, [yellow, 0, 0, 0], 0.0);
-            }
-            if c.extra[1] >= 0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_SELECT, [c.extra[1], 0, 0, 0], 0.0);
-            }
-            h
-        }
-        EE_SCREENS_SEPL_LIST_COMBO => {
-            debug_assert_eq!(c.extra[0], EE_SCREENS_SEPL_COMBO_SCENARIO);
-            let h = made(
-                x,
-                EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO,
-                sized(c.w, 20.0),
-                [EE_SCREENS_SK_SCENARIO_COMBO as i32, 0, 0, 0],
-            );
-            if c.bg2 >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_TEXT_BG, [0; 4], c.bg2);
-            }
-            if c.extra[3] != 0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY, [0; 4], 0.0);
-            }
-            if colored {
-                set(x, h, EE_SCREENS_SEPX_COLOR_COMBO, [flags, 0, 0, 0], 0.0);
-            }
-            if c.bg >= 0.0 {
-                set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             }
             h
         }

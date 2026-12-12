@@ -19,8 +19,6 @@ struct Seen {
 /// says 0 (none found).
 const FINDS: &[u32] = &[
     EE_SCREENS_TRGX_R_SLOT,
-    EE_SCREENS_TRGX_R_TRIGGER_EVENT,
-    EE_SCREENS_SEETX_EV_SCREEN,
     EE_SCREENS_SEETX_OBJECT,
     EE_SCREENS_SEETX_TRIGGER,
     EE_SCREENS_SEETX_CALAMITY,
@@ -40,7 +38,6 @@ const FINDS: &[u32] = &[
 const TEXTS: &[u32] = &[
     EE_SCREENS_TRGX_R_TRIGGER_NAME,
     EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION,
-    EE_SCREENS_SEETX_NAMES_AT,
     EE_SCREENS_SEETX_KEPT_TEXT,
     EE_SCREENS_SEETX_EFFECT_TEXT + 3,
     EE_SCREENS_SEETX_OBJECT_NAME,
@@ -53,9 +50,7 @@ const TEXTS: &[u32] = &[
 
 /// The statements that take a text (p1's i0 bytes; p0's for those on no object).
 const PUTS: &[u32] = &[
-    EE_SCREENS_TRGX_R_LABEL_SET_TEXT,
     EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT,
-    EE_SCREENS_TRGX_R_COMBO_APPEND,
     EE_SCREENS_SEETX_FORMAT_NUMBER,
     EE_SCREENS_SEOBX_SET_NAME,
     EE_SCREENS_SETRX_SET_NAME,
@@ -179,50 +174,6 @@ fn yellow_colours_the_control_text_by_its_array() {
         assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_TRGX_R_SLOT));
         assert_eq!(fake.seen[1].i[0], array as i32);
     }
-}
-
-#[test]
-fn fill_area_object_fills_then_selects_the_first_silently() {
-    let (_, fake) = with(&[(EE_SCREENS_SEETX_NAMES_COUNT, 1)], |x| {
-        fill_area_object(x, 11, 22, true);
-        None
-    });
-    assert_eq!(
-        fake.ops(),
-        [
-            EE_SCREENS_SEETX_SHELL_OP,
-            EE_SCREENS_TRGX_R_STRING,
-            EE_SCREENS_SEETX_NAMES_CLEAR,
-            EE_SCREENS_SEETX_NAMES_GET,
-            EE_SCREENS_SEETX_NAMES_COUNT,
-            EE_SCREENS_SEETX_NAMES_AT,
-            EE_SCREENS_TRGX_R_LABEL_SET_TEXT,
-            EE_SCREENS_TRGX_R_COMBO_CLEAR,
-            EE_SCREENS_TRGX_R_COMBO_APPEND,
-            EE_SCREENS_TRGX_R_TRIGGER_EVENT,
-            EE_SCREENS_TRGX_R_EVENT_CALL,
-            EE_SCREENS_TRGX_R_SET_TRIGGER,
-            EE_SCREENS_TRGX_R_COMBO_SELECT,
-            EE_SCREENS_TRGX_R_SET_TRIGGER,
-            EE_SCREENS_TRGX_R_EVENT_CALL,
-        ]
-    );
-    assert_eq!(fake.seen[0].i[..2], [EE_SCREENS_SKOP_SET_MODE as i32, 4]);
-    assert_eq!(fake.seen[1].i[0], 30303, "the area title");
-    assert_eq!(fake.seen[3].i[1], EE_SCENARIO_NAMES_AREAS as i32);
-    assert_eq!(fake.seen[6].text, b"s30303");
-    assert_eq!(fake.seen[10].i[0], 2, "referenced");
-    assert_eq!(fake.seen[11].p1, 0, "taken off");
-    assert_eq!(fake.seen[13].p1, handle(EE_SCREENS_TRGX_R_TRIGGER_EVENT), "put back");
-    assert_eq!(fake.seen[14].i[0], 1, "released");
-    // no event: nothing to hold or restore
-    let (_, fake) = with(&[(EE_SCREENS_TRGX_R_TRIGGER_EVENT, 0)], |x| {
-        fill_area_object(x, 11, 22, false);
-        None
-    });
-    assert_eq!(fake.of(EE_SCREENS_TRGX_R_EVENT_CALL).len(), 0);
-    assert_eq!(fake.of(EE_SCREENS_TRGX_R_SET_TRIGGER).len(), 1);
-    assert_eq!(fake.seen[0].i[1], 3, "objects");
 }
 
 #[test]

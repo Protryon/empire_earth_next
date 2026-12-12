@@ -25,7 +25,6 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
 use crate::screens::editor_tscreen::EE_SCREENS_SETS_OP_VIEW;
-use crate::screens::shells::EE_SCREENS_SKOP_SET_MODE;
 
 /// One statement: `x(op, p, i, f)`; the answer, i and f as the statement leaves them.
 pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
@@ -34,23 +33,14 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 /// p0's `SetAlignment(i0)`; the test's note of it (`gSeetAlignments[p0] = i0`).
 pub const EE_SCREENS_SEETX_ALIGN: u32 = 0;
 pub const EE_SCREENS_SEETX_ALIGN_NOTE: u32 = 1;
-/// The radio button's (p0) `SetText(the text, i1 the font: EE_SCREENS_SEPL_FONT_538 or 534)`.
 /// Use transparent yellow text for the control p0 in array i0.
 pub const EE_SCREENS_SEETX_YELLOW: u32 = 7;
-/// The kept names i0 (0: the NAMES op's, 1: the sequences'): cleared, `GetNames(i1)` into them, their count, name
-/// i1 (a text), p0's `AppendStringArray` of them.
-pub const EE_SCREENS_SEETX_NAMES_CLEAR: u32 = 12;
+/// Names used by the selected effect type.
 pub const EE_SCREENS_SEETX_NAMES_GET: u32 = 13;
-pub const EE_SCREENS_SEETX_NAMES_COUNT: u32 = 14;
-pub const EE_SCREENS_SEETX_NAMES_AT: u32 = 15;
-pub const EE_SCREENS_SEETX_COMBO_APPEND_NAMES: u32 = 16;
 /// The list box's `SetBgOpacity(f0)`, `SetScrollBarBgOpacity(f0)`.
 pub const EE_SCREENS_SEETX_LIST_BG_OPACITY: u32 = 17;
 pub const EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: u32 = 18;
-/// The events (made): `EECreateScreenEvent(i0)`, `new EESEERust(i0)`,
-/// `EESEENewUseObjectArea(p0, combo p1, the radio
-/// i0 | i1 << 32)`, `EESEENewObjects(i0, types p1, controls p0)`.
-pub const EE_SCREENS_SEETX_EV_SCREEN: u32 = 19;
+/// Create an event to edit objects.
 pub const EE_SCREENS_SEETX_EV_OBJECTS: u32 = 24;
 /// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
 /// (double)f0)`; the kept text.
@@ -121,8 +111,6 @@ pub const EE_SCREENS_SEETX_SM_MOVE: u32 = 94;
 pub const EE_SCREENS_SEETX_SM_DELETE: u32 = 95;
 pub const EE_SCREENS_SEETX_SM_DUPLICATE: u32 = 96;
 pub const EE_SCREENS_SEETX_SM_NEW: u32 = 97;
-/// `EEUIShell::Op(p0, i0, (uint32_t)i1)`.
-pub const EE_SCREENS_SEETX_SHELL_OP: u32 = 98;
 /// `gUnitClassTable[i0]`'s `mCategory`, its `mIsScenarioSelectable == true`; `EEUnitClassCount()`.
 pub const EE_SCREENS_SEETX_CLASS_CATEGORY: u32 = 99;
 pub const EE_SCREENS_SEETX_CLASS_SELECTABLE_AT: u32 = 100;
@@ -245,22 +233,10 @@ pub const EE_SCREENS_SEARX_WINDOW_HEIGHT: u32 = 585;
 pub const EE_SCREENS_SEARX_SET_EDGES: u32 = 586;
 
 // ---------------------------------------------------------------- the toolkit's calls, answered in Rust (900..)
-/// The label's `SetText(the text)`; the draft's field writer (i1 selects description), name and description; the combo box's
-/// text label's line 0, its `AppendLine(the text)`, `DeleteAllEntries()`, `SetCurrentSelection(i0)`; the list
-/// box's `DeleteAllEntries()`, `AppendLine(the text)`.
-pub const EE_SCREENS_TRGX_R_LABEL_SET_TEXT: u32 = 900;
+/// Read and update the trigger draft name and description.
 pub const EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT: u32 = 901;
 pub const EE_SCREENS_TRGX_R_TRIGGER_NAME: u32 = 902;
 pub const EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION: u32 = 903;
-pub const EE_SCREENS_TRGX_R_COMBO_TEXT: u32 = 904;
-pub const EE_SCREENS_TRGX_R_COMBO_APPEND: u32 = 905;
-pub const EE_SCREENS_TRGX_R_COMBO_CLEAR: u32 = 906;
-pub const EE_SCREENS_TRGX_R_COMBO_SELECT: u32 = 907;
-/// The control's `GetTriggerEvent(i0)` (found), its `SetTriggerEvent(i0, p1)`; the event p1's `Dereference()`
-/// (i0 1) or `Reference()` (i0 2) through the control p0.
-pub const EE_SCREENS_TRGX_R_TRIGGER_EVENT: u32 = 910;
-pub const EE_SCREENS_TRGX_R_SET_TRIGGER: u32 = 911;
-pub const EE_SCREENS_TRGX_R_EVENT_CALL: u32 = 912;
 /// The language string i0 (`gResource->GetString`: -1 when there is none, the caller's text left alone).
 pub const EE_SCREENS_TRGX_R_STRING: u32 = 913;
 /// The controls record p0's member i1, i2 (i0 != 0: the condition screen's) (found; `editor_direct::slot`).
@@ -270,14 +246,6 @@ pub const EE_SCREENS_TRGX_R_SETS_SUB_SELECT: u32 = 916;
 pub const EE_SCREENS_TRGX_R_SETS_CALL: u32 = 917;
 
 // ---- numbers of the C++
-/// `kSETriggerScreenObject`, `kSETriggerScreenArea`.
-const SCREEN_OBJECT: i32 = 3;
-const SCREEN_AREA: i32 = 4;
-/// `kControlTriggerSelectionChanged`.
-const TRIGGER_SELECTION: i32 = 0x3eb;
-/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`
-const IDS_TRIGGER_SCREEN_TAB_OBJECT: i32 = 30302;
-const IDS_AREA: i32 = 30303;
 /// `kMovementAir`, `kMovementSea`.
 const MOVEMENT_AIR: i32 = 1;
 const MOVEMENT_SEA: i32 = 4;
@@ -369,26 +337,6 @@ fn c_str(t: &[u8]) -> &[u8] {
     &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())]
 }
 
-/// The kept names list `list` after `GetNames(kind)`, read back.
-fn names(x: &mut Trgx, list: i32, kind: u32) -> Vec<Vec<u8>> {
-    st(x, EE_SCREENS_SEETX_NAMES_CLEAR, [0; 3], [list, 0, 0, 0]);
-    st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [list, kind as i32, 0, 0]);
-    let n = st(x, EE_SCREENS_SEETX_NAMES_COUNT, [0; 3], [list, 0, 0, 0]);
-    (0..n.max(0)).map(|k| text(x, EE_SCREENS_SEETX_NAMES_AT, 0, 0, [list, k, 0])).collect()
-}
-
-/// The sequences' own names list.
-const NAMES_OWN: i32 = 1;
-/// The NAMES op's list (the effect types read it back name by name).
-const NAMES_OP: i32 = 0;
-
-/// The combo box's `AppendLine` of each name.
-fn combo_append_all(x: &mut Trgx, combo: usize, names: &[Vec<u8>]) {
-    for n in names {
-        put(x, EE_SCREENS_TRGX_R_COMBO_APPEND, combo, n, [0; 3]);
-    }
-}
-
 /// The scenario's list `list`'s entry operation (`EE_SCREENS_SEOB_SM_*`; the screens' list buttons).
 fn entry_list(x: &mut Trgx, list: u32, op: i32, entry: i32) {
     let l = list as i32;
@@ -400,52 +348,6 @@ fn entry_list(x: &mut Trgx, list: u32, op: i32, entry: i32) {
         EE_SCREENS_SEOB_SM_DUPLICATE => st(x, EE_SCREENS_SEETX_SM_DUPLICATE, [0; 3], [l, entry, 0, 0]),
         _ => st(x, EE_SCREENS_SEETX_SM_NEW, [0; 3], [l, 0, 0, 0]),
     };
-}
-
-// ------------------------------------------------------------------------------------------ the place combo boxes
-
-/// `FillPlaceComboBox`: the place label 'Area' or 'Object' and the combo box filled with the scenario's area or
-/// object names.
-pub fn fill_place(x: &mut Trgx, areas: bool, label: usize, combo: usize) {
-    let (title, kind) = if areas {
-        (IDS_AREA, EE_SCENARIO_NAMES_AREAS)
-    } else {
-        (IDS_TRIGGER_SCREEN_TAB_OBJECT, EE_SCENARIO_NAMES_OBJECTS)
-    };
-    let title = string_new(x, title);
-    let names = names(x, NAMES_OWN, kind);
-    put(x, EE_SCREENS_TRGX_R_LABEL_SET_TEXT, label, &title, [0; 3]);
-    st(x, EE_SCREENS_TRGX_R_COMBO_CLEAR, [combo, 0, 0], [0; 4]);
-    combo_append_all(x, combo, &names);
-}
-
-/// `FillScenarioComboBox`: the combo box's mode (areas or objects), then [`fill_place`].
-pub fn fill_scenario(x: &mut Trgx, combo: usize, label: usize, areas: bool) {
-    let mode = if areas { SCREEN_AREA } else { SCREEN_OBJECT };
-    st(x, EE_SCREENS_SEETX_SHELL_OP, [combo, 0, 0], [EE_SCREENS_SKOP_SET_MODE as i32, mode, 0, 0]);
-    fill_place(x, areas, label, combo);
-}
-
-/// The control's trigger event held (referenced and taken off), as `FillAreaObjectComboBox` and `EESETriggerJump`
-/// do around a silent change; [`restore`] puts it back.
-fn hold(x: &mut Trgx, control: usize, trigger: i32) -> usize {
-    let event = find(x, EE_SCREENS_TRGX_R_TRIGGER_EVENT, control, 0, [trigger, 0, 0, 0]);
-    if event != 0 {
-        st(x, EE_SCREENS_TRGX_R_EVENT_CALL, [control, event, 0], [2, 0, 0, 0]);
-    }
-    st(x, EE_SCREENS_TRGX_R_SET_TRIGGER, [control, 0, 0], [trigger, 0, 0, 0]);
-    event
-}
-
-/// `FillAreaObjectComboBox`: [`fill_scenario`], then the first line selected without its event.
-pub fn fill_area_object(x: &mut Trgx, label: usize, combo: usize, areas: bool) {
-    fill_scenario(x, combo, label, areas);
-    let event = hold(x, combo, TRIGGER_SELECTION);
-    st(x, EE_SCREENS_TRGX_R_COMBO_SELECT, [combo, 0, 0], [0; 4]);
-    if event != 0 {
-        st(x, EE_SCREENS_TRGX_R_SET_TRIGGER, [combo, event, 0], [TRIGGER_SELECTION, 0, 0, 0]);
-        st(x, EE_SCREENS_TRGX_R_EVENT_CALL, [combo, event, 0], [1, 0, 0, 0]);
-    }
 }
 
 // -------------------------------------------------------------------------------------------- the tech names
@@ -528,7 +430,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         }
         EE_SCREENS_SEET_OP_EVENT_NEW => {
             let event = match a {
-                EE_SCREENS_SEET_EV_SCREEN => find(x, EE_SCREENS_SEETX_EV_SCREEN, 0, 0, [k, 0, 0, 0]),
                 EE_SCREENS_SEET_EV_OBJECTS => find(x, EE_SCREENS_SEETX_EV_OBJECTS, p[0], p[1], [k, 0, 0, 0]),
                 _ => 0,
             };
@@ -547,11 +448,7 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             let t = text(x, EE_SCREENS_SEETX_KEPT_TEXT, 0, 0, [0; 3]);
             out(&t)
         }
-        EE_SCREENS_SEET_OP_NAMES => {
-            st(x, EE_SCREENS_SEETX_NAMES_CLEAR, [0; 3], [NAMES_OP, 0, 0, 0]);
-            st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [NAMES_OP, i[2], 0, 0]);
-            st(x, EE_SCREENS_SEETX_NAMES_COUNT, [0; 3], [NAMES_OP, 0, 0, 0])
-        }
+        EE_SCREENS_SEET_OP_NAMES => st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [i[2], 0, 0, 0]),
         EE_SCREENS_SEET_OP_OBJECT_NAME | EE_SCREENS_SEET_OP_TRIGGER_NAME => {
             let (get, name) = if op == EE_SCREENS_SEET_OP_OBJECT_NAME {
                 (EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEETX_OBJECT_NAME)
