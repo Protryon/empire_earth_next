@@ -58,14 +58,6 @@ pub(crate) fn table_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isi
             }
             0
         }
-        Op::TblSet if h.b == Set::FileListExtensions as isize => {
-            let strings = h.c as usize;
-            let count = c.strings_count(strings);
-            for i in 0..count {
-                c.file_list_add_extension(h.pa(), strings, i);
-            }
-            0
-        }
         Op::TblSet if h.b == Set::RadioPressed as isize => {
             let bitmap = h.c as usize;
             c.radio_set_down_unchecked(h.pa(), bitmap);
@@ -221,14 +213,13 @@ mod tests {
         run(&mut fake, Op::TblBitmapNew, [2, 0, 0, 9], &mut f);
         run(&mut fake, Op::TblBitmapRelease, [0, 0, 0, 0], &mut f);
         run(&mut fake, Op::TblBitmapRelease, [8, 0, 0, 0], &mut f);
-        fake.answer("strings_count", &[2]);
-        run(&mut fake, Op::TblSet, [5, Set::FileListExtensions as isize, 6, 0], &mut f);
+        assert_eq!(run(&mut fake, Op::TblSet, [5, Set::FileListExtensions as isize, 6, 0], &mut f), None);
         run(&mut fake, Op::TblSet, [5, Set::RadioPressed as isize, 7, 0], &mut f);
         assert_eq!(run(&mut fake, Op::TblSet, [5, Set::BgColor as isize, 7, 0], &mut f), None);
         assert_eq!(
             fake.calls(),
             "table_bitmap_normal(256, 9, 1.0, 2.0, 3.0, 4.0)\ntable_bitmap_focused(256, 9, 1.0, 2.0, 3.0, 4.0)\n\
-             bitmap_dereference(8)\nstrings_count(6)\nfile_list_add_extension(5, 6, 0)\nfile_list_add_extension(5, 6, 1)\n\
+             bitmap_dereference(8)\n\
              radio_set_down_unchecked(5, 7)\nradio_set_down_checked(5, 7)\nradio_set_up_checked(5, 7)"
         );
     }

@@ -1,7 +1,6 @@
-//! The toolkit's file list box displays matching filenames without their extensions.
-//! The retired campaign file combo's full-name behavior is retained for the C++ replay.
+//! The original file list and file combo behaviors, retained for the C++ golden replay.
 //!
-//! Every call out is an [`EeUiOp`] (650..664) through the C++ object's host (`UIFileListBox.cpp`'s
+//! Every call out is an [`EeUiOp`](crate::obj::EeUiOp) (650..667) through the C++ object's host (`UIFileListBox.cpp`'s
 //! `UIFileListHost<T>`): the list's own methods (`DeleteAllEntries`, `AppendLine`, the sorted `InsertLine`,
 //! `GetCurrentSelection`, `GetData`, `DeleteLine`), a directory search (a C++ pair of `FSFileSpec`s by address), the
 //! path's lookup and the file's delete, the path's references.
@@ -38,7 +37,6 @@ struct FileListState {
 /// File list state and host.
 pub struct EeUiFileList {
     host: Host,
-    #[cfg(test)]
     full_names: bool,
     state: Mutex<FileListState>,
 }
@@ -55,16 +53,7 @@ fn cstr(b: &[u8]) -> Vec<u8> {
 
 impl EeUiFileList {
     pub fn new(host: Host) -> Self {
-        Self {
-            host,
-            #[cfg(test)]
-            full_names: false,
-            state: Mutex::new(FileListState { extensions: Vec::new(), path: 0 }),
-        }
-    }
-
-    pub(crate) fn register(self) -> FileListRef {
-        crate::direct::made_ref(crate::direct::Kind::FileList, self.host.obj_ptr(), Arc::new(self))
+        Self { host, full_names: false, state: Mutex::new(FileListState { extensions: Vec::new(), path: 0 }) }
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -104,7 +93,6 @@ impl EeUiFileList {
                         .any(|e| e[..] == name[stem..]);
                     if found {
                         let line = &name[..stem];
-                        #[cfg(test)]
                         let line = if self.full_names { &name[..] } else { line };
                         let line = cstr(line);
                         let op = if sort == 0 { Op::FlAppend } else { Op::FlInsertSorted };
@@ -132,7 +120,6 @@ impl EeUiFileList {
         let (names, path) = {
             let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let names: Vec<Vec<u8>> = s.extensions.iter().map(|e| [&name[..], &e[..]].concat()).collect();
-            #[cfg(test)]
             let names = if self.full_names { vec![name] } else { names };
             (names, s.path)
         };
@@ -193,9 +180,8 @@ impl EeUiFileList {
     }
 }
 
-/// The destructor: the path released, the object unregistered.
+/// The destructor releases the path.
 pub(crate) fn ee_ui_file_list_free(list: &EeUiFileList) {
-    crate::direct::forget_cpp(crate::direct::Kind::FileList, list.host.obj_ptr());
     let p = core::mem::take(&mut list.state.lock().unwrap_or_else(|e| e.into_inner()).path);
     if p != 0 {
         list.op(Op::FlPathRelease, p, 0, 0);

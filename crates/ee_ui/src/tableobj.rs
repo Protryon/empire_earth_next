@@ -58,6 +58,7 @@ mod ty {
     pub(crate) const VERTICAL_SCROLL_BAR: u32 = T::kDbControlVerticalScrollBar as u32;
     pub(crate) const NUMBER_TEXT_LABEL: u32 = T::kDbControlNumberTextLabel as u32;
     pub(crate) const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
+    #[cfg(test)]
     pub(crate) const FILE_LIST_BOX: u32 = T::kDbControlFileListBox as u32;
     pub(crate) const HELP_TEXT_LABEL: u32 = T::kDbControlHelpTextLabel as u32;
     pub(crate) const MULTI_LINE_HELP_TEXT_LABEL: u32 = T::kDbControlMultiLineHelpTextLabel as u32;
@@ -121,6 +122,7 @@ pub enum EeUiTableKind {
     #[cfg(test)]
     FileComboBox = 7,
     EditBox = 8,
+    #[cfg(test)]
     FileListBox = 9,
     ListBox = 11,
     RadioButton = 12,
@@ -231,6 +233,7 @@ pub enum EeUiTableSet {
     ListScrollOpacity = 17,
     ListSelection = 18,
     /// `AddValidExtension` of each of the strings `c`.
+    #[cfg(test)]
     FileListExtensions = 19,
     RadioUpUnchecked = 22,
     /// `SetDownUncheckedBitmap`, `SetDownCheckedBitmap`, `SetUpCheckedBitmap` (bitmap `c`).
@@ -691,6 +694,7 @@ impl EeUiControlsTable {
         }
     }
 
+    #[cfg(test)]
     fn create_file_list_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let ctl = self.construct(&self.make_args(EeUiTableKind::FileListBox, form, r));
@@ -885,6 +889,7 @@ impl EeUiControlsTable {
             | ty::MULTI_LINE_HELP_TEXT_LABEL => self.create_text_label(m, r),
             #[cfg(test)]
             ty::HORIZONTAL_SLIDER | ty::VERTICAL_SLIDER => self.create_slider(m, r),
+            #[cfg(test)]
             ty::FILE_LIST_BOX => self.create_file_list_box(m, r),
             #[cfg(test)]
             ty::FILE_COMBO_BOX => self.create_file_combo_box(m, r),

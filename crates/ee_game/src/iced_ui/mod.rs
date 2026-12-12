@@ -474,9 +474,11 @@ fn toolkit_stack() -> Vec<u32> {
     Vec::new()
 }
 
-/// Whether the toolkit creates form `id` (`EEUIManager::CreateForm`): not a model-backed screen's.
+/// Model-backed screens have no toolkit form. The obsolete Choose Campaign
+/// layout (10) has no events or opener. Campaign selection uses forms 8 and 33.
 pub(crate) fn creates_toolkit_form(id: u32) -> bool {
-    nav::model_backed(id).is_none()
+    const LEGACY_CHOOSE_CAMPAIGN: u32 = 10;
+    id != LEGACY_CHOOSE_CAMPAIGN && nav::model_backed(id).is_none()
 }
 
 /// Keep the world input form while omitting HUD controls already owned by its model.

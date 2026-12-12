@@ -66,8 +66,6 @@ pub enum Kind {
     Table,
     /// `UIHotKey`'s [`EeUiHotKey`](crate::hotkeyobj::EeUiHotKey).
     HotKey,
-    /// `UIFileListBox`'s [`EeUiFileList`](crate::filelistobj::EeUiFileList).
-    FileList,
 }
 
 /// The C++ pointer of a toolkit object (`UIForm*`, `UIControl*`, ...).

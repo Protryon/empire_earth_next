@@ -23,7 +23,7 @@ const TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
 
 /// A model-backed screen's form (`iced_ui::nav`): never created; its controls are its screen's model's.
 fn model_backed(form: u32) -> bool {
-    !crate::iced_ui::creates_toolkit_form(form)
+    crate::iced_ui::nav::model_backed(form).is_some()
 }
 
 /// A call on a control of a model-backed screen's form: what the toolkit's list, label and trigger calls did, now on
