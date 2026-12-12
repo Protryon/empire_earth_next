@@ -89,6 +89,15 @@ class FixtureRoutes(unittest.TestCase):
         g.command.assert_called_once_with(f'iclick {fg.MAIN} 1')
         self.assertEqual(coverage[str(fg.MAIN)]['clicked'], ['game_tools'])
 
+    def test_unattributed_probe_is_not_used_after_navigation(self):
+        stale = state(fg.MAIN, 'game_tools')
+        del stale['iced_top_form']
+        g = game(stale)
+        g.state.return_value = state(fg.MAIN, 'single_player', 'game_tools')
+        with patch.object(fg.time, 'sleep'):
+            idx, _ = fg.widget(g, fg.MAIN, 'game_tools', 'editors')
+        self.assertEqual(idx, 1)
+
     def test_missing_widget_never_falls_back_to_control_or_pixel(self):
         for form, key in ((fg.MAIN, 'single_player'), (fg.MESSAGE_BOX, 'no'), (fg.IN_GAME_LOAD, 'cancel'),
                           (fg.LOBBY, 'map_size'), (fg.EDITORS, 'scenario_editor')):

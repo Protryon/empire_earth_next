@@ -53,8 +53,7 @@ const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's sc
 /// The visible screen, including model-backed dialogs over the game or editor.
 pub fn top_form() -> u32 {
     let _lock = UiLock::hold();
-    let (_, id, model, _) = crate::iced_ui::fixture_navigation();
-    model.unwrap_or(id)
+    crate::iced_ui::fixture_navigation().last().copied().unwrap_or_default()
 }
 
 /// The driver's timeout diagnostic identifies the same screen as top_form.

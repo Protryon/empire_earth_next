@@ -1090,17 +1090,10 @@ fn sync_top_covered() {
 #[cfg(test)]
 fn sync_top_covered() {}
 
-/// Capture the stack and top model together while the fixture holds the frame lock.
-pub(crate) fn fixture_navigation() -> (u64, u32, Option<u32>, Vec<u32>) {
-    let toolkit = toolkit_stack();
-    #[cfg(not(test))]
-    let (form, id) = top_form();
-    #[cfg(test)]
-    let (form, id) = (std::ptr::null_mut::<()>(), 0);
-    mailbox(|m| {
-        let model = m.nav.top(&toolkit).and_then(ScreenId::toolkit_form);
-        (form as u64, id, model, m.nav.merged(&toolkit))
-    })
+/// Visible fixture screens, bottom to top. Call under the UI lock.
+pub(crate) fn fixture_navigation() -> Vec<u32> {
+    let stack = toolkit_stack();
+    mailbox(|m| m.nav.merged(&stack))
 }
 
 /// Reuse the HUD's panel bounds. A drag stays with the world across the edge of a panel.

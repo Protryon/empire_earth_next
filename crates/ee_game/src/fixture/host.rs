@@ -18,7 +18,7 @@ pub enum EeFixtureOp {
     Clock,
     /// the window -> 1 (i0, i1 its size in the game's pixels), 0 none
     Window = 6,
-    /// the screen event i0 on form h
+    /// the screen event i0 on the game or editor screen i1, returning 1 when dispatched
     ScreenEvent = 9,
     /// the chat log's test line -> 1, 0 no user interface
     Chat,
@@ -28,11 +28,8 @@ pub enum EeFixtureOp {
     MouseFix,
     /// the keyboard's Shift and Control -> 0 none, 1 Shift alone, 2 anything else
     Modifiers = 14,
-    /// The live selection on form h under the UI lock. Returns 1 if present.
-    /// i0 mouse captured by selection, i1 dragging, (f0, f1) the drag's end.
-    SelectState = 16,
     /// the game view's rectangle: f0 left, f1 top, f2 right, f3 bottom
-    ViewRect,
+    ViewRect = 17,
     /// a game message sent as local input (a UI action): i0 0 EEMSelectTheseUnits(ids), 1 EEMKillUnit(0),
     /// 2 EEMPathTo(f0, f1), 3 EEMStopActiveGroup
     Post,
