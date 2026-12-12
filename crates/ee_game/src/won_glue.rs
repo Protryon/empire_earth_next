@@ -413,7 +413,15 @@ mod crt {
 /// `EELobbyReturnFromGame` (the action the lobby posts).
 #[cfg(not(test))]
 extern "C" fn return_from_game() {
-    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::ReturnFromGame, 0);
+    if !crate::iced_ui::defer_lobby_return() {
+        glue(ee_won_lobby::eeglue::EeWonEeGlueCall::ReturnFromGame, 0);
+    }
+}
+
+/// Queue the return so it cannot pop a form inside the summary's close handler.
+#[cfg(not(test))]
+pub(crate) fn post_return_from_game() {
+    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::PostAction, return_from_game as *const () as isize);
 }
 
 /// `EELobbyStartHostedGame` (the action the lobby posts).
@@ -1009,7 +1017,10 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::SierraUpdate => glue(GL::RunSierraUpdate, 0),
             Op::Show => glue(GL::Show, 1),
             Op::GlueInit => glue(GL::Init, 0),
-            Op::PostReturnFromGame => glue(GL::PostAction, return_from_game as *const () as isize),
+            Op::PostReturnFromGame => {
+                post_return_from_game();
+                0
+            }
             Op::PostStartHostedGame => glue(GL::PostAction, start_hosted_game as *const () as isize),
             // the random map types
             Op::NumMapTypes => {

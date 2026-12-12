@@ -782,6 +782,9 @@ fn pop_screen(activate_below: bool) -> bool {
             #[cfg(not(test))]
             if screen == ScreenId::PostGame {
                 crate::screens::post_game_ffi::closed();
+                if entry.resume_lobby {
+                    crate::won_glue::post_return_from_game();
+                }
             }
             #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
@@ -1003,6 +1006,14 @@ pub(crate) fn with_civ_choice<R>(f: impl FnOnce(&mut crate::screens::civ_choice:
     let r = f(&mut model);
     mailbox(|m| m.civ_choice = model);
     r
+}
+
+/// The UI action runs after a HUD-to-summary swap. The toolkit has already
+/// uncovered form 30, but the player is still looking at the match summary.
+#[cfg(not(test))]
+pub(crate) fn defer_lobby_return() -> bool {
+    let toolkit = toolkit_stack();
+    mailbox(|m| m.nav.defer_lobby_return(&toolkit))
 }
 
 /// The form id of the top screen of all when it is a model-backed one (`EE_SCREENS_OP_CURRENT_FORM_IS`, the
