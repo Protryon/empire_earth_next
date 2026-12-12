@@ -33,10 +33,13 @@ use iced_widget::{container, text, Space};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
+use crate::screens::hot_keys::IdleUnit;
 use crate::screens::main_game::{
-    EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_DISPLAY_CHAT, EE_SCREENS_MG_DISPLAY_CIV_BUILDER,
-    EE_SCREENS_MG_DISPLAY_DIPLOMACY, EE_SCREENS_MG_DISPLAY_OPTIONS, EE_SCREENS_MG_FLARE,
-    EE_SCREENS_MG_PREVIOUS_MESSAGES, EE_SCREENS_MG_TOGGLE_CLOCK, EE_SCREENS_MG_TOGGLE_HIDDEN,
+    EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE, EE_SCREENS_MG_BEHAVIOR_GUARD, EE_SCREENS_MG_BEHAVIOR_SCOUT,
+    EE_SCREENS_MG_BEHAVIOR_STAND_GROUND, EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_DISPLAY_CHAT,
+    EE_SCREENS_MG_DISPLAY_CIV_BUILDER, EE_SCREENS_MG_DISPLAY_DIPLOMACY, EE_SCREENS_MG_DISPLAY_OPTIONS,
+    EE_SCREENS_MG_FLARE, EE_SCREENS_MG_FORMATION, EE_SCREENS_MG_PREVIOUS_MESSAGES, EE_SCREENS_MG_RALLY_ATOMIC,
+    EE_SCREENS_MG_RALLY_BOMBER, EE_SCREENS_MG_RALLY_FIGHTER, EE_SCREENS_MG_TOGGLE_CLOCK, EE_SCREENS_MG_TOGGLE_HIDDEN,
 };
 use crate::screens::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 
@@ -79,11 +82,21 @@ pub const CTL_CHAT_LINE_COUNT: usize = 7;
 pub const CTL_GAME_CLOCK: u32 = 108;
 pub const CTL_BRIEFING: u32 = 109;
 pub const CTL_IDLE_CITIZEN: u32 = 206;
+pub const CTL_IDLE_MILITARY: u32 = 207;
+const CTL_RALLY_FIGHTER: u32 = 208;
+const CTL_RALLY_BOMBER: u32 = 209;
+const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
+const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
+const CTL_BEHAVIOR_AGGRESSIVE: u32 = 229;
+const CTL_BEHAVIOR_SCOUT: u32 = 232;
+const CTL_BEHAVIOR_GUARD: u32 = 233;
+const CTL_FORMATION_FIRST: u32 = 236;
+const CTL_FORMATION_LAST: u32 = 243;
 pub const CTL_LARGE_CIV_BUILDER_ALERT: u32 = 234;
 pub const CTL_LARGE_SCEN_BRIEFING_ALERT: u32 = 235;
 pub const CTL_CANCEL_UI_MODE: u32 = 244;
@@ -1524,8 +1537,8 @@ pub enum Action {
     OptionsEvent(u32),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
     Command { control: u32, right_button: bool, shift: bool },
-    /// Select the next idle citizen using the same event as the Tab hot key.
-    IdleCitizen { shift: bool },
+    /// Select the next idle citizen or military unit, adding it to the selection with Shift.
+    SelectIdle { unit: IdleUnit, shift: bool },
     /// Group number in the saved-group table (0..10), with the HUD's captured modifiers.
     SavedGroup { group: u32, click: ButtonClick },
     /// The remaining controls (improvements, etc.) still have dedicated toolkit handlers.
@@ -1545,12 +1558,25 @@ pub fn action_for_control(control: u32) -> Action {
 pub fn action_for_control_click(control: u32, click: ButtonClick) -> Action {
     if !click.right_button {
         match control {
-            CTL_IDLE_CITIZEN => return Action::IdleCitizen { shift: click.shift },
+            CTL_IDLE_CITIZEN => return Action::SelectIdle { unit: IdleUnit::Citizen, shift: click.shift },
+            CTL_IDLE_MILITARY => return Action::SelectIdle { unit: IdleUnit::Military, shift: click.shift },
+            CTL_RALLY_FIGHTER => return Action::MainGameEvent(EE_SCREENS_MG_RALLY_FIGHTER),
+            CTL_RALLY_BOMBER => return Action::MainGameEvent(EE_SCREENS_MG_RALLY_BOMBER),
+            CTL_RALLY_ATOMIC => return Action::MainGameEvent(EE_SCREENS_MG_RALLY_ATOMIC),
+            CTL_BEHAVIOR_SCOUT => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_SCOUT),
+            CTL_BEHAVIOR_GUARD => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_GUARD),
+            CTL_BEHAVIOR_AGGRESSIVE => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE),
+            CTL_BEHAVIOR_STAND_GROUND => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_STAND_GROUND),
+            CTL_FORMATION_FIRST..=CTL_FORMATION_LAST => {
+                return Action::MainGameEvent(EE_SCREENS_MG_FORMATION + (control - CTL_FORMATION_FIRST));
+            }
             CTL_OPTIONS => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
             CTL_DIPLOMACY => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-            CTL_CIV_BUILDER => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
+            CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => {
+                return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER)
+            }
             CTL_GAME_CLOCK => return Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK),
-            CTL_BRIEFING => return Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
+            CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => return Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
             CTL_PREV_MESSAGES => return Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES),
             CTL_CHAT => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
             CTL_HIDDEN_UNITS => return Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),

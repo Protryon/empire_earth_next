@@ -22,7 +22,7 @@ impl InGameAction {
             InGameAction::Hud(
                 hud::Action::MainGameEvent(_)
                     | hud::Action::OptionsEvent(_)
-                    | hud::Action::IdleCitizen { .. }
+                    | hud::Action::SelectIdle { .. }
                     | hud::Action::Command { .. }
                     | hud::Action::TriggerControl { .. },
             ) | InGameAction::PauseMenuEvent(_)

@@ -258,9 +258,9 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             let ctl = direct::control(form, control);
             crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
         }
-        hud::Action::IdleCitizen { shift } => {
+        hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::hot_keys::select_idle_citizen(&mut host, shift);
+            unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
             let ctl = direct::control(form, hud::CTL_CONTROL_GROUP_FIRST + group);
