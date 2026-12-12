@@ -153,13 +153,11 @@ pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64) {
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     ee_screens_main_form_ui_state(core::ptr::from_mut(&mut call).cast(), state);
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
 }
 
@@ -173,13 +171,11 @@ pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     let r = ee_screens_main_form_member(core::ptr::from_mut(&mut call).cast(), which, a);
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
     r
 }

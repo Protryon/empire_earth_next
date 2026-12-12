@@ -56,16 +56,14 @@ fn wide_strings_read_and_assign_in_place() {
     assert!(unsafe { wide_bytes(core::ptr::null()) }.is_empty());
 }
 
-fn head(text: &str, chat: &str) -> FormCallHead {
-    let mut name = CppWide::from_bytes(b"");
-    unsafe { wide_assign(&mut name, b"Somebody") };
-    // SAFETY: the objects are pointers and a number, all zero
-    FormCallHead { o: unsafe { core::mem::zeroed() }, text: wide(text), name, chat: wide(chat) }
+fn head(text: &str) -> FormCallHead {
+    // SAFETY: the objects are pointers and a number, all zero.
+    FormCallHead { o: unsafe { core::mem::zeroed() }, text: wide(text) }
 }
 
 #[test]
 fn the_held_text_goes_both_ways() {
-    let mut h = head("old", "");
+    let mut h = head("old");
     let mut io = EeScreensMainFormIo::default();
     let t = b"new text";
     let r = unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_SET, t.len() as i64, t.as_ptr() as i64, &mut io) };
@@ -75,29 +73,11 @@ fn the_held_text_goes_both_ways() {
     assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_GET, 3, out.as_mut_ptr() as i64, &mut io) }, Some(8));
     assert_eq!(&out, b"new");
     free(&mut h.text);
-    free(&mut h.name);
-    free(&mut h.chat);
-}
-
-#[test]
-fn the_chat_rest_skips_one_line_break_and_empties_the_name() {
-    let mut h = head("", "abc\ndef");
-    let mut io = EeScreensMainFormIo::default();
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_CHAT_LENGTH, 0, 0, &mut io) }, Some(7));
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_CHAT_REST, 3, 0, &mut io) }, Some(0));
-    assert_eq!(unsafe { wide_bytes(&h.chat) }, b"def");
-    assert!(unsafe { wide_bytes(&h.name) }.is_empty());
-    // no break at the cut: the rest as it is
-    unsafe { main_form(&mut h, EE_SCREENS_MF_OP_CHAT_REST, 1, 0, &mut io) };
-    assert_eq!(unsafe { wide_bytes(&h.chat) }, b"ef");
-    free(&mut h.text);
-    free(&mut h.name);
-    free(&mut h.chat);
 }
 
 #[test]
 fn a_string_op_falls_through_for_a_missing_string() {
-    let mut h = head("kept", "");
+    let mut h = head("kept");
     let mut io = EeScreensMainFormIo::default();
     let missing = (0..=u16::MAX).find(|&i| ee_base::util::strings::resource_string(i).is_none()).unwrap();
     assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, missing as i64, 0, &mut io) }, None);
@@ -106,13 +86,11 @@ fn a_string_op_falls_through_for_a_missing_string() {
     assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, id as i64, 0, &mut io) }, Some(0));
     assert_eq!(unsafe { wide_bytes(&h.text) }, text.as_bytes());
     free(&mut h.text);
-    free(&mut h.name);
-    free(&mut h.chat);
 }
 
 #[test]
 fn the_toolkit_ops_answer_zero_without_a_form() {
-    let mut h = head("", "");
+    let mut h = head("");
     let mut io = EeScreensMainFormIo::default();
     for op in [
         EE_SCREENS_MF_OP_LABEL_INT,
@@ -129,8 +107,6 @@ fn the_toolkit_ops_answer_zero_without_a_form() {
     // an op the C++ answers
     assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_POPULATION, 0, 0, &mut io) }, None);
     free(&mut h.text);
-    free(&mut h.name);
-    free(&mut h.chat);
 }
 
 #[test]

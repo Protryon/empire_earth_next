@@ -1046,15 +1046,12 @@ pub(crate) fn new_hud(manager: usize, data: &ee_ui::formobj::DbForm) -> usize {
         let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
         let mut objects: crate::screens::hud_direct::EeScreensFormCallObjects = core::mem::zeroed();
         objects.mForm = form.cast();
-        let mut call =
-            crate::screens::hud_direct::FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+        let mut call = crate::screens::hud_direct::FormCallHead { o: objects, text: wide() };
         crate::screens::main_form_ffi::ee_screens_main_form_new(
             addr_of_mut!(call).cast(),
             &mut *addr_of_mut!((*form).fields),
         );
         call.text.free();
-        call.name.free();
-        call.chat.free();
         ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
         rust.set_help_sink(crate::iced_ui::hud_model::record_help);
     }
