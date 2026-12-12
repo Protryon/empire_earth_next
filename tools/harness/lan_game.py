@@ -330,6 +330,21 @@ def write_fixture_saves():
         (folder / f'{name}.ees').write_bytes(b'')
 
 
+def check_staging_tabs(g, game_name, host):
+    """Options and the Game tab must keep the joined match, role and both participants."""
+    def same_game(st):
+        lobby = st['lobby']
+        return (lobby is not None and lobby['game'] == 1 and lobby['host'] == int(host)
+                and lobby['clients'] >= 2 and lobby['name'] == game_name)
+
+    g.iclick('ws_options', 'Options from the game room')
+    g.iced_widget('lan_opt_user_add', 'Options shown over the joined game')
+    g.wait_lobby(same_game, 'both players remain in the game while browsing Options', 30)
+    g.iclick('lan_tab_game', 'return to the active Game tab')
+    g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room restored')
+    g.wait_lobby(same_game, 'both players remain in the game after returning', 30)
+
+
 def capture_staging_team_chat(host, joiner):
     for g in (host, joiner):
         g.iclick('ws_tab_team_chat', 'Team Chat tab')
@@ -890,6 +905,9 @@ def exercise(a):
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')
         summary['staging'] = dict(host=st['lobby'], joiner=joiner.lobby()['lobby'])
+        for g in (host, joiner):
+            check_staging_tabs(g, st['lobby']['name'], g is host)
+        summary['staging_tabs'] = True
         joiner.iclick('ws_ready', 'Ready')
         joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)

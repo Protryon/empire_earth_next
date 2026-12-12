@@ -77,7 +77,7 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
             iced_dialog: dlg.is_some() && !internet_dialog,
             internet_dialog,
             // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
-            in_game: ee_won_lobby::lanview::in_staging(),
+            in_game: ee_won_lobby::lanview::in_staging() && ee_won_lobby::lanview::staging_browser().is_none(),
             internet: ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
                 || ee_won_lobby::lanview::on_internet_screen(),
             lan: ee_won_lobby::lanview::on_lan_screen(),
@@ -117,6 +117,13 @@ fn offer_lobby(e: &PumpedEvent<'_>) -> bool {
 struct LiveWonInternetHost;
 
 impl won_internet::WonInternetHost for LiveWonInternetHost {
+    fn staging_tab(&mut self) -> Option<ee_won_lobby::lanview::InternetTab> {
+        match ee_won_lobby::lanview::staging_browser() {
+            Some(ee_won_lobby::lanview::StagingBrowser::Internet(tab)) => Some(tab),
+            _ => None,
+        }
+    }
+
     fn texts(&mut self) -> won_internet::Texts {
         let mut texts =
             won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned));
@@ -431,6 +438,8 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::QuickPlay(skill) => ee_won_lobby::lanview::internet_quick_play(skill),
+        won_internet::Action::ReturnToGame => ee_won_lobby::lanview::show_staging_browser(None),
+        won_internet::Action::HostGame if ee_won_lobby::lanview::in_staging() => (),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
         won_internet::Action::SelectRootTab(tab) => {

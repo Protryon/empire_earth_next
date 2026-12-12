@@ -27,7 +27,7 @@ use super::won::browser;
 pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 pub use ee_won_lobby::lanview::QuickPlaySkill;
-use ee_won_lobby::lanview::{InternetDocuments, LoginNames};
+use ee_won_lobby::lanview::{InternetDocuments, InternetTab, LoginNames};
 use ee_won_lobby::lanview::{InternetFriend, InternetFriendAction};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
@@ -982,6 +982,9 @@ pub fn parse_chat_input(raw: &str, whisper: &str) -> Option<ParsedChat> {
 
 /// Host abstraction for reading WON Internet state without live sockets or `unsafe`.
 pub trait WonInternetHost {
+    fn staging_tab(&mut self) -> Option<InternetTab> {
+        None
+    }
     /// The lobby's texts (UI thread).
     fn texts(&mut self) -> Texts;
     fn connection_status(&mut self) -> ConnectionStatus;
@@ -1036,6 +1039,7 @@ pub trait WonInternetHost {
 pub struct WonInternetSnapshot {
     pub texts: Texts,
     pub active_tab: RootTab,
+    pub staging_tab: Option<InternetTab>,
     pub documents: Arc<InternetDocuments>,
     pub quick_play_selected: bool,
     pub settings: options::Settings,
@@ -1077,6 +1081,7 @@ impl Default for WonInternetSnapshot {
             texts: Texts::default(),
             documents: Default::default(),
             quick_play_selected: false,
+            staging_tab: None,
             settings: Default::default(),
             active_tab: RootTab::Internet,
             sub_view: WonSubView::Login,
@@ -1127,6 +1132,7 @@ impl WonInternetSnapshot {
             settings: if is_logged_in { host.settings() } else { Default::default() },
             documents: if is_logged_in { host.documents() } else { Default::default() },
             quick_play_selected: is_logged_in && host.prefers_quick_play(),
+            staging_tab: host.staging_tab(),
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in { WonSubView::InternetLobby } else { WonSubView::Login }),
             host_sub_view,
@@ -1263,6 +1269,7 @@ pub enum Message {
     GameInfo(info::Event),
     JoinSelectedGame,
     HostGame,
+    ReturnToGame,
     RefreshGames,
     StopRefresh,
     // Internet Lobby: players & moderation
@@ -1313,6 +1320,7 @@ pub enum WonInternetAction {
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },
     HostGame,
+    ReturnToGame,
     RefreshGames,
     StopRefresh,
     SendRoomChat(String),
@@ -1507,6 +1515,7 @@ impl WonRootScreen {
             credits_return_view: WonSubView::Login,
             credits_started: std::time::Instant::now(),
         };
+        screen.open_staging_tab();
         screen.apply_routing_prompt();
         screen
     }
@@ -1527,6 +1536,7 @@ impl WonRootScreen {
         self.game_menu.close();
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
+        self.open_staging_tab();
         self.apply_routing_prompt();
         self.chat_input.clear();
     }
@@ -1631,6 +1641,19 @@ impl WonRootScreen {
 
     fn can_moderate(&self, target: &users::Target) -> bool {
         self.snapshot.is_moderator && self.snapshot.players.iter().any(|p| !p.is_local && target.matches(p))
+    }
+
+    /// Only the initial page is selected by staging. Refreshes preserve subsequent clicks.
+    fn open_staging_tab(&mut self) {
+        let Some(tab) = self.snapshot.staging_tab else { return };
+        let msg = match tab {
+            InternetTab::Lobby => Message::SelectRootTab(RootTab::Internet),
+            InternetTab::QuickPlay => Message::OpenQuickPlay,
+            InternetTab::Options => Message::OpenOptions,
+            InternetTab::News => Message::OpenBrowser(Page::News),
+            InternetTab::Help => Message::OpenBrowser(Page::Help),
+        };
+        self.update(msg);
     }
 
     fn apply_routing_prompt(&mut self) {
@@ -1751,6 +1774,13 @@ impl WonRootScreen {
                 if self.quick_play_active() {
                     self.quick_play_skill = skill;
                 }
+                Vec::new()
+            }
+            Message::ReturnToGame => (self.snapshot.staging_tab.is_some() && self.can_select_tab())
+                .then_some(WonInternetAction::ReturnToGame)
+                .into_iter()
+                .collect(),
+            Message::PlayNow | Message::JoinSelectedGame | Message::HostGame if self.snapshot.staging_tab.is_some() => {
                 Vec::new()
             }
             Message::PlayNow if self.quick_play_active() => vec![WonInternetAction::QuickPlay(self.quick_play_skill)],
@@ -2064,7 +2094,11 @@ impl WonRootScreen {
                 }) else {
                     return vec![];
                 };
-                if !self.game_menu.accept(&event, &game.details, game.is_joinable()) {
+                if !self.game_menu.accept(
+                    &event,
+                    &game.details,
+                    self.snapshot.staging_tab.is_none() && game.is_joinable(),
+                ) {
                     return vec![];
                 }
                 match event.1 {
@@ -2314,7 +2348,7 @@ impl WonRootScreen {
                 [
                     Some("won_tab_quick_play"),
                     Some("won_tab_internet"),
-                    None,
+                    Some("won_tab_game"),
                     Some("won_tab_news"),
                     Some("won_nav_options"),
                     Some("won_tab_help"),
@@ -2322,7 +2356,7 @@ impl WonRootScreen {
                 [
                     Some(Message::OpenQuickPlay),
                     Some(Message::SelectRootTab(RootTab::Internet)),
-                    None,
+                    self.snapshot.staging_tab.map(|_| Message::ReturnToGame),
                     Some(Message::OpenBrowser(Page::News)),
                     Some(Message::OpenOptions),
                     Some(Message::OpenBrowser(Page::Help)),
@@ -2334,7 +2368,7 @@ impl WonRootScreen {
                 } else {
                     usize::from(!quick)
                 },
-                false,
+                self.snapshot.staging_tab.is_some(),
                 t.logout.as_str(),
                 "won_lobby_logout",
                 Some(Message::Logout),
@@ -3487,7 +3521,7 @@ impl<'a> WonInternetLobbyView<'a> {
             let selected = s.snapshot.selected_game == Some(*orig_idx);
             let info = info::Row {
                 target: info::Target { server: Server::Internet(game.id), name: game.name.clone() },
-                joinable: game.is_joinable(),
+                joinable: s.snapshot.staging_tab.is_none() && game.is_joinable(),
                 details: &game.details,
                 map: &game.map_type,
                 labels: &t.game_info,
@@ -3583,8 +3617,8 @@ impl<'a> WonInternetLobbyView<'a> {
                 .padding(iced_core::Padding { top: (2.0 * sy).round(), ..iced_core::Padding::ZERO }),
         ));
 
-        let can_join =
-            s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(WonGameRow::is_joinable);
+        let can_join = s.snapshot.staging_tab.is_none()
+            && s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(WonGameRow::is_joinable);
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_join",
             t.join_game.clone(),
@@ -3598,7 +3632,11 @@ impl<'a> WonInternetLobbyView<'a> {
         let host_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_host",
             t.host_game.clone(),
-            self.screen.option_button(t.host_game.as_str(), sx, sy).translucent(true).on_press(Message::HostGame),
+            self.screen
+                .option_button(t.host_game.as_str(), sx, sy)
+                .translucent(true)
+                .disabled(s.snapshot.staging_tab.is_some())
+                .on_press_maybe(s.snapshot.staging_tab.is_none().then_some(Message::HostGame)),
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
@@ -3960,7 +3998,7 @@ impl<'a> WonInternetLobbyView<'a> {
             let selected = s.snapshot.selected_game == Some(orig_idx);
             let info = info::Row {
                 target: info::Target { server: Server::Internet(game.id), name: game.name.clone() },
-                joinable: game.is_joinable(),
+                joinable: s.snapshot.staging_tab.is_none() && game.is_joinable(),
                 details: &game.details,
                 map: &game.map_type,
                 labels: &t.game_info,
@@ -4014,8 +4052,8 @@ impl<'a> WonInternetLobbyView<'a> {
             rows_col = rows_col.push(info.wrap(vis_idx == 0, item));
         }
 
-        let can_join =
-            s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(WonGameRow::is_joinable);
+        let can_join = s.snapshot.staging_tab.is_none()
+            && s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(WonGameRow::is_joinable);
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_join",
             t.join_game.clone(),
@@ -4029,7 +4067,11 @@ impl<'a> WonInternetLobbyView<'a> {
         let host_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_game_host",
             t.host_game.clone(),
-            self.screen.option_button(t.host_game.as_str(), sx, sy).translucent(true).on_press(Message::HostGame),
+            self.screen
+                .option_button(t.host_game.as_str(), sx, sy)
+                .translucent(true)
+                .disabled(s.snapshot.staging_tab.is_some())
+                .on_press_maybe(s.snapshot.staging_tab.is_none().then_some(Message::HostGame)),
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(

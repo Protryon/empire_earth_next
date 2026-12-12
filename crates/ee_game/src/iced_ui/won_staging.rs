@@ -13,6 +13,7 @@
 //! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
+use ee_won_lobby::lanview::{InternetTab, LanTab, StagingBrowser};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
 
@@ -216,6 +217,9 @@ pub struct Texts {
     pub victory_allowed: String,
     /// `LobbyGlobal.Lan`, `.DirectConnect`, `.Game`, `.Options`, `.Help`, `RootScreen.Logout`
     pub lan_tab: String,
+    pub quick_play_tab: String,
+    pub lobby_tab: String,
+    pub news_tab: String,
     pub direct_connect_tab: String,
     pub game_tab: String,
     pub options_tab: String,
@@ -293,6 +297,9 @@ impl Texts {
             lock_speed: get("GameOptionsCtrl", "LockSpeed"),
             custom_civs: get("GameOptionsCtrl", "UseCustomCivs"),
             victory_allowed: get("GameOptionsCtrl", "VictoryAllowed"),
+            quick_play_tab: get("LobbyGlobal", "QuickPlay"),
+            lobby_tab: get("LobbyGlobal", "Lobby"),
+            news_tab: get("LobbyGlobal", "News"),
             lan_tab: get("LobbyGlobal", "Lan"),
             direct_connect_tab: get("LobbyGlobal", "DirectConnect"),
             game_tab: get("LobbyGlobal", "Game"),
@@ -710,6 +717,9 @@ pub enum LaunchBlockReason {
 
 /// Host abstraction for reading staging room state without live sockets or `ee_won_gui`.
 pub trait WonStagingHost {
+    fn internet(&mut self) -> bool {
+        false
+    }
     /// The lobby's texts (the installed language's).
     fn texts(&mut self) -> Texts;
     /// The random map types' names (the game's generators, as the old GUI's map type combo lists them): the map
@@ -749,6 +759,7 @@ pub struct Snapshot {
     pub chat: Vec<ChatEntry>,
     pub status_banner: String,
     pub active_tab: StagingTab,
+    pub internet: bool,
 }
 
 impl Default for Snapshot {
@@ -767,6 +778,7 @@ impl Default for Snapshot {
             chat: Vec::new(),
             status_banner: String::new(),
             active_tab: StagingTab::GameOptions,
+            internet: false,
         }
     }
 }
@@ -802,6 +814,7 @@ impl Snapshot {
             chat: host.chat_log(),
             status_banner: host.status_banner(),
             active_tab: host.active_tab(),
+            internet: host.internet(),
         }
     }
 
@@ -973,6 +986,7 @@ pub enum Message {
     TeamChatInputChanged(String),
     SendTeamChat,
     SelectTab(StagingTab),
+    Browse(StagingBrowser),
     // Ready & launch
     ToggleReady,
     LaunchGame,
@@ -1002,6 +1016,7 @@ pub enum Action {
     SendChat(String),
     SendTeamChat(String),
     SelectTab(StagingTab),
+    Browse(StagingBrowser),
     SetReady(bool),
     LaunchGame,
     LeaveGame,
@@ -1393,6 +1408,14 @@ impl WonStagingScreen {
                 self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, is_team: true });
                 vec![Action::SendTeamChat(trimmed)]
             }
+            Message::Browse(page) => {
+                if matches!(page, StagingBrowser::Internet(_)) != self.snapshot.internet
+                    || page == StagingBrowser::Lan(LanTab::Game)
+                {
+                    return vec![];
+                }
+                vec![Action::Browse(page)]
+            }
             Message::SelectTab(tab) => {
                 if self.snapshot.active_tab == tab {
                     return Vec::new();
@@ -1688,10 +1711,36 @@ impl WonStagingScreen {
             self.push_player_options_layers(&mut layers, size, sx, sy, font_bold, font_norm);
         }
 
-        skin::won_root_chrome(
+        if self.snapshot.internet {
+            let browse = |tab| Some(Message::Browse(StagingBrowser::Internet(tab)));
+            return skin::won_internet_chrome_tabs(
+                won,
+                size,
+                [&t.quick_play_tab, &t.lobby_tab, &t.game_tab, &t.news_tab, &t.options_tab, &t.help_tab],
+                [Some("ws_quick_play"), Some("ws_lobby"), None, Some("ws_news"), Some("ws_options"), Some("ws_help")],
+                [
+                    browse(InternetTab::QuickPlay),
+                    browse(InternetTab::Lobby),
+                    None,
+                    browse(InternetTab::News),
+                    browse(InternetTab::Options),
+                    browse(InternetTab::Help),
+                ],
+                2,
+                true,
+                &t.logout,
+                "ws_logout",
+                Some(Message::LeaveGame),
+                layers,
+            );
+        }
+        let browse = |tab| Some(Message::Browse(StagingBrowser::Lan(tab)));
+        skin::won_root_chrome_tabs(
             won,
             size,
             [&t.lan_tab, &t.direct_connect_tab, &t.game_tab, &t.options_tab, &t.help_tab],
+            [Some("ws_lan"), Some("ws_direct"), None, Some("ws_options"), Some("ws_help")],
+            [browse(LanTab::Lan), browse(LanTab::DirectConnect), None, browse(LanTab::Options), browse(LanTab::Help)],
             2,
             true,
             &t.logout,
