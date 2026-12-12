@@ -126,7 +126,7 @@ pub enum Route {
     Answer(isize),
     /// `ee_won_logic_call(rust, call, a, b, 0)`.
     Logic(Lc, isize, isize),
-    /// `ee_won_dlglogic_call(rust, call, a, 0, 0, 0, 0)`.
+    /// `ee_won_dlglogic_call(rust, call, a)`.
     Dlg(Dc, isize),
     /// `ee_won_routelogic_call(rust, call, a, b)`.
     Routing(Rc, isize, isize),
@@ -291,7 +291,7 @@ unsafe fn run(rust: Option<&LogicObj>, r: Route) -> isize {
         },
         Route::Dlg(call, a) => {
             let p = rust.map_or(std::ptr::null_mut(), LogicObj::raw);
-            ee_won_dlglogic_call(p as *const EeWonDlgLogic, call, a, 0, 0, 0, 0)
+            ee_won_dlglogic_call(p as *const EeWonDlgLogic, call, a)
         }
         Route::Routing(call, a, b) => match rust {
             Some(LogicObj::Routing(r)) => r.call(call, a, b),
@@ -698,7 +698,7 @@ pub(crate) fn route_op(
     // the lobby's dialog and ping logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network round
     // 41; the texts resource rows)
     match op {
-        R::UserCanceledLast => return dlg_call(DC::Field, 0, 0, 0).map(|r| (r != 0) as isize),
+        R::UserCanceledLast => return dlg_call(DC::Field, 0).map(|r| (r != 0) as isize),
         // a box shown, not waited for (P3-6: each comes last before its flow's end)
         R::MessageBox => {
             crate::lobbyops::begin_message_box_res(a as usize, b as usize);

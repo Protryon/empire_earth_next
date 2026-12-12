@@ -1,10 +1,7 @@
 //! Lobby notices, questions and cancellable asynchronous operations.
-//! The live UI owns the modal stack in lanview. Scripted tests replay the original
-//! stack and its window operations to verify callback ordering and re-entry.
+//! Dialog callbacks operate directly on the model stack in lanview.
 
 use std::ffi::c_void;
-#[cfg(test)]
-use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -17,28 +14,6 @@ const WS_PENDING: i32 = 100_000;
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonDlgLogicOp {
-    /// `SafeGetComponent(a, aPtr, "OkCancelDialog", "DialogLogic.cpp", 48)` into a `SmartPtr<OkCancelDialog>`: the
-    /// dialog with a reference added, or NULL.
-    #[cfg(test)]
-    FindOkCancel = 1,
-    /// `SafeGetComponent(a, aPtr, "StatusDialog", "DialogLogic.cpp", 49)`: the dialog with a reference, or NULL.
-    #[cfg(test)]
-    FindStatus,
-    /// `WindowManager::GetDefaultWindowManager()`: -1 when NULL, else its `GetPopupsInOwnWindow()` (0 or 1).
-    #[cfg(test)]
-    WmPopups = 3,
-    /// `a->Release()` of a component (a dialog, a container).
-    #[cfg(test)]
-    ReleaseComponent,
-    /// `a->AddRef()` of a component.
-    #[cfg(test)]
-    AddRefComponent,
-    /// `a->Release()` of a window.
-    #[cfg(test)]
-    ReleaseWindow,
-    /// `a->AddRef()` of a window.
-    #[cfg(test)]
-    AddRefWindow,
     /// `a->Release()` of an async operation.
     ReleaseOp = 8,
     /// `a->AddRef()` of an async operation.
@@ -51,188 +26,27 @@ pub enum EeWonDlgLogicOp {
     OpGetStatus,
     /// `this->RunOp(a, new LogicCompletion<DialogLogic>(&DialogLogic::StatusOpComplete, this), b)`.
     RunOp,
-    /// `GetLobbyWindow()->EndDialog(-1, NULL, a)` (the status dialog).
-    #[cfg(test)]
-    EndDialog,
-    /// `GetLobbyRoot()` (not held).
-    #[cfg(test)]
-    LobbyRoot = 15,
-    /// `LobbyGetRootWindow()` (not held).
-    #[cfg(test)]
-    RootWindow,
-    /// `a->mParent` (a component).
-    #[cfg(test)]
-    Parent,
-    /// `((Container*)a)->RemoveChild(b)`.
-    #[cfg(test)]
-    RemoveChild,
-    /// `((Window*)a)->Close()`.
-    #[cfg(test)]
-    WindowClose,
-    /// `a->Width()` (a component).
-    #[cfg(test)]
-    Width,
-    /// `a->Height()`.
-    #[cfg(test)]
-    Height,
-    /// `a->GetBounds()` into `*(int(*)[4])b`: x, y, width, height.
-    #[cfg(test)]
-    Bounds,
-    /// `CreateNativeWindow()` into a `SmartPtr<Window>`, then its `SetOneComponentWindow(true)`: the window with a
-    /// reference added.
-    #[cfg(test)]
-    NewWindow,
-    /// `a->SetParent(b); a->SetStyle(0x22); a->Create(WONRectangle(0, 0, 100, 100));
-    /// LobbyAddLogicListener(a->mRoot); a->mRoot->SetColorScheme(LobbyGetColorScheme())`.
-    #[cfg(test)]
-    SetUpPopup,
-    /// `((Window*)a)->SetClientSize(b, c)`.
-    #[cfg(test)]
-    SetClientSize,
-    /// `((Window*)a)->mRoot.get()` (not held).
-    #[cfg(test)]
-    WindowRoot,
-    /// `((Window*)a)->Center(true)`.
-    #[cfg(test)]
-    WindowCenter,
-    /// `CenterLayout::Center((Container*)a, b, true, true)`.
-    #[cfg(test)]
-    CenterLayout,
-    /// `((Container*)a)->AddChild(b)`.
-    #[cfg(test)]
-    AddChild,
-    /// `((Window*)a)->Show(true)`.
-    #[cfg(test)]
-    WindowShow,
-    /// `((Window*)a)->RunDialog(b)`: the dialog's result.
-    #[cfg(test)]
-    RunDialog,
     /// `LobbyIsSuspended()` (0 or 1).
     LobbySuspended = 32,
-    /// `((StatusDialog*)a)->SetText(*(GUIString*)b, *(GUIString*)c, d != 0)`.
-    #[cfg(test)]
-    StatusSetText,
-    /// `((StatusDialog*)a)->mStartTick = WONTickCount()`.
-    #[cfg(test)]
-    StatusSetStartTick,
-    /// `((StatusDialog*)a)->SetStatus(GetWONStatusString(b), false)`.
-    #[cfg(test)]
-    StatusSetStatus,
     /// `LobbyGetLobbySoundEffects()` (0 or 1).
     SoundEffects = 36,
     /// `LobbyPlaySound(LobbyGlobal_Error_Sound.get())`.
     PlayErrorSound,
-    /// `((OkCancelDialog*)a)->SetText(*(GUIString*)b, *(GUIString*)c, OK or Yes, Cancel or No)`: Yes/No when
-    /// `d != 0`.
-    #[cfg(test)]
-    OkCancelSetText,
-    /// `a->GetRootWindow()` (a component; not held).
-    #[cfg(test)]
-    RootWindowOf,
-    /// `((Container*)a)->InvalidateRect(WONRectangle(*(int(*)[4])b))`.
-    #[cfg(test)]
-    InvalidateRect,
-    // R6 WON lobby and network round 35: the statements of the cases logicsplit.rs composes in the game
-    /// `WindowManager::GetDefaultWindowManager()` (not held).
-    #[cfg(test)]
-    WmDefault = 41,
-    /// `((WindowManager*)a)->GetPopupsInOwnWindow()` (0 or 1).
-    #[cfg(test)]
-    WmPopupsOf,
-    /// `a->GetBounds().x` (a component).
-    #[cfg(test)]
-    BoundsX,
-    /// `a->GetBounds().y`.
-    #[cfg(test)]
-    BoundsY,
-    /// `a->GetBounds().width`.
-    #[cfg(test)]
-    BoundsWidth,
-    /// `a->GetBounds().height`.
-    #[cfg(test)]
-    BoundsHeight,
-    /// `sDlgNewWindow = CreateNativeWindow()` (NewWindow's local).
-    #[cfg(test)]
-    NewWindowMake,
-    /// `sDlgNewWindow->SetOneComponentWindow(true)`.
-    #[cfg(test)]
-    NewWindowOneComponent,
-    /// `sDlgNewWindow.get()`.
-    #[cfg(test)]
-    NewWindowGet,
-    /// `sDlgNewWindow = NULL`.
-    #[cfg(test)]
-    NewWindowDrop,
-    /// `((Window*)a)->SetParent((Window*)b)`.
-    #[cfg(test)]
-    WindowSetParent,
-    /// `((Window*)a)->SetStyle(0x22)`.
-    #[cfg(test)]
-    WindowSetPopupStyle,
-    /// `((Window*)a)->Create(WONRectangle(0, 0, 100, 100))`.
-    #[cfg(test)]
-    WindowCreatePopup,
-    /// `LobbyAddLogicListener(((Window*)a)->mRoot.get())`.
-    #[cfg(test)]
-    WindowListenRoot,
-    /// `((Window*)a)->mRoot->SetColorScheme(LobbyGetColorScheme())`.
-    #[cfg(test)]
-    WindowRootSetScheme,
-    /// `sDlgStatusText = GetWONStatusString(a)` (StatusSetStatus's local).
-    #[cfg(test)]
-    StatusTextOf,
-    /// `((StatusDialog*)a)->SetStatus(sDlgStatusText, false)`.
-    #[cfg(test)]
-    StatusSetHeldText,
-    /// `sDlgStatusText = GUIString()`.
-    #[cfg(test)]
-    StatusTextDrop,
-    /// `sDlgButtons[a] = &gLobbyResources[b].mString` (OkCancelSetText's local).
-    #[cfg(test)]
-    ButtonTextSet,
-    /// `((OkCancelDialog*)a)->SetText(*(GUIString*)b, *(GUIString*)c, sDlgButtons)`.
-    #[cfg(test)]
-    OkCancelSetHeldText,
 }
 
 /// The inward calls (the C++ class's methods).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum EeWonDlgLogicCall {
     /// `InitComponent(a)`.
     Init = 1,
     /// `KillHook()`.
     KillHook,
-    /// `Reset()` (= ClearDialogs).
+    /// Reset is handled by the owner of the model stack.
     Reset,
     /// `StatusOpComplete(a)`.
     StatusOpComplete,
-    /// `ClearDialogs()`.
-    ClearDialogs,
-    /// `DoDialog(a)`: the dialog's result.
-    #[cfg(test)]
-    DoDialog,
-    /// `RunOpWithStatus(a, title b, status c, mode d, timeout e)`.
-    #[cfg(test)]
-    RunOpWithStatus,
-    /// `ShowStatus(title a, status b, cancel c != 0)`.
-    #[cfg(test)]
-    ShowStatus,
-    /// `ShowError(title a, text b)`.
-    #[cfg(test)]
-    ShowError,
-    /// `UpdateStatus(a)`.
-    #[cfg(test)]
-    UpdateStatus,
-    /// `ShowOkCancel(title a, text b, sound c != 0)`.
-    #[cfg(test)]
-    ShowOkCancel,
-    /// `ShowYesNo(title a, text b, sound c != 0)`.
-    #[cfg(test)]
-    ShowYesNo,
-    /// a field: 0 `mStatusCancelled`, 1 `mPopupWindows`, 2 `mStatusVisible`, 3 `mStatusMode`, 4 `mStatusOp`,
-    /// 5 the OK/Cancel dialog, 6 the status dialog, 7 the stack's depth.
+    /// 0 cancelled, 2 visible, 3 mode, 4 held operation.
     Field = 13,
 }
 
@@ -240,43 +54,13 @@ pub enum EeWonDlgLogicCall {
 pub type EeWonDlgLogicHostFn =
     Option<fn(logic: *mut c_void, op: EeWonDlgLogicOp, a: isize, b: isize, c: isize, d: isize) -> isize>;
 
-/// One entry of the dialog stack (the original's `DialogInfo`).
-#[derive(Clone, Copy, Debug, Default)]
-#[cfg(test)]
-struct Entry {
-    id: u64,
-    window: isize,
-    component: isize,
-    rect: [i32; 4],
-    in_modal: bool,
-}
-
 use EeWonDlgLogicOp as Op;
-
-/// A dialog DoDialog runs: its stack entry and the root and window it holds over the run.
-#[derive(Clone, Copy)]
-#[cfg(test)]
-struct DialogRun {
-    id: u64,
-    root: isize,
-    window: isize,
-}
 
 /// DialogLogic's Rust half.
 pub struct EeWonDlgLogic {
     logic: usize,
     host: EeWonDlgLogicHostFn,
-    #[cfg(test)]
-    stack: Mutex<Vec<Entry>>,
-    #[cfg(test)]
-    next_id: AtomicU64,
-    #[cfg(test)]
-    popup_windows: AtomicBool,
     status_cancelled: AtomicBool,
-    #[cfg(test)]
-    ok_cancel: AtomicIsize,
-    #[cfg(test)]
-    status: AtomicIsize,
     /// unset by the original's constructor (InitComponent sets it): false here
     status_visible: AtomicBool,
     status_op: AtomicIsize,
@@ -289,17 +73,7 @@ impl EeWonDlgLogic {
         Self {
             logic: logic as usize,
             host,
-            #[cfg(test)]
-            stack: Mutex::new(Vec::new()),
-            #[cfg(test)]
-            next_id: AtomicU64::new(1),
-            #[cfg(test)]
-            popup_windows: AtomicBool::new(false),
             status_cancelled: AtomicBool::new(false),
-            #[cfg(test)]
-            ok_cancel: AtomicIsize::new(0),
-            #[cfg(test)]
-            status: AtomicIsize::new(0),
             status_visible: AtomicBool::new(false),
             status_op: AtomicIsize::new(0),
             status_mode: AtomicI32::new(0),
@@ -338,30 +112,10 @@ impl EeWonDlgLogic {
         }
     }
 
-    /// `SafeGetComponent` into a member: the found dialog (a reference added by the op) replaces the old one.
-    #[cfg(test)]
-    fn find(&self, cell: &AtomicIsize, op: Op, config: isize) {
-        let found = self.op1(op, config);
-        let old = cell.swap(found, Ordering::Relaxed);
-        if old != 0 {
-            self.op1(Op::ReleaseComponent, old);
-        }
-    }
-
     fn init(&self, _config: isize) {
         self.status_visible.store(false, Ordering::Relaxed);
         self.status_mode.store(0, Ordering::Relaxed);
         self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
-        // Only the scripted original uses toolkit status and confirmation boxes.
-        #[cfg(test)]
-        {
-            self.find(&self.ok_cancel, Op::FindOkCancel, _config);
-            self.find(&self.status, Op::FindStatus, _config);
-            let popups = self.op(Op::WmPopups, 0, 0, 0, 0);
-            if popups >= 0 {
-                self.popup_windows.store(popups != 0, Ordering::Relaxed);
-            }
-        }
     }
 
     fn kill_hook(&self) {
@@ -370,8 +124,6 @@ impl EeWonDlgLogic {
             self.op1(Op::OpKill, op);
             self.assign(&self.status_op, 0, Op::AddRefOp, Op::ReleaseOp);
         }
-        #[cfg(test)]
-        self.clear_dialogs();
     }
 
     fn status_op_complete(&self, op: isize) {
@@ -382,237 +134,13 @@ impl EeWonDlgLogic {
         let done = mode == 2 || (mode == 1 && self.op1(Op::OpGetStatus, op) as i32 == WS_SUCCESS);
         let wait = ee_won_net::rc::WonObj::from_addr(op as usize);
         if done {
-            let _closed = crate::lanview::finish_status(wait, None);
-            #[cfg(test)]
-            if !_closed {
-                self.op1(Op::EndDialog, self.status.load(Ordering::Relaxed));
-            }
+            crate::lanview::finish_status(wait, None);
         } else {
             let status = self.op1(Op::OpGetStatus, op) as i32;
-            if crate::lanview::finish_status(wait, Some(status)) {
-                if status != WS_SUCCESS {
-                    self.play_error_sound();
-                }
-            } else {
-                #[cfg(test)]
-                self.update_status(status);
+            if crate::lanview::finish_status(wait, Some(status)) && status != WS_SUCCESS {
+                self.play_error_sound();
             }
         }
-    }
-
-    #[cfg(test)]
-    fn back(&self) -> Option<Entry> {
-        self.stack.lock().unwrap().last().copied()
-    }
-
-    #[cfg(test)]
-    fn clear_dialogs(&self) {
-        if self.stack.lock().unwrap().is_empty() || self.op(Op::LobbyRoot, 0, 0, 0, 0) == 0 {
-            return;
-        }
-        let mut changed = false;
-        let mut i = self.stack.lock().unwrap().len();
-        while i > 0 {
-            i -= 1;
-            let Some(e) = self.stack.lock().unwrap().get(i).copied() else { break };
-            if e.in_modal {
-                break;
-            }
-            let parent = self.op1(Op::Parent, e.component);
-            if parent != 0 {
-                self.op(Op::RemoveChild, parent, e.component, 0, 0);
-            }
-            if self.popup_windows.load(Ordering::Relaxed) {
-                self.op1(Op::WindowClose, e.window);
-            }
-            changed = true;
-        }
-        if !changed {
-            return;
-        }
-        // every entry not running is erased (its SmartPtrs destroyed: the component, then the window)
-        let gone: Vec<Entry> = {
-            let mut stack = self.stack.lock().unwrap();
-            let gone = stack.iter().filter(|e| !e.in_modal).copied().collect();
-            stack.retain(|e| e.in_modal);
-            gone
-        };
-        for e in gone {
-            if e.component != 0 {
-                self.op1(Op::ReleaseComponent, e.component);
-            }
-            if e.window != 0 {
-                self.op1(Op::ReleaseWindow, e.window);
-            }
-        }
-    }
-
-    /// `CheckDialog`: whether `dialog` is the top entry, and whether its size changed since it was shown.
-    #[cfg(test)]
-    fn check_dialog(&self, dialog: isize) -> (bool, bool) {
-        let Some(e) = self.back() else { return (false, true) };
-        if e.component != dialog {
-            return (false, true);
-        }
-        let same = self.op1(Op::Width, dialog) as i32 == e.rect[2] && self.op1(Op::Height, dialog) as i32 == e.rect[3];
-        (true, !same)
-    }
-
-    /// `GetDialogWindow`: the window held (a reference added), or 0.
-    #[cfg(test)]
-    fn get_dialog_window(&self, reuse: bool) -> isize {
-        if !self.popup_windows.load(Ordering::Relaxed) {
-            let w = self.op(Op::RootWindow, 0, 0, 0, 0);
-            if w != 0 {
-                self.op1(Op::AddRefWindow, w);
-            }
-            return w;
-        }
-        if reuse {
-            if let Some(e) = self.back() {
-                if e.window != 0 {
-                    self.op1(Op::AddRefWindow, e.window);
-                }
-                return e.window;
-            }
-        }
-        let w = self.op(Op::NewWindow, 0, 0, 0, 0);
-        let parent = match self.back() {
-            Some(e) => e.window,
-            None => self.op(Op::RootWindow, 0, 0, 0, 0),
-        };
-        self.op(Op::SetUpPopup, w, parent, 0, 0);
-        w
-    }
-
-    #[cfg(test)]
-    fn do_dialog(&self, dialog: isize) -> i32 {
-        let Some(run) = self.enter_dialog(dialog) else { return -1 };
-        let result = self.op(Op::RunDialog, run.window, dialog, 0, 0) as i32;
-        self.leave_dialog(run);
-        result
-    }
-
-    /// DoDialog up to its run: the stack's entry (reused or new) given the window and the dialog, laid out and
-    /// marked modal. None (nothing held) without a window or a root.
-    #[cfg(test)]
-    fn enter_dialog(&self, dialog: isize) -> Option<DialogRun> {
-        let (reuse, size_changed) = self.check_dialog(dialog);
-        if !reuse {
-            self.clear_dialogs();
-        }
-        let window = self.get_dialog_window(reuse);
-        if window == 0 {
-            return None;
-        }
-        let popup = self.popup_windows.load(Ordering::Relaxed);
-        let root = if popup {
-            let w = self.op1(Op::Width, dialog);
-            let h = self.op1(Op::Height, dialog);
-            self.op(Op::SetClientSize, window, w, h, 0);
-            self.op1(Op::WindowRoot, window)
-        } else {
-            self.op(Op::LobbyRoot, 0, 0, 0, 0)
-        };
-        if root != 0 {
-            self.op1(Op::AddRefComponent, root);
-        }
-        if root == 0 {
-            self.op1(Op::ReleaseWindow, window);
-            return None;
-        }
-        if size_changed {
-            if popup {
-                self.op1(Op::WindowCenter, window);
-            } else {
-                self.op(Op::CenterLayout, root, dialog, 0, 0);
-            }
-        }
-        if !reuse {
-            self.op(Op::AddChild, root, dialog, 0, 0);
-            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-            self.stack.lock().unwrap().push(Entry { id, ..Entry::default() });
-        }
-        let id = self.back().map(|e| e.id).unwrap_or(0);
-        self.set_entry_window(id, window);
-        self.set_entry_component(id, dialog);
-        let mut rect = [0i32; 4];
-        self.op(Op::Bounds, dialog, rect.as_mut_ptr() as isize, 0, 0);
-        self.with_entry(id, |e| {
-            e.in_modal = true;
-            e.rect = rect;
-        });
-        if popup {
-            self.op1(Op::WindowShow, window);
-        }
-        Some(DialogRun { id, root, window })
-    }
-
-    /// DoDialog after its run: the entry no longer modal, the root and the window given back.
-    #[cfg(test)]
-    fn leave_dialog(&self, run: DialogRun) {
-        self.with_entry(run.id, |e| e.in_modal = false);
-        self.op1(Op::ReleaseComponent, run.root);
-        self.op1(Op::ReleaseWindow, run.window);
-    }
-
-    #[cfg(test)]
-    fn with_entry(&self, id: u64, f: impl FnOnce(&mut Entry)) {
-        if let Some(e) = self.stack.lock().unwrap().iter_mut().find(|e| e.id == id) {
-            f(e);
-        }
-    }
-
-    #[cfg(test)]
-    fn entry_field(&self, id: u64, window: bool) -> Option<isize> {
-        self.stack.lock().unwrap().iter().find(|e| e.id == id).map(|e| if window { e.window } else { e.component })
-    }
-
-    /// `anInfo.mWindow = aWindow.get()`: the SmartPtr assignment on the entry.
-    #[cfg(test)]
-    fn set_entry_window(&self, id: u64, window: isize) {
-        let Some(old) = self.entry_field(id, true) else { return };
-        if old == window {
-            return;
-        }
-        if old != 0 {
-            self.op1(Op::ReleaseWindow, old);
-        }
-        self.with_entry(id, |e| e.window = window);
-        if window != 0 {
-            self.op1(Op::AddRefWindow, window);
-        }
-    }
-
-    /// `anInfo.mComponent = inDialog`.
-    #[cfg(test)]
-    fn set_entry_component(&self, id: u64, component: isize) {
-        let Some(old) = self.entry_field(id, false) else { return };
-        if old == component {
-            return;
-        }
-        if old != 0 {
-            self.op1(Op::ReleaseComponent, old);
-        }
-        self.with_entry(id, |e| e.component = component);
-        if component != 0 {
-            self.op1(Op::AddRefComponent, component);
-        }
-    }
-
-    #[cfg(test)]
-    fn run_op_with_status(&self, op: isize, title: isize, status: isize, mode: i32, timeout: isize) {
-        if self.status_visible.load(Ordering::Relaxed) {
-            self.op1(Op::OpForceFinishKilled, op);
-            return;
-        }
-        self.assign(&self.status_op, op, Op::AddRefOp, Op::ReleaseOp);
-        self.status_cancelled.store(false, Ordering::Relaxed);
-        self.op(Op::RunOp, self.status_op.load(Ordering::Relaxed), timeout, 0, 0);
-        self.status_mode.store(mode, Ordering::Relaxed);
-        self.show_status(title, status, true);
-        // the original read the operation again here (a NULL read after a KillHook in the dialog's loop)
-        self.op_with_status_ended();
     }
 
     /// Begin a cancellable operation. The callback owns the held operation until cancellation,
@@ -687,116 +215,25 @@ impl EeWonDlgLogic {
         crate::lanview::ask_prompt(dialog, move |answer| then(answer.accepted));
     }
 
-    #[cfg(test)]
-    fn show_status(&self, title: isize, status: isize, cancel: bool) {
-        if self.status_visible.load(Ordering::Relaxed) || self.op(Op::LobbySuspended, 0, 0, 0, 0) != 0 {
-            return;
-        }
-        self.status_visible.store(true, Ordering::Relaxed);
-        let dialog = self.status.load(Ordering::Relaxed);
-        self.op(Op::StatusSetText, dialog, title, status, cancel as isize);
-        self.do_dialog(dialog);
-        self.op1(Op::StatusSetStartTick, self.status.load(Ordering::Relaxed));
-        self.status_visible.store(false, Ordering::Relaxed);
-    }
-
     fn play_error_sound(&self) {
         if self.op(Op::SoundEffects, 0, 0, 0, 0) != 0 {
             self.op(Op::PlayErrorSound, 0, 0, 0, 0);
         }
     }
 
-    #[cfg(test)]
-    fn show_error(&self, title: isize, text: isize) {
-        if self.status_visible.load(Ordering::Relaxed) {
-            return;
-        }
-        self.play_error_sound();
-        self.show_status(title, text, false);
-    }
-
-    #[cfg(test)]
-    fn update_status(&self, status: i32) {
-        let dialog = self.status.load(Ordering::Relaxed);
-        let mut old = [0i32; 4];
-        self.op(Op::Bounds, dialog, old.as_mut_ptr() as isize, 0, 0);
-        self.op(Op::StatusSetStatus, dialog, status as isize, 0, 0);
-        if status != WS_SUCCESS {
-            self.play_error_sound();
-        }
-        if old[2] == self.op1(Op::Width, dialog) as i32 && old[3] == self.op1(Op::Height, dialog) as i32 {
-            return;
-        }
-        if self.popup_windows.load(Ordering::Relaxed) {
-            let window = self.op1(Op::RootWindowOf, dialog);
-            if window == 0 {
-                return;
-            }
-            let w = self.op1(Op::Width, dialog);
-            let h = self.op1(Op::Height, dialog);
-            self.op(Op::SetClientSize, window, w, h, 0);
-            self.op1(Op::WindowCenter, window);
-        } else {
-            let root = self.op(Op::LobbyRoot, 0, 0, 0, 0);
-            if root != 0 {
-                self.op(Op::CenterLayout, root, dialog, 0, 0);
-                let mut rect = [0i32; 4];
-                self.op(Op::Bounds, dialog, rect.as_mut_ptr() as isize, 0, 0);
-                self.op(Op::InvalidateRect, root, rect.as_ptr() as isize, 0, 0);
-            }
-        }
-    }
-
-    #[cfg(test)]
-    fn show_ok_cancel(&self, title: isize, text: isize, sound: bool, yes_no: bool) -> i32 {
-        self.op(Op::OkCancelSetText, self.ok_cancel.load(Ordering::Relaxed), title, text, yes_no as isize);
-        if sound {
-            self.play_error_sound();
-        }
-        self.do_dialog(self.ok_cancel.load(Ordering::Relaxed))
-    }
-
-    /// One inward call.
-    pub fn call(&self, call: EeWonDlgLogicCall, a: isize, b: isize, c: isize, d: isize, e: isize) -> isize {
+    pub fn call(&self, call: EeWonDlgLogicCall, a: isize) -> isize {
         use EeWonDlgLogicCall as C;
-        #[cfg(not(test))]
-        let _ = (b, c, d, e);
         match call {
             C::Init => self.init(a),
             C::KillHook => self.kill_hook(),
-            C::Reset | C::ClearDialogs => {
-                #[cfg(test)]
-                self.clear_dialogs();
-            }
+            C::Reset => {}
             C::StatusOpComplete => self.status_op_complete(a),
-            #[cfg(test)]
-            C::DoDialog => return self.do_dialog(a) as isize,
-            #[cfg(test)]
-            C::RunOpWithStatus => self.run_op_with_status(a, b, c, d as i32, e),
-            #[cfg(test)]
-            C::ShowStatus => self.show_status(a, b, c != 0),
-            #[cfg(test)]
-            C::ShowError => self.show_error(a, b),
-            #[cfg(test)]
-            C::UpdateStatus => self.update_status(a as i32),
-            #[cfg(test)]
-            C::ShowOkCancel => return self.show_ok_cancel(a, b, c != 0, false) as isize,
-            #[cfg(test)]
-            C::ShowYesNo => return self.show_ok_cancel(a, b, c != 0, true) as isize,
             C::Field => {
                 return match a {
                     0 => self.status_cancelled.load(Ordering::Relaxed) as isize,
-                    #[cfg(test)]
-                    1 => self.popup_windows.load(Ordering::Relaxed) as isize,
                     2 => self.status_visible.load(Ordering::Relaxed) as isize,
                     3 => self.status_mode.load(Ordering::Relaxed) as isize,
                     4 => self.status_op.load(Ordering::Relaxed),
-                    #[cfg(test)]
-                    5 => self.ok_cancel.load(Ordering::Relaxed),
-                    #[cfg(test)]
-                    6 => self.status.load(Ordering::Relaxed),
-                    #[cfg(test)]
-                    7 => self.stack.lock().unwrap().len() as isize,
                     _ => 0,
                 }
             }
@@ -804,31 +241,10 @@ impl EeWonDlgLogic {
         0
     }
 
-    /// The destructor: the members in reverse order (the status operation, the two dialogs, then the stack's
-    /// entries in order, each its component then its window).
     fn release_all(&self) {
         let op = self.status_op.swap(0, Ordering::Relaxed);
         if op != 0 {
             self.op1(Op::ReleaseOp, op);
-        }
-        #[cfg(test)]
-        for cell in [&self.status, &self.ok_cancel] {
-            let c = cell.swap(0, Ordering::Relaxed);
-            if c != 0 {
-                self.op1(Op::ReleaseComponent, c);
-            }
-        }
-        #[cfg(test)]
-        {
-            let entries = std::mem::take(&mut *self.stack.lock().unwrap());
-            for e in entries {
-                if e.component != 0 {
-                    self.op1(Op::ReleaseComponent, e.component);
-                }
-                if e.window != 0 {
-                    self.op1(Op::ReleaseWindow, e.window);
-                }
-            }
         }
     }
 }
@@ -872,22 +288,14 @@ pub(crate) fn ee_won_dlglogic_free(obj: *mut EeWonDlgLogic) {
 }
 
 /// One inward call (`EeWonDlgLogicCall`).
-pub(crate) fn ee_won_dlglogic_call(
-    obj: *const EeWonDlgLogic,
-    call: EeWonDlgLogicCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    e: isize,
-) -> isize {
+pub(crate) fn ee_won_dlglogic_call(obj: *const EeWonDlgLogic, call: EeWonDlgLogicCall, a: isize) -> isize {
     let id = obj as usize;
     let x = {
         let g = dlg_logics();
         id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
     };
     match x {
-        Some(x) => x.call(call, a, b, c, d, e),
+        Some(x) => x.call(call, a),
         None => 0,
     }
 }

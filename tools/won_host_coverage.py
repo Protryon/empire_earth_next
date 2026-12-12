@@ -98,7 +98,7 @@ DIRECT_OR_REPLAY = {
     "EeWonEeGameOp": "ClientName SyncPlayer SyncOption TeamChanged LobbyEvent",  # Staging reads model fields.
     "EeWonEeXferOp": "WaitForWrite Send TimeLeft",  # SocketBody owns the socket and timeout.
     "EeWonEeGlueOp": """
-        ItemGame DialogRust FindDialog SetColor DrawText TextWidth FontHeight ListFontHeight ComboClear ComboAddMapType
+        ItemGame FindDialog SetColor DrawText TextWidth FontHeight ListFontHeight ComboClear ComboAddMapType
         LobbyRun GfxTextWidthHeld ResInit ResAllocGameOptions ResAllocPlayerOptions ResAllocColorButton
         ResAllocFileDialog ResAllocConnectDialog ResAddMusic ResAddLoader ResDone FindConnectDialog
         FindFileDialog StringLength StringUnitAt
