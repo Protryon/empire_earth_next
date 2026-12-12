@@ -38,6 +38,7 @@ struct Host;
 unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::gamecpp::records::{pl_rts, uc_fields, un_rts};
     use crate::screens::editor_seunx::*;
+    use crate::screens::hud_ctl::Rec;
     use ee_sim::world::view::{ClassView, WorldRead};
     // SAFETY: (every read) the live object's record, as the C++ statements read it
     unsafe {
@@ -83,7 +84,7 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
                 let id = crate::gamecpp::records::arena_unit_view(&t, p[2] as u64)
                     .and_then(|u| u.player())
                     .map_or(0, |pl| pl.id() as i32);
-                crate::screens::placement_ffi::ee_screens_gate_initialize(gate(), id);
+                crate::screens::placement_ffi::ee_screens_gate_initialize(&Rec::new(gate()), id);
                 0
             }
             // the placement action p1 (passed through to `sew` which reads its `mAction`) into the out slot p0
@@ -105,11 +106,11 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
                 0
             }
             EE_SCREENS_SEUNX_WALL_CANCEL => {
-                crate::screens::placement_ffi::ee_screens_wall_cancel(wall());
+                crate::screens::placement_ffi::ee_screens_wall_cancel(&Rec::new(wall()));
                 0
             }
             EE_SCREENS_SEUNX_WALL_INITIALIZE => {
-                crate::screens::placement_ffi::ee_screens_wall_initialize(wall(), i[0]);
+                crate::screens::placement_ffi::ee_screens_wall_initialize(&Rec::new(wall()), i[0]);
                 0
             }
             EE_SCREENS_SEUNX_GATE_TILE_X => gate().tile_x,
@@ -133,11 +134,11 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
                 0
             }
             EE_SCREENS_SEUNX_GATE_CANCEL => {
-                crate::screens::placement_ffi::ee_screens_gate_cancel(gate());
+                crate::screens::placement_ffi::ee_screens_gate_cancel(&Rec::new(gate()));
                 0
             }
             EE_SCREENS_SEUNX_GATE_INITIALIZE => {
-                crate::screens::placement_ffi::ee_screens_gate_initialize(gate(), i[0]);
+                crate::screens::placement_ffi::ee_screens_gate_initialize(&Rec::new(gate()), i[0]);
                 0
             }
             EE_SCREENS_SEUNX_GAIA_PLACEABLE => (*uc_fields(p[1])).mIsGaiaPlaceable as i32,

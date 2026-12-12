@@ -163,6 +163,8 @@ pub use screens_sys::*;
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
     #[cfg(not(test))]
+    use crate::screens::hud_ctl::Rec;
+    #[cfg(not(test))]
     use core::ffi::c_void;
 
     macro_rules! fwd {
@@ -489,19 +491,19 @@ mod screens_sys {
     }
     pub fn ee_screens_wall_build(wall: usize) {
         let _ = wall;
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_wall_build(wall as *mut _))
+        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_wall_build(&Rec::new(wall as *mut _)))
     }
     pub fn ee_screens_wall_cancel(wall: usize) {
         let _ = wall;
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_wall_cancel(wall as *mut _))
+        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_wall_cancel(&Rec::new(wall as *mut _)))
     }
     pub fn ee_screens_gate_build(gate: usize, x: f32, y: f32, direction: i32) {
         let _ = (gate, x, y, direction);
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_gate_build(gate as *mut _, x, y, direction))
+        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_gate_build(&Rec::new(gate as *mut _), x, y, direction))
     }
     pub fn ee_screens_gate_cancel(gate: usize) {
         let _ = gate;
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate as *mut _))
+        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_gate_cancel(&Rec::new(gate as *mut _)))
     }
     pub fn ee_rts_world_flush_queued_placements(world: usize) {
         let _ = world;

@@ -741,111 +741,114 @@ pub(crate) fn mf_node_class_exists(rec: usize) -> bool {
     with_class_at(class, false, |_| true)
 }
 
-// ---- the call record's wall and gate placements (`R(rec)->mWall`, `R(rec)->mGate`: the Rust records), handed to
-// placement_ffi.rs' members (LLE/UI round 4, fork D)
-
+// A call may point at the editor's tools instead of the main form's own
+// placements. Keep both sources distinct and end each borrow before callbacks.
+use crate::screens::hud_ctl::Rec as Placement;
+use crate::screens::mouse_modes::{EeScreensBuildGateFields as GateF, EeScreensBuildWallFields as WallF};
 #[cfg(not(test))]
 use crate::screens::placement_ffi as placement;
 
 #[cfg(not(test))]
+fn call_wall(rec: usize) -> Placement<WallF> {
+    let wall = with_call(rec, |c| c.mWall);
+    // SAFETY: the active wall placement lives throughout the form call.
+    unsafe { Placement::new(wall.cast()) }
+}
+
+#[cfg(not(test))]
+fn call_gate(rec: usize) -> Placement<GateF> {
+    let gate = with_call(rec, |c| c.mGate);
+    // SAFETY: the active gate placement lives throughout the form call.
+    unsafe { Placement::new(gate.cast()) }
+}
+
+#[cfg(not(test))]
 pub(crate) fn mf_wall_cancel(rec: usize) {
-    // SAFETY: the shim's contract: the call record's live wall placement
-    unsafe { placement::ee_screens_wall_cancel(with_call(rec, |c| c.mWall.cast())) }
+    placement::ee_screens_wall_cancel(&call_wall(rec))
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_cancel(rec: usize) {
-    // SAFETY: as above, its gate placement
-    unsafe { placement::ee_screens_gate_cancel(with_call(rec, |c| c.mGate.cast())) }
+    placement::ee_screens_gate_cancel(&call_gate(rec))
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_build(rec: usize) {
-    // SAFETY: as above
-    unsafe { placement::ee_screens_wall_build(with_call(rec, |c| c.mWall.cast())) }
+    placement::ee_screens_wall_build(&call_wall(rec))
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_build(rec: usize, x: f32, y: f32, direction: i32) {
-    // SAFETY: as above
-    unsafe { placement::ee_screens_gate_build(with_call(rec, |c| c.mGate.cast()), x, y, direction) }
+    placement::ee_screens_gate_build(&call_gate(rec), x, y, direction)
 }
 #[cfg(not(test))]
 pub(crate) fn md_gate_clear(rec: usize) {
-    // SAFETY: as above
-    unsafe { placement::ee_screens_gate_clear_ghosts(with_call(rec, |c| c.mGate.cast())) }
+    placement::ee_screens_gate_clear_ghosts(&call_gate(rec))
 }
 
-// ---- the main game form's wall and gate placements (`MF(rec)->mBuildWall`, `mBuildGate`: its objects record's)
-// (LLE/UI round 4, fork D)
-
-use crate::screens::mouse_modes::{EeScreensBuildGateFields as GateF, EeScreensBuildWallFields as WallF};
-
-/// The call record's form's wall placement over `f`.
-fn with_wall<R>(rec: usize, f: impl FnOnce(&mut WallF) -> R) -> R {
-    with_rec!(call_form(rec), MainFormObjects, MfO, |r| f(&mut r.mBuildWall))
+fn form_wall(form: usize) -> Placement<WallF> {
+    let objects = rec::<MfO>(form, Rec::MainFormObjects);
+    // SAFETY: the form owns the inline tool throughout the current operation.
+    unsafe { Placement::new(&raw mut (*objects).mBuildWall) }
 }
-/// The call record's form's gate placement over `f`.
-fn with_gate<R>(rec: usize, f: impl FnOnce(&mut GateF) -> R) -> R {
-    with_rec!(call_form(rec), MainFormObjects, MfO, |r| f(&mut r.mBuildGate))
+
+fn form_gate(form: usize) -> Placement<GateF> {
+    let objects = rec::<MfO>(form, Rec::MainFormObjects);
+    // SAFETY: the form owns the inline tool throughout the current operation.
+    unsafe { Placement::new(&raw mut (*objects).mBuildGate) }
 }
 
 pub(crate) fn mf_wall_start_x(rec: usize) -> f32 {
-    with_wall(rec, |w| w.start.x)
+    form_wall(call_form(rec)).get(|w| w.start.x)
 }
 pub(crate) fn mf_wall_start_y(rec: usize) -> f32 {
-    with_wall(rec, |w| w.start.y)
+    form_wall(call_form(rec)).get(|w| w.start.y)
 }
 pub(crate) fn mf_wall_set_technology(rec: usize, technology: i32) {
-    with_wall(rec, |w| w.technology = technology)
+    form_wall(call_form(rec)).set(|w| w.technology = technology)
 }
 pub(crate) fn mf_gate_set_technology(rec: usize, technology: i32) {
-    with_gate(rec, |g| g.technology = technology)
+    form_gate(call_form(rec)).set(|g| g.technology = technology)
 }
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: usize) {
     let node = with_call(rec, |c| crate::tech_tree::objects::handle_of(c.mNode));
     let class = with_class_at(node_data!(node, -1, mUnitClass) as i64, 0, |c| c.handle() as usize);
-    with_gate(rec, |g| g.unit_class = ui(class))
+    form_gate(call_form(rec)).set(|g| g.unit_class = ui(class))
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: usize) {
     let player = current_player_id();
-    // SAFETY: the form's live wall placement
-    with_wall(rec, |w| unsafe { placement::ee_screens_wall_initialize(w, player) })
+    placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: usize) {
     let player = current_player_id();
-    // SAFETY: the form's live gate placement
-    with_gate(rec, |g| unsafe { placement::ee_screens_gate_initialize(g, player) })
+    placement::ee_screens_gate_initialize(&form_gate(call_form(rec)), player)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: usize) {
-    // SAFETY: as above
-    with_wall(rec, |w| unsafe { placement::ee_screens_wall_terminate(w) })
+    placement::ee_screens_wall_terminate(&form_wall(call_form(rec)))
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_terminate(rec: usize) {
-    // SAFETY: as above
-    with_gate(rec, |g| unsafe { placement::ee_screens_gate_terminate(g) })
+    placement::ee_screens_gate_terminate(&form_gate(call_form(rec)))
 }
 /// `(int64_t)mBuildGate.mDirection`.
 pub(crate) fn mf_gate_direction(rec: usize) -> i64 {
-    with_gate(rec, |g| g.direction as i64)
+    form_gate(call_form(rec)).get(|g| g.direction as i64)
 }
 pub(crate) fn mf_set_gate_direction(rec: usize, value: i64) {
-    with_gate(rec, |g| g.direction = value as i32)
+    form_gate(call_form(rec)).set(|g| g.direction = value as i32)
 }
 /// `(int64_t)mBuildWall.mState` (an unsigned 32-bit state).
 pub(crate) fn mf_wall_state(rec: usize) -> i64 {
-    with_wall(rec, |w| w.state as i64)
+    form_wall(call_form(rec)).get(|w| w.state as i64)
 }
 pub(crate) fn mf_set_wall_state(rec: usize, value: i64) {
-    with_wall(rec, |w| w.state = value as u32)
+    form_wall(call_form(rec)).set(|w| w.state = value as u32)
 }
 /// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
 #[cfg(not(test))]
 pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
-    // SAFETY: the form's live gate placement
-    with_rec!(form, MainFormObjects, MfO, |r| unsafe { placement::ee_screens_gate_clear_ghosts(&mut r.mBuildGate) })
+    placement::ee_screens_gate_clear_ghosts(&form_gate(form))
 }
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
