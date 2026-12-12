@@ -451,7 +451,8 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: super::world_form::Slot) -> O
         }),
         Slot::CopyData => EDITORS.dispatch(form as usize, |editor| {
             editor.copy_data(&mut Host);
-            super::editor_sefmx_direct::copy_data(form) as isize
+            super::editor_sefmx_direct::update_minimap();
+            super::world_form::get(form).map_or(0, |state| state.copy_data() as isize)
         }),
     }
 }
@@ -485,20 +486,12 @@ pub unsafe fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot: u32, value
     }
 }
 
-/// The selection's size (`index` = -1) or its unit `index`'s id (`EEUnitHandle`'s 0xffffffff past the end).
-///
-/// # Safety
-/// `form` was registered by `construct_editor` (or is NULL).
-pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isize) -> u32 {
-    if form.is_null() {
-        return if index < 0 { 0 } else { u32::MAX };
-    }
-    let f = unsafe { &*form };
-    if index < 0 {
-        f.selected_count() as u32
-    } else {
-        f.selected_id(index as usize)
-    }
+pub(crate) fn selected_unit_count() -> u32 {
+    EDITORS.current().map_or(0, |editor| editor.selected_count() as u32)
+}
+
+pub(crate) fn selected_unit_id(index: u32) -> u32 {
+    EDITORS.current().map_or(u32::MAX, |editor| editor.selected_id(index as usize))
 }
 
 /// Dispatch one editor form operation with its flag, object and optional four-float rectangle.

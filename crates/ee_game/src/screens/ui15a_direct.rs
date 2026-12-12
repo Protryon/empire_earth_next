@@ -906,11 +906,6 @@ pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, botto
     with_scroll_edges(action, |edges| *edges = ee_base::math::types::GeRectangle { bottom, left, right, top });
 }
 
-/// The live scenario editor form's Rust object (`EEUIFScenarioEditor::mRust`).
-fn se_rust() -> *const crate::screens::editor_form_ffi::EeScreensSeForm {
-    crate::screens::editor_form_ffi::editor_rust()
-}
-
 pub(crate) fn copy_first_player_to_all() {
     se_player_call(|tab, h| tab.copy_first_to_all(h));
 }
@@ -1049,13 +1044,11 @@ pub(crate) fn sh_tr_to_ghost(index: u32) {
 }
 
 pub(crate) fn sh_editor_selected_count() -> u32 {
-    // SAFETY: live editor form
-    unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) }
+    super::editor_form_ffi::selected_unit_count()
 }
 
 pub(crate) fn sh_editor_selected(index: u32) -> usize {
-    // SAFETY: live editor form
-    let id = unsafe { crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), index as isize) };
+    let id = super::editor_form_ffi::selected_unit_id(index);
     ee_sim::units::ffi::ee_units_resolve(id) as usize
 }
 

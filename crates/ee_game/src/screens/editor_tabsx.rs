@@ -501,7 +501,7 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32) -> Option<
                 sub(x, TABSX_SCREEN_OBJECT, crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
                 0
             }
-            EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT => sefm_selected(form_rust(x, form), -1),
+            EE_SCREENS_SE_OP_SELECTED_UNIT_COUNT => sefm_selected_count(),
             EE_SCREENS_SE_OP_CENTER_ON_UNIT => {
                 let action = mk(y, EE_SCREENS_SEX_NEW_CENTER, [0; 3], [0; 4], none);
                 st(y, EE_SCREENS_SEX_CENTER_UNIT, [action, form, 0], [a as i32, 0, 0, 0], none);

@@ -210,7 +210,6 @@ fn window_size(height: bool) -> f32 {
 
 /// The object screen's statements (`EE_SCREENS_SEOB_OP_*` from 100, `EE_SCREENS_SEOBX_*` from 200).
 pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    let selected = |k: isize| calls::sefm_selected(editor(), k);
     match op {
         EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
             calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
@@ -219,8 +218,8 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
             return calls::with_players(players, |tab, _| tab.player_count()) as i32;
         }
-        EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
-        EE_SCREENS_SEOB_OP_SELECTED_COUNT => return selected(-1) as i32,
+        EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return super::editor_form_ffi::selected_unit_id(i[0] as u32) as i32,
+        EE_SCREENS_SEOB_OP_SELECTED_COUNT => return calls::sefm_selected_count() as i32,
         _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f).unwrap_or(0),
     }
     0
