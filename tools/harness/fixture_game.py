@@ -1369,6 +1369,17 @@ def press(g, a, coverage, form, key, event, then, what, timeout=60):
     return st
 
 
+def multiplayer_hover(rect, window):
+    """The frozen run starts at the window center. The fixture restores this pointer after editor
+    clicks, so using the widget center shifts later captures too."""
+    x, y, width, height = rect
+    if window:
+        px, py = window[0] // 2, window[1] // 2
+        if x <= px < x + width and y <= py < y + height:
+            return px, py
+    return int(x + width / 2), int(y + height / 2)
+
+
 def editor_pointer_back(g, form, what, at=None):
     """After an iclick on an iced editor screen (which forwards its pointer to the toolkit form, as a person's mouse
     moves it): the toolkit's mouse back where the toolkit run's pointer is, `at` (the point its lclick used) or the
@@ -2518,8 +2529,8 @@ def run(a):
                 rect = next((w['rect'] for w in widgets.values() if w['key'] == 'multiplayer'), None)
                 if not rect:
                     raise RuntimeError('main menu has no Multiplayer widget to hover')
-                x, y, width, height = rect
-                fixture_driver._command(g, f'pointer {MAIN} {int(x + width / 2)} {int(y + height / 2)}',
+                px, py = multiplayer_hover(rect, fixture_driver.window_state(g)['window'])
+                fixture_driver._command(g, f'pointer {MAIN} {px} {py}',
                                         ('pointer-moved',), 'hover Multiplayer')
             wait_iced_help(g, 'the main menu help banner')
         milestone(g, summary['milestones'], 'main-menu', MAIN)
