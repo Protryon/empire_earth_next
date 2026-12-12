@@ -75,11 +75,6 @@ fn contains(r: &UiRect, (x, y): (f32, f32)) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
-/// `GetBorderThickness()`.
-fn border(c: usize) -> u32 {
-    ctl(c, 0, |r| r.mBorderThickness)
-}
-
 /// A `long` answer of a toolkit call (`(long)Call(...)`) widened as the shim's `int64_t`.
 fn long(v: Option<isize>) -> i64 {
     v.unwrap_or(0) as i32 as i64
@@ -182,27 +177,6 @@ fn virtual_dirty(c: usize) {
     direct::control_virtual(ui(c), ee_ui::obj::EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
 }
 
-/// `GetRectangle()`'s (or `GetCopiedDrawRectangle()`'s) address: the record's member.
-fn rect_address(c: usize, copied: bool) -> usize {
-    let r = direct::fields(ui(c));
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live control record
-    unsafe {
-        if copied {
-            core::ptr::addr_of!((*r).mCopiedDrawRectangle) as usize
-        } else {
-            core::ptr::addr_of!((*r).mRectangle) as usize
-        }
-    }
-}
-
-/// `UIControl::SetLocation(GE2DPoint(x, y))` (a qualified call).
-fn control_set_location(c: usize, x: f32, y: f32) {
-    direct::control_call_f(ui(c), C::SetLocation, 0, 0, &mut [x, y, 0.0, 0.0]);
-}
-
 /// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
 pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
     let c = direct::control(ui(form), control as u32);
@@ -210,35 +184,6 @@ pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
 }
 
 // ---- the mini map's (`MM(map)`, an EEUIMiniMap: a Rust control)
-
-pub(crate) fn mm_map_rect(map: usize) -> usize {
-    rect_address(map, false)
-}
-pub(crate) fn mm_mouse_x(map: usize) -> f32 {
-    mouse(map).0
-}
-pub(crate) fn mm_mouse_y(map: usize) -> f32 {
-    mouse(map).1
-}
-pub(crate) fn mm_border(map: usize) -> u32 {
-    border(map) as u32
-}
-pub(crate) fn mm_has_capture(map: usize) -> bool {
-    direct::control_call(ui(map), C::HasMouseCapture, 0, 0) != 0
-}
-pub(crate) fn mm_left_down(map: usize) -> bool {
-    direct::control_call(ui(map), C::LeftButtonDown, 0, 0) != 0
-}
-pub(crate) fn mm_capture(map: usize) {
-    direct::control_call(ui(map), C::CaptureMouse, 0, 0);
-}
-/// `UIControl::CopyData()`.
-pub(crate) fn mm_base_copy_data(map: usize) -> i64 {
-    direct::control_call(ui(map), C::CopyData, 0, 0) as i32 as i64
-}
-pub(crate) fn mm_base_set_location(map: usize, x: f32, y: f32) {
-    control_set_location(map, x, y);
-}
 
 // ---- the improvement button's (`UPB(call)` / `UPX_BUTTON`: the call record's button; `UPBB(button)`)
 
@@ -523,10 +468,6 @@ pub(crate) fn cu_model_dereference(cu: usize) {
         x.model_dereference(model);
         x.replay(table);
     }
-}
-/// The mini map's action (an `EEAMiniMap`).
-pub(crate) fn mm_action_dereference(map: usize) {
-    ref_release(with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |r| r.mAction) as usize)
 }
 /// The main game form's events and actions released (its destructor's).
 macro_rules! mfb_release {

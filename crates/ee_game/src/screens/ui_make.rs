@@ -53,15 +53,12 @@ use crate::screens::editor_shells::{
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::hud_ctl::{
-    ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RC_NONE,
-    EE_SCREENS_RC_SELECT_UNITS,
+    ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_NONE, EE_SCREENS_RC_SELECT_UNITS,
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
-    EeScreensCommandUnitsObjects, EeScreensMiniMapFields, EeScreensSelectUnitsObjects, EeScreensStatusBarFields,
-    EeScreensUpgradeFields,
+    EeScreensCommandUnitsObjects, EeScreensSelectUnitsObjects, EeScreensStatusBarFields, EeScreensUpgradeFields,
 };
-use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::EeScreensShell;
@@ -122,13 +119,6 @@ pub(crate) struct RustShellControl {
     pub shell: RustShellData,
 }
 
-/// `EEUIMiniMap`: `EEUIRustControl` + `EeScreensMiniMapFields`.
-#[repr(C)]
-pub(crate) struct RustMiniMap {
-    pub head: RustControlHead,
-    pub fields: EeScreensMiniMapFields,
-}
-
 /// `EEUICSelectUnits`: `EEUIRustControl` + `EeScreensSelectUnitsFields` + `EeScreensSelectUnitsObjects`.
 #[repr(C)]
 pub(crate) struct RustSelectUnits {
@@ -184,7 +174,6 @@ struct RustEeActionHead {
 /// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
-        Rec::MiniMap => offset_of!(RustMiniMap, fields) as isize,
         Rec::Upgrade => offset_of!(RustUpgradeHead, upgrade) as isize,
         Rec::StatusBar => offset_of!(RustStatusBar, status_bar) as isize,
         Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
@@ -303,34 +292,6 @@ pub(crate) fn ct_new_command_units(manager: usize, table: usize, form: usize) ->
             .mMouseClick as usize;
         make_command_units(form, d.fields.id as u32, d.fields.form_index as u32, mouse_click, false)
     }
-}
-
-/// `new EEUIMiniMap(rect, form, index, id, border)`.
-pub(crate) fn make_mini_map(rect: UiRect, form: usize, index: u32, id: u32, border: u32) -> usize {
-    // SAFETY: `Box::into_raw` allocates a zeroed `RustMiniMap`; `mRustFree` pairs with `free_box::<RustMiniMap>`
-    unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustMiniMap>()));
-        init_rust_control::<RustMiniMap>(
-            ctl as *mut c_void,
-            &mut *addr_of_mut!((*ctl).head),
-            id as u32,
-            rect,
-            form as *mut c_void,
-            index as u32,
-            border as u32,
-            EE_SCREENS_RC_MINI_MAP,
-            ptr::null_mut(),
-        );
-        ee_screens_mm_construct(ctl as usize, &rect as *const UiRect as usize, border);
-        ctl as usize
-    }
-}
-
-/// `new EEUIMiniMap(kScratchUMRect, form, table.index, table.id, 0)`.
-pub(crate) fn ct_new_mini_map(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    make_mini_map(scratch_um_rect(), form, d.fields.form_index as u32, d.fields.id as u32, 0)
 }
 
 /// `new EEUICSelectUnits(form, id, index, click, lasso)`.

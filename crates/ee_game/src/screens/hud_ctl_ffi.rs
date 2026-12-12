@@ -145,8 +145,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
     y: f32,
 ) -> i64 {
     use crate::screens::hud_ctl::*;
-    use crate::screens::mini_map_calls::ffi as mm;
-    use crate::screens::mini_map_ffi as mmf;
     // SAFETY: the contract (each arm the kind's member on its record and control)
     unsafe {
         match (kind, which) {
@@ -173,16 +171,6 @@ pub(crate) unsafe fn ee_screens_rc_virtual(
                 };
                 ee_screens_command_units(rec.cast(), ctl, member, x, y)
             }
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_COPY_DATA) => mm::ee_screens_mm_copy_data(ctl as usize),
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_SET_LOCATION) => {
-                mm::ee_screens_mm_set_location(ctl as usize, x, y);
-                0
-            }
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_L_DOWN) => mmf::ee_screens_mini_map_left_down(ctl) as i64,
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_L_UP) => mmf::ee_screens_mini_map_mouse_l_up(ctl),
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_MOVE) => mmf::ee_screens_mini_map_mouse_move(ctl),
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_R_DOWN) => mm::ee_screens_mm_mouse_r_down(ctl as usize),
-            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_R_UP) => mmf::ee_screens_mini_map_right_up(ctl) as i64,
             // GetTabable (false), the command control's double click and anything else: 0
             _ => 0,
         }

@@ -217,7 +217,7 @@ pub(crate) fn record_dialog_portrait(id: i64) {
 
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
-    matches!(index, super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254)
+    matches!(index, super::hud::CTL_MINIMAP | super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254)
         || matches!(
             index,
             super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE | super::hud::CTL_UNIT_ICON_BAR

@@ -3,52 +3,11 @@
 use super::*;
 use crate::screens::game_cpp::Fake;
 
-const MAP: usize = 0x90;
-
 #[test]
-fn construct_and_destroy() {
+fn refreshes_the_world_layer_without_a_control() {
     let mut f = Fake::default();
-    construct(&mut f, MAP, 5, 2);
-    destroy(&mut f, MAP);
-    assert_eq!(
-        f.calls(),
-        "mm_action_new(144)\nmm_rect_left(5)\nmm_rect_top(5)\nmm_set_origin(144, 2.0, 2.0)\n\
-         mm_action(144)"
-    );
-}
-
-#[test]
-fn refreshes_world_before_copy() {
-    let mut f = Fake::default();
-    f.answer("mm_base_copy_data", &[3]);
-    assert_eq!(copy_data(&mut f, MAP), 3);
-    assert_eq!(f.calls(), "mm_update_world_texture()\nmm_base_copy_data(144)");
-}
-
-#[test]
-fn the_presses_and_the_ops() {
-    let mut f = Fake::default();
-    f.answer("mm_window_width", &[800]).answer("mm_window_height", &[600]);
-    assert_eq!(mouse_r_down(&mut f, MAP), 0);
-    assert!(f.calls().ends_with(
-        "mm_action_mode(144, 1)\nmm_action_point(144, 0.0, 0.0)\nmm_action_modifiers(144, 0)\nmm_post_action(144)\n\
-         mm_capture(144)"
-    ));
-    let mut f = Fake::default();
-    assert_eq!(rust_op(&mut f, MAP, EE_SCREENS_MM_OP_FLARE_DONE, 0, 0, None), Some(0));
-    assert_eq!(rust_op(&mut f, MAP, EE_SCREENS_MM_OP_SEND_FLARE, 3, 4, None), Some(0));
-    assert_eq!(rust_op(&mut f, MAP, EE_SCREENS_MM_OP_POINTER, 0, 0, None), Some(0));
-    assert_eq!(rust_op(&mut f, MAP, EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, None), Some(0));
-    assert_eq!(
-        f.calls(),
-        "mm_pointer_clear()\nmm_form_ui_state_clear(144)\nmm_send_flare(3, 4)\nmm_pointer()\nmm_has_capture(144)"
-    );
-    let mut m = EeScreensMiniMapMouse::default();
-    let mut f = Fake::default();
-    f.answer("mm_form_mouse_x", &[0]).answer("mm_pixel_to_map", &[1, 2, 3, 4, 5, 6]);
-    rust_op(&mut f, MAP, EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, Some(&mut m));
-    assert_eq!(m.pixel_to_map, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-    assert!(f.calls().ends_with("mm_pixel_to_map(1, 3)"));
+    refresh_world(&mut f);
+    assert_eq!(f.calls(), "mm_update_world_texture()");
 }
 
 #[test]
@@ -61,19 +20,6 @@ fn the_update() {
     assert!(calls.starts_with("mm_map_width()\nmm_map_height()\nmm_map_size()\nmm_update_map_to_pixel(5, 0, 0)"));
     assert!(calls.contains("mm_set_bounds("));
     assert!(calls.ends_with("mm_set_transformation(5)"));
-}
-
-#[test]
-fn set_location_keeps_the_origin_inside_the_border() {
-    let mut f = Fake::default();
-    f.answer("mm_border", &[2]);
-    set_location(&mut f, MAP, 10.0, 20.0);
-    assert_eq!(
-        f.calls(),
-        "mm_base_set_location(144, 10.0, 20.0)
-mm_border(144)
-mm_set_origin(144, 12.0, 22.0)"
-    );
 }
 
 fn hud_event(button: ee_iced::MinimapButton) -> ee_iced::MinimapEvent {

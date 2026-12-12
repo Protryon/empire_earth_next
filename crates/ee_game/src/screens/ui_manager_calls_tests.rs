@@ -155,6 +155,7 @@ fn retired_database_factories_have_no_toolkit_owners() {
         EE_SCREENS_UMC_ATTRIBUTE,
         EE_SCREENS_UMC_ERROR_LOG,
         EE_SCREENS_UMC_STATUS_BUTTON,
+        EE_SCREENS_UMC_MINI_MAP,
         EE_SCREENS_UMC_CHAT_LINE,
     ];
     for control in db.controls() {
@@ -188,13 +189,13 @@ fn the_user_defined_controls() {
         .answer("um_form_by_id", &[6])
         .answer("um_window_width", &[800])
         .answer("um_window_height", &[600]);
-    f.answer("ct_type", &[EE_SCREENS_UMC_MINI_MAP as i64]).answer("ct_new_mini_map", &[20]);
+    f.answer("ct_type", &[EE_SCREENS_UMC_SELECT_UNITS as i64]).answer("ct_new_select_units", &[20]);
     assert_eq!(create_control(&mut f, 1, 2), 20);
     assert_eq!(
         f.calls(),
         "ct_form_id(2)\num_form_by_id(1, 11)\num_window_width(1)\num_window_height(1)\nform_exclusive_coords(6)\n\
          um_parent_set(0.0, 0.0, 799.0, 599.0)\nct_layout_rectangle(2, 6)\nct_strings(1, 2)\nct_type(2)\n\
-         ct_new_mini_map(2, 6)\num_strings_clear()"
+         ct_new_select_units(1, 2, 6)\num_strings_clear()"
     );
     for kind in [
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
@@ -205,6 +206,7 @@ fn the_user_defined_controls() {
         EE_SCREENS_UMC_ATTRIBUTE,
         EE_SCREENS_UMC_ERROR_LOG,
         EE_SCREENS_UMC_STATUS_BUTTON,
+        EE_SCREENS_UMC_MINI_MAP,
         EE_SCREENS_UMC_CHAT_LINE,
     ] {
         let mut f = Fake::default();

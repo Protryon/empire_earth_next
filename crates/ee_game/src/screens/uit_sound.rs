@@ -7,7 +7,6 @@ use ee_audio::sound::managerobj::{
     ee_sound_manager_stop_all_one_shots,
 };
 use ee_sim::game_ids::EESoundID;
-use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct;
 
 use crate::gamecpp::gameops_direct::sound_object_get;
@@ -57,8 +56,4 @@ pub(crate) fn cu_always_dirty(control: usize) {
 }
 pub(crate) fn su_always_dirty(control: usize) {
     cu_always_dirty(control)
-}
-/// `ReleaseCapturedMouse()`.
-pub(crate) fn mm_release(control: usize) {
-    direct::control_call(control as direct::Cpp, EeUiControlCall::ReleaseMouse, 0, 0);
 }

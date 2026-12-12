@@ -55,13 +55,6 @@ fn update_help(c: usize) {
 pub(crate) fn upb_update_help(button: usize) {
     update_help(button)
 }
-/// The mini map's `GetForm()->GetMouseLocation().GetX()`.
-pub(crate) fn mm_form_mouse_x(map: usize) -> f32 {
-    form_mouse(ctl_form(map)).0
-}
-pub(crate) fn mm_form_mouse_y(map: usize) -> f32 {
-    form_mouse(ctl_form(map)).1
-}
 // ---- the forms and managers
 
 pub(crate) fn um_form_by_id(manager: usize, id: u32) -> usize {
@@ -93,7 +86,6 @@ pub(crate) fn manager_form(form: u32) -> usize {
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(crate) enum Rec {
-    MiniMap = 2,
     Upgrade = 3,
     StatusBar = 5,
     UiManager = 8,
@@ -151,9 +143,7 @@ macro_rules! with_rec {
 }
 pub(crate) use with_rec;
 
-use crate::screens::hud_fields::{
-    EeScreensMiniMapFields as MmF, EeScreensStatusBarFields as SbaF, EeScreensUpgradeFields as UpF,
-};
+use crate::screens::hud_fields::{EeScreensStatusBarFields as SbaF, EeScreensUpgradeFields as UpF};
 use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// A cancellation must target a living unit on the map.
@@ -254,15 +244,6 @@ pub(crate) fn mf_caster_clear(rec: usize) {
 pub(crate) fn mf_build_tech(rec: usize) -> i64 {
     let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild);
     with_rec_ptr!(build, Action, GaF, |r| r.mTechnology as i64)
-}
-/// The mini map's action's mode (`(long)mode`, kept in the record's `int32_t`).
-pub(crate) fn mm_action_mode(map: usize, mode: i64) {
-    let action = with_rec!(map, MiniMap, MmF, |r| r.mAction);
-    with_rec_ptr!(action, Action, GaF, |r| r.mMode = mode as i32)
-}
-pub(crate) fn mm_action_modifiers(map: usize, modifiers: u32) {
-    let action = with_rec!(map, MiniMap, MmF, |r| r.mAction);
-    with_rec_ptr!(action, Action, GaF, |r| r.mModifiers = modifiers)
 }
 pub(crate) fn quick_save_set_load(action: usize) {
     with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
@@ -776,9 +757,6 @@ pub(crate) fn md_is_caster(rec: usize) -> bool {
 }
 pub(crate) fn upb_cost_label(button: usize) -> usize {
     with_rec!(button, Upgrade, UpF, |r| r.mCostLabel as usize)
-}
-pub(crate) fn mm_action(map: usize) -> usize {
-    with_rec!(map, MiniMap, MmF, |r| r.mAction as usize)
 }
 /// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
 pub(crate) fn cu_camera_zoom() -> f32 {

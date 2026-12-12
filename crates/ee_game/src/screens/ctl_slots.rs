@@ -3,7 +3,7 @@
 //! (`ee_rust_init`).
 //!
 //! - the shells (`EEUIShell`): the Rust kind's override when its mask has the slot (shells_ffi.rs);
-//! - `EEUIRustControl`'s kinds (the selection boxes, the command control, the mini map): the kind's
+//! - `EEUIRustControl`'s kinds (the selection boxes, the command control): the kind's
 //!   override when its mask has the slot (`ee_screens_rc_virtual`); the plain Rust control's pure slots answer 0;
 //! - the improvement buttons (`EEUIBUpgrade`, the attribute button, the status bar): the subclass kinds' masked
 //!   slots, then the improvement button's own (upgrade.rs, over its call record);
@@ -27,9 +27,7 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
         return shell(k, ctl, s, a, f);
     }
     match k {
-        K::RustControl | K::CommandUnits | K::SelectUnits | K::TriggerSelectUnits | K::MiniMap => {
-            rust_control(k, r, ctl, s, x, y)
-        }
+        K::RustControl | K::CommandUnits | K::SelectUnits | K::TriggerSelectUnits => rust_control(k, r, ctl, s, x, y),
         K::Upgrade | K::Attribute | K::MgStatusBar => upgrade(k, ctl, s, a, x, y),
         _ => None,
     }
@@ -62,9 +60,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         K::SelectUnits => {
             // SAFETY: the live box
             unsafe { crate::screens::hud_ctl_ffi::ee_screens_su_destroy(ctl) }
-        }
-        K::MiniMap => {
-            crate::screens::mini_map_calls::ffi::ee_screens_mm_destroy(c);
         }
         K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
         _ => {}
@@ -111,7 +106,6 @@ fn rc_kind(k: K) -> u32 {
         K::SelectUnits => EE_SCREENS_RC_SELECT_UNITS,
         K::TriggerSelectUnits => EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
         K::CommandUnits => EE_SCREENS_RC_COMMAND_UNITS,
-        K::MiniMap => EE_SCREENS_RC_MINI_MAP,
         _ => EE_SCREENS_RC_NONE,
     }
 }

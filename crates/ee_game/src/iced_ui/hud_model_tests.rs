@@ -356,7 +356,8 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
     for slot in [95, 96, 97, 98, 99, CTL_UNIT_ICON_BAR, 224, 254] {
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
-    for slot in [CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
+    assert!(!creates_toolkit_control(FORM_MAIN_GAME, CTL_MINIMAP));
+    for slot in [CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {
         assert!(creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     assert!(!creates_toolkit_control(crate::iced_ui::FORM_SETTINGS, CTL_COMMAND_UNITS));

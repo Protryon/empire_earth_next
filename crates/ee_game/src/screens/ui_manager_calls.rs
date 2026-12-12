@@ -11,6 +11,7 @@ pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as
 /// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
 #[cfg(test)]
 pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
+#[cfg(test)]
 pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
 #[cfg(test)]
 pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
@@ -131,7 +132,6 @@ pub(crate) fn create_control(c: &mut impl Cpp, m: usize, t: usize) -> usize {
     c.ct_layout_rectangle(t, form);
     c.ct_strings(m, t);
     let control = match c.ct_type(t) {
-        EE_SCREENS_UMC_MINI_MAP => c.ct_new_mini_map(t, form),
         EE_SCREENS_UMC_SELECT_UNITS => c.ct_new_select_units(m, t, form),
         EE_SCREENS_UMC_COMMAND_UNITS => c.ct_new_command_units(m, t, form),
         _ => 0,

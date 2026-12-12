@@ -69,12 +69,10 @@ pub const EE_SCREENS_HC_CLASS: u32 = 64;
 /// `EEUIRustControl`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_rc_virtual`'s
 /// match): none (the control shell's base, `EEUIShellControl`), the selection
 /// box, the scenario editor's trigger selection box, the command control (the editor's too: its record's `mEditor`)
-/// and the mini map.
 pub const EE_SCREENS_RC_NONE: u32 = 0;
 pub const EE_SCREENS_RC_SELECT_UNITS: u32 = 3;
 pub const EE_SCREENS_RC_TRIGGER_SELECT_UNITS: u32 = 4;
 pub const EE_SCREENS_RC_COMMAND_UNITS: u32 = 5;
-pub const EE_SCREENS_RC_MINI_MAP: u32 = 6;
 
 /// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
 pub const EE_SCREENS_RCV_COPY_DATA: u32 = 0;
@@ -124,16 +122,6 @@ pub const fn rc_mask(kind: u32) -> u32 {
             EE_SCREENS_RCV_MOUSE_MOVE,
             EE_SCREENS_RCV_MOUSE_R_UP,
         ]),
-        EE_SCREENS_RC_MINI_MAP => bits(&[
-            EE_SCREENS_RCV_COPY_DATA,
-            EE_SCREENS_RCV_DRAW_POLYGONS,
-            EE_SCREENS_RCV_SET_LOCATION,
-            EE_SCREENS_RCV_MOUSE_L_DOWN,
-            EE_SCREENS_RCV_MOUSE_L_UP,
-            EE_SCREENS_RCV_MOUSE_MOVE,
-            EE_SCREENS_RCV_MOUSE_R_DOWN,
-            EE_SCREENS_RCV_MOUSE_R_UP,
-        ]),
         _ => 0,
     }
 }
@@ -146,7 +134,6 @@ pub fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKi
         EE_SCREENS_RC_SELECT_UNITS => C::SelectUnits,
         EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::TriggerSelectUnits,
         EE_SCREENS_RC_COMMAND_UNITS => C::CommandUnits,
-        EE_SCREENS_RC_MINI_MAP => C::MiniMap,
         _ => C::RustControl,
     }
 }

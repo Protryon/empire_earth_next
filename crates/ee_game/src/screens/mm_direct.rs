@@ -1,38 +1,5 @@
 //! Minimap geometry and access to the live terrain, world and camera state.
-use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
-use crate::screens::uit_direct::with_rec;
-use ee_base::math::types::{Ge2DPoint, GeRectangle};
-
-// ---- a rectangle's edges
-
-fn rect<'a>(r: usize) -> &'a GeRectangle {
-    // SAFETY: the caller's live GERectangle
-    unsafe { &*(r as *const GeRectangle) }
-}
-pub(crate) fn mm_rect_left(r: usize) -> f32 {
-    rect(r).left
-}
-pub(crate) fn mm_rect_top(r: usize) -> f32 {
-    rect(r).top
-}
-pub(crate) fn mm_rect_right(r: usize) -> f32 {
-    rect(r).right
-}
-pub(crate) fn mm_rect_bottom(r: usize) -> f32 {
-    rect(r).bottom
-}
-
-// ---- the map's origin (`mOrigin`: the record's since UI round 14)
-
-pub(crate) fn mm_set_origin(map: usize, x: f32, y: f32) {
-    with_rec!(map, MiniMap, MmF, |r| r.mOrigin = Ge2DPoint { x, y })
-}
-pub(crate) fn mm_origin_x(map: usize) -> f32 {
-    with_rec!(map, MiniMap, MmF, |r| r.mOrigin.x)
-}
-pub(crate) fn mm_origin_y(map: usize) -> f32 {
-    with_rec!(map, MiniMap, MmF, |r| r.mOrigin.y)
-}
+use ee_base::math::types::GeRectangle;
 
 #[cfg(not(test))]
 pub(crate) use round13::*;

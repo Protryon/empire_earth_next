@@ -37,14 +37,6 @@ pub struct EeScreensStatusBarFields {
     pub mEnabled: bool,
 }
 
-/// The minimap action and map origin.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensMiniMapFields {
-    pub mAction: *mut c_void,
-    /// the map's top-left (the location plus the border)
-    pub mOrigin: ee_base::math::types::Ge2DPoint,
-}
-
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSciFormFields {

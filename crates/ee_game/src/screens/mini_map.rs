@@ -1,6 +1,7 @@
 //! Minimap projection, bounds, camera outline and pointer actions.
 //! Original bitmap arithmetic and drawing plans are retained for replay tests.
 
+#[cfg(test)]
 use crate::screens::ui_thread::UiHost;
 
 /// `GETransformation::Apply(GE2DPoint)` over the matrix's six 2D entries (m00, m01, m03, m10, m11, m13).
@@ -9,6 +10,7 @@ pub(crate) fn apply(m: &[f32; 6], p: [f32; 2]) -> [f32; 2] {
 }
 
 /// `GERectangle::Contains` (edges included) of a (left, top, right, bottom) rectangle.
+#[cfg(test)]
 fn contains(r: &[f32; 4], p: [f32; 2]) -> bool {
     p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3]
 }
@@ -232,42 +234,8 @@ pub fn update(u: &mut EeScreensMiniMapUpdate) {
     u.bounds[3] = apply(m, [s - 1.0 + 0.5, w - 1.0 + 0.5])[1];
 }
 
-// ---- the left release and drag's host (EE_SCREENS_MM_OP_*)
-
-/// `GetHasMouseCapture()`.
-pub const EE_SCREENS_MM_OP_HAS_CAPTURE: u32 = 1;
-/// `GetLeftMouseButtonDown()`.
-pub const EE_SCREENS_MM_OP_LEFT_DOWN: u32 = 2;
-/// `gMouse->mPointer`.
-pub const EE_SCREENS_MM_OP_POINTER: u32 = 3;
-/// `CenterCamera()`.
-pub const EE_SCREENS_MM_OP_CENTER: u32 = 4;
-/// `SetDirty(true)`.
-pub const EE_SCREENS_MM_OP_DIRTY: u32 = 5;
-/// The [`EeScreensMiniMapMouse`] at c filled: the form's mouse location, the rectangle, gMiniMap's
-/// pixel-to-map matrix.
-pub const EE_SCREENS_MM_OP_READ_MOUSE: u32 = 6;
-/// `gWorld.mMap->GetTileAtLocation((a, b)) != NULL`.
-pub const EE_SCREENS_MM_OP_TILE_EXISTS: u32 = 7;
-/// `gCommunications->ProcessLocalUserInput(new EEMSendFlare((a, b)), kSlotNone)`.
-pub const EE_SCREENS_MM_OP_SEND_FLARE: u32 = 8;
-/// `gMouse->mPointer = 0`, the form's `SetUIState(0)`.
-pub const EE_SCREENS_MM_OP_FLARE_DONE: u32 = 9;
-/// `ReleaseCapturedMouse()`.
-pub const EE_SCREENS_MM_OP_RELEASE: u32 = 10;
-
 /// The flare cursor (`gMouse->mPointer`).
 pub(crate) const FLARE_POINTER: i64 = 0x16;
-
-/// What the left release reads of the form's mouse: its location, the control's rectangle (left, top, right,
-/// bottom) and gMiniMap's pixel-to-map matrix (m00 m01 m03 m10 m11 m13).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensMiniMapMouse {
-    pub mouse: [f32; 2],
-    pub rect: [f32; 4],
-    pub pixel_to_map: [f32; 6],
-}
 
 /// Flare targeting uses local pixels and truncates the resulting tile coordinates toward zero.
 pub(crate) fn flare_tile(matrix: &[f32; 6], local: [f32; 2]) -> (i64, i64) {
@@ -275,72 +243,84 @@ pub(crate) fn flare_tile(matrix: &[f32; 6], local: [f32; 2]) -> (i64, i64) {
     (world[0] as i32 as i64, world[1] as i32 as i64)
 }
 
-/// `EEUIMiniMap::MouseLButtonUp` (0x675f72): with the mouse captured, the camera centred, or with the flare
-/// cursor a flare sent at the tile under a mouse inside the control (the cursor and the form's mode reset); the
-/// mouse released. Its result is 0.
-pub fn mouse_l_up(h: &mut impl UiHost) -> i64 {
-    if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0) == 0 {
-        return 0;
-    }
-    if h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0) != FLARE_POINTER {
-        h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0);
-    } else {
-        let mut m = EeScreensMiniMapMouse::default();
-        h.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, &mut m as *mut EeScreensMiniMapMouse as i64);
-        if contains(&m.rect, m.mouse) {
-            let local = [m.mouse[0] - m.rect[0], m.mouse[1] - m.rect[1]];
-            let (x, y) = flare_tile(&m.pixel_to_map, local);
-            if h.op(EE_SCREENS_MM_OP_TILE_EXISTS, x, y, 0) != 0 {
-                h.op(EE_SCREENS_MM_OP_SEND_FLARE, x, y, 0);
-                h.op(EE_SCREENS_MM_OP_FLARE_DONE, 0, 0, 0);
-            }
-        }
-    }
-    h.op(EE_SCREENS_MM_OP_RELEASE, 0, 0, 0);
-    0
-}
-
-/// `EEUIMiniMap::MouseMove` (0x6760af): a left drag with the mouse captured keeps centring the camera (not with
-/// the flare cursor). Its result is 0.
-pub fn mouse_move(h: &mut impl UiHost) -> i64 {
-    if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0) != 0
-        && h.op(EE_SCREENS_MM_OP_LEFT_DOWN, 0, 0, 0) != 0
-        && h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0) != FLARE_POINTER
-    {
-        h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0);
-        h.op(EE_SCREENS_MM_OP_DIRTY, 0, 0, 0);
-    }
-    0
-}
-
-/// The op as the shared control host's (`EEUIRustControl`, `ee_screenscpp_hud_ctl`): dirty and the mouse's release
-/// as its ops, the others as the class's own (`EE_SCREENS_HC_CLASS + op`, `RustOp`; the mouse's read into the op's
-/// floats, an [`EeScreensMiniMapMouse`]); with its a.
-pub fn hud_op(op: u32, a: i64) -> (u32, i64) {
-    use crate::screens::hud_ctl::{EE_SCREENS_HC_CLASS, EE_SCREENS_HC_RELEASE_MOUSE, EE_SCREENS_HC_SET_DIRTY};
-    match op {
-        EE_SCREENS_MM_OP_DIRTY => (EE_SCREENS_HC_SET_DIRTY, 1),
-        EE_SCREENS_MM_OP_RELEASE => (EE_SCREENS_HC_RELEASE_MOUSE, a),
-        _ => (EE_SCREENS_HC_CLASS + op, a),
-    }
-}
+// The original virtual operations remain only for the recorded pointer traces.
+#[cfg(test)]
+use replay_input::*;
 
 #[cfg(test)]
-mod hud_op_tests {
+mod replay_input {
     use super::*;
-    use crate::screens::hud_ctl::*;
+    // ---- the left release and drag's host (EE_SCREENS_MM_OP_*)
 
-    #[test]
-    fn dirty_and_the_release_are_the_hosts() {
-        assert_eq!(hud_op(EE_SCREENS_MM_OP_DIRTY, 0), (EE_SCREENS_HC_SET_DIRTY, 1));
-        assert_eq!(hud_op(EE_SCREENS_MM_OP_RELEASE, 0), (EE_SCREENS_HC_RELEASE_MOUSE, 0));
-        for op in [1, 2, 3, 4, 6, 7, 8, 9] {
-            assert_eq!(hud_op(op, 5), (EE_SCREENS_HC_CLASS + op, 5));
+    /// `GetHasMouseCapture()`.
+    pub const EE_SCREENS_MM_OP_HAS_CAPTURE: u32 = 1;
+    /// `GetLeftMouseButtonDown()`.
+    pub const EE_SCREENS_MM_OP_LEFT_DOWN: u32 = 2;
+    /// `gMouse->mPointer`.
+    pub const EE_SCREENS_MM_OP_POINTER: u32 = 3;
+    /// `CenterCamera()`.
+    pub const EE_SCREENS_MM_OP_CENTER: u32 = 4;
+    /// `SetDirty(true)`.
+    pub const EE_SCREENS_MM_OP_DIRTY: u32 = 5;
+    /// The [`EeScreensMiniMapMouse`] at c filled: the form's mouse location, the rectangle, gMiniMap's
+    /// pixel-to-map matrix.
+    pub const EE_SCREENS_MM_OP_READ_MOUSE: u32 = 6;
+    /// `gWorld.mMap->GetTileAtLocation((a, b)) != NULL`.
+    pub const EE_SCREENS_MM_OP_TILE_EXISTS: u32 = 7;
+    /// `gCommunications->ProcessLocalUserInput(new EEMSendFlare((a, b)), kSlotNone)`.
+    pub const EE_SCREENS_MM_OP_SEND_FLARE: u32 = 8;
+    /// `gMouse->mPointer = 0`, the form's `SetUIState(0)`.
+    pub const EE_SCREENS_MM_OP_FLARE_DONE: u32 = 9;
+    /// `ReleaseCapturedMouse()`.
+    pub const EE_SCREENS_MM_OP_RELEASE: u32 = 10;
+
+    /// What the left release reads of the form's mouse: its location, the control's rectangle (left, top, right,
+    /// bottom) and gMiniMap's pixel-to-map matrix (m00 m01 m03 m10 m11 m13).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct EeScreensMiniMapMouse {
+        pub mouse: [f32; 2],
+        pub rect: [f32; 4],
+        pub pixel_to_map: [f32; 6],
+    }
+
+    /// `EEUIMiniMap::MouseLButtonUp` (0x675f72): with the mouse captured, the camera centred, or with the flare
+    /// cursor a flare sent at the tile under a mouse inside the control (the cursor and the form's mode reset); the
+    /// mouse released. Its result is 0.
+    pub fn mouse_l_up(h: &mut impl UiHost) -> i64 {
+        if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0) == 0 {
+            return 0;
         }
-        // the mouse's read is twelve floats (the host's floats)
-        assert_eq!(core::mem::size_of::<EeScreensMiniMapMouse>(), 12 * 4);
+        if h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0) != FLARE_POINTER {
+            h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0);
+        } else {
+            let mut m = EeScreensMiniMapMouse::default();
+            h.op(EE_SCREENS_MM_OP_READ_MOUSE, 0, 0, &mut m as *mut EeScreensMiniMapMouse as i64);
+            if contains(&m.rect, m.mouse) {
+                let local = [m.mouse[0] - m.rect[0], m.mouse[1] - m.rect[1]];
+                let (x, y) = flare_tile(&m.pixel_to_map, local);
+                if h.op(EE_SCREENS_MM_OP_TILE_EXISTS, x, y, 0) != 0 {
+                    h.op(EE_SCREENS_MM_OP_SEND_FLARE, x, y, 0);
+                    h.op(EE_SCREENS_MM_OP_FLARE_DONE, 0, 0, 0);
+                }
+            }
+        }
+        h.op(EE_SCREENS_MM_OP_RELEASE, 0, 0, 0);
+        0
+    }
+
+    /// `EEUIMiniMap::MouseMove` (0x6760af): a left drag with the mouse captured keeps centring the camera (not with
+    /// the flare cursor). Its result is 0.
+    pub fn mouse_move(h: &mut impl UiHost) -> i64 {
+        if h.op(EE_SCREENS_MM_OP_HAS_CAPTURE, 0, 0, 0) != 0
+            && h.op(EE_SCREENS_MM_OP_LEFT_DOWN, 0, 0, 0) != 0
+            && h.op(EE_SCREENS_MM_OP_POINTER, 0, 0, 0) != FLARE_POINTER
+        {
+            h.op(EE_SCREENS_MM_OP_CENTER, 0, 0, 0);
+            h.op(EE_SCREENS_MM_OP_DIRTY, 0, 0, 0);
+        }
+        0
     }
 }
-
 #[cfg(test)]
 mod tests;

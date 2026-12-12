@@ -351,8 +351,6 @@ pub mod settings_model;
 #[cfg(not(test))]
 pub(crate) mod menus_ffi;
 pub mod mini_map;
-#[cfg(not(test))]
-pub(crate) mod mini_map_ffi;
 pub mod panel_groups;
 #[cfg(not(test))]
 mod panel_groups_ffi;

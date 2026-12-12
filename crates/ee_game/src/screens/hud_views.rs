@@ -514,7 +514,9 @@ pub(crate) fn main_form_toolkit(form: direct::Cpp, op: u32, a: i64, b: i64) -> O
         }
         EE_SCREENS_MF_OP_MODE => mode(form, a),
         EE_SCREENS_MF_OP_SET_DIRTY => {
-            direct::control_virtual(control(form, a), EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
+            if !crate::iced_ui::hud_model::owns_control(a as u32) {
+                direct::control_virtual(control(form, a), EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
+            }
             0
         }
         EE_SCREENS_MF_OP_IS_CURRENT => {

@@ -111,6 +111,10 @@ pub(crate) fn op(call: *mut c_void, op: u32, a: i64, b: i64, io: &mut EeScreensM
 /// `EEUIFMainGame::CopyData` over the host's call record: `UIForm::CopyData`'s result.
 pub fn ee_screens_main_form_copy_data(call: *mut c_void) -> i64 {
     let result = main_form::copy_data(&mut Host(call));
+    // Refresh the unit layer as part of the form, before Iced snapshots the minimap.
+    if crate::gamecpp::globals::have!(gMiniMap) {
+        crate::screens::mini_map_calls::refresh_world(&mut crate::screens::game_cpp::Ffi);
+    }
     crate::screens::status_button::refresh_commands(call);
     result
 }
