@@ -48,28 +48,67 @@ pub enum UiKey {
 }
 
 const COUNT: usize = UiKey::MouseWheel as usize + 1;
-static KEYS: RwLock<[usize; COUNT]> = RwLock::new([0; COUNT]);
+struct Bindings {
+    slots: [usize; COUNT],
+    left_handed: bool,
+}
 
-fn store(slot: usize, handle: usize) {
-    let mut keys = KEYS.write().unwrap_or_else(|e| e.into_inner());
-    // The legacy lookup used the first slot for an out-of-range index.
-    keys[if slot < COUNT { slot } else { 0 }] = handle;
+impl Bindings {
+    const fn empty() -> Self {
+        Self { slots: [0; COUNT], left_handed: false }
+    }
+
+    fn fetch_mouse(&mut self, mut lookup: impl FnMut(u32) -> usize) {
+        use crate::lle_enums::ISMouseEntity as M;
+        if self.slots[UiKey::LeftMouse as usize] != 0 {
+            return;
+        }
+        for (slot, entity) in [
+            (UiKey::LeftMouse, M::kMouseLeftButton),
+            (UiKey::RightMouse, M::kMouseRightButton),
+            (UiKey::MouseWheel, M::kMouseZAxis),
+        ] {
+            self.slots[slot as usize] = lookup(entity as u32);
+        }
+    }
+
+    fn set_left_handed(&mut self, left: bool) {
+        if self.left_handed != left {
+            self.slots.swap(UiKey::LeftMouse as usize, UiKey::RightMouse as usize);
+            self.left_handed = left;
+        }
+    }
+}
+
+static KEYS: RwLock<Bindings> = RwLock::new(Bindings::empty());
+
+fn write() -> std::sync::RwLockWriteGuard<'static, Bindings> {
+    KEYS.write().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn bind_key(slot: u32, scan: ScanCode) {
-    store(slot as usize, ffi::binding(scan).0);
+    let handle = ffi::binding(scan).0;
+    // The legacy lookup used the first slot for an out-of-range index.
+    write().slots[if (slot as usize) < COUNT { slot as usize } else { 0 }] = handle;
 }
 
-pub fn bind_mouse(slot: UiKey, button: u32) {
-    store(slot as usize, ffi::mouse_binding(button));
+/// The manager's initial left, right and wheel lookup. An absent device can be retried.
+pub fn fetch_mouse_buttons() {
+    write().fetch_mouse(ffi::mouse_binding);
 }
 
-pub fn swap_mouse_buttons() {
-    KEYS.write().unwrap_or_else(|e| e.into_inner()).swap(UiKey::LeftMouse as usize, UiKey::RightMouse as usize);
+/// Startup records the saved orientation without swapping the freshly looked-up buttons.
+pub fn record_mouse_orientation(left: bool) {
+    write().left_handed = left;
+}
+
+/// A runtime change swaps the logical buttons and records the orientation under the same lock.
+pub fn set_mouse_left_handed(left: bool) {
+    write().set_left_handed(left);
 }
 
 pub fn key(slot: UiKey) -> usize {
-    KEYS.read().unwrap_or_else(|e| e.into_inner())[slot as usize]
+    KEYS.read().unwrap_or_else(|e| e.into_inner()).slots[slot as usize]
 }
 
 impl UiKey {
@@ -199,6 +238,27 @@ mod tests {
     use super::*;
     use Query::*;
     use UiKey::*;
+
+    #[test]
+    fn mouse_buttons_are_fetched_once_and_swapped_on_a_change() {
+        let mut bindings = Bindings::empty();
+        let mut lookups = Vec::new();
+        bindings.fetch_mouse(|i| {
+            lookups.push(i);
+            100 + i as usize
+        });
+        assert_eq!(lookups, [3, 4, 2]);
+        bindings.fetch_mouse(|_| panic!("already bound"));
+        let buttons = |b: &Bindings| [LeftMouse, RightMouse, MouseWheel].map(|k| b.slots[k as usize]);
+        bindings.set_left_handed(false);
+        assert_eq!(buttons(&bindings), [103, 104, 102]);
+        bindings.set_left_handed(true);
+        assert_eq!(buttons(&bindings), [104, 103, 102]);
+        bindings.set_left_handed(true);
+        assert_eq!(buttons(&bindings), [104, 103, 102]);
+        bindings.set_left_handed(false);
+        assert_eq!(buttons(&bindings), [103, 104, 102]);
+    }
 
     /// Each query checks the same short-circuit order as the original form calls.
     #[test]

@@ -279,26 +279,6 @@ pub(crate) fn remove_database<C: Cpp + ?Sized>(c: &mut C) {
     c.db_remove_fonts();
 }
 
-/// The constructor's shared mouse buttons (left, right, the wheel), looked up on first use.
-pub(crate) fn fetch_mouse_buttons<C: Cpp + ?Sized>(c: &mut C) {
-    if c.mouse_buttons_ready() {
-        return;
-    }
-    use ee_base::lle_enums::ISMouseEntity as M;
-    for (which, button) in [M::kMouseLeftButton, M::kMouseRightButton, M::kMouseZAxis].into_iter().enumerate() {
-        c.mouse_button_fetch(which as u32, button as u32);
-    }
-}
-
-/// `UIManager::SetMouseLeftHanded(left)`: the buttons swapped when the setting changes.
-pub(crate) fn set_mouse_left_handed<C: Cpp + ?Sized>(c: &mut C, left: bool) {
-    if left == c.mouse_left_handed() {
-        return;
-    }
-    c.mouse_swap_buttons();
-    c.mouse_set_left_handed(left);
-}
-
 /// `UIManager::LoadDatabase` (the C++ member's body).
 ///
 /// # Safety
@@ -322,7 +302,7 @@ pub unsafe fn ee_ui_manager_start(manager: &crate::managerobj::EeUiManager) {
     use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall};
     // SAFETY: the contract
     unsafe { ee_ui_manager_call(manager, EeUiManagerCall::Init, 0, 0, 0, core::ptr::null_mut()) };
-    fetch_mouse_buttons(&mut crate::lle_cpp::Ffi);
+    ee_base::input::bindings::fetch_mouse_buttons();
 }
 
 /// The destructor: the Rust manager released and unregistered, then the database's tables deleted.
@@ -330,25 +310,6 @@ pub unsafe fn ee_ui_manager_start(manager: &crate::managerobj::EeUiManager) {
 pub fn ee_ui_manager_destroy(manager: &crate::managerobj::EeUiManager) {
     crate::managerobj::ee_ui_manager_free(manager);
     remove_database(&mut crate::lle_cpp::Ffi);
-}
-
-/// `UIManager::sMouseLeftHanded` (the buttons' swap state).
-static MOUSE_LEFT_HANDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-/// `UIManager::sMouseLeftHanded`.
-pub(crate) fn ee_ui_mouse_left_handed() -> bool {
-    MOUSE_LEFT_HANDED.load(core::sync::atomic::Ordering::Relaxed)
-}
-
-/// `UIManager::sMouseLeftHanded = left`.
-pub fn ee_ui_mouse_set_left_handed(left: bool) {
-    MOUSE_LEFT_HANDED.store(left, core::sync::atomic::Ordering::Relaxed)
-}
-
-/// `UIManager::SetMouseLeftHanded` (the C++ member's body).
-#[cfg(not(test))]
-pub fn ee_ui_manager_set_mouse_left_handed(left: bool) {
-    set_mouse_left_handed(&mut crate::lle_cpp::Ffi, left);
 }
 
 #[cfg(test)]
