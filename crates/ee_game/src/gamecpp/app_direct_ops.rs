@@ -602,8 +602,7 @@ mod imp {
                 AppCmd::FontCreate(name_h, bold, size) => {
                     // GEFont copies this UString. Its initial reference belongs to the game
                     // global until graphics shutdown, independent of the UI table's cache.
-                    ee_render::ge::cppobj::made::font_make(cptr::<c_void>(name_h), size as u32, u32::from(bold), 2)
-                        as i64
+                    ee_render::ge::cppobj::made::font_make(cptr(name_h), size as u32, u32::from(bold), 2) as i64
                 }
                 AppCmd::StDeleteMap(p) => {
                     super::super::map_more::map_delete(ptr(p));
