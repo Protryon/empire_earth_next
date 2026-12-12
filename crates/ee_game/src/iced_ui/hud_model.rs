@@ -1,8 +1,8 @@
 //! The in-game HUD's model (form 11, P3-3 step 5): the HUD's view state that the game's writers keep beside the
 //! toolkit's controls, read by the iced HUD (`bridge::hud::LiveHudHost`) instead of the controls.
 //!
-//! It holds the status box's icons and colours, the selected units' icon bar and the main form's dynamic labels.
-//! The toolkit still owns the constructor texts, the help strip, the bars' values and the buttons' faces.
+//! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
+//! The toolkit still owns the constructor texts, the help strip and the buttons' faces.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
@@ -11,9 +11,11 @@ use std::collections::BTreeMap;
 
 use super::hud::{StatusBarDetail, UnitIconBarSnapshot};
 
-/// The status box's visual side channel (`EEUIFMGStatusBox`'s icons and colours), cleared on a selection change.
+/// The status box's bars, icons and colours, cleared on a selection change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BoxVisuals {
+    /// Final range, value labels and enabled flag after the status box writes the bar.
+    bars: BTreeMap<u32, StatusBarDetail>,
     /// Bar control (`30, 31, 50, 51`) -> unit-improvement icon index (`0..50`).
     pub(crate) bar_icons: BTreeMap<u32, usize>,
     /// Bar control -> bar colour code (`1` blue, `2` yellow, `3` green).
@@ -61,7 +63,17 @@ impl HudModel {
         self.labels.get(&index).map(String::as_str)
     }
 
-    /// Status bar `control`'s icon and colour from the status box, on `detail` (its values the control's).
+    pub(crate) fn set_bar(&mut self, control: u32, detail: StatusBarDetail) {
+        self.box_visuals.bars.insert(control, detail);
+    }
+
+    pub(crate) fn bar(&self, control: u32) -> Option<StatusBarDetail> {
+        let mut detail = self.box_visuals.bars.get(&control)?.clone();
+        self.bar_visuals(control, &mut detail);
+        Some(detail)
+    }
+
+    /// The status box can change an icon or colour independently of a value write.
     pub(crate) fn bar_visuals(&self, control: u32, detail: &mut StatusBarDetail) {
         detail.icon_index = self.box_visuals.bar_icons.get(&control).copied();
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);

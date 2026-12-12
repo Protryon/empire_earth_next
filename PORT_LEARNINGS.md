@@ -47732,3 +47732,10 @@ math as the form. A duplicate time at the tail replaces its previous sample even
 then keeps the maximum among remaining samples at each time. Combine citizens and military after pruning, with
 an empty series for every missing row so players remain aligned. The form still builds its graphs for the
 legacy event handler. The iced view now gets all four graphs from the history alone.
+## HUD status bars on the main form (P3-3, 2026-12-12)
+
+The status box's third and fourth bars bind to slots 51 and 50, respectively. Use the same slot mapping as
+the icons. Fill sets range and value before showing a bar. Refresh can rewrite either label separately, and
+SetRange resets the current value. Record the resulting value and both lines after each write, even on a
+hidden bar. Clear the records with the status box when the selection changes. A bar that reappears before
+its first write can still be read from its existing control.

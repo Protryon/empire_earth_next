@@ -63,3 +63,44 @@ fn status_box_name_slots_translate_only_for_the_main_form() {
     assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_PORTRAIT), None);
     assert_eq!(box_label_index(22, EE_SCREENS_BOX_CTL_NAME), None);
 }
+
+#[test]
+fn the_status_box_writes_by_slot_even_when_the_last_two_bars_are_reversed() {
+    use crate::screens::status_box::*;
+    use crate::screens::status_box_calls::written_bar;
+    for op in [
+        EE_SCREENS_BOX_OP_BAR_RANGE,
+        EE_SCREENS_BOX_OP_BAR_VALUE,
+        EE_SCREENS_BOX_OP_BAR_ENABLED,
+        EE_SCREENS_BOX_OP_SET_VALUE,
+    ] {
+        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_LEFT_BAR), Some(30));
+        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_MIDDLE_BAR), Some(31));
+        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_THIRD_BAR), Some(51));
+        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_FOURTH_BAR), Some(50));
+        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_NAME), None);
+    }
+    assert_eq!(written_bar(EE_SCREENS_BOX_OP_VALUE_DIFFERS, EE_SCREENS_BOX_CTL_LEFT_BAR), None);
+}
+
+#[test]
+fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons() {
+    let mut model = HudModel::default();
+    let mut hp = detail();
+    hp.value_top = "+ 2".into();
+    hp.value_bottom = "3/8".into();
+    model.set_bar(30, hp.clone());
+    model.box_visuals.bar_icons.insert(30, 24);
+    model.box_visuals.bar_colors.insert(30, 2);
+    hp.icon_index = Some(24);
+    hp.color_code = 2;
+    assert_eq!(model.bar(30), Some(hp));
+    assert_eq!(model.bar(31), None);
+    let mut next = StatusBarDetail { cur: 5, max: 7, value_bottom: "5/7".into(), ..Default::default() };
+    model.set_bar(30, next.clone());
+    next.icon_index = Some(24);
+    next.color_code = 2;
+    assert_eq!(model.bar(30), Some(next));
+    model.box_visuals = BoxVisuals::default();
+    assert_eq!(model.bar(30), None);
+}

@@ -1206,9 +1206,13 @@ impl Snapshot {
             } else {
                 (None, None)
             };
-            let status = if ctl.role == ControlRole::StatusBar { host.status_bar(ctl.index) } else { None };
-            let status_detail =
-                if ctl.role == ControlRole::StatusBar { host.status_bar_detail(ctl.index) } else { None };
+            let (status, status_detail) = if ctl.role == ControlRole::StatusBar {
+                let detail = host.status_bar_detail(ctl.index);
+                let values = detail.as_ref().map(|d| (d.cur, d.max)).or_else(|| host.status_bar(ctl.index));
+                (values, detail)
+            } else {
+                (None, None)
+            };
             let help_id = host.control_help_id(ctl.index);
             let help = if help_id != 0 { host.string(help_id) } else { String::new() };
 

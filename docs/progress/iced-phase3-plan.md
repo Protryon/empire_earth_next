@@ -1851,3 +1851,14 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Form 25 still owns the legacy event handler, preferences, reporting and close effects. Its campaign exit
     already posts form 33 through `request_screen`, which runs the scenario selection open handler on the stack.
     Remove the redundant event installations when migrating the form lifecycle. Live reference checks remain.
+- 2026-12-12, `p3-hud-bars-linux` (P3-3 step 5, status bars)
+  - The main form's status box publishes the clamped value, range, both lines and enabled flag to the model after
+    each write. The snapshot uses the same detail for the numeric pair. Before a first write it reads the control.
+  - Linux dev build with test_profile, 86 HUD and status box tests, changed-file rustfmt and unsafe ratchet passed.
+    Xvfb seed 2 random-game on 0a5c1fa0b and the changed build passed. The local fixture wrapper moved the pointer
+    to the menu help banner, selected the capitol with pickselect after play and froze the display for capture.
+    The 1280x800 captures matched pixel for pixel in the status box (x 0..204, y 580..800, exclusive upper bounds).
+    The full building frames differed in 1717 pixels at tolerance 8, with different simulation ticks. Both games
+    recorded 180 triangle draws per 60 scenes in play and 360 with the capitol selected. A separate diagnostic
+    build compared the model with the toolkit on 128 reads each of bars 30 and 31, all equal. The probes were
+    removed before the final run. Bars 50 and 51 have unit coverage only. Windows and frozen-reference gates remain.
