@@ -193,7 +193,6 @@ fn the_status_box_fields_and_formats() {
             mBox: &mut r as *mut _ as *mut c_void,
             mUnit: core::ptr::null_mut(),
             mComplex: core::ptr::null_mut(),
-            mTextures: [core::ptr::null_mut(); 4],
         },
         text: wide("x"),
     };
