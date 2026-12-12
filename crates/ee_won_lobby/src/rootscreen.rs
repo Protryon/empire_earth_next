@@ -646,6 +646,10 @@ fn toolkit_selection(root: &GameRoot) -> bool {
         return false;
     }
     tabs.cur = shown;
+    drop(tabs);
+    // A toolkit selection bypasses tab_changed. The covered browser never paints
+    // when iced draws the tab, so open its reset page on this path too.
+    show_help(root);
     true
 }
 
