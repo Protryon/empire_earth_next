@@ -11,7 +11,6 @@ use core::ffi::{c_char, c_void};
 use ee_base::math::types::GeRectangle;
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::rect::UiRect;
 use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
@@ -315,20 +314,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         EE_SCREENS_SEPX_MAKE_LIST_UNIT => shell(LIST, i[0] as u32, &[], &m(3), b"", &[]),
         _ => return None,
     })
-}
-
-/// A bitmap's `GetWidth()` and `GetHeight()`.
-pub(crate) fn bitmap_size(b: usize) -> (f32, f32) {
-    use ee_render::ge::bmpobj::{ee_ge_bmp_getf, EeGeBmpFloat as F};
-    // SAFETY: a GEBitmap* or NULL (the C++ asserts the layout)
-    let p = unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(b) };
-    // SAFETY: a live bitmap
-    unsafe { (ee_ge_bmp_getf(p, F::Width), ee_ge_bmp_getf(p, F::Height)) }
-}
-
-/// `form->GetManager()`'s control bitmap `k` (`EeUiManagerCall::Bitmap`).
-pub(crate) fn manager_bitmap(form: usize, k: isize) -> usize {
-    direct::manager_call(direct::manager_of(form as Cpp), EeUiManagerCall::Bitmap, k, 0, 0) as usize
 }
 
 /// `font->GetHeight()` as the float a rectangle takes.
