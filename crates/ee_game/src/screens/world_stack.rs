@@ -31,7 +31,7 @@ pub(crate) fn current_form_ptr() -> Handle {
 }
 
 pub(crate) fn form_by_id(id: u32) -> Handle {
-    world_form::by_id(id)
+    world_form::by_id(id).map_or(core::ptr::null_mut(), |state| handle(state.address()))
 }
 
 pub(crate) fn is_visible(form: Handle) -> bool {
@@ -115,16 +115,15 @@ struct Live;
 
 impl Live {
     fn notify(&self, form: usize, slot: Slot) {
-        #[cfg(not(test))]
-        super::list_kinds::form_member(handle(form), slot);
-        #[cfg(test)]
         if let Some(state) = world_form::get(handle(form)) {
+            #[cfg(not(test))]
+            state.dispatch(slot);
+            #[cfg(test)]
             match slot {
                 Slot::Open => state.open(),
                 Slot::Close => state.close(),
                 Slot::Activate => state.activate(),
                 Slot::Deactivate => state.deactivate(),
-                _ => unreachable!(),
             }
         }
     }
@@ -191,5 +190,41 @@ impl layers::StackHost for Live {
     #[cfg(test)]
     fn relayout(&mut self, form: usize, rect: UiRect) {
         world_form::get(handle(form)).unwrap().set_rectangle(rect);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::ptr::NonNull;
+
+    #[test]
+    fn snapshots_preserve_stack_order_while_a_covering_world_hides_the_previous_one() {
+        let mut first = 0u8;
+        let mut second = 0u8;
+        let a = NonNull::from(&mut first);
+        let b = NonNull::from(&mut second);
+        world_form::register(a, world_form::FormSpec { form_id: 301, ..Default::default() });
+        world_form::register(b, world_form::FormSpec { form_id: 302, ..Default::default() });
+        let a = a.as_ptr().cast();
+        let b = b.as_ptr().cast();
+        push(a);
+        push(b);
+        assert_eq!(stacked_forms(), [a as usize, b as usize]);
+        assert_eq!(visible_forms(), [b as usize]);
+        assert_eq!(stack_snapshot(), [(a, false), (b, true)]);
+        set_top_covered(true);
+        request_input_update();
+        assert!(top_covered() && input_requested());
+        finish_input();
+        assert!(top_covered() && !input_requested());
+        set_top_covered(false);
+        pop_to(a);
+        assert_eq!(visible_forms(), [a as usize]);
+        forget(a);
+        assert!(stack_snapshot().is_empty());
+        reset();
+        world_form::get(a).unwrap().unregister();
+        world_form::get(b).unwrap().unregister();
     }
 }

@@ -408,43 +408,42 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
-pub(crate) fn update_keyboard(form: *mut c_void) {
-    EDITORS.dispatch(form as usize, |editor| {
-        if editor.update_keyboard(&mut Host) {
-            super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
+pub(crate) fn update_input(world: &super::world_form::WorldForm, pass: super::ui_helpers::WorldInput) {
+    use super::ui_helpers::WorldInput;
+    EDITORS.dispatch(world.address(), |editor| match pass {
+        WorldInput::Keyboard => {
+            if editor.update_keyboard(&mut Host) {
+                super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
+            }
         }
-    });
-}
-
-pub(crate) fn update_mouse(form: *mut c_void) {
-    EDITORS.dispatch(form as usize, |editor| {
-        if editor.update_mouse(&mut Host) {
-            super::camera_ffi::pointer(super::camera::View::Editor);
+        WorldInput::Mouse => {
+            if editor.update_mouse(&mut Host) {
+                super::camera_ffi::pointer(super::camera::View::Editor);
+            }
         }
     });
 }
 
 /// The shared world form handles activation and deactivation.
-pub(crate) fn editor_slot(form: *mut c_void, slot: super::world_form::Slot) -> Option<isize> {
+pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::world_form::Slot) -> Option<isize> {
     use super::world_form::Slot;
     match slot {
         Slot::Activate | Slot::Deactivate => None,
         Slot::Destroy => {
-            EDITORS.destroy(form as usize, destroy_editor)?;
+            EDITORS.destroy(world.address(), destroy_editor)?;
             Some(0)
         }
-        Slot::Open => EDITORS.dispatch(form as usize, |editor| {
+        Slot::Open => EDITORS.dispatch(world.address(), |editor| {
             editor.open(&mut Host);
             0
         }),
-        Slot::Close => EDITORS.dispatch(form as usize, |editor| {
+        Slot::Close => EDITORS.dispatch(world.address(), |editor| {
             super::editor_sefmx::close(&mut super::editor_sefmx::cpp, editor.shell());
             0
         }),
-        Slot::CopyData => EDITORS.dispatch(form as usize, |editor| {
+        Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
             editor.copy_data(&mut Host);
-            super::editor_sefmx_direct::update_minimap();
-            super::world_form::get(form).map_or(0, |state| state.copy_data() as isize)
+            super::editor_sefmx_direct::copy_data(world) as isize
         }),
     }
 }

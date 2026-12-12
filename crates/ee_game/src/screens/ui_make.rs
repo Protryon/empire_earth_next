@@ -111,9 +111,9 @@ pub(crate) fn uim_capture_delete(capture: usize) {
 /// `form` is NULL or a live form allocated by `ui_make`.
 pub(crate) unsafe fn drop_form(form: *mut c_void) {
     let Some(state) = world_form::get(form) else { return };
-    super::list_kinds::form_member(form, Slot::Destroy);
+    state.dispatch(Slot::Destroy);
     super::world_stack::forget(form);
-    world_form::unregister(form);
+    state.unregister();
     // SAFETY: only these constructors register a world form, each with its own ID.
     unsafe {
         match state.id() {
@@ -134,7 +134,7 @@ pub(crate) fn new_hud(data: FormSpec) -> usize {
     let form = Box::into_raw(Box::new(unsafe {
         RustMainGameForm { fields: core::mem::zeroed(), objects: core::mem::zeroed() }
     }));
-    world_form::register(form.cast(), data);
+    world_form::register(ptr::NonNull::new(form).unwrap(), data);
     // SAFETY: the newly allocated form is live and registered for event binding.
     unsafe {
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
@@ -150,7 +150,7 @@ pub(crate) fn um_new_editor(manager: usize) {
     let form =
         Box::into_raw(Box::new(RustScenarioEditorForm { civ: ee_sim::units::player_civ::EeGameCivFields::default() }));
     world_form::register(
-        form.cast(),
+        ptr::NonNull::new(form).unwrap(),
         FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
     );
     // SAFETY: the new editor record and its owning manager are live.
@@ -196,7 +196,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         drop_form((*m).fields.mScenarioEditorForm);
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
         ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
-        drop_form(world_form::by_id(crate::iced_ui::FORM_MAIN_GAME));
+        drop_form(super::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME));
         super::world_stack::reset();
         // World forms release their private copies before the shared database bindings.
         crate::screens::hotkeyobj::delete_all();

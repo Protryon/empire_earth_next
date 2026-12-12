@@ -26,7 +26,7 @@ impl Record {
     }
 }
 
-unsafe extern "C" fn drop_rust_event(object: *mut c_void) {
+unsafe fn drop_rust_event(object: *mut c_void) {
     // SAFETY: the reference counter releases this allocation exactly once.
     unsafe { drop(Box::from_raw(object.cast::<Record>())) };
 }
@@ -38,7 +38,7 @@ pub(crate) fn event_new(kind: u32, code: u32, handler: impl Event) -> *mut c_voi
     const _: () = assert!(core::mem::offset_of!(Record, code) == 0x18);
     // SAFETY: `drop_rust_event` deletes a `Record`
     let ref_kind = unsafe {
-        ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
+        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::UiEventRust, drop_rust_event)
     };
     Box::into_raw(Box::new(Record { ref_kind, count: 1, reserved: [0; 2], kind, code, handler: Arc::new(handler) }))
         as *mut c_void
@@ -79,6 +79,7 @@ impl FormEvents {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn get(&self, index: usize) -> usize {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).get(index).copied().unwrap_or_default()
     }

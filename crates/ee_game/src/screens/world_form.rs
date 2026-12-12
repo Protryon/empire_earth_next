@@ -18,7 +18,9 @@ pub(crate) enum Slot {
     Close,
     Activate,
     Deactivate,
+    #[cfg(not(test))]
     CopyData,
+    #[cfg(not(test))]
     Destroy,
 }
 
@@ -56,22 +58,16 @@ pub(crate) struct WorldForm {
 // lock, so a handler may change the stack or release its own form.
 static FORMS: Mutex<BTreeMap<usize, Arc<WorldForm>>> = Mutex::new(BTreeMap::new());
 
-pub(crate) fn by_id(id: u32) -> *mut c_void {
-    FORMS
-        .lock()
-        .unwrap()
-        .values()
-        .find(|form| form.id == id)
-        .map_or(core::ptr::null_mut(), |form| core::ptr::with_exposed_provenance_mut(form.address))
+pub(crate) fn by_id(id: u32) -> Option<Arc<WorldForm>> {
+    FORMS.lock().unwrap().values().find(|form| form.id == id).cloned()
 }
 
 pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().get(&(form as usize)).cloned()
 }
 
-pub(crate) fn register(form: *mut c_void, spec: FormSpec) {
-    assert!(!form.is_null());
-    let address = form as usize;
+pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
+    let address = record.as_ptr() as usize;
     let state = WorldForm {
         address,
         id: spec.form_id,
@@ -83,12 +79,34 @@ pub(crate) fn register(form: *mut c_void, spec: FormSpec) {
     assert!(old.is_none(), "world form registered twice");
 }
 
-pub(crate) fn unregister(form: *mut c_void) {
-    let state = FORMS.lock().unwrap().remove(&(form as usize));
-    drop(state);
-}
-
 impl WorldForm {
+    pub(crate) fn address(&self) -> usize {
+        self.address
+    }
+
+    pub(crate) fn unregister(&self) {
+        let state = FORMS.lock().unwrap().remove(&self.address);
+        drop(state);
+    }
+
+    /// The HUD and editor use separate records and update routines. The caller
+    /// retains the state through any stack changes made by the callback.
+    #[cfg(not(test))]
+    pub(crate) fn dispatch(&self, slot: Slot) -> isize {
+        match self.id {
+            crate::iced_ui::FORM_MAIN_GAME => super::main_form_ffi::lifecycle(self, slot),
+            crate::iced_ui::FORM_SCENARIO_EDITOR => {
+                match slot {
+                    Slot::Activate => self.activate(),
+                    Slot::Deactivate => self.deactivate(),
+                    _ => return super::editor_form_ffi::editor_slot(self, slot).unwrap_or_default(),
+                }
+                0
+            }
+            _ => unreachable!("unknown world form"),
+        }
+    }
+
     pub(crate) fn id(&self) -> u32 {
         self.id
     }
@@ -174,7 +192,7 @@ mod tests {
     fn reopening_a_form_recomputes_its_bounds_and_preserves_its_view_state() {
         let mut token = 0u8;
         let key = core::ptr::from_mut(&mut token).cast();
-        register(key, FormSpec { form_id: 11, ..Default::default() });
+        register(core::ptr::NonNull::from(&mut token), FormSpec { form_id: 11, ..Default::default() });
         let form = get(key).unwrap();
         assert_eq!(form.id(), 11);
         form.set_music(b"editor.mp3\0ignored");
@@ -193,7 +211,7 @@ mod tests {
             form.deactivate();
             form.close();
         }
-        unregister(key);
+        form.unregister();
         assert!(get(key).is_none());
     }
 }

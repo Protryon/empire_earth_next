@@ -46,19 +46,18 @@ pub(crate) mod live {
     use crate::screens::hotkeyobj::{hotkey as lookup, EeUiHotKey};
     use crate::screens::{editor_form::EditorForm, obj_direct, ui14a_direct::Shortcuts};
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
-    use crate::screens::world_stack::Handle as Cpp;
 
     /// Take only a short borrow for each lookup. Firing an event can change
     /// the selection and synchronously replace the game's command group.
     pub(crate) enum Owner<'a> {
-        Hud(Cpp),
+        Hud(Shortcuts),
         Editor(&'a EditorForm),
     }
 
     impl Owner<'_> {
         fn with<R>(&self, op: impl FnOnce(&mut Groups) -> R) -> R {
             match self {
-                Self::Hud(form) => Shortcuts(*form).with(op),
+                Self::Hud(form) => form.with(op),
                 Self::Editor(editor) => op(&mut editor.shortcuts.lock().unwrap_or_else(|e| e.into_inner())),
             }
         }
@@ -76,7 +75,7 @@ pub(crate) mod live {
         /// Retain each event for the binding. The caller owns the original references.
         pub(crate) fn register(&self, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
             let target = match self {
-                Self::Hud(form) => form.expose_provenance(),
+                Self::Hud(form) => form.0.expose_provenance(),
                 Self::Editor(editor) => editor.shell(),
             };
             let key = crate::screens::game_event::shortcuts::bind(target, hotkey::ScanCode(scan));
@@ -97,38 +96,49 @@ pub(crate) mod live {
         }
     }
 
-    pub(crate) fn copy_command(form: Cpp, key: HotKey) {
-        let key = crate::screens::game_event::shortcuts::copy(form.expose_provenance(), key);
-        Owner::Hud(form).publish(2, key);
-    }
+    impl Shortcuts {
+        pub(in crate::screens) fn copy_command(self, key: HotKey) {
+            let key = crate::screens::game_event::shortcuts::copy(self.0.expose_provenance(), key);
+            Owner::Hud(self).publish(2, key);
+        }
 
-    pub(crate) fn bind(form: Cpp, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
-        Owner::Hud(form).register(group, scan, modifiers, events, always);
-        for event in events.into_iter().filter(|event| *event != 0) {
-            obj_direct::ref_release(event);
+        pub(in crate::screens) fn bind(
+            self,
+            group: u32,
+            scan: u32,
+            modifiers: [u32; 3],
+            events: [usize; 4],
+            always: bool,
+        ) {
+            Owner::Hud(self).register(group, scan, modifiers, events, always);
+            for event in events.into_iter().filter(|event| *event != 0) {
+                obj_direct::ref_release(event);
+            }
         }
     }
 
     /// The local player's dock changes with map type and epoch. Its Ctrl+D
     /// binding is permanent until the next player refresh.
-    pub(crate) fn dock(form: Cpp, unit: Option<i32>) {
+    pub(crate) fn dock(unit: Option<i32>) {
         use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
         use ee_base::lle_enums::ISKeyCode::{kKeyControl, kKeyD, kKeyNone};
+        let form = crate::screens::ui_objects::main_game_form();
         if crate::screens::world_form::get(form).is_none() {
             return;
         }
+        let form = Shortcuts(form.cast());
         let scan = kKeyD as u32;
         let modifiers = [kKeyControl as u32, kKeyNone as u32, kKeyNone as u32];
         if let Some(unit) = unit {
             let id = crate::screens::hot_keys::ee_screens_hot_key_unit_selection(unit, false, false, false);
             let event = if id == 0 { 0 } else { crate::screens::cpp_direct::screen_event_new(id) };
-            bind(form, 0, scan, modifiers, [event, 0, 0, 0], false);
+            form.bind(0, scan, modifiers, [event, 0, 0, 0], false);
             return;
         }
         let entity = |code| EntityHandle::keyboard(ScanCode(code)).0;
         let key = entity(scan);
         let mods = modifiers.map(entity);
-        let removed = Shortcuts(form).with(|groups| {
+        let removed = form.with(|groups| {
             groups.remove_first(0, |binding| {
                 lookup(binding).is_some_and(|h| h.key() == key && [0, 1, 2].map(|i| h.modifier(i)) == mods)
             })
@@ -138,17 +148,19 @@ pub(crate) mod live {
         }
     }
 
-    pub(crate) fn enable(form: Cpp, group: usize, enabled: bool) {
-        for b in Shortcuts(form).with(|keys| keys.group(group).to_vec()) {
-            if let Some(k) = lookup(b.key) {
-                k.set_enabled(enabled);
+    impl Shortcuts {
+        pub(in crate::screens) fn enable(self, group: usize, enabled: bool) {
+            for b in self.with(|keys| keys.group(group).to_vec()) {
+                if let Some(k) = lookup(b.key) {
+                    k.set_enabled(enabled);
+                }
             }
         }
-    }
 
-    pub(crate) fn clear(form: Cpp, group: usize) {
-        for binding in Shortcuts(form).with(|keys| keys.take(group)) {
-            EeUiHotKey::destroy(binding.key);
+        pub(in crate::screens) fn clear(self, group: usize) {
+            for binding in self.with(|keys| keys.take(group)) {
+                EeUiHotKey::destroy(binding.key);
+            }
         }
     }
 

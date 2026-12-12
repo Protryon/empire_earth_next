@@ -658,7 +658,7 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
             Background::Color(GRAPH_BG_COLOR),
         );
 
-        // 15x10 grid lines (`ee_ui::graph::draw_grid`, white at opacity 0.25 over inclusive `UiRect`)
+        // The original 15×10 grid uses white at 25% opacity over inclusive bounds.
         let ui_w = (bounds.width - 1.0).max(1.0);
         let ui_h = (bounds.height - 1.0).max(1.0);
         let (cols, rows) = self.divisions;
@@ -981,7 +981,7 @@ impl PostGameScreen {
         }
     }
 
-    /// Draws the Time Line tab's 2D line graph (`UILineGraph` / `ee_ui::graph`) and `Next Graph` button.
+    /// Draws the Time Line tab's 2D line graph and `Next Graph` button.
     fn push_timeline_graph<'a, R: UiRenderer + 'static>(
         &self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1032,7 +1032,7 @@ impl PostGameScreen {
             max_y = min_y + 1;
         }
 
-        // Layout inside `GRAPH_RECT` matching `ee_ui::graph::copy_layout` (`TEXT_SPACING = 5.0`, `tahoma_10`).
+        // The original graph uses Tahoma 10 and a five-pixel text gap inside GRAPH_RECT.
         let graph_font = {
             let f = self.font(CTL_GRAPH);
             self.fonts.get(f.face, f.px, f.bold)
@@ -1091,7 +1091,7 @@ impl PostGameScreen {
         };
         layers.push(theme::place(plot_widget, plot.x, plot.y, Length::Fixed(plot.width), Length::Fixed(plot.height)));
 
-        // X-axis and Y-axis grid values (`ee_ui::graph::draw_grid_text`)
+        // X-axis and Y-axis grid values
         let (cols, rows) = GRAPH_GRID_DIVISIONS;
         let plot_ui_w = (plot.width - 1.0).max(1.0);
         let plot_ui_h = (plot.height - 1.0).max(1.0);

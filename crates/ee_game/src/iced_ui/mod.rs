@@ -878,8 +878,8 @@ fn play_row_music(screen: ScreenId) {
 #[cfg(not(test))]
 fn toolkit_top_call(member: Slot) {
     let top = world_stack::current_form_ptr();
-    if !top.is_null() {
-        crate::screens::list_kinds::form_member(top, member);
+    if let Some(state) = crate::screens::world_form::get(top) {
+        state.dispatch(member);
     }
 }
 
