@@ -99,8 +99,6 @@ pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 pub const EE_SCREENS_SK_EFFECT_COMBO: u32 = 5;
 /// `EESETSEScenarioComboBox` (a combo box; args: the screen, the mode).
 pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
-/// `EESETSTriggerUIComboBox` (a combo box; args: the jump's kind).
-pub const EE_SCREENS_SK_TRIGGER_COMBO: u32 = 7;
 /// `EESETSAComboBox` (a combo box).
 pub const EE_SCREENS_SK_OBJECT_COMBO: u32 = 8;
 /// `EESETSUICBPlayer` (a combo box).
@@ -296,7 +294,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_SCENARIO_COMBO => {
             Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
         }
-        EE_SCREENS_SK_TRIGGER_COMBO => Box::new(TriggerCombo { kind: arg(args, 0) as u32 }),
         EE_SCREENS_SK_OBJECT_COMBO => Box::new(ObjectCombo),
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
@@ -462,29 +459,6 @@ impl Kind for ScenarioCombo {
             EE_SCREENS_SKOP_MODE => return i64::from(self.mode.get()),
             _ => {}
         }
-        0
-    }
-}
-
-/// `EESETSTriggerUIComboBox`: the trigger screen's condition and effect lists; a right click jumps to the entry.
-struct TriggerCombo {
-    /// `mKind`.
-    kind: u32,
-}
-
-impl Kind for TriggerCombo {
-    fn name(&self) -> &'static CStr {
-        c"EESETSTriggerUIComboBox"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_MOUSE_R_UP)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v != EE_SCREENS_SV_MOUSE_R_UP {
-            return c.base(v, a, b, f);
-        }
-        let selection = c.call(EE_SCREENS_SH_SELECTION_INDEX, 0, 0);
-        c.call(EE_SCREENS_SH_TRIGGER_JUMP, i64::from(self.kind), selection);
         0
     }
 }

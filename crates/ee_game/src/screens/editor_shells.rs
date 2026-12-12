@@ -261,8 +261,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         m
     };
     let table = |c: &EeScreensSeplCtl| combo(c.extra[2] as u32, c.list_height as i32, c.max_chars as i32);
-    let manager = || direct::manager_of(form as Cpp);
-    let sb = |k: isize| direct::manager_call(manager(), EeUiManagerCall::Bitmap, k, 0, 0);
     Some(match op {
         EE_SCREENS_SEPX_MAKE_LABEL => {
             let mut m = m(c.extra[0] as u32);
@@ -312,23 +310,12 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             shell(EDIT, EE_SCREENS_SK_OBJECT_EDIT, &[], &m, b"", &[])
         }
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO => shell(COMBO, i[0] as u32, &[], &table(&c), b"", &lines()),
-        EE_SCREENS_SEPX_MAKE_TRIGGER_COMBO => {
-            shell(COMBO, i[0] as u32, &[c.number as u32 as i64], &table(&c), b"", &lines())
-        }
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];
             shell(COMBO, i[0] as u32, &a, &table(&c), b"", &lines())
         }
         EE_SCREENS_SEPX_MAKE_PLAIN_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_BUTTON => toolkit(K::Button, &m(c.extra[0] as u32), None),
-        EE_SCREENS_SEPX_MAKE_ARROW => {
-            // the manager's scroll bar arrows (EeUiManagerCall::Bitmap: 6, 7 right; 4, 5 left)
-            let right = c.extra[0] != 0;
-            let mut m = m(0);
-            m.normal = sb(if right { 6 } else { 4 });
-            m.pressed = sb(if right { 7 } else { 5 });
-            toolkit(K::Button, &m, None)
-        }
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);
             m.flag_a = true;
