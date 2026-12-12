@@ -1426,10 +1426,11 @@ def editor_players_edits(g, form, edits, what):
 
 def wait_blank_map_drawn(g, timeout=60):
     """The editor can draw its panels over an empty viewport while rebuilding the terrain."""
+    (g.out / "diagnostics").mkdir(exist_ok=True)
     end = time.monotonic() + timeout
     while True:
         wait_iced_synced(g, 'blank map redraw')
-        width, height, at = bmp_pixels(fixture_driver.capture_frame(g, 'editor-map-ready'))
+        width, height, at = bmp_pixels(fixture_driver.capture_frame(g, 'diagnostics/editor-map-ready'))
         # A patch inside the terrain, away from the panels, cursor and minimap.
         colors = {at(width * x // 32, height * y // 32) for x in range(11, 15) for y in range(10, 14)}
         if len(colors) > 1:
