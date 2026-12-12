@@ -199,9 +199,10 @@ pub enum EeWonPlatWmOp {
     /// `a->ClosePopup(NULL)`.
     ClosePopup,
     /// `NotModalWindow(a)` (0 or 1).
+    #[cfg(test)]
     NotModal,
     /// `a->PlatformSetFocus()`.
-    SetFocus,
+    SetFocus = 15,
     /// `a->SetPosSize(b, c, -1, -1)`.
     SetPosSize,
     /// `a->OnPaint()`.
@@ -823,7 +824,11 @@ impl EeWonPlatWm {
                 if e.kind == EV_MOUSE_DOWN {
                     self.w(EeWonPlatWmOp::Hold, target, 0);
                     self.w(EeWonPlatWmOp::ClosePopup, target, 0);
-                    if self.w(EeWonPlatWmOp::NotModal, target, 0) == 0 && self.info(target).open {
+                    #[cfg(test)]
+                    let blocked = self.w(EeWonPlatWmOp::NotModal, target, 0) != 0;
+                    #[cfg(not(test))]
+                    let blocked = false;
+                    if !blocked && self.info(target).open {
                         self.w(EeWonPlatWmOp::SetFocus, target, 0);
                         let ti = self.info(target);
                         if button == 0 && y < c[1] && y >= ti.y + FRAME_BORDER {

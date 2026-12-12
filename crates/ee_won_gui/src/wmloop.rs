@@ -284,6 +284,7 @@ impl EeWonWm {
                 }
             }
         }
+        #[cfg(test)]
         if win == self.f(F::ModalWindow) {
             self.end_dialog(-1, 0, 0);
         }
@@ -499,7 +500,11 @@ impl EeWonWm {
                     let w = self.ev_window(ev);
                     let focus = self.f(F::FocusWindow);
                     let popup = self.wn(EeWonWmWin::IsPopup, w, 0, 0) != 0;
-                    if guievent::press_focuses(focus == w, popup, focus != w && !popup && self.not_modal_window(w)) {
+                    #[cfg(test)]
+                    let blocked = focus != w && !popup && self.not_modal_window(w);
+                    #[cfg(not(test))]
+                    let blocked = false;
+                    if guievent::press_focuses(focus == w, popup, blocked) {
                         self.wn(EeWonWmWin::SetFocus, w, 0, 0);
                     }
                     let button = self.ev(EeWonWmEvent::Button, ev, 0, 0) as i32;
@@ -577,6 +582,7 @@ impl EeWonWm {
                 let w = self.ev_window(ev);
                 self.notify_got_focus(w);
                 self.wn(EeWonWmWin::HandleInput, w, ev, 0);
+                #[cfg(test)]
                 if self.not_modal_window(self.ev_window(ev)) {
                     self.wn(EeWonWmWin::SetFocus, self.f(F::ModalWindow), 0, 0);
                 }

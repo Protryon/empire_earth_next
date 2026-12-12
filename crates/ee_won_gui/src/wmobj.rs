@@ -39,6 +39,7 @@ const FLAG_ALWAYS_ON_TOP: isize = 0x1000;
 const FLAG_MODAL: isize = 0x8000;
 const FLAG_POPUP: isize = 0x10000;
 /// `Window::WindowState_Open`.
+#[cfg(test)]
 const WINDOW_OPEN: isize = 0;
 
 /// A component's methods the manager calls (`WmComp`'s `a`; `b` the component, `c`, `d` the arguments).
@@ -392,19 +393,21 @@ pub enum EeWonWmCall {
     PopupWindow,
     CalcModality,
     /// `NotModalWindow((Window*)a)` (0 or 1).
+    #[cfg(test)]
     NotModalWindow,
     /// `DoDialog((Window*)a, (Component*)b)` (the result). The nested loop: only golden_wmobj's replay runs it.
     #[cfg(test)]
     DoDialog,
     /// `EndDialog(a, (Window*)b, (Component*)c)`.
+    #[cfg(test)]
     EndDialog,
-    ExitMessageLoop,
+    ExitMessageLoop = 8,
     /// `MessageLoop()` (the result). As `DoDialog`: golden_wmobj's replay only (the game drives its loop,
     /// [`WmRef::begin_dispatch`]).
     #[cfg(test)]
     MessageLoop,
     /// `AdjustPopupPosition((Window*)a, (Component*)b, c != 0, *(EeWonRect4*)d)`.
-    AdjustPopupPosition,
+    AdjustPopupPosition = 10,
     /// `DoPopup` of `*(EeWonWmPopup*)a`.
     DoPopup,
     /// `EndPopup((Component*)a)`.
@@ -416,9 +419,10 @@ pub enum EeWonWmCall {
     /// `CheckPopupClick` over `*(EeWonWmMouse*)a` (changed in place; 0 or 1).
     CheckPopupClick,
     /// `CheckModalValid()` (0 or 1).
+    #[cfg(test)]
     CheckModalValid,
     /// the field `a` (`EeWonWmField`).
-    GetField,
+    GetField = 17,
     /// the field `a` set to `b`.
     SetField,
     /// `SetNamedFont` of the name `a` (`b` bytes) to the font `c`.
@@ -483,11 +487,14 @@ pub enum EeWonWmField {
     CurDepth,
     /// `mTargetMsgLoopDepth`
     TargetDepth,
+    #[cfg(test)]
     DialogResult,
+    #[cfg(test)]
     ModalWindow,
+    #[cfg(test)]
     ModalComponent,
     /// `mPopupWindowSave` (held; set with the `SmartPtr`'s assignment)
-    PopupWindowSave,
+    PopupWindowSave = 13,
     PopupOwnerWindow,
     /// `mPopupInputComponent` (held)
     PopupInput,
@@ -566,8 +573,11 @@ struct State {
     popup_flags: i32,
     capture_support: bool,
     target_depth: i32,
+    #[cfg(test)]
     dialog_result: i32,
+    #[cfg(test)]
     modal_window: isize,
+    #[cfg(test)]
     modal_component: isize,
     popup_window_save: isize,
     popup_owner_window: isize,
@@ -627,10 +637,14 @@ impl Dispatch {
         self.0.exit_message_loop();
     }
 
-    /// ExitMessageLoop, the last window closing or an EndDialog outside a dialog ends dispatch.
+    /// ExitMessageLoop or the last window closing ends dispatch. Replays also record dialog results.
     pub fn result(&self) -> Option<i32> {
         let state = self.0.st.borrow();
-        (state.target_depth < 1).then_some(state.dialog_result)
+        #[cfg(test)]
+        let result = state.dialog_result;
+        #[cfg(not(test))]
+        let result = 0;
+        (state.target_depth < 1).then_some(result)
     }
 }
 
@@ -827,14 +841,15 @@ impl EeWonWm {
         }
     }
 
-    /// `CalcModality`: the popups' and the dialog's flags and every window's modal state, from the popup list and
-    /// the modal dialog.
+    /// Only popup menus affect window modality. Scripted tests also replay the original dialogs.
     pub fn calc_modality(&self) {
         let input = self.st.borrow().popup_input;
         if input != 0 {
             self.set_modal(input, false);
         }
+        #[cfg(test)]
         let dialog = self.st.borrow().modal_component;
+        #[cfg(test)]
         if dialog != 0 {
             self.set_modal(dialog, false);
         }
@@ -855,12 +870,17 @@ impl EeWonWm {
                 i += 1;
             }
         }
+        #[cfg(test)]
         let (up, flags, dialog) = {
             let s = self.st.borrow();
             (s.popup_is_up, s.popup_flags, s.modal_component)
         };
+        #[cfg(test)]
         let modality = guiwin::modality(up, flags, dialog != 0);
+        #[cfg(not(test))]
+        let modality = guiwin::modality(any, self.st.borrow().popup_flags, false);
         let modal = modality & 1 != 0;
+        #[cfg(test)]
         if modality & 2 != 0 {
             self.set_modal(dialog, true);
         }
@@ -883,16 +903,22 @@ impl EeWonWm {
         let mut at = None;
         while let Some(w) = self.next_window(at) {
             at = Some(w);
-            let (modal_window, up, dialog) = {
-                let s = self.st.borrow();
-                (s.modal_window, s.popup_is_up, s.modal_component)
+            #[cfg(test)]
+            let on = {
+                let (modal_window, up, dialog) = {
+                    let s = self.st.borrow();
+                    (s.modal_window, s.popup_is_up, s.modal_component)
+                };
+                let root = self.wn(EeWonWmWin::Root, w, 0, 0);
+                guiwin::window_modal(w == modal_window, up, dialog == root, modal)
             };
-            let root = self.wn(EeWonWmWin::Root, w, 0, 0);
-            let on = guiwin::window_modal(w == modal_window, up, dialog == root, modal);
+            #[cfg(not(test))]
+            let on = modal;
             self.wn(EeWonWmWin::SetModal, w, isize::from(on), 0);
         }
     }
 
+    #[cfg(test)]
     pub fn not_modal_window(&self, win: isize) -> bool {
         let s = self.st.borrow();
         s.modal_window != 0 && win != s.modal_window
@@ -957,6 +983,7 @@ impl EeWonWm {
     }
 
     /// `EndDialog`: the current dialog's result, its loop ended, unless another window or dialog is named.
+    #[cfg(test)]
     pub fn end_dialog(&self, result: i32, window: isize, dialog: isize) {
         let mut s = self.st.borrow_mut();
         if !guiwin::ends_dialog(window != 0, window == s.modal_window, dialog != 0, dialog == s.modal_component) {
@@ -1347,6 +1374,7 @@ impl EeWonWm {
     }
 
     /// `CheckModalValid`: the modal window open and visible, and the dialog shown in it.
+    #[cfg(test)]
     pub fn check_modal_valid(&self) -> bool {
         let window = self.st.borrow().modal_window;
         if window == 0 {
@@ -1378,56 +1406,32 @@ impl EeWonWm {
         }
         let s = self.st.borrow();
         let b = isize::from;
-        const ALL: [F; 22] = [
-            F::EndPopup,
-            F::InDoPopup,
-            F::InEndPopup,
-            F::PopupIsUp,
-            F::OwnWindow,
-            F::PopupFlags,
-            F::CaptureSupport,
-            F::CurDepth,
-            F::TargetDepth,
-            F::DialogResult,
-            F::ModalWindow,
-            F::ModalComponent,
-            F::PopupWindowSave,
-            F::PopupOwnerWindow,
-            F::PopupInput,
-            F::PopupOwner,
-            F::FocusWindow,
-            F::MouseDownWindow,
-            F::LastLoseFocusTick,
-            F::PopupCount,
-            F::PopupBack,
-            F::PopupFront,
-        ];
-        let Some(&field) = usize::try_from(f - 1).ok().and_then(|i| ALL.get(i)) else {
-            return 0;
-        };
-        match field {
-            F::EndPopup => b(s.end_popup),
-            F::InDoPopup => b(s.in_do_popup),
-            F::InEndPopup => b(s.in_end_popup),
-            F::PopupIsUp => b(s.popup_is_up),
-            F::OwnWindow => b(s.own_window),
-            F::PopupFlags => s.popup_flags as isize,
-            F::CaptureSupport => b(s.capture_support),
-            F::CurDepth => self.cur_depth.load(Ordering::SeqCst) as isize,
-            F::TargetDepth => s.target_depth as isize,
-            F::DialogResult => s.dialog_result as isize,
-            F::ModalWindow => s.modal_window,
-            F::ModalComponent => s.modal_component,
-            F::PopupWindowSave => s.popup_window_save,
-            F::PopupOwnerWindow => s.popup_owner_window,
-            F::PopupInput => s.popup_input,
-            F::PopupOwner => s.popup_owner,
-            F::FocusWindow => s.focus_window,
-            F::MouseDownWindow => s.mouse_down_window,
-            F::LastLoseFocusTick => s.last_lose_focus_tick as isize,
-            F::PopupCount => s.popups.len() as isize,
-            F::PopupBack => s.popups.last().copied().unwrap_or(0),
-            F::PopupFront => s.popups.first().copied().unwrap_or(0),
+        match f {
+            x if x == F::EndPopup as i32 => b(s.end_popup),
+            x if x == F::InDoPopup as i32 => b(s.in_do_popup),
+            x if x == F::InEndPopup as i32 => b(s.in_end_popup),
+            x if x == F::PopupIsUp as i32 => b(s.popup_is_up),
+            x if x == F::OwnWindow as i32 => b(s.own_window),
+            x if x == F::PopupFlags as i32 => s.popup_flags as isize,
+            x if x == F::CaptureSupport as i32 => b(s.capture_support),
+            x if x == F::CurDepth as i32 => self.cur_depth.load(Ordering::SeqCst) as isize,
+            x if x == F::TargetDepth as i32 => s.target_depth as isize,
+            #[cfg(test)]
+            x if x == F::DialogResult as i32 => s.dialog_result as isize,
+            #[cfg(test)]
+            x if x == F::ModalWindow as i32 => s.modal_window,
+            #[cfg(test)]
+            x if x == F::ModalComponent as i32 => s.modal_component,
+            x if x == F::PopupWindowSave as i32 => s.popup_window_save,
+            x if x == F::PopupOwnerWindow as i32 => s.popup_owner_window,
+            x if x == F::PopupInput as i32 => s.popup_input,
+            x if x == F::PopupOwner as i32 => s.popup_owner,
+            x if x == F::FocusWindow as i32 => s.focus_window,
+            x if x == F::MouseDownWindow as i32 => s.mouse_down_window,
+            x if x == F::LastLoseFocusTick as i32 => s.last_lose_focus_tick as isize,
+            x if x == F::PopupCount as i32 => s.popups.len() as isize,
+            x if x == F::PopupBack as i32 => s.popups.last().copied().unwrap_or(0),
+            x if x == F::PopupFront as i32 => s.popups.first().copied().unwrap_or(0),
             _ => 0,
         }
     }
@@ -1488,9 +1492,11 @@ impl EeWonWm {
             C::NotifyGotFocus => self.notify_got_focus(a),
             C::PopupWindow => return self.popup_window(),
             C::CalcModality => self.calc_modality(),
+            #[cfg(test)]
             C::NotModalWindow => return isize::from(self.not_modal_window(a)),
             #[cfg(test)]
             C::DoDialog => return self.do_dialog(a, b) as isize,
+            #[cfg(test)]
             C::EndDialog => self.end_dialog(a as i32, b, c),
             C::ExitMessageLoop => self.exit_message_loop(),
             #[cfg(test)]
@@ -1522,6 +1528,7 @@ impl EeWonWm {
                 *ev = e;
                 return isize::from(r);
             }
+            #[cfg(test)]
             C::CheckModalValid => return isize::from(self.check_modal_valid()),
             C::GetField => return self.field(a as i32),
             C::SetField => self.set_field(a as i32, b),

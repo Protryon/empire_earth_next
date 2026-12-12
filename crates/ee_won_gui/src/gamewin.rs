@@ -677,11 +677,6 @@ pub mod made {
     pub fn call(m: isize, c: EeWonWmCall, a: isize, b: isize) -> isize {
         wm_obj(m).map_or(0, |w| w.call(c, a, b, 0, 0))
     }
-    /// `((Window*)w)->PlatformIsVisible()` of a game window (false without its platform window).
-    pub fn window_visible(w: isize) -> bool {
-        let Some(p) = parts(w).and_then(|p| p.plat) else { return false };
-        p.call(P::IsVisible, 0, 0, 0, 0) != 0
-    }
     /// `CloseAllWindows()`.
     pub fn close_all(m: isize) {
         if let Some(w) = wm_obj(m) {
@@ -1231,6 +1226,7 @@ pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d
     use crate::gamehost::plat;
     use EeWonPlatWmOp as O;
     match op {
+        #[cfg(test)]
         O::NotModal => return parts(window).and_then(|_| wm(EeWonWmCall::NotModalWindow, window, 0)),
         // WindowManager.cpp's PlatWmHost until R6 WON GUI round 48 (the manager's thread, `w->ClosePopup(NULL)`, the
         // platform's calls)

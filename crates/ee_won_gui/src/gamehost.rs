@@ -169,12 +169,6 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             0
         }
         Op::DlgInvalidateRect => z(kc(comp, KC::InvalidateRect, a, 0, 0)),
-        // `GetRoot()->EndDialog(a, b)`: the manager's, with the window
-        Op::DlgEndDialog => {
-            let w = kc(comp, KC::Root, 0, 0, 0);
-            z(crate::gamewin::wm3(crate::wmobj::EeWonWmCall::EndDialog, a, w, b)?)
-        }
-        Op::DlgIsModal => isize::from(crate::gamewin::wm_field(crate::wmobj::EeWonWmField::ModalComponent)? == comp),
         Op::DlgIsDefault => hobj::<EeWonButton>(a)?.call(B::IsDefaultButton, 0, 0, 0),
         // ---- the WON button's base (`Button::CopyAttributes((Button*)a)`)
         Op::WbBaseCopy => {
