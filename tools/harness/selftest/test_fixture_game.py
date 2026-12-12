@@ -108,6 +108,24 @@ class FixtureRoutes(unittest.TestCase):
         self.assertEqual([c.args[0] for c in g.command.call_args_list],
                          [f'pointer {fg.SCENARIO_INTRO} 161 304 0', f'pointer {fg.EDITORS} 0 0 0'])
 
+    def test_scenario_intro_pages_leave_start_game_before_every_capture(self):
+        g = Mock()
+        g.verdict.return_value = 'pointer-moved'
+        g.pointer_at = (851, 728)  # editor checkbox and Scenario Intro Start Game
+        g.raw.return_value = 'window 1024 768'
+        positions = []
+
+        def move(command):
+            g.pointer_at = tuple(map(int, command.split()[2:4]))
+            return 7
+
+        g.command.side_effect = move
+        with patch.object(fg, 'press'), patch.object(fg.time, 'sleep'), \
+                patch.object(fg, 'widget', return_value=(3, {3: dict(rect=(421, 636, 108, 108))})):
+            fg.scenario_intro_pages(g, {}, lambda name, form, **kw: positions.append(g.pointer_at))
+        self.assertEqual(positions, [(512, 384)] * 4)
+        self.assertEqual(g.pointer_at, (851, 728))
+
     def test_main_menu_uses_key_after_stale_listing(self):
         stale = state(fg.MAIN, 'game_tools')
         stale['iced_top_form'] = fg.EDITORS

@@ -1484,6 +1484,34 @@ def wait_blank_map_drawn(g, timeout=60):
         time.sleep(0.25)
 
 
+def scenario_intro_pages(g, cov, ms):
+    """Capture the briefing and its tabs with the pointer resting off the button bar."""
+    # The editor's last checkbox position falls over Start Game. Returning there after each
+    # tab would display Start Game help on top of the page. The reference rests at center.
+    previous_pointer = g.pointer_at
+    width, height = fixture_driver.window_state(g)['window'] or (1024, 768)
+    center = width // 2, height // 2
+    editor_pointer_back(g, SCENARIO_INTRO, 'scenario intro', center)
+    time.sleep(1.0)
+    ms('scenario-intro', SCENARIO_INTRO)
+    # Exercise hover on each tab, then move away for the unobstructed page captures.
+    prev_si = 'scenario-intro'
+    blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
+    for name, key in (
+        ('scenario-intro-hints', 'hints'),
+        ('scenario-intro-history', 'history'),
+        ('scenario-intro-map', 'map'),
+    ):
+        press(g, cov, SCENARIO_INTRO, key, (SCENARIO_INTRO,), name)
+        capture_pointer(g, SCENARIO_INTRO, key)
+        editor_pointer_back(g, SCENARIO_INTRO, name, center)
+        time.sleep(0.5)
+        ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
+        prev_si = name
+    if previous_pointer is not None:
+        editor_pointer_back(g, SCENARIO_INTRO, 'scenario intro', previous_pointer)
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1610,23 +1638,7 @@ def iced_tour(g, a, summary):
     time.sleep(1.0)
     ms('campaign-scenario', CAMPAIGN_SCENARIO)
     press(g, cov, CAMPAIGN_SCENARIO, 'start', (SCENARIO_INTRO,), 'scenario intro')
-    time.sleep(1.0)
-    ms('scenario-intro', SCENARIO_INTRO)
-    # Exercise hover on each tab, then move away for the unobstructed page captures.
-    previous_pointer = g.pointer_at
-    prev_si = 'scenario-intro'
-    blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
-    for name, key in (
-        ('scenario-intro-hints', 'hints'),
-        ('scenario-intro-history', 'history'),
-        ('scenario-intro-map', 'map'),
-    ):
-        press(g, cov, SCENARIO_INTRO, key, (SCENARIO_INTRO,), name)
-        capture_pointer(g, SCENARIO_INTRO, key)
-        editor_pointer_back(g, SCENARIO_INTRO, name, previous_pointer)
-        time.sleep(0.5)
-        ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
-        prev_si = name
+    scenario_intro_pages(g, cov, ms)
     st = press(g, cov, SCENARIO_INTRO, 'back', (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
         press(g, cov, CAMPAIGN_SCENARIO, 'back', (PLAY_CAMPAIGN,), 'campaign scenario closed')
