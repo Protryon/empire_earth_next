@@ -418,7 +418,6 @@ mod status_box_ffi;
 pub mod status_button;
 #[cfg(not(test))]
 mod status_button_ffi;
-// the screens' toolkit ops on the toolkit's Rust objects (ee_ui direct.rs), before menus_ffi's C++ hop
 #[cfg(not(test))]
 pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;

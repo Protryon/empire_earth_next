@@ -11,9 +11,8 @@
 //! C++ case would have dereferenced NULL).
 //!
 //! The players are read through their accessors (`GetName`, `GetColor`, `GetObserverMode`), never stored: the
-//! player lane owns their storage. The sound manager's and the conductor's ops go straight to their Rust objects
-//! (`ee_sound`), the same calls `SESoundManager`'s and `SEConductor`'s forwarders make; the chat log's reads to its
-//! Rust store; the colour ops to the toolkit's Rust controls (`ee_ui direct.rs`) with the colour table's colour.
+//! player lane owns their storage. Audio queries use `ee_audio` and chat reads use the game log.
+//! The splash screen model receives progress bar colours.
 
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the ops' `u32` stay
 #![allow(clippy::unnecessary_cast)]
