@@ -43,96 +43,65 @@ impl Rec {
 }
 
 #[test]
-fn civ_fill_lists_none_the_built_ins_and_the_files() {
+fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SEPX_CIV_COUNT, &[2]);
     r.answer(EE_SCREENS_SEPX_FILES_COUNT, &[1]);
-    r.texts_out.insert((EE_SCREENS_SEPX_FILE_STEM, 0), b"Mine".to_vec());
-    r.run(|x| civ_fill(x, 9));
-    let appends: Vec<_> = r.texts.iter().filter(|t| t.0 == EE_SCREENS_SEPX_R_COMBO_APPEND).collect();
-    assert_eq!(appends.len(), 4);
-    assert_eq!(appends[0].1, resource_string(EE_SCREENS_SEPX_IDS_NONE).unwrap());
-    assert_eq!(appends[3].1, b"Mine");
-    let n = r.names();
-    assert_eq!(n[0], EE_SCREENS_SEPX_R_COMBO_CLEAR);
-    assert_eq!(*n.last().unwrap(), EE_SCREENS_SEPX_R_COMBO_SELECT);
-    assert!(n.contains(&EE_SCREENS_SEPX_FILES_CLEAR) && n.contains(&EE_SCREENS_SEPX_FILES_LIST));
+    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 0), b"a.civ".to_vec());
+    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 1), b"b.civ".to_vec());
+    r.texts_out.insert((EE_SCREENS_SEPX_FILE_STEM, 0), b"My Civilization".to_vec());
+    let catalog = r.run(|x| civ_catalog(x));
+    assert_eq!(catalog.entries.len(), 4);
+    assert_eq!(catalog.entries[3].0, "My Civilization");
+    let mut row = civs::Civilization::default();
+    for (i, file) in [b"".as_slice(), b"a.civ", b"b.civ", b"My Civilization"].into_iter().enumerate() {
+        row.load(catalog.clone(), file);
+        assert_eq!(row.index(), i);
+        assert_eq!(row.to_save(), Some(file));
+    }
 }
 
 #[test]
-fn civ_select_finds_the_built_in_or_the_file() {
-    // no file: none
-    let mut r = Rec::default();
-    r.run(|x| civ_select(x, 9, 1));
-    assert_eq!(r.names(), [EE_SCREENS_SEPX_PLAYER_CIV, EE_SCREENS_SEPX_R_COMBO_SELECT]);
-    assert_eq!(r.ops[1].2[0], 0);
-    // a built-in: its line (index + 1)
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SEPX_CIV_COUNT, &[3]);
-    r.texts_out.insert((EE_SCREENS_SEPX_PLAYER_CIV, 1), b"b.civ".to_vec());
-    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 0), b"a.civ".to_vec());
-    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 1), b"b.civ".to_vec());
-    r.run(|x| civ_select(x, 9, 1));
-    let last = r.ops.last().unwrap();
-    assert_eq!((last.0, last.2[0]), (EE_SCREENS_SEPX_R_COMBO_SELECT, 2));
-    // a custom file: the matching line from the built-ins' count on
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SEPX_CIV_COUNT, &[1]);
-    r.answer(EE_SCREENS_SEPX_R_COMBO_LINES, &[3]);
-    r.texts_out.insert((EE_SCREENS_SEPX_PLAYER_CIV, 1), b"Mine".to_vec());
-    r.texts_out.insert((EE_SCREENS_SEPX_R_COMBO_LINE, 2), b"Mine".to_vec());
-    r.run(|x| civ_select(x, 9, 1));
-    let lines: Vec<_> = r.ops.iter().filter(|o| o.0 == EE_SCREENS_SEPX_R_COMBO_LINE).map(|o| o.2[0]).collect();
-    assert_eq!(lines, [1, 2]);
-    assert_eq!(r.ops.last().unwrap().2[0], 2);
-    // unknown: none, titled "unknown"
-    let mut r = Rec::default();
-    r.texts_out.insert((EE_SCREENS_SEPX_PLAYER_CIV, 1), b"Gone".to_vec());
-    r.run(|x| civ_select(x, 9, 1));
-    assert_eq!(
-        r.texts.last().unwrap(),
-        &(
-            EE_SCREENS_SEPX_R_COMBO_SET_LABEL,
-            resource_string(EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION).unwrap().to_vec()
-        )
+fn civ_select_preserves_missing_files_until_an_explicit_choice() {
+    let mut row = civs::Civilization::default();
+    row.load(
+        Catalog {
+            entries: vec![("None".into(), vec![]), ("Ancient Greece".into(), b"greek.civ".to_vec())].into(),
+            unknown: "Unknown".into(),
+        },
+        b"unavailable",
     );
+    assert_eq!(row.label(), "Unknown");
+    assert_eq!(row.labels()[row.index()], "Unknown");
+    row.select(2);
+    assert_eq!(row.to_save(), None);
+    row.select(0);
+    assert_eq!(row.to_save(), Some(b"".as_slice()));
+    row.select(1);
+    assert_eq!(row.to_save(), Some(b"greek.civ".as_slice()));
 }
 
 #[test]
 fn civ_apply_sets_clears_or_keeps() {
-    // a built-in other than the player's: set and applied
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SEPX_R_COMBO_SELECTION, &[1]);
-    r.answer(EE_SCREENS_SEPX_CIV_COUNT, &[2]);
-    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 0), b"a.civ".to_vec());
-    assert!(r.run(|x| civ_apply(x, 9, 2)));
-    assert_eq!(r.texts.last().unwrap(), &(EE_SCREENS_SEPX_PLAYER_SET_CIV, b"a.civ".to_vec()));
-    assert_eq!(*r.names().last().unwrap(), EE_SCREENS_SEPX_PLAYER_APPLY_CIV);
-    // the same: unchanged
-    let mut r = Rec::default();
-    r.answer(EE_SCREENS_SEPX_R_COMBO_SELECTION, &[1]);
-    r.answer(EE_SCREENS_SEPX_CIV_COUNT, &[2]);
-    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 0), b"a.civ".to_vec());
-    r.texts_out.insert((EE_SCREENS_SEPX_PLAYER_CIV, 2), b"a.civ".to_vec());
-    assert!(!r.run(|x| civ_apply(x, 9, 2)));
-    // none picked over a file: cleared
     let mut r = Rec::default();
     r.texts_out.insert((EE_SCREENS_SEPX_PLAYER_CIV, 2), b"a.civ".to_vec());
-    r.texts_out.insert((EE_SCREENS_SEPX_R_COMBO_LABEL, 0), b"None".to_vec());
-    assert!(r.run(|x| civ_apply(x, 9, 2)));
-    let n = r.names();
+    assert!(!r.run(|x| civ_apply(x, 2, None)));
+    assert!(!r.run(|x| civ_apply(x, 2, Some(b"a.civ"))));
+    assert!(r.texts.is_empty());
+    assert!(r.run(|x| civ_apply(x, 2, Some(b"b.civ"))));
+    assert_eq!(r.texts, [(EE_SCREENS_SEPX_PLAYER_SET_CIV, b"b.civ".to_vec())]);
+    assert_eq!(r.names().last(), Some(&EE_SCREENS_SEPX_PLAYER_APPLY_CIV));
+    r.ops.clear();
+    assert!(r.run(|x| civ_apply(x, 2, Some(b""))));
     assert_eq!(
-        n[n.len() - 3..],
-        [EE_SCREENS_SEPX_PLAYER_CIV_CLEAR, EE_SCREENS_SEPX_PLAYER_CIV_POINTS, EE_SCREENS_SEPX_PLAYER_SET_CIV]
+        r.names(),
+        [
+            EE_SCREENS_SEPX_PLAYER_CIV,
+            EE_SCREENS_SEPX_PLAYER_CIV_CLEAR,
+            EE_SCREENS_SEPX_PLAYER_CIV_POINTS,
+            EE_SCREENS_SEPX_PLAYER_SET_CIV
+        ]
     );
-    // none picked while the label reads "unknown": kept
-    let mut r = Rec::default();
-    r.texts_out.insert((EE_SCREENS_SEPX_PLAYER_CIV, 2), b"a.civ".to_vec());
-    r.texts_out.insert(
-        (EE_SCREENS_SEPX_R_COMBO_LABEL, 0),
-        resource_string(EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION).unwrap().to_vec(),
-    );
-    assert!(!r.run(|x| civ_apply(x, 9, 2)));
 }
 
 fn ctl(text: u32, string: u32, number: i32, extra1: i32) -> EeScreensSeplCtl {

@@ -558,13 +558,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         }
         EE_SCREENS_SEPL_OP_DISPLAY => direct::with_fields(c, |r| r.mDisplayMode).unwrap_or(0) as i32,
         EE_SCREENS_SEPL_OP_MAX_PLAYERS => crate::gamecpp::records::g_fields().mMaxPlayers as i32,
-        EE_SCREENS_SEPL_OP_COMBO_SELECTION => {
-            direct::combo_call(c, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32
-        }
-        EE_SCREENS_SEPL_OP_SET_SELECTION => {
-            direct::combo_call(c, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
-            0
-        }
         EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
         EE_SCREENS_SEPL_OP_GROUP => {
             form_group_enable(c, i[0], i[1] != 0);
@@ -604,11 +597,6 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        if op >= crate::screens::editor_seplx::EE_SCREENS_SEPX_R_FIRST {
-            if let Some(r) = crate::screens::editor_seplx::direct(op, p, i) {
-                return r;
-            }
-        }
         let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
             if let Some(r) =
                 crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
@@ -644,16 +632,6 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host
-
-/// The combo box's drop-down line `k` (`GetListBox()->GetData(k)`), empty past its lines.
-pub(crate) fn combo_line(c: Cpp, k: isize) -> Vec<u8> {
-    direct::list_line(direct::combo_list(c), k).unwrap_or_default()
-}
-
-/// The combo box's drop-down line count.
-pub(crate) fn combo_lines(c: Cpp) -> usize {
-    direct::list_op(direct::combo_list(c), EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as usize)
-}
 
 /// Read the object editor's localized strings.
 ///

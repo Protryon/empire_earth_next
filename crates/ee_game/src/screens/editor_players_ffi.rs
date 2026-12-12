@@ -8,7 +8,42 @@ use crate::screens::editor_players::{Players, SeplHost};
 
 struct Host;
 
+fn civ_step(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    use crate::screens::{editor_more_direct, editor_sefmx_direct, editor_seunx_direct};
+    editor_sefmx_direct::sepx(op, p, i)
+        .or_else(|| editor_seunx_direct::sepx(op, p, i, f))
+        .or_else(|| editor_more_direct::sepx(op, p, i))
+        .unwrap_or_default()
+}
+
 impl SeplHost for Host {
+    fn civilizations(&mut self) -> crate::screens::editor_players::civs::Catalog {
+        crate::screens::editor_seplx::civ_catalog(&mut civ_step)
+    }
+
+    fn civilization(&mut self, player: u32) -> Vec<u8> {
+        let mut file = Vec::new();
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_CIV_SELECT,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                file = crate::screens::editor_seplx::civ_file(&mut civ_step, player as i32);
+                0
+            },
+        );
+        file
+    }
+
+    fn apply_civilization(&mut self, player: u32, file: Option<&[u8]>) -> bool {
+        crate::screens::editor_world::host(
+            crate::screens::editor_players::EE_SCREENS_SEPL_OP_CIV_APPLY,
+            &mut [player as i32, 0, 0, 0],
+            &mut [0.0; 4],
+            |_, _| i32::from(crate::screens::editor_seplx::civ_apply(&mut civ_step, player as i32, file)),
+        ) != 0
+    }
+
     fn technology_lists(
         &mut self,
         request: crate::screens::editor_players::tech::Request,
@@ -91,7 +126,7 @@ pub const EE_SCREENS_SEPL_COPY_FIRST_TO_ALL: u32 = 10;
 pub const EE_SCREENS_SEPL_PLAYER_COUNT: u32 = 11;
 pub const EE_SCREENS_SEPL_MARK_CHANGED: u32 = 12;
 
-/// `EESEPlayerScreen`'s constructor: every control made on `form` from the control index `*index` (advanced);
+/// Reserve the player tab's logical slots on the editor form.
 /// Freed by `ee_screens_sepl_free`.
 ///
 /// # Safety
@@ -108,7 +143,7 @@ pub unsafe fn ee_screens_sepl_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     Box::into_raw(Box::new(EeScreensSePlayers(players)))
 }
 
-/// The destructor: every control deleted (the original's order), the object freed.
+/// Release the tab's model reference.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sepl_new` (or is NULL) and is not used again.
@@ -116,8 +151,7 @@ pub unsafe fn ee_screens_sepl_free(screen: *mut EeScreensSePlayers) {
     if screen.is_null() {
         return;
     }
-    let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Host);
+    drop(unsafe { Box::from_raw(screen) });
 }
 
 /// One of the tab's members (`EE_SCREENS_SEPL_LEAVE` ...) with its arguments; `GetPlayerCount`'s answer.

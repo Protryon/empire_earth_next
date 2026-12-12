@@ -1169,6 +1169,19 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(player) = crate::screens::editor_players::civs::Civilization::row(id) {
+                if group < 0 || group == 4 {
+                    let row = &snapshot.player_civs[player];
+                    let y = if player == 0 { 74 } else { 130 + 26 * (player - 1) };
+                    let sel = selection_text(row.highlight);
+                    let mut line = format!("  c{i} UIComboBox id=0x{id:x} ix={i} g={} r=325,{y},499,{} m={} bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' n={} sel={sel}",player_groups[0],y+19,u8::from(row.shown),row.label(),row.names().len());
+                    for (k, name) in row.names().take(6).enumerate() {
+                        line += &format!("{}'{name}'", if k == 0 { " " } else { "|" });
+                    }
+                    out.push(line);
+                }
+                continue;
+            }
             if let Some(player) = crate::screens::editor_players::engine::EngineChoice::row(id) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_engines[player];
