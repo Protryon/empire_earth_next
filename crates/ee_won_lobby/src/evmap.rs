@@ -6,6 +6,7 @@
 
 #[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlEvent as Ev;
+#[cfg(test)]
 use crate::lobbypopup::EeWonLobbyPopupEvent as Pv;
 use EeWonLobbyDlgEvent as Dv;
 
@@ -19,6 +20,7 @@ const INPUT_TEXT_CHANGED: i32 = 21;
 #[cfg(test)]
 const LIST_SEL_CHANGED: i32 = 22;
 const LIST_ITEM_CLICKED: i32 = 23;
+#[cfg(test)]
 const LIST_ITEM_UP_CLICKED: i32 = 24;
 #[cfg(test)]
 const TREE_ITEM_OPENED: i32 = 26;
@@ -115,6 +117,7 @@ pub fn dlg_event_of(t: i32) -> Dv {
 }
 
 /// `LobbyRustPopup::HandleComponentEvent`'s choice: the popups' event kind.
+#[cfg(test)]
 pub fn popup_event_of(t: i32) -> Pv {
     if t == LIST_ITEM_UP_CLICKED {
         Pv::ItemUpClicked

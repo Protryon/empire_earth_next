@@ -14,8 +14,12 @@
 #[cfg(test)]
 use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
 use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
+#[cfg(test)]
 use ee_won_gui::compmem as m;
-use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
+#[cfg(test)]
+use ee_won_gui::compobj::Comp;
+use ee_won_gui::compobj::{host, EeWonCompCall as K};
+#[cfg(test)]
 use ee_won_gui::ctobj::{EeWonContainer, EeWonCtCall};
 #[cfg(test)]
 use ee_won_gui::dialogobj::EeWonDlgField;
@@ -25,6 +29,7 @@ use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall};
 use ee_won_gui::guihost::EeWonGuiField;
 #[cfg(test)]
 use ee_won_gui::inputobj::EeWonInput;
+#[cfg(test)]
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
 #[cfg(test)]
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
@@ -39,7 +44,6 @@ use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 #[cfg(test)]
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
-use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 
 #[cfg(test)]
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
@@ -58,6 +62,7 @@ pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<
     combo(combo_box)?.call(EeWonComboCall::InsertItem, item, pos, 0);
     Some(())
 }
+#[cfg(test)]
 pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -81,6 +86,7 @@ fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
 pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 pub(crate) fn container(a: isize) -> Option<std::sync::Arc<EeWonContainer>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -91,6 +97,7 @@ pub(crate) fn zero(_: isize) -> isize {
 }
 
 /// Component's non-virtual call `k` on `c` (the C++ inline `KCall`).
+#[cfg(test)]
 pub(crate) fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
     Comp::new(host()).call(c, k, x, y, 0)
 }
@@ -305,6 +312,7 @@ pub(crate) fn text_units(data: isize) -> Vec<u32> {
 }
 
 /// `ListArea`'s non-virtual forwards, shared by the dialog and control hosts: the list call and its arguments.
+#[cfg(test)]
 pub(crate) fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> {
     Some(list(a)?.call(call, x, y, 0))
 }
@@ -594,21 +602,6 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
             (node(a)?.call(None, EeWonTNodeCall::ContainsPoint, b as i32 as isize, (b >> 32) as i32 as isize, 0) != 0)
                 as isize,
         ),
-        _ => None,
-    }
-}
-
-/// The options popups' widget ops (lobbypopup.rs's game mode; `popup` the C++ popup); `None`: not one, or no object.
-pub(crate) fn popup_op(popup: isize, op: POp, a: isize, b: isize) -> Option<isize> {
-    match op {
-        // `aPopup->AddChild(a)`, `aPopup->Container::HandleComponentEvent(e)` (Component's), `aPopup->SetSize(a, b)`
-        POp::AddChild => Some(zero(container(popup)?.call(EeWonCtCall::AddChild, a, 0, 0))),
-        POp::BaseEvent => Some(zero(comp(popup, K::HandleEvent, a, 0))),
-        POp::SetSize => Some(zero(comp(popup, K::SetSize, a as i32 as isize, b as i32 as isize))),
-        POp::Width => Some(m::width(a) as isize),
-        POp::Height => Some(m::height(a) as isize),
-        // `aMenu->Clear(false)`: ListArea's
-        POp::MenuClear => list_call(a, L::Clear, 0, 0).map(|_| 0),
         _ => None,
     }
 }

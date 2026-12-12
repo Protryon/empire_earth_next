@@ -11,17 +11,16 @@ use crate::flow::save_tou;
 use crate::gameprv::{
     self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_broadcast_event,
     ee_won_lobby_broadcast_lobby_event, ee_won_lobby_dispatch_event, ee_won_lobby_exit, ee_won_lobby_game_screen_type,
-    ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_open_rust_popup,
-    ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root, ee_won_lobby_send_event_to,
-    ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen,
-    ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
+    ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir,
+    ee_won_lobby_root, ee_won_lobby_send_event_to, ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen,
+    ee_won_lobby_show_lan_screen, ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen,
+    ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
 use crate::lobbyevt::{self, EeWonLobbyEvtField as EF, EeWonLobbyEvtKind as EK};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
 use crate::lobbyids;
-use crate::lobbypopup::EeWonLobbyPopupKind;
 use crate::lobbyprv::{self, ee_won_lobbyprv_my_address, ee_won_lobbyprv_tou_newer};
 use crate::lobbytext;
 use crate::lobbytext::GuiText;
@@ -738,14 +737,6 @@ pub(crate) fn game_routing_host(
             persist_call2(EeWonPersistCall::SetLastRoom, srv.units(), grp.units());
             0
         }
-        O::ClientOptions => {
-            ee_won_lobby_open_rust_popup(EeWonLobbyPopupKind::Client, a, b, c);
-            0
-        }
-        O::FriendOptions => {
-            ee_won_lobby_open_rust_popup(EeWonLobbyPopupKind::Friend, a, b, 0);
-            0
-        }
         O::ServerNum => {
             let srv = modelobj::text(a, MT::ServerName);
             let last = persist_text_units(EeWonPersistCall::Text, EeWonPrefsText::LastServerName as i64);
@@ -1063,10 +1054,6 @@ pub(crate) fn game_lobbycpp_host(
             ee_won_lobby_dispatch_event(ev as *mut c_void);
             0
         }
-        O::GameShowOptions => {
-            ee_won_lobby_open_rust_popup(EeWonLobbyPopupKind::Game, a, 0, 0);
-            0
-        }
         O::PlayerReadFrom => isize::from(modelbuf::game_call(a, EeWonModelBufCall::PlayerReadFrom, b, 0, 0) != 0),
         O::WbufNew => modelbuf::game_writer_new(),
         O::WbufAppend => {
@@ -1289,10 +1276,6 @@ pub(crate) fn game_lobbycpp_host(
                 modelbuf::game_call(b, EeWonModelBufCall::ReadSummary, &mut rb as *mut EeWonReadBuffer as isize, 0, 0)
                     != 0,
             )
-        }
-        O::LanClientOptions => {
-            ee_won_lobby_open_rust_popup(EeWonLobbyPopupKind::Client, a, b, in_c);
-            0
         }
         O::AuthGet => ee_won_lobby_auth_context() as isize,
         O::AuthSetAutoRefresh => {

@@ -34,8 +34,10 @@ pub enum EeWonLobbyEvtKind {
     Alert = 1,
     AnnounceClientLocation = 2,
     AnnounceFriend = 3,
+    #[cfg(test)]
     FriendAction = 4,
     FriendChanged = 5,
+    #[cfg(test)]
     GameAction = 6,
     GameChanged = 7,
     #[cfg(test)]
@@ -47,6 +49,7 @@ pub enum EeWonLobbyEvtKind {
     PlayerChanged = 11,
     PlayerTeamChanged = 12,
     ServerChanged = 13,
+    #[cfg(test)]
     ClientAction = 14,
     GotHttpDocument = 15,
     ChangeDirectConnect = 16,
@@ -191,8 +194,10 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
             &[(F::Client, Ref), (F::Server, Ref), (F::Room, Ref), (F::RoomId, Int), (F::Handled, Int)]
         }
         K::AnnounceFriend => &[(F::ChangeKind, Int), (F::Friend, Ref), (F::Location, Int), (F::Handled, Int)],
+        #[cfg(test)]
         K::FriendAction => &[(F::Action, Int), (F::Friend, Ref), (F::Value, Int)],
         K::FriendChanged => &[(F::ChangeKind, Int), (F::Friend, Ref)],
+        #[cfg(test)]
         K::GameAction => &[(F::Action, Int), (F::Game, Ref)],
         K::GameChanged | K::ChangeDirectConnect => &[(F::ChangeKind, Int), (F::Game, Ref)],
         #[cfg(test)]
@@ -203,6 +208,7 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         K::PingGame => &[(F::Game, Ref), (F::Flag, Int)],
         K::PlayerChanged | K::PlayerTeamChanged => &[(F::ChangeKind, Int), (F::Client, Ref)],
         K::ServerChanged => &[(F::ChangeKind, Int), (F::Server, Ref)],
+        #[cfg(test)]
         K::ClientAction => &[(F::Action, Int), (F::RoomSpec, Int), (F::Client, Ref)],
         K::GotHttpDocument => &[(F::Op, Ref)],
         K::ClientChanged => &[(F::ChangeKind, Int), (F::Client, Ref), (F::RoomSpec, Int)],

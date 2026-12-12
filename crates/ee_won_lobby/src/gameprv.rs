@@ -35,7 +35,7 @@ use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_gui::listenobj::ee_won_listener_func;
 use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
-use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmPopup};
+use ee_won_gui::wmobj::EeWonWmCall;
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
 use ee_won_net::authobj::{ee_won_authctx_kill, ee_won_authctx_login, ee_won_authctx_set_server_context};
@@ -1040,40 +1040,6 @@ pub(crate) fn ee_won_lobby_room_chat_parser(flags: i32) -> *mut c_void {
     };
     chatobj::with_parser_mut(cp as isize, |parser| parser.set_client_list(clients, flags));
     cp as *mut c_void
-}
-
-/// `LobbyOpenPopup(popup, flags, x, y)`.
-pub(crate) fn ee_won_lobby_open_popup(popup: *mut c_void, flags: i32, x: i32, y: i32) {
-    let c = lobby_container();
-    if c == 0 {
-        return;
-    }
-    let win = ee_won_lobby_root_window();
-    if !win.is_null() {
-        lobby_add_logic_listener(popup);
-        let params = EeWonWmPopup {
-            parent: 0,
-            popup: popup as isize,
-            input: 0,
-            owner: c as isize,
-            flags,
-            x,
-            y,
-            avoid: Default::default(),
-        };
-        gamewin::open_popup(c as isize, params);
-    }
-}
-
-/// `LobbyOpenRustPopup(kind, a, b, c)`.
-pub(crate) fn ee_won_lobby_open_rust_popup(k: crate::lobbypopup::EeWonLobbyPopupKind, a: isize, b: isize, c: isize) {
-    let popup = crate::lobbypopup::ee_won_lobbypopup_make(k, None);
-    rc(true, popup as isize);
-    if let Some(obj) = crate::lobbypopup::ee_won_lobbypopup_of(popup) {
-        obj.call(crate::lobbypopup::EeWonLobbyPopupCall::Init, a, b, c);
-    }
-    ee_won_lobby_open_popup(popup, 0x23e7, -1, -1); // PopupFlag_StandardPopup
-    rc(false, popup as isize);
 }
 
 /// `GetLobbyAuthContext()`.
