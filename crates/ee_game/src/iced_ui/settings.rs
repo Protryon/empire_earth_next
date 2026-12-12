@@ -12,14 +12,17 @@ use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
-use crate::screens::settings_form::{
-    SettingsHost, EE_SCREENS_GAME_NOT_KOREAN, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_AUDIO_TAB,
-    EE_SCREENS_GS_CANCEL, EE_SCREENS_GS_INTERFACE_TAB, EE_SCREENS_GS_IN_GAME_OK, EE_SCREENS_GS_MUSIC_QUALITY,
-    EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY, EE_SCREENS_GS_RESTORE_DEFAULT, EE_SCREENS_GS_TEST_SOUND,
-    EE_SCREENS_GS_VIDEO_TAB,
-};
+use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_NOT_KOREAN};
+use crate::screens::settings_model::SettingsAct;
 
-// Toolkit control indices on form 5 (`dbuicontrols.csv` and `screens::ui_manager::PORT_CONTROLS`).
+// Control indices on form 5 (dbuicontrols and the port's settings controls).
+const CTL_VIDEO_TAB: u32 = 1;
+const CTL_AUDIO_TAB: u32 = 2;
+const CTL_INTERFACE_TAB: u32 = 3;
+const CTL_OK: u32 = 18;
+const CTL_CANCEL: u32 = 19;
+const CTL_RESTORE_DEFAULTS: u32 = 60;
+const CTL_TEST_SOUND: u32 = 65;
 pub const CTL_SHOW_BLOOD: u32 = 13;
 pub const CTL_MUSIC_VOLUME: u32 = 25;
 pub const CTL_REVERB_ON: u32 = 27;
@@ -39,7 +42,7 @@ pub const CTL_SHADOWS: u32 = 86;
 pub const CTL_CLOUDS: u32 = 87;
 pub const CTL_AUTOSAVE_MINUTES: u32 = 91;
 pub const CTL_AUTOSAVE_COUNT: u32 = 94;
-pub const CTL_BATTLEFIELD_AMBIENTS: u32 = 110;
+pub const CTL_BATTLEFIELD_AMBIENTS: u32 = crate::screens::settings::BATTLEFIELD_AMBIENTS;
 pub const CTL_TEXTURE_RESOLUTION: u32 = 111;
 pub const CTL_WINDOW_MODE: u32 = 112;
 pub const CTL_UI_SCALE: u32 = 113;
@@ -147,15 +150,54 @@ pub enum Message {
     AutosaveCount(i32),
 }
 
-/// Actions sent from the graphics thread back to the UI thread for `screens::settings_form`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
-    Event(u32),
-    SetCheckbox { control: u32, checked: bool },
-    CheckRadio { control: u32 },
-    SetRange { control: u32, value: i32 },
-    ComboSelect { control: u32, line: u32 },
-    SetSoundVolume(i32),
+/// A widget and the fixture both send one control operation. The model owns the trigger events,
+/// including the OK button's event installed when Settings opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub control: u32,
+    pub act: SettingsAct,
+}
+
+impl Action {
+    pub fn new(control: u32, act: SettingsAct) -> Self {
+        Self { control, act }
+    }
+
+    /// Only queue operations supported by an existing control. In particular a fixture command
+    /// must never create a new control through the model's setters.
+    pub(super) fn from_fixture(
+        model: &crate::screens::settings_model::SettingsControls,
+        control: u32,
+        input: super::FixtureAct,
+    ) -> Option<Self> {
+        use super::FixtureAct;
+        use crate::screens::settings_model::{Kind, TRIGGER_BUTTON_UP};
+        let row = model.controls.get(&control)?;
+        let act = match (row.kind, input) {
+            (Kind::Combo | Kind::List, FixtureAct::Pick(line)) if (line as usize) < row.lines.len() => {
+                SettingsAct::Pick(line)
+            }
+            (Kind::Radio, FixtureAct::Check(true)) => SettingsAct::Radio,
+            (Kind::Check, FixtureAct::Check(checked)) => SettingsAct::Check(checked),
+            (Kind::Slider { .. }, FixtureAct::Range(value)) => SettingsAct::Range(value),
+            (_, FixtureAct::Click) if row.triggers.get(&TRIGGER_BUTTON_UP).is_some_and(|&e| e != 0) => {
+                SettingsAct::Click
+            }
+            _ => return None,
+        };
+        Some(Self::new(control, act))
+    }
+
+    /// Keep the existing menu click feedback for the buttons, music quality and graphics controls.
+    pub(super) fn plays_click_sound(self) -> bool {
+        match self.act {
+            SettingsAct::Click => true,
+            SettingsAct::Radio => !matches!(self.control, CTL_RIGHT_HANDED | CTL_LEFT_HANDED),
+            SettingsAct::Check(_) => matches!(self.control, CTL_SHADOWS | CTL_CLOUDS | CTL_BATTLEFIELD_AMBIENTS),
+            SettingsAct::Pick(_) => self.control == CTL_QUALITY,
+            SettingsAct::Range(_) => false,
+        }
+    }
 }
 
 /// Initial control values read from the settings model when it opens.
@@ -681,61 +723,59 @@ impl SettingsScreen {
         self.state.quality = q as usize;
     }
 
-    /// Processes a widget message and returns UI-thread actions to sync/dispatch to `screens::settings_form`.
-    pub fn update(&mut self, message: Message) -> Vec<Action> {
-        match message {
+    /// Update the local display immediately. The UI thread applies the corresponding control change.
+    pub fn update(&mut self, message: Message) -> Option<Action> {
+        use SettingsAct::{Check, Click, Pick, Radio, Range};
+        Some(match message {
             Message::SelectTab(tab) => {
                 self.tab = tab;
                 self.help = None;
-                let ev = match tab {
-                    Tab::Video => EE_SCREENS_GS_VIDEO_TAB,
-                    Tab::Audio => EE_SCREENS_GS_AUDIO_TAB,
-                    Tab::Interface => EE_SCREENS_GS_INTERFACE_TAB,
+                let control = match tab {
+                    Tab::Video => CTL_VIDEO_TAB,
+                    Tab::Audio => CTL_AUDIO_TAB,
+                    Tab::Interface => CTL_INTERFACE_TAB,
                 };
-                vec![Action::Event(ev)]
+                Action::new(control, Click)
             }
-            Message::Ok => {
-                let ev = if self.state.in_game { EE_SCREENS_GS_IN_GAME_OK } else { EE_SCREENS_GS_OUT_OF_GAME_OK };
-                vec![Action::Event(ev)]
-            }
-            Message::Cancel => vec![Action::Event(EE_SCREENS_GS_CANCEL)],
-            Message::RestoreDefaults => vec![Action::Event(EE_SCREENS_GS_RESTORE_DEFAULT)],
+            Message::Ok => Action::new(CTL_OK, Click),
+            Message::Cancel => Action::new(CTL_CANCEL, Click),
+            Message::RestoreDefaults => Action::new(CTL_RESTORE_DEFAULTS, Click),
             Message::Hover(h) => {
                 self.help = h.filter(|s| !s.is_empty());
-                vec![]
+                return None;
             }
             // Video
             Message::WindowMode(i) => {
                 self.state.window_mode = i;
-                vec![Action::ComboSelect { control: CTL_WINDOW_MODE, line: i as u32 }]
+                Action::new(CTL_WINDOW_MODE, Pick(i as u32))
             }
             Message::UiScale(i) => {
                 self.state.ui_scale = i;
-                vec![Action::ComboSelect { control: CTL_UI_SCALE, line: i as u32 }]
+                Action::new(CTL_UI_SCALE, Pick(i as u32))
             }
             Message::RenderResolution(i) => {
                 self.state.render_resolution = i;
-                vec![Action::ComboSelect { control: CTL_RENDER_RESOLUTION, line: i as u32 }]
+                Action::new(CTL_RENDER_RESOLUTION, Pick(i as u32))
             }
             Message::TextureResolution(i) => {
                 self.state.texture_resolution = i;
-                vec![Action::ComboSelect { control: CTL_TEXTURE_RESOLUTION, line: i as u32 }]
+                Action::new(CTL_TEXTURE_RESOLUTION, Pick(i as u32))
             }
             Message::FrameRate(i) => {
                 self.state.frame_rate = i;
-                vec![Action::ComboSelect { control: CTL_FRAME_RATE, line: i as u32 }]
+                Action::new(CTL_FRAME_RATE, Pick(i as u32))
             }
             Message::TextureFiltering(i) => {
                 self.state.texture_filtering = i;
-                vec![Action::ComboSelect { control: CTL_TEXTURE_FILTERING, line: i as u32 }]
+                Action::new(CTL_TEXTURE_FILTERING, Pick(i as u32))
             }
             Message::Brightness(i) => {
                 self.state.brightness = i;
-                vec![Action::ComboSelect { control: CTL_BRIGHTNESS, line: i as u32 }]
+                Action::new(CTL_BRIGHTNESS, Pick(i as u32))
             }
             Message::ShowBlood(on) => {
                 self.state.show_blood = on;
-                vec![Action::SetCheckbox { control: CTL_SHOW_BLOOD, checked: on }]
+                Action::new(CTL_SHOW_BLOOD, Check(on))
             }
             Message::QualityPreset(q) => {
                 self.state.quality = q;
@@ -748,58 +788,42 @@ impl SettingsScreen {
                     self.state.model_detail = DetailLevel::from_i32(p.model);
                     self.state.effect_detail = DetailLevel::from_i32(p.effect);
                 }
-                vec![
-                    Action::ComboSelect { control: CTL_QUALITY, line: q as u32 },
-                    Action::Event(EE_SCREENS_GS_PORT_QUALITY),
-                ]
+                Action::new(CTL_QUALITY, Pick(q as u32))
             }
             Message::ModelDetail(level) => {
-                self.state.model_detail = level;
-                self.recompute_quality();
-                vec![
-                    Action::CheckRadio { control: CTL_MODEL_RADIOS[level.radio_index()] },
-                    Action::Event(EE_SCREENS_GS_ADVANCED_CHANGED),
-                ]
+                if self.state.model_detail != level {
+                    self.state.model_detail = level;
+                    self.recompute_quality();
+                }
+                Action::new(CTL_MODEL_RADIOS[level.radio_index()], Radio)
             }
             Message::EffectDetail(level) => {
-                self.state.effect_detail = level;
-                self.recompute_quality();
-                vec![
-                    Action::CheckRadio { control: CTL_EFFECT_RADIOS[level.radio_index()] },
-                    Action::Event(EE_SCREENS_GS_ADVANCED_CHANGED),
-                ]
+                if self.state.effect_detail != level {
+                    self.state.effect_detail = level;
+                    self.recompute_quality();
+                }
+                Action::new(CTL_EFFECT_RADIOS[level.radio_index()], Radio)
             }
             Message::Shadows(on) => {
                 self.state.shadows = on;
                 self.recompute_quality();
-                vec![
-                    Action::SetCheckbox { control: CTL_SHADOWS, checked: on },
-                    Action::Event(EE_SCREENS_GS_ADVANCED_CHANGED),
-                ]
+                Action::new(CTL_SHADOWS, Check(on))
             }
             Message::Clouds(on) => {
                 self.state.clouds = on;
                 self.recompute_quality();
-                vec![
-                    Action::SetCheckbox { control: CTL_CLOUDS, checked: on },
-                    Action::Event(EE_SCREENS_GS_ADVANCED_CHANGED),
-                ]
+                Action::new(CTL_CLOUDS, Check(on))
             }
             Message::BattlefieldAmbients(on) => {
                 self.state.battlefield_ambients = on;
                 self.recompute_quality();
-                vec![
-                    Action::SetCheckbox { control: CTL_BATTLEFIELD_AMBIENTS, checked: on },
-                    Action::Event(EE_SCREENS_GS_ADVANCED_CHANGED),
-                ]
+                Action::new(CTL_BATTLEFIELD_AMBIENTS, Check(on))
             }
             // Audio
             Message::MusicVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.music_volume = v;
-                // The model fires the volume event on a range change. A second Event would also
-                // play the menu button sound at every step of the drag.
-                vec![Action::SetRange { control: CTL_MUSIC_VOLUME, value: v }]
+                Action::new(CTL_MUSIC_VOLUME, Range(v))
             }
             Message::MusicQuality(q) => {
                 self.state.music_quality = q;
@@ -808,72 +832,72 @@ impl SettingsScreen {
                     MusicQuality::Low => CTL_REVERB_OFF,
                     MusicQuality::Off => CTL_MUSIC_OFF,
                 };
-                vec![Action::CheckRadio { control: ctl }, Action::Event(EE_SCREENS_GS_MUSIC_QUALITY)]
+                Action::new(ctl, Radio)
             }
             Message::SoundVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.sound_volume = v;
-                vec![Action::SetRange { control: CTL_SOUND_VOLUME, value: v }, Action::SetSoundVolume(v)]
+                Action::new(CTL_SOUND_VOLUME, Range(v))
             }
-            Message::TestSound => vec![Action::Event(EE_SCREENS_GS_TEST_SOUND)],
+            Message::TestSound => Action::new(CTL_TEST_SOUND, Click),
             Message::MasterVolume(v) => {
                 let v = v.clamp(0, 100);
                 self.state.master_volume = v;
-                vec![Action::SetRange { control: CTL_MASTER_VOLUME, value: v }]
+                Action::new(CTL_MASTER_VOLUME, Range(v))
             }
             Message::MaxSounds(v) => {
                 let v = v.clamp(0, 200);
                 self.state.max_sounds = v;
-                vec![Action::SetRange { control: CTL_MAX_SOUNDS, value: v }]
+                Action::new(CTL_MAX_SOUNDS, Range(v))
             }
             Message::AmbientSounds(on) => {
                 self.state.ambient_sounds = on;
-                vec![Action::SetCheckbox { control: CTL_AMBIENT_SOUNDS, checked: on }]
+                Action::new(CTL_AMBIENT_SOUNDS, Check(on))
             }
             Message::MuteInBackground(on) => {
                 self.state.mute_in_background = on;
-                vec![Action::SetCheckbox { control: CTL_MUTE_IN_BACKGROUND, checked: on }]
+                Action::new(CTL_MUTE_IN_BACKGROUND, Check(on))
             }
             Message::OutputDevice(i) => {
                 self.state.output_device = i;
-                vec![Action::ComboSelect { control: CTL_OUTPUT_DEVICE, line: i as u32 }]
+                Action::new(CTL_OUTPUT_DEVICE, Pick(i as u32))
             }
             // Interface
             Message::SideScroll(v) => {
                 let v = v.clamp(150, 600);
                 self.state.side_scroll = v;
-                vec![Action::SetRange { control: CTL_SIDE_SCROLL, value: v }]
+                Action::new(CTL_SIDE_SCROLL, Range(v))
             }
             Message::GrabScroll(v) => {
                 let v = v.clamp(4, 100);
                 self.state.grab_scroll = v;
-                vec![Action::SetRange { control: CTL_GRAB_SCROLL, value: v }]
+                Action::new(CTL_GRAB_SCROLL, Range(v))
             }
             Message::ZoomOut(i) => {
                 self.state.zoom_out = i;
-                vec![Action::ComboSelect { control: CTL_ZOOM_OUT, line: i as u32 }]
+                Action::new(CTL_ZOOM_OUT, Pick(i as u32))
             }
             Message::MouseSensitivity(v) => {
                 let v = v.clamp(1, 100);
                 self.state.mouse_sensitivity = v;
-                vec![Action::SetRange { control: CTL_MOUSE_SENSITIVITY, value: v }]
+                Action::new(CTL_MOUSE_SENSITIVITY, Range(v))
             }
             Message::RightHanded(right) => {
                 self.state.right_handed = right;
                 let ctl = if right { CTL_RIGHT_HANDED } else { CTL_LEFT_HANDED };
-                vec![Action::CheckRadio { control: ctl }]
+                Action::new(ctl, Radio)
             }
             Message::AutosaveMinutes(v) => {
                 let v = v.clamp(0, 20);
                 self.state.autosave_minutes = v;
-                vec![Action::SetRange { control: CTL_AUTOSAVE_MINUTES, value: v }]
+                Action::new(CTL_AUTOSAVE_MINUTES, Range(v))
             }
             Message::AutosaveCount(v) => {
                 let v = v.clamp(1, 100);
                 self.state.autosave_count = v;
-                vec![Action::SetRange { control: CTL_AUTOSAVE_COUNT, value: v }]
+                Action::new(CTL_AUTOSAVE_COUNT, Range(v))
             }
-        }
+        })
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).

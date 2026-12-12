@@ -49,7 +49,7 @@ pub(crate) fn is_in_game() -> bool {
 /// One of the settings form's events (`EEScreenEvent::ProcessEvent`): its result; none for another form's. The form
 /// is model-backed: the event runs on the formless host (the model's controls), then the trigger events its
 /// controls fired, each with its control as the event's entity.
-pub(crate) fn dispatch(_host: &mut Form, event: u32) -> Option<i32> {
+pub(crate) fn dispatch(event: u32) -> Option<i32> {
     if !is_settings_event(event) {
         return None;
     }
@@ -88,7 +88,7 @@ pub(crate) fn opened() {
     build();
     let event = with_settings(|m| m.open_event);
     if event != 0 {
-        dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), event);
+        dispatch(event);
     }
 }
 
@@ -111,13 +111,6 @@ fn build() {
 
 /// The settings form's id (`kFormGameSettings`).
 const GS_FORM: u32 = 5;
-
-/// `f` on the formless host (the model's controls), then the events the controls fired.
-pub(crate) fn on_model(f: impl FnOnce(&mut Form)) {
-    let mut host = Form(core::ptr::null_mut(), core::ptr::null_mut());
-    f(&mut host);
-    run_fired(&mut host);
-}
 
 /// A control set as a person sets it (the screen's and the fixture's), then the events it fired.
 pub(crate) fn act(control: u32, act: crate::screens::settings_model::SettingsAct) {
