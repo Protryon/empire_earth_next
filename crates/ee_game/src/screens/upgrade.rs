@@ -117,6 +117,7 @@ const NO_TECHNOLOGY_NODE: &str = "No Technology Node Associated With This Object
 const IDS_AT_MAXIMUM: i64 = 30020;
 const IDS_UNIT_IMPROVEMENTS_NOT_ALLOWED: i64 = 30022;
 /// The button's tint (`kBgOpacity`, 0x449d4c).
+#[cfg(test)]
 const BG_OPACITY: f32 = 0.15;
 const SOUND_PRESS: i64 = 1;
 const SOUND_REFUSAL: i64 = 2;
