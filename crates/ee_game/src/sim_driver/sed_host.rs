@@ -29,8 +29,7 @@ pub enum EeSimDriverSed {
     GroupEntity,
     // the controls
     ShellOp,
-    ShellOf,
-    DisplayMode,
+    DisplayMode = Self::ShellOp as u32 + 2,
     ControlId,
     ControlIndex,
     ControlType,
@@ -235,9 +234,7 @@ pub enum EeSimDriverSed {
     // the civilization builder (sed_civ.rs)
     UiFormById,
     UiFormControlById,
-    UiFormShellOf,
-    UiFormTypeName,
-    UiPop = Self::UiFormTypeName as u32 + 3,
+    UiPop = Self::UiFormControlById as u32 + 5,
     IsCivList,
     CivListReset,
     CivListTabbedTo,
@@ -1315,7 +1312,8 @@ pub fn line_count(list: usize) -> u32 {
 
 /// A control's trigger event (0: none).
 pub fn trigger_event(control: usize, trigger: u32) -> usize {
-    super::sim_ops::h(super::sim_ops::EeSimDriverSim::ControlTriggerEvent, control, &[trigger as i64]) as usize
+    ee_ui::direct::control_call(control as _, ee_ui::controlobj::EeUiControlCall::TriggerEvent, trigger as isize, 0)
+        as usize
 }
 
 /// An event processed by the editor form for `control`.

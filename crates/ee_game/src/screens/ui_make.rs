@@ -246,29 +246,6 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
     }
 }
 
-/// `EEUIShell::Of(UIControl*)`: returns the `EEUIShell*` subobject of a shell control, or NULL.
-///
-/// # Safety
-/// `ctl` is NULL or a live `UIControl*`.
-pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
-    if ctl.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `ctl` begins with `RustControlHead`
-    let kind = unsafe { (*(ctl as *const RustControlHead)).fields.mControlKind };
-    let off = match kind {
-        EeUiControlKind::ShellButton
-        | EeUiControlKind::ShellRadio
-        | EeUiControlKind::ShellCheck
-        | EeUiControlKind::ShellCombo
-        | EeUiControlKind::ShellSlider => offset_of!(RustShellObj<EeUiSlider>, shell),
-        EeUiControlKind::ShellList => offset_of!(RustShellList, shell),
-        EeUiControlKind::ShellControl => offset_of!(RustShellControl, shell),
-        _ => return ptr::null_mut(),
-    };
-    (ctl as usize + off) as *mut c_void
-}
-
 // ---- Helpers ----
 
 fn rect_floats(r: UiRect) -> [f32; 4] {
