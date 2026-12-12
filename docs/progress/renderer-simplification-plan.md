@@ -1859,3 +1859,18 @@ strip and flush become a concrete batch recorder over the scene state (its tests
 recorder instead of `LogRaster`); `log_lines` formats each item itself (the `BuildOp` lines already are), and
 `LogRaster` shrinks to the tests' answers; the dispatchers take `&mut DrawList` and their callers make it from
 `SceneReads`/`Resources`; `EeGfxRaster` keeps only the entries replay needs.
+
+Census: ratchet PASS; `ee_render` and `ee_game` unchanged in every column.
+
+Verification (A = `origin/rust` `9614f9cb1` built in a clean worktree, B = this branch with `origin/rust` `f1a7b50ec`
+merged; iced pinned off):
+- `ee_render` lib 779 passed (`gx::gpu`/`renderer::` skipped); both builds link; `rust_build.py gate` PASS on its
+  second run (the first met `ee_net`'s `tcp_listen_accept_connect_send_recv_close_with_events` again, a socket under
+  the machine's load);
+- oracle seed 2 PASS (106 digests, 4 without a golden; the 2700 s cap: units 5/105/108); `effects` seed 2 PASS (3);
+- `core` A/B: 0% but the strip (`revealed`, `industrial` unsteady in both runs); B's first `nano` lost its far zoom
+  step (the near frame taken at the far shot: a harness slip under load) and was 0% on its rerun; `procmodels` A/B:
+  0% on every shot (A's first run met "the frame is blank" at `pm-quake.again`, passing on rerun); `extended`
+  (`labels`, `ortho`, `editor-grid`, `space`, `trilinear`) A/B: 0% but the strip;
+- `gates.sh` GATES PASS: tour; ai-game PT 9936, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 2891/2893.
