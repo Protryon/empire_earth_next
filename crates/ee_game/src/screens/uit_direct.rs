@@ -290,12 +290,6 @@ pub(crate) fn sbt_set_button(button: usize, index: u32) {
 pub(crate) fn sbt_set_unit_id(button: usize, id: u32) {
     with_rec!(button, StatusButton, SbbF, |r| r.mUnitID = id as u32)
 }
-pub(crate) fn sbt_draw_icon(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mDrawIcon)
-}
-pub(crate) fn sbt_available(button: usize) -> bool {
-    with_rec!(button, StatusButton, SbbF, |r| r.mAvailable)
-}
 pub(crate) fn sbt_show_count(button: usize) -> bool {
     with_rec!(button, StatusButton, SbbF, |r| r.mShowCount)
 }
@@ -1060,15 +1054,6 @@ pub(crate) fn sbt_set_f13x(button: usize, value: f32) {
     with_rec!(button, StatusButton, SbbF, |r| {
         r.mF134 = value;
         r.mF138 = value;
-    })
-}
-/// The four camera lines' flags.
-pub(crate) fn mm_set_lines(map: usize, draw: bool) {
-    with_rec!(map, MiniMap, MmF, |r| {
-        r.mDrawLine0 = draw;
-        r.mDrawLine1 = draw;
-        r.mDrawLine2 = draw;
-        r.mDrawLine3 = draw;
     })
 }
 pub(crate) fn mm_action(map: usize) -> usize {

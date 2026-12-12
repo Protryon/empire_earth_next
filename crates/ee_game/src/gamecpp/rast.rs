@@ -101,7 +101,6 @@ enum RastCmd<'a> {
     Deactivate(Rast),
     VideoMemory(Rast, &'a mut u32),
     SetScreenId(Rast, u32),
-    DrawBitmap(Rast, usize),
     TexStage(usize, TexStage, u32),
     TexMipBias(usize, f32),
 }
@@ -126,9 +125,6 @@ fn exec(cmd: RastCmd<'_>) -> isize {
             RastCmd::SetScreenId(r, id) => {
                 ee_ge_rast_set(r.ge, EeGeRastVal::ScreenId, id as isize);
                 0
-            }
-            RastCmd::DrawBitmap(r, bitmap) => {
-                ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(r.dx7, r.screen, cppobj::counted(bitmap)) as isize
             }
             RastCmd::TexStage(tex, field, mode) => {
                 ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(tex), field, mode);
@@ -332,11 +328,6 @@ impl Rast {
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: *const GeViewport) {
         self.dx7_mut().set_viewport(viewport_ref(viewport), self.screen);
-    }
-    /// `Draw(bitmap, screen)` of a `GEBitmap*` (its Rust bitmap's, read in place).
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn draw_bitmap(self, bitmap: usize) -> i32 {
-        exec(RastCmd::DrawBitmap(self, bitmap)) as i32
     }
     /// `&GetViewport()`: the screen's viewport (the old UI's: the minimap, the pointer's view test).
     #[cfg_attr(test, allow(dead_code))]

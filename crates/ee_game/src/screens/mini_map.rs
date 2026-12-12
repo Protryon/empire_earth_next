@@ -34,6 +34,7 @@ pub struct EeScreensMiniMapCopy {
     pub rect: [f32; 4],
     pub window_width: u32,
     pub window_height: u32,
+    #[cfg(test)]
     pub corners: [[f32; 2]; 4],
     pub origin: [f32; 2],
     pub flare_point: [f32; 2],
@@ -57,6 +58,7 @@ pub struct EeScreensMiniMapCopy {
     pub world_scale: [f32; 2],
     pub flare_new_location: [f32; 2],
     pub flare_scale: [f32; 2],
+    #[cfg(test)]
     pub lines: [[[f32; 2]; 2]; 4],
 }
 
@@ -76,9 +78,6 @@ pub fn copy_data(c: &mut EeScreensMiniMapCopy) {
 /// [`copy_data`] at the bitmaps' scale `(sx, sy)`: the game's is `map_scale`'s (the map fills its control: the
 /// scenario editor's square one on a wide window, issue #8).
 pub fn copy_data_at(c: &mut EeScreensMiniMapCopy, (sx, sy): (f32, f32)) {
-    let (left, top) = (c.rect[0], c.rect[1]);
-    let corner = |p: [f32; 2]| [p[0] * sx + c.origin[0] - left, p[1] * sy + c.origin[1] - top];
-    let (c0, c1, c2, c3) = (corner(c.corners[0]), corner(c.corners[1]), corner(c.corners[2]), corner(c.corners[3]));
     c.map_scale = [sx, sy];
     c.world_scale = [2.0 * sx, 2.0 * sy];
     let hide = c.show_flare != 0 && c.flare_on == 0;
@@ -106,64 +105,93 @@ pub fn copy_data_at(c: &mut EeScreensMiniMapCopy, (sx, sy): (f32, f32)) {
             c.redraw_all = 1;
         }
     }
-    c.lines = [[c0, c2], [c2, c3], [c3, c1], [c1, c0]];
-}
-
-// ---- DrawPolygons' plan (EE_SCREENS_MM_DRAW_*): the steps in order
-
-/// `gMiniMap->mTerrainCriticalSection->Enter()`.
-pub const EE_SCREENS_MM_DRAW_ENTER: u8 = 1;
-/// `UIControl::DrawPolygons()`.
-pub const EE_SCREENS_MM_DRAW_BASE: u8 = 2;
-/// The rasterizer's `Draw(sMapBitmap)` (its result unused).
-pub const EE_SCREENS_MM_DRAW_MAP: u8 = 3;
-/// `Draw(sWorldBitmap)`, `Draw(sFlareBitmap)`: the result.
-pub const EE_SCREENS_MM_DRAW_WORLD: u8 = 4;
-pub const EE_SCREENS_MM_DRAW_FLARE: u8 = 5;
-/// The viewport's view rectangle kept, the viewport set to the plan's clip rectangle.
-pub const EE_SCREENS_MM_DRAW_CLIP: u8 = 6;
-/// `Draw(&mLines[i], 1)` for i = step - LINE: the result.
-pub const EE_SCREENS_MM_DRAW_LINE: u8 = 7;
-/// The viewport's view rectangle put back.
-pub const EE_SCREENS_MM_DRAW_RESTORE: u8 = 11;
-/// `mTerrainCriticalSection->Leave()`.
-pub const EE_SCREENS_MM_DRAW_LEAVE: u8 = 12;
-
-/// `DrawPolygons`' plan: its steps (`count` of `steps`) and the clip rectangle (left, top, right, bottom).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeScreensMiniMapDraw {
-    pub steps: [u8; 16],
-    pub count: u32,
-    pub clip: [f32; 4],
-}
-
-/// `EEUIMiniMap::DrawPolygons` (0x675ba1) of a control whose flare is shown or not, its lines' draw flags and
-/// its copied draw rectangle (left, top, right, bottom): under the terrain's lock the base, the map, the units,
-/// the flare, then the outline clipped to the rectangle inside its one-pixel border.
-pub fn draw_plan(show_flare: bool, draw_lines: [bool; 4], rect: [f32; 4]) -> EeScreensMiniMapDraw {
-    let mut d = EeScreensMiniMapDraw::default();
-    let mut push = |s: u8| {
-        d.steps[d.count as usize] = s;
-        d.count += 1;
-    };
-    push(EE_SCREENS_MM_DRAW_ENTER);
-    push(EE_SCREENS_MM_DRAW_BASE);
-    push(EE_SCREENS_MM_DRAW_MAP);
-    push(EE_SCREENS_MM_DRAW_WORLD);
-    if show_flare {
-        push(EE_SCREENS_MM_DRAW_FLARE);
+    // The original CopyData replay includes the control-local outline. Iced reads the current camera directly.
+    #[cfg(test)]
+    {
+        let (left, top) = (c.rect[0], c.rect[1]);
+        c.lines = edges(c.corners.map(|p| [p[0] * sx + c.origin[0] - left, p[1] * sy + c.origin[1] - top]));
     }
-    push(EE_SCREENS_MM_DRAW_CLIP);
-    for (i, &on) in draw_lines.iter().enumerate() {
-        if on {
-            push(EE_SCREENS_MM_DRAW_LINE + i as u8);
+}
+
+fn edges([c0, c1, c2, c3]: [[f32; 2]; 4]) -> [[[f32; 2]; 2]; 4] {
+    [[c0, c2], [c2, c3], [c3, c1], [c1, c0]]
+}
+
+/// The four camera edges in normalized iced minimap coordinates.
+pub(crate) fn camera_outline(
+    corners: [[f32; 2]; 4],
+    window_w: u32,
+    window_h: u32,
+    rect_w: f32,
+    rect_h: f32,
+) -> [[f32; 4]; 4] {
+    let (sx, sy) = ee_render::gfx::minimap::map_scale(window_w, window_h, rect_w, rect_h);
+    let inv_w = if rect_w > 0.0 { sx / rect_w } else { 1.0 / 128.0 };
+    let inv_h = if rect_h > 0.0 { sy / rect_h } else { 1.0 / 128.0 };
+    edges(corners.map(|[x, y]| [x * inv_w, y * inv_h])).map(|[[x0, y0], [x1, y1]]| [x0, y0, x1, y1])
+}
+
+#[cfg(test)]
+use replay_draw::*;
+
+#[cfg(test)]
+mod replay_draw {
+    // ---- DrawPolygons' plan (EE_SCREENS_MM_DRAW_*): the steps in order
+
+    /// `gMiniMap->mTerrainCriticalSection->Enter()`.
+    pub const EE_SCREENS_MM_DRAW_ENTER: u8 = 1;
+    /// `UIControl::DrawPolygons()`.
+    pub const EE_SCREENS_MM_DRAW_BASE: u8 = 2;
+    /// The rasterizer's `Draw(sMapBitmap)` (its result unused).
+    pub const EE_SCREENS_MM_DRAW_MAP: u8 = 3;
+    /// `Draw(sWorldBitmap)`, `Draw(sFlareBitmap)`: the result.
+    pub const EE_SCREENS_MM_DRAW_WORLD: u8 = 4;
+    pub const EE_SCREENS_MM_DRAW_FLARE: u8 = 5;
+    /// The viewport's view rectangle kept, the viewport set to the plan's clip rectangle.
+    pub const EE_SCREENS_MM_DRAW_CLIP: u8 = 6;
+    /// `Draw(&mLines[i], 1)` for i = step - LINE: the result.
+    pub const EE_SCREENS_MM_DRAW_LINE: u8 = 7;
+    /// The viewport's view rectangle put back.
+    pub const EE_SCREENS_MM_DRAW_RESTORE: u8 = 11;
+    /// `mTerrainCriticalSection->Leave()`.
+    pub const EE_SCREENS_MM_DRAW_LEAVE: u8 = 12;
+
+    /// `DrawPolygons`' plan: its steps (`count` of `steps`) and the clip rectangle (left, top, right, bottom).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct EeScreensMiniMapDraw {
+        pub steps: [u8; 16],
+        pub count: u32,
+        pub clip: [f32; 4],
+    }
+
+    /// `EEUIMiniMap::DrawPolygons` (0x675ba1) of a control whose flare is shown or not, its lines' draw flags and
+    /// its copied draw rectangle (left, top, right, bottom): under the terrain's lock the base, the map, the units,
+    /// the flare, then the outline clipped to the rectangle inside its one-pixel border.
+    pub fn draw_plan(show_flare: bool, draw_lines: [bool; 4], rect: [f32; 4]) -> EeScreensMiniMapDraw {
+        let mut d = EeScreensMiniMapDraw::default();
+        let mut push = |s: u8| {
+            d.steps[d.count as usize] = s;
+            d.count += 1;
+        };
+        push(EE_SCREENS_MM_DRAW_ENTER);
+        push(EE_SCREENS_MM_DRAW_BASE);
+        push(EE_SCREENS_MM_DRAW_MAP);
+        push(EE_SCREENS_MM_DRAW_WORLD);
+        if show_flare {
+            push(EE_SCREENS_MM_DRAW_FLARE);
         }
+        push(EE_SCREENS_MM_DRAW_CLIP);
+        for (i, &on) in draw_lines.iter().enumerate() {
+            if on {
+                push(EE_SCREENS_MM_DRAW_LINE + i as u8);
+            }
+        }
+        push(EE_SCREENS_MM_DRAW_RESTORE);
+        push(EE_SCREENS_MM_DRAW_LEAVE);
+        d.clip = [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 1.0, rect[3] - 1.0];
+        d
     }
-    push(EE_SCREENS_MM_DRAW_RESTORE);
-    push(EE_SCREENS_MM_DRAW_LEAVE);
-    d.clip = [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 1.0, rect[3] - 1.0];
-    d
 }
 
 /// `Update`'s record: the map's width (`mL195614`), height (`mL195610`) and size, the mini map's map-to-pixel

@@ -1175,24 +1175,6 @@ pub(crate) fn button_texture(button: usize) -> usize {
     unsafe { (*(button as *const crate::gamecpp::db_media::EeGameButton)).members.mTexture as usize }
 }
 
-pub(crate) fn ib_icon_texture(p: usize, button: usize) {
-    let bmp = crate::screens::uit_direct::shell_slot(p, 0);
-    let scr = crate::screens::obj_direct::sh_screen_index(p);
-    crate::screens::obj_direct::bitmap_set_texture(bmp, button_texture(button), scr);
-}
-
-pub(crate) fn ib_icon_face(p: usize, button: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    let bmp = crate::screens::uit_direct::shell_slot(p, 0);
-    let rect = ee_base::math::types::GeRectangle { bottom, left, right, top };
-    crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
-        ptr::<c_void>(button as usize),
-        true,
-        ptr::<c_void>(bmp as usize),
-        core::ptr::from_ref(&rect).cast(),
-        screen_index(),
-    );
-}
-
 // ---- shell / bars / sf shims
 
 /// `EEShellText(control, which)`: the shell control's `GEText*` by its `EeUiControlKind`.
@@ -2967,53 +2949,6 @@ pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
 }
 
 // ---- EEUIMiniMap.cpp's 7 shims
-
-fn ctl_rasterizer(ctl: usize) -> *mut c_void {
-    let form = direct::with_fields(ctl as Cpp, |f| f.mForm).unwrap_or(core::ptr::null_mut());
-    let mgr = direct::manager_of(form);
-    direct::manager_call(mgr, M::Rasterizer, 0, 0, 0) as *mut c_void
-}
-
-/// `kScratchMMViewRect = MM(map)->GetRasterizer()->GetViewport(gScreenIndex).GetViewRectangle()`.
-pub(crate) fn mm_save_view_rect(map: usize) {
-    let rast = ctl_rasterizer(map) as usize;
-    let screen = crate::gamecpp::rast::screen_index();
-    let dst = plain::<ee_base::math::types::GeRectangle>(S::kScratchMMViewRect);
-    // SAFETY: live rasterizer screen and scratch rectangle
-    unsafe { *dst = (*ee_ge_rast_screen(rast_rust(rast), screen)).viewport.view_rectangle };
-}
-
-/// `kScratchMMViewport = MM(map)->GetRasterizer()->GetViewport(gScreenIndex)`.
-pub(crate) fn mm_viewport_load(map: usize) {
-    let rast = ctl_rasterizer(map) as usize;
-    let screen = crate::gamecpp::rast::screen_index();
-    let dst = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
-    // SAFETY: live rasterizer screen and scratch viewport
-    unsafe { *dst = (*ee_ge_rast_screen(rast_rust(rast), screen)).viewport };
-}
-
-/// `kScratchMMViewport.SetViewRectangle(GERectangle(left, top, right, bottom))`.
-pub(crate) fn mm_viewport_clip(left: f32, top: f32, right: f32, bottom: f32) {
-    let vp = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
-    // SAFETY: scratch viewport
-    unsafe { (*vp).view_rectangle = ee_base::math::types::GeRectangle { bottom, left, right, top } };
-}
-
-/// `kScratchMMViewport.SetViewRectangle(kScratchMMViewRect)`.
-pub(crate) fn mm_viewport_saved() {
-    let vp = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
-    let saved = plain::<ee_base::math::types::GeRectangle>(S::kScratchMMViewRect);
-    // SAFETY: scratch viewport and saved rectangle
-    unsafe { (*vp).view_rectangle = *saved };
-}
-
-/// `MM(map)->GetRasterizer()->SetViewport(kScratchMMViewport, gScreenIndex)`.
-pub(crate) fn mm_viewport_apply(map: usize) {
-    let rast = ctl_rasterizer(map);
-    let screen = crate::gamecpp::rast::screen_index();
-    let vp = plain::<ee_render::geval::viewport::GeViewport>(S::kScratchMMViewport);
-    crate::gamecpp::rast::rast_of(rast, screen).set_viewport(vp);
-}
 
 /// `static_cast<EEAMiniMap*>(MM(map)->mAction)->mPoint = GE2DPoint(x, y)`.
 pub(crate) fn mm_action_point(map: usize, x: f32, y: f32) {

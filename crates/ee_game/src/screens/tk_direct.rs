@@ -468,17 +468,6 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
     }
 }
 
-/// The mini map's line `line` drawn (`GetRasterizer()->Draw(mLines[line], 1, gScreenIndex)`).
-pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
-    let l = with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |r| r.mLines[line as usize]);
-    let rasterizer = crate::screens::obj_direct::sh_rasterizer(map);
-    let screen = crate::gamecpp::rast::screen_index();
-    // SAFETY: the control's live rasterizer; a live line (its C++ object's layout)
-    unsafe {
-        ee_render::dx7::draw_ffi::ee_dx7r_draw_lines(crate::rts::ge_direct::dx7r(rasterizer), screen, l, 1) as i64
-    }
-}
-
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};

@@ -12,7 +12,7 @@ fn construct_and_destroy() {
     destroy(&mut f, MAP);
     assert_eq!(
         f.calls(),
-        "mm_action_new(144)\nmm_rect_left(5)\nmm_rect_top(5)\nmm_set_origin(144, 2.0, 2.0)\nmm_set_lines(144, false)\n\
+        "mm_action_new(144)\nmm_rect_left(5)\nmm_rect_top(5)\nmm_set_origin(144, 2.0, 2.0)\n\
          mm_set_show_flare(144, false)\nmm_set_flare_blink(144, true)\nmm_action(144)"
     );
 }
@@ -24,14 +24,14 @@ fn copy_data_without_a_flare() {
     f.answer("mm_base_copy_data", &[3]);
     assert_eq!(copy_data(&mut f, MAP), 3);
     let calls = f.calls();
-    assert!(calls.starts_with("mm_map_rect(144)\nmm_flare_on()\nmm_update_world_texture()\nmm_corner_x(0)"));
+    assert!(calls.starts_with("mm_map_rect(144)\nmm_flare_on()\nmm_update_world_texture()\nmm_rect_left(0)"));
     assert!(calls.contains(
         "mm_bitmap_at_origin(0, 144)\nmm_bitmap_at_origin(1, 144)\nmm_bitmap_scale(0, 1.0, 1.0)\n\
-         mm_bitmap_scale(1, 2.0, 2.0)\nmm_set_lines(144, true)\nmm_set_show_flare(144, false)\n\
-         mm_set_flare_blink(144, true)\nmm_line_start(144, 0, 0.0, 0.0)"
+         mm_bitmap_scale(1, 2.0, 2.0)\nmm_set_show_flare(144, false)\n\
+         mm_set_flare_blink(144, true)"
     ));
     assert!(!calls.contains("mm_flare_color"));
-    assert!(calls.ends_with("mm_line_end(144, 3, 0.0, 0.0)\nmm_base_copy_data(144)"));
+    assert!(calls.ends_with("mm_set_flare_blink(144, true)\nmm_base_copy_data(144)"));
 }
 
 #[test]
@@ -48,27 +48,6 @@ fn the_media() {
          texture_wrap(7)\nmm_flare_texture_set(7)\nmm_bitmap_dereference(0)\nmm_bitmap_clear(0)\n\
          mm_bitmap_dereference(1)\nmm_bitmap_clear(1)\nmm_bitmap_dereference(2)\nmm_bitmap_clear(2)"
     );
-}
-
-#[test]
-fn draw_follows_the_plan() {
-    let mut f = Fake::default();
-    f.answer("mm_draw_bitmap", &[0, 9]);
-    let plan = draw_plan(false, [false; 4], [0.0; 4]);
-    let r = draw_polygons(&mut f, MAP);
-    assert_eq!(r, draw_result(&plan));
-    assert!(f.calls().starts_with("mm_show_flare(144)\nmm_line_drawn(144, 0)"));
-}
-
-/// The plan's result under the fake's answers (the map's draw 0, the world's 9).
-fn draw_result(plan: &EeScreensMiniMapDraw) -> i64 {
-    let mut r = 0;
-    for &s in &plan.steps[..plan.count as usize] {
-        if s == EE_SCREENS_MM_DRAW_WORLD {
-            r = 9;
-        }
-    }
-    r
 }
 
 #[test]

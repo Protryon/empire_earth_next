@@ -1,6 +1,6 @@
 //! The mini map control's C++ bodies in Rust over one-statement C++ shims (UI lane round 8; the shims are
 //! `ee_screenscpp_mm_*` in `User Interface Thread/EEUIMiniMap.cpp`): the constructor's body, the destructor,
-//! `CopyData`, `LoadMedia`, `UnloadMedia`, `DrawPolygons`, `MouseRButtonDown`, `CenterCamera`, `SetLocation`,
+//! `CopyData`, `LoadMedia`, `UnloadMedia`, `MouseRButtonDown`, `CenterCamera`, `SetLocation`,
 //! `Update` and the `RustOp` cases. The numbers stay `mini_map.rs`' and ee_render's `gfx::minimap`. `map` is an
 //! `EEUIMiniMap*`.
 
@@ -25,7 +25,6 @@ pub(crate) fn construct(c: &mut impl Cpp, map: usize, rect: usize, border: u32) 
     let border = border as f32;
     let (x, y) = (c.mm_rect_left(rect) + border, c.mm_rect_top(rect) + border);
     c.mm_set_origin(map, x, y);
-    c.mm_set_lines(map, false);
     c.mm_set_show_flare(map, false);
     c.mm_set_flare_blink(map, true);
 }
@@ -37,16 +36,13 @@ pub(crate) fn destroy(c: &mut impl Cpp, map: usize) {
     }
 }
 
-/// `CopyData`: the units texture refreshed, the map scaled to the window, the camera outline and the blinking flare
+/// `CopyData`: the units texture refreshed, the map scaled to the window, the blinking flare
 /// placed (`mini_map.rs` copy_data's numbers), then the base's copy.
 pub(crate) fn copy_data(c: &mut impl Cpp, map: usize) -> i64 {
     let mut copy = EeScreensMiniMapCopy::default();
     let rect = c.mm_map_rect(map);
     copy.flare_on = c.mm_flare_on() as u8;
     c.mm_update_world_texture();
-    for i in 0..4 {
-        copy.corners[i as usize] = [c.mm_corner_x(i), c.mm_corner_y(i)];
-    }
     copy.rect = [c.mm_rect_left(rect), c.mm_rect_top(rect), c.mm_rect_right(rect), c.mm_rect_bottom(rect)];
     copy.window_width = c.mm_window_width();
     copy.window_height = c.mm_window_height();
@@ -76,7 +72,6 @@ pub(crate) fn copy_data(c: &mut impl Cpp, map: usize) -> i64 {
     c.mm_bitmap_at_origin(MM_WORLD, map);
     c.mm_bitmap_scale(MM_MAP, copy.map_scale[0], copy.map_scale[1]);
     c.mm_bitmap_scale(MM_WORLD, copy.world_scale[0], copy.world_scale[1]);
-    c.mm_set_lines(map, true);
     c.mm_set_show_flare(map, copy.show_flare != 0);
     c.mm_set_flare_blink(map, copy.flare_blink != 0);
     if copy.flare_color != EE_SCREENS_MM_COLOR_NONE {
@@ -88,10 +83,6 @@ pub(crate) fn copy_data(c: &mut impl Cpp, map: usize) -> i64 {
     if copy.set_flare != 0 {
         c.mm_flare_at(copy.flare_new_location[0], copy.flare_new_location[1]);
         c.mm_bitmap_scale(MM_FLARE, copy.flare_scale[0], copy.flare_scale[1]);
-    }
-    for (i, [start, end]) in copy.lines.into_iter().enumerate() {
-        c.mm_line_start(map, i as u32, start[0], start[1]);
-        c.mm_line_end(map, i as u32, end[0], end[1]);
     }
     c.mm_base_copy_data(map)
 }
@@ -120,44 +111,6 @@ pub(crate) fn unload_media(c: &mut impl Cpp) {
         c.mm_bitmap_dereference(bitmap);
         c.mm_bitmap_clear(bitmap);
     }
-}
-
-/// `DrawPolygons`: `mini_map.rs`' plan executed in its order; the result is the last bitmap's or line's draw.
-pub(crate) fn draw_polygons(c: &mut impl Cpp, map: usize) -> i64 {
-    let show_flare = c.mm_show_flare(map);
-    let lines = [0, 1, 2, 3].map(|i| c.mm_line_drawn(map, i));
-    let drawn = c.mm_drawn_rect(map);
-    let rect = [c.mm_rect_left(drawn), c.mm_rect_top(drawn), c.mm_rect_right(drawn), c.mm_rect_bottom(drawn)];
-    let plan = draw_plan(show_flare, lines, rect);
-    let mut result = 0;
-    for &step in &plan.steps[..plan.count as usize] {
-        match step {
-            EE_SCREENS_MM_DRAW_ENTER => c.mm_terrain_enter(),
-            EE_SCREENS_MM_DRAW_BASE => {
-                c.mm_base_draw(map);
-            }
-            EE_SCREENS_MM_DRAW_MAP => {
-                c.mm_draw_bitmap(map, MM_MAP);
-            }
-            EE_SCREENS_MM_DRAW_WORLD => result = c.mm_draw_bitmap(map, MM_WORLD),
-            EE_SCREENS_MM_DRAW_FLARE => result = c.mm_draw_bitmap(map, MM_FLARE),
-            EE_SCREENS_MM_DRAW_CLIP | EE_SCREENS_MM_DRAW_RESTORE => {
-                if step == EE_SCREENS_MM_DRAW_CLIP {
-                    c.mm_save_view_rect(map);
-                }
-                c.mm_viewport_load(map);
-                if step == EE_SCREENS_MM_DRAW_CLIP {
-                    c.mm_viewport_clip(plan.clip[0], plan.clip[1], plan.clip[2], plan.clip[3]);
-                } else {
-                    c.mm_viewport_saved();
-                }
-                c.mm_viewport_apply(map);
-            }
-            EE_SCREENS_MM_DRAW_LEAVE => c.mm_terrain_leave(),
-            _ => result = c.mm_draw_line(map, (step - EE_SCREENS_MM_DRAW_LINE) as u32),
-        }
-    }
-    result
 }
 
 /// The mouse at the map (`form`: the form's mouse, else the control's), its origin, the window and the bounds.
@@ -322,10 +275,6 @@ pub(crate) mod ffi {
 
     /// `EEUIMiniMap`'s constructor's body (`rect` the `GERectangle*`).
     pub fn ee_screens_mm_construct(map: usize, rect: usize, border: u32) {
-        use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
-        // the four view edges (once GELine members; the kind's destructor frees them, ctl_slots.rs)
-        crate::screens::uit_direct::with_rec!(map, MiniMap, MmF, |r| r.mLines =
-            core::array::from_fn(|_| ee_ui::lle_hosts::ge_game::line_new() as *mut core::ffi::c_void));
         super::construct(&mut Ffi, map, rect, border)
     }
     /// `~EEUIMiniMap`'s body.
@@ -343,10 +292,6 @@ pub(crate) mod ffi {
     /// `EEUIMiniMap::UnloadMedia`.
     pub fn ee_screens_mm_unload_media() {
         super::unload_media(&mut Ffi)
-    }
-    /// `EEUIMiniMap::DrawPolygons`.
-    pub fn ee_screens_mm_draw_polygons(map: usize) -> i64 {
-        super::draw_polygons(&mut Ffi, map)
     }
     /// `EEUIMiniMap::MouseRButtonDown`.
     pub fn ee_screens_mm_mouse_r_down(map: usize) -> i64 {

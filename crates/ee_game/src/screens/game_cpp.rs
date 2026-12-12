@@ -1115,13 +1115,6 @@ shims! {
     fn sbt_icon_dereference(button: usize) = obj_direct::sbt_icon_dereference;
     fn sbt_queue_delete(button: usize) = obj_direct::sbt_queue_delete;
     fn sbt_dither_dereference(button: usize) = obj_direct::sbt_dither_dereference;
-    fn sbt_draw_icon(button: usize) -> bool = uit_direct::sbt_draw_icon;
-    fn sbt_icon_white(button: usize) = obj_direct::sbt_icon_white;
-    fn sbt_draw_icon_bitmap(button: usize) = obj_direct::sbt_draw_icon_bitmap;
-    fn sbt_available(button: usize) -> bool = uit_direct::sbt_available;
-    fn sbt_dither_at_drawn(button: usize) = obj_direct::sbt_dither_at_drawn;
-    fn sbt_draw_dither(button: usize) = obj_direct::sbt_draw_dither;
-    fn sbt_base_draw_polygons(button: usize) -> i64 = obj_direct::sbt_base_draw_polygons;
     fn sbt_show_count(button: usize) -> bool = uit_direct::sbt_show_count;
     fn sbt_draw_count(button: usize) = ui15a_direct::sbt_draw_count;
     fn sbt_base_draw_text(button: usize) -> i64 = obj_direct::sbt_base_draw_text;
@@ -1224,8 +1217,6 @@ shims! {
     fn mm_rect_top(rect: usize) -> f32 = mm_direct::mm_rect_top;
     fn mm_action_new(map: usize) = ui14a_direct::mm_action_new;
     fn mm_set_origin(map: usize, x: f32, y: f32) = mm_direct::mm_set_origin;
-    fn mm_set_lines(map: usize, draw: bool) = uit_direct::mm_set_lines;
-    fn mm_line_drawn(map: usize, line: u32) -> bool = mm_direct::mm_line_drawn;
     fn mm_set_show_flare(map: usize, show: bool) = uit_direct::mm_set_show_flare;
     fn mm_set_flare_blink(map: usize, blink: bool) = uit_direct::mm_set_flare_blink;
     fn mm_show_flare(map: usize) -> bool = uit_direct::mm_show_flare;
@@ -1235,13 +1226,10 @@ shims! {
     fn mm_origin_x(map: usize) -> f32 = mm_direct::mm_origin_x;
     fn mm_origin_y(map: usize) -> f32 = mm_direct::mm_origin_y;
     fn mm_map_rect(map: usize) -> usize = obj_direct::mm_map_rect;
-    fn mm_drawn_rect(map: usize) -> usize = obj_direct::mm_drawn_rect;
     fn mm_rect_right(rect: usize) -> f32 = mm_direct::mm_rect_right;
     fn mm_rect_bottom(rect: usize) -> f32 = mm_direct::mm_rect_bottom;
     fn mm_flare_on() -> bool = ui14a_direct::mm_flare_on;
     fn mm_update_world_texture() = cpp_direct::mm_update_world_texture;
-    fn mm_corner_x(corner: u32) -> f32 = mm_direct::mm_corner_x;
-    fn mm_corner_y(corner: u32) -> f32 = mm_direct::mm_corner_y;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     fn mm_flare_point_x() -> f32 = ui14a_direct::mm_flare_point_x;
@@ -1260,8 +1248,6 @@ shims! {
     fn mm_flare_color(blink: bool) = mm_direct::mm_flare_color;
     fn mm_redraw_all() = uit_direct::mm_redraw_all;
     fn mm_flare_at(x: f32, y: f32) = mm_direct::mm_flare_at;
-    fn mm_line_start(map: usize, line: u32, x: f32, y: f32) = mm_direct::mm_line_start;
-    fn mm_line_end(map: usize, line: u32, x: f32, y: f32) = mm_direct::mm_line_end;
     fn mm_base_copy_data(map: usize) -> i64 = obj_direct::mm_base_copy_data;
     fn mm_description() -> usize = obj_direct::mm_description;
     fn mm_set_description() = obj_direct::mm_set_description;
@@ -1271,16 +1257,6 @@ shims! {
     fn mm_bitmap_clear(bitmap: u32) = mm_direct::mm_bitmap_clear;
     fn texture_wrap(texture: usize) = obj_direct::texture_wrap;
     fn mm_flare_texture_set(texture: usize) = mm_direct::mm_flare_texture_set;
-    fn mm_terrain_enter() = mm_direct::mm_terrain_enter;
-    fn mm_terrain_leave() = mm_direct::mm_terrain_leave;
-    fn mm_base_draw(map: usize) -> i64 = obj_direct::mm_base_draw;
-    fn mm_draw_bitmap(map: usize, bitmap: u32) -> i64 = mm_direct::mm_draw_bitmap;
-    fn mm_draw_line(map: usize, line: u32) -> i64 = tk_direct::mm_draw_line;
-    fn mm_save_view_rect(map: usize) = ui15a_direct::mm_save_view_rect;
-    fn mm_viewport_load(map: usize) = ui15a_direct::mm_viewport_load;
-    fn mm_viewport_clip(left: f32, top: f32, right: f32, bottom: f32) = ui15a_direct::mm_viewport_clip;
-    fn mm_viewport_saved() = ui15a_direct::mm_viewport_saved;
-    fn mm_viewport_apply(map: usize) = ui15a_direct::mm_viewport_apply;
     fn mm_mouse_x(map: usize) -> f32 = obj_direct::mm_mouse_x;
     fn mm_mouse_y(map: usize) -> f32 = obj_direct::mm_mouse_y;
     fn mm_form_mouse_x(map: usize) -> f32 = uit_direct::mm_form_mouse_x;
@@ -2344,10 +2320,6 @@ shims! {
     fn ib_contains(p: usize) -> bool = obj_direct::ib_contains;
     fn ib_button_acquire(button: usize) = uit_globals::ib_button_acquire;
     fn ib_button_release(button: usize) = uit_globals::ib_button_release;
-    fn ib_icon_texture(p: usize, button: usize) = ui15a_direct::ib_icon_texture;
-    fn ib_icon_face(p: usize, button: usize, left: f32, top: f32, right: f32, bottom: f32) = ui15a_direct::ib_icon_face;
-    fn ib_slot_location(p: usize, slot: u32, x: f32, y: f32) = obj_direct::ib_slot_location;
-    fn ib_slot_draw(p: usize, slot: u32) -> i64 = obj_direct::ib_slot_draw;
     // EECBCivilizationFiles.cpp's (civ_file_calls.rs)
     fn civf_load(ctx: usize, user: bool) -> i64 = civ_direct2::civf_load;
     fn civf_name_string(ctx: usize, id: i64) = str_direct::civf_name_string;
