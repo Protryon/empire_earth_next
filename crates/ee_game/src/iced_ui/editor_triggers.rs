@@ -806,7 +806,21 @@ impl Snapshot {
             1 => ConditionType::Object,
             id => ConditionType::from_combo_index((id - 2) as usize),
         };
-        let condition_props = read_condition_props(host, condition_type);
+        let chat = String::from_utf8_lossy(&draft.chat);
+        if active_sub == TriggerSubScreen::Conditions && has_sel && condition_type == ConditionType::ChatMessage {
+            detail_controls.push(DetailControl {
+                id: CTL_CONDITION_CHAT_EDIT,
+                kind: DetailControlKind::Edit,
+                rect: [14.0, 641.0, 304.0, 661.0],
+                text: chat.to_string(),
+                checked: false,
+                centered: false,
+                lines: Vec::new(),
+                selected: None,
+                thumb: None,
+            });
+        }
+        let condition_props = read_condition_props(host, condition_type, &chat);
         let effect_type = EffectType::from_combo_index(types.effect.saturating_sub(1) as usize);
         let effect_category = effect_type_labels[effect_type.combo_index() as usize].clone();
         let action_palette: Vec<PaletteItem> = host
@@ -1362,7 +1376,7 @@ fn read_trigger_effects(rows: &TriggerRows) -> Vec<TriggerEffectClause> {
         .collect()
 }
 
-fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -> Vec<PropertyRow> {
+fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType, chat: &str) -> Vec<PropertyRow> {
     match ty {
         ConditionType::AlwaysTrue => Vec::new(),
         ConditionType::Object => vec![
@@ -1468,11 +1482,9 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
                 },
             ]
         }
-        ConditionType::ChatMessage => vec![PropertyRow {
-            id: 1,
-            label: tr(host, IDS_GAME_CHAT),
-            value: PropertyValue::Text(host.label_text(CTL_CONDITION_CHAT_EDIT)),
-        }],
+        ConditionType::ChatMessage => {
+            vec![PropertyRow { id: 1, label: tr(host, IDS_GAME_CHAT), value: PropertyValue::Text(chat.into()) }]
+        }
     }
 }
 
@@ -1680,6 +1692,7 @@ pub enum Action {
     SelectObjectUnit(u32),
     SelectTriggerType(TypeChoice),
     SetObjectNumber(ObjectNumber, String),
+    SetConditionChat(String),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
@@ -1778,6 +1791,7 @@ pub enum Message {
     /// A toolbar button (the editor form's own: the same call as on the other tabs).
     Toolbar(ToolbarAction),
     /// An edit box's new text: the entry's name or description, or a detail control's edit box.
+    CommitConditionChat,
     EditText {
         control: u32,
         text: String,
@@ -2080,6 +2094,7 @@ impl EditorTriggersScreen {
                 self.action_filter = q;
                 Vec::new()
             }
+            Message::CommitConditionChat => vec![Action::ScenarioEvent(EE_SCREENS_SE_SELECT_NAME)],
             Message::CommitObjectCounts => vec![Action::CommitObjectCounts],
             Message::SetObjectSelectOnMap(on_map) => {
                 self.snapshot.object_select_on_map = on_map;
@@ -2198,6 +2213,11 @@ impl EditorTriggersScreen {
                     }
                     _ => match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                         Some(dc) if dc.kind == DetailControlKind::Edit => {
+                            if control == CTL_CONDITION_CHAT_EDIT {
+                                let line = crate::screens::editor_tscreen::TriggerDraft::chat_line(text.as_bytes());
+                                dc.text = String::from_utf8_lossy(line).into_owned();
+                                return vec![Action::SetConditionChat(dc.text.clone())];
+                            }
                             if let Some(field) = object_number(control) {
                                 dc.text = crate::screens::editor_object::numeric_edit(&text).to_string();
                                 return vec![Action::SetObjectNumber(field, dc.text.clone())];
@@ -2878,14 +2898,23 @@ impl EditorTriggersScreen {
                         c = c.align_y(alignment::Vertical::Center);
                     }
                     let control = dc.id;
-                    editor_subscreens::typing_layer(
+                    let edit = editor_subscreens::typing_layer(
                         theme::bevel_frame(c.into(), 2.0, true),
                         dc.text.as_str(),
                         text_sz,
                         h * sy,
                         move |text| Message::EditText { control, text },
-                        matches!(control, CTL_OBJECT_MIN_EDIT | 0x838).then_some(Message::CommitObjectCounts),
-                    )
+                        match control {
+                            CTL_OBJECT_MIN_EDIT | 0x838 => Some(Message::CommitObjectCounts),
+                            CTL_CONDITION_CHAT_EDIT => Some(Message::CommitConditionChat),
+                            _ => None,
+                        },
+                    );
+                    if control == CTL_CONDITION_CHAT_EDIT {
+                        ProbeWrap::new("et_condition_chat_edit", dc.text.as_str(), edit).into()
+                    } else {
+                        edit
+                    }
                 }
                 DetailControlKind::Combo => {
                     let arrow_w = (20.0 * sx).min(w * sx * 0.45);

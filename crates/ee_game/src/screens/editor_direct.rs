@@ -56,23 +56,19 @@ const EFFECT: [Member; 13] = [
 /// The effect record's size in pointers.
 pub const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 46;
 
-/// `EESETSConditionControls`' members in declaration order (23 pointers). The original's record (no RTTI; sizeof
-/// 0x5c; ctor 0x17daa8, dtor 0x17e3d7) is this table alone since round 6: mLabels[5] +0x00, mEditBoxes[2] +0x14,
-/// mTextEditBox +0x1c, mComboBoxes[3] +0x20, mScenarioComboBoxes[4] +0x2c, mCheckBoxes[3] +0x3c, mPlayers[2] +0x48,
-/// mRadioButtons[2] +0x50, mSlider +0x58.
-const CONDITION: [Member; 9] = [
+/// Remaining condition controls, in the same order as the replay's CondControls.
+const CONDITION: [Member; 8] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 5),
     (EE_SCREENS_SEET_A_EDIT, 5, 2),
-    (EE_SCREENS_SEET_A_TEXT, 7, 0),
-    (EE_SCREENS_SEET_A_COMBO, 8, 3),
-    (EE_SCREENS_SEET_A_SCEN, 11, 4),
-    (EE_SCREENS_SEET_A_CHECK, 15, 3),
-    (EE_SCREENS_SEET_A_PLAYER, 18, 2),
-    (EE_SCREENS_SEET_A_RADIO, 20, 2),
-    (EE_SCREENS_SEET_A_SLIDER, 22, 0),
+    (EE_SCREENS_SEET_A_COMBO, 7, 3),
+    (EE_SCREENS_SEET_A_SCEN, 10, 4),
+    (EE_SCREENS_SEET_A_CHECK, 14, 3),
+    (EE_SCREENS_SEET_A_PLAYER, 17, 2),
+    (EE_SCREENS_SEET_A_RADIO, 19, 2),
+    (EE_SCREENS_SEET_A_SLIDER, 21, 0),
 ];
 /// The condition record's size in pointers.
-pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 23;
+pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 22;
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
@@ -168,8 +164,8 @@ fn is_combo(a: u32) -> bool {
 /// Whether the array `a` holds edit boxes (`SeetEdit`'s arrays; the condition record has no second edit boxes).
 fn is_edit(condition: bool, a: u32) -> bool {
     match a {
-        EE_SCREENS_SEET_A_EDIT | EE_SCREENS_SEET_A_TEXT => true,
-        EE_SCREENS_SEET_A_EDIT2 => !condition,
+        EE_SCREENS_SEET_A_EDIT => true,
+        EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT => !condition,
         _ => false,
     }
 }

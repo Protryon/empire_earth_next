@@ -12,12 +12,13 @@ fn the_records_layouts_are_the_cpp_classes() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(31));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(45));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
-    // EESETSConditionControls: mLabels[5], mEditBoxes[2], mTextEditBox, mComboBoxes[3], mScenarioComboBoxes[4],
+    // EESETSConditionControls: mLabels[5], mEditBoxes[2], mComboBoxes[3], mScenarioComboBoxes[4],
     // mCheckBoxes[3], mPlayers[2], mRadioButtons[2], mSlider
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_CHECK, 2), Some(17));
-    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SLIDER, 3), Some(22));
+    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_CHECK, 2), Some(16));
+    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SLIDER, 3), Some(21));
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SLIDER, 0).unwrap() + 1, EE_SCREENS_SEET_CONDITION_SLOTS);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LIST, 0), None);
+    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_TEXT, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_EDIT2, 0), None);
 }
 

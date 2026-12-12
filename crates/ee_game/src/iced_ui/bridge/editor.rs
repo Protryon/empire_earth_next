@@ -951,7 +951,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             for id in [0x92e, 0x92f, 0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939] {
                 push(id, K::Combo, false);
             }
-            for id in [0x910, 0x911, 0x915] {
+            for id in [0x910, 0x911] {
                 push(id, K::Edit, false);
             }
             for id in 0x924..=0x926 {
@@ -1021,6 +1021,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_triggers::Action::SetConditionChat(text) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.trigger_draft.set_chat(text.as_bytes()));
         }
         editor_triggers::Action::SetObjectNumber(field, text) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| field.edit(&mut m.object_fields, &text))

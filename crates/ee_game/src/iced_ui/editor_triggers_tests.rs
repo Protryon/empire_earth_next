@@ -241,6 +241,25 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
+fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(1);
+    h.trigger_types.condition = 7;
+    h.draft.set_chat(b"hello\nignored");
+    let snap = Snapshot::read(&mut h);
+    let field = snap.detail_controls.iter().find(|d| d.id == CTL_CONDITION_CHAT_EDIT).unwrap();
+    assert_eq!(field.text, "hello");
+    assert_eq!(field.rect, [14.0, 641.0, 304.0, 661.0]);
+    assert_eq!(snap.condition_props[0].value, PropertyValue::Text("hello".into()));
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_CONDITION_CHAT_EDIT, text: "a".repeat(256) }),
+        vec![Action::SetConditionChat("a".repeat(255))]
+    );
+    assert_eq!(screen.update(Message::CommitConditionChat), vec![Action::ScenarioEvent(EE_SCREENS_SE_SELECT_NAME)]);
+}
+
+#[test]
 fn built_in_types_hide_the_entry_controls_only_on_their_own_page() {
     let mut h = FakeTriggersHost::sample();
     h.trigger_types = TriggerTypes { condition: 0, effect: 0 };
