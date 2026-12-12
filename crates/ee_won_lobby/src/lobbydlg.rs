@@ -90,6 +90,7 @@ pub enum EeWonLobbyDlgKind {
     #[cfg(test)]
     LanPort = 4,
     CreateRoom = 5,
+    #[cfg(test)]
     CreateGame = 6,
     AdminAction = 7,
     /// StatusDialog (round 2): DialogLogic's status box.
@@ -254,16 +255,22 @@ pub enum EeWonLobbyDlgOp {
     /// `((ComboBox*)a)->SetSelItem(b, c != 0)`.
     ComboSetSel,
     /// `LobbyGame::CreateGame((LobbyGameType)b)` with a reference added (the original's local `SmartPtr`).
+    #[cfg(test)]
     GameCreate,
     /// `((LobbyGame*)a)->SetName(((InputBox*)b)->GetText())`.
+    #[cfg(test)]
     GameSetName,
     /// `((LobbyGame*)a)->SetPassword(((InputBox*)b)->GetText())`.
+    #[cfg(test)]
     GameSetPassword,
     /// `((LobbyGame*)a)->SetAskToJoin(b != 0)`.
+    #[cfg(test)]
     GameSetAskToJoin,
     /// `((LobbyGame*)a)->SetInviteOnly(b != 0)`.
+    #[cfg(test)]
     GameSetInviteOnly,
     /// `((LobbyGame*)a)->SetSkill(b)`.
+    #[cfg(test)]
     GameSetSkill,
     // ---- round 2: the status and OK/Cancel boxes' sizing (`a` a control or the dialog itself)
     /// `a->Width()`.
@@ -599,11 +606,13 @@ pub enum EeWonLobbyDlgCall {
     #[cfg(test)]
     GetPort,
     /// CreateGame: `SetGameType(a)`.
+    #[cfg(test)]
     SetGameType = 10,
     /// CreateGame: `GetGame()`, the game with a reference added.
+    #[cfg(test)]
     GetGame,
     /// CreateRoom: `GetPassword()`'s input box, or NULL for the empty string.
-    GetPassword,
+    GetPassword = 12,
     /// AdminAction: `GetApplyToServer()` (0 or 1).
     ApplyToServer,
     /// AdminAction: `GetNumSeconds()`.
@@ -705,6 +714,7 @@ static CREATE_ROOM: [EeWonLobbyDlgSlot; 5] = [
     slot!(c"PasswordCheck", c"CreateRoomDialog.cpp", 28, Button),
     slot!(c"CreateButton", c"CreateRoomDialog.cpp", 29, Button),
 ];
+#[cfg(test)]
 static CREATE_GAME: [EeWonLobbyDlgSlot; 9] = [
     slot!(c"GameNameInput", c"CreateGameDialog.cpp", 34, Input),
     slot!(c"SkillCombo", c"CreateGameDialog.cpp", 35, Combo),
@@ -808,6 +818,7 @@ pub fn slots(kind: EeWonLobbyDlgKind) -> &'static [EeWonLobbyDlgSlot] {
         #[cfg(test)]
         EeWonLobbyDlgKind::LanPort => &LAN_PORT,
         EeWonLobbyDlgKind::CreateRoom => &CREATE_ROOM,
+        #[cfg(test)]
         EeWonLobbyDlgKind::CreateGame => &CREATE_GAME,
         EeWonLobbyDlgKind::AdminAction => &ADMIN_ACTION,
         #[cfg(test)]
@@ -851,13 +862,21 @@ const CR_PASSWORD: usize = 1;
 const CR_LABEL: usize = 2;
 const CR_CHECK: usize = 3;
 const CR_CREATE: usize = 4;
+#[cfg(test)]
 const CG_SKILL: usize = 1;
+#[cfg(test)]
 const CG_PASSWORD: usize = 2;
+#[cfg(test)]
 const CG_LABEL: usize = 3;
+#[cfg(test)]
 const CG_OPEN: usize = 4;
+#[cfg(test)]
 const CG_PASSWORD_RADIO: usize = 5;
+#[cfg(test)]
 const CG_INVITE: usize = 6;
+#[cfg(test)]
 const CG_ASK: usize = 7;
+#[cfg(test)]
 const CG_CREATE: usize = 8;
 const AA_TITLE: usize = 0;
 const AA_HEADER: usize = 1;
@@ -941,6 +960,7 @@ pub struct EeWonLobbyDlg {
     #[cfg(test)]
     game_port: SyncCell<u16>,
     /// CreateGameDialog's `mGameType` (the constructor set 0).
+    #[cfg(test)]
     game_type: SyncCell<i32>,
     /// AdminActionDialog's `mActionType` (the constructor left it unset: 0 here).
     action_type: SyncCell<i32>,
@@ -1060,6 +1080,7 @@ impl EeWonLobbyDlg {
             controls: Default::default(),
             #[cfg(test)]
             game_port: SyncCell::new(0),
+            #[cfg(test)]
             game_type: SyncCell::new(0),
             action_type: SyncCell::new(0),
             reason_optional: SyncCell::new(false),
@@ -1096,9 +1117,6 @@ impl EeWonLobbyDlg {
                 return game_find(a, b);
             }
             if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
-                return r;
-            }
-            if let Some(r) = crate::modelobj::dlg_op(op, a, b) {
                 return r;
             }
             if let Some(r) = crate::lobbytext::dlg_op(op, a, b) {
@@ -1312,12 +1330,15 @@ impl EeWonLobbyDlg {
                 self.update_password_visibility()
             }
             EeWonLobbyDlgKind::CreateRoom if text_changed => self.check_input(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame if kind == EeWonLobbyDlgEvent::ButtonPressed as u32 => {
                 // the original fell through to the dialog's handler after the update
                 self.update_password_visibility();
                 self.op(Op::BaseEvent, event, 0, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame if text_changed => self.check_input(),
+            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame
                 if kind == EeWonLobbyDlgEvent::ComboSelChanged as u32 && component == self.ctl(CG_SKILL) =>
             {
@@ -1367,6 +1388,7 @@ impl EeWonLobbyDlg {
                 }
                 self.check_input();
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame => {
                 self.on(S_INPUT, Op::RequestFocus, 0, 0);
                 if a != 0 {
@@ -1455,6 +1477,7 @@ impl EeWonLobbyDlg {
                 let password = self.on(CR_PASSWORD, Op::InputShownLength, 0, 0) as u32;
                 self.on(CR_CREATE, Op::SetEnabled, dialogs::create_enabled(name, shown, password) as isize, 0);
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame => {
                 let name = self.on(S_INPUT, Op::InputTextLength, 0, 0) as u32;
                 let shown = self.flag(CG_PASSWORD, Op::IsVisible);
@@ -1473,6 +1496,7 @@ impl EeWonLobbyDlg {
     fn update_password_visibility(&self) {
         let (input, label, check) = match self.kind {
             EeWonLobbyDlgKind::CreateRoom => (CR_PASSWORD, CR_LABEL, CR_CHECK),
+            #[cfg(test)]
             EeWonLobbyDlgKind::CreateGame => (CG_PASSWORD, CG_LABEL, CG_PASSWORD_RADIO),
             _ => return,
         };
@@ -1483,6 +1507,7 @@ impl EeWonLobbyDlg {
         self.check_input();
     }
 
+    #[cfg(test)]
     fn set_game_type(&self, game_type: i32) {
         self.game_type.set(game_type);
         let internet = dialogs::internet_access(game_type);
@@ -1493,30 +1518,12 @@ impl EeWonLobbyDlg {
         self.on(CG_ASK, Op::SetVisible, internet as isize, 0);
     }
 
-    /// The dialog's answer as its own controls hold it, after a run that gave `result` (the lobby logic's asked
-    /// dialogs, `logicshell.rs`'s `ask`; an external UI answers with its own): the inputs the logic reads after the
-    /// run, in order.
-    /// CreateGame: the name, the password (empty unless its radio is checked), ask to join and invite only ("1" or
-    /// "0") and the skill combo's selection.
+    /// Routing prompts still return the window manager's result.
     pub(crate) fn answer(&self, result: i32) -> crate::lanview::DialogAnswer {
-        use EeWonLobbyDlgKind as K;
-        let text = |i: usize| {
-            let units = ee_won_gui::inputobj::game_text(self.ctl(i)).unwrap_or_default();
-            ee_won_core::text::WonText::from_units(&units).to_string()
-        };
-        let checked = |i: usize| if self.flag(i, Op::ButtonIsChecked) { "1" } else { "0" }.to_owned();
-        let inputs = match self.kind {
-            K::CreateGame => {
-                let password =
-                    if self.flag(CG_PASSWORD_RADIO, Op::ButtonIsChecked) { text(CG_PASSWORD) } else { String::new() };
-                let skill = self.on(CG_SKILL, Op::ComboGetSel, 0, 0) as i32;
-                vec![text(S_INPUT), password, checked(CG_ASK), checked(CG_INVITE), skill.to_string()]
-            }
-            _ => Vec::new(),
-        };
-        crate::lanview::DialogAnswer { accepted: result as isize == DIALOG_OK, inputs }
+        crate::lanview::DialogAnswer { accepted: result as isize == DIALOG_OK, inputs: Vec::new() }
     }
 
+    #[cfg(test)]
     fn get_game(&self) -> isize {
         let game = self.op(Op::GameCreate, 0, self.game_type.get() as isize, 0);
         self.op(Op::GameSetName, game, self.ctl(S_INPUT), 0);
@@ -1578,7 +1585,9 @@ impl EeWonLobbyDlg {
             }
             #[cfg(test)]
             C::GetPort => return self.on(S_INPUT, Op::InputToInt, 0, 0) as u16 as isize,
+            #[cfg(test)]
             C::SetGameType => self.set_game_type(a as i32),
+            #[cfg(test)]
             C::GetGame => return self.get_game(),
             C::GetPassword => {
                 return if self.flag(CR_CHECK, Op::ButtonIsChecked) { self.ctl(CR_PASSWORD) } else { 0 };
@@ -1589,6 +1598,7 @@ impl EeWonLobbyDlg {
                 return match a {
                     #[cfg(test)]
                     0 => self.game_port.get() as isize,
+                    #[cfg(test)]
                     1 => self.game_type.get() as isize,
                     2 => self.action_type.get() as isize,
                     3 => self.reason_optional.get() as isize,

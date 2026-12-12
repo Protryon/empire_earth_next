@@ -649,37 +649,30 @@ impl EeWonStaging {
         match request.preset {
             Some((name, password)) => self.host_with(self.preset_game(game_type, &name, &password)),
             // the create game dialog asked; its OK hosts the game it describes
-            None => crate::logicshell::ask_create_game(self.h().logic, game_type as i32, move |answer| {
-                if let Some(staging) = crate::lobbyprv::staging() {
-                    staging.create_game_answered(game_type, &answer);
-                }
-            }),
+            None => {
+                crate::lanview::create::ask(request.game_type == crate::staging::LobbyGameType::Internet, move |form| {
+                    if let Some(staging) = crate::lobbyprv::staging() {
+                        staging.host_with(staging.answered_game(game_type, &form));
+                    }
+                })
+            }
         }
     }
 
-    /// The create game dialog's answer for the game type `game_type`: on its OK the game it describes hosted.
-    fn create_game_answered(&self, game_type: isize, answer: &crate::lanview::DialogAnswer) {
-        if answer.result() != DIALOG_OK as i32 {
-            return;
-        }
-        self.host_with(self.answered_game(game_type, answer));
-    }
-
-    /// The create game dialog's game (`GetGame`) from its answer: its name, its password (when one was given), ask
-    /// to join, invite only and skill; this machine's address, then made the staging game (as `StTakeDialogGame`).
-    fn answered_game(&self, game_type: isize, answer: &crate::lanview::DialogAnswer) -> HeldGame {
+    /// The model prompt supplies one access mode and a checked skill selection.
+    fn answered_game(&self, game_type: isize, form: &crate::lanview::CreateGame) -> HeldGame {
+        use crate::lanview::GameAccess;
         use crate::modelobj::{EeWonModelField as F, ModelText as T};
         use ee_won_core::text::WonText;
         let g = crate::modelobj::made_new_game(game_type);
         crate::hostops::rc(true, g as isize);
-        crate::modelobj::set_text(g as isize, T::GameName, WonText::from_units(&answer.units(0)));
-        if !answer.text(1).is_empty() {
-            crate::modelobj::set_text(g as isize, T::GamePassword, WonText::from_units(&answer.units(1)));
+        crate::modelobj::set_text(g as isize, T::GameName, WonText::from(form.name.as_str()));
+        if form.access == GameAccess::Password {
+            crate::modelobj::set_text(g as isize, T::GamePassword, WonText::from(form.password.as_str()));
         }
-        crate::modelobj::set(g as isize, F::GameAskToJoin, isize::from(answer.text(2) == "1"));
-        crate::modelobj::set(g as isize, F::GameInviteOnly, isize::from(answer.text(3) == "1"));
-        let skill = crate::dialogs::skill_level(answer.text(4).parse().unwrap_or(0));
-        crate::modelobj::set(g as isize, F::GameSkill, skill as isize);
+        crate::modelobj::set(g as isize, F::GameAskToJoin, isize::from(form.access == GameAccess::AskToJoin));
+        crate::modelobj::set(g as isize, F::GameInviteOnly, isize::from(form.access == GameAccess::InviteOnly));
+        crate::modelobj::set(g as isize, F::GameSkill, isize::from(form.skill));
         self.h().op(Op::GameSetMyAddress, g, null_mut(), game_type, 0);
         self.h().on(Op::StSetGame, g);
         HeldGame::new(*self.h(), g)

@@ -289,6 +289,7 @@ fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) ->
         Some(K::ChooseAdapter) => "choose_adapter",
         Some(K::ConnectWait) => "connect_wait",
         Some(K::LobbyFile) => "lobby_file",
+        Some(K::CreateGame { .. }) => "create_game",
         Some(K::DirectConnect) => "direct_connect",
     }
 }

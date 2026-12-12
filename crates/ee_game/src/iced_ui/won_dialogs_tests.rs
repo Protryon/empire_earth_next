@@ -658,3 +658,65 @@ fn the_port_prompt_stands_where_the_lobby_lays_it_out() {
     let cancel = at("won_lan_port_cancel");
     assert_eq!((cancel.x, cancel.y), (left + 159.0, top + 122.0));
 }
+
+#[test]
+fn host_form_tracks_access_skill_password_and_input_limits() {
+    theme::load_test_fonts();
+    let mut s = screen(WonDialog::CreateGame { internet: true, form: CreateGame::default() });
+    let keys = probe_keys(&s);
+    for key in ["won_create_name", "won_create_skill", "won_create_invite", "won_create_ask", "won_create_cancel"] {
+        assert!(keys.contains(&key), "{key}");
+    }
+    assert!(!keys.contains(&"won_create_password"));
+    assert!(s.update(Message::ConfirmGame).is_empty());
+    s.update(Message::GameNameChanged("名".repeat(81)));
+    s.update(Message::ToggleGameSkills);
+    assert!(probe_keys(&s).contains(&"won_skill_expert"));
+    let mut ui = sim(&s);
+    ui.click("Expert").expect("skill menu");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SelectGameSkill(4)]);
+    s.update(Message::SelectGameSkill(4));
+    assert!(!probe_keys(&s).contains(&"won_skill_expert"));
+    s.update(Message::GameAccessChanged(GameAccess::Password));
+    assert!(probe_keys(&s).contains(&"won_create_password"));
+    assert!(s.update(Message::ConfirmGame).is_empty());
+    s.update(Message::GamePasswordChanged("p".repeat(33)));
+    assert_eq!(
+        s.update(Message::ConfirmGame),
+        vec![Action::CreateGame(CreateGame {
+            name: "名".repeat(80),
+            access: GameAccess::Password,
+            password: "p".repeat(32),
+            skill: 4,
+        })]
+    );
+    s.update(Message::SelectGameSkill(0));
+    s.update(Message::GameAccessChanged(GameAccess::AskToJoin));
+    assert!(!probe_keys(&s).contains(&"won_create_password"));
+    assert_eq!(
+        s.update(Message::ConfirmGame),
+        vec![Action::CreateGame(CreateGame {
+            name: "名".repeat(80),
+            access: GameAccess::AskToJoin,
+            password: String::new(),
+            skill: 0,
+        })]
+    );
+    assert_eq!(s.update(Message::CancelGame), vec![Action::DismissDialog]);
+}
+
+#[test]
+fn host_dialog_simulator_submits_and_restricts_internet_choices() {
+    theme::load_test_fonts();
+    let form = CreateGame { name: "Game".into(), ..Default::default() };
+    let mut s = screen(WonDialog::CreateGame { internet: false, form: form.clone() });
+    let keys = probe_keys(&s);
+    assert!(!keys.contains(&"won_create_invite") && !keys.contains(&"won_create_ask"));
+    s.update(Message::GameAccessChanged(GameAccess::InviteOnly));
+    let mut ui = sim(&s);
+    ui.find("Host Game...").expect("host title");
+    ui.click("Create Game").expect("create button");
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::ConfirmGame]);
+    assert_eq!(s.update(Message::ConfirmGame), vec![Action::CreateGame(form)]);
+}

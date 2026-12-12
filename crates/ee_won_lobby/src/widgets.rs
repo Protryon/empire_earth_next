@@ -312,17 +312,6 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         DOp::ScrollStop => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Stop, 0, 0))),
         DOp::ScrollReset => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Reset, 0, 0))),
         DOp::ScrollAddLine => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::AddLine, b, c as u32 as isize))),
-        // `aGame->SetName(((InputBox*)b)->GetText())`, `SetPassword(..)`: the box's real text set on the game
-        DOp::GameSetName | DOp::GameSetPassword => {
-            let field = if op == DOp::GameSetName {
-                crate::modelobj::ModelText::GameName
-            } else {
-                crate::modelobj::ModelText::GamePassword
-            };
-            let text = crate::lobbytext::won_text(crate::lobbytext::of(input(b)?.real_text_ptr() as isize));
-            crate::modelobj::set_text(a, field, text);
-            Some(0)
-        }
         DOp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
         DOp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
         DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),

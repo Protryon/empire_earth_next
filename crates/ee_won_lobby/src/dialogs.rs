@@ -26,6 +26,7 @@ pub(crate) fn name_enabled(name_len: u32) -> bool {
 }
 
 /// `CreateGameDialog::GetGame`: the combo's selection as a skill level (0..4; anything else is 0).
+#[cfg(test)]
 pub(crate) fn skill_level(sel: i32) -> i32 {
     if (0..5).contains(&sel) {
         sel
@@ -35,6 +36,7 @@ pub(crate) fn skill_level(sel: i32) -> i32 {
 }
 
 /// `CreateGameDialog::SetGameType`: the invite-only and ask-to-join radios show for Internet games (type 2) only.
+#[cfg(test)]
 pub(crate) fn internet_access(game_type: i32) -> bool {
     game_type == 2
 }
