@@ -374,6 +374,7 @@ fn pending_room_change_cannot_be_replaced_by_another_row_click() {
     lg.pending.set(8);
     lg.join_selected_room(8, 45);
     lg.join_server_room(12);
+    lg.refresh_rooms();
     assert_eq!(lg.pending.get(), 8);
     lg.pending.set(0);
 }

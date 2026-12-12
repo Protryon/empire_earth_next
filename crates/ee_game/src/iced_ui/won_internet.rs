@@ -15,6 +15,7 @@ mod credits;
 pub mod friends;
 pub mod options;
 mod quick_play;
+mod rooms;
 pub mod users;
 
 mod documents;
@@ -137,6 +138,7 @@ pub struct Texts {
     /// `.RoomName`
     pub rooms_title: String,
     pub change_room: String,
+    pub join_room: String,
     pub create_room: String,
     pub create_room_title: String,
     pub room_name: String,
@@ -283,6 +285,7 @@ impl Texts {
             default_name: get("LobbyOptions", "DefaultName"),
             rooms_title: get("RoomDialog", "Title"),
             change_room: get("MainInternetTab", "ChangeRoom"),
+            join_room: get("RoomCtrl", "JoinRoom"),
             create_room: get("LobbyGlobal", "CreateRoom"),
             create_room_title: get("CreateRoomDialog", "Title"),
             room_name: get("CreateRoomDialog", "RoomName"),
@@ -611,6 +614,7 @@ pub enum WonSubView {
 pub enum LobbyModal {
     #[default]
     None,
+    ChooseRoom,
     CreateRoom,
     AdminAction {
         target_id: u16,
@@ -949,6 +953,9 @@ pub trait WonInternetHost {
     fn tou_text(&mut self) -> String;
     fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
     fn rooms(&mut self) -> Vec<WonRoomRow>;
+    fn current_room(&mut self) -> Option<ee_won_lobby::lanview::RoomId> {
+        None
+    }
     fn games(&mut self) -> Vec<WonGameRow>;
     fn players(&mut self) -> Vec<WonPlayerRow>;
     fn friends(&mut self) -> Vec<InternetFriend> {
@@ -987,6 +994,7 @@ pub struct WonInternetSnapshot {
     pub tou_text: String,
     pub credits: Vec<ee_won_lobby::lanview::CreditLine>,
     pub rooms: Vec<WonRoomRow>,
+    pub current_room: Option<ee_won_lobby::lanview::RoomId>,
     pub selected_room: Option<usize>,
     pub games: Vec<WonGameRow>,
     pub selected_game: Option<usize>,
@@ -1024,6 +1032,7 @@ impl Default for WonInternetSnapshot {
             tou_text: String::new(),
             credits: Vec::new(),
             rooms: Vec::new(),
+            current_room: None,
             selected_room: None,
             games: Vec::new(),
             selected_game: None,
@@ -1046,7 +1055,8 @@ impl WonInternetSnapshot {
         let rooms = host.rooms();
         let games = host.games();
         let players = host.players();
-        let selected_room = (!rooms.is_empty()).then_some(0);
+        let current_room = if is_logged_in { host.current_room() } else { None };
+        let selected_room = current_room.and_then(|id| rooms.iter().position(|r| r.id == id));
         let selected_game = (!games.is_empty()).then_some(0);
         let selected_player = (!players.is_empty()).then_some(0);
         let host_sub_view = host.active_sub_view();
@@ -1069,6 +1079,7 @@ impl WonInternetSnapshot {
             tou_text: host.tou_text(),
             credits: host.credits(),
             rooms,
+            current_room,
             selected_room,
             games,
             selected_game,
@@ -1158,6 +1169,10 @@ pub enum Message {
     SubmitCreateAccount,
     CancelCreateAccount,
     // Internet Lobby: rooms
+    ChangeRoom,
+    RefreshRooms,
+    PickRoom(ee_won_lobby::lanview::RoomId, String),
+    JoinPickedRoom,
     SelectRoom(usize),
     OpenCreateRoomModal,
     CreateRoomNameChanged(String),
@@ -1213,6 +1228,7 @@ pub enum WonInternetAction {
     AcceptTou,
     DeclineTou,
     CloseCredits,
+    RefreshRooms,
     JoinRoom { room_id: ee_won_lobby::lanview::RoomId, room_name: String },
     CreateRoom { name: String, password: Option<String> },
     JoinGame { game_id: u32, game_name: String },
@@ -1459,7 +1475,9 @@ impl WonRootScreen {
         snapshot.active_tab = self.snapshot.active_tab;
         snapshot.game_filter = self.snapshot.game_filter;
         snapshot.chat_filter = self.snapshot.chat_filter;
-        if !self.snapshot.rooms.is_empty() {
+        if self.snapshot.current_room != snapshot.current_room {
+            snapshot.selected_room = snapshot.current_room_index();
+        } else if !self.snapshot.rooms.is_empty() {
             snapshot.selected_room = self
                 .snapshot
                 .selected_room
@@ -1506,6 +1524,7 @@ impl WonRootScreen {
             return;
         };
         match prompt {
+            InternetPrompt::ChooseRoom => self.open_room_picker(),
             InternetPrompt::CreateRoom => {
                 self.create_room_form = CreateRoomForm::default();
                 self.lobby_modal = LobbyModal::CreateRoom;
@@ -1797,6 +1816,9 @@ impl WonRootScreen {
                 self.snapshot.sub_view = WonSubView::Login;
                 vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
             }
+            Message::ChangeRoom | Message::RefreshRooms | Message::PickRoom(..) | Message::JoinPickedRoom => {
+                self.edit_rooms(msg)
+            }
             Message::SelectRoom(idx) => {
                 let Some(room) = self.snapshot.rooms.get(idx) else { return Vec::new() };
                 self.snapshot.selected_room = Some(idx);
@@ -1846,6 +1868,9 @@ impl WonRootScreen {
                 }
             }
             Message::CancelLobbyModal => {
+                if self.lobby_modal == LobbyModal::ChooseRoom {
+                    self.snapshot.selected_room = self.snapshot.current_room_index();
+                }
                 self.lobby_modal = LobbyModal::None;
                 Vec::new()
             }
@@ -3072,14 +3097,14 @@ impl<'a> WonInternetLobbyView<'a> {
 
         // 3. Middle horizontal splitter bar
         layers.push(place_in_tab_bg(ly.splitter_bar, tab_bg, size, SunkenFrame3D { thickness: 1.0, fill: None }));
-        let active_room = s
-            .snapshot
-            .selected_room
-            .and_then(|i| s.snapshot.rooms.get(i))
-            .map(|r| r.name.as_str())
-            .unwrap_or(s.snapshot.texts.disconnected.as_str());
+        let active_room = s.current_room_label();
+        let change = self.screen.label(&s.snapshot.texts.change_room, LobbyFontId::Bold, sy, Color::WHITE);
         let splitter_row = row![
-            self.screen.label(&s.snapshot.texts.change_room, LobbyFontId::Bold, sy, Color::WHITE),
+            ProbeWrap::new(
+                "won_change_room",
+                s.snapshot.texts.change_room.clone(),
+                iced_widget::mouse_area(change).on_press(Message::ChangeRoom)
+            ),
             Space::new().width(8.0 * sx),
             self.screen.label(active_room, LobbyFontId::Default, sy, Color::WHITE),
             Space::new().width(Length::Fill),
@@ -3136,6 +3161,7 @@ impl<'a> WonInternetLobbyView<'a> {
     ) {
         match &self.screen.lobby_modal {
             LobbyModal::None => {}
+            LobbyModal::ChooseRoom => self.push_room_picker(layers, size, sx, sy),
             LobbyModal::CreateRoom => self.push_create_room_modal(layers, size, sx, sy),
             LobbyModal::AdminAction { target_name, .. } => {
                 self.push_admin_action_modal(layers, size, sx, sy, target_name);
@@ -3296,15 +3322,20 @@ impl<'a> WonInternetLobbyView<'a> {
             .option_button(t.change_room.as_str(), sx, sy)
             .translucent(true)
             .single_line(true)
-            .on_press(Message::OpenCreateRoomModal)
+            .on_press(Message::ChangeRoom)
             .into();
-        layers.push(place_in_tab_bg([14.0, 388.0, 138.0, 403.0], tab_bg, size, change_room_btn));
+        layers.push(place_in_tab_bg(
+            [14.0, 388.0, 138.0, 403.0],
+            tab_bg,
+            size,
+            ProbeWrap::new("won_change_room", t.change_room.clone(), change_room_btn),
+        ));
         layers.push(place_in_tab_bg(
             [144.0, 387.0, 975.0, 403.0],
             tab_bg,
             size,
             // the room label (RoomLabelCtrl.cfg: BoldFont)
-            s.lobby_text(&t.disconnected, LobbyFontId::Bold, sy, Color::WHITE),
+            s.lobby_text(s.current_room_label(), LobbyFontId::Bold, sy, Color::WHITE),
         ));
         let arrow_box = |glyph: &'static str| -> Element<'a, Message, R> {
             container(self.screen.label(glyph, LobbyFontId::Bold, sy, Color::from_rgb8(200, 200, 200)))
