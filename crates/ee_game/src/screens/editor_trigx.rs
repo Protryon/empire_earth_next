@@ -47,7 +47,6 @@ pub const EE_SCREENS_SEETX_TRANSPARENT: u32 = 8;
 /// The edit box's, the combo box's, the combo box's list's GEText `SetFont(gU531930)`.
 pub const EE_SCREENS_SEETX_EDIT_FONT_530: u32 = 9;
 pub const EE_SCREENS_SEETX_COMBO_FONT_530: u32 = 10;
-pub const EE_SCREENS_SEETX_COMBO_LIST_FONT_530: u32 = 11;
 /// The kept names i0 (0: the NAMES op's, 1: the sequences'): cleared, `GetNames(i1)` into them, their count, name
 /// i1 (a text), p0's `AppendStringArray` of them.
 pub const EE_SCREENS_SEETX_NAMES_CLEAR: u32 = 12;
@@ -598,10 +597,6 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             } else {
                 let combo = combo_at(x, p[0], condition, ua, k);
                 st(x, EE_SCREENS_SEETX_COMBO_FONT_530, [combo, 0, 0], [0; 4]);
-                if i[2] != 0 {
-                    let combo = combo_at(x, p[0], condition, ua, k);
-                    st(x, EE_SCREENS_SEETX_COMBO_LIST_FONT_530, [combo, 0, 0], [0; 4]);
-                }
             }
             0
         }

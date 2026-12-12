@@ -12,7 +12,8 @@ fn the_records_layouts_are_the_cpp_classes() {
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_PLAYER, 2), Some(31));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1), Some(45));
     assert_eq!(slot_index(false, EE_SCREENS_SEET_A_LIST, 1).unwrap() + 1, EE_SCREENS_SEET_EFFECT_SLOTS);
-    // EESETSConditionControls: mComboBoxes[3], mPlayers[2]
+    // EESETSConditionControls: mPlayers[2]
+    assert_eq!(slot_index(true, EE_SCREENS_SEET_A_COMBO, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_SCEN, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_LABEL, 0), None);
     assert_eq!(slot_index(true, EE_SCREENS_SEET_A_CHECK, 2), None);

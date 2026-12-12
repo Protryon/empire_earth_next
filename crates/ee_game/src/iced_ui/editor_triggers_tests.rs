@@ -262,12 +262,19 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     h.active_sub = Some(1);
     h.trigger_types.condition = 2;
     h.draft.set_number(0, "456");
+    h.draft.choices[1] =
+        crate::screens::editor_tscreen::ConditionChoice::new([b"=".to_vec(), b">".to_vec()], [297, 646, 347, 664]);
+    h.draft.choices[1].select(0);
     h.draft.compare_player_attribute = false;
     let snapshot = Snapshot::read(&mut h);
     let field = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_NUM_EDIT).unwrap();
     assert_eq!(field.rect, [506.0, 646.0, 565.0, 665.0]);
     assert_eq!(field.text, "456");
     let mut radio = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        radio.update(Message::SelectDetailCombo { control: CTL_CONDITION_COMBO_1, line: 1 }),
+        vec![Action::SetConditionChoice(1, 1)]
+    );
     assert_eq!(
         radio.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
         vec![Action::CompareConditionPlayer(true)]

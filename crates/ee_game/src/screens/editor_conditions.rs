@@ -19,6 +19,7 @@ use ee_sim::scenario::fields::EeScenarioConditionFields;
 use crate::screens::editor_effects::*;
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::SeplHost;
+use crate::screens::editor_tscreen::ConditionChoice;
 
 /// One call's context over a condition.
 pub type Cx<'a, H> = Fx<'a, H, EeScenarioConditionFields>;
@@ -136,14 +137,20 @@ impl ConditionTypes {
     pub(crate) fn show_comparison<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>) {
         let compare = self.model.lock().trigger_draft.compare_player_attribute;
         c.display(PLAYER, 1, compare);
-        c.display(COMBO, 2, compare);
+        self.model.lock().trigger_draft.choices[2].visible = compare;
     }
 
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, ty: u32, slot: u32) {
         match slot {
             EE_SCREENS_SEET_SHOW => self.model.lock().trigger_draft.condition_captions.show(ty),
-            EE_SCREENS_SEET_HIDE => self.model.lock().trigger_draft.condition_captions.hide(ty),
+            EE_SCREENS_SEET_HIDE => {
+                let mut model = self.model.lock();
+                model.trigger_draft.condition_captions.hide(ty);
+                for choice in &mut model.trigger_draft.choices {
+                    choice.visible = false;
+                }
+            }
             _ => {}
         }
         match ty {
@@ -151,7 +158,7 @@ impl ConditionTypes {
             PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
             PLAYER_TECHNOLOGY => self.player_technology(c, slot),
             TRIGGER_ATTRIBUTE => trigger_attribute(c, &self.model, slot),
-            PLAYER_DIPLOMACY => diplomacy(c, slot),
+            PLAYER_DIPLOMACY => diplomacy(c, &self.model, slot),
             GAME_ATTRIBUTE => game(c, &self.model, slot),
             CHAT_MESSAGE => chat(c, &self.model, slot),
             _ => {}
@@ -164,7 +171,7 @@ impl ConditionTypes {
             EE_SCREENS_SEET_STORE => {
                 c.e().mPlayer = c.player(0) as u32;
                 // the original indexes its list with an unset selection when there is none: kept then
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = self.model.lock().trigger_draft.choices[0].selected {
                     if let Some(&t) = self.techs.borrow().get(s as usize) {
                         c.e().mTechnology = t as i32;
                     }
@@ -172,13 +179,12 @@ impl ConditionTypes {
             }
             EE_SCREENS_SEET_HIDE => {
                 c.hide(PLAYER, 0);
-                c.hide(COMBO, 0);
             }
             EE_SCREENS_SEET_LOAD => {
                 let (p, t) = (c.e().mPlayer, c.e().mTechnology);
                 c.set_player(0, p as u32);
                 let line = self.techs.borrow().iter().position(|&x| x == t as i32).unwrap_or(0);
-                c.select(COMBO, 0, line as u32);
+                self.model.lock().trigger_draft.choices[0].select(line);
             }
             EE_SCREENS_SEET_SHOW => {
                 // listed on the first Show of this object (made with every scenario editor)
@@ -190,17 +196,9 @@ impl ConditionTypes {
                 c.locate(PLAYER, 0, 4.0, y);
                 c.player_flags(0, 0xde);
                 c.show(PLAYER, 0);
-                let x = c.right(PLAYER, 0) + 10.0;
-                let y = y + 30.0;
-                c.clear(COMBO, 0);
                 let techs = snapshot(&self.techs);
-                for t in techs {
-                    let name = c.tech_name(t);
-                    c.append(COMBO, 0, &name);
-                }
-                c.width(COMBO, 0, 0xfa);
-                c.locate(COMBO, 0, x, y);
-                c.show(COMBO, 0);
+                let choice = ConditionChoice::new(techs.into_iter().map(|t| c.tech_name(t)), [163, 676, 413, 694]);
+                self.model.lock().trigger_draft.choices[0] = choice;
             }
             _ => {}
         }
@@ -211,32 +209,32 @@ impl ConditionTypes {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 c.e().mPlayer = c.player(0) as u32;
-                if let Some(s) = c.selection(COMBO, 0) {
+                if let Some(s) = self.model.lock().trigger_draft.choices[0].selected {
                     c.e().mAttribute = s as u32;
                 }
-                if let Some(s) = c.selection(COMBO, 1) {
+                if let Some(s) = self.model.lock().trigger_draft.choices[1].selected {
                     c.e().mOperator = s as u32;
                 }
                 c.e().mAmount = self.model.lock().trigger_draft.number(0);
                 c.e().mOtherPlayer = c.player(1) as u32;
-                if let Some(s) = c.selection(COMBO, 2) {
+                if let Some(s) = self.model.lock().trigger_draft.choices[2].selected {
                     c.e().mOtherAttribute = s as u32;
                 }
                 c.e().mUsesPlayerAttribute = self.model.lock().trigger_draft.compare_player_attribute;
             }
             EE_SCREENS_SEET_HIDE => {
-                for (a, k) in [(PLAYER, 0), (COMBO, 0), (COMBO, 1), (PLAYER, 1), (COMBO, 2)] {
+                for (a, k) in [(PLAYER, 0), (PLAYER, 1)] {
                     c.hide(a, k);
                 }
             }
             EE_SCREENS_SEET_LOAD => {
                 let e = *c.e();
                 c.set_player(0, e.mPlayer as u32);
-                c.select(COMBO, 0, e.mAttribute as u32);
-                c.select(COMBO, 1, e.mOperator as u32);
+                self.model.lock().trigger_draft.choices[0].select(e.mAttribute as usize);
+                self.model.lock().trigger_draft.choices[1].select(e.mOperator as usize);
                 self.model.lock().trigger_draft.set_number(0, &e.mAmount.to_string());
                 c.set_player(1, e.mOtherPlayer as u32);
-                c.select(COMBO, 2, e.mOtherAttribute as u32);
+                self.model.lock().trigger_draft.choices[2].select(e.mOtherAttribute as usize);
                 self.model.lock().trigger_draft.compare_player_attribute = e.mUsesPlayerAttribute;
                 self.show_comparison(c);
             }
@@ -245,38 +243,18 @@ impl ConditionTypes {
                 c.locate(PLAYER, 0, 4.0, y);
                 c.player_flags(0, 0xde);
                 c.show(PLAYER, 0);
-                let x = c.right(PLAYER, 0) + 2.0;
-                let attributes = attribute_names(c);
-                let x = x + 10.0 + 2.0;
-                c.clear(COMBO, 0);
-                c.clear(COMBO, 2);
-                for a in &attributes {
-                    c.append(COMBO, 0, a);
-                    c.append(COMBO, 2, a);
-                }
-                c.font_530_both(COMBO, 0);
-                c.width(COMBO, 0, 125);
-                c.locate(COMBO, 0, x, y);
-                c.show(COMBO, 0);
-
-                let x = c.right(COMBO, 0) + 5.0;
-                c.clear(COMBO, 1);
-                c.append_ids(COMBO, 1, IDS_TRIGGER_COMPARISON_FIRST, IDS_TRIGGER_COMPARISON_FIRST + 4);
-                c.width(COMBO, 1, 50);
-                c.locate(COMBO, 1, x, y);
-                c.show(COMBO, 1);
-
-                // The 150-wide comparison radios start five pixels after the operator.
-                let x = c.right(COMBO, 1) + 5.0 + 149.0 + 5.0;
+                let first = ConditionChoice::new(attribute_names(c), [167, 646, 292, 664]);
+                let second = ConditionChoice { rect: [506, 670, 631, 688], ..first.clone() };
+                let operators = ConditionChoice::new(
+                    (0..5).map(|i| c.string(IDS_TRIGGER_COMPARISON_FIRST + i)),
+                    [297, 646, 347, 664],
+                );
+                self.model.lock().trigger_draft.choices = [first, operators, second];
+                let x = 506.0;
                 self.model.lock().trigger_draft.set_number(0, "0");
                 c.locate(PLAYER, 1, x, y);
                 c.player_flags(1, 0xde);
                 c.show(PLAYER, 1);
-                let y = c.bottom(PLAYER, 1) + 5.0;
-                c.font_530_both(COMBO, 2);
-                c.width(COMBO, 2, 125);
-                c.locate(COMBO, 2, x, y);
-                c.show(COMBO, 2);
                 self.model.lock().trigger_draft.compare_player_attribute = false;
                 self.show_comparison(c);
             }
@@ -337,25 +315,24 @@ fn chat<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
 }
 
 /// `EESETSCTDiplomacy`: a player's diplomacy towards another.
-fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
+fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             c.e().mPlayer = c.player(0) as u32;
             c.e().mOtherPlayer = c.player(1) as u32;
-            if let Some(s) = c.selection(COMBO, 0) {
+            if let Some(s) = model.lock().trigger_draft.choices[0].selected {
                 c.e().mDiplomacy = s as u32;
             }
         }
         EE_SCREENS_SEET_HIDE => {
             c.hide(PLAYER, 0);
             c.hide(PLAYER, 1);
-            c.hide(COMBO, 0);
         }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
             c.set_player(0, e.mPlayer as u32);
             c.set_player(1, e.mOtherPlayer as u32);
-            c.select(COMBO, 0, e.mDiplomacy as u32);
+            model.lock().trigger_draft.choices[0].select(e.mDiplomacy as usize);
         }
         EE_SCREENS_SEET_SHOW => {
             let y = 666.0;
@@ -366,30 +343,12 @@ fn diplomacy<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
             c.locate(PLAYER, 1, x, y);
             c.player_flags(1, 0xde);
             c.show(PLAYER, 1);
-            let x = c.right(PLAYER, 1) + 2.0;
-            let x = x + 20.0 + 2.0;
-            c.clear(COMBO, 0);
-            c.append_ids(COMBO, 0, IDS_ALLIED, IDS_TRIGGER_ENEMY);
-            c.width(COMBO, 0, 0x96);
-            c.locate(COMBO, 0, x, y);
-            c.show(COMBO, 0);
+            let choice =
+                ConditionChoice::new((IDS_ALLIED..=IDS_TRIGGER_ENEMY).map(|id| c.string(id)), [336, 666, 486, 684]);
+            model.lock().trigger_draft.choices[0] = choice;
         }
         _ => {}
     }
-}
-
-/// The remaining native fields follow the same check states as the elapsed time inputs.
-pub(crate) fn show_game_fields<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel) {
-    let difficulty = {
-        let mut model = model.lock();
-        let draft = &mut model.trigger_draft;
-        let [difficulty, elapsed, hour] = draft.condition_checks;
-        draft.condition_captions.items[1].visible = elapsed;
-        draft.condition_captions.items[2].visible = elapsed;
-        draft.condition_captions.items[3].visible = hour;
-        difficulty
-    };
-    c.display(COMBO, 0, difficulty);
 }
 
 /// `EESETSCTGame`: the difficulty, an elapsed time window and the hour.
@@ -398,7 +357,7 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
         EE_SCREENS_SEET_STORE => {
             let [difficulty, elapsed, hour] = model.lock().trigger_draft.condition_checks;
             c.e().mUsesDifficulty = difficulty;
-            if let Some(s) = c.selection(COMBO, 0) {
+            if let Some(s) = model.lock().trigger_draft.choices[0].selected {
                 c.e().mDifficulty = s as u32;
             }
             c.e().mUsesElapsedTime = elapsed;
@@ -414,12 +373,9 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
             c.e().mUsesHour = hour;
             c.e().mHour = model.lock().trigger_draft.hour.value() as u32;
         }
-        EE_SCREENS_SEET_HIDE => {
-            c.hide(COMBO, 0);
-        }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
-            c.select(COMBO, 0, e.mDifficulty as u32);
+            model.lock().trigger_draft.choices[0].select(e.mDifficulty as usize);
             {
                 let mut model = model.lock();
                 model.trigger_draft.condition_checks = [e.mUsesDifficulty, e.mUsesElapsedTime, e.mUsesHour];
@@ -427,18 +383,14 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
                 model.trigger_draft.set_number(0, &e.mMinTime.to_string());
                 model.trigger_draft.set_number(1, &e.mMaxTime.to_string());
             }
-            show_game_fields(c, model);
+            model.lock().trigger_draft.show_game_fields();
         }
         EE_SCREENS_SEET_SHOW => {
-            let (x, y) = (14.0, 668.0);
-            c.clear(COMBO, 0);
-            c.append_ids(COMBO, 0, IDS_TRIGGER_EASY, IDS_TRIGGER_HARD);
-            c.width(COMBO, 0, 200);
-            c.locate(COMBO, 0, x, y);
-            c.show(COMBO, 0);
-
+            let choice =
+                ConditionChoice::new((IDS_TRIGGER_EASY..=IDS_TRIGGER_HARD).map(|id| c.string(id)), [14, 668, 214, 686]);
+            model.lock().trigger_draft.choices[0] = choice;
             model.lock().trigger_draft.condition_numbers = ["0".into(), "0".into()];
-            show_game_fields(c, model);
+            model.lock().trigger_draft.show_game_fields();
         }
         _ => {}
     }
@@ -488,7 +440,6 @@ mod tests {
                     *f = [10.0, 20.0, 110.0, 40.0];
                     0
                 }
-                EE_SCREENS_SEET_OP_SELECTION => 2,
                 EE_SCREENS_SEET_OP_PLAYER => 3,
                 EE_SCREENS_SEET_OP_TECHS => 3,
                 EE_SCREENS_SEET_OP_TECH => 100 + i[2],
@@ -559,14 +510,8 @@ mod tests {
             mHasTriggerFired: true,
             ..Default::default()
         };
-        let h = run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
-        let shown = h
-            .ops
-            .iter()
-            .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
-            .map(|(_, i)| (i[0], i[1], i[2]))
-            .collect::<Vec<_>>();
-        assert_eq!(shown, [(COMBO as i32, 0, 1)]);
+        run(GAME_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        assert!(types.model.lock().trigger_draft.choices[0].visible);
         let captions = types.model.lock().trigger_draft.condition_captions;
         assert!(!captions.items[1].visible && !captions.items[2].visible && captions.items[3].visible);
         run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
@@ -609,6 +554,7 @@ mod tests {
         let types = ConditionTypes::default();
         types.model.lock().trigger_draft.condition_checks = [true; 3];
         types.model.lock().trigger_draft.hour.set(9);
+        types.model.lock().trigger_draft.choices[0].selected = Some(2);
         types.model.lock().trigger_draft.condition_numbers = ["7".into(), "3".into()];
         run(GAME_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
         assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);
@@ -622,31 +568,36 @@ mod tests {
         let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types);
         assert_eq!(*types.techs.borrow(), vec![100, 101, 102]);
         assert!(h.ops.iter().any(|(op, i)| *op == EE_SCREENS_SEET_OP_TECHS && i[2] == 1));
-        assert_eq!(h.texts, vec![b"s100".to_vec(), b"s101".to_vec(), b"s102".to_vec()]);
+        assert_eq!(&*types.model.lock().trigger_draft.choices[0].lines, &["s100", "s101", "s102"]);
         let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types);
         assert!(!h.ops.iter().any(|(op, _)| *op == EE_SCREENS_SEET_OP_TECHS));
+        types.model.lock().trigger_draft.choices[0].select(2);
         run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_STORE, &mut f, &types);
         assert_eq!((f.mPlayer, f.mTechnology), (3, 102));
         // a technology not in the list loads as the first line
         f.mTechnology = 5;
-        let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_LOAD, &mut f, &types);
-        assert!(h.ops.iter().any(|(op, i)| *op == EE_SCREENS_SEET_OP_SET_SELECTION && i[2] == 0));
+        run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        assert_eq!(types.model.lock().trigger_draft.choices[0].selected, Some(0));
     }
 
     #[test]
     fn attribute_list_has_the_originals_entries() {
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields::default();
-        let h = run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut f, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut f, &types);
+        let model = types.model.lock();
+        let choices = &model.trigger_draft.choices;
+        let lines = &choices[0].lines;
+        assert!(std::sync::Arc::ptr_eq(lines, &choices[2].lines));
         // 11 resources, 10 variables, 5 resources sent and received, 30 statistics, 6 settings; both combo boxes
         let n = 11 + 10 + 10 + (IDS_STAT_FOR_FUTURE_USE6 - IDS_BUILDINGS_LOST + 1) as usize + 6;
-        assert_eq!(h.texts.len(), 2 * n);
-        assert_eq!(h.texts[2 * 11], format!("s{IDS_VARIABLE}0").into_bytes());
-        assert_eq!(h.texts[2 * 21], format!("s{IDS_RESOURCE_NAME_FIRST} s{IDS_SENT}").into_bytes());
+        assert_eq!(lines.len(), n);
+        assert_eq!(lines[11], format!("s{IDS_VARIABLE}0"));
+        assert_eq!(lines[21], format!("s{IDS_RESOURCE_NAME_FIRST} s{IDS_SENT}"));
         // statistics 0x16 and 0x17 past the variable string read the last statistic's name
-        let stat = |id: u32| h.texts[2 * (31 + (id - IDS_BUILDINGS_LOST) as usize)].clone();
-        assert_eq!(stat(IDS_VARIABLE + 0x16), format!("s{IDS_STAT_FOR_FUTURE_USE6}").into_bytes());
-        assert_eq!(stat(IDS_VARIABLE + 0x15), format!("s{}", IDS_VARIABLE + 0x15).into_bytes());
+        let stat = |id: u32| lines[31 + (id - IDS_BUILDINGS_LOST) as usize].clone();
+        assert_eq!(stat(IDS_VARIABLE + 0x16), format!("s{IDS_STAT_FOR_FUTURE_USE6}"));
+        assert_eq!(stat(IDS_VARIABLE + 0x15), format!("s{}", IDS_VARIABLE + 0x15));
     }
 
     #[test]
@@ -663,7 +614,8 @@ mod tests {
                 .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
                 .map(|(_, i)| (i[0], i[1], i[2]))
                 .collect::<Vec<_>>();
-            assert_eq!(shown, [(PLAYER as i32, 1, compare as i32), (COMBO as i32, 2, compare as i32)]);
+            assert_eq!(shown, [(PLAYER as i32, 1, compare as i32)]);
+            assert_eq!(types.model.lock().trigger_draft.choices[2].visible, compare);
             f.mUsesPlayerAttribute = !compare;
             run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
             assert_eq!(f.mUsesPlayerAttribute, compare);

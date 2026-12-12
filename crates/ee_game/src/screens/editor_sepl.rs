@@ -257,8 +257,7 @@ pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     use crate::screens::editor_area::{EE_SCREENS_SEPL_FG_RED, EE_SCREENS_SEPL_NO_SELECT_COLOR};
     use crate::screens::editor_controls::{
-        EE_SCREENS_SEPL_COMBO_CONDITION, EE_SCREENS_SEPL_COMBO_EFFECT, EE_SCREENS_SEPL_LIST_EFFECT,
-        EE_SCREENS_SEPL_NO_RANGE,
+        EE_SCREENS_SEPL_COMBO_EFFECT, EE_SCREENS_SEPL_LIST_EFFECT, EE_SCREENS_SEPL_NO_RANGE,
     };
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
@@ -387,9 +386,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
                 }
                 EE_SCREENS_SEPL_COMBO_SCENARIO => {
                     Some((EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO, EE_SCREENS_SK_SCENARIO_COMBO, true))
-                }
-                EE_SCREENS_SEPL_COMBO_CONDITION => {
-                    Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_CONDITION_COMBO, false))
                 }
                 EE_SCREENS_SEPL_COMBO_EFFECT => {
                     Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_EFFECT_COMBO, false))

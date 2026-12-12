@@ -29,8 +29,7 @@ pub const EE_SCREENS_SEET_A_EDIT48: u32 = 12;
 pub const EE_SCREENS_SEET_OP_SLOT: u32 = 94;
 
 /// The maker's combo box kinds of the two screens (`EeScreensSeplCtl::extra[0]` of an `EE_SCREENS_SEPL_LIST_COMBO`):
-/// `EESETSCComboBox` (its selection renames the condition), `EESETSEComboBox` (the effect's).
-pub const EE_SCREENS_SEPL_COMBO_CONDITION: i32 = 5;
+/// `EESETSEComboBox` refreshes the effect on selection.
 pub const EE_SCREENS_SEPL_COMBO_EFFECT: i32 = 6;
 /// The maker's list kind (`EeScreensSeplCtl::extra[0]` of an `EE_SCREENS_SEPL_UNIT_LIST`): a `UILBString` with the
 /// constructor's flag set and a border of 2 (the effect controls' two lists).
@@ -119,14 +118,10 @@ fn slider(id: u32, page: i32, group: u32) -> EeScreensSeplCtl {
         .group(group)
 }
 
-/// Three condition combo boxes and two player pickers (group 12).
+/// The two condition player pickers (group 12).
 pub fn condition_controls() -> Vec<ControlSlot> {
     let g = GROUP_CONDITION;
     let mut t = Vec::new();
-    t.extend((0..3).map(|k| ControlSlot {
-        skip: if k == 2 { 12 } else { 0 }, // Trigger references, edits, checks and radios (159..170).
-        ..slot(EE_SCREENS_SEET_A_COMBO, k, combo(EE_SCREENS_SEPL_COMBO_CONDITION, 0x933 + k, 290.0, g))
-    }));
     t.extend((0..2).map(|k| ControlSlot {
         skip: k, // Hour slider (173) follows both player pickers.
         ..slot(EE_SCREENS_SEET_A_PLAYER, k, combo(EE_SCREENS_SEPL_COMBO_PLAYER, 0x92e + k, 150.0, g))
@@ -175,7 +170,7 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSConditionControls`' destructor's order: (array, count).
-pub const CONDITION_DELETE_ORDER: [(u32, u32); 2] = [(EE_SCREENS_SEET_A_COMBO, 3), (EE_SCREENS_SEET_A_PLAYER, 2)];
+pub const CONDITION_DELETE_ORDER: [(u32, u32); 1] = [(EE_SCREENS_SEET_A_PLAYER, 2)];
 
 /// `EESETSEffectControls`' destructor's order: (array, count).
 pub const EFFECT_DELETE_ORDER: [(u32, u32); 13] = [
@@ -252,18 +247,10 @@ mod tests {
     #[test]
     fn condition_table_has_the_original_ids_and_order() {
         let t = condition_controls();
-        assert_eq!(t.len(), 3 + 2);
-        let ids: Vec<u32> = t.iter().map(|s| s.c.id).collect();
-        assert_eq!(&ids[..], &[0x933, 0x934, 0x935, 0x92e, 0x92f]);
-        assert_eq!(t[2].skip, 12);
-        assert_eq!(*ids.last().unwrap(), 0x92f);
-        assert!(t.iter().all(|s| s.c.groups == 1 << 12
-            && s.skip
-                == match s.c.id {
-                    0x935 => 12,
-                    0x92f => 1,
-                    _ => 0,
-                }));
+        assert_eq!(t.len(), 2);
+        assert_eq!(t.iter().map(|s| s.c.id).collect::<Vec<_>>(), [0x92e, 0x92f]);
+        assert_eq!([t[0].skip, t[1].skip], [0, 1]);
+        assert!(t.iter().all(|s| s.c.groups == 1 << 12));
         // the delete order covers every control once
         let n: u32 = CONDITION_DELETE_ORDER.iter().map(|o| o.1).sum();
         assert_eq!(n as usize, t.len());

@@ -57,9 +57,9 @@ const EFFECT: [Member; 13] = [
 pub const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 46;
 
 /// Remaining condition controls, in the same order as the replay's CondControls.
-const CONDITION: [Member; 2] = [(EE_SCREENS_SEET_A_COMBO, 0, 3), (EE_SCREENS_SEET_A_PLAYER, 3, 2)];
+const CONDITION: [Member; 1] = [(EE_SCREENS_SEET_A_PLAYER, 0, 2)];
 /// The condition record's size in pointers.
-pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 5;
+pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 2;
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {

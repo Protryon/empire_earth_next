@@ -890,7 +890,12 @@ pub fn step(w: &[String]) -> Step {
                     }
                 }
                 _ => {
-                    h(O::ComboSetSelection, t.combos[i], &[l(3) as u32 as i64]);
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        if let Some(choice) = m.trigger_draft.choices.get_mut(i) {
+                            choice.select(l(3) as usize);
+                        }
+                    });
                 }
             }
         }),
@@ -1016,6 +1021,17 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                let slot = match (w1, strtoul_0(w1)) {
+                    ("%156", _) | (_, 0x933) => Some(0),
+                    ("%157", _) | (_, 0x934) => Some(1),
+                    ("%158", _) | (_, 0x935) => Some(2),
+                    _ => None,
+                };
+                if let Some(slot) = slot {
+                    return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        m.trigger_draft.choices[slot].select(l(2) as usize)
+                    });
+                }
                 if w1 == "%159" || strtoul_0(w1) == 0x936 {
                     return crate::screens::editor_tabsx::select_condition_trigger(x::editor(), l(2) as usize);
                 }

@@ -1056,7 +1056,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
 
     match sub {
         Sub::Conditions => {
-            for id in [0x92e, 0x92f, 0x933, 0x934, 0x935] {
+            for id in [0x92e, 0x92f] {
                 push(id, K::Combo, false);
             }
         }
@@ -1119,6 +1119,13 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_triggers::Action::SetConditionChoice(index, line) => {
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                if let Some(choice) = m.trigger_draft.choices.get_mut(index) {
+                    choice.select(line);
+                }
+            })
         }
         editor_triggers::Action::SetConditionTrigger(line) => {
             crate::screens::editor_tabsx::select_condition_trigger(form as usize, line)

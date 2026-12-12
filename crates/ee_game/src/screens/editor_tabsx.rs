@@ -524,8 +524,12 @@ pub(crate) fn set_condition_check(form: usize, index: usize, checked: bool) {
     if index >= 3 {
         return;
     }
-    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_checks[index] = checked);
-    refresh_condition_fields(form);
+    crate::screens::editor_form_ffi::update_model(form, |m| {
+        m.trigger_draft.condition_checks[index] = checked;
+        if m.trigger_types.condition == crate::screens::editor_conditions::GAME_ATTRIBUTE {
+            m.trigger_draft.show_game_fields();
+        }
+    });
 }
 
 #[cfg(not(test))]
@@ -534,16 +538,6 @@ pub(crate) fn update_condition_hour(
     change: impl FnOnce(&mut crate::screens::editor_tscreen::ConditionHour),
 ) {
     crate::screens::editor_form_ffi::update_model(form, |m| change(&mut m.trigger_draft.hour));
-    refresh_condition_fields(form);
-}
-
-#[cfg(not(test))]
-fn refresh_condition_fields(form: usize) {
-    use crate::screens::editor_subscreens::EE_SCREENS_SESC_GAME_FIELDS;
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::sets_sub_op(tab, TABSX_SCREEN_CONDITION, EE_SCREENS_SESC_GAME_FIELDS, 0, 0);
-    }
 }
 
 /// Publish the requested scenario type before any hide/show callback re-enters the editor.

@@ -662,8 +662,7 @@ fn control_text(name: &str, index: usize, control: usize) -> String {
 /// The condition's or effect's controls (display modes, labels, combos, sliders).
 pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     let (labels, sliders, checks, radios, combos, scenario, lists) = if condition {
-        let t = x::condition_controls();
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), t.combos.to_vec(), Vec::new(), vec![])
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), vec![])
     } else {
         let t = x::effect_controls();
         (
@@ -714,6 +713,9 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
     if condition {
         let model = x::editor_snapshot();
+        for (i, choice) in model.trigger_draft.choices.iter().enumerate() {
+            out.push(format!("  combo{i} mode={} lines={}", u8::from(choice.visible), choice.lines.len()));
+        }
         let target = &model.trigger_draft.condition_trigger;
         let mode = u8::from(model.trigger_types.condition == 4);
         out.push(format!(
