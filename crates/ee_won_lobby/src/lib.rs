@@ -82,9 +82,6 @@ pub(crate) mod staging;
 pub(crate) mod stagingobj;
 pub mod statusstr;
 mod text_handle;
-// Historical replay of the superseded front-end controls.
-#[cfg(test)]
-pub mod wonfront;
 pub mod wonnet;
 // R6 WON round 34 (the dialog lane)
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
