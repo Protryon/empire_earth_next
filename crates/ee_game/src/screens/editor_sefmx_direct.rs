@@ -670,7 +670,7 @@ pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 
 /// The shared maker's statements answered in Rust (were `ee_screenscpp_sepx` cases: p0 the control or the action, p1
 /// a label, a control or an event; a made object's handle into i0 and i1); None for the C++ host's.
-pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+pub(crate) fn sepx(op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
     match op {
@@ -678,10 +678,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEPX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
         EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
-        EE_SCREENS_SEPX_FONT_HEIGHT => {
-            let font = crate::screens::editor_shells::sepl_font(i[0] as u32);
-            return Some(crate::screens::editor_hosts::font_height(font as *mut c_void) as i32);
-        }
         EE_SCREENS_SEPX_CIV_COUNT => return Some(ee_sim::tech::civ::ee_tech_civ_civilization_count() as i32),
         _ => return None,
     }

@@ -27,7 +27,6 @@ pub const EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: u32 = 208;
 pub const EE_SCREENS_SEPX_PLAYER_CIV_POINTS: u32 = 209;
 pub const EE_SCREENS_SEPX_PLAYER_SET_CIV: u32 = 210;
 pub const EE_SCREENS_SEPX_PLAYER_APPLY_CIV: u32 = 211;
-pub const EE_SCREENS_SEPX_SET_TEXT: u32 = 225;
 /// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
 pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
 pub const EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION: i64 = 30464;
@@ -111,14 +110,6 @@ pub(crate) fn civ_apply(x: &mut Sepx, player: i32, selected: Option<&[u8]>) -> b
     true
 }
 
-pub fn needs_prestep(op: u32) -> bool {
-    op == crate::screens::editor_sepl::EE_SCREENS_SEPX_MAKE_LABEL
-}
-/// Prepare a new control’s text.
-pub fn prestep(x: &mut Sepx, c: &EeScreensSeplCtl) {
-    use crate::screens::editor_direct::sepl_text;
-    st_text(x, EE_SCREENS_SEPX_SET_TEXT, 0, 0, &sepl_text(c.text, c.string, c.number as i32));
-}
 /// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's
 /// game options, player i0's shared line of sight, its computer player's flags (set to i3 != 0, `SetActive` aside)
 /// and citizen percentage (f0); None for the C++'s.

@@ -10,7 +10,7 @@ struct Host;
 
 fn civ_step(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     use crate::screens::{editor_more_direct, editor_sefmx_direct, editor_seunx_direct};
-    editor_sefmx_direct::sepx(op, p, i)
+    editor_sefmx_direct::sepx(op, p)
         .or_else(|| editor_seunx_direct::sepx(op, p, i, f))
         .or_else(|| editor_more_direct::sepx(op, p, i))
         .unwrap_or_default()

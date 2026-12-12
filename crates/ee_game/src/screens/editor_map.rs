@@ -11,9 +11,6 @@ use crate::screens::editor_players::SeplHost;
 
 // ---- the shared maker's additions (`SeplMake`, `ee_screenscpp_sepl`)
 
-/// `EeScreensSeplCtl::flags`: the text white (and transparent) rather than yellow.
-pub const EE_SCREENS_SEPL_FG_WHITE: u32 = 64;
-
 // ---- the tab's host (`ee_screenscpp_semp`)
 
 /// -> the terrain tables' count (`EETerrainTable::GetNumTables`) / whether table i0 is one of the editor's (not

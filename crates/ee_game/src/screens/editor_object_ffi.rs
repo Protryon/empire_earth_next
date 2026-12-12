@@ -162,9 +162,7 @@ pub unsafe fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut Ee
         &mut Host(&actions),
         &mut next,
         crate::screens::editor_form_ffi::building_model(form as usize),
-        crate::screens::editor_hosts::font_height(crate::screens::editor_shells::sepl_font(
-            crate::screens::editor_players::EE_SCREENS_SEPL_FONT_SCREEN,
-        ) as _) as f32,
+        crate::screens::editor_hosts::font_height(crate::gamecpp::globals::get!(gSeplScreenFont) as _) as f32,
     );
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSeObject(o, actions)))

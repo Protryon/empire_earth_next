@@ -11,7 +11,7 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::obj::EeUiOp;
 
 use crate::screens::editor_effects::*;
-use crate::screens::hud_direct::{label_set_text, resource_string};
+use crate::screens::hud_direct::resource_string;
 
 /// `SeetWrite`: the text into the buffer `out` (capacity `cap`, not terminated) -> its whole length.
 ///
@@ -79,56 +79,7 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
     })
 }
 
-// ---------------------------------------------------------------------------------------- the shared maker's host
-
-/// Construct a resource string, a number or both in display order.
-pub fn sepl_text(kind: u32, string_id: u32, number: i32) -> Vec<u8> {
-    use crate::screens::editor_players::*;
-    let s = || string(string_id as i32);
-    match kind {
-        EE_SCREENS_SEPL_TEXT_STRING => s(),
-        EE_SCREENS_SEPL_TEXT_NUMBER => number.to_string().into_bytes(),
-        EE_SCREENS_SEPL_TEXT_STRING_NUMBER => [s(), b" ".to_vec(), number.to_string().into_bytes()].concat(),
-        _ => Vec::new(),
-    }
-}
-
-/// The shared maker's host ops on the toolkit answered in Rust (`ee_screenscpp_sepl`,
-/// `Scenario Editor/EESERBUnitTypes.cpp`): p0 the control, p1 a second handle, i and f as the host's. `None`: the
-/// C++ host's.
-///
-/// # Safety
-/// `p` are the host's arguments for `op` (live controls, the buffers the op names).
-pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_players::*;
-    let c = p[0] as Cpp;
-    Some(match op {
-        EE_SCREENS_SEPL_OP_RECT => {
-            *f = direct::with_fields(c, |r| {
-                [r.mRectangle.left, r.mRectangle.top, r.mRectangle.right, r.mRectangle.bottom]
-            })
-            .unwrap_or([0.0; 4]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_SET_DISPLAY => {
-            direct::control_virtual(c, EeUiOp::SetDisplayMode, i[0] as u32 as isize, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_SEPL_OP_DISPLAY => direct::with_fields(c, |r| r.mDisplayMode).unwrap_or(0) as i32,
-        EE_SCREENS_SEPL_OP_MAX_PLAYERS => crate::gamecpp::records::g_fields().mMaxPlayers as i32,
-        EE_SCREENS_SEPL_OP_LIST_CLEAR => {
-            direct::list_op(c, EeUiOp::ListDeleteAll, 0, 0, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_LABEL_TEXT => {
-            label_set_text(c, &sepl_text(i[0] as u32, i[1] as u32, i[2] as i32));
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The shared maker's host: an op answered in Rust ([`sepl_direct`]), else the C++'s `ee_screenscpp_sepl`.
+/// Shared world and player operations for the scenario editor.
 ///
 /// # Safety
 /// As `ee_screenscpp_sepl`: `p` points at the three handles of the op.
@@ -136,35 +87,28 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
 pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     // SAFETY: the contract (three handles)
     let q = unsafe { [*p as usize, *p.add(1) as usize, *p.add(2) as usize] };
-    // SAFETY: the contract
-    if let Some(r) = unsafe { sepl_direct(op, q, i, f) } {
-        return r;
+    if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_MAX_PLAYERS {
+        return crate::gamecpp::records::g_fields().mMaxPlayers as i32;
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-            if let Some(r) =
-                crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
-            {
-                return r;
-            }
-            if let Some(r) = crate::screens::editor_seplx::lists(op, p, i) {
-                return r;
-            }
-            if let Some(r) = crate::screens::editor_shells::sepx(op, p, i, f) {
-                return r;
-            }
-            if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
-                return r;
-            }
-            crate::screens::editor_more_direct::sepx(op, p, i).unwrap_or(0)
-        };
-        if crate::screens::editor_seplx::needs_prestep(op) {
-            // SAFETY: the maker's statements take its live record in p0
-            let c = unsafe { *(p[0] as *const crate::screens::editor_players::EeScreensSeplCtl) };
-            crate::screens::editor_seplx::prestep(&mut cpp, &c);
+        if let Some(r) =
+            crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
+        {
+            return r;
         }
-        cpp(op, p, i, f)
+        if let Some(r) = crate::screens::editor_seplx::lists(op, p, i) {
+            return r;
+        }
+        if let Some(r) = crate::screens::editor_sefmx_direct::sepx(op, p)
+            .or_else(|| crate::screens::editor_seunx_direct::sepx(op, p, i, f))
+        {
+            return r;
+        }
+        if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
+            return r;
+        }
+        crate::screens::editor_more_direct::sepx(op, p, i).unwrap_or(0)
     };
     if let Some(r) = crate::screens::editor_sepl::compose(&mut x, op, q, i, f) {
         return r;

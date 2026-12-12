@@ -9,9 +9,6 @@ use crate::screens::editor_object::{
 };
 use crate::screens::editor_players::SeplHost;
 
-/// `EeScreensSeplCtl::flags` requests red text on a transparent background.
-pub const EE_SCREENS_SEPL_FG_RED: u32 = 256;
-
 // ---- the screen's host (`ee_screenscpp_sear`)
 
 /// The areas' list operation i0 (`EE_SCREENS_SEOB_SM_*`) on the area i1 (the selection + 2).

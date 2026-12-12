@@ -102,15 +102,6 @@ fn run(fake: &mut Fake, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 
 }
 
 #[test]
-fn sepl_colours_by_the_flags() {
-    use crate::screens::editor_players::EE_SCREENS_SEPL_FG;
-    assert_eq!(sepl_color(0), None);
-    assert_eq!(sepl_color(EE_SCREENS_SEPL_FG), Some([0.996_078_43, 0.968_627_45, 0.125_490_2]));
-    assert_eq!(sepl_color(EE_SCREENS_SEPL_FG | 64 | 256), Some([1.0, 1.0, 1.0]));
-    assert_eq!(sepl_color(256), Some([1.0, 0.0, 0.0]));
-}
-
-#[test]
 fn place_wall_and_gate_call_the_rust_action() {
     let mut fake = Fake::new();
     fake.answers.insert(EE_SCREENS_SEUNX_WALL_TECH, 77);
