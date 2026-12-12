@@ -761,6 +761,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         self.1.trigger_draft.clone()
     }
+    fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
+        self.1.trigger_statement
+    }
     fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
         self.1.trigger_options.clone()
     }
@@ -882,9 +885,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             }
         }
         Sub::Triggers => {
-            for id in [0x9c4, 0x9c5, 0x9c6, 0x9c7, 0x9c8, 0x9c9, 0x9ca, 0x9e4, 0x9e5, 0x9e6, 0x9e7] {
-                push(id, K::Label, matches!(id, 0x9c4 | 0x9c5 | 0x9c9 | 0x9ca));
-            }
             for id in [0x9cc, 0x9cd] {
                 push(id, K::Check, false);
             }
@@ -893,9 +893,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
             }
             for id in [0x9d2, 0x9d3] {
                 push(id, K::Edit, false);
-            }
-            for id in 0x9d8..=0x9df {
-                push(id, K::Button, true);
             }
         }
         Sub::Objects => {
@@ -933,6 +930,9 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::Statement(action) => {
+            crate::screens::editor_tabsx::statement_action(form as usize, action)
+        }
         editor_triggers::Action::SetTriggerFlag(flag, value) => {
             crate::screens::editor_form_ffi::change_trigger_options(|options| *options.flag(flag) = value);
         }

@@ -1,9 +1,5 @@
-//! The scenario editor's trigger tab trigger screen whole in Rust (`EESETSTrigger`, once `EESETSTrigger.cpp`): the
-//! controls it makes (records for the shared maker, `EeScreensSeplCtl`), the two condition and two effect rows it
-//! shows of the selected trigger (their not, delay, combo boxes, and/or operators and remove buttons), the rows'
-//! steps, the store of the controls into the trigger and their load from it, the trigger list's operations. The
-//! controls stay C++ objects; the screen drives them through the shared control ops (`ee_screenscpp_sepl`, below
-//! 100) and its own (`ee_screenscpp_setr`, from 200: the scenario's triggers).
+//! Scenario editor trigger details. Iced draws the trigger options and statement rows.
+//! Each row still uses its original value control and its entry and operator combos.
 //!
 //! A host call can come back into the screen (an operator combo's selection changes the operator): it is only used
 //! through `&self`; the rows' first indexes are `Cell`s.
@@ -12,7 +8,6 @@ use core::cell::Cell;
 
 use crate::screens::editor_object::*;
 use crate::screens::editor_players::*;
-use crate::screens::scenario_editor::{EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_REMOVE};
 
 // ---- the trigger screen's host ops (`ee_screenscpp_setr`)
 
@@ -47,8 +42,6 @@ pub const EE_SCREENS_SETR_OP_NEW_EVENT: u32 = 215;
 pub const EE_SCREENS_SETR_OP_RELEASE_EVENT: u32 = 216;
 /// The combo box p0's selection-changed event set to p1 (none: NULL).
 pub const EE_SCREENS_SETR_OP_SET_EVENT: u32 = 217;
-/// The remove button p0's text: "Del" and the label p1's first line, in `gU531934`.
-pub const EE_SCREENS_SETR_OP_REMOVE_TEXT: u32 = 218;
 /// The operator combo box p0's text label set to "End".
 pub const EE_SCREENS_SETR_OP_END_TEXT: u32 = 219;
 
@@ -80,12 +73,9 @@ pub const EE_SCREENS_SETR_IDS_SECONDS: u32 = 30379;
 pub const EE_SCREENS_SETR_IDS_IF: u32 = 30386;
 pub const EE_SCREENS_SETR_IDS_INCLUDE_IN_CINEMATIC: u32 = 31701;
 
-const IDS_THEN: u32 = EE_SCREENS_SETR_IDS_IF + 1;
-const IDS_NOT: u32 = EE_SCREENS_SETR_IDS_IF + 2;
-const IDS_DELAY: u32 = EE_SCREENS_SETR_IDS_IF + 3;
 const IDS_AND: u32 = EE_SCREENS_SETR_IDS_IF + 4;
 const IDS_OR: u32 = EE_SCREENS_SETR_IDS_IF + 5;
-const IDS_TRIGGER_STATEMENT: u32 = EE_SCREENS_SETR_IDS_IF + 6;
+
 /// The control ids the events tell apart: the operators, the remove buttons.
 pub const EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR: u32 = 0x9d0;
 pub const EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR: u32 = 0x9d1;
@@ -102,16 +92,49 @@ const GROUP: u32 = 9;
 const SCREEN_CONDITION: i32 = 1;
 const SCREEN_EFFECT: i32 = 2;
 
-/// One condition or effect row: its not box (conditions) or delay box (effects), entry combo, operator combo,
-/// remove button, its "not" (conditions) or "Delay" (effects) header and its "Condition n" or "Effect n" label.
+/// A condition row's negation or an effect's delay, plus the entry and operator combos.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TriggerRow {
     pub value: usize,
     pub combo: usize,
     pub operator: usize,
-    pub remove: usize,
-    pub header: usize,
-    pub label: usize,
+}
+
+/// At most two consecutive clauses are shown for each side of a statement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClauseWindow {
+    pub first: u32,
+    pub count: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TriggerStatement {
+    pub conditions: ClauseWindow,
+    pub effects: ClauseWindow,
+}
+
+/// A button on the trigger statement. Both the scripted editor and iced use these commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatementAction {
+    Remove(u32),
+    Step(u32),
+}
+
+impl StatementAction {
+    pub fn from_control(id: u32) -> Option<Self> {
+        match id {
+            EE_SCREENS_SETR_REMOVE_FIRST_CONDITION..=EE_SCREENS_SETR_REMOVE_SECOND_EFFECT => Some(Self::Remove(id)),
+            0x9dc..=0x9df => Some(Self::Step(id - 0x9dc)),
+            _ => None,
+        }
+    }
+
+    pub fn command(self) -> (u32, u32) {
+        match self {
+            Self::Remove(id) => (EE_SCREENS_SETR_REMOVE_ENTRY, id),
+            Self::Step(direction) => (EE_SCREENS_SETR_STEP, direction),
+        }
+    }
 }
 
 /// Trigger-level choices, shared with iced and the scripted editor. The duration remains
@@ -152,36 +175,15 @@ impl TriggerOptions {
 /// The trigger screen (`EESETSTrigger`).
 #[derive(Debug, Default)]
 pub struct Trigger {
-    pub if_label: usize,
-    pub then_label: usize,
-    pub statement_label: usize,
     model: crate::screens::editor_form::SharedEditorModel,
     /// the first and second condition rows, the first and second effect rows
     pub conditions: [TriggerRow; 2],
     pub effects: [TriggerRow; 2],
-    pub prev_conditions: usize,
-    pub next_conditions: usize,
-    pub prev_effects: usize,
-    pub next_effects: usize,
     /// the operator combo boxes' event
     pub operator_event: usize,
     /// the first condition and effect the rows show
     pub first_condition: Cell<i32>,
     pub first_effect: Cell<i32>,
-}
-
-/// A yellow label of the trigger screen, 20 pixels high.
-fn label(id: u32, string: u32, x: f32, y: f32, w: f32, center: bool) -> EeScreensSeplCtl {
-    let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 20.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG)
-        .bg(YELLOW_BG)
-        .group(GROUP);
-    if center {
-        c.align(EE_SCREENS_SEPL_ALIGN_CENTER)
-    } else {
-        c
-    }
 }
 
 fn trigger_get<H: SeplHost + ?Sized>(h: &mut H, t: u32, what: i32) -> i32 {
@@ -214,20 +216,7 @@ impl Trigger {
     ) -> Trigger {
         let mut t = Trigger { model, ..Trigger::default() };
         let mut m = Maker { h, form, index: *index };
-        t.if_label = m.make(label(0x9c4, EE_SCREENS_SETR_IDS_IF, 3.0, 664.0, 40.0, false));
-        t.then_label = m.make(label(0x9c5, IDS_THEN, 3.0, 711.0, 40.0, false));
-        t.statement_label = m.make(label(0x9c6, IDS_TRIGGER_STATEMENT, 0.0, 616.0, 150.0, false));
-        t.effects[0].header = m.make(label(0x9c7, IDS_DELAY, 45.0, 689.0, 45.0, false));
-        t.effects[1].header = m.make(label(0x9c8, IDS_DELAY, 353.0, 689.0, 45.0, false));
-        t.conditions[0].header = m.make(label(0x9c9, IDS_NOT, 45.0, 641.0, 45.0, true));
-        t.conditions[1].header = m.make(label(0x9ca, IDS_NOT, 353.0, 641.0, 45.0, true));
-        m.index += 1; // the seconds label now belongs to iced
-                      // the four row labels: made with the last text ("seconds"), set by Load
-        let s = EE_SCREENS_SETR_IDS_SECONDS;
-        t.conditions[0].label = m.make(label(0x9e4, s, 103.0, 641.0, 200.0, true));
-        t.conditions[1].label = m.make(label(0x9e5, s, 411.0, 641.0, 200.0, true));
-        t.effects[0].label = m.make(label(0x9e6, s, 103.0, 689.0, 200.0, true));
-        t.effects[1].label = m.make(label(0x9e7, s, 411.0, 689.0, 200.0, true));
+        m.index += 12; // statement and row labels
         for (k, x) in [56.0, 364.0].into_iter().enumerate() {
             let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_CHECK, 0x9cc + k as u32, x, 664.0, 22.0, 20.0).group(GROUP);
             t.conditions[k].value = m.make(c);
@@ -267,47 +256,7 @@ impl Trigger {
         t.effects[1].combo = m.make(entry_combo(0x9d5, 400.0, 711.0, SCREEN_EFFECT));
         t.effects[0].operator = make_operator(&mut m, operator_combo(0x9d6, 294.0, 711.0));
         t.effects[1].operator = make_operator(&mut m, operator_combo(0x9d7, 602.0, 711.0));
-        // the remove buttons, each right of the one before ("Remove", the last "--------------")
-        let mut x = 180.0f32;
-        for k in 0..4u32 {
-            let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_BUTTON, 0x9d8 + k, x, 616.0, 115.0, 20.0)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([2, 0, 0, 0]);
-            let c = if k < 3 {
-                c.string(EE_SCREENS_SETR_IDS_SE_REMOVE)
-            } else {
-                c.text(EE_SCREENS_SEPL_TEXT_CHAR, 0, b'-' as i32 | 14 << 8)
-            };
-            let b = m.make(c);
-            screen_event(m.h, b, EE_SCREENS_SE_TRIGGER_REMOVE, EE_SCREENS_SEPL_ON_BUTTON_UP);
-            match k {
-                0 => t.conditions[0].remove = b,
-                1 => t.conditions[1].remove = b,
-                2 => t.effects[0].remove = b,
-                _ => t.effects[1].remove = b,
-            }
-            x = rect(m.h, b)[2] + 2.0;
-        }
-        // the rows' steps: arrows left of the rows and at the second condition operator's right end
-        let right = rect(m.h, t.conditions[1].operator)[2] - 20.0;
-        for (k, (x, y, r)) in
-            [(3.0, 641.0, 0), (right, 641.0, 1), (3.0, 689.0, 0), (right, 689.0, 1)].into_iter().enumerate()
-        {
-            let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_ARROW, 0x9dc + k as u32, x, y, 20.0, 20.0)
-                .group(GROUP)
-                .extra([r, 0, 0, 0]);
-            let b = m.make(c);
-            screen_event(m.h, b, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SEPL_ON_BUTTON_UP);
-            match k {
-                0 => t.prev_conditions = b,
-                1 => t.next_conditions = b,
-                2 => t.prev_effects = b,
-                _ => t.next_effects = b,
-            }
-        }
-        *index = m.index + 5; // keep the indices of later pages stable
+        *index = m.index + 13; // remove, navigation and option controls
         let mut p = [0usize; 3];
         let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
         p[0] = &mut t.operator_event as *mut usize as usize;
@@ -319,13 +268,6 @@ impl Trigger {
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         let (c, e) = (&self.conditions, &self.effects);
         for x in [
-            self.if_label,
-            self.then_label,
-            self.statement_label,
-            e[0].header,
-            e[1].header,
-            c[0].header,
-            c[1].header,
             c[0].value,
             c[1].value,
             c[0].combo,
@@ -338,18 +280,6 @@ impl Trigger {
             e[1].combo,
             e[0].operator,
             e[1].operator,
-            c[0].remove,
-            c[1].remove,
-            e[0].remove,
-            e[1].remove,
-            self.prev_conditions,
-            self.next_conditions,
-            self.prev_effects,
-            self.next_effects,
-            c[0].label,
-            c[1].label,
-            e[0].label,
-            e[1].label,
         ] {
             delete(h, x);
         }
@@ -369,7 +299,7 @@ impl Trigger {
     /// `UpdateSecondConditionRow` / `UpdateSecondEffectRow`: the second row hidden for a single entry.
     pub fn update_second_row<H: SeplHost + ?Sized>(&self, h: &mut H, effect: bool, single: bool) {
         let r = if effect { &self.effects } else { &self.conditions };
-        for c in [r[1].header, r[1].value, r[1].combo, r[1].operator, r[1].remove, r[1].label] {
+        for c in [r[1].value, r[1].combo, r[1].operator] {
             display(h, c, !single);
         }
     }
@@ -528,36 +458,12 @@ impl Trigger {
         if !single {
             self.load_row(h, t, true, &self.effects[1], fe + 1);
         }
-        display(h, self.prev_conditions, fc != 0);
-        display(h, self.prev_effects, fe != 0);
-        display(h, self.next_conditions, fc < conditions.wrapping_sub(2) as i32);
-        display(h, self.next_effects, fe < effects.wrapping_sub(2) as i32);
+        self.model.lock().trigger_statement = Some(TriggerStatement {
+            conditions: ClauseWindow { first: fc as u32, count: conditions },
+            effects: ClauseWindow { first: fe as u32, count: effects },
+        });
         self.load_row(h, t, false, &self.conditions[0], fc);
         self.load_row(h, t, true, &self.effects[0], fe);
-        for (rows, string, first) in
-            [(&self.conditions, EE_SCREENS_SETR_IDS_CONDITION, fc), (&self.effects, EE_SCREENS_SETR_IDS_EFFECT, fe)]
-        {
-            for (k, row) in rows.iter().enumerate() {
-                let p = [row.label, 0, 0];
-                call(
-                    h,
-                    EE_SCREENS_SEPL_OP_LABEL_TEXT,
-                    p,
-                    [EE_SCREENS_SEPL_TEXT_STRING_NUMBER as i32, string as i32, first + k as i32, 0],
-                );
-            }
-        }
-        for (rows, first, count) in [(&self.conditions, fc, conditions), (&self.effects, fe, effects)] {
-            if first == 0 && count == 1 {
-                display(h, rows[0].remove, false);
-            } else {
-                call(h, EE_SCREENS_SETR_OP_REMOVE_TEXT, [rows[0].remove, rows[0].label, 0], [0; 4]);
-                display(h, rows[0].remove, true);
-            }
-        }
-        for rows in [&self.conditions, &self.effects] {
-            call(h, EE_SCREENS_SETR_OP_REMOVE_TEXT, [rows[1].remove, rows[1].label, 0], [0; 4]);
-        }
     }
 
     /// One row from the trigger's condition or effect `k`: its not or delay, its entry, its operator.
@@ -808,31 +714,18 @@ mod tests {
     #[test]
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, t, index) = made();
-        assert_eq!(h.made.len(), 31);
+        assert_eq!(h.made.len(), 12);
         assert_eq!(index, 114 + 37);
         let ids: Vec<u32> = h.made.iter().map(|c| c.id).collect();
-        let mut want: Vec<u32> = (0x9c4..=0x9ca).collect();
-        want.extend(0x9e4..=0x9e7);
-        want.extend(0x9cc..=0x9df);
-        assert_eq!(ids, want);
+        assert_eq!(ids, (0x9cc..=0x9d7).collect::<Vec<_>>());
         for (k, c) in h.made.iter().enumerate() {
-            assert_eq!(c.index, 114 + k as u32 + (k >= 7) as u32);
+            assert_eq!(c.index, 126 + k as u32);
             assert_eq!(c.groups, 1 << 9);
         }
-        // the remove buttons each 2 right of the one before; the last "--------------"
-        let x: Vec<f32> = (0x9d8..=0x9db).map(|id| h.made.iter().find(|c| c.id == id).unwrap().x).collect();
-        assert_eq!(x, vec![180.0, 296.0, 412.0, 528.0]);
-        let last = h.made.iter().find(|c| c.id == 0x9db).unwrap();
-        assert_eq!((last.text, last.number), (EE_SCREENS_SEPL_TEXT_CHAR, b'-' as i32 | 14 << 8));
-        // the next arrows at the second condition operator's right end less 20
-        let next = h.made.iter().find(|c| c.id == 0x9dd).unwrap();
-        assert_eq!(next.x, 602.0 + 55.0 - 1.0 - 20.0);
         // each operator combo given "And" and "Or"
         let appends = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_COMBO_APPEND).count();
         assert_eq!(appends, 8);
         assert_eq!(t.operator_event, 5000);
-        assert_eq!(t.conditions[0].header, 6);
-        assert_eq!(t.effects[0].header, 4);
     }
 
     #[test]
@@ -860,9 +753,9 @@ mod tests {
         // a single effect: its second row hidden; the arrows hidden at the start
         assert_eq!(h.mode[&t.effects[1].combo], EE_SCREENS_SEPL_HIDDEN);
         assert_eq!(h.mode[&t.conditions[1].combo], EE_SCREENS_SEPL_SHOWN);
-        assert_eq!(h.mode[&t.prev_conditions], EE_SCREENS_SEPL_HIDDEN);
-        assert_eq!(h.mode[&t.next_conditions], EE_SCREENS_SEPL_HIDDEN);
-        assert_eq!(h.mode[&t.effects[0].remove], EE_SCREENS_SEPL_HIDDEN);
+        let statement = t.model.lock().trigger_statement.unwrap();
+        assert_eq!(statement.conditions, ClauseWindow { first: 0, count: 2 });
+        assert_eq!(statement.effects, ClauseWindow { first: 0, count: 1 });
         assert_eq!(h.event[&t.conditions[0].operator], 5000);
         // the person's edits stored; the operator events detached
         h.sel.insert(t.conditions[1].combo, 9);
@@ -889,7 +782,7 @@ mod tests {
         assert_eq!(h.entries[0].len(), 3);
         assert_eq!(h.entries[0][1][2], 2);
         assert_eq!(t.first_condition.get(), 1);
-        assert_eq!(h.mode[&t.prev_conditions], EE_SCREENS_SEPL_SHOWN);
+        assert_eq!(t.model.lock().trigger_statement.unwrap().conditions, ClauseWindow { first: 1, count: 3 });
         t.remove_entry(&mut h, 0, EE_SCREENS_SETR_REMOVE_SECOND_CONDITION);
         assert_eq!(h.entries[0].len(), 2);
         assert_eq!(t.first_condition.get(), 0);
@@ -906,10 +799,10 @@ mod tests {
         t.destroy(&mut h);
         let mut deleted: Vec<usize> =
             h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 31);
+        assert_eq!(deleted.len(), 12);
         deleted.sort();
         deleted.dedup();
-        assert_eq!(deleted.len(), 31);
+        assert_eq!(deleted.len(), 12);
         assert_eq!(h.log.last().unwrap(), &(EE_SCREENS_SETR_OP_RELEASE_EVENT, [5000, 0, 0], [0; 4]));
     }
 }

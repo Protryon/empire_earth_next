@@ -984,6 +984,15 @@ pub fn step(w: &[String]) -> Step {
             x::deref(a);
         }),
         "fire" => Box::new(|_: &mut Vec<String>| {
+            let id = match w1.strip_prefix('%').map(strtoul_0) {
+                Some(index @ 138..=145) => 0x9d8 + index - 138,
+                _ => strtoul_0(w1),
+            };
+            if let Some(action) = crate::screens::editor_trigger::StatementAction::from_control(id) {
+                let (what, arg) = action.command();
+                x::ee_screens_sets_sub_op(x::trigger_tab(), 0, what, arg, 0);
+                return;
+            }
             if strtoul_0(w1) == 0x89a {
                 #[cfg(not(test))]
                 {
