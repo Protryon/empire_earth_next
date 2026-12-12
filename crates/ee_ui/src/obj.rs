@@ -562,8 +562,10 @@ pub enum EeUiOp {
     /// The manager's `AddDirtyRectangle(f, this)`.
     FormManagerAddDirty = 278,
     /// The manager's `StopMusic()`.
+    #[cfg(test)]
     FormMusicStop = 279,
     /// The manager's `StartMusic(UWideString((const char*)a))` (the goldens trace the bytes' hash).
+    #[cfg(test)]
     FormMusicStart = 280,
     /// The manager's `CreateFormEvent(a)` -> the event.
     #[cfg(test)]
@@ -699,16 +701,22 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrVirtUpdateMouse = 441,
     /// The sound manager's `Stop(instance a, false)`.
+    #[cfg(test)]
     MgrSoundStop = 442,
     /// The sound manager's `Unload(a)`.
+    #[cfg(test)]
     MgrSoundUnload = 443,
     /// The sound manager's `Load(name a, 0, 1)` -> the id (-1: failed).
+    #[cfg(test)]
     MgrSoundLoad = 444,
     /// The sound manager's `PlayAndReturnReferencedNode(a, f[0], 0, 1, true, NULL)` -> the instance.
+    #[cfg(test)]
     MgrSoundPlay = 445,
     /// The sound manager's `SetSoundParameters(instance a, f[0], 0, 1)`.
+    #[cfg(test)]
     MgrSoundParameters = 446,
     /// Sound instance `a`'s `Reference()` (`b` 0) or `Dereference()` (1).
+    #[cfg(test)]
     MgrInstanceRef = 447,
 
     // ---- UIControlsTable (R6 ui round 18, tableobj.rs): `d` is the manager where the op needs one

@@ -1371,6 +1371,7 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         drop_form((*m).fields.mScenarioEditorForm);
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
         if let Some(rust) = (*m).rust.take() {
+            ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
             ee_ui_manager_destroy(&rust);
         }
         drop(Box::from_raw(m));

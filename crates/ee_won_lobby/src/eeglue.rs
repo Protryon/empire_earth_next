@@ -406,9 +406,9 @@ pub enum EeWonEeGlueOp {
     /// `gEELobbyRootWindow = NULL`.
     #[cfg(test)]
     RootClear,
-    /// `gUIManager != NULL`.
-    HasUiManager = 356,
-    /// `gUIManager->SetMusicVolume(gGamePreferences.GetSettings().GetMusicVolume())`.
+    /// Menu music is available when the sound manager is live.
+    HasSoundManager = 356,
+    /// Restore the configured volume when leaving the lobby.
     MusicVolumeRestore,
     // R6 WONLobby round 30: the statements of the network game functions (eegamefn.rs)
     /// `sEELobbyHostMe = EEGameOptionsPlayer()` (EELobbyHostGame's player).

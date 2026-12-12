@@ -2968,13 +2968,9 @@ pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
 }
 
 /// `EEUIManager::SetMusicVolume(!mMusicEnabled ? 0.0f : mMusicVolume)`.
-pub(crate) fn um_music(call: *mut c_void) {
-    // SAFETY: live EEUIManagerCall
-    let mgr = unsafe { (*(call as *const EeScreensManagerCallObjects)).mManager };
+pub(crate) fn um_music(_call: *mut c_void) {
     let s = r::settings();
-    let vol = if !s.mMusicEnabled { 0.0 } else { s.mMusicVolume };
-    let mut f = [vol, 0.0, 0.0, 0.0];
-    direct::manager_call_f(mgr, M::SetMusicVolume, 0, 0, 0, &mut f);
+    super::scr_direct::rc_ui_music_volume(if s.mMusicEnabled { s.mMusicVolume } else { 0.0 });
 }
 
 /// `UMG(manager)->LoadDatabase(gDataPath, UString())`.

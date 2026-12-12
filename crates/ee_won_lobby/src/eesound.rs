@@ -6,7 +6,7 @@
 //!
 //! Since R6 WON GUI round 41 the C++ classes are gone: a lobby sound is ee_won_core's Sound with one of
 //! these as its hook (the music made by `ee_won_eesound_music`, the effects by the decoder `install_decoder`
-//! installs). Every call on the game's UI manager or sound manager is one op of the host
+//! installs). Every call on the game's sound manager is one op of the host
 //! (`WONLobby/EELobbyGlueHost.cpp` registers it with `ee_won_eesound_register`; the drivers pass theirs to
 //! `ee_won_eesound_new`).
 
@@ -25,11 +25,9 @@ pub enum EeWonEeSoundKind {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonEeSoundOp {
-    /// `gUIManager != NULL` (0 or 1).
-    HasUiManager = 1,
-    /// `gUIManager->SetMusicVolume(gGamePreferences.mSettings.GetMusicVolume())`.
-    MusicVolumeOn,
-    /// `gUIManager->SetMusicVolume(0.0f)`.
+    /// Restore the configured music volume.
+    MusicVolumeOn = 2,
+    /// Silence menu music.
     MusicVolumeOff,
     /// `gSoundManager != NULL` (0 or 1).
     HasSoundManager,
@@ -92,7 +90,7 @@ impl EeWonEeSound {
     fn play(&self) {
         match self.kind {
             EeWonEeSoundKind::Music => {
-                if self.op(EeWonEeSoundOp::HasUiManager, 0) != 0 {
+                if self.op(EeWonEeSoundOp::HasSoundManager, 0) != 0 {
                     self.op(EeWonEeSoundOp::MusicVolumeOn, 0);
                 }
             }
@@ -108,7 +106,7 @@ impl EeWonEeSound {
     fn stop(&self) {
         match self.kind {
             EeWonEeSoundKind::Music => {
-                if self.op(EeWonEeSoundOp::HasUiManager, 0) != 0 {
+                if self.op(EeWonEeSoundOp::HasSoundManager, 0) != 0 {
                     self.op(EeWonEeSoundOp::MusicVolumeOff, 0);
                 }
             }

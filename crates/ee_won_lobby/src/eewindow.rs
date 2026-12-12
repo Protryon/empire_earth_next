@@ -195,7 +195,7 @@ impl EeWonEeGlue {
         }
         // port: closing the lobby's windows shows the system pointer; the game draws its own
         self.op1(Op::CursorShow, 0);
-        if self.op1(Op::HasUiManager, 0) != 0 {
+        if self.op1(Op::HasSoundManager, 0) != 0 {
             self.op1(Op::MusicVolumeRestore, 0);
         }
     }

@@ -123,11 +123,6 @@ tables! {
         BitmapRelease => x chains::ref_release_a,
         FormLockEnter => x own::lock_enter,
         FormLockLeave => x own::lock_leave,
-        MgrSoundStop => x crate::lle_cpp::gecalls::mgr_sound_stop,
-        MgrSoundUnload => x crate::lle_cpp::gecalls::mgr_sound_unload,
-        MgrSoundLoad => x crate::lle_cpp::gecalls::mgr_sound_load,
-        MgrSoundPlay => x crate::lle_cpp::gecalls::mgr_sound_play,
-        MgrSoundParameters => x crate::lle_cpp::gecalls::mgr_sound_parameters,
     }
     /// the events' calls out (the virtuals on the record, the events file's reads)
     event {
@@ -237,8 +232,6 @@ tables! {
         FormWindowHeight => x crate::lle_cpp::gecalls::form_window_height,
         FormManagerProcessEvents => x chains::form_manager_process_events,
         FormManagerAddDirty => x chains::form_manager_add_dirty,
-        FormMusicStop => x chains::form_music_stop,
-        FormMusicStart => x crate::lle_cpp::gecalls::form_music_start,
         FormNow => x own::now,
         FormLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,

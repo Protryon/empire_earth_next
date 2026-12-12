@@ -63,7 +63,7 @@ struct World {
 }
 
 fn node(i: Instance) -> i64 {
-    if i.is_null() {
+    if i == 0 {
         -1
     } else {
         i as i64 - 1
@@ -72,7 +72,7 @@ fn node(i: Instance) -> i64 {
 
 impl World {
     fn dump(&mut self) {
-        let refs = if self.instance.is_null() { 0 } else { self.sound.nodes[node(self.instance) as usize] };
+        let refs = if self.instance == 0 { 0 } else { self.sound.nodes[node(self.instance) as usize] };
         let line = format!(
             "  state volume {} name [{}] id {} start {} stop {} instance {} refs {} open {} draw {}",
             h(self.volume),
@@ -160,12 +160,12 @@ impl MusicHost for World {
     fn play(&mut self, id: i32, volume: f32) -> Instance {
         if self.sound.play_fails || self.sound.nodes.len() == 64 {
             self.log.push(format!("  play {id} {} = none", h(volume)));
-            return core::ptr::null_mut();
+            return 0;
         }
         self.sound.nodes.push(100);
         let n = self.sound.nodes.len();
         self.log.push(format!("  play {id} {} = {}", h(volume), n - 1));
-        n as Instance
+        n
     }
     fn set_parameters(&mut self, i: Instance, volume: f32) {
         self.log.push(format!("  params {} {}", node(i), h(volume)));
@@ -271,7 +271,7 @@ fn replays_the_cpp_music_and_ime() {
                 id: -1,
                 start: false,
                 stop: false,
-                instance: core::ptr::null_mut(),
+                instance: 0,
                 forms: Vec::new(),
                 visible: Vec::new(),
                 window,
@@ -323,7 +323,7 @@ fn replays_the_cpp_music_and_ime() {
             "remove-stop" => remove_and_stop_sound_instance(w),
             "instance" => {
                 let k: i64 = t[1].parse().unwrap();
-                set_sound_instance(w, if k < 0 { core::ptr::null_mut() } else { (k + 1) as Instance });
+                set_sound_instance(w, if k < 0 { 0 } else { (k + 1) as Instance });
             }
             "result" => {
                 ime_form_call(w, ImeCall::AddResult);
