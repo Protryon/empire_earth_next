@@ -1366,7 +1366,8 @@ fn blink_rates_and_face_opacity_follow_the_hud_table() {
         assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, index));
         assert_eq!(screen.assets.db.blink_rates.get(&index), Some(&rate));
         let mut ctl = LiveControl { index, blink_start: Some(100), ..Default::default() };
-        for (offset, expected) in [(0, 0.0), (rate / 2, 0.707107), (rate, 1.0), (rate * 2, 0.0)] {
+        for (offset, expected) in [(0, 0.0), (rate / 2, std::f32::consts::FRAC_1_SQRT_2), (rate, 1.0), (rate * 2, 0.0)]
+        {
             screen.now_ms = 100 + offset;
             assert!((screen.button_opacity(&ctl) - expected).abs() < 1e-5);
         }
