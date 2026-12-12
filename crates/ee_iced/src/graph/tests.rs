@@ -199,26 +199,20 @@ impl GraphHost for Host<'_> {
         self.w.out.push(format!("  border {} t {} -> {}", rect_text(&rect), thickness, r));
         r
     }
-    fn draw_text(&mut self, which: u32) -> i32 {
+    fn draw_text(&mut self, label: GraphText) -> i32 {
         let l = self.w.layout;
-        match which {
-            0 => {
-                let t = self.w.copied_texts[0].clone();
-                self.w.label(&t, l.title.top_left(), l.title)
-            }
-            1 => {
-                let t = self.w.copied_texts[1].clone();
-                self.w.label(&t, l.x_axis.top_left(), l.x_axis)
-            }
-            2 => {
-                let t = self.w.copied_texts[2].clone();
-                self.w.label(&t, l.y_axis.top_left(), l.y_axis)
-            }
-            _ => {
-                let (rect, div, zoom, range) = (self.w.copied_rect, self.w.divisions, self.w.copied_zoom, self.w.range);
-                draw_grid_text(self, rect, div, zoom, range)
-            }
-        }
+        let (index, rect) = match label {
+            GraphText::Title => (0, l.title),
+            GraphText::XAxis => (1, l.x_axis),
+            GraphText::YAxis => (2, l.y_axis),
+        };
+        let text = self.w.copied_texts[index].clone();
+        self.w.label(&text, rect.top_left(), rect)
+    }
+
+    fn draw_grid_text(&mut self) -> i32 {
+        let (rect, div, zoom, range) = (self.w.copied_rect, self.w.divisions, self.w.copied_zoom, self.w.range);
+        draw_grid_text(self, rect, div, zoom, range)
     }
 }
 
