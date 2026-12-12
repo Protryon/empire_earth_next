@@ -8,7 +8,6 @@ use core::mem::offset_of;
 use core::ptr::{self, addr_of_mut};
 
 use super::world_form::{self, FormSpec, Slot};
-use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use crate::screens::uit_direct::Rec;
 
@@ -27,11 +26,10 @@ pub(crate) struct RustScenarioEditorForm {
     pub civ: ee_sim::units::player_civ::EeGameCivFields,
 }
 
-/// `UIManager` / `EEUIManager`: `EeScreensUiManagerFields` + `mRust: Option<ManagerRef>`.
+/// Game-owned manager fields used by the UI thread.
 #[repr(C)]
 pub(crate) struct RustUiManager {
     pub fields: crate::screens::ui_objects::EeScreensUiManagerFields,
-    pub rust: Option<ManagerRef>,
 }
 
 /// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
@@ -114,6 +112,7 @@ pub(crate) fn uim_capture_delete(capture: usize) {
 pub(crate) unsafe fn drop_form(form: *mut c_void) {
     let Some(state) = world_form::get(form) else { return };
     super::list_kinds::form_member(form, Slot::Destroy);
+    super::world_stack::forget(form);
     world_form::unregister(form);
     // SAFETY: only these constructors register a world form, each with its own ID.
     unsafe {
@@ -174,11 +173,10 @@ pub(crate) fn um_delete_editor(manager: usize) {
 /// Allocate the UI manager and register it before the first form opens.
 pub(crate) fn ui_manager_new() -> *mut c_void {
     // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
-    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
+    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed() } }));
     // SAFETY: the newly allocated manager is live until ui_manager_delete.
     unsafe {
-        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui::lle_hosts::dispatch::<true>), world_form::window_size);
-        (*mgr).rust = Some(rust);
+        super::world_stack::reset();
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
     mgr.cast()
@@ -197,12 +195,11 @@ pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
         let m = mgr as *mut RustUiManager;
         drop_form((*m).fields.mScenarioEditorForm);
         crate::screens::ui_objects::ee_screens_ui_manager_fields_drop(&mut *addr_of_mut!((*m).fields));
-        if let Some(rust) = (*m).rust.take() {
-            ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
-            ee_ui_manager_free(&rust);
-            // World forms release their private copies before the shared database bindings.
-            crate::screens::hotkeyobj::delete_all();
-        }
+        ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
+        drop_form(world_form::by_id(crate::iced_ui::FORM_MAIN_GAME));
+        super::world_stack::reset();
+        // World forms release their private copies before the shared database bindings.
+        crate::screens::hotkeyobj::delete_all();
         drop(Box::from_raw(m));
     }
 }

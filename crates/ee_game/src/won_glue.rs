@@ -1173,15 +1173,15 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             // Menu music and frame synchronization.
             Op::HasSoundManager => have!(gSoundManager) as isize,
             Op::RedrawAll => {
-                ee_base::plat_ui::frame::request_redraw();
+                crate::frame::request_redraw();
                 0
             }
             Op::UiLockCopy => {
-                ee_base::plat_ui::frame::enter();
+                crate::frame::enter();
                 0
             }
             Op::UiUnlockCopy => {
-                ee_base::plat_ui::frame::leave();
+                crate::frame::leave();
                 0
             }
             Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),

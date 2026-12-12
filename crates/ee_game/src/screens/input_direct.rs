@@ -117,8 +117,9 @@ pub(crate) fn mf_mouse_position(x: f32, y: f32) {
 pub(crate) fn manager_update_ui() {
     use super::ui_helpers::WorldInput::{Keyboard, Mouse};
     use super::world_stack;
+    use crate::frame::FrameGuard;
     use ee_base::input::ffi::{ee_input_keyboard_should_update, ee_input_mouse_should_update};
-    use ee_base::plat_ui::{frame::FrameGuard, rect::UiPoint};
+    use ee_base::plat_ui::rect::UiPoint;
 
     if super::ui_objects::manager().is_some() {
         let p = msg_direct::mouse_position();

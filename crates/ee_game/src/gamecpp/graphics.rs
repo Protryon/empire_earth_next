@@ -89,7 +89,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let g = g as P;
     let mode = lock_mode(g);
     if mode == 0 || mode == 1 {
-        ee_base::plat_ui::frame::enter();
+        crate::frame::enter();
         super::world_read_lock(true);
     } else {
         super::world_write_lock(true);
@@ -101,7 +101,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let mode = lock_mode(g);
     if mode == 0 {
         super::world_read_lock(false);
-        ee_base::plat_ui::frame::leave();
+        crate::frame::leave();
     } else if mode == 2 {
         super::world_write_lock(false);
     }
@@ -114,7 +114,7 @@ pub fn ee_gamecpp_gfx_frame_done(g: *mut c_void) {
     let mode = lock_mode(g);
     if mode == 1 {
         super::world_read_lock(false);
-        ee_base::plat_ui::frame::leave();
+        crate::frame::leave();
     } else if mode == 3 {
         super::world_write_lock(false);
     }
@@ -143,7 +143,7 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
         0x504 => {
             super::render_object::ee_gamecpp_ro_release_scene();
         }
-        0x50b => ee_base::plat_ui::frame::request_redraw(),
+        0x50b => crate::frame::request_redraw(),
         0x505 => ee_gamecpp_gfx_screenshot(g as *mut c_void, p1 as *mut c_void),
         0x501 => {}
         _ => {
@@ -185,7 +185,7 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
             ee_base::plat_core::time::PlatSleep(1);
         }
         super::world_write_lock(true);
-        ee_base::plat_ui::frame::request_redraw();
+        crate::frame::request_redraw();
         post(g, 0x50b);
         post(g, 0x50b);
         mouse_frame(true);

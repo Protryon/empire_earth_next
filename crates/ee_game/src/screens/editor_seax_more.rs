@@ -157,11 +157,11 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
             0
         }
         EE_SCREENS_SEAX_UI_UNLOCK => {
-            ee_base::plat_ui::frame::leave();
+            crate::frame::leave();
             0
         }
         EE_SCREENS_SEAX_UI_LOCK => {
-            ee_base::plat_ui::frame::enter();
+            crate::frame::enter();
             0
         }
         // ---- the elevation file's spec

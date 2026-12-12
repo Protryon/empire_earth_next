@@ -54,7 +54,7 @@ pub fn ee_screens_ui_member(ui: *mut c_void, which: u32, a: i64, b: i64, c: i64)
 
 /// Refresh the active game's waiting status under the UI frame lock.
 pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool) {
-    let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+    let _frame = crate::frame::FrameGuard::hold();
     let current = super::world_stack::current_form_ptr();
     let main_game = !current.is_null() && current == super::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
     let lobby = !main_game && crate::iced_ui::nav_top_form() == Some(crate::iced_ui::FORM_RANDOM_MAP);

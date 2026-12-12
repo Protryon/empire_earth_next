@@ -90,7 +90,7 @@ pub extern "C" fn EETestCommsRefresh() {
         if crate::screens::ui_objects::manager().is_none() {
             return;
         }
-        let Some(_frame) = ee_base::plat_ui::frame::FrameGuard::try_hold() else { return };
+        let Some(_frame) = crate::frame::FrameGuard::try_hold() else { return };
         let communications = get!(gCommunications) as *const u8;
         let fields = (!communications.is_null()).then(|| {
             let comms: EeNetComms = *crate::gamecpp::records::at_head_mut(communications as usize, 0);
