@@ -12,8 +12,12 @@
 use core::ffi::{c_char, c_void, CStr};
 
 use crate::combo::{self, ComboFields, ComboHost, ComboKey, ComboPart, ComboState};
+#[cfg(test)]
+use crate::obj::write_buf;
+#[cfg(not(test))]
+use crate::obj::EeUiHostFn;
 use crate::obj::SyncCell;
-use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
+use crate::obj::{read_buf, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 use crate::text::Platform;
 
@@ -24,6 +28,7 @@ pub enum EeUiComboQuery {
     /// Part `a`'s rectangle -> `f`.
     RectOf = 1,
     /// The text box's border thickness.
+    #[cfg(test)]
     TextBoxBorder = 2,
     /// The list's `GetLineCount()`.
     LineCount = 3,
@@ -46,6 +51,7 @@ pub enum EeUiComboQuery {
     /// The form's `GetTabbingOn()`.
     TabbingOn = 12,
     /// The form's `GetTabStop()`.
+    #[cfg(test)]
     TabStop = 13,
     /// `GetHasMouseCapture()`.
     HasMouseCapture = 14,
@@ -96,6 +102,7 @@ pub enum EeUiComboAct {
     /// Part `b`'s virtual `CopyData()`.
     PartCopyData = 17,
     /// The list's text takes the text box's colours and transparency.
+    #[cfg(test)]
     CopyListColours = 18,
     /// `UIControl::CopyData()`.
     BaseCopyData = 20,
@@ -196,6 +203,7 @@ pub enum EeUiComboCall {
     /// `SetListBoxAlwaysDirty(a != 0)`.
     SetListBoxAlwaysDirty = 28,
     /// The focus highlight's `SetColor(f[0..3])` (`SetListBoxSelectedBgColor`'s second half).
+    #[cfg(test)]
     SetSelectedColor = 29,
     /// Line `a` committed as a click on it in the open list does (`combo::commit_line`): the virtual
     /// `ChangeSelection` runs.
@@ -212,6 +220,7 @@ pub struct EeUiCombo {
     list: isize,
     edit: isize,
     /// `mSelectedBackground` (a `GERhombus` member of the original).
+    #[cfg(test)]
     rhombus: isize,
     /// `UpdateTranslatedKey`'s key and repeat while it runs.
     key: SyncCell<(isize, isize)>,
@@ -274,7 +283,13 @@ fn rect_f(r: UiRect) -> [f32; 4] {
 
 impl ComboHost for Bridge<'_> {
     fn load(&self) -> ComboState {
-        ComboState { f: self.0.f.get(), rect: self.0.host.rect(), index: self.0.host.op(Op::Index, 0, 0, 0, 0) as u32 }
+        ComboState {
+            f: self.0.f.get(),
+            #[cfg(test)]
+            rect: self.0.host.rect(),
+            #[cfg(test)]
+            index: self.0.host.op(Op::Index, 0, 0, 0, 0) as u32,
+        }
     }
     fn store(&mut self, f: &ComboFields) {
         self.0.f.set(*f);
@@ -285,6 +300,7 @@ impl ComboHost for Bridge<'_> {
     fn rect_of(&self, part: ComboPart) -> UiRect {
         crate::obj::buf_rect(&self.qf(EeUiComboQuery::RectOf, part as isize).1)
     }
+    #[cfg(test)]
     fn text_box_border(&self) -> u32 {
         self.q(EeUiComboQuery::TextBoxBorder, 0) as u32
     }
@@ -376,9 +392,11 @@ impl ComboHost for Bridge<'_> {
     fn part_copy_data(&mut self, part: ComboPart) -> i32 {
         self.act(EeUiComboAct::PartCopyData, part as isize, 0) as i32
     }
+    #[cfg(test)]
     fn copy_list_colours(&mut self) {
         self.act(EeUiComboAct::CopyListColours, 0, 0);
     }
+    #[cfg(test)]
     fn set_focus_rect(&mut self, r: UiRect) {
         crate::geometry::rhombus_set_rect(self.0.rhombus, r, || {
             self.0.host.op_rect(Op::RhombusSetRect, self.0.rhombus, 0, r)
@@ -390,6 +408,7 @@ impl ComboHost for Bridge<'_> {
     fn tabbing_on(&self) -> bool {
         self.q(EeUiComboQuery::TabbingOn, 0) != 0
     }
+    #[cfg(test)]
     fn tab_stop(&self) -> u32 {
         self.q(EeUiComboQuery::TabStop, 0) as u32
     }
@@ -467,10 +486,13 @@ impl EeUiCombo {
         text_box_type: u32,
         max_list_box_height: u32,
         selection: u32,
-        color: [f32; 3],
+        #[cfg(test)] color: [f32; 3],
     ) -> Self {
+        #[cfg(test)]
         let rhombus = host.op(Op::RhombusCreate, 0, 0, 0, 0);
+        #[cfg(test)]
         let mut c = [color[0], color[1], color[2], 0.0];
+        #[cfg(test)]
         crate::geometry::rhombus_set_color(rhombus, color, || host.op_f(Op::RhombusSetColor, rhombus, 0, 0, 0, &mut c));
         let f = ComboFields {
             text_box: (if label != 0 { label } else { edit }) as usize,
@@ -479,11 +501,23 @@ impl EeUiCombo {
             max_list_box_height,
             is_list_box_open: false,
             released_once: false,
+            #[cfg(test)]
             copied_list_box_open: false,
             list_box_always_dirty: false,
+            #[cfg(test)]
             copied_has_focus: false,
         };
-        EeUiCombo { host, f: SyncCell::new(f), label, drop, list, edit, rhombus, key: SyncCell::new((0, 0)) }
+        EeUiCombo {
+            host,
+            f: SyncCell::new(f),
+            label,
+            drop,
+            list,
+            edit,
+            #[cfg(test)]
+            rhombus,
+            key: SyncCell::new((0, 0)),
+        }
     }
 
     fn text_box(&self) -> isize {
@@ -496,6 +530,7 @@ impl EeUiCombo {
         self.host.op(Op::DeletePart, self.text_box(), 0, 0, 0);
         self.host.op(Op::DeletePart, self.list, 0, 0, 0);
         self.host.op(Op::DeletePart, self.drop, 0, 0, 0);
+        #[cfg(test)]
         self.host.op(Op::RhombusDelete, self.rhombus, 0, 0, 0);
     }
 
@@ -632,6 +667,7 @@ impl EeUiCombo {
                 self.f.set(v);
                 0
             }
+            #[cfg(test)]
             C::SetSelectedColor => {
                 let mut c = [fin[0], fin[1], fin[2], 0.0];
                 crate::geometry::rhombus_set_color(self.rhombus, [fin[0], fin[1], fin[2]], || {
@@ -650,7 +686,8 @@ impl EeUiCombo {
 /// A new Rust combo box for the C++ `combo` (its parts made; see [`EeUiCombo::new`]).
 ///
 /// # Safety
-/// `host` answers the ops for `combo`; `color` is three floats.
+/// `host` answers the ops for `combo`.
+#[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ui_combo_new(
     combo: *mut c_void,
@@ -662,10 +699,7 @@ pub unsafe fn ee_ui_combo_new(
     text_box_type: u32,
     max_list_box_height: u32,
     selection: u32,
-    color: *const f32,
 ) -> ComboRef {
-    // SAFETY: the contract
-    let c = unsafe { [*color, *color.add(1), *color.add(2)] };
     crate::direct::made_ref(
         crate::direct::Kind::Combo,
         combo,
@@ -678,7 +712,6 @@ pub unsafe fn ee_ui_combo_new(
             text_box_type,
             max_list_box_height,
             selection,
-            c,
         )),
     )
 }

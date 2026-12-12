@@ -9,10 +9,8 @@ use crate::screens::editor_object::{
 };
 use crate::screens::editor_players::SeplHost;
 
-/// `EeScreensSeplCtl::flags`: the text red (and transparent); a combo box's list's selected line left in its
-/// default colour (not set blue).
+/// `EeScreensSeplCtl::flags` requests red text on a transparent background.
 pub const EE_SCREENS_SEPL_FG_RED: u32 = 256;
-pub const EE_SCREENS_SEPL_NO_SELECT_COLOR: u32 = 512;
 
 // ---- the screen's host (`ee_screenscpp_sear`)
 

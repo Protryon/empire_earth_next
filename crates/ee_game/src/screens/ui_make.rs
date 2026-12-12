@@ -502,7 +502,6 @@ pub(crate) unsafe fn make_shell(
                     font,
                     &rect,
                     m.list_height as u32,
-                    form,
                     m.max_chars as u32,
                     m.border,
                 );

@@ -189,7 +189,6 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
     use crate::comboobj::EeUiComboQuery as Q;
     match q {
         x if x == Q::RectOf as isize => X(chains::combo_q_rect_of),
-        x if x == Q::TextBoxBorder as isize => X(chains::combo_q_text_box_border),
         x if x == Q::LineCount as isize => X(chains::combo_q_line_count),
         x if x == Q::Line as isize => X(chains::combo_q_line),
         x if x == Q::LineHeight as isize => X(chains::combo_q_line_height),
@@ -198,7 +197,6 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
         x if x == Q::WindowHeight as isize => X(crate::lle_cpp::gecalls::combo_q_window_height),
         x if x == Q::EditText as isize => X(chains::combo_q_edit_text),
         x if x == Q::TabbingOn as isize => X(chains::combo_q_tabbing_on),
-        x if x == Q::TabStop as isize => X(chains::combo_q_tab_stop),
         x if x == Q::HasMouseCapture as isize => X(chains::combo_q_has_mouse_capture),
         _ => None,
     }
@@ -998,10 +996,9 @@ pub(crate) mod makers {
         UiRect::new(f[1], f[3], f[2], f[0])
     }
 
-    /// `new UIButton(combo's id, normal, NULL, pressed, rect, form, index, 0)`: the combo box's drop button.
-    pub(crate) fn combo_new_drop(combo: usize, normal: usize, pressed: usize, l: f32, t: f32, r: f32, b: f32) -> usize {
-        let mut m = part(combo as *mut c_void, K::Button, UiRect::new(l, t, r, b), 0);
-        (m.normal, m.pressed) = (normal as isize, pressed as isize);
+    /// The drop button still handles events. Iced draws its arrow and press state.
+    pub(crate) fn combo_new_drop(combo: usize, l: f32, t: f32, r: f32, b: f32) -> usize {
+        let m = part(combo as *mut c_void, K::Button, UiRect::new(l, t, r, b), 0);
         direct::make(&m) as usize
     }
 

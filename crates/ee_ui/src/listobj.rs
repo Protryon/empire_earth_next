@@ -59,6 +59,7 @@ pub enum EeUiListCall {
     /// `SetScrollBarCurrentRange(a)`, `SetStartingDisplayLine(a)`.
     SetScrollValue = 28,
     /// `GetSelectedBackground()`.
+    #[cfg(test)]
     SelectedBackground = 29,
     /// `GetNumberLinesDisplayed()`.
     NumberLinesDisplayed = 31,
@@ -183,6 +184,7 @@ pub struct EeUiList {
     #[cfg(test)]
     copied_focused_color: SyncCell<[f32; 3]>,
     /// `mSelectedBackground`, `mCopiedSelectedBackground` (rhombi by address).
+    #[cfg(test)]
     selected: isize,
     #[cfg(test)]
     copied_selected: isize,
@@ -305,6 +307,7 @@ impl EeUiList {
         op(Op::SetBorderType, 0);
         let repeat = op(Op::PollCreate, 100);
         let delay = op(Op::PollCreate, 500);
+        #[cfg(test)]
         let selected = op(Op::RhombusCreate, 0);
         #[cfg(test)]
         let copied_selected = op(Op::RhombusCreate, 0);
@@ -336,6 +339,7 @@ impl EeUiList {
             focused_color: SyncCell::new(yellow),
             #[cfg(test)]
             copied_focused_color: SyncCell::new(yellow),
+            #[cfg(test)]
             selected,
             #[cfg(test)]
             copied_selected,
@@ -730,6 +734,7 @@ impl EeUiList {
         }
         self.op(Op::PollDelete, self.repeat, 0);
         self.op(Op::PollDelete, self.delay, 0);
+        #[cfg(test)]
         self.op(Op::RhombusDelete, self.selected, 0);
         #[cfg(test)]
         self.op(Op::RhombusDelete, self.copied_selected, 0);
@@ -1009,6 +1014,7 @@ impl EeUiList {
                 }
                 0
             }
+            #[cfg(test)]
             C::SelectedBackground => self.selected,
             C::NumberLinesDisplayed => self.fields().number_lines_displayed as isize,
             C::ScrollBar => bar,

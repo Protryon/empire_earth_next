@@ -435,7 +435,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     font,
                     &rect,
                     m.list_height as u32,
-                    form,
                     m.max_chars as u32,
                     m.border,
                 );

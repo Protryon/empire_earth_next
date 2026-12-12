@@ -11,7 +11,7 @@ use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
 use ee_ui::direct::{self, Cpp};
 
-use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
+use ee_ui::listobj::EeUiListSlot;
 
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
 
@@ -56,32 +56,6 @@ unsafe fn wide(bytes: usize, length: i32) -> EeUWideStringObj {
 
 fn list(control: Cpp) -> Option<ee_ui::listobj::ListRef> {
     direct::list(control)
-}
-
-/// A list's `GetSelectedBackground()->SetColor(GEColor(rgb))`.
-fn list_selected_bg(l: Cpp, rgb: [f32; 3]) {
-    let r = direct::list_call(l, EeUiListCall::SelectedBackground, 0, 0).unwrap_or(0) as usize;
-    if r != 0 {
-        let c = &rgb as *const [f32; 3] as *const c_void;
-        // SAFETY: the list's live rhombus (its one word, the primitive); four colours
-        unsafe {
-            ee_render::ge::prim::ee_ge_prim_vertices4(
-                *(r as *const *mut ee_render::ge::prim::EeGePrim),
-                ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor,
-                c,
-                c,
-                c,
-                c,
-            )
-        };
-    }
-}
-
-/// `UIComboBox::SetListBoxSelectedBgColor(GEColor(rgb))`: the list's selection rhombus, then the combo box's own.
-pub(crate) fn combo_selected_bg(combo: usize, rgb: [f32; 3]) {
-    list_selected_bg(direct::combo_list(combo as Cpp), rgb);
-    let mut f = [rgb[0], rgb[1], rgb[2], 0.0];
-    direct::combo_call_f(combo as Cpp, ee_ui::comboobj::EeUiComboCall::SetSelectedColor, 0, 0, &mut f);
 }
 
 /// The effect and condition screens' shared ops (were `SeetOp` cases: p0 the controls, p1 the entry or a handle, p2 a
@@ -360,8 +334,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 let file = (*ee_sim::units::player_objects::names_of(pl as u64)).mCivilizationFile.as_obj().string();
                 crate::screens::civ_whole_ffi::ee_screens_civ_apply_file(file, pl as *mut c_void);
             }
-            EE_SCREENS_SEPX_COMBO_SELECT_BLUE => combo_selected_bg(p[2], [0.0, 0.0, 1.0]),
-            EE_SCREENS_SEPX_LIST_SELECT_BLUE => list_selected_bg(p[2] as Cpp, [0.0, 0.0, 1.0]),
             // `GetLoadThread()->Post403((void*)(uintptr_t)i0, i1 != 0)`: a player's tech tree to reload
             EE_SCREENS_SEPX_POST_403 => {
                 crate::screens::editor_selt_direct::post_editor(0x403, i[0] as isize as usize, (i[1] != 0) as usize)

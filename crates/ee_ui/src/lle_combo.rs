@@ -17,10 +17,6 @@ use crate::rect::UiRect;
 const PART_LIST: u32 = 2;
 const PART_EDIT: u32 = 3;
 const PART_LABEL: u32 = 4;
-/// The manager's scroll-bar down bitmaps (`EeUiManagerCall::Bitmap`): normal, pressed.
-const SB_DOWN_NORMAL: u32 = 2;
-const SB_DOWN_PRESSED: u32 = 3;
-
 /// A control's rectangle (`GetRectangle()`).
 fn rect_of<C: Cpp + ?Sized>(c: &mut C, control: usize) -> UiRect {
     let mut f = [0.0f32; 4];
@@ -110,19 +106,6 @@ fn act<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs, combo: usize) -> Option<isize> 
         } else {
             c.control_tabbed_from(part);
         }
-    } else if a == Act::CopyListColours as u32 {
-        let label = c.combo_part(combo, PART_LABEL);
-        let text = if label != 0 {
-            c.label_text(label)
-        } else {
-            let edit = c.combo_part(combo, PART_EDIT);
-            c.edit_text(edit)
-        };
-        let list = c.combo_part(combo, PART_LIST);
-        let list_text = c.list_text(list);
-        c.text_copy_fg(list_text, text);
-        c.text_copy_bg(list_text, text);
-        c.text_copy_transparent(list_text, text);
     } else if a == Act::ProcessArrow as u32 {
         if h.b != 0 {
             c.combo_process_down(combo);
@@ -173,44 +156,22 @@ pub(crate) struct ComboArgs {
     pub font: usize,
     pub rect: UiRect,
     pub max_list_height: u32,
-    pub form: usize,
     pub max_chars: u32,
     pub border: u32,
 }
 
-/// `UIComboBox::UIComboBox`'s body after the control's: the drop button over the scroll bar's down bitmaps, the
-/// label or edit box, the list of the lines, the Rust object (made by `new`, handed to the C++ by `set_rust`; the
-/// list's selected colour, no selection for no lines), the list's first line selected and shown, black opaque
+/// `UIComboBox::UIComboBox`'s body after the control's: the drop button's hit target, the
+/// label or edit box, list, and combo object with the first line selected when present. Set black opaque
 /// backgrounds, the combo box spanning its text box and drop button.
 pub(crate) fn construct<C: Cpp + ?Sized>(
     c: &mut C,
     combo: usize,
     args: &ComboArgs,
-    new: &mut dyn FnMut(usize, usize, usize, usize, [f32; 3], u32) -> usize,
+    new: &mut dyn FnMut(usize, usize, usize, usize, u32),
 ) {
     let own = rect_of(c, combo);
     let drop_rect = ee_ui_combo_drop_rect(own, args.rect);
-    let normal = c.form_scaled_manager_bitmap(
-        args.form,
-        SB_DOWN_NORMAL,
-        drop_rect.left,
-        drop_rect.top,
-        drop_rect.right,
-        drop_rect.bottom,
-    );
-    let pressed = c.form_scaled_manager_bitmap(
-        args.form,
-        SB_DOWN_PRESSED,
-        drop_rect.left,
-        drop_rect.top,
-        drop_rect.right,
-        drop_rect.bottom,
-    );
-    let drop =
-        c.combo_new_drop(combo, normal, pressed, drop_rect.left, drop_rect.top, drop_rect.right, drop_rect.bottom);
-    c.bitmap_dereference(normal);
-    c.bitmap_dereference(pressed);
-    let own = rect_of(c, combo);
+    let drop = c.combo_new_drop(combo, drop_rect.left, drop_rect.top, drop_rect.right, drop_rect.bottom);
     let drop_width = c.control_width(drop);
     let t = ee_ui_combo_text_rect(own, args.rect, drop_width);
     let (mut label, mut edit) = (0usize, 0usize);
@@ -225,11 +186,8 @@ pub(crate) fn construct<C: Cpp + ?Sized>(
     let text_bottom = rect_of(c, text_box).bottom;
     let l = ee_ui_combo_list_rect(own, text_bottom, args.max_list_height);
     let list = c.combo_new_list(combo, args.data, args.font, l.left, l.top, l.right, l.bottom, args.border);
-    let mut rgb = [0.0f32; 4];
-    c.list_selected_color(list, F32Out(rgb.as_mut_ptr()));
     let selection = if c.list_line_count(list) > 0 { 0 } else { u32::MAX };
-    let rust = new(label, drop, list, edit, [rgb[0], rgb[1], rgb[2]], selection);
-    c.combo_set_rust(combo, rust);
+    new(label, drop, list, edit, selection);
     c.list_change_selection(list, 0, true, false);
     c.control_set_bg_opacity(list, 1.0);
     c.control_set_bg_color(list, 0.0, 0.0, 0.0);
@@ -249,7 +207,7 @@ pub(crate) fn construct<C: Cpp + ?Sized>(
 ///
 /// # Safety
 /// `combo` is the C++ combo box being constructed (its control part made), `data` its lines, `rect` the given
-/// `const GERectangle*`, `font` and `form` live.
+/// `const GERectangle*`, `font` live.
 #[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ui_combo_construct(
@@ -259,24 +217,15 @@ pub unsafe fn ee_ui_combo_construct(
     font: *mut core::ffi::c_void,
     rect: &UiRect,
     max_list_height: u32,
-    form: *mut core::ffi::c_void,
     max_chars: u32,
     border: u32,
 ) -> Option<crate::comboobj::ComboRef> {
     let rect = *rect;
-    let args = ComboArgs {
-        text_box_type,
-        data: data as usize,
-        font: font as usize,
-        rect,
-        max_list_height,
-        form: form as usize,
-        max_chars,
-        border,
-    };
+    let args =
+        ComboArgs { text_box_type, data: data as usize, font: font as usize, rect, max_list_height, max_chars, border };
     let mut created: Option<crate::comboobj::ComboRef> = None;
-    let mut new = |label: usize, drop: usize, list: usize, edit: usize, rgb: [f32; 3], selection: u32| {
-        // SAFETY: the parts just made, the colour's three floats
+    let mut new = |label: usize, drop: usize, list: usize, edit: usize, selection: u32| {
+        // SAFETY: the parts just made
         let c = unsafe {
             crate::comboobj::ee_ui_combo_new(
                 combo,
@@ -288,11 +237,9 @@ pub unsafe fn ee_ui_combo_construct(
                 text_box_type,
                 max_list_height,
                 selection,
-                rgb.as_ptr(),
             )
         };
         created = Some(c);
-        0
     };
     construct(&mut crate::lle_cpp::Ffi, combo as usize, &args, &mut new);
     created
@@ -350,16 +297,14 @@ mod tests {
              combo_part(256, 3)\nedit_clear_text(0)\ncombo_part(256, 4)\ncombo_part(256, 3)\nedit_delete_text(0)"
         );
         let mut fake = Fake::default();
-        fake.answer("combo_part", &[9, 7, 9, 9, 9, 7]).answer("label_text", &[0x40]).answer("list_text", &[0x41]);
+        fake.answer("combo_part", &[9, 7, 9, 9, 9, 7]);
         run(&mut fake, Op::ComboAct, [Act::ShowLine as isize, 2, 0, 0], &mut f);
         run(&mut fake, Op::ComboAct, [Act::ClearText as isize, 0, 0, 0], &mut f);
         run(&mut fake, Op::ComboAct, [Act::DeleteText as isize, 0, 0, 0], &mut f);
-        run(&mut fake, Op::ComboAct, [Act::CopyListColours as isize, 0, 0, 0], &mut f);
         assert_eq!(
             fake.calls(),
             "combo_part(256, 4)\ncombo_part(256, 2)\nlabel_set_text_line(9, 7, 2)\ncombo_part(256, 4)\nlabel_clear_text(9)\n\
-             combo_part(256, 4)\nlabel_delete_first_line(9)\ncombo_part(256, 4)\nlabel_text(9)\ncombo_part(256, 2)\n\
-             list_text(7)\ntext_copy_fg(65, 64)\ntext_copy_bg(65, 64)\ntext_copy_transparent(65, 64)"
+             combo_part(256, 4)\nlabel_delete_first_line(9)"
         );
     }
 
@@ -383,7 +328,7 @@ mod tests {
     #[test]
     fn constructor_makes_the_parts_in_order() {
         let mut fake = Fake::default();
-        fake.answer("form_scaled_manager_bitmap", &[0x10, 0x11]).answer("combo_new_drop", &[0x20]);
+        fake.answer("combo_new_drop", &[0x20]);
         fake.answer("combo_new_label", &[0x30]).answer("combo_new_list", &[0x40]).answer("list_line_count", &[2, 2]);
         let args = ComboArgs {
             text_box_type: 1,
@@ -391,20 +336,18 @@ mod tests {
             font: 0x60,
             rect: UiRect { bottom: 20.0, left: 0.0, right: 100.0, top: 0.0 },
             max_list_height: 80,
-            form: 0x70,
             max_chars: 10,
             border: 1,
         };
         let mut made = Vec::new();
-        construct(&mut fake, 0x100, &args, &mut |l, d, li, e, _, s| {
+        construct(&mut fake, 0x100, &args, &mut |l, d, li, e, s| {
             made.push((l, d, li, e, s));
-            0x99
         });
         assert_eq!(made, [(0x30, 0x20, 0x40, 0, 0)]);
         let calls = fake.calls();
-        assert!(calls.contains("combo_new_drop(256, 16, 17,"));
-        assert!(calls.contains("bitmap_dereference(16)\nbitmap_dereference(17)\n"));
-        assert!(calls.contains("combo_set_rust(256, 153)\nlist_change_selection(64, 0, true, false)\n"));
+        assert!(calls.contains("combo_new_drop(256,"));
+        assert!(!calls.contains("bitmap"));
+        assert!(calls.contains("list_change_selection(64, 0, true, false)\n"));
         assert!(calls.ends_with("label_set_text_line(48, 64, 0)\ncombo_base_set_rect(256, 48, 32)"));
     }
 }

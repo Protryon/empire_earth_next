@@ -210,12 +210,7 @@ pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 /// The made control p2: `SetAlignment(i0)`, `SetBgOpacity(f0)`, its text label's `SetBgOpacity(f0)` (a radio),
-/// `SeplColor(its GEText, i0)` by class (a label, a combo box, a list, a button, a check box's, a
-/// radio's, a tri-state's label), a combo box's `SetTextBoxBgOpacity(f0)`,
-/// `SetListBoxSelectedBgColor(blue)`, `SetCurrentSelection(i0)`, `SetListBoxAlwaysDirty(true)`, a list's
-/// `SetScrollBarBgOpacity(f0)`, its selected
-/// background blue, a button's `SetText(the record's text, its font)`, `SetDisplayMode(hidden)`, the form's
-/// `AddControl(it, i0)`.
+/// Text colors, alignment, background opacity, selection and registration.
 pub const EE_SCREENS_SEPX_ALIGN: u32 = 150;
 pub const EE_SCREENS_SEPX_BG: u32 = 151;
 pub const EE_SCREENS_SEPX_RADIO_LABEL_BG: u32 = 152;
@@ -226,11 +221,9 @@ pub const EE_SCREENS_SEPX_COLOR_BUTTON: u32 = 157;
 pub const EE_SCREENS_SEPX_COLOR_CHECK: u32 = 158;
 pub const EE_SCREENS_SEPX_COLOR_RADIO: u32 = 159;
 pub const EE_SCREENS_SEPX_COMBO_TEXT_BG: u32 = 162;
-pub const EE_SCREENS_SEPX_COMBO_SELECT_BLUE: u32 = 163;
 pub const EE_SCREENS_SEPX_COMBO_SELECT: u32 = 164;
 pub const EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY: u32 = 165;
 pub const EE_SCREENS_SEPX_LIST_SCROLL_BG: u32 = 169;
-pub const EE_SCREENS_SEPX_LIST_SELECT_BLUE: u32 = 170;
 pub const EE_SCREENS_SEPX_BUTTON_TEXT: u32 = 171;
 pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 
@@ -241,7 +234,7 @@ pub const EE_SCREENS_SEPX_ADD_CONTROL: u32 = 173;
 /// # Safety
 /// p1 points to a live record, p0 to the out pointer.
 unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
-    use crate::screens::editor_area::{EE_SCREENS_SEPL_FG_RED, EE_SCREENS_SEPL_NO_SELECT_COLOR};
+    use crate::screens::editor_area::EE_SCREENS_SEPL_FG_RED;
     use crate::screens::editor_controls::EE_SCREENS_SEPL_LIST_EFFECT;
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
@@ -298,7 +291,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             if fg {
                 set(x, h, EE_SCREENS_SEPX_COLOR_COMBO, [yellow, 0, 0, 0], 0.0);
             }
-            set(x, h, EE_SCREENS_SEPX_COMBO_SELECT_BLUE, [0; 4], 0.0);
             if c.extra[1] >= 0 {
                 set(x, h, EE_SCREENS_SEPX_COMBO_SELECT, [c.extra[1], 0, 0, 0], 0.0);
             }
@@ -343,9 +335,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             if colored {
                 set(x, h, EE_SCREENS_SEPX_COLOR_COMBO, [flags, 0, 0, 0], 0.0);
             }
-            if c.flags & EE_SCREENS_SEPL_NO_SELECT_COLOR == 0 {
-                set(x, h, EE_SCREENS_SEPX_COMBO_SELECT_BLUE, [0; 4], 0.0);
-            }
             if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             }
@@ -376,7 +365,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             if fg {
                 set(x, h, EE_SCREENS_SEPX_COLOR_LIST, [yellow, 0, 0, 0], 0.0);
             }
-            set(x, h, EE_SCREENS_SEPX_LIST_SELECT_BLUE, [0; 4], 0.0);
             h
         }
         _ => 0,

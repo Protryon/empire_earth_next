@@ -36,8 +36,10 @@ pub struct ComboFields {
     pub max_list_box_height: u32,
     pub is_list_box_open: bool,
     pub released_once: bool,
+    #[cfg(test)]
     pub copied_list_box_open: bool,
     pub list_box_always_dirty: bool,
+    #[cfg(test)]
     pub copied_has_focus: bool,
 }
 
@@ -47,8 +49,10 @@ pub struct ComboState {
     pub f: ComboFields,
     /// `mRectangle`.
     #[allow(dead_code)]
+    #[cfg(test)]
     pub rect: UiRect,
     /// `mIndex`.
+    #[cfg(test)]
     pub index: u32,
 }
 
@@ -93,6 +97,7 @@ pub trait ComboHost {
     /// A part's `GetRectangle()`.
     fn rect_of(&self, part: ComboPart) -> UiRect;
     /// The text box's `GetBorderThickness()`.
+    #[cfg(test)]
     fn text_box_border(&self) -> u32;
     /// The list's `GetLineCount()`.
     fn line_count(&self) -> u32;
@@ -149,14 +154,17 @@ pub trait ComboHost {
     /// A part's virtual `CopyData()`.
     fn part_copy_data(&mut self, part: ComboPart) -> i32;
     /// `CopyData`'s open list: the list's text takes the text box's colours and transparency.
+    #[cfg(test)]
     fn copy_list_colours(&mut self);
     /// `mSelectedBackground.SetRectangle(r)`.
+    #[cfg(test)]
     fn set_focus_rect(&mut self, r: UiRect);
     /// `UIControl::CopyData()`.
     fn base_copy_data(&mut self) -> i32;
     /// The form's `GetTabbingOn()`.
     fn tabbing_on(&self) -> bool;
     /// The form's `GetTabStop()`.
+    #[cfg(test)]
     fn tab_stop(&self) -> u32;
     /// The form's `SetPopup(this)` or `SetPopup(NULL)`.
     fn set_popup(&mut self, this: bool);
@@ -339,28 +347,37 @@ pub(crate) fn close_list_box(h: &mut impl ComboHost) {
     c.finish();
 }
 
-/// `UIComboBox::CopyData`: the parts, then either the open list in the text box's colours or, tabbed to, the focus
-/// highlight inside the text box's border.
+/// Keep the parts in sync, including the list only while open. Replays also record the old focus highlight.
 pub fn copy_data(h: &mut impl ComboHost) -> i32 {
     let mut c = Combo::new(h);
-    c.s.f.copied_list_box_open = false;
+    #[cfg(test)]
+    {
+        c.s.f.copied_list_box_open = false;
+    }
     c.call(|h| {
         h.part_copy_data(ComboPart::TextBox);
         h.part_copy_data(ComboPart::Drop);
     });
-    if c.s.f.is_list_box_open {
-        c.s.f.copied_list_box_open = true;
+    let open = c.s.f.is_list_box_open;
+    if open {
+        #[cfg(test)]
+        {
+            c.s.f.copied_list_box_open = true;
+        }
         c.call(|h| {
+            #[cfg(test)]
             h.copy_list_colours();
             h.part_copy_data(ComboPart::List);
         });
-    } else if c.h.tabbing_on() && c.h.tab_stop() == c.s.index {
+    }
+    #[cfg(test)]
+    if !open && c.h.tabbing_on() && c.h.tab_stop() == c.s.index {
         let tb = c.h.rect_of(ComboPart::TextBox);
         let b = c.h.text_box_border() as f32;
         let r = UiRect { left: tb.left + b, top: tb.top + b, right: tb.right - b, bottom: tb.bottom - b };
         c.call(|h| h.set_focus_rect(r));
         c.s.f.copied_has_focus = true;
-    } else {
+    } else if !open {
         c.s.f.copied_has_focus = false;
     }
     let r = c.call(|h| h.base_copy_data());

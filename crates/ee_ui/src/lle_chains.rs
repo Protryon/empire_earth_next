@@ -294,8 +294,6 @@ ops! {
     // ---- the combo box's (o the combo box)
     /// `CB->GetForm()->GetTabbingOn()`.
     combo_q_tabbing_on => |o, a, b, f| bl(form_call(form_of(o), F::TabbingOn, 0, 0));
-    /// `CB->GetForm()->GetTabStop()`.
-    combo_q_tab_stop => |o, a, b, f| ul(form_call(form_of(o), F::TabStop, 0, 0));
     /// `CB->GetHasMouseCapture()`.
     combo_q_has_mouse_capture => |o, a, b, f| bl(ctl_call(o, C::HasMouseCapture, 0));
     /// `CB->GetForm()->SetPopup(b ? CB : NULL)`.
@@ -367,20 +365,6 @@ pub(crate) fn control_mouse_y(control: usize) -> f32 {
 /// `control->GetWidth()`.
 pub(crate) fn control_width(control: usize) -> u32 {
     ctl_width(control as Cpp)
-}
-/// `form->GetManager()->CreateBitmapForScaledControl(form->GetManager()->GetBitmap(index), GERectangle(left, top,
-/// right, bottom))`.
-pub(crate) fn form_scaled_manager_bitmap(
-    form: usize,
-    index: u32,
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-) -> usize {
-    let m = mgr(form as Cpp);
-    let bitmap = mgr_call(m, M::Bitmap, index as isize, 0, 0);
-    direct::manager_call_f(m, M::ScaledBitmap, bitmap, 0, 0, &mut [bottom, left, right, top]) as usize
 }
 
 // ---- the controls tables (a `UIControlsTable*`: a C++ shell over the Rust table, found by direct.rs)
@@ -795,8 +779,6 @@ fn part_of(combo: Cpp, i: isize) -> Cpp {
 ops! {
     /// `f = CB->PartOf(a)->GetRectangle()`.
     combo_q_rect_of => |o, a, b, f| { ctl(part_of(o, a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `CB->PartOf(0)->GetBorderThickness()`.
-    combo_q_text_box_border => |o, a, b, f| ctl(part_of(o, 0), |r| r.mBorderThickness) as isize;
     /// `CB->PartOf(3)->GetText(0)` (the edit box's first line).
     combo_q_edit_text => |o, a, b, f| direct::edit_call(part_of(o, 3), crate::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0);
     /// `CB->UIControl::CopyData()`.
@@ -957,24 +939,6 @@ pub(crate) fn list_set_scroll_bg_color(l: usize, red: f32, green: f32, blue: f32
     list(l as Cpp, Ls::SetScrollBarBgColor, 0, 0, [red, green, blue, 0.0]);
 }
 // ---- the label's and edit box's text calls
-
-/// The text of the label `l` (`GetGEText()`).
-fn label_text_of(l: Cpp) -> isize {
-    label(l, Lb::Text, 0, 0, [0.0; 4])
-}
-/// The text of the edit box `e` (`GetGEText()`).
-fn edit_text_of(e: Cpp) -> isize {
-    direct::edit_call(e, crate::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0)
-}
-
-/// `label->GetGEText()` (lle_combo.rs).
-pub(crate) fn label_text(l: usize) -> usize {
-    label_text_of(l as Cpp) as usize
-}
-/// `edit->GetGEText()`.
-pub(crate) fn edit_text(e: usize) -> usize {
-    edit_text_of(e as Cpp) as usize
-}
 
 // ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
 // these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
@@ -1173,10 +1137,6 @@ pub(crate) fn label_delete_first_line(label_c: usize) {
 pub(crate) fn edit_delete_text(edit: usize) {
     direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::Clear, 0, 0);
 }
-/// `list->GetGEText()`.
-pub(crate) fn list_text(list_c: usize) -> usize {
-    on_list(list_c as Cpp, |l| l.text())
-}
 /// `list->GetLineCount()`.
 pub(crate) fn list_line_count(list_c: usize) -> u32 {
     on_list(list_c as Cpp, |l| l.line_count() as u32)
@@ -1216,25 +1176,4 @@ ops! {
         crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), form, o);
         0
     };
-}
-
-/// No-op: `ee_ui_combo_construct` now returns `Option<ComboRef>` directly to its caller.
-pub(crate) fn combo_set_rust(_combo: usize, _rust: usize) {}
-
-/// `list->GetSelectedBackground()->GetColorPerVertex(rgb, rgb, rgb, rgb)` (the rhombus is its Rust primitive alone).
-pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32Out) {
-    let rhombus = direct::list_call(list as Cpp, crate::listobj::EeUiListCall::SelectedBackground, 0, 0).unwrap_or(0);
-    let out = rgb.0 as *const c_void;
-    // SAFETY: the list's live rhombus (a GERhombus is its primitive's pointer, User Interface.cpp's static_assert)
-    unsafe {
-        let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus as usize);
-        ee_render::ge::prim::ee_ge_prim_vertices4(
-            prim,
-            ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
-            out,
-            out,
-            out,
-            out,
-        );
-    }
 }

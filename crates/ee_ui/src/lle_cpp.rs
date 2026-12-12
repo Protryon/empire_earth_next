@@ -319,13 +319,10 @@ shims! {
     fn file_delete(file: usize) = gecalls::file_delete;
     fn mgr_texture_manager_by_screen(m: usize) -> usize = gecalls::mgr_texture_manager;
     // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
-    fn combo_set_rust(combo: usize, rust: usize) = crate::lle_hosts::chains::combo_set_rust;
-    fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = crate::lle_hosts::chains::list_selected_color;
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
     fn texture_reference(t: usize) = crate::lle_hosts::chains::ref_reference;
-    fn bitmap_dereference(b: usize) = crate::lle_hosts::chains::ref_release;
     // the combo box constructor's list, label and edit calls (LLE/UI round 11: lle_chains.rs)
     fn label_set_text_line(label: usize, list: usize, line: u32) = crate::lle_hosts::chains::label_set_text_line;
     fn edit_set_text_line(edit: usize, list: usize, line: u32) = crate::lle_hosts::chains::edit_set_text_line;
@@ -333,7 +330,6 @@ shims! {
     fn edit_clear_text(edit: usize) = crate::lle_hosts::chains::edit_clear_text;
     fn label_delete_first_line(label: usize) = crate::lle_hosts::chains::label_delete_first_line;
     fn edit_delete_text(edit: usize) = crate::lle_hosts::chains::edit_delete_text;
-    fn list_text(list: usize) -> usize = crate::lle_hosts::chains::list_text;
     fn list_line_count(list: usize) -> u32 = crate::lle_hosts::chains::list_line_count;
     fn list_change_selection(list: usize, index: u32, a: bool, b: bool) = crate::lle_hosts::chains::list_change_selection;
     // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
@@ -361,9 +357,6 @@ shims! {
     fn key_home_pressed() -> bool = own::key_home_pressed;
     fn key_end_pressed() -> bool = own::key_end_pressed;
     fn key_enter_value() -> bool = own::key_enter_value;
-    fn text_copy_fg(to: usize, from: usize) = own::text_copy_fg;
-    fn text_copy_bg(to: usize, from: usize) = own::text_copy_bg;
-    fn text_copy_transparent(to: usize, from: usize) = own::text_copy_transparent;
     fn text_fg_red(text: usize) -> f32 = own::text_fg_red;
     fn text_fg_green(text: usize) -> f32 = own::text_fg_green;
     fn text_fg_blue(text: usize) -> f32 = own::text_fg_blue;
@@ -390,7 +383,6 @@ shims! {
     fn control_mouse_x(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn control_mouse_y(control: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
     fn control_width(control: usize) -> u32 = crate::lle_hosts::chains::control_width;
-    fn form_scaled_manager_bitmap(form: usize, index: u32, left: f32, top: f32, right: f32, bottom: f32) -> usize = crate::lle_hosts::chains::form_scaled_manager_bitmap;
     fn edit_form_mouse_x(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_x;
     fn edit_form_mouse_y(edit: usize) -> f32 = crate::lle_hosts::chains::control_mouse_y;
     fn table_string_begin(t: usize) -> i32 = crate::lle_hosts::chains::table_string_begin;
@@ -408,8 +400,6 @@ shims! {
     fn list_selection(list: usize, selection: EeUiShimULongOut) -> i32 = crate::lle_hosts::chains::list_selection;
     fn list_set_scroll_bg_opacity(list: usize, opacity: f32) = crate::lle_hosts::chains::list_set_scroll_bg_opacity;
     fn list_set_scroll_bg_color(list: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::list_set_scroll_bg_color;
-    fn label_text(label: usize) -> usize = crate::lle_hosts::chains::label_text;
-    fn edit_text(edit: usize) -> usize = crate::lle_hosts::chains::edit_text;
     // UIControl's virtuals that only toolkit classes overrode, by the control's kind (LLE/UI round 3)
     fn control_ime_close(control: usize) -> i32 = crate::lle_hosts::chains::control_ime_close;
     // the edit box's lines (GELine: lle_hosts.rs ge)
@@ -419,7 +409,7 @@ shims! {
     fn control_set_bg_opacity(control: usize, opacity: f32) = crate::lle_hosts::chains::control_set_bg_opacity;
     fn control_set_bg_color(control: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::control_set_bg_color;
     // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
-    fn combo_new_drop(combo: usize, normal: usize, pressed: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = crate::lle_hosts::makers::combo_new_drop;
+    fn combo_new_drop(combo: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = crate::lle_hosts::makers::combo_new_drop;
     fn combo_new_label(combo: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: u32) -> usize = crate::lle_hosts::makers::combo_new_label;
     fn combo_new_edit(combo: usize, font: usize, max_chars: u32, left: f32, top: f32, right: f32, bottom: f32, border: u32) -> usize = crate::lle_hosts::makers::combo_new_edit;
     fn combo_new_list(combo: usize, data: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: u32) -> usize = crate::lle_hosts::makers::combo_new_list;
@@ -528,37 +518,5 @@ pub(crate) mod own {
     pub(super) unsafe fn text_fg_blue(t: usize) -> f32 {
         // SAFETY: the contract
         unsafe { fg(t, 2) }
-    }
-    /// # Safety
-    /// `to` and `from` are live `GEText`s.
-    unsafe fn copy_color(to: usize, from: usize, foreground: bool) {
-        // SAFETY: the contract; each colour three floats
-        unsafe {
-            core::ptr::copy(ge::ee_ge_text_color(text(from), foreground), ge::ee_ge_text_color(text(to), foreground), 3)
-        }
-    }
-    /// `to->SetFgColor(from->GetFgColor())`.
-    ///
-    /// # Safety
-    /// `to` and `from` are live `GEText`s.
-    pub(super) unsafe fn text_copy_fg(to: usize, from: usize) {
-        // SAFETY: the contract
-        unsafe { copy_color(to, from, true) }
-    }
-    /// `to->SetBgColor(from->GetBgColor())`.
-    ///
-    /// # Safety
-    /// `to` and `from` are live `GEText`s.
-    pub(super) unsafe fn text_copy_bg(to: usize, from: usize) {
-        // SAFETY: the contract
-        unsafe { copy_color(to, from, false) }
-    }
-    /// `to->SetIsTransparent(from->GetIsTransparent())`.
-    ///
-    /// # Safety
-    /// `to` and `from` are live `GEText`s.
-    pub(super) unsafe fn text_copy_transparent(to: usize, from: usize) {
-        // SAFETY: the contract
-        unsafe { ge::ee_ge_text_set_transparent(text(to), ge::ee_ge_text_transparent(text(from))) }
     }
 }

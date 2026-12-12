@@ -215,10 +215,8 @@ tables! {
     combo {
         ComboQuery => x combo_query,
         ComboAct => x combo_act,
-        RhombusCreate => x ge::rhombus_create,
-        RhombusDelete => x ge::rhombus_delete,
     }
-    /// the list boxes' ops that do not depend on T (the polls, the rhombi, the scroll bar, the keys)
+    /// the list boxes' ops that do not depend on T (the polls, the scroll bar, the keys)
     list {
         EditKey => x ui_key,
         ListProcessHome => x chains::list_process_home,
@@ -229,8 +227,6 @@ tables! {
         PollPoll => x polls::poll,
         PollStart => x polls::start,
         PollStop => x polls::stop,
-        RhombusCreate => x ge::rhombus_create,
-        RhombusDelete => x ge::rhombus_delete,
         SetBgRectangle => x chains::set_bg_rectangle,
         BaseMouseDoublePressed => x chains::base_mouse_double_pressed,
         CreateScrollBar => x makers::create_scroll_bar,
