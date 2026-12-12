@@ -47676,3 +47676,11 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `--target-dir` wrote its workspace crates' rlibs over this one's under the same names (path crates' metadata hash
   does not include their path) and left `release/ee-aoc.exe` the other checkout's: the next build here linked the
   other's `ee_ui` and the staged game was the other's. Touch the crates (or build in their own target dir).
+
+## Unit live state lost between load adapters (2026-12-12)
+
+The seed 2 save at 1000 s differed from uninterrupted play on the first tick after loading. Animation frames and
+bounded path tiles are both restored by `dop_load::live_apply`. In `5e77a1a91`, registration of that fixup moved from
+`SaveHost::op` to a typed `register_live_state` method. The reader and the final callback both implemented their parts,
+but the intervening `ViewLoadHost` and `DopSaveHost` inherited a no-op. Both now forward the state. The reader test
+uses the same two adapters as `ee_units_unit_load` and checks that the saved frame and tile reach the callback once.
