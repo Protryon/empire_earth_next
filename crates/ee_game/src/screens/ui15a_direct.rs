@@ -884,15 +884,26 @@ struct GaTail {
     edges: ee_base::math::types::GeRectangle,
 }
 
-fn ga_tail(action: usize) -> *mut GaTail {
+fn with_scroll_edges<R>(action: usize, read: impl FnOnce(&mut ee_base::math::types::GeRectangle) -> R) -> R {
     let base = rec::<crate::screens::game_actions::EeScreensGaFields>(action, Rec::Action) as usize;
-    (base + core::mem::size_of::<crate::screens::game_actions::EeScreensGaFields>()) as *mut GaTail
+    let tail = (base + core::mem::size_of::<crate::screens::game_actions::EeScreensGaFields>()) as *mut GaTail;
+    // SAFETY: the UI step keeps the scroll action alive and serializes access to its bounds.
+    unsafe { read(&mut (*tail).edges) }
+}
+
+/// Live camera bounds in editor coordinate order.
+pub(crate) fn editor_scroll_edges() -> [f32; 4] {
+    let scroll =
+        crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_EDGE_SCROLL);
+    if scroll == 0 {
+        return [0.; 4];
+    }
+    with_scroll_edges(scroll, |e| [e.left, e.top, e.right, e.bottom])
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
 pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    // SAFETY: live `EEARust`
-    unsafe { (*ga_tail(action)).edges = ee_base::math::types::GeRectangle { bottom, left, right, top } };
+    with_scroll_edges(action, |edges| *edges = ee_base::math::types::GeRectangle { bottom, left, right, top });
 }
 
 /// The live scenario editor form's Rust object (`EEUIFScenarioEditor::mRust`).
