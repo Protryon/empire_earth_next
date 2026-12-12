@@ -706,6 +706,7 @@ pub struct EeWonRouteLogic {
     current: SyncCell<isize>,
     pending: SyncCell<isize>,
     chat: SyncCell<isize>,
+    chat_lines: std::sync::Mutex<std::collections::VecDeque<crate::lanview::InternetChatLine>>,
     game: SyncCell<isize>,
     /// the logic's own shared reference (a continuation's hold on it past a wait)
     this: std::sync::Weak<EeWonRouteLogic>,
@@ -859,6 +860,7 @@ impl EeWonRouteLogic {
             current: SyncCell::new(0),
             pending: SyncCell::new(0),
             chat: SyncCell::new(0),
+            chat_lines: Default::default(),
             game: SyncCell::new(0),
         }
     }
@@ -1659,7 +1661,7 @@ impl EeWonRouteLogic {
         let c = self.chat.get();
         if c != 0 {
             self.conn_do(conn, 8, self.gid(c) as isize);
-            self.assign(&self.chat, 0);
+            self.set_chat_room(0);
             self.ev_left_room(5, false, true);
         }
         self.set_client_flags(conn, 0, 0, 0xffff_ffff, 0xfffb_ffff);
@@ -1686,7 +1688,7 @@ impl EeWonRouteLogic {
         }
         self.have_game_list.set(false);
         self.assign(&self.current, 0);
-        self.assign(&self.chat, 0);
+        self.set_chat_room(0);
         self.gldo(1, 0, 0);
         self.h(Op::EvSyncGameList, &[]);
         if self.game.get() != 0 {
@@ -1784,7 +1786,7 @@ impl EeWonRouteLogic {
             if self.game.get() == 0 {
                 self.leave_server();
             } else {
-                self.assign(&self.chat, 0);
+                self.set_chat_room(0);
                 self.ev_left_room(5, false, false);
             }
         } else {
@@ -1948,7 +1950,7 @@ impl EeWonRouteLogic {
         if is_game {
             self.assign(&self.game, group);
         } else {
-            self.assign(&self.chat, group);
+            self.set_chat_room(group);
         }
         if group == 0 {
             return;
@@ -2287,6 +2289,75 @@ impl EeWonRouteLogic {
         self.h(Op::EvInvitationSent, &[self.game.get(), client, invite as isize, comment]);
         true
     }
+    fn set_chat_room(&self, group: isize) {
+        if group != self.chat.get() {
+            self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.assign(&self.chat, group);
+        }
+    }
+
+    pub(crate) fn chat_lines(&self) -> Vec<crate::lanview::InternetChatLine> {
+        self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    }
+
+    /// Only record accepted peer events for the chat room or individual whispers.
+    /// The game room and team channels also broadcast RecvChat.
+    pub(crate) fn record_chat(
+        &self,
+        spec: isize,
+        flags: u16,
+        sender: isize,
+        target: isize,
+        text: String,
+        name: impl Fn(isize) -> String,
+    ) {
+        use crate::lanview::InternetChatChannel::*;
+        if self.chat.get() == 0 {
+            return;
+        }
+        let channel = match (spec, flags & 4 != 0, target != 0) {
+            (5, false, false) => Room,
+            (4, true, true) => {
+                let me = self.my_client();
+                if me == target {
+                    IncomingWhisper
+                } else if me == sender {
+                    OutgoingWhisper(name(target))
+                } else {
+                    return;
+                }
+            }
+            _ => return,
+        };
+        let line = crate::lanview::InternetChatLine { sender: name(sender), channel, text };
+        let mut lines = self.chat_lines.lock().unwrap_or_else(|e| e.into_inner());
+        if lines.len() >= 200 {
+            lines.pop_front();
+        }
+        lines.push_back(line);
+    }
+
+    /// Use the same single-recipient routing request as the parser's room and whisper commands.
+    pub(crate) fn send_chat_line(&self, text: &str, recipient: Option<u16>) {
+        let group = self.chat.get();
+        if group == 0 || self.pending.get() != 0 || text.trim().is_empty() || text.chars().count() > 240 {
+            return;
+        }
+        let conn = self.connection();
+        if conn == 0 {
+            return;
+        }
+        let (flags, id) = match recipient {
+            Some(id) if id >= 0x4002 && self.h(Op::ServerClient, &[self.current.get(), id as isize]) != 0 => (4, id),
+            Some(_) => return,
+            None => (0, self.gid(group)),
+        };
+        let value = ee_won_core::text::WonText::from_utf16(&text.encode_utf16().collect::<Vec<_>>());
+        let gui = crate::lobbytext::gstring_of_units(value.units());
+        self.h(Op::ConnSendChat, &[conn, gui, flags, id as isize]);
+        crate::lobbytext::gstring_free(gui);
+    }
+
     // the original's switch, a command's target checked in its case
     #[allow(clippy::collapsible_match)]
     fn chat_input(&self, target: isize) {
@@ -3514,7 +3585,9 @@ impl EeWonRouteLogic {
 
     /// The members' references given back (the destructor's), the game room's first as the original's.
     fn release_all(&self) {
-        for cell in [&self.game, &self.chat, &self.pending, &self.current, &self.wait_op] {
+        self.assign(&self.game, 0);
+        self.set_chat_room(0);
+        for cell in [&self.pending, &self.current, &self.wait_op] {
             self.assign(cell, 0);
         }
     }

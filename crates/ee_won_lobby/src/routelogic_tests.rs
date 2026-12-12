@@ -363,3 +363,104 @@ fn pending_room_change_cannot_be_replaced_by_another_row_click() {
     assert_eq!(lg.pending.get(), 8);
     lg.pending.set(0);
 }
+
+#[test]
+fn internet_chat_sends_one_room_or_one_whisper_request_only_while_joined() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::GroupNum if v[1] == G_ID => 5,
+        Op::ServerClient if v[1] == 0x4007 => 8,
+        Op::ConnSendChat => {
+            let units = crate::lobbytext::units(crate::lobbytext::of(v[1]));
+            assert_eq!(
+                utf16le(&units),
+                ee_won_net::text::utf16_to_le_bytes(&"Hi 🌍".encode_utf16().collect::<Vec<_>>())
+            );
+            0
+        }
+        _ => 0,
+    }));
+    lg.send_chat_line("offline", None);
+    lg.current.set(1);
+    lg.send_chat_line("no room", None);
+    lg.set_chat_room(2);
+    lg.send_chat_line("   ", None);
+    lg.send_chat_line("invalid whisper", Some(5));
+    lg.send_chat_line("stale whisper", Some(0x4008));
+    lg.pending.set(3);
+    lg.send_chat_line("moving", None);
+    lg.pending.set(0);
+    lg.send_chat_line("Hi 🌍", None);
+    lg.send_chat_line("Hi 🌍", Some(0x4007));
+    let requests = made(Op::ConnSendChat).into_iter().map(|v| (v[0], v[2], v[3])).collect::<Vec<_>>();
+    assert_eq!(requests, [(44, 0, 5), (44, 4, 0x4007)]);
+    lg.release_all();
+}
+
+#[test]
+fn internet_chat_keeps_only_lobby_lines_and_whispers_until_the_room_changes() {
+    use crate::lanview::InternetChatChannel::*;
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        _ => 0,
+    }));
+    lg.current.set(9);
+    let push = |spec, flags, sender, target, id: u16| {
+        lg.record_chat(spec, flags, sender, target, id.to_string(), |c| c.to_string());
+    };
+    push(5, 0, 7, 0, 0);
+    lg.set_chat_room(1);
+    push(6, 0, 7, 0, 1);
+    push(0x16, 0x100, 7, 0, 2);
+    push(4, 4, 7, 0, 3);
+    push(4, 4, 8, 9, 3);
+    assert!(lg.chat_lines().is_empty());
+    push(5, 0, 8, 0, 4);
+    push(4, 4, 7, 8, 5);
+    push(4, 4, 8, 7, 6);
+    lg.set_chat_room(1);
+    let lines = lg.chat_lines();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0].channel, Room);
+    assert_eq!(lines[1].channel, OutgoingWhisper("8".into()));
+    assert_eq!(lines[2].channel, IncomingWhisper);
+    assert_eq!(lines[2].sender, "8");
+    for i in 7..207 {
+        push(5, 0, 8, 0, i);
+    }
+    assert_eq!(lg.chat_lines().len(), 200);
+    assert_eq!(lg.chat_lines()[0].text, "7");
+    lg.set_chat_room(2);
+    assert!(lg.chat_lines().is_empty());
+    push(5, 0, 8, 0, 0);
+    lg.release_all();
+    assert!(lg.chat_lines().is_empty());
+}
+
+#[test]
+fn peer_chat_rejects_other_rooms_and_filtered_senders_before_the_ui_event() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::RRecipient => match v[0] {
+            1 => 6,
+            2 => 0x4007,
+            _ => 5,
+        },
+        Op::RNum if v[1] == EE_WON_RTF_CLIENT_ID as isize => 0x4010 + v[0],
+        Op::RNum if v[1] == EE_WON_RTF_FLAGS16 as isize && v[0] == 2 => 4,
+        Op::ServerClient => v[1],
+        Op::ServerNum if v[1] == S_MY_CLIENT_ID => 0x4007,
+        Op::ClientNum if v[1] == C_ID => v[0],
+        Op::ClientNum if v[1] == C_IGNORED => isize::from(v[0] == 0x4013),
+        Op::ClientNum if v[1] == C_BLOCKED => isize::from(v[0] == 0x4014),
+        Op::GroupNum if v[1] == G_ID => 5,
+        _ => 0,
+    }));
+    lg.current.set(9);
+    lg.set_chat_room(1);
+    lg.peer_chat(0, 8);
+    for r in 0..5 {
+        lg.peer_chat(r, 9);
+    }
+    assert_eq!(made(Op::EvRecvChat), [[5, 0, 0x4010, 0, 0], [4, 4, 0x4012, 2, 0x4007]]);
+    lg.release_all();
+}
