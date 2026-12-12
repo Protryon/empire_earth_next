@@ -31,6 +31,10 @@ impl ScenarioHost for Form {
             EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP,
         };
         let call = match op {
+            EE_SCREENS_OP_ADD_TRIGGER => {
+                crate::iced_ui::queue_nav_event(a);
+                return 0;
+            }
             EE_SCREENS_OP_SHOW => Some(ControlCall::DisplayMode(b)),
             EE_SCREENS_OP_COMBO_CLEAR => Some(ControlCall::ComboClear),
             EE_SCREENS_OP_COMBO_SELECT => Some(ControlCall::ComboSelect(b)),

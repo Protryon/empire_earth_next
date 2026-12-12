@@ -12,38 +12,6 @@ use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
 use ee_ui::managerobj::{ee_ui_manager_free, ee_ui_manager_new, ManagerRef};
 
 use crate::screens::uit_direct::Rec;
-use ee_ui::obj::EeUiOp;
-
-/// Dispatch game events here while the remaining window operations belong
-/// to the legacy form and manager hosts.
-///
-/// # Safety
-/// The host supplies a live object, retained events and a valid operation buffer.
-unsafe fn host<const MANAGER: bool>(
-    obj: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    use crate::screens::game_event;
-    // SAFETY: form events originate on obj. Queued events retain their
-    // originating form and entity in b and c until dispatch completes.
-    unsafe {
-        match op {
-            EeUiOp::FormEventProcess if !MANAGER => {
-                game_event::process(a as *mut c_void, obj, ptr::null_mut()) as isize
-            }
-            EeUiOp::MgrEventProcess if MANAGER => {
-                game_event::process(a as *mut c_void, b as *mut c_void, c as *mut c_void);
-                0
-            }
-            _ => ee_ui::lle_hosts::dispatch::<MANAGER>(obj, op, a, b, c, d, f),
-        }
-    }
-}
 
 // ---- Layouts ----
 
@@ -217,7 +185,7 @@ pub(crate) fn ui_manager_new() -> *mut c_void {
     let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed(), rust: None } }));
     // SAFETY: the newly allocated manager is live until ui_manager_delete.
     unsafe {
-        let rust = ee_ui_manager_new(mgr.cast(), Some(host::<true>), world_form::window_size);
+        let rust = ee_ui_manager_new(mgr.cast(), Some(ee_ui::lle_hosts::dispatch::<true>), world_form::window_size);
         (*mgr).rust = Some(rust);
         crate::screens::ui_manager_ffi::ee_screens_ui_manager_new(addr_of_mut!((*mgr).fields));
     }
