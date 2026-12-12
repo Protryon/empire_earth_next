@@ -374,7 +374,7 @@ impl TechArrow {
         matches!(self, Self::Right | Self::Left)
     }
 
-    pub(crate) fn from_enabled(self) -> bool {
+    pub(crate) fn moves_from_enabled(self) -> bool {
         matches!(self, Self::Right | Self::AllRight)
     }
 
@@ -1800,7 +1800,7 @@ mod tests {
         for (i, arrow) in TechArrow::ALL.into_iter().enumerate() {
             assert_eq!(headers.tech_arrow_at(first + i as u32), Some(arrow));
             assert_eq!(TechArrow::from_id(0x156 + i as u32), Some(arrow));
-            assert_eq!(arrow.from_enabled(), i % 2 == 0);
+            assert_eq!(arrow.moves_from_enabled(), i % 2 == 0);
             assert_eq!(arrow.range(0, 0), None);
             if i < 2 {
                 assert_eq!(arrow.range(8, 7), Some([7, 7]));

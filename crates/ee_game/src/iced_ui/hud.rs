@@ -1452,7 +1452,7 @@ impl Assets {
             return handle.clone();
         }
         let mut rgba = pixels.to_vec();
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             for (channel, multiplier) in pixel.iter_mut().zip(tint) {
                 *channel = ((u16::from(*channel) * u16::from(multiplier) + 127) / 255) as u8;
             }
