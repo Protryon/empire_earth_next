@@ -106,24 +106,43 @@ fn shift_adds_and_refresh_follows_the_players_group() {
 
 #[test]
 fn hud_group_uses_its_slot_and_captured_shift_without_mouse_dispatch() {
-    let h = host(false, true);
-    let c = Ctx { ctl: core::ptr::null_mut(), host: &h };
-    let k = make(EE_SCREENS_SK_SAVED_GROUP, &[]).unwrap();
-    k.init(&c);
+    let mut f = crate::screens::game_cpp::Fake::default();
+    f.answer("current_player", &[1, 1, 1]).answer("selected_first_unit", &[22]);
+    let mut occupied = false;
     let click = ee_iced::ButtonClick::default();
-    k.hud_saved_group_click(&c, 9, click);
-    k.hud_saved_group_click(&c, 9, ee_iced::ButtonClick { shift: true, ..click });
-    k.hud_saved_group_click(&c, 9, click);
-    k.hud_saved_group_click(&c, 9, ee_iced::ButtonClick { right_button: true, ..click });
+    for event in [
+        click,
+        ee_iced::ButtonClick { shift: true, ..click },
+        click,
+        ee_iced::ButtonClick { right_button: true, ..click },
+        ee_iced::ButtonClick { right_button: true, ..click },
+    ] {
+        hud_saved_group_click(&mut f, 9, event, occupied, |group, value| {
+            assert_eq!(group, 9);
+            occupied = value;
+        });
+    }
+    assert!(!occupied);
     assert_eq!(
-        sent(&h),
-        vec![
-            (EE_SCREENS_SG_MSG_CREATE, 9),
-            (EE_SCREENS_SG_MSG_ADD, 9),
-            (EE_SCREENS_SG_MSG_SELECT, 9),
-            (EE_SCREENS_SG_MSG_CLEAR, 9)
-        ]
+        f.calls(),
+        "current_player()\nselected_first_unit()\nmf_play_sound(519)\nsend_saved_group_create(9)\n\
+         current_player()\nmf_play_sound(519)\nsend_saved_group_add_selection(9)\n\
+         current_player()\nmf_play_sound(519)\nsend_saved_group_select(9, false)\n\
+         send_saved_group_clear(9)\nmf_play_sound(520)\nmf_play_sound(520)"
     );
-    assert!(!h.ops.borrow().iter().any(|o| matches!(o.0, EE_SCREENS_SH_SG_SHIFT | EE_SCREENS_SH_SG_INDEX)
-        || o.0 == EE_SCREENS_SH_BASE + EE_SCREENS_SV_MOUSE_L_UP));
+}
+
+#[test]
+fn hud_group_without_selected_units_stays_empty_and_no_player_cannot_save() {
+    let mut f = crate::screens::game_cpp::Fake::default();
+    f.answer("current_player", &[1, 0]);
+    let click = ee_iced::ButtonClick::default();
+    let mut saved = None;
+    hud_saved_group_click(&mut f, 0, click, false, |_, value| saved = Some(value));
+    assert_eq!(saved, Some(false));
+    hud_saved_group_click(&mut f, 0, click, false, |_, _| panic!("missing player"));
+    assert_eq!(
+        f.calls(),
+        "current_player()\nselected_first_unit()\nmf_play_sound(519)\nsend_saved_group_create(0)\ncurrent_player()"
+    );
 }
