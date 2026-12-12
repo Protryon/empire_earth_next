@@ -1,100 +1,44 @@
 //! The toolkit host operations share a `Cpp` trait for production and replay.
 //! The `rust:` entries call Rust functions in production. The `replay:` entries
 //! keep retired calls available to the recording fake for the original traces.
-//! Both kinds accept scalar values, addresses, text and output buffers.
 
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-#[allow(unused_imports)]
-use core::fmt;
-
 use crate::obj::EeUiOp;
 
-/// A number a shim writes (an out argument of the call it makes: `unsigned long&`, `FSFileSpec*&`, `int32_t*`).
-macro_rules! out_types {
-    ($($(#[$m:meta])* $name:ident: $t:ty),*) => {$(
-        $(#[$m])*
-        #[repr(transparent)]
-        #[derive(Clone, Copy)]
-        pub struct $name(pub *mut $t);
-
-        impl $name {
-            #[allow(dead_code)]
-            pub fn of(out: &mut $t) -> Self {
-                $name(out)
-            }
-        }
-
-        impl fmt::Debug for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("out")
-            }
-        }
-
-        impl ShimArg for $name {
-            #[cfg(test)]
-            fn fake(self, name: &'static str, fake: &mut Fake) {
-                let v = fake.outs.get_mut(name).and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
-                // SAFETY: the out number of the call
-                unsafe { *self.0 = v.unwrap_or(0) as $t };
-            }
-        }
-    )*};
-}
-out_types!(
-    /// A pointer out (`FSFileSpec*&`, as an address).
-    EeUiShimPtrOut: usize,
-    /// An `int32_t*`.
-    EeUiShimI32Out: i32,
-    /// A `long&`.
-    EeUiShimLongOut: i32
-);
-
-/// A shim's argument type (only the fake asks it).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) trait ShimArg: Copy + fmt::Debug {
-    /// The fake's part of the call (an out text gets the fake's next text for the shim).
-    #[cfg(test)]
-    fn fake(self, _name: &'static str, _fake: &mut Fake) {}
-}
-
-macro_rules! plain_args {
-    ($($t:ty),*) => { $(impl ShimArg for $t {})* };
-}
-plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool);
-#[cfg(test)]
-plain_args!(&'static str);
-
 /// A shim's answer type (the fake's answers are i64s).
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) trait ShimRet {
+#[cfg(test)]
+trait ShimRet {
     fn from_fake(v: i64) -> Self;
 }
 
+#[cfg(test)]
 macro_rules! rets {
     ($($t:ty),*) => { $(impl ShimRet for $t { fn from_fake(v: i64) -> Self { v as $t } })* };
 }
+#[cfg(test)]
 rets!(u8, u32, i32, u64, i64, usize, isize, f32);
 
+#[cfg(test)]
 impl ShimRet for () {
     fn from_fake(_: i64) -> Self {}
 }
 
+#[cfg(test)]
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
     }
 }
 
-/// The recording fake: every call logged as `name(args)`; answers and out numbers from per-shim queues (0 once a
-/// queue is empty).
+/// Log each call and supply recorded answers, defaulting to zero once exhausted.
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Fake {
     pub log: Vec<String>,
     pub answers: std::collections::BTreeMap<&'static str, Vec<i64>>,
-    pub outs: std::collections::BTreeMap<&'static str, Vec<i64>>,
+    pub lock_handle: usize,
 }
 
 #[cfg(test)]
@@ -102,11 +46,6 @@ impl Fake {
     /// The shim `name` answers `values`, one per call.
     pub fn answer(&mut self, name: &'static str, values: &[i64]) -> &mut Self {
         self.answers.entry(name).or_default().extend_from_slice(values);
-        self
-    }
-    /// The shim `name`'s out number is `value` (one per call).
-    pub fn out(&mut self, name: &'static str, value: i64) -> &mut Self {
-        self.outs.entry(name).or_default().push(value);
         self
     }
     fn next(&mut self, name: &'static str) -> i64 {
@@ -210,6 +149,9 @@ macro_rules! shims {
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
         pub(crate) trait Cpp {
+            /// Historical critical-section result and the handle returned through its out parameter.
+            #[cfg(test)]
+            fn lock_create(&mut self) -> (bool, usize);
             $( #[cfg(test)] fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
             $( fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)?; )*
         }
@@ -225,15 +167,17 @@ macro_rules! shims {
 
         #[cfg(test)]
         impl Cpp for Fake {
+            fn lock_create(&mut self) -> (bool, usize) {
+                self.log.push("lock_create(out)".into());
+                (self.next("lock_create") != 0, self.lock_handle)
+            }
             $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
                 let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
-                $( ShimArg::fake($arg, stringify!($name), self); )*
                 self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
                 ShimRet::from_fake(self.next(stringify!($name)))
             } )*
             $( fn $rname(&mut self, $($rarg: $rty),*) $(-> $rret)? {
                 let args: Vec<String> = vec![$(format!("{:?}", $rarg)),*];
-                $( ShimArg::fake($rarg, stringify!($rname), self); )*
                 self.log.push(format!("{}({})", stringify!($rname), args.join(", ")));
                 ShimRet::from_fake(self.next(stringify!($rname)))
             } )*
@@ -243,7 +187,6 @@ macro_rules! shims {
 
 shims! {
     replay:
-    fn lock_create(lock: EeUiShimPtrOut) -> bool;
     fn es_verify(line: u32, expression: &'static str);
     fn mgr_rasterizer_screen(m: usize);
     fn mgr_texture_manager(m: usize) -> usize;

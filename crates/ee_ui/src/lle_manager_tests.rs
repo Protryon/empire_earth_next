@@ -72,17 +72,16 @@ fn translated_key_copies_one_character_then_asks_the_form() {
 
 #[test]
 fn a_failed_lock_is_verified_at_its_line() {
-    let mut fake = Fake::default();
-    fake.out("lock_create", 0x30);
+    let mut fake = Fake { lock_handle: 0x30, ..Fake::default() };
     let mut f = [0.0; 4];
     assert_eq!(run(&mut fake, Op::MgrLockNew, [1743, 0, 0, 0], &mut f), Some(0x30));
     assert_eq!(
         fake.calls(),
         "lock_create(out)\nes_verify(1743, \"TSScheduler::CreateCriticalSection(theLock) == keseOK\")"
     );
-    let mut fake = Fake::default();
+    let mut fake = Fake { lock_handle: 0x40, ..Fake::default() };
     fake.answer("lock_create", &[1]);
-    run(&mut fake, Op::MgrLockNew, [1, 0, 0, 0], &mut f);
+    assert_eq!(run(&mut fake, Op::MgrLockNew, [1, 0, 0, 0], &mut f), Some(0x40));
     assert_eq!(fake.calls(), "lock_create(out)");
 }
 
