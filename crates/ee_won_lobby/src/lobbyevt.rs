@@ -16,11 +16,11 @@
 //! - an address (`IPAddr`) is a copy (`ee_won_ipaddr_clone`), freed at the end;
 //! - a `std::wstring` / `std::string` is a copy of its bytes.
 //!
-//! The shells are bound to their events (`ee_won_lobbyevt_bind`) so a Rust receiver can read an event it is handed
-//! as a `ComponentEvent*` (`of`).
+//! A live model request owns its event through [`HeldEvent`]. Existing logic calls pass the opaque
+//! identity of the owner. Replay tests also support the original component-event bindings.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 #[cfg(test)]
 use ee_won_net::ipobj::EeWonIpAddr;
@@ -291,6 +291,43 @@ pub struct EeWonLobbyEvt {
     vals: Vec<Val>,
     host: EeWonLobbyEvtHostFn,
     shell: usize,
+    owner: Weak<EventOwner>,
+}
+
+/// An action and any continuations share ownership of the same request. The
+/// event table stores only a weak reference, so cancelling the last waiter
+/// releases owned strings and model references even if no response arrives.
+pub(crate) struct HeldEvent(Arc<EventOwner>);
+
+struct EventOwner(usize);
+
+impl Drop for EventOwner {
+    fn drop(&mut self) {
+        ee_won_lobbyevt_free(self.0);
+    }
+}
+
+impl HeldEvent {
+    pub(crate) fn create(kind: K, args: &[isize]) -> Self {
+        fn refs(op: EeWonLobbyEvtRef, object: isize) {
+            crate::hostops::rc(op == EeWonLobbyEvtRef::AddRef, object);
+        }
+
+        let handle = ee_won_lobbyevt_new(kind, args, Some(refs));
+        let held = Self(Arc::new(EventOwner(handle)));
+        with_handle_mut(handle, |e| e.owner = Arc::downgrade(&held.0));
+        ee_won_lobbyevt_bind(handle, held.raw() as usize);
+        held
+    }
+
+    pub(crate) fn retain(event: isize) -> Option<Self> {
+        with_shell(event, |e| e.owner.upgrade().map(Self)).flatten()
+    }
+
+    /// Opaque identity for the logic calls. Never dereferenced.
+    pub(crate) fn raw(&self) -> isize {
+        Arc::as_ptr(&self.0) as isize
+    }
 }
 
 /// 1-based handle table for `EeWonLobbyEvt` instances.
@@ -377,7 +414,7 @@ impl Drop for EeWonLobbyEvt {
 
 /// A new event of `kind` over `args` in member order (`arg_count`), returning a 1-based handle.
 pub(crate) fn ee_won_lobbyevt_new(kind: EeWonLobbyEvtKind, args: &[isize], host: EeWonLobbyEvtHostFn) -> usize {
-    let mut e = EeWonLobbyEvt { kind, vals: Vec::new(), host, shell: 0 };
+    let mut e = EeWonLobbyEvt { kind, vals: Vec::new(), host, shell: 0, owner: Weak::new() };
     let mut at = 0usize;
     let mut next = || {
         let v = args.get(at).copied().unwrap_or(0);
