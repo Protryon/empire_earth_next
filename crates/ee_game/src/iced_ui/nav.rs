@@ -78,6 +78,8 @@ pub(crate) struct Model {
     radio: Option<u32>,
     /// The observer flag captured when opening chat, for the fixture polling outside the simulation lock.
     pub(super) chat_observer: Option<bool>,
+    /// Form 22's numeric labels, set only for sounds the selected unit has.
+    pub(crate) sound_values: crate::screens::debug_sound::Values,
     backgrounds: BTreeMap<u32, bool>,
     groups: BTreeMap<u32, bool>,
     tab_stop: Option<u32>,
@@ -625,6 +627,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_SETTINGS => Some(ScreenId::Settings),
         FORM_CHAT_LOG => Some(ScreenId::ChatLog),
         FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
+        super::FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
         FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
         FORM_POST_GAME => Some(ScreenId::PostGame),
         FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
@@ -665,6 +668,7 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
         ScreenId::PostGame => super::post_game::control_event(control),
         ScreenId::ChatLog => super::chat_log::control_event(control),
+        ScreenId::DebugSound => super::debug_sound::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         ScreenId::CampaignEditor => super::campaign_editor::control_event(control),
         ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game),

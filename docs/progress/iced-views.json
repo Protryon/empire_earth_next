@@ -565,6 +565,21 @@
       ]
     },
     {
+      "id": "debug_sound_panel",
+      "screen": "debug_sound",
+      "form_id": 22,
+      "view": "Developer Sound Panel",
+      "fixture_reach": "CPU simulation of all ten sliders and the OK button",
+      "milestone": null,
+      "exercise": null,
+      "golden": "debug_sound_panel",
+      "simulator_test": "debug_sound_tests::pixels_and_layout_of_adjusted_sounds",
+      "exclusion_reason": "The retail UI has no opener for this developer panel.",
+      "code": [
+        "screen:DebugSound"
+      ]
+    },
+    {
       "id": "diplomacy_dialog",
       "screen": "diplomacy",
       "form_id": 27,
@@ -1668,11 +1683,6 @@
       "form_id": 21,
       "id": "won_net_stat_screen",
       "reason": "Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21"
-    },
-    {
-      "form_id": 22,
-      "id": "ds_debug_sound_screen",
-      "reason": "Developer DirectSound debug dialog; unreachable in retail UI"
     },
     {
       "form_id": 37,

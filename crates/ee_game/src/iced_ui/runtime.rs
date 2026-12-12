@@ -10,8 +10,8 @@ use super::mailbox::{mailbox, OpenedTexts, ScreenAction, ScreenMessage};
 use super::ui_db::UiDb;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    debug_out, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu,
-    modal_dialog, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
+    debug_out, debug_sound, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby,
+    main_menu, modal_dialog, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
     single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId,
 };
 
@@ -37,6 +37,7 @@ pub(super) enum Screen {
     CampaignScenario(Box<campaign_scenario::CampaignScenarioScreen>),
     CivChoice(Box<civ_choice::CivChoiceScreen>),
     ChatInput(Box<chat_input::ChatInputDialog>),
+    DebugSound(Box<debug_sound::Panel>),
     Splash(Box<splash::SplashScreen>),
     EditorSubscreens(Box<editor_subscreens::EditorSubscreensScreen>),
     CampaignEditor(Box<campaign_editor::CampaignEditorScreen>),
@@ -76,6 +77,7 @@ impl Screen {
             Screen::CampaignScenario(_) => ScreenId::CampaignScenario,
             Screen::CivChoice(_) => ScreenId::CivChoice,
             Screen::ChatInput(_) => ScreenId::ChatInput,
+            Screen::DebugSound(_) => ScreenId::DebugSound,
             Screen::Splash(_) => ScreenId::Splash,
             Screen::EditorSubscreens(_) => ScreenId::EditorSubscreens,
             Screen::CampaignEditor(_) => ScreenId::CampaignEditor,
@@ -116,6 +118,7 @@ impl Screen {
             | Screen::ScenarioEditor(_)
             | Screen::CustomCampaign(_)
             | Screen::CivChoice(_)
+            | Screen::DebugSound(_)
             | Screen::ChatInput(_)
             | Screen::EditorSubscreens(_)
             | Screen::CampaignEditor(_)
@@ -147,6 +150,7 @@ impl Screen {
             Screen::CustomCampaign(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CustomCampaign),
             Screen::CampaignScenario(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CampaignScenario),
             Screen::CivChoice(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CivChoice),
+            Screen::DebugSound(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::DebugSound),
             Screen::ChatInput(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatInput),
             Screen::Splash(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::Splash),
             Screen::EditorSubscreens(e) => e.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorSubscreens),
@@ -169,6 +173,7 @@ impl Screen {
             Screen::ModalDialog(s) => s.set_render_scale(scale),
             Screen::CampaignScenario(s) => s.set_render_scale(scale),
             Screen::ChatInput(s) => s.set_render_scale(scale),
+            Screen::DebugSound(s) => s.set_render_scale(scale),
             Screen::ChatLog(s) => s.set_render_scale(scale),
             Screen::CivBuilder(s) => s.set_render_scale(scale),
             Screen::CivChoice(s) => s.set_render_scale(scale),
@@ -255,6 +260,7 @@ impl Screen {
             (Screen::ChatLog(s), ScreenMessage::ChatLog(m)) => in_game::chat_log(s, m),
             (Screen::Hud(s), ScreenMessage::Hud(m)) => in_game::hud(s, m),
             (Screen::Diplomacy(s), ScreenMessage::Diplomacy(m)) => in_game::diplomacy(s, m),
+            (Screen::DebugSound(s), ScreenMessage::DebugSound(m)) => in_game::debug_sound(s, m),
             (Screen::ChatInput(s), ScreenMessage::ChatInput(m)) => in_game::chat_input(s, m),
             (Screen::PostGame(s), ScreenMessage::PostGame(m)) => post_game::post_game(s, m),
             (Screen::ScenarioEditor(s), ScreenMessage::ScenarioEditor(m)) => editor::scenario_editor(s, m),
@@ -822,6 +828,12 @@ impl Runtime {
                 self.install(Screen::CivChoice(Box::new(civ_choice::CivChoiceScreen::new(assets, snap))));
                 Ok(())
             }
+            OpenedTexts::DebugSound(texts) => {
+                let db = self.ui_db().map_err(|e| (ScreenId::DebugSound, e))?;
+                let panel = debug_sound::Panel::load(&db, *texts).map_err(|e| (ScreenId::DebugSound, e))?;
+                self.install(Screen::DebugSound(Box::new(panel)));
+                Ok(())
+            }
             OpenedTexts::ChatInput(snap) => {
                 if let Some(Screen::ChatInput(c)) = self.layer_mut(ScreenId::ChatInput) {
                     c.set_snapshot(snap);
@@ -1067,6 +1079,7 @@ pub fn draw_frame() {
         updated_won_dialogs,
         updated_won_staging,
         updated_modal_dialog,
+        sound_values,
     ) = mailbox(|m| {
         (
             m.stack.clone(),
@@ -1092,6 +1105,7 @@ pub fn draw_frame() {
             m.updated_won_dialogs.take(),
             m.updated_won_staging.take(),
             m.updated_modal_dialog.take(),
+            m.nav.model_of(super::FORM_DEBUG_SOUND).map(|model| model.sound_values),
         )
     });
     if stack.is_empty() {
@@ -1256,6 +1270,11 @@ pub fn draw_frame() {
                 _ => None,
             }) {
                 w.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(values) = sound_values {
+            if let Some(Screen::DebugSound(panel)) = rt.layer_mut(ScreenId::DebugSound) {
+                panel.show_values(values);
             }
         }
         if let Some(snap) = updated_modal_dialog {

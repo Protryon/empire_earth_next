@@ -24,6 +24,19 @@ const DSU_VALUE_LABELS: [u32; 11] = [0x25c, 0x25e, 0x245, 0x248, 0x24b, 0x24e, 0
 /// `ProcessEvent`'s failure result.
 const DSU_FAILED: i32 = 3;
 
+/// The numeric text labels of form 22, in slider order. Until a sound has been
+/// adjusted its value label displays the same localized string as the name.
+#[derive(Default, Debug, Copy, Clone, PartialEq, Eq)]
+pub struct Values(pub [Option<u8>; 10]);
+
+impl Values {
+    pub fn set(&mut self, id: u32, value: i32) {
+        if let Some(slot) = DSU_VALUE_LABELS[1..].iter().position(|&label| label == id) {
+            self.0[slot] = u8::try_from(value).ok();
+        }
+    }
+}
+
 /// The calls of the debug sound panel.
 pub trait DebugSoundHost {
     /// Keep the first selected unit's matching sound, if available.

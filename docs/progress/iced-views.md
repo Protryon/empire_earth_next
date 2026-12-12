@@ -46,6 +46,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
 | `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | `iced:chat-input-observer` | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` |  |
 | `chat_log_dialog` | `chat_log` | 29 | In-Game Chat Log Dialog | `iced:chat-log` | `chat_log_populated` | `chat_log_tests::pixels_populated_and_empty` |  |
+| `debug_sound_panel` | `debug_sound` | 22 | Developer Sound Panel | — | `debug_sound_panel` | `debug_sound_tests::pixels_and_layout_of_adjusted_sounds` | The retail UI has no opener for this developer panel. |
 | `diplomacy_dialog` | `diplomacy` | 27 | In-Game Diplomacy & Tribute Dialog | `iced:diplomacy` | `diplomacy_active` | `diplomacy_tests::pixels_active_and_cleared_tributes` |  |
 | `civ_choice_dialog` | `civ_choice` | 35 | Predefined Civilization Choice Screen | `iced:civ-choice` | `civ_choice_default` | `civ_choice_tests::pixels_default_and_with_cancel_loading` |  |
 | `civ_builder_main` | `civ_builder` | 7 | CivBuilder Main Form | `iced:civ-builder` | `civ_builder_main` | `civ_builder_tests::snapshot_main_plain` |  |
@@ -124,7 +125,6 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | 10 | `choose_campaign_screen` | Superseded by play_campaign_form (Form 8) in retail flow |
 | 14 | `campaign_screen` | Superseded by play_campaign_form (Form 8) / campaign_scenario_select_form (Form 33) |
 | 21 | `won_net_stat_screen` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: StatsOpen/StatsCancel live in ee_won_lobby::wonfront (unreachable in AoC; gWonNet is always null per wonnet.rs) and zero callers in the binary push Form 21 |
-| 22 | `ds_debug_sound_screen` | Developer DirectSound debug dialog; unreachable in retail UI |
 | 37 | `update_sierra_account_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ar_click_update_account() in ee_won_lobby::wonfront (line 916) which requires ArOpenScreen and non-null gWonNet, never constructed in AoC (wonnet.rs; set!(gWonNet) only writes null_mut()) |
 | 38 | `select_server_form` | Unreachable legacy EE1 pre-Sierra-WON-GUI form: only pushed by ui_calls::open_select_server() (line 123) on UI message 0x441 (ui_thread.rs:480), which nothing in the binary posts, requires Form 30 visible, and reads gWonNet->mServers (always null in AoC) |
 | 39 | `demo_outro_form` | Retail demo-only outro screen; unreachable in full game |

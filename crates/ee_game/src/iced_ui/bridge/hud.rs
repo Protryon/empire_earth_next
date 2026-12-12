@@ -243,6 +243,7 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
         },
+        InGameAction::DebugSound(message) => crate::screens::debug_sound_ffi::run(message),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
                 use crate::screens::menus::MenuHost;

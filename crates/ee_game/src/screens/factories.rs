@@ -51,10 +51,7 @@ pub(crate) fn save_load_event_for(id: u32, screen_active: bool, in_editor: bool)
 
 /// Control codes still dispatched through toolkit events. WON stats has its own event type.
 pub(crate) fn toolkit_control_event_for(id: u32) -> u32 {
-    match main_game_event_for(id) {
-        0 => crate::screens::debug_sound::event_for_control(id),
-        code => code,
-    }
+    main_game_event_for(id)
 }
 
 #[cfg(test)]

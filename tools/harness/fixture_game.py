@@ -1165,7 +1165,7 @@ ICED_SWITCHES = ('hud', 'editor_subscreens', 'editor_triggers')
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('scenario_editor', 'main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
                 'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
-                'chat_input', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
+                'chat_input', 'debug_sound', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
                 'modal_dialog', 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
 
 
