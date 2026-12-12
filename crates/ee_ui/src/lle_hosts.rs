@@ -90,15 +90,6 @@ macro_rules! tables {
 pub(crate) mod chains;
 include!("lle_hosts_tables.rs");
 
-/// `UIObjHost::Base`'s Enter and Space key ops (a: bit 0 Enter, else Space; a < 2 just pressed, else just released).
-#[cfg(not(test))]
-fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use ee_base::input::bindings::UiKey;
-    use ee_base::input::hotkey::HotKeyEvent;
-    let k = if a & 1 != 0 { UiKey::Enter } else { UiKey::Space };
-    k.test(if a < 2 { HotKeyEvent::JustPressed } else { HotKeyEvent::JustUnpressed }) as isize
-}
-
 /// The manager's form calls (`b`: managerobj.rs F_OPEN .. F_DELETE) -> the call's result (0 for the void ones).
 #[cfg(not(test))]
 fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
@@ -195,19 +186,6 @@ fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize,
     ee_base::input::bindings::EntityHandle::mouse(a as u32).0 as isize
 }
 
-/// `UIObjHost::Media`'s text extent: the text `a`'s width and height in `f[0]`, `f[1]` (LLE/UI round 13: the
-/// Rust text's extent, no C++ shim).
-#[cfg(not(test))]
-fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, f: &mut [f32]) -> isize {
-    // SAFETY: the host contract (a GEText is its Rust text's pointer)
-    let r = unsafe {
-        *ee_render::ge::smallobj::ee_ge_text_extent_of(*(a as *const *const ee_render::ge::smallobj::EeGeText))
-    };
-    f[0] = r.right - r.left;
-    f[1] = r.bottom - r.top;
-    0
-}
-
 macro_rules! hosts {
     ($( $(#[$m:meta])* $name:ident => [$($t:expr),*]; )*) => {$(
         $(#[$m])*
@@ -229,7 +207,6 @@ macro_rules! hosts {
 }
 
 hosts! {
-    ee_ui_button_host => [base, media, part, button];
     ee_ui_group_host => [group];
 }
 
@@ -351,10 +328,6 @@ pub mod ge {
         rhombus_create => |a| rhombus_new() as isize;
         /// `delete` of a rhombus `a`.
         rhombus_delete => |a| { prim_delete(a as usize); 0 };
-        /// `new GEText(font a)`.
-        text_create => |a| make(|o| ee_ge_game_text_new(o, a as *mut c_void));
-        /// `delete` of a text `a`.
-        text_delete => |a| { free::<EeGeText>(a, ee_ge_text_destroy); 0 };
     }
 }
 
@@ -465,16 +438,12 @@ mod polls {
     }
 }
 
-/// The ops on the locks, the clock, the shared keys, the clipboard and the texts (LLE/UI round 2): each shim was one
-/// call on a Rust object of ee_base or ee_render (a `TSCriticalSection*` is ee_base's section, a `GEText`'s only
-/// member ee_render's text, the keys [`crate::lle_control`]'s slots of ee_base's input entities).
+/// Form time and shared input operations.
 #[cfg(not(test))]
 mod own {
     use core::ffi::c_void;
 
     use ee_base::input::hotkey::HotKeyEvent;
-    use ee_base::math::types::Ge2DPoint;
-    use ee_render::ge::smallobj::{self as ge, EeGeText};
 
     use ee_base::input::bindings::{key, UiKey};
 
@@ -487,22 +456,6 @@ mod own {
                 unsafe { $e }
             }
         )*};
-    }
-
-    /// A C++ `GEText*`'s text.
-    ///
-    /// # Safety
-    /// `a` is a live `GEText`.
-    unsafe fn text(a: isize) -> *mut EeGeText {
-        // SAFETY: the contract (the class's one member)
-        unsafe { *(a as *const *mut EeGeText) }
-    }
-    /// # Safety
-    /// `f` holds three floats; `t` a live text.
-    unsafe fn set_fg_color(t: isize, f: &[f32]) -> isize {
-        // SAFETY: the contract
-        unsafe { core::ptr::copy(f.as_ptr(), ge::ee_ge_text_color(text(t), true), 3) };
-        0
     }
 
     ops! {
@@ -519,20 +472,6 @@ mod own {
         /// The wheel's scroll step: -1 rolled forward, 1 back, 0 still.
         wheel_amount => |a, b, f| crate::managerobj::ee_ui_manager_wheel_scroll_amount(
             UiKey::MouseWheel.normalized_value()) as isize;
-        /// `a->SetFont(b)`.
-        text_set_font => |a, b, f| { ge::ee_ge_text_set_font(text(a), b as *mut c_void); 0 };
-        /// `*a = *b`.
-        text_copy => |a, b, f| { ge::ee_ge_text_assign(text(a), text(b)); 0 };
-        /// `a->SetLocation(GE2DPoint(f[0], f[1]))`.
-        text_set_location => |a, b, f| { *ge::ee_ge_text_location(text(a)) = Ge2DPoint { x: f[0], y: f[1] }; 0 };
-        /// `a->SetFgColor(GEColor(f[0], f[1], f[2]))`.
-        text_set_fg_color => |a, b, f| set_fg_color(a, f);
-        /// `a->GetText().GetLength()` (LLE/UI round 13: the shims below were C++ one-statement cases).
-        text_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(ge::ee_ge_text_string(text(a)) as usize)) as isize;
-        /// `a->SetText(*(const UWideString*)b)`.
-        text_set_text => |a, b, f| { ge::ee_ge_text_set_text(text(a), b as *const c_void); 0 };
-        /// A wide string's length.
-        string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
     }
 }
 
@@ -577,12 +516,6 @@ mod fields {
     }
 
     ops! {
-        border_thickness => |o, a, f| get(o, |r| r.mBorderThickness as isize);
-        index => |o, a, f| get(o, |r| r.mIndex as isize);
-        border_type => |o, a, f| get(o, |r| r.mBorderType as isize);
-        set_border_type => |o, a, f| { set(o, |r| r.mBorderType = a as u32); 0 };
-        always_dirty => |o, a, f| get(o, |r| r.mAlwaysDirty as isize);
-        set_always_dirty => |o, a, f| { set(o, |r| r.mAlwaysDirty = a != 0); 0 };
         /// `f[0]` = the background rhombus's first opacity (LLE/UI round 13: was a C++ shim).
         bg_rhombus_opacity => |o, a, f| {
             let rhombus = get(o, |r| r.mBgRhombus as isize) as usize;

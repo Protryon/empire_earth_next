@@ -89,7 +89,6 @@ pub enum EeUiControlKind {
     /// `UIControl` (no subclass constructor set one).
     #[default]
     Plain = 0,
-    Button,
     /// Synthetic override target for the legacy help-string regression test.
     #[cfg(test)]
     RustControl = 19,
@@ -99,12 +98,11 @@ impl EeUiControlKind {
     /// The class's base class (`None` for `UIControl`).
     pub fn base(self) -> Option<Self> {
         use EeUiControlKind as K;
-        Some(match self {
-            K::Plain => return None,
-            K::Button => K::Plain,
+        match self {
+            K::Plain => None,
             #[cfg(test)]
-            K::RustControl => K::Plain,
-        })
+            K::RustControl => Some(K::Plain),
+        }
     }
 
     /// Whether a control of this class is a `class_` (the class itself or a subclass: `dynamic_cast`'s answer).
@@ -125,7 +123,6 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         match self {
             K::Plain => "UIControl",
-            K::Button => "UIButton",
             #[cfg(test)]
             K::RustControl => "EEUIRustControl",
         }

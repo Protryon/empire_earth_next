@@ -10,9 +10,11 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
+#[cfg(test)]
 pub(crate) mod button;
 #[cfg(test)]
 pub(crate) mod button_variants;
+#[cfg(test)]
 pub mod buttonobj;
 #[cfg(test)]
 pub mod checkobj;
@@ -60,6 +62,7 @@ pub use ee_base::plat_ui::rect;
 #[cfg(test)]
 mod tableobj;
 pub use ee_base::plat_ui::text;
+#[cfg(test)]
 pub(crate) mod variantobj;
 pub use ee_base::plat_ui::wrap;
 

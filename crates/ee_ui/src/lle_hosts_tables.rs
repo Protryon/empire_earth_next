@@ -1,21 +1,5 @@
 // The tables (lle_hosts.rs; UI lane round 14): per class, its ops' C++ shims.
 tables! {
-/// The button's virtual methods, sounds and polls.
-    button {
-        ButtonDown => x chains::obj_button_down,
-        ButtonUp => x chains::obj_button_up,
-        ButtonMouseOver => x chains::obj_mouse_over,
-        ButtonMouseMove => x chains::obj_mouse_move,
-        SoundLoad => x crate::lle_cpp::gecalls::button_sound_load,
-        SoundUnload => x crate::lle_cpp::gecalls::button_sound_unload,
-        SoundPlay => x crate::lle_cpp::gecalls::button_sound_play,
-        PollCreate => x polls::create,
-        PollDelete => x polls::delete,
-        PollRunning => x polls::running,
-        PollPoll => x polls::poll,
-        PollStart => x polls::start,
-        PollStop => x polls::stop,
-    }
     /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
     manager {
         MgrFormRect => x chains::mgr_form_rect,
@@ -108,66 +92,6 @@ tables! {
         PollSetDelay => x polls::set_delay,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,
-    }
-    /// UIObjHost's base ops (UIControl's members on the object, ee_ui obj.rs)
-    base {
-        BaseCopyData => x chains::obj_base_copy_data,
-        BaseSetLocation => x chains::obj_base_set_location,
-        SetDirty => x chains::ctl_set_dirty,
-        Rect => x chains::obj_rect,
-        MouseLocation => x chains::obj_mouse_location,
-        CaptureMouse => x chains::obj_capture_mouse,
-        ReleaseMouse => x chains::ctl_release_mouse,
-        FireTrigger => x chains::obj_fire_trigger,
-        BorderThickness => x fields::border_thickness,
-        Width => x chains::obj_width,
-        Index => x fields::index,
-        BorderType => x fields::border_type,
-        SetBorderType => x fields::set_border_type,
-        TabStop => x chains::obj_tab_stop,
-        TabbingOn => x chains::obj_tabbing_on,
-        SetTabStop => x chains::obj_set_tab_stop,
-        Tabable => x chains::obj_tabable,
-        HasMouseCapture => x chains::obj_has_mouse_capture,
-        RightButtonDown => x chains::obj_right_button_down,
-        Key => x base_key,
-        CaptureKeyboard => x chains::obj_capture_keyboard,
-        ReleaseKeyboard => x chains::ctl_release_keyboard,
-        BaseSetRectangle => x chains::obj_base_set_rectangle,
-        ControlCount => x chains::obj_control_count,
-        AlwaysDirty => x fields::always_dirty,
-        SetAlwaysDirty => x fields::set_always_dirty,
-        SetDisplayMode => x chains::ctl_set_display_mode,
-        BgOpacity => x chains::obj_bg_opacity,
-        SetBgOpacity => x chains::ctl_set_bg_opacity,
-    }
-    /// the bitmaps' and texts' ops (a the object, b an argument)
-    media {
-        BitmapReference => x chains::ref_reference_a,
-        BitmapRelease => x chains::ref_release_a,
-        StringLength => x own::string_length,
-        TextCreate => x ge::text_create,
-        TextDelete => x ge::text_delete,
-        TextSetFont => x own::text_set_font,
-        TextLength => x own::text_length,
-        TextExtent => x media_text_extent,
-        TextCopy => x own::text_copy,
-        TextSetText => x own::text_set_text,
-        TextSetLocation => x own::text_set_location,
-        TextSetFgColor => x own::text_set_fg_color,
-    }
-    /// a part's ops (another control's virtuals, a the part)
-    part {
-        DeletePart => x chains::delete_part,
-        PartCopyData => x chains::part_copy_data,
-        PartRect => x chains::obj_part_rect,
-        PartMouseDown => x chains::part_mouse_down,
-        PartMouseUp => x chains::part_mouse_up,
-        PartMouseMove => x chains::part_mouse_move,
-        PartSetLocation => x chains::part_set_location,
-        PartSetRectangle => x chains::obj_part_set_rectangle,
-        PartSetBgColor => x chains::part_set_bg_color,
-        PartSetBgOpacity => x chains::part_set_bg_opacity,
     }
     /// UIControl's record's calls out (the form's, the manager's, the virtuals)
     control {

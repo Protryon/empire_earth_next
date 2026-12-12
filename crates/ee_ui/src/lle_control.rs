@@ -122,8 +122,7 @@ pub unsafe fn ee_ui_control_construct(
     ee_base::input::bindings::fetch_control_keys();
 }
 
-/// UIControl's destructor: each class's part by the control's kind (the most derived first: ctlslots.rs), then every
-/// trigger event released and the two rhombi deleted.
+/// Releases trigger events and deletes the control’s two background rhombi.
 ///
 /// # Safety
 /// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
@@ -131,7 +130,6 @@ pub unsafe fn ee_ui_control_construct(
 pub(crate) fn ee_ui_control_destruct(rec: &mut crate::controlobj::EeUiControlFields) {
     // SAFETY: the contract
     unsafe {
-        crate::ctlslots::drop_kinds(rec);
         crate::controlobj::ee_ui_control_release(rec);
         crate::lle_hosts::ge::prim_delete(rec.mBgRhombus as usize);
         crate::lle_hosts::ge::prim_delete(rec.mCopiedBgRhombus as usize);
