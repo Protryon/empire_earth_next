@@ -1,35 +1,13 @@
-//! The lobby logics' one C++ shell (R6 WON lobby and network round 36). AccountLogic, DialogLogic, InitLogic,
-//! RoutingLogic, StagingLogic and LanLogic were six C++ classes, each a `LobbyLogic` (or `NetLogic`) whose virtuals
-//! forwarded to its Rust object (logics.rs, dlglogic.rs, routelogic.rs, stagingobj.rs, lanobj.rs) and which held the
-//! C++ objects its host reaches. They are one C++ class now, `RustLogic` (ee/wonapi/WONLobbyLogic.h): the kind, the
-//! kind's Rust object, and counted slots for the network objects. This module is what the six classes'
-//! virtuals, InitComponent bodies, control maps and completions were:
-//!
-//! - [`route`]: a virtual of a kind as the call on the kind's Rust object the class's method made (`Route`);
-//! - [`done_route`]: a completion (`LogicCompletion<T>` with a member, `RoutingOpCompletion` with its code) as the
-//!   call it made, after `LogicCompletion`'s test (the logic not killed, a tracked op its tracked one);
-//!   `RoutingOpCompletion` made none (routelogic.rs tests the logic and the op itself).
-//!
-//! PingLogic (logics.rs's Ping kind) joined the shell in R6 WON round 39: its class, its two forwarding virtuals and
-//! its two `LogicCompletion<PingLogic>`s are the Ping kind's routes.
-//!
-//! The shell holds no Rust state: a call is routed from its arguments alone, and the kind's object is entered through
-//! its own entry point, so a re-entering call is what it was.
-//!
-//! Reach: every LAN game runs each kind's InitComponent, control and component events, timer reset and kill hook, the
-//! LAN logic's NetLogic calls and completions and the dialog logic's status completion. The routing kind's NetLogic
-//! calls and the Internet completions are reached by nothing (golden: won_shell36_test over the classes as they
-//! were).
+//! Dispatch lobby lifecycle, network operations and completions to their owning logic.
+//! A tracked completion runs only while its logic is live and still tracks the operation.
 
 use crate::dlglogic::{ee_won_dlglogic_call, ee_won_dlglogic_free, EeWonDlgLogic, EeWonDlgLogicCall as Dc};
 use crate::lanobj::{EeWonLanCall as Nc, LanRef};
-use crate::lobbyids::{
-    ID_AddLANName, ID_ChangeLANBroadcast, ID_HostGame, ID_LeaveGame, ID_Logout, ID_RefreshGameList, ID_ShowLanScreen,
-    ID_StartGame,
-};
 use crate::logics::{EeWonLogicCall as Lc, LogicRef};
 use crate::routelogic::{EeWonRouteLogicCall as Rc, RouteLogicRef};
-use crate::stagingobj::{ee_won_staging_call, ee_won_staging_free, EeWonStaging, EeWonStagingCall as Sc};
+#[cfg(test)]
+use crate::stagingobj::{ee_won_staging_call, EeWonStagingCall as Sc};
+use crate::stagingobj::{ee_won_staging_free, EeWonStaging};
 use ee_won_net::cppnet as net;
 use ee_won_net::opobj::{
     ee_won_logic_completion_runs, ee_won_op_tracker_add, ee_won_op_tracker_at, ee_won_op_tracker_kill_all,
@@ -63,11 +41,8 @@ pub enum EeWonLogicShellKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeWonLogicShellV {
     KillHook = 1,
-    /// `a` the ComponentConfig.
     InitComponent,
     Reset,
-    /// `a` the control id.
-    HandleControlEvent,
     /// `a` the event, `b` its type.
     #[cfg(test)]
     HandleComponentEvent,
@@ -131,31 +106,10 @@ pub enum Route {
     /// `ee_won_routelogic_call(rust, call, a, b)`.
     Routing(Rc, isize, isize),
     /// `ee_won_staging_call(rust, call, a, b, c, d)`.
+    #[cfg(test)]
     Staging(Sc, isize, isize, isize, isize),
     /// `ee_won_lan_call(rust, call, a, b, c, d)`.
     Lan(Nc, isize, isize, isize, isize),
-}
-
-/// StagingLogic::HandleControlEvent's map: the host, leave, logout and start/ready buttons.
-pub(crate) fn staging_control(id: isize) -> isize {
-    match id as i32 {
-        x if x == ID_HostGame => 1,
-        x if x == ID_LeaveGame => 2,
-        x if x == ID_Logout => 3,
-        x if x == ID_StartGame => 4,
-        _ => 0,
-    }
-}
-
-/// LanLogic::HandleControlEvent's map: the LAN name, LAN port, refresh game list and show LAN screen commands.
-pub(crate) fn lan_control(id: isize) -> isize {
-    match id as i32 {
-        x if x == ID_AddLANName => 1,
-        x if x == ID_ChangeLANBroadcast => 2,
-        x if x == ID_RefreshGameList => 3,
-        x if x == ID_ShowLanScreen => 4,
-        _ => 0,
-    }
 }
 
 /// The virtual `v` of a `kind` logic as the class's method made it (`Answer(0)`: the base's empty virtual, or a
@@ -164,18 +118,15 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
     use EeWonLogicShellKind as K;
     use EeWonLogicShellV as V;
     match (kind, v) {
-        (K::Account, V::HandleControlEvent) => Route::Logic(Lc::AcctControlId, a, 0),
         #[cfg(test)]
         (K::Account, V::HandleComponentEvent) => Route::Logic(Lc::AcctEvent, a, b),
         (K::Init, V::KillHook) => Route::Logic(Lc::InitKillHook, 0, 0),
-        (K::Init, V::HandleControlEvent) => Route::Logic(Lc::InitControlId, a, 0),
         #[cfg(test)]
         (K::Init, V::HandleComponentEvent) => Route::Logic(Lc::InitEvent, b, 0),
         (K::Dialog, V::KillHook) => Route::Dlg(Dc::KillHook, 0),
         (K::Dialog, V::InitComponent) => Route::Dlg(Dc::Init, a),
         (K::Dialog, V::Reset) => Route::Dlg(Dc::Reset, 0),
         (K::Routing, V::Reset) => Route::Routing(Rc::Reset, 0, 0),
-        (K::Routing, V::HandleControlEvent) => Route::Routing(Rc::ControlId, a, 0),
         #[cfg(test)]
         (K::Routing, V::HandleComponentEvent) => Route::Routing(Rc::Event, a, b),
         (K::Routing, V::HostGame) => Route::Routing(Rc::HostGame, a, 0),
@@ -192,16 +143,8 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
         (K::Routing, V::Suspend) => Route::Routing(Rc::Suspend, 0, 0),
         (K::Routing, V::Resume) => Route::Routing(Rc::Resume, 0, 0),
         (K::Routing, V::Logout) => Route::Routing(Rc::Logout, 0, 0),
-        (K::Staging, V::HandleControlEvent) => match staging_control(a) {
-            0 => Route::Answer(0),
-            which => Route::Staging(Sc::Control, 0, 0, which, 0),
-        },
         #[cfg(test)]
         (K::Staging, V::HandleComponentEvent) => Route::Staging(Sc::ComponentEvent, a, 0, b, 0),
-        (K::Lan, V::HandleControlEvent) => match lan_control(a) {
-            0 => Route::Answer(0),
-            which => Route::Lan(Nc::Control, 0, 0, which, 0),
-        },
         #[cfg(test)]
         (K::Lan, V::HandleComponentEvent) => Route::Lan(Nc::ComponentEvent, a, 0, b, 0),
         (K::Lan, V::HostGame) => Route::Lan(Nc::HostGame, a, 0, 0, 0),
@@ -297,6 +240,7 @@ unsafe fn run(rust: Option<&LogicObj>, r: Route) -> isize {
             Some(LogicObj::Routing(r)) => r.call(call, a, b),
             _ => 0,
         },
+        #[cfg(test)]
         Route::Staging(call, a, b, c, d) => {
             let p = rust.map_or(std::ptr::null_mut(), LogicObj::raw);
             ee_won_staging_call(p as *const EeWonStaging, call, a as *mut c_void, b as *mut c_void, c, d)

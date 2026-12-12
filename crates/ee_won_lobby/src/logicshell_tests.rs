@@ -8,11 +8,10 @@ use EeWonLogicShellKind as K;
 use EeWonLogicShellV as V;
 
 const KINDS: [K; 6] = [K::Account, K::Dialog, K::Init, K::Routing, K::Staging, K::Lan];
-const VIRTUALS: [V; 19] = [
+const VIRTUALS: [V; 18] = [
     V::KillHook,
     V::InitComponent,
     V::Reset,
-    V::HandleControlEvent,
     V::HandleComponentEvent,
     V::HostGame,
     V::JoinGame,
@@ -57,18 +56,12 @@ fn r(kind: K, v: V) -> Route {
 
 #[test]
 fn the_account_and_init_logics_virtuals() {
-    // AccountLogic: HandleControlEvent(id) and HandleComponentEvent(event, its type); InitComponent only looked the
-    // dialogs up; the rest LobbyLogic's empty virtuals
-    assert_eq!(r(K::Account, V::HandleControlEvent), Route::Logic(Lc::AcctControlId, 11, 0));
     assert_eq!(r(K::Account, V::HandleComponentEvent), Route::Logic(Lc::AcctEvent, 11, 22));
-    // InitLogic: KillHook, HandleControlEvent(id), HandleComponentEvent(the type alone)
     assert_eq!(r(K::Init, V::KillHook), Route::Logic(Lc::InitKillHook, 0, 0));
-    assert_eq!(r(K::Init, V::HandleControlEvent), Route::Logic(Lc::InitControlId, 11, 0));
     assert_eq!(r(K::Init, V::HandleComponentEvent), Route::Logic(Lc::InitEvent, 22, 0));
-    for (kind, own) in [
-        (K::Account, &[V::HandleControlEvent, V::HandleComponentEvent][..]),
-        (K::Init, &[V::KillHook, V::HandleControlEvent, V::HandleComponentEvent][..]),
-    ] {
+    for (kind, own) in
+        [(K::Account, &[V::HandleComponentEvent][..]), (K::Init, &[V::KillHook, V::HandleComponentEvent][..])]
+    {
         for v in VIRTUALS {
             if !own.contains(&v) {
                 assert_eq!(r(kind, v), Route::Answer(0), "{kind:?} {v:?}");
@@ -93,7 +86,6 @@ fn the_routing_logics_virtuals() {
         (V::KillHook, Route::Answer(0)),
         (V::InitComponent, Route::Answer(0)),
         (V::Reset, Route::Routing(Rc::Reset, 0, 0)),
-        (V::HandleControlEvent, Route::Routing(Rc::ControlId, 11, 0)),
         (V::HandleComponentEvent, Route::Routing(Rc::Event, 11, 22)),
         (V::HostGame, Route::Routing(Rc::HostGame, 11, 0)),
         (V::JoinGame, Route::Routing(Rc::JoinGame, 11, 0)),
@@ -118,38 +110,17 @@ fn the_routing_logics_virtuals() {
 }
 
 #[test]
-fn the_staging_logics_virtuals_and_buttons() {
-    assert_eq!(staging_control(ID_HostGame as isize), 1);
-    assert_eq!(staging_control(ID_LeaveGame as isize), 2);
-    assert_eq!(staging_control(ID_Logout as isize), 3);
-    assert_eq!(staging_control(ID_StartGame as isize), 4);
-    assert_eq!(staging_control(ID_ShowLanScreen as isize), 0);
-    assert_eq!(staging_control(0), 0);
-    for (id, which) in [(ID_HostGame, 1), (ID_LeaveGame, 2), (ID_Logout, 3), (ID_StartGame, 4)] {
-        assert_eq!(
-            route(K::Staging, V::HandleControlEvent, id as isize, 0, 0, 0),
-            Route::Staging(Sc::Control, 0, 0, which, 0)
-        );
-    }
-    // another control: no call at all
-    assert_eq!(route(K::Staging, V::HandleControlEvent, ID_RefreshGameList as isize, 0, 0, 0), Route::Answer(0));
+fn the_staging_logics_virtuals() {
     assert_eq!(r(K::Staging, V::HandleComponentEvent), Route::Staging(Sc::ComponentEvent, 11, 0, 22, 0));
     for v in VIRTUALS {
-        if v != V::HandleControlEvent && v != V::HandleComponentEvent {
+        if v != V::HandleComponentEvent {
             assert_eq!(r(K::Staging, v), Route::Answer(0), "{v:?}");
         }
     }
 }
 
 #[test]
-fn the_lan_logics_virtuals_and_commands() {
-    for (id, which) in [(ID_AddLANName, 1), (ID_ChangeLANBroadcast, 2), (ID_RefreshGameList, 3), (ID_ShowLanScreen, 4)]
-    {
-        assert_eq!(lan_control(id as isize), which);
-        assert_eq!(route(K::Lan, V::HandleControlEvent, id as isize, 0, 0, 0), Route::Lan(Nc::Control, 0, 0, which, 0));
-    }
-    assert_eq!(lan_control(ID_HostGame as isize), 0);
-    assert_eq!(route(K::Lan, V::HandleControlEvent, ID_HostGame as isize, 0, 0, 0), Route::Answer(0));
+fn the_lan_logics_virtuals() {
     let want = [
         (V::KillHook, Route::Answer(0)),
         (V::InitComponent, Route::Answer(0)),
@@ -173,7 +144,7 @@ fn the_lan_logics_virtuals_and_commands() {
         (V::Resume, Route::Answer(1)),
         (V::Logout, Route::Lan(Nc::Logout, 0, 0, 0, 0)),
     ];
-    assert_eq!(want.len() + 1, VIRTUALS.len());
+    assert_eq!(want.len(), VIRTUALS.len());
     for (v, w) in want {
         assert_eq!(r(K::Lan, v), w, "{v:?}");
     }

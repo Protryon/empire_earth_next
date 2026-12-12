@@ -17,7 +17,6 @@ pub mod eeglue;
 pub mod eeresource;
 pub mod eesound;
 pub(crate) mod eexfer;
-pub mod evmap;
 pub(crate) mod flow;
 pub(crate) mod gamelogic;
 pub mod gameprv;
@@ -66,7 +65,6 @@ pub mod wonnet;
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
 pub(crate) mod dlgsplit;
 pub(crate) mod eesplit;
-pub(crate) mod lobbyids;
 pub(crate) mod logicmgr;
 // R6 WON lobby and network round 36 (the logic fork)
 pub(crate) mod logicshell;

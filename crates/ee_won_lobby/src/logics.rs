@@ -483,7 +483,7 @@ pub enum EeWonLogicCall {
     /// the number of queued games (a member).
     PingPending,
     // ---- AccountLogic
-    /// `HandleControlEvent`: 1 show create account, 2 lost password, 3 lost user name.
+    /// Open the selected account panel after checking the lobby version.
     AcctControl = 20,
     /// `HandleComponentEvent(a)` of type `b`.
     AcctEvent,
@@ -497,8 +497,6 @@ pub enum EeWonLogicCall {
     AcctNeedTOU,
     /// `mLastUserName`'s length (a member).
     AcctLastNameLength,
-    /// `HandleControlEvent(a)` (R6 WON round 32): the control's number mapped here, then `AcctControl`.
-    AcctControlId = 30,
     // ---- InitLogic
     /// `Init()`.
     InitInit = 40,
@@ -508,7 +506,7 @@ pub enum EeWonLogicCall {
     InitKillHook,
     /// `KillFirewallTest()`.
     InitKillFirewall,
-    /// `HandleControlEvent`: 1 back, 2 show the Internet screen, 3 choose the network adapter.
+    /// Back, show the Internet screen or choose the network adapter.
     InitControl,
     /// `HandleComponentEvent` of type `a`.
     InitEvent,
@@ -522,11 +520,9 @@ pub enum EeWonLogicCall {
     InitFirewall,
     /// `mErrors` (a 0) or `mIgnoredErrors` (1) (members).
     InitField,
-    /// `HandleControlEvent(a)` (R6 WON round 32): the control's number mapped here, then `InitControl`.
-    InitControlId = 60,
     /// TEST ONLY: marks online initialization complete (clears errors, enables login, broadcasts InitComplete).
     #[cfg(feature = "test_profile")]
-    InitSimulateComplete,
+    InitSimulateComplete = 61,
 }
 
 /// Which logic an object is.
@@ -552,13 +548,13 @@ type Res = EeWonLobbyRes;
 const WS_SUCCESS: i64 = 0;
 const WS_NONE: i64 = 100004;
 const WS_DB_OUT_OF_DATE: isize = -2814;
-const LOBBY_EVENT_CREATE_ACCOUNT: isize = 100010;
-const LOBBY_EVENT_LOST_PASSWORD: isize = 100018;
-const LOBBY_EVENT_LOST_USER_NAME: isize = 100019;
-const LOBBY_EVENT_LOGIN: isize = 100035;
+pub(crate) const LOBBY_EVENT_CREATE_ACCOUNT: isize = 100010;
+pub(crate) const LOBBY_EVENT_LOST_PASSWORD: isize = 100018;
+pub(crate) const LOBBY_EVENT_LOST_USER_NAME: isize = 100019;
+pub(crate) const LOBBY_EVENT_LOGIN: isize = 100035;
 const LOBBY_EVENT_PING_GAME: isize = 100037;
 const LOBBY_EVENT_QUERY_ACCOUNT: isize = 100040;
-const LOBBY_EVENT_UPDATE_ACCOUNT: isize = 100060;
+pub(crate) const LOBBY_EVENT_UPDATE_ACCOUNT: isize = 100060;
 const PING_NONE: u16 = 0xffff;
 const PING_NOT_PINGED: u16 = 0xfffe;
 const PING_QUEUED: u16 = 0xfffd;
@@ -1580,12 +1576,6 @@ impl EeWonLogic {
             C::AcctCheckLogin => return self.check_login_status() as isize,
             C::AcctNeedTOU => return self.need_tou.get() as isize,
             C::AcctLastNameLength => return self.last_user_name.borrow().len() as isize,
-            C::AcctControlId => {
-                let which = crate::netlogicops::account_control_of(a);
-                if which != 0 {
-                    self.acct_control(which);
-                }
-            }
             C::InitInit => self.init(),
             C::InitStart => self.start(a != 0),
             C::InitKillHook => {
@@ -1594,12 +1584,6 @@ impl EeWonLogic {
             }
             C::InitKillFirewall => self.kill_firewall_test(),
             C::InitControl => self.init_control(a),
-            C::InitControlId => {
-                let which = crate::netlogicops::init_control_of(a);
-                if which != 0 {
-                    self.init_control(which);
-                }
-            }
             C::InitEvent => self.init_event(a),
             C::InitDns => self.dns_done(a),
             C::InitDocument => self.document_done(a),
