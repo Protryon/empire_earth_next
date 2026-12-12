@@ -2,7 +2,6 @@
 //! Legacy editor actions still read the registered editor through a borrowed pointer.
 
 use core::ffi::c_void;
-use std::sync::Arc;
 
 use crate::screens::editor_form::*;
 use crate::screens::editor_players::SeplHost;
@@ -62,14 +61,7 @@ impl SeplHost for Host {
     }
 }
 
-pub type EeScreensSeForm = EditorForm;
-
 static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
-
-/// A borrowed pointer for legacy scenario action and selection readers.
-pub(crate) fn editor_rust() -> *const EeScreensSeForm {
-    EDITORS.current().as_ref().map_or(core::ptr::null(), Arc::as_ptr)
-}
 
 /// Publish the editor before building the tabs that access its model.
 pub(crate) fn construct_editor(form: *mut c_void) {
@@ -465,24 +457,18 @@ fn destroy_editor(form_state: &EditorForm) {
     super::hud_shortcuts::live::destroy(shortcuts);
 }
 
-/// The form's slot `slot` (`EE_SCREENS_SEFM_*`: a control, an event, a flag, the current tab ...); 0 for none.
-///
-/// # Safety
-/// `form` was registered by `construct_editor` (or is NULL).
-pub unsafe fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot: u32) -> usize {
-    if form.is_null() {
-        return 0;
-    }
-    unsafe { (*form).get(slot) }
+/// Some actions fire before the manager publishes the newly constructed editor.
+pub(crate) fn active_handle(slot: u32) -> usize {
+    EDITORS.current().map_or(0, |form| form.get(slot))
 }
 
-/// The form's slot `slot` set to `value`.
-///
-/// # Safety
-/// `form` was registered by `construct_editor` (or is NULL).
-pub unsafe fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot: u32, value: usize) {
-    if !form.is_null() {
-        unsafe { (*form).set(slot, value) };
+pub(crate) fn tab_group(shell: usize, tab: u32) -> usize {
+    EDITORS.tab_group(shell, tab)
+}
+
+pub(crate) fn exit_after_save() {
+    if let Some(form) = EDITORS.current() {
+        form.set(EE_SCREENS_SEFM_EXIT_AFTER_SAVE, 1);
     }
 }
 
@@ -494,25 +480,10 @@ pub(crate) fn selected_unit_id(index: u32) -> u32 {
     EDITORS.current().map_or(u32::MAX, |editor| editor.selected_id(index as usize))
 }
 
-/// Dispatch one editor form operation with its flag, object and optional four-float rectangle.
-/// Return the save result for the trigger report or zero for other operations.
-///
-/// # Safety
-/// `form` was registered by `construct_editor` (or is NULL); `r` is NULL or points at four floats.
-pub unsafe fn ee_screens_sefm_call(
-    form: *const EeScreensSeForm,
-    what: u32,
-    a: i32,
-    p: *mut c_void,
-    r: *const f32,
-) -> i32 {
-    if form.is_null() {
-        return 0;
-    }
-    let f = unsafe { &*form };
-    let rect: [f32; 4] = if r.is_null() { [0.0; 4] } else { unsafe { core::ptr::read(r as *const [f32; 4]) } };
+/// Hold the active editor through callbacks that can synchronously change tabs.
+pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) -> i32 {
+    let Some(f) = EDITORS.current() else { return 0 };
     let h = &mut Host;
-    let p = p as usize;
     match what {
         EE_SCREENS_SEFM_EXIT_EDITOR => f.exit_editor(h, a != 0),
         EE_SCREENS_SEFM_STORE_GROUP => f.store_group(h),
@@ -523,7 +494,7 @@ pub unsafe fn ee_screens_sefm_call(
         EE_SCREENS_SEFM_DESELECT_UNIT => f.deselect_unit(h, p),
         EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h),
         EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h),
-        EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect, a != 0),
+        EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect.copied().unwrap_or_default(), a != 0),
         EE_SCREENS_SEFM_SAVE_TRIGGERS => return save_triggers(),
         _ => {}
     }

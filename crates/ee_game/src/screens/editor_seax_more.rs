@@ -19,15 +19,12 @@ fn terrain<'a>(index: i32) -> &'a EeGameTerrain {
     unsafe { &*(ee_data::db_tables::terrains().at(index as u32 as usize) as *const EeGameTerrain) }
 }
 
-/// `gUIManager->GetScenarioEditorForm()`'s Rust object.
-fn editor() -> usize {
-    crate::screens::editor_form_ffi::editor_rust() as usize
-}
-
 /// The editor's unit tab (`GetUnitTab()`).
 fn unit_tab() -> usize {
     use crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
-    calls::segr_tab(calls::sefm_get(editor(), EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32))
+    calls::segr_tab(super::editor_form_ffi::active_handle(
+        EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+    ))
 }
 
 /// The statements answered here; None for the C++ host's.
@@ -64,7 +61,7 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
     // SAFETY: the statement's integers
     let n = |k: usize| unsafe { *i.add(k) };
     let form = |what: u32, a: i32, p: usize| {
-        calls::sefm_call(editor(), what, a, p, core::ptr::null());
+        calls::sefm_call(what, a, p, None);
     };
     // the selection's unit `index` (`GetSelectedUnit`: the registry's unit of its id)
     let selected = |index: u32| {

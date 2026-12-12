@@ -59,9 +59,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 form.close();
             }
         }
-        EE_SCREENS_SEFMX_FORM_RUST => {
-            return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
-        }
         // ---- the events and actions
         EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
         EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
@@ -73,7 +70,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let at = crate::gamecpp::msg_direct::mouse_position();
             f[0] = if op == EE_SCREENS_SEFMX_MOUSE_X { at.x } else { at.y };
         }
-        EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
         EE_SCREENS_SEFMX_REDRAW_ALL => {
             crate::frame::request_redraw();
         }
@@ -392,7 +388,6 @@ mod sys {
 pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
-    let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
     match op {
@@ -401,7 +396,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             crate::frame::request_redraw();
         }
         EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
-            crate::screens::editor_calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
+            crate::screens::editor_calls::sefm_call(EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, None);
         }
         EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
             return Some(crate::screens::editor_calls::sefm_selected_count() as i32);

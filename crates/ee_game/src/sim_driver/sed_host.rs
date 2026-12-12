@@ -485,14 +485,7 @@ mod screens_sys {
 
     pub fn form_call(what: u32, a: i32, p: usize, r: Option<&[f32; 4]>) -> i32 {
         let _ = (what, a, p, r);
-        // SAFETY: the UI step owns the active editor. The rectangle lives through the call.
-        fwd_unsafe!(crate::screens::editor_form_ffi::ee_screens_sefm_call(
-            crate::screens::editor_form_ffi::editor_rust(),
-            what,
-            a,
-            p as *mut c_void,
-            r.map_or(std::ptr::null(), |r| r.as_ptr()),
-        ))
+        fwd!(crate::screens::editor_form_ffi::sefm_call(what, a, p, r))
     }
     pub fn ee_screens_wall_build(wall: usize) {
         let _ = wall;

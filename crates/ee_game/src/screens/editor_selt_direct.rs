@@ -49,8 +49,7 @@ pub(crate) fn new(editor: usize) -> usize {
 /// The editor's load thread's `mThread->Post(message, p1, p2, true)`.
 pub(crate) fn post_editor(message: u32, p1: usize, p2: usize) {
     use crate::screens::editor_form::EE_SCREENS_SEFM_LOAD_THREAD;
-    let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-    post(crate::screens::editor_calls::sefm_get(editor, EE_SCREENS_SEFM_LOAD_THREAD), message, p1, p2);
+    post(super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_LOAD_THREAD), message, p1, p2);
 }
 
 /// Flush pending work before the scripted editor reads loaded names and tech trees.

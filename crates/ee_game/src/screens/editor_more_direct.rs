@@ -383,9 +383,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_GHOST => {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
                 let rot = if a[1] != 0 {
-                    let editor = crate::screens::editor_form_ffi::editor_rust() as usize;
-                    let group = crate::screens::editor_calls::sefm_get(
-                        editor,
+                    let group = super::editor_form_ffi::active_handle(
                         crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                             + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                     );

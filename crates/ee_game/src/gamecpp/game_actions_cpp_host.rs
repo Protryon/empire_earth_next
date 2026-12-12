@@ -835,9 +835,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         EE_SCREENS_GAH_E_SHOW_UNIT => {
             #[cfg(not(test))]
             {
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                    se,
+                let group = crate::screens::editor_form_ffi::active_handle(
                     crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                 );
@@ -857,9 +855,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                     crate::tech_tree::objects::with_tree(ee_sim::tech::tree_objects::tree_raw(tech), |t| {
                         t.mStartEpoch as usize
                     });
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                    se,
+                let lt = crate::screens::editor_form_ffi::active_handle(
                     crate::screens::editor_form::EE_SCREENS_SEFM_LOAD_THREAD,
                 ) as *const crate::screens::editor_selt_direct::EeScreensSeLoadThread;
                 ee_base::ts::ee_ts_thread_post(
@@ -877,9 +873,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             {
                 let a = ga_obj(r);
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                    se,
+                let lt = crate::screens::editor_form_ffi::active_handle(
                     crate::screens::editor_form::EE_SCREENS_SEFM_LOAD_THREAD,
                 ) as *const crate::screens::editor_selt_direct::EeScreensSeLoadThread;
                 ee_base::ts::ee_ts_thread_post((*lt).mThread.cast(), 0x403, pl_idx as *mut c_void, null_mut(), true);
@@ -897,9 +891,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                     crate::tech_tree::objects::with_tree(ee_sim::tech::tree_objects::tree_raw(tech), |t| {
                         t.mStartEpoch as usize
                     });
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                    se,
+                let lt = crate::screens::editor_form_ffi::active_handle(
                     crate::screens::editor_form::EE_SCREENS_SEFM_LOAD_THREAD,
                 ) as *const crate::screens::editor_selt_direct::EeScreensSeLoadThread;
                 ee_base::ts::ee_ts_thread_post(
@@ -915,13 +907,11 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESUME_GROUP) => {
             #[cfg(not(test))]
             {
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                crate::screens::editor_form_ffi::ee_screens_sefm_call(
-                    se,
+                crate::screens::editor_form_ffi::sefm_call(
                     crate::screens::editor_form::EE_SCREENS_SEFM_RESUME_GROUP,
                     0,
-                    null_mut(),
-                    core::ptr::null(),
+                    0,
+                    None,
                 );
             }
             0
@@ -929,9 +919,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_OBJECT_SELECTION) => {
             #[cfg(not(test))]
             {
-                let se = crate::screens::editor_form_ffi::editor_rust();
-                let grp = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                    se,
+                let grp = crate::screens::editor_form_ffi::active_handle(
                     crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as u32,
                 );

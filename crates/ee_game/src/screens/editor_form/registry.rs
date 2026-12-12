@@ -32,6 +32,14 @@ impl EditorRegistry {
         self.state().current.clone()
     }
 
+    /// Editor commands with a form key target its own tabs. Global commands
+    /// use the current editor while the world stack is still opening it.
+    pub(crate) fn tab_group(&self, shell: usize, tab: u32) -> usize {
+        let state = self.state();
+        let editor = if shell == 0 { state.current.as_ref() } else { state.by_form.get(&shell) };
+        editor.map_or(0, |form| form.get(super::EE_SCREENS_SEFM_GROUP + tab))
+    }
+
     /// Hold the lock for a snapshot so destruction cannot change its source.
     pub(crate) fn read<T>(&self, shell: usize, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
         let state = self.state();
@@ -60,6 +68,19 @@ impl EditorRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyed_commands_never_fall_through_to_another_editors_tab() {
+        let registry = EditorRegistry::new();
+        let slot = super::super::EE_SCREENS_SEFM_GROUP + 1;
+        registry.register(12).set(slot, 71);
+        registry.register(13).set(slot, 83);
+        assert_eq!(registry.tab_group(12, 1), 71);
+        assert_eq!(registry.tab_group(0, 1), 83);
+        registry.destroy(12, |_| {}).unwrap();
+        assert_eq!(registry.tab_group(12, 1), 0);
+        assert_eq!(registry.tab_group(13, 1), 83);
+    }
 
     #[test]
     fn replacing_an_editor_during_release_preserves_the_replacement_and_running_callback() {
