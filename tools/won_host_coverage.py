@@ -104,19 +104,6 @@ DIRECT_OR_REPLAY = {
         FindFileDialog StringLength StringUnitAt
     """,  # Replay drawing and resource setup. The game reads string units directly.
     "EeWonRunOp": "BroadcastLobbyEvent",  # Exit and ping notifications for legacy listeners.
-    "EeWonLobbyPrvOp": """
-        ErrorFromConfig ResDone ComponentConfigDone ResInit ResGuiInit AllocBrowserComponent AllocChatCtrl
-        AllocCreateAccountCtrl AllocDirectConnectCtrl AllocFriendsListCtrl AllocGameBrowserCtrl
-        AllocGameStagingCtrl AllocGameUserListCtrl AllocInitFailedCtrl AllocInternetOptionsCtrl
-        AllocInternetScreen AllocLanOptionsCtrl AllocLanScreen AllocLoginCtrl AllocLoginHelpCtrl
-        AllocLoginScreen AllocLoginStatusCtrl AllocLostPasswordCtrl AllocLostUserNameCtrl AllocMOTDCtrl
-        AllocQuickPlayCtrl AllocRoomCtrl AllocRoomLabelCtrl AllocServerListCtrl AllocUpdateAccountCtrl
-        AllocUserListCtrl AllocAddFriendDialog AllocAdminActionDialog AllocBadUserDialog
-        AllocChooseNetworkAdapterDialog AllocCreditsDialog AllocCreateGameDialog AllocCreateRoomDialog
-        AllocDirectConnectDialog AllocLanNameDialog AllocLanPortDialog AllocOkCancelDialog AllocPasswordDialog
-        AllocRoomDialog AllocStatusDialog AllocTOUDialog AllocCrossPromotionButton AllocImageTextButton
-        AllocMaxSplitterButton AllocGameOptionsCtrl AllocPlayerOptionsCtrl
-    """,  # ReadMaster loads lobby_data directly. The replay host still registers the original component list.
 }
 
 
