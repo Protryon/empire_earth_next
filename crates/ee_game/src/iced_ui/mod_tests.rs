@@ -547,9 +547,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn ui_hidden(&mut self) -> bool {
             false
         }
-        fn is_checked(&mut self, _control: u32) -> bool {
-            false
-        }
     }
 
     let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
@@ -693,9 +690,6 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn ui_hidden(&mut self) -> bool {
             true
         }
-        fn is_checked(&mut self, _control: u32) -> bool {
-            false
-        }
     }
 
     let mut host = StubHost;
@@ -797,9 +791,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             String::new()
         }
         fn ui_hidden(&mut self) -> bool {
-            false
-        }
-        fn is_checked(&mut self, _control: u32) -> bool {
             false
         }
     }

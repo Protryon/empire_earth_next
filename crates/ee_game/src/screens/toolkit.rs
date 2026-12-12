@@ -16,7 +16,6 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
@@ -249,10 +248,6 @@ fn virt(control: Cpp, op: EeUiOp, a: isize) -> isize {
     direct::control_virtual(control, op, a, 0, &mut [0.0; 4])
 }
 
-fn button(control: Cpp, call: EeUiButtonCall, a: isize) -> u32 {
-    direct::button_call(control, call, a, 0).unwrap_or(0) as u32
-}
-
 fn label(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> u32 {
     direct::label_call(control, call, a, b).unwrap_or(0) as u32
 }
@@ -350,17 +345,6 @@ pub(crate) fn op(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32
         }
         EE_SCREENS_OP_GO_STRING_ID => {
             direct::with_fields(ctl(form, a), |r| r.mStringTableID = b as u32);
-            0
-        }
-        // ---- the check boxes', radio buttons' and blinking buttons'
-        EE_SCREENS_OP_CHECKBOX => button(ctl(form, a), EeUiButtonCall::CheckIsChecked, 0).min(1),
-        EE_SCREENS_OP_SET_CHECKBOX => {
-            button(ctl(form, a), EeUiButtonCall::CheckSetChecked, (b != 0) as isize);
-            0
-        }
-        EE_SCREENS_OP_RADIO => button(ctl(form, a), EeUiButtonCall::RadioIsChecked, 0).min(1),
-        EE_SCREENS_OP_CHECK_RADIO => {
-            button(ctl(form, a), EeUiButtonCall::RadioCheck, 0);
             0
         }
         // ---- the combo boxes'

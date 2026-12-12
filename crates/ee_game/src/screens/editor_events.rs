@@ -30,6 +30,7 @@ pub const EE_SCREENS_SEE_TERRAIN_COLOR: u32 = 4001;
 pub const EE_SCREENS_SEE_OP_REFERENCE: u32 = 1;
 pub const EE_SCREENS_SEE_OP_DEREFERENCE: u32 = 2;
 /// -> whether the check box p is checked.
+#[cfg(test)]
 pub const EE_SCREENS_SEE_OP_CHECKED: u32 = 3;
 /// A viewport change to the rectangle f0..f3 (left, top, right, bottom), the UI hidden when i0, posted -> the
 /// post's result.

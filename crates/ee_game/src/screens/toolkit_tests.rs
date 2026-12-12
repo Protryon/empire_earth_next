@@ -56,16 +56,16 @@ fn the_game_ops_go_to_the_host() {
 }
 
 #[test]
+fn checkbox_and_radio_operations_are_model_only() {
+    for o in [EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_SET_CHECKBOX, EE_SCREENS_OP_RADIO, EE_SCREENS_OP_CHECK_RADIO] {
+        assert_eq!(op(p(0x6300), p(0x6400), o, 1, 1, 1), None, "{o:#x}");
+    }
+}
+
+#[test]
 fn unknown_controls_answer_as_missing_ones() {
     let f = p(0x6300);
-    for o in [
-        EE_SCREENS_OP_CHECKBOX,
-        EE_SCREENS_OP_RADIO,
-        EE_SCREENS_OP_CONTROL_ID,
-        EE_SCREENS_OP_LABEL_LINE_COUNT,
-        EE_SCREENS_OP_SHOW,
-        EE_SCREENS_OP_PUSH,
-    ] {
+    for o in [EE_SCREENS_OP_CONTROL_ID, EE_SCREENS_OP_LABEL_LINE_COUNT, EE_SCREENS_OP_SHOW, EE_SCREENS_OP_PUSH] {
         assert_eq!(op(f, p(0x6400), o, 1, 1, 1), Some(0), "{o:#x}");
     }
     // no current form and no such form: equal, as the C++'s two NULLs

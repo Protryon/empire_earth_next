@@ -347,9 +347,6 @@ impl editor_triggers::EditorTriggersHost for RealAuditHost {
     fn ui_hidden(&mut self) -> bool {
         true
     }
-    fn is_checked(&mut self, _control: u32) -> bool {
-        false
-    }
 }
 
 impl campaign_editor::CampaignEditorUiHost for RealAuditHost {

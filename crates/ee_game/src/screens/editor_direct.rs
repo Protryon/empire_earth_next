@@ -8,7 +8,6 @@
 
 use core::ffi::c_void;
 
-use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
@@ -229,9 +228,6 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
         EE_SCREENS_SE_OP_COMBO_SELECTION => {
             direct::combo_call(entity, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as u32
         }
-        EE_SCREENS_SE_OP_CHECKED => {
-            (direct::button_call(entity, EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0) as u32
-        }
         EE_SCREENS_SE_OP_SHOW => {
             let c = by_id(a);
             if !c.is_null() {
@@ -400,9 +396,6 @@ pub fn see(op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_events::*;
     let c = p[0] as Cpp;
     Some(match op {
-        EE_SCREENS_SEE_OP_CHECKED => {
-            (direct::button_call(c, EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0) as i32
-        }
         _ => return None,
     })
 }

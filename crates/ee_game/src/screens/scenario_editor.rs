@@ -40,6 +40,7 @@ pub const EE_SCREENS_SE_CHANGE_EFFECT_ACTION: u32 = 0x2412;
 /// The trigger screen (`EESETSTrigger`): an and/or combo box, the condition timer's check box, the pairs' back and
 /// forward buttons, a remove button.
 pub const EE_SCREENS_SE_TRIGGER_OPERATOR: u32 = 0x2413;
+#[cfg(test)]
 pub const EE_SCREENS_SE_TRIGGER_CONDITION_TIMER: u32 = 0x2414;
 pub const EE_SCREENS_SE_TRIGGER_CHANGE_INDEX: u32 = 0x2415;
 pub const EE_SCREENS_SE_TRIGGER_REMOVE: u32 = 0x2416;
@@ -121,6 +122,7 @@ pub const EE_SCREENS_SE_OP_TRIGGER_STEP: u32 = 24;
 /// (control id) the trigger screen's `RemoveEntry`.
 pub const EE_SCREENS_SE_OP_TRIGGER_REMOVE: u32 = 25;
 /// -> the entity (a check box) checked.
+#[cfg(test)]
 pub const EE_SCREENS_SE_OP_CHECKED: u32 = 26;
 /// (control id, mode) the form's control of the id (`GetControlById`) shown or hidden.
 pub const EE_SCREENS_SE_OP_SHOW: u32 = 27;
@@ -185,11 +187,13 @@ const SE_CONDITION_USE_AMOUNT: u32 = 0x91a;
 const SE_CONDITION_OTHER_PLAYER: u32 = 0x92f;
 #[cfg(test)]
 const SE_CONDITION_OTHER_ATTRIBUTE: u32 = 0x935;
+#[cfg(test)]
 const SE_TRIGGER_SECONDS_LABEL: u32 = 0x9cb;
 const SE_TRIGGER_PREV_CONDITIONS: u32 = 0x9dc;
 const SE_TRIGGER_NEXT_CONDITIONS: u32 = 0x9dd;
 const SE_TRIGGER_PREV_EFFECTS: u32 = 0x9de;
 const SE_TRIGGER_NEXT_EFFECTS: u32 = 0x9df;
+#[cfg(test)]
 const SE_TRIGGER_DURATION_BOX: u32 = 0x9e2;
 const SE_ELEVATION_RAISE: u32 = 0x96;
 const SE_ELEVATION_LOWER: u32 = 0x97;
@@ -291,6 +295,7 @@ pub fn dispatch(h: &mut dyn SeHost, event: u32) -> Option<i32> {
             let id = h.call(EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
             h.call(EE_SCREENS_SE_OP_TRIGGER_OPERATOR, id, 0);
         }
+        #[cfg(test)]
         EE_SCREENS_SE_TRIGGER_CONDITION_TIMER => {
             let mode = if h.call(EE_SCREENS_SE_OP_CHECKED, 0, 0) != 0 { SE_SHOWN } else { SE_HIDDEN };
             h.call(EE_SCREENS_SE_OP_SHOW, SE_TRIGGER_DURATION_BOX, mode);

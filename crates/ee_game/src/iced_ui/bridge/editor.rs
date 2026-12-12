@@ -70,18 +70,6 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     String::new()
 }
 
-#[cfg(not(test))]
-fn read_is_checked(form: Cpp, id: u32) -> bool {
-    let ctl = direct::form_control_by_id(form, id);
-    if ctl.is_null() {
-        return false;
-    }
-    if direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0 {
-        return true;
-    }
-    direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0) != 0
-}
-
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
 fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
@@ -803,10 +791,6 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_control_text(self.0, control)
     }
 
-    fn is_checked(&mut self, control: u32) -> bool {
-        read_is_checked(self.0, control)
-    }
-
     fn trigger_draft(&mut self) -> crate::screens::editor_tscreen::TriggerDraft {
         self.1.trigger_draft.clone()
     }
@@ -880,7 +864,6 @@ fn read_control(
         return None;
     }
     let (text, lines, selected, checked) = match kind {
-        K::Check | K::Radio => (read_control_text(form, id), Vec::new(), None, read_is_checked(form, id)),
         _ => (read_control_text(form, id), Vec::new(), None, false),
     };
     let thumb = None;
@@ -1151,9 +1134,6 @@ mod tests {
             String::new()
         }
         fn ui_hidden(&mut self) -> bool {
-            false
-        }
-        fn is_checked(&mut self, _control: u32) -> bool {
             false
         }
     }

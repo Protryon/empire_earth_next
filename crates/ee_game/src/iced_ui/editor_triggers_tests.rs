@@ -178,10 +178,6 @@ impl EditorTriggersHost for FakeTriggersHost {
         )
     }
 
-    fn is_checked(&mut self, control: u32) -> bool {
-        self.checked.contains(&control)
-    }
-
     fn trigger_rows(&mut self) -> TriggerRows {
         self.rows.clone()
     }

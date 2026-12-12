@@ -545,7 +545,6 @@ pub struct DetailControl {
 pub trait EditorTriggersHost {
     fn string(&mut self, id: u32) -> String;
     fn label_text(&mut self, control: u32) -> String;
-    fn is_checked(&mut self, control: u32) -> bool;
     fn ui_hidden(&mut self) -> bool;
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
         crate::screens::editor_tscreen::TriggerToolbar::default()
