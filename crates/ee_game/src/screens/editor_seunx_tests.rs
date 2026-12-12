@@ -15,10 +15,7 @@ struct Fake {
 /// The ops whose p0 is an out slot.
 const MAKERS: &[u32] = &[
     EE_SCREENS_SEUNX_NEW_BITMAP,
-    EE_SCREENS_SEUNX_BUTTON_TEXTURE,
-    EE_SCREENS_SEUNX_TYPE_RADIO,
     EE_SCREENS_SEUNX_NEW_BUTTON,
-    EE_SCREENS_SEUNX_BITMAP_RUST,
     EE_SCREENS_SEUNX_ACTION_CLICK,
     EE_SCREENS_SEUNX_ACTION_LASSO,
     EE_SCREENS_SEUNX_ACTION_PLACE_UNIT,
@@ -123,61 +120,6 @@ fn sepl_colours_by_the_flags() {
     assert_eq!(sepl_color(EE_SCREENS_SEPL_FG), Some([0.996_078_43, 0.968_627_45, 0.125_490_2]));
     assert_eq!(sepl_color(EE_SCREENS_SEPL_FG | 64 | 256), Some([1.0, 1.0, 1.0]));
     assert_eq!(sepl_color(256), Some([1.0, 0.0, 0.0]));
-}
-
-#[test]
-fn type_button_cuts_both_bitmaps_and_makes_the_radio() {
-    let mut fake = Fake::new();
-    fake.answers.insert(EE_SCREENS_SEUNX_TEXTURE_WIDTH, 256);
-    let mut out = [0usize; 3];
-    let mut i = [9, 2, 0x5000, 140];
-    let mut f = [10.0, 20.0, 45.0, 20.0];
-    let (r, _) =
-        run(&mut fake, EE_SCREENS_SEUN_OP_TYPE_BUTTON, [out.as_mut_ptr() as usize, 0xf0, 0xe0], &mut i, &mut f);
-    assert_eq!(r, Some(0));
-    // texture 0x100, normal 0x101, pressed 0x102, their Rust objects 0x103, 0x104, the radio 0x105
-    assert_eq!(out, [0x105, 0x101, 0x102]);
-    let ops = fake.ops();
-    assert_eq!(
-        ops,
-        vec![
-            EE_SCREENS_SEUNX_BUTTON_TEXTURE,
-            EE_SCREENS_SEUNX_TEXTURE_WIDTH,
-            EE_SCREENS_SEUNX_NEW_BITMAP,
-            EE_SCREENS_SEUNX_NEW_BITMAP,
-            EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM,
-            EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM,
-            EE_SCREENS_SEUNX_BITMAP_RUST,
-            EE_SCREENS_SEUNX_GE_UVS,
-            EE_SCREENS_SEUNX_BITMAP_RUST,
-            EE_SCREENS_SEUNX_GE_UVS,
-            EE_SCREENS_SEUNX_BITMAP_SCALE,
-            EE_SCREENS_SEUNX_BITMAP_SCALE,
-            EE_SCREENS_SEUNX_TYPE_RADIO,
-            EE_SCREENS_SEUNX_RADIO_UP_CHECKED,
-            EE_SCREENS_SEUNX_RADIO_DOWN_CHECKED,
-            EE_SCREENS_SEUNX_RADIO_DOWN_UNCHECKED,
-            EE_SCREENS_SEUNX_RADIO_UP_UNCHECKED,
-            EE_SCREENS_SEUNX_RADIO_NO_FOCUS,
-            EE_SCREENS_SEUNX_RADIO_DRAW_OFFSET,
-            EE_SCREENS_SEUNX_RADIO_TRIGGER,
-            EE_SCREENS_SEUNX_RADIO_STRING_ID,
-            EE_SCREENS_SEUNX_ADD_RADIO,
-        ]
-    );
-    let l = &fake.lines;
-    // the corners of the normal cell (10, 20) and the pressed cell (45, 20) over the 256 texture
-    assert_eq!((l[6].1, l[8].1), (0x101, 0x102));
-    assert_eq!(l[7].4, [10.0 / 256.0, 20.0 / 256.0, 45.0 / 256.0, 45.0 / 256.0]);
-    assert_eq!(l[9].4, [45.0 / 256.0, 20.0 / 256.0, 80.0 / 256.0, 45.0 / 256.0]);
-    assert_eq!(l[10].4, [35.0 / 256.0, 25.0 / 256.0, 0.0, 0.0]);
-    // id 2 + 0x406, not checked (id 2), 35 x 25 at x 140
-    assert_eq!((l[12].3, l[12].4), ([9, 0x408, 0, 0], [140.0, 0.0, 174.0, 24.0]));
-    // the up unchecked bitmap is the normal one, the others the pressed one; the event; the string; layer 6
-    assert_eq!((l[13].2, l[16].2), (0x102, 0x101));
-    assert_eq!(l[19].2, 0xe0);
-    assert_eq!(l[20].3[0], 0x5000);
-    assert_eq!((l[21].1, l[21].2, l[21].3[0]), (0xf0, 0x105, 6));
 }
 
 #[test]

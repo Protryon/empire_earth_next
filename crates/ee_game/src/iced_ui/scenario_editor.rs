@@ -32,6 +32,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::editor_map::MapMode;
+use crate::screens::editor_unit::UnitPalette;
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
     EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
@@ -88,8 +89,6 @@ pub const CTL_UNIT_ALPHA_RADIO: u32 = 0x3ee;
 pub const CTL_UNIT_EPOCH_RADIO: u32 = 0x3ef;
 pub const CTL_UNIT_FAMILY_RADIO: u32 = 0x3f0;
 pub const CTL_UNIT_ROTATION: u32 = 0x3f5;
-/// The units tab's six palette radios (`editor_seunx::type_button`: 0x406 + the palette).
-pub const CTL_UNIT_TYPE_FIRST: u32 = 0x406;
 
 // String table IDs (`editor_map.rs`, `editor_brush.rs`, `editor_terrain.rs`, `editor_elevation.rs`, `editor_unit.rs`).
 const IDS_MAP_HEIGHT: u32 = 20001;
@@ -357,8 +356,8 @@ pub trait ScenarioEditorHost {
     fn slider_value(&mut self, _control: u32) -> Option<i32> {
         None
     }
-    fn unit_type_mode(&mut self) -> usize {
-        0
+    fn unit_palette(&mut self) -> UnitPalette {
+        UnitPalette::default()
     }
     fn active_tab_index(&mut self) -> usize;
     /// Brush radius in tiles. Toolkit fixtures may expose only checked radio buttons.
@@ -449,7 +448,7 @@ pub struct Snapshot {
     pub unit_sort_label: String,
     pub unit_sort_labels: [String; 3],
     pub unit_sort_mode: usize,
-    pub unit_type_mode: usize,
+    pub unit_type_mode: UnitPalette,
     /// The rotation button's step (0..7): the straight arrow for an even step, the diagonal for an odd one, turned
     /// by `step / 2` quarter turns.
     pub unit_rotation: u32,
@@ -627,7 +626,7 @@ impl Snapshot {
         } else {
             0
         };
-        let unit_type_mode = host.unit_type_mode().min(5);
+        let unit_type_mode = host.unit_palette();
         let unit_rotation = host.unit_rotation() & 7;
         let scrolled: &[u32] = match active_tab {
             EditorTab::Terrain => &[CTL_TERRAIN_TYPE_LIST, CTL_TERRAIN_COLOR_LIST],
@@ -726,7 +725,7 @@ pub struct EditorChromeAssets {
     pub tab_icons: [(iced_core::image::Handle, iced_core::image::Handle); 8],
     /// `(normal, pressed)` 32x32 sprites for the 6 `TOOLBAR_BUTTONS`.
     pub toolbar_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
-    /// `(normal, pressed)` 37x25 sprites for the 6 Units-tab palette buttons (`editor_unit.rs:TYPE_BUTTONS`).
+    /// `(normal, pressed)` 37x25 sprites for the 6 Units-tab palette buttons in palette order.
     pub unit_type_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
     /// 50x50 straight rotation arrow (`shells_unit.rs`: `0..50, 0..50` of `se buttons.png`).
     pub rotation_arrow: iced_core::image::Handle,
@@ -981,6 +980,7 @@ pub enum Action {
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     SelectElevationTool(ElevationTool),
+    SelectUnitPalette(UnitPalette),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Select a line in a toolkit list control on the live `EEUIFScenarioEditor` form.
@@ -1037,6 +1037,7 @@ pub enum Message {
     TerrainCategory(Option<String>),
     TerrainFilter(String),
     SelectElevationTool(ElevationTool),
+    SelectUnitPalette(UnitPalette),
     SelectUnit(u32),
     UnitCategory(Option<String>),
     UnitFilter(String),
@@ -1407,6 +1408,10 @@ impl ScenarioEditorScreen {
             Message::SelectElevationTool(tool) => {
                 self.snapshot.elevation_tool = tool;
                 vec![Action::SelectElevationTool(tool)]
+            }
+            Message::SelectUnitPalette(palette) => {
+                self.snapshot.unit_type_mode = palette;
+                vec![Action::SelectUnitPalette(palette)]
             }
             Message::SelectUnit(id) => {
                 self.snapshot.selected_unit = Some(id);
@@ -2261,22 +2266,19 @@ impl ScenarioEditorScreen {
                         .into(),
                 ));
 
-                // 2. Six unit type icon buttons (`editor_unit.rs:195-202`: x=0, 35, 70, 105, 140, 175; y=0; 37x25)
-                for i in 0..6 {
-                    let active = self.snapshot.unit_type_mode == i;
+                // Two 37px-wide cells overlap by two pixels at each 35px step.
+                for (i, palette) in UnitPalette::ALL.into_iter().enumerate() {
+                    let active = self.snapshot.unit_type_mode == palette;
                     let icon = if active {
                         &self.assets.chrome.unit_type_icons[i].1
                     } else {
                         &self.assets.chrome.unit_type_icons[i].0
                     };
-                    // the palette's radio (`editor_seunx::type_button`: id 0x406 + the palette); its click
-                    // checks it and shows the palette's units
                     let shown = image::Image::new(icon.clone())
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .content_fit(ContentFit::Fill);
-                    let control = CTL_UNIT_TYPE_FIRST + i as u32;
-                    let el = press_el("se_unit_type", "", shown.into(), Message::PressControl(control));
+                    let el = press_el("se_unit_type", "", shown.into(), Message::SelectUnitPalette(palette));
                     layers.push(place(i as f32 * 35.0, 0.0, 37.0, 25.0, el));
                 }
 

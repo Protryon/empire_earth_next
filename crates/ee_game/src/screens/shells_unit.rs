@@ -1,11 +1,10 @@
 //! The scenario editor unit tab's control kinds over the generic shells (`shells.rs`; once `EESEUnit.cpp`'s helper
 //! classes): the unit class list (sorted inserts by name, epoch or family), the cargo list (sorted by name), the
-//! six unit type buttons (the palette mode), and the remove cargo
+//! and the remove cargo
 //! button. The world (ghosts, the selection, the unit classes) are the host's.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::CStr;
-use core::sync::atomic::{AtomicI32, Ordering};
 
 use crate::screens::shells::*;
 use crate::screens::shells_tech::{
@@ -17,8 +16,6 @@ use crate::screens::shells_tech::{
 pub const EE_SCREENS_SK_UNIT_CLASS_LIST: u32 = 0x50;
 /// `EEUIFSELBCargoList` (a string list box).
 pub const EE_SCREENS_SK_CARGO_LIST: u32 = 0x51;
-/// `EEUIFSEBUnitType` (a radio button).
-pub const EE_SCREENS_SK_UNIT_TYPE_BUTTON: u32 = 0x52;
 /// `EEUIFSEBRemoveCargo` (a button).
 pub const EE_SCREENS_SK_REMOVE_CARGO: u32 = 0x54;
 
@@ -60,21 +57,12 @@ const SORT_FAMILY: i32 = 2;
 /// The cargo list's id.
 const CARGO_LIST: i64 = 0x3f2;
 
-/// `sUnitTypeMode`: the unit palette the six type buttons select (`kUnitPalette*`).
-static UNIT_TYPE_MODE: AtomicI32 = AtomicI32::new(0);
-
-/// `sUnitTypeMode` (the unit tab's host).
-pub fn ee_screens_shell_unit_type_mode() -> i32 {
-    UNIT_TYPE_MODE.load(Ordering::Relaxed)
-}
-
 pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     Some(match kind {
         EE_SCREENS_SK_UNIT_CLASS_LIST => {
             Box::new(UnitClassList { types: RefCell::new(Vec::new()), mode: Cell::new(SORT_ALPHA) })
         }
         EE_SCREENS_SK_CARGO_LIST => Box::new(CargoList { cargo: RefCell::new(Vec::new()) }),
-        EE_SCREENS_SK_UNIT_TYPE_BUTTON => Box::new(UnitTypeButton),
         EE_SCREENS_SK_REMOVE_CARGO => Box::new(RemoveCargo),
         _ => {
             return crate::screens::shells_seditor::make(kind, args)
@@ -239,28 +227,6 @@ impl Kind for CargoList {
             _ => {}
         }
         0
-    }
-}
-
-/// `EEUIFSEBUnitType`: the six palette buttons (ids 0x406 .. 0x40b: land, air, naval, structures, heroes,
-/// resources = `kUnitPalette*` 0 .. 5).
-struct UnitTypeButton;
-
-impl Kind for UnitTypeButton {
-    fn name(&self) -> &'static CStr {
-        c"EEUIFSEBUnitType"
-    }
-    fn overrides(&self) -> u64 {
-        1 << EE_SCREENS_SV_CHECK
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v == EE_SCREENS_SV_CHECK {
-            let id = c.call(EE_SCREENS_SH_ID, 0, 0);
-            if (0x406..=0x40b).contains(&id) {
-                UNIT_TYPE_MODE.store((id - 0x406) as i32, Ordering::Relaxed);
-            }
-        }
-        c.base(v, a, b, f)
     }
 }
 

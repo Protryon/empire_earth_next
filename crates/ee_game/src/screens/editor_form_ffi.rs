@@ -119,6 +119,22 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPalette {
+    read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
+}
+
+pub(crate) fn select_unit_palette(shell: usize, palette: crate::screens::editor_unit::UnitPalette) {
+    use crate::screens::editor_calls::{segr_tab, seun_call, EE_SCREENS_SEUN_REFRESH};
+    let group = read_editor(shell, |form| {
+        form.model.lock().unit_palette = palette;
+        form.get(EE_SCREENS_SEFM_GROUP + 3)
+    });
+    // Refresh can trigger selection and placement callbacks. Release both locks first.
+    if let Some(group) = group.filter(|&g| g != 0) {
+        seun_call(segr_tab(group), EE_SCREENS_SEUN_REFRESH, 0, 0);
+    }
+}
+
 pub(crate) fn unit_rotation(shell: usize) -> crate::screens::editor_unit::UnitRotation {
     read_editor(shell, |form| form.model.lock().unit_rotation).unwrap_or_default()
 }
