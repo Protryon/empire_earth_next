@@ -48,6 +48,7 @@ fn the_bar_shows_while_the_lines_overflow_with_its_thumb_on_the_value() {
     // the last value puts the thumb at the track's end; a value past it is the last
     let end = view(&g, &text, 99, &mut eight);
     assert_eq!(end.top, 16);
+    assert_eq!(view(&g, &text, u32::MAX, &mut eight), end);
     let thumb = end.bar.unwrap().thumb;
     assert_eq!(thumb.bottom, bar.track.bottom + 1.0);
     let middle = view(&g, &text, 8, &mut eight).bar.unwrap().thumb;
@@ -69,4 +70,22 @@ fn the_bar_steps_drags_and_pages_within_its_range() {
     assert_eq!(scroll(&g, n, 9, BarInput::DragTo(UiPoint { x: 1000.0, y: 100.0 })), 0);
     // no bar while the lines fit: nothing moves
     assert_eq!(scroll(&g, 3, 0, BarInput::Step(1)), 0);
+}
+
+#[test]
+fn resizing_a_multilingual_description_wraps_at_complete_characters_and_resets_the_scroll_offset() {
+    let mut g = description();
+    let text = "春の海 Río ".repeat(28);
+    let mut measure = |bytes: &[u8]| std::str::from_utf8(bytes).unwrap().chars().count() as f32 * 8.0;
+
+    g.rect.right = g.rect.left + 120.0;
+    let small = view(&g, text.as_bytes(), 8, &mut measure);
+    assert!(small.bar.is_some());
+    assert!(small.top > 0);
+    assert_eq!(small.lines.concat(), text.as_bytes());
+
+    let wide = view(&description(), text.as_bytes(), small.top, &mut measure);
+    assert_eq!(wide.lines.concat(), text.as_bytes());
+    assert!(wide.bar.is_none());
+    assert_eq!(wide.top, 0);
 }
