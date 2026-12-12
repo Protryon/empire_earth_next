@@ -1,13 +1,11 @@
 //! More of the screens' game calls (`ee_screenscpp_call`'s chain, `UI Events/EEScreens.cpp`) in Rust (UI lane
 //! round 7), as `game_calls.rs`: the hot keys', the chat form's, the main game form's, the diplomacy form's, the
-//! post-game summary's, the loading screen's, the civilization choice's and the campaign editor's cases that were
+//! post-game summary's, the loading screen's and the civilization choice's cases that were
 //! more than one C++ statement, over the one-statement shims of [`Cpp`].
 
-use crate::screens::campaign_editor::{EE_SCREENS_GAME_CE_OPEN, EE_SCREENS_OP_CE_BG_NONE};
 use crate::screens::chat::EE_SCREENS_OP_CH_SEND_KEYS;
 use crate::screens::civ_choice::{EE_SCREENS_GAME_PDCS_CIVS, EE_SCREENS_GAME_PDCS_REQUEST};
 use crate::screens::diplomacy::{EE_SCREENS_OP_DS_FG, EE_SCREENS_OP_DS_UV};
-use crate::screens::game_calls::string;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::screens::hot_keys::{EE_SCREENS_GAME_HK_CENTER, EE_SCREENS_GAME_HK_PLAYER_EVENT};
 use crate::screens::lobby_form::EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS;
@@ -40,8 +38,6 @@ fn time_of_day<C: Cpp + ?Sized>(c: &mut C) -> Time {
 
 /// `kPostGameGoldStar`, the gold star's template control (ee/EEUIManager.h).
 const GOLD_STAR: u32 = 790;
-/// `IDS_SE_MAP_NONE` ("<NONE>").
-const MAP_NONE: u32 = 20009;
 /// `DIK_RETURN`.
 const KEY_RETURN: u32 = 0x1c;
 
@@ -50,14 +46,6 @@ fn clear_ghosts<C: Cpp + ?Sized>(c: &mut C) {
     c.ghosts_lock_enter();
     c.world_clear_ghosts();
     c.ghosts_lock_leave();
-}
-
-/// The combo box's "none" line, selected (the campaign editor's open and an unknown background's).
-fn no_background<C: Cpp + ?Sized>(c: &mut C, form: usize, control: u32) {
-    let none = string(MAP_NONE);
-    c.combo_create(form, control);
-    c.combo_insert_line(form, control, Text::of(&none), 0);
-    c.combo_select(form, control, 0);
 }
 
 /// The texture's stages as the UI's pictures set them (modulate, the filters, point MIP filter, `bias`, clamped).
@@ -326,29 +314,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
                 c.message_execute(request);
                 c.message_dereference(request);
             }
-            0
-        }
-        // the campaign editor's (campaign_editor.rs)
-        EE_SCREENS_GAME_CE_OPEN => {
-            // the scenarios' .jpg files (in either case) after the "none" line
-            let directory = c.spec_new();
-            let path = c.path_new();
-            c.spec_set_volume_startup(directory);
-            c.spec_set_directory_startup(directory, Text::of(b"data\\Scenarios\\"));
-            c.path_add_directory(path, directory);
-            let none = string(MAP_NONE);
-            c.combo_add_extension(form, a, Text::of(b".jpg"));
-            c.combo_add_extension(form, a, Text::of(b".JPG"));
-            c.combo_set_paths(form, a, path);
-            c.combo_create(form, a);
-            c.combo_insert_line(form, a, Text::of(&none), 0);
-            c.combo_select(form, a, 0);
-            c.path_dereference(path);
-            c.spec_delete(directory);
-            0
-        }
-        EE_SCREENS_OP_CE_BG_NONE => {
-            no_background(c, form, a);
             0
         }
         // the lobby's game type: the options copied (the assignment checks each value) with load type 0, and back

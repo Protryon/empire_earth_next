@@ -1421,14 +1421,6 @@ pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp, a: isize) -> Option<isize>
     Some(match op {
         O::InitFailedWithDialog => isize::from(init_failed() && failure_dialog() != 0),
         O::FailureWindow => crate::widgets::kcall(failure_dialog() as isize, EeWonCompCall::RootWindow, 0, 0),
-        O::WindowRunFailureDialog => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            if wm != 0 {
-                gamewin::made::call(wm, EeWonWmCall::DoDialog, a, failure_dialog() as isize)
-            } else {
-                0
-            }
-        }
         O::HasData => isize::from(has_prv()),
         O::BroadcastLobbyEvent => {
             ee_won_lobby_broadcast_lobby_event(a as i32, true);
@@ -1855,14 +1847,6 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
                 p.win.call(EeWonWinCall::Show, 1, 0);
             }
             0
-        }
-        O::RunDialog => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            if wm != 0 {
-                gamewin::made::call(wm, EeWonWmCall::DoDialog, a, b)
-            } else {
-                0
-            }
         }
         O::SoundEffects => {
             let r = persistobj::lobby_call_num(

@@ -644,20 +644,38 @@ pub fn chat() -> Vec<LanChatLine> {
     crate::gameprv::lan_logic().map(|l| l.chat_lines()).unwrap_or_default()
 }
 
-/// Active bottom tab index of the live staging room's `BottomTabCtrl` (`0` = Game Options, `1` = Team Chat).
-pub fn staging_bottom_tab() -> u8 {
-    use ee_won_gui::tabobj::{EeWonTabCall as T, EeWonTabField as F};
-    let Some(tab) = crate::lobbyctl::active_staging_bottom_tab() else { return 0 };
-    let id = tab.call(T::GetField, F::CurTabId as isize, 0) as i32;
-    u8::try_from(id).unwrap_or(0)
+/// The staging room's bottom tab (`GameStagingCtrl`'s `BottomTabCtrl`, in its tab order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StagingBottomTab {
+    #[default]
+    GameOptions = 0,
+    TeamChat = 1,
 }
 
-/// Switches the live staging room's `BottomTabCtrl` to `tab` (`0` = Game Options, `1` = Team Chat).
-pub fn set_staging_bottom_tab(tab: u8) {
-    use ee_won_gui::tabobj::EeWonTabCall as T;
-    if let Some(ctrl) = crate::lobbyctl::active_staging_bottom_tab() {
-        ctrl.call(T::SetCurTab, tab as isize, 1);
+/// The staging room's Game Type (the game options' Game Type combo box, in its line order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StagingGameType {
+    #[default]
+    RandomMap = 0,
+    SavedGame = 1,
+    Scenario = 2,
+}
+
+impl StagingGameType {
+    /// The combo box's line.
+    pub const fn raw(self) -> isize {
+        self as isize
     }
+}
+
+/// The staging room's bottom tab: the staging control's model (P3-6 step 5).
+pub fn staging_bottom_tab() -> StagingBottomTab {
+    crate::lobbyctl::staging_bottom_tab()
+}
+
+/// Selects the staging room's bottom tab (the model; the room's `BottomTabCtrl` shows it).
+pub fn set_staging_bottom_tab(tab: StagingBottomTab) {
+    crate::lobbyctl::select_staging_bottom_tab(tab);
 }
 
 /// The current game's eight slots (empty: no game).
@@ -879,25 +897,12 @@ pub fn lobby_options() -> LobbyOptionsState {
 }
 
 /// The Options tab's check box of `flag` set to `value` as a person's click does: the lobby's own handler
-/// (`LobbyOptionsCtrl::HandleButton`) saves and applies it (the lobby music stopped or resumed, the click sound
-/// muted, the games list told to show or hide the games in progress) and the tab's check box shows it.
+/// (`LobbyOptionsCtrl::HandleButton`'s arm) saves and applies it (the lobby music stopped or resumed, the click sound
+/// muted, the games list told to show or hide the games in progress). The options' model is the preferences
+/// ([`lobby_options`] reads them); an options tab that is up shows the new check (P3-6 step 4).
 pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
-    if !is_open() {
-        return;
-    }
-    if !crate::lobbyctl::apply_lobby_option(option_button_id(flag), value) {
-        // no options tab built yet: the preference alone, as the tab reads it when it is
-        use crate::prefsobj::EeWonPrefsFlag as F;
-        let f = match flag {
-            LobbyOptionFlag::ShowBanners => F::CrossPromotion,
-            LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
-            LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
-            LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
-            LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
-            LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
-            LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
-        };
-        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeFlag, f as i64, i64::from(value));
+    if is_open() {
+        crate::lobbyctl::apply_lobby_option(option_button_id(flag), value);
     }
 }
 
@@ -933,7 +938,7 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
         InternetOptionFlag::FilterDirtyWords => 0x30d55,
         InternetOptionFlag::AnonymousToFriends => 0x30d56,
     };
-    let _ = crate::lobbyctl::apply_lobby_option(id, value);
+    crate::lobbyctl::apply_lobby_option(id, value);
 }
 
 /// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
@@ -1020,21 +1025,22 @@ pub fn restore_defaults() {
     }
 }
 
-/// Reads the live Help tab text and navigation state from `LanScreen`'s `HelpTab` (`GameBrowserCtrl`).
+/// The Help tab's page and navigation state: `LanScreen`'s `HelpTab` (`GameBrowserCtrl`) page model (P3-6 step 4;
+/// the port's browser has no back, forward or stop).
 pub fn help_state() -> HelpBrowserState {
     if !is_open() {
         return HelpBrowserState::default();
     }
-    let help_comp = crate::gameprv::lan_help_tab();
-    if help_comp == 0 {
-        return HelpBrowserState::default();
-    }
-    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(help_comp) else {
+    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(crate::gameprv::lan_help_tab()) else {
         return HelpBrowserState::default();
     };
-    let browser_comp = ctl.browser_component();
-    let text = ee_won_gui::browserobj::lookup(browser_comp).map(|b| b.page_text()).unwrap_or_default();
-    HelpBrowserState { text, status: String::new(), can_back: false, can_forward: false, can_stop: false }
+    HelpBrowserState {
+        text: ctl.page().text,
+        status: String::new(),
+        can_back: false,
+        can_forward: false,
+        can_stop: false,
+    }
 }
 
 /// Dispatches a navigation or find action to `LanScreen`'s `HelpTab` (`GameBrowserCtrl` / `BrowserComponent`).
@@ -1050,15 +1056,12 @@ pub fn help_action(action: HelpAction) {
         return;
     };
     match action {
+        // the reset page shown again at once: the tab is up (its paint showed it in the toolkit)
         HelpAction::Home => {
             ctl.call(crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
+            ctl.show_reset_page();
         }
-        HelpAction::Refresh => {
-            let browser_comp = ctl.browser_component();
-            if let Some(browser) = ee_won_gui::browserobj::lookup(browser_comp) {
-                browser.call(ee_won_gui::browserobj::EeWonBrowserCall::Refresh, 0, 0, 0, 0, 0);
-            }
-        }
+        HelpAction::Refresh => ctl.refresh_page(),
         HelpAction::Back
         | HelpAction::Forward
         | HelpAction::Stop
@@ -1381,9 +1384,9 @@ pub fn delete_saved_game(index: Option<usize>) -> bool {
 
 /// The game room's Game Type chosen as the lobby's combo box chooses it (`EELobbyGameOptionsCtrl::ChangeGameType`):
 /// a saved game (1) through the lobby's file dialog, the room reverting when it is cancelled. The host's only.
-pub fn choose_game_type(selection: u32) {
+pub fn choose_game_type(choice: StagingGameType) {
     if is_open() && is_captain() {
-        crate::lobbyctl::choose_game_type(selection as isize);
+        crate::lobbyctl::choose_game_type(choice);
     }
 }
 

@@ -519,9 +519,18 @@ impl EeWonBrowser {
 
     /// `Go`: the page at a location (`wchar_t` units).
     pub fn go(&self, location: &[u32]) {
+        self.show_page(location, &self.page_for(location));
+    }
+
+    /// The text `Go` shows for a location (`wchar_t` units): a page a screen model keeps (P3-6).
+    pub fn page_for(&self, location: &[u32]) -> Vec<u32> {
+        go_text(&narrow(location, self.wchar_size), self.wchar_size)
+    }
+
+    /// `Go`'s showing of a page read already ([`EeWonBrowser::page_for`]): the location kept, the text shown.
+    pub fn show_page(&self, location: &[u32], text: &[u32]) {
         self.st.borrow_mut().location = location.to_vec();
-        let text = go_text(&narrow(location, self.wchar_size), self.wchar_size);
-        self.set_page_text(&text);
+        self.set_page_text(text);
     }
 
     /// `ShowFiles`: the readable ones of up to two page files, one after the other with a blank line between them.

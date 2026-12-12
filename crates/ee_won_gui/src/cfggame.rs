@@ -167,7 +167,8 @@ pub(crate) fn load_op(
             0
         }
         // `MSMessageBoxMsg(Window::GetDefaultWindow(), "Config Parse Time", the text, "", "", "")` (R6 WON round 53;
-        // WindowManager.cpp's MSMessageBoxMsg until then): the shell's box run modally
+        // WindowManager.cpp's MSMessageBoxMsg until then): the shell's box, shown, not waited for (P3-6: the reader
+        // ignored its result); the box's label, buttons and window title copy the texts
         L::ParseTimeBox => {
             use crate::cfgtabgame::narrow_text;
             // SAFETY: the reader's `b` bytes at `a`
@@ -177,9 +178,14 @@ pub(crate) fn load_op(
             let texts =
                 crate::shell_msgbox::EeWonMsgBoxTexts { title: at(0), message: at(1), buttons: [at(2); 3], ok: at(3) };
             let parent = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow).unwrap_or(0);
-            // SAFETY: the game's shell host; the texts live through the run
+            // SAFETY: the game's shell host; the texts live through the call
             unsafe {
-                crate::shell_msgbox::ee_won_msgbox_run(Some(crate::shell::ee_won_shell_game_host), parent, &texts)
+                crate::shell_msgbox::ee_won_msgbox_begin(
+                    Some(crate::shell::ee_won_shell_game_host),
+                    parent,
+                    &texts,
+                    Box::new(|_| {}),
+                )
             };
             for g in t {
                 // SAFETY: each text's reference

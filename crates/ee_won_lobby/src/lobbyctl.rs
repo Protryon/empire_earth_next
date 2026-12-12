@@ -1718,6 +1718,20 @@ pub struct EeWonLobbyCtl {
     is_host: Cell<bool>,
     /// GameBrowserCtrl's `mHomeLocation` (a held `GUIStringData*`; 0: the constructor's empty text)
     home: Cell<isize>,
+    /// GameBrowserCtrl's page as a model (P3-6 step 4): what its browser shows, read by the external UI
+    page: ee_won_core::handles::StateCell<BrowserPage>,
+    /// GameStagingCtrl's bottom tab as a model (P3-6 step 5; its `BottomTabCtrl` mirrors it)
+    bottom_tab: Cell<crate::lanview::StagingBottomTab>,
+}
+
+/// A browser control's page (GameBrowserCtrl's, P3-6 step 4): its location and its text as the browser shows it.
+/// The control's logic keeps it (reset, home, refresh); the browser component only mirrors it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BrowserPage {
+    /// the location (`wchar_t` units; empty: none, after a reset)
+    pub location: Vec<u32>,
+    /// the text shown
+    pub text: String,
 }
 
 /// Typed shared reference to a lobby control object.
@@ -1746,7 +1760,7 @@ pub fn lookup(id: isize) -> Option<LobbyCtlRef> {
 
 /// The game room's Game Type set to `selection` as its combo box sets it (`ChangeGameType`: a saved game through
 /// the file dialog), on the options panel of the game this player is in.
-pub(crate) fn choose_game_type(selection: isize) {
+pub(crate) fn choose_game_type(choice: crate::lanview::StagingGameType) {
     let panels: Vec<Arc<EeWonLobbyCtl>> = {
         let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
         let Some(map) = guard.as_ref() else { return };
@@ -1754,37 +1768,51 @@ pub(crate) fn choose_game_type(selection: isize) {
     };
     for panel in panels {
         let combo = panel.option_combo(0);
-        if combo != 0 {
-            panel.op(Op::ComboSetSel, combo, selection, 0);
-            panel.change_game_type();
+        if combo == 0 {
+            continue;
+        }
+        // the choice is the model's (P3-6 step 5): given, not read back from the combo box, which mirrors it
+        let game = panel.op(Op::MyGame, 0, 0, 0);
+        if game == 0 {
             return;
         }
+        let old = panel.game(game, GC::GetOption, 0, 0) as i32;
+        panel.op(Op::ComboSetSel, combo, choice.raw(), 0);
+        panel.game_type_chosen(game, old, choice == crate::lanview::StagingGameType::SavedGame);
+        return;
     }
 }
 
-/// The active staging control's `BottomTabCtrl` (`Game Options` / `Team Chat`), if in a game.
-pub(crate) fn active_staging_bottom_tab() -> Option<Arc<ee_won_gui::tabobj::EeWonTabCtrl>> {
-    let staging_ctls: Vec<Arc<EeWonLobbyCtl>> = {
-        let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-        guard
-            .as_ref()?
-            .values()
-            .filter_map(Weak::upgrade)
-            .filter(|c| c.kind == Kind::Staging && c.in_game.get())
-            .collect()
+/// The live staging controls in a game.
+fn staging_controls() -> Vec<Arc<EeWonLobbyCtl>> {
+    let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .as_ref()
+        .map(|all| {
+            all.values().filter_map(Weak::upgrade).filter(|c| c.kind == Kind::Staging && c.in_game.get()).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The staging room's bottom tab (`Game Options` / `Team Chat`): the model of the staging control in a game
+/// (P3-6 step 5), Game Options without one.
+pub(crate) fn staging_bottom_tab() -> crate::lanview::StagingBottomTab {
+    staging_controls().first().map_or(Default::default(), |c| c.bottom_tab.get())
+}
+
+/// The staging room's bottom tab selected: the staging control's model, its `BottomTabCtrl` mirroring it.
+pub(crate) fn select_staging_bottom_tab(tab: crate::lanview::StagingBottomTab) {
+    let Some(ctl) = staging_controls().into_iter().next() else { return };
+    ctl.bottom_tab.set(tab);
+    let Some(container) = ee_won_gui::registry::lookup_arc::<ee_won_gui::ctobj::EeWonContainer>(ctl.ctl as isize)
+    else {
+        return;
     };
-    for ctl in staging_ctls {
-        let Some(container) = ee_won_gui::registry::lookup_arc::<ee_won_gui::ctobj::EeWonContainer>(ctl.ctl as isize)
-        else {
-            continue;
-        };
-        for child in container.children() {
-            if let Some(tab) = ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>(child) {
-                return Some(tab);
-            }
-        }
+    if let Some(ctrl) =
+        container.children().into_iter().find_map(ee_won_gui::registry::lookup_arc::<ee_won_gui::tabobj::EeWonTabCtrl>)
+    {
+        ctrl.call(ee_won_gui::tabobj::EeWonTabCall::SetCurTab, tab as isize, 1);
     }
-    None
 }
 
 /// A lobby options button's control id (LobbyOptionsCtrl.cpp's InitComponent) and the member that shows it.
@@ -1802,24 +1830,101 @@ const OPTION_BUTTONS: [(isize, usize); 11] = [
     (0x30d56, O_ANONYMOUS),
 ];
 
+/// `LobbyOptionsCtrl::HandleButton`'s check box arms (the button with control id `id` checked or not) over the
+/// control's ops `op`: the preference saved and applied (the music stopped or resumed, the click sound muted ...).
+/// `Some(handled)` for a check box (false for the cross promotion, the dirty-word filter and the anonymity, so the
+/// base sees them too), None for any other button.
+fn apply_check(op: &dyn Fn(Op, isize, isize, isize) -> isize, id: isize, checked: isize) -> Option<bool> {
+    use EeWonLobbyCtlPref as P;
+    let set = |p: P| op(Op::PrefSet, p as isize, checked, 0);
+    Some(match id {
+        3 => {
+            set(P::CrossPromotion);
+            false
+        }
+        4 => {
+            set(P::DoAutoAfk);
+            true
+        }
+        1 => {
+            set(P::AutoPingGames);
+            true
+        }
+        11 => {
+            set(P::ShowGamesInProgress);
+            op(Op::BroadcastLobbyEvent, 100059, 1, 0);
+            true
+        }
+        5 => {
+            set(P::LobbyMusic);
+            if checked != 0 {
+                op(Op::MusicResume, 0, 0, 0);
+            } else {
+                op(Op::MusicStop, 0, 0, 0);
+            }
+            true
+        }
+        6 => {
+            set(P::LobbySoundEffects);
+            op(Op::ClickSoundMute, (checked == 0) as isize, 0, 0);
+            if checked == 0 {
+                op(Op::LogonSoundStop, 0, 0, 0);
+            }
+            true
+        }
+        2 => {
+            set(P::ChatSoundEffects);
+            true
+        }
+        12 => {
+            set(P::StagingSoundEffects);
+            true
+        }
+        10 => {
+            set(P::ShowConfirmations);
+            true
+        }
+        0x30d55 => {
+            set(P::FilterDirtyWords);
+            false
+        }
+        0x30d56 => {
+            set(P::AnonymousToFriends);
+            false
+        }
+        _ => return None,
+    })
+}
+
 /// An option set as a person's click on its check box does (`LobbyOptionsCtrl::HandleButton` of the button with
-/// control id `id`, through a live options tab, the LAN one first): the option saved and applied, the tab's check
-/// box showing it (set without its event, as the tab's own refresh sets it). False when no options tab is up or
-/// `id` is none of its check boxes.
+/// control id `id`): the option saved and applied over the game's ops (P3-6 step 4: the options' model is the
+/// preferences, so no options tab need be up), then a live options tab's check box (the LAN one first) showing it,
+/// set without its event as the tab's own refresh sets it. False when `id` is none of the check boxes.
 pub(crate) fn apply_lobby_option(id: isize, checked: bool) -> bool {
     let Some(&(_, member)) = OPTION_BUTTONS.iter().find(|b| b.0 == id) else { return false };
+    // [`apply_check`]'s ops answered by the game without an options control: the preference, the lobby's sounds
+    // and its event broadcast
+    let game_op = |op: Op, a: isize, b: isize, c: isize| {
+        if op == Op::BroadcastLobbyEvent {
+            crate::gameprv::ee_won_lobby_broadcast_lobby_event(a as i32, b != 0);
+            return 0;
+        }
+        crate::persistobj::game_ctl_op(op, a, b).or_else(|| crate::lobbytext::ctl_op(op, a, b, c)).unwrap_or(0)
+    };
+    apply_check(&game_op, id, checked as isize);
     let ctl = {
         let guard = BY_ID.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(all) = guard.as_ref() else { return false };
-        let live: Vec<Arc<EeWonLobbyCtl>> = all.values().filter_map(Weak::upgrade).collect();
+        let live: Vec<Arc<EeWonLobbyCtl>> =
+            guard.as_ref().map(|all| all.values().filter_map(Weak::upgrade).collect()).unwrap_or_default();
         live.iter()
             .find(|c| c.kind == Kind::LanOptions)
             .or_else(|| live.iter().find(|c| c.kind == Kind::NetOptions))
             .cloned()
     };
-    let Some(ctl) = ctl else { return false };
-    ctl.apply_option(id, checked as isize);
-    ctl.op(Op::ButtonSetCheck, ctl.m(member), checked as isize, 0);
+    // the tab's check box mirrors it (set without its event, as the tab's own refresh sets it)
+    if let Some(ctl) = ctl {
+        ctl.op(Op::ButtonSetCheck, ctl.m(member), checked as isize, 0);
+    }
     true
 }
 
@@ -1894,6 +1999,8 @@ impl EeWonLobbyCtl {
             my_slot: Cell::new(-1),
             is_host: Cell::new(false),
             home: Cell::new(0),
+            page: Default::default(),
+            bottom_tab: Cell::new(Default::default()),
             ext: Ext::new(kind),
         }
     }
@@ -2040,16 +2147,14 @@ impl EeWonLobbyCtl {
                 unsafe { ee_won_gui::ctobj::ee_won_ct_show_screen(a as *mut c_void, cur, b as *mut c_void, c != 0) };
                 0
             }
-            // `WONBrowserGo(aComp, GUIString(home))`
+            // `WONBrowserGo(aComp, GUIString(home))`: the page kept by the control (its model) and shown
             Op::BrowserGoHome => {
-                let home = self.call(EeWonLobbyCtlCall::Home, 0, 0, 0) as *const ee_won_gui::guistrobj::EeWonGstr;
-                // SAFETY: the control's live home text; the op's Rust-made browser
-                let (text, length) = unsafe {
-                    let buf = &(*home).buf;
-                    (buf.text as isize, buf.length as isize)
-                };
-                if let Some(br) = ee_won_gui::browserobj::lookup(a) {
-                    br.call(ee_won_gui::browserobj::EeWonBrowserCall::Go, text, length, 0, 0, 0);
+                let home = self.call(EeWonLobbyCtlCall::Home, 0, 0, 0);
+                let location = crate::lobbytext::units(home);
+                if a == self.m(B_BROWSER) {
+                    self.go_page(&location);
+                } else if let Some(br) = ee_won_gui::browserobj::lookup(a) {
+                    br.go(&location);
                 }
                 0
             }
@@ -2199,15 +2304,6 @@ impl EeWonLobbyCtl {
 
     // ---- GameBrowserCtrl
 
-    /// The `BrowserComponent` held by a `GameBrowserCtrl` (`0` for any other control kind).
-    pub(crate) fn browser_component(&self) -> isize {
-        if self.kind == Kind::Browser {
-            self.m(B_BROWSER)
-        } else {
-            0
-        }
-    }
-
     fn enable_buttons(&self) {
         let browser = self.m(B_BROWSER);
         let v = self.op(Op::BrowserBackEnabled, browser, 0, 0);
@@ -2227,7 +2323,38 @@ impl EeWonLobbyCtl {
 
     fn reset_browser(&self) {
         self.op(Op::BrowserReset, self.m(B_BROWSER), 0, 0);
+        *self.page.borrow_mut() = BrowserPage::default();
         self.is_reset.set(true);
+    }
+
+    /// The page the control shows (its model: P3-6 step 4).
+    pub(crate) fn page(&self) -> BrowserPage {
+        self.page.borrow().clone()
+    }
+
+    /// The page shown once the control is shown after a reset (what `Paint` does on the first paint): its home.
+    pub(crate) fn show_reset_page(&self) {
+        if self.kind == Kind::Browser && self.is_reset.get() {
+            self.is_reset.set(false);
+            self.go_home();
+        }
+    }
+
+    /// The control's page read again (`Refresh`), the browser showing it.
+    pub(crate) fn refresh_page(&self) {
+        let location = self.page.borrow().location.clone();
+        if !location.is_empty() {
+            self.go_page(&location);
+        }
+    }
+
+    /// The page at `location` (`wchar_t` units) kept and shown by the control's browser (the game's `Go`).
+    fn go_page(&self, location: &[u32]) {
+        let Some(br) = ee_won_gui::browserobj::lookup(self.m(B_BROWSER)) else { return };
+        let text = br.page_for(location);
+        *self.page.borrow_mut() =
+            BrowserPage { location: location.to_vec(), text: text.iter().filter_map(|&u| char::from_u32(u)).collect() };
+        br.show_page(location, &text);
     }
 
     fn go_home(&self) {
@@ -2268,10 +2395,7 @@ impl EeWonLobbyCtl {
     }
 
     fn paint(&self, graphics: isize) {
-        if self.is_reset.get() {
-            self.is_reset.set(false);
-            self.go_home();
-        }
+        self.show_reset_page();
         self.op(Op::BasePaint, graphics, 0, 0);
     }
 
@@ -2413,27 +2537,15 @@ impl EeWonLobbyCtl {
     /// applied (the music stopped or resumed, the click sound muted ...); false for the cross promotion, the
     /// dirty-word filter, the anonymity and an unknown button, so the base sees them too.
     fn apply_option(&self, id: isize, checked: isize) -> bool {
-        use EeWonLobbyCtlPref as P;
+        if let Some(handled) = apply_check(&|op, a, b, c| self.op(op, a, b, c), id, checked) {
+            return handled;
+        }
         match id {
-            3 => self.set_pref(P::CrossPromotion, checked),
-            4 => {
-                self.set_pref(P::DoAutoAfk, checked);
-                return true;
-            }
-            1 => {
-                self.set_pref(P::AutoPingGames, checked);
-                return true;
-            }
-            11 => {
-                self.set_pref(P::ShowGamesInProgress, checked);
-                self.op(Op::BroadcastLobbyEvent, 100059, 1, 0);
-                return true;
-            }
             9 => {
                 self.op(Op::RestoreDefaults, 0, 0, 0);
                 self.op(Op::ResetNetworkAdapter, 0, 0, 0);
                 self.refresh_options();
-                return true;
+                true
             }
             8 => {
                 self.op(Op::ResetFilters, 0, 0, 0);
@@ -2441,47 +2553,15 @@ impl EeWonLobbyCtl {
                 if screen != 0 {
                     self.op(Op::BroadcastDown, screen, 100034, 0);
                 }
-                return true;
-            }
-            5 => {
-                self.set_pref(P::LobbyMusic, checked);
-                if checked != 0 {
-                    self.op(Op::MusicResume, 0, 0, 0);
-                } else {
-                    self.op(Op::MusicStop, 0, 0, 0);
-                }
-                return true;
-            }
-            6 => {
-                self.set_pref(P::LobbySoundEffects, checked);
-                self.op(Op::ClickSoundMute, (checked == 0) as isize, 0, 0);
-                if checked == 0 {
-                    self.op(Op::LogonSoundStop, 0, 0, 0);
-                }
-                return true;
-            }
-            2 => {
-                self.set_pref(P::ChatSoundEffects, checked);
-                return true;
-            }
-            12 => {
-                self.set_pref(P::StagingSoundEffects, checked);
-                return true;
-            }
-            10 => {
-                self.set_pref(P::ShowConfirmations, checked);
-                return true;
+                true
             }
             7 => {
                 self.op(Op::RemoveLanName, 0, 0, 0);
                 self.refresh_lan_options();
-                return true;
+                true
             }
-            0x30d55 => self.set_pref(P::FilterDirtyWords, checked),
-            0x30d56 => self.set_pref(P::AnonymousToFriends, checked),
-            _ => {}
+            _ => false,
         }
-        false
     }
 
     fn refresh_lan_options(&self) {
@@ -2869,7 +2949,16 @@ impl EeWonLobbyCtl {
             return;
         }
         let old = self.game(game, GC::GetOption, 0, 0) as i32;
-        if self.op(Op::ComboGetSel, combo, 0, 0) == 1 {
+        let saved = self.op(Op::ComboGetSel, combo, 0, 0) == 1;
+        self.game_type_chosen(game, old, saved);
+    }
+
+    /// ChangeGameType past its read of the combo box: a saved game chosen (`saved`) through the file dialog, else
+    /// a random map (the combo box shows it, the game's option set, its computer slots opened, the state sent).
+    /// The game `game`'s type was `old`.
+    fn game_type_chosen(&self, game: isize, old: i32, saved: bool) {
+        let combo = self.option_combo(0);
+        if saved {
             self.choose_saved_game(old);
         } else {
             self.op(Op::ComboSetSel, combo, 0, 0);

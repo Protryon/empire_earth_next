@@ -612,11 +612,6 @@ shims! {
     fn send_to_server(message: usize) = es_direct::send_to_server;
     fn message_execute(message: usize) = crate::lle::nemsg::execute;
     fn message_dereference(message: usize) = crate::lle::nemsg::release;
-    fn combo_add_extension(form: usize, control: u32, extension: EeScreensShimText) = scr_direct::combo_add_extension;
-    fn combo_set_paths(form: usize, control: u32, path: usize) = scr_direct::combo_set_paths;
-    fn combo_create(form: usize, control: u32) = scr_direct::combo_create;
-    fn combo_insert_line(form: usize, control: u32, text: EeScreensShimText, index: u32) = scr_direct::combo_insert_line;
-    fn combo_select(form: usize, control: u32, index: u32) = scr_direct::combo_select;
     fn lobby_copy_exists() -> bool = es_direct::lobby_copy_exists;
     fn lobby_copy_new() = ui15a_direct::lobby_copy_new;
     fn lobby_copy_from_options() = ui15a_direct::lobby_copy_from_options;
@@ -1836,10 +1831,6 @@ shims! {
     fn sc_dsu_sound10() = ui15a_direct::sc_dsu_sound10;
     fn sc_dsu_has_sound() -> bool = es_direct::sc_dsu_has_sound;
     fn sc_dsu_volume(volume: f32) = ui15a_direct::sc_dsu_volume;
-    fn sc_ce_is_edit(form: usize, control: u32) -> bool = scr_direct::sc_ce_is_edit;
-    fn sc_ce_is_label(form: usize, control: u32) -> bool = scr_direct::sc_ce_is_label;
-    fn sc_ce_is_list(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_list;
-    fn sc_ce_is_combo(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_combo;
     fn sc_won_net_clear() = es_direct::sc_won_net_clear;
     fn sc_won_net_delete(won: usize) = cpp_direct::sc_won_net_delete;
     fn sc_send_player_information(a: u32, b: u32, value: i32) = es_direct::sc_send_player_information;
@@ -1880,10 +1871,6 @@ shims! {
     fn tp_pgs_campaign_load() -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn tp_ce_question(manager: usize, form: usize, index: u32, text: EeScreensShimText) = scr_direct::tp_ce_question;
-    fn tp_ce_lines_clear() = str_direct::tp_ce_lines_clear;
-    fn tp_ce_lines_add(text: EeScreensShimText) = str_direct::tp_ce_lines_add;
-    fn tp_ce_lines_append(form: usize, control: u32) = str_direct::tp_ce_lines_append;
-    fn tp_ce_bg_equals(form: usize, index: u32, text: EeScreensShimText) -> bool = scr_direct::tp_ce_bg_equals;
     fn tt_pdcs_civ_name_id(index: u32) -> u32 = ui15a_direct::tt_pdcs_civ_name_id;
     fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) = ui15a_direct::tt_pdcs_civ_file;
     fn tt_spec_installed_directory(spec: usize) = es_direct::tt_spec_installed_directory;
