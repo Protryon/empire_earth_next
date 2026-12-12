@@ -879,25 +879,12 @@ pub fn lobby_options() -> LobbyOptionsState {
 }
 
 /// The Options tab's check box of `flag` set to `value` as a person's click does: the lobby's own handler
-/// (`LobbyOptionsCtrl::HandleButton`) saves and applies it (the lobby music stopped or resumed, the click sound
-/// muted, the games list told to show or hide the games in progress) and the tab's check box shows it.
+/// (`LobbyOptionsCtrl::HandleButton`'s arm) saves and applies it (the lobby music stopped or resumed, the click sound
+/// muted, the games list told to show or hide the games in progress). The options' model is the preferences
+/// ([`lobby_options`] reads them); an options tab that is up shows the new check (P3-6 step 4).
 pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
-    if !is_open() {
-        return;
-    }
-    if !crate::lobbyctl::apply_lobby_option(option_button_id(flag), value) {
-        // no options tab built yet: the preference alone, as the tab reads it when it is
-        use crate::prefsobj::EeWonPrefsFlag as F;
-        let f = match flag {
-            LobbyOptionFlag::ShowBanners => F::CrossPromotion,
-            LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
-            LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
-            LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
-            LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
-            LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
-            LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
-        };
-        crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeFlag, f as i64, i64::from(value));
+    if is_open() {
+        crate::lobbyctl::apply_lobby_option(option_button_id(flag), value);
     }
 }
 
@@ -933,7 +920,7 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
         InternetOptionFlag::FilterDirtyWords => 0x30d55,
         InternetOptionFlag::AnonymousToFriends => 0x30d56,
     };
-    let _ = crate::lobbyctl::apply_lobby_option(id, value);
+    crate::lobbyctl::apply_lobby_option(id, value);
 }
 
 /// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
@@ -1020,21 +1007,22 @@ pub fn restore_defaults() {
     }
 }
 
-/// Reads the live Help tab text and navigation state from `LanScreen`'s `HelpTab` (`GameBrowserCtrl`).
+/// The Help tab's page and navigation state: `LanScreen`'s `HelpTab` (`GameBrowserCtrl`) page model (P3-6 step 4;
+/// the port's browser has no back, forward or stop).
 pub fn help_state() -> HelpBrowserState {
     if !is_open() {
         return HelpBrowserState::default();
     }
-    let help_comp = crate::gameprv::lan_help_tab();
-    if help_comp == 0 {
-        return HelpBrowserState::default();
-    }
-    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(help_comp) else {
+    let Some(ctl) = crate::lobbyctl::lobbyctl_of_handle(crate::gameprv::lan_help_tab()) else {
         return HelpBrowserState::default();
     };
-    let browser_comp = ctl.browser_component();
-    let text = ee_won_gui::browserobj::lookup(browser_comp).map(|b| b.page_text()).unwrap_or_default();
-    HelpBrowserState { text, status: String::new(), can_back: false, can_forward: false, can_stop: false }
+    HelpBrowserState {
+        text: ctl.page().text,
+        status: String::new(),
+        can_back: false,
+        can_forward: false,
+        can_stop: false,
+    }
 }
 
 /// Dispatches a navigation or find action to `LanScreen`'s `HelpTab` (`GameBrowserCtrl` / `BrowserComponent`).
@@ -1050,15 +1038,12 @@ pub fn help_action(action: HelpAction) {
         return;
     };
     match action {
+        // the reset page shown again at once: the tab is up (its paint showed it in the toolkit)
         HelpAction::Home => {
             ctl.call(crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
+            ctl.show_reset_page();
         }
-        HelpAction::Refresh => {
-            let browser_comp = ctl.browser_component();
-            if let Some(browser) = ee_won_gui::browserobj::lookup(browser_comp) {
-                browser.call(ee_won_gui::browserobj::EeWonBrowserCall::Refresh, 0, 0, 0, 0, 0);
-            }
-        }
+        HelpAction::Refresh => ctl.refresh_page(),
         HelpAction::Back
         | HelpAction::Forward
         | HelpAction::Stop

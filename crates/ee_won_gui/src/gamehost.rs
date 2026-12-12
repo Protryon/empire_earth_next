@@ -124,6 +124,14 @@ fn text(s: isize) -> Vec<u32> {
     unsafe { crate::guistrobj::data_units(*(s as *const *const c_void)) }
 }
 
+/// A game button's text (`static_cast<Button*>(c)->GetText()`), empty for none.
+pub(crate) fn button_text(c: isize) -> Vec<u32> {
+    if c == 0 {
+        return Vec::new();
+    }
+    text(kc(c, KC::ButtonText, 0, 0, 0))
+}
+
 /// The GUI hosts' ops in the game (`comp` the asking object's component).
 pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isize) -> Option<isize> {
     use crate::btnobj::{EeWonBtnCall as B, EeWonButton};
