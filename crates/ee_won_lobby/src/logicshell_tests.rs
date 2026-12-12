@@ -8,11 +8,10 @@ use EeWonLogicShellKind as K;
 use EeWonLogicShellV as V;
 
 const KINDS: [K; 6] = [K::Account, K::Dialog, K::Init, K::Routing, K::Staging, K::Lan];
-const VIRTUALS: [V; 18] = [
+const VIRTUALS: [V; 17] = [
     V::KillHook,
     V::InitComponent,
     V::Reset,
-    V::HandleComponentEvent,
     V::HostGame,
     V::JoinGame,
     V::GetMyClient,
@@ -56,17 +55,10 @@ fn r(kind: K, v: V) -> Route {
 
 #[test]
 fn the_account_and_init_logics_virtuals() {
-    assert_eq!(r(K::Account, V::HandleComponentEvent), Route::Logic(Lc::AcctEvent, 11, 22));
-    assert_eq!(r(K::Init, V::KillHook), Route::Logic(Lc::InitKillHook, 0, 0));
-    assert_eq!(r(K::Init, V::HandleComponentEvent), Route::Logic(Lc::InitEvent, 22, 0));
-    for (kind, own) in
-        [(K::Account, &[V::HandleComponentEvent][..]), (K::Init, &[V::KillHook, V::HandleComponentEvent][..])]
-    {
-        for v in VIRTUALS {
-            if !own.contains(&v) {
-                assert_eq!(r(kind, v), Route::Answer(0), "{kind:?} {v:?}");
-            }
-        }
+    for v in VIRTUALS {
+        assert_eq!(r(K::Account, v), Route::Answer(0));
+        let init = if v == V::KillHook { Route::Logic(Lc::InitKillHook, 0, 0) } else { Route::Answer(0) };
+        assert_eq!(r(K::Init, v), init);
     }
 }
 
@@ -86,7 +78,6 @@ fn the_routing_logics_virtuals() {
         (V::KillHook, Route::Answer(0)),
         (V::InitComponent, Route::Answer(0)),
         (V::Reset, Route::Routing(Rc::Reset, 0, 0)),
-        (V::HandleComponentEvent, Route::Routing(Rc::Event, 11, 22)),
         (V::HostGame, Route::Routing(Rc::HostGame, 11, 0)),
         (V::JoinGame, Route::Routing(Rc::JoinGame, 11, 0)),
         (V::GetMyClient, Route::Routing(Rc::MyClient, 0, 0)),
@@ -111,11 +102,8 @@ fn the_routing_logics_virtuals() {
 
 #[test]
 fn the_staging_logics_virtuals() {
-    assert_eq!(r(K::Staging, V::HandleComponentEvent), Route::Staging(Sc::ComponentEvent, 11, 0, 22, 0));
     for v in VIRTUALS {
-        if v != V::HandleComponentEvent {
-            assert_eq!(r(K::Staging, v), Route::Answer(0), "{v:?}");
-        }
+        assert_eq!(r(K::Staging, v), Route::Answer(0), "{v:?}");
     }
 }
 
@@ -125,7 +113,6 @@ fn the_lan_logics_virtuals() {
         (V::KillHook, Route::Answer(0)),
         (V::InitComponent, Route::Answer(0)),
         (V::Reset, Route::Answer(0)),
-        (V::HandleComponentEvent, Route::Lan(Nc::ComponentEvent, 11, 0, 22, 0)),
         (V::HostGame, Route::Lan(Nc::HostGame, 11, 0, 0, 0)),
         (V::JoinGame, Route::Lan(Nc::JoinGame, 11, 0, 0, 0)),
         (V::GetMyClient, Route::Lan(Nc::MyClient, 0, 0, 0, 0)),

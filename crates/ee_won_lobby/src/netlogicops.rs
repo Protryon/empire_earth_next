@@ -73,11 +73,6 @@ pub(crate) fn game_model_op(op: Op, a: isize, b: isize) -> Option<isize> {
             set(a, F::GamePingReplied, 1);
             0
         }
-        // the ping event's game and flag, the connection speed (PingLogicHost's cases until R6 WON round 55)
-        #[cfg(test)]
-        Op::EventGame => crate::lobbyevt::shell_get(a, crate::lobbyevt::EeWonLobbyEvtField::Game),
-        #[cfg(test)]
-        Op::EventFlag => crate::lobbyevt::shell_get(a, crate::lobbyevt::EeWonLobbyEvtField::Flag),
         Op::ConnectionSpeed => crate::persistobj::game_connection_speed(),
         // `GM(a)->IsPinging()`, `IsQueryingDetails()` (PingLogicHost's cases until R6 WON round 55)
         Op::GameIsPinging => crate::modelobj::call(a, crate::modelobj::EeWonModelCall::GamePinging, 0, 0, 0),
@@ -534,12 +529,6 @@ const NOTICES: [(isize, isize); 20] = [
     (50, 19),
     (49, 20),
 ];
-#[cfg(test)]
-const LOBBY_EVENT_CREATE_ROOM: isize = 100011;
-#[cfg(test)]
-const LOBBY_EVENT_JOIN_ROOM: isize = 100028;
-#[cfg(test)]
-const LOBBY_EVENT_QUERY_SERVER_GROUPS: isize = 100042;
 
 /// RoutingLogic's moved op `op` with its arguments `g` (`a`..`e`), answered here (`None`: the host's). `out` is the
 /// logic's own dispatch (its model's answers, then the host).
@@ -578,13 +567,6 @@ pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
             out(ROp::BufFree, &[buffer]);
             0
         }
-        #[cfg(test)]
-        ROp::EventServer => match out(ROp::EventType, &[a]) {
-            LOBBY_EVENT_CREATE_ROOM | LOBBY_EVENT_JOIN_ROOM | LOBBY_EVENT_QUERY_SERVER_GROUPS => {
-                out(ROp::EventFindServer, &[a])
-            }
-            _ => 0,
-        },
         ROp::StatusOpSetMap => {
             // the requested ids as the original's std::map (sorted, once each, status 0), set over the cleared map
             let ids: std::collections::BTreeSet<u32> = if b == 0 || c <= 0 {
@@ -653,14 +635,6 @@ pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
             out(ROp::RunTrackedGroups, &[op]);
             out(ROp::Release, &[op]);
             0
-        }
-        #[cfg(test)]
-        ROp::EventNum => {
-            if b == 13 {
-                out(ROp::EventComponent, &[a])
-            } else {
-                0
-            }
         }
         ROp::Pref => match a {
             8 => out(ROp::OnInternetScreen, &[]),

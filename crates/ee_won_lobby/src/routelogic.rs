@@ -456,12 +456,6 @@ pub enum EeWonRouteLogicOp {
     ConnCreateGameObject,
     /// `delete (WriteBuffer*)a`.
     BufFree,
-    /// `((ComponentEvent*)a)->mType`.
-    #[cfg(test)]
-    EventType,
-    /// `L->mServerList->FindServer(event a's Address)`.
-    #[cfg(test)]
-    EventFindServer,
     /// the user status op `a`'s Rust object (`EeWonUserStatus*`).
     StatusOpRust = 314,
     /// `ClientModeratedEvent(C(a), b, G(c)->GetName(), d, op e's time, true, op e's comment)` broadcast.
@@ -484,9 +478,6 @@ pub enum EeWonRouteLogicOp {
     GroupQueryNew,
     /// `L->RunTrackedOp(a, QueryServerGroupsDone, 0)`.
     RunTrackedGroups,
-    /// `((ComponentEvent*)a)->mComponent`.
-    #[cfg(test)]
-    EventComponent,
     /// `LobbyOnInternetScreen()`.
     OnInternetScreen = 326,
     /// `LobbyUserCanceledLastStatusOp()`.
@@ -939,12 +930,6 @@ impl EeWonRouteLogic {
             }
             if let Some(r) = crate::persistobj::game_route_op(op, g(0), g(1)) {
                 return r;
-            }
-            #[cfg(test)]
-            if op == Op::EventNum {
-                if let Some(r) = crate::lobbyevt::route_event_num(g(0), g(1)) {
-                    return r;
-                }
             }
             if let Some((kind, values)) = conn_request(op, [g(0), g(1), g(2), g(3), g(4)], &|p| self.text_utf16(p)) {
                 ee_won_net::routecpp::request(g(0) as *mut c_void, kind, &values, std::ptr::null_mut());

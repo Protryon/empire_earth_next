@@ -31,8 +31,6 @@ pub mod lanview;
 mod lobby_data;
 mod lobby_options;
 pub(crate) mod lobbyconf;
-#[cfg(test)]
-pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
 pub(crate) mod lobbymap;
 pub(crate) mod lobbyops;

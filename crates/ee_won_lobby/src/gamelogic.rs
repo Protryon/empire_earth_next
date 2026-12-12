@@ -17,8 +17,6 @@ use crate::gameprv::{
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
-#[cfg(test)]
-use crate::lobbyevt::{self, EeWonLobbyEvtField as EF};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
 use crate::lobbyprv::{self, ee_won_lobbyprv_my_address, ee_won_lobbyprv_tou_newer};
 use crate::lobbytext;
@@ -128,11 +126,6 @@ fn chat_notice(text: isize) {
         let message = crate::lanview::LobbyDialog::message(0, text);
         logic.begin_notice(message, false, Box::new(|| {}));
     }
-}
-
-#[cfg(test)]
-fn ev_field(ev: isize, f: EF) -> isize {
-    lobbyevt::shell_get(ev, f)
 }
 
 fn wide_units(bytes: &[u8]) -> Vec<u32> {
@@ -670,30 +663,6 @@ pub(crate) fn game_routing_host(
         O::BufFree => {
             modelbuf::game_writer_free(a);
             0
-        }
-        #[cfg(test)]
-        O::EventFindServer => {
-            let sl = ee_won_logicshell_made_slot(obj, K_ROUTING_SERVER_LIST) as isize;
-            let addr = ev_field(a, EF::Address);
-            modelobj::shell_call(sl, EeWonModelCall::ServerListFind, addr, 0, 0)
-        }
-        #[cfg(test)]
-        O::EventAddressIs => {
-            // SAFETY: `b` is a live `LobbyServer`, `ev_field` is a live `EeWonIpAddr*`
-            let sa = modelobj::shell_get(b, EeWonModelField::ServerAddress) as *const EeWonIpAddr;
-            let ea = ev_field(a, EF::Address) as *const EeWonIpAddr;
-            if sa.is_null() || ea.is_null() {
-                0
-            } else {
-                // SAFETY: both addresses are live
-                isize::from(unsafe { ee_won_net::ipobj::ee_won_ipaddr_compare(sa, ea) } == 0)
-            }
-        }
-        #[cfg(test)]
-        O::GameNameIsEvent => {
-            let gn = modelobj::text(a, MT::GameName);
-            let en = lobbytext::units(ev_field(b, EF::RoomName));
-            isize::from(gn.units() == en.as_slice())
         }
         O::EvRecvChat => {
             if let Some(route) = crate::logicshell::made_route(obj) {

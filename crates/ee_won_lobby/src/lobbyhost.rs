@@ -699,10 +699,6 @@ impl Host {
             if let Some(r) = crate::persistobj::game_lobby_op(op) {
                 return r;
             }
-            #[cfg(test)]
-            if let Some(r) = crate::lobbyevt::lobby_op(op, a as isize) {
-                return r;
-            }
             if let Some(r) = crate::netops::lobby_op(op, a, b, c, d) {
                 return r;
             }

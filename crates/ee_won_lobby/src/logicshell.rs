@@ -5,8 +5,6 @@ use crate::dlglogic::{ee_won_dlglogic_call, ee_won_dlglogic_free, EeWonDlgLogic,
 use crate::lanobj::{EeWonLanCall as Nc, LanRef};
 use crate::logics::{EeWonLogicCall as Lc, LogicRef};
 use crate::routelogic::{EeWonRouteLogicCall as Rc, RouteLogicRef};
-#[cfg(test)]
-use crate::stagingobj::{ee_won_staging_call, EeWonStagingCall as Sc};
 use crate::stagingobj::{ee_won_staging_free, EeWonStaging};
 use ee_won_net::cppnet as net;
 use ee_won_net::opobj::{
@@ -35,7 +33,7 @@ pub enum EeWonLogicShellKind {
     Ping,
 }
 
-/// The shell's virtuals: LobbyLogic's five, then NetLogic's fourteen. Arguments: the virtual's own, in order; a
+/// The shell's virtuals: LobbyLogic's three, then NetLogic's fourteen. Arguments: the virtual's own, in order; a
 /// message call's are the buffer, the client, the buffer's bytes and their length.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,9 +41,6 @@ pub enum EeWonLogicShellV {
     KillHook = 1,
     InitComponent,
     Reset,
-    /// `a` the event, `b` its type.
-    #[cfg(test)]
-    HandleComponentEvent,
     HostGame = 6,
     JoinGame,
     GetMyClient,
@@ -105,9 +100,6 @@ pub enum Route {
     Dlg(Dc, isize),
     /// `ee_won_routelogic_call(rust, call, a, b)`.
     Routing(Rc, isize, isize),
-    /// `ee_won_staging_call(rust, call, a, b, c, d)`.
-    #[cfg(test)]
-    Staging(Sc, isize, isize, isize, isize),
     /// `ee_won_lan_call(rust, call, a, b, c, d)`.
     Lan(Nc, isize, isize, isize, isize),
 }
@@ -118,17 +110,11 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
     use EeWonLogicShellKind as K;
     use EeWonLogicShellV as V;
     match (kind, v) {
-        #[cfg(test)]
-        (K::Account, V::HandleComponentEvent) => Route::Logic(Lc::AcctEvent, a, b),
         (K::Init, V::KillHook) => Route::Logic(Lc::InitKillHook, 0, 0),
-        #[cfg(test)]
-        (K::Init, V::HandleComponentEvent) => Route::Logic(Lc::InitEvent, b, 0),
         (K::Dialog, V::KillHook) => Route::Dlg(Dc::KillHook, 0),
         (K::Dialog, V::InitComponent) => Route::Dlg(Dc::Init, a),
         (K::Dialog, V::Reset) => Route::Dlg(Dc::Reset, 0),
         (K::Routing, V::Reset) => Route::Routing(Rc::Reset, 0, 0),
-        #[cfg(test)]
-        (K::Routing, V::HandleComponentEvent) => Route::Routing(Rc::Event, a, b),
         (K::Routing, V::HostGame) => Route::Routing(Rc::HostGame, a, 0),
         (K::Routing, V::JoinGame) => Route::Routing(Rc::JoinGame, a, 0),
         (K::Routing, V::GetMyClient) => Route::Routing(Rc::MyClient, 0, 0),
@@ -143,10 +129,6 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
         (K::Routing, V::Suspend) => Route::Routing(Rc::Suspend, 0, 0),
         (K::Routing, V::Resume) => Route::Routing(Rc::Resume, 0, 0),
         (K::Routing, V::Logout) => Route::Routing(Rc::Logout, 0, 0),
-        #[cfg(test)]
-        (K::Staging, V::HandleComponentEvent) => Route::Staging(Sc::ComponentEvent, a, 0, b, 0),
-        #[cfg(test)]
-        (K::Lan, V::HandleComponentEvent) => Route::Lan(Nc::ComponentEvent, a, 0, b, 0),
         (K::Lan, V::HostGame) => Route::Lan(Nc::HostGame, a, 0, 0, 0),
         (K::Lan, V::JoinGame) => Route::Lan(Nc::JoinGame, a, 0, 0, 0),
         (K::Lan, V::GetMyClient) => Route::Lan(Nc::MyClient, 0, 0, 0, 0),
@@ -160,8 +142,6 @@ pub fn route(kind: EeWonLogicShellKind, v: EeWonLogicShellV, a: isize, b: isize,
         (K::Lan, V::Resume) => Route::Answer(1),
         (K::Lan, V::Logout) => Route::Lan(Nc::Logout, 0, 0, 0, 0),
         (K::Ping, V::InitComponent) => Route::Logic(Lc::PingInit, 0, 0),
-        #[cfg(test)]
-        (K::Ping, V::HandleComponentEvent) => Route::Logic(Lc::PingEvent, a, b),
         _ => Route::Answer(0),
     }
 }
@@ -240,11 +220,6 @@ unsafe fn run(rust: Option<&LogicObj>, r: Route) -> isize {
             Some(LogicObj::Routing(r)) => r.call(call, a, b),
             _ => 0,
         },
-        #[cfg(test)]
-        Route::Staging(call, a, b, c, d) => {
-            let p = rust.map_or(std::ptr::null_mut(), LogicObj::raw);
-            ee_won_staging_call(p as *const EeWonStaging, call, a as *mut c_void, b as *mut c_void, c, d)
-        }
         Route::Lan(call, a, b, c, d) => match rust {
             Some(LogicObj::Lan(lan)) => lan.call(call, a as *mut c_void, b as *mut c_void, c, d),
             _ => 0,
