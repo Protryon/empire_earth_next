@@ -18,6 +18,10 @@ impl BoxHost for Host {
         // the rest: Rust over the C++ shims (status_box_calls.rs)
         let result =
             crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c);
+        if op == status_box::EE_SCREENS_BOX_OP_SET_ATTRIBUTE && (0..status_box::EE_SCREENS_BOX_CTL_LABEL).contains(&a) {
+            let ctl = crate::screens::uit_direct::box_control_ptr(self.0, a);
+            crate::iced_ui::hud_model::record_improvement(ctl, a, b as i32);
+        }
         if let Some(index) = crate::screens::status_box_calls::written_bar(op, a) {
             crate::iced_ui::record_hud_bar(index, crate::screens::uit_direct::box_control_ptr(self.0, a));
         }

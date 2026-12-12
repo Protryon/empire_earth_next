@@ -264,8 +264,12 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             );
         }
         hud::Action::Upgrade { control, right_button } => {
-            let ctl = direct::control(form, control);
-            crate::screens::ctl_slots::hud_upgrade_click(ctl, right_button);
+            let Some(mut improvement) = mailbox(|m| m.hud.improvement(control)) else { return };
+            let last = improvement.last_message;
+            crate::screens::upgrade::dispatch_hud(form, &mut improvement, right_button);
+            if improvement.last_message != last {
+                mailbox(|m| m.hud.record_refusal(control, improvement.last_message));
+            }
         }
         hud::Action::Minimap { event, size_fraction, border } => {
             use crate::screens::mini_map_calls::{hud_target, HudTarget};

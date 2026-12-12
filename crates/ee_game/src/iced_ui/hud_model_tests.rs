@@ -143,3 +143,23 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
     assert_eq!(model.command(111), Some(CommandFace::default()));
 }
+
+#[test]
+fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() {
+    let mut hud = HudModel::default();
+    *hud.improvement_slot_mut(11, 0).unwrap() = Some(4);
+    *hud.improvement_slot_mut(11, 8).unwrap() = Some(2);
+    assert!(hud.improvement_slot_mut(12, 0).is_none());
+    assert!(hud.improvement_slot_mut(11, 9).is_none());
+    assert!(hud.improvement_slot_mut(11, -1).is_none());
+    hud.record_refusal(69, 500);
+    assert_eq!(hud.improvement(69), Some(Improvement { attribute: 4, last_message: 500 }));
+    assert_eq!(hud.improvement(77), Some(Improvement { attribute: 2, last_message: 0 }));
+    for control in [68, 70, 78, u32::MAX] {
+        assert_eq!(hud.improvement(control), None);
+    }
+    hud.box_visuals = BoxVisuals::default();
+    assert_eq!(hud.improvement(69), None);
+    *hud.improvement_slot_mut(11, 0).unwrap() = Some(1);
+    assert_eq!(hud.improvement(69), Some(Improvement { attribute: 1, last_message: 500 }));
+}
