@@ -90,3 +90,10 @@ fn an_operation_without_reads_replays_its_items() {
     assert_eq!(result, 7);
     assert_eq!(x.calls, ["depth 0 0.5"]);
 }
+
+#[test]
+fn raster_text_stops_at_the_first_nul() {
+    assert_eq!(visible_text(b""), b"");
+    assert_eq!(visible_text("café".as_bytes()), "café".as_bytes());
+    assert_eq!(visible_text(b"label\0padding"), b"label");
+}

@@ -6,16 +6,16 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::EeGfxOpacityHost;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture};
+use ee_render::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
 
 use super::render_object::{
     ee_gamecpp_ro_depth_range, ee_gamecpp_ro_draw_text, ee_gamecpp_ro_lighting, ee_gamecpp_ro_screen_line,
 };
-use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
+use super::ro_units::ee_gamecpp_ru_label;
 use super::P;
 
 fn lighting(kind: EeGfxLighting) {
@@ -37,36 +37,11 @@ fn camera_yaw() -> f32 {
 fn frame_view() -> (ee_render::geval::viewport::GeViewport, bool) {
     (*super::rast::frame_viewport_mut(), super::orthographic())
 }
-fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
+fn draw_text(x: f32, y: f32, text: &[u8], color: EeGfxColor) {
     ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
 }
 fn texture_32bit() -> bool {
     super::screen_flag(6, false)
-}
-fn bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
-    ee_gamecpp_ru_bar_set(which, rect, colors);
-}
-fn bar_draw(which: u32) -> i32 {
-    if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
-        super::ro_models::bar_draw(slot);
-    }
-    0
-}
-fn screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {
-    ee_gamecpp_ru_screen_lines(super::slice_from_raw(lines, count as usize), start_u, end_u)
-}
-#[allow(clippy::too_many_arguments)]
-fn label(
-    text: *const u8,
-    x: f32,
-    y: f32,
-    color: EeGfxColor,
-    font: u32,
-    view: *const GeRectangle,
-    strip: *const GeRectangle,
-    bottom: f32,
-) {
-    ee_gamecpp_ru_label(text, x, y, color, font, view, strip, bottom)
 }
 fn camera_inverse() -> GeTransformation {
     super::records::at_head_mut::<ee_render::ge::viewport::GeViewport>(super::rast::frame_viewport() as P, 0)
@@ -101,10 +76,10 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     load_texture: super::ro_models::load_texture,
     screen_line: ee_gamecpp_ro_screen_line,
     texture_32bit,
-    bar_set,
-    bar_draw,
-    screen_lines,
-    label,
+    bar_set: super::ro_models::bar_set,
+    bar_draw: super::ro_models::bar_draw,
+    screen_lines: super::ro_models::record_placement_lines,
+    label: ee_gamecpp_ru_label,
     camera_inverse,
     camera_pitch,
     batch_draw,

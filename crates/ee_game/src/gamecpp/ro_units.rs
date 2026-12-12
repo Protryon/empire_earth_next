@@ -1,6 +1,6 @@
 //! The units' render object's own bodies (was EEROUnits.cpp): the media's load and release (the bar rhombi, the line
 //! batch, then ee_gfx ro_units.rs' textures and models), the frame's draws over the render lists' view (the models
-//! and rings, then the labels), and the raster table's bar, screen-line and label entries. Each C++ call or member is
+//! and rings, then the labels), and the raster table's label entry. Each C++ call or member is
 //! a case of EEROUnits.cpp's `EERoUnitsOp`; the passes themselves are ee_gfx's (units_lists.rs, ro_units.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::raster::{EeGfxRaster, EeGfxScreenLine};
+use ee_render::gfx::raster::EeGfxRaster;
 use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
 
@@ -31,47 +31,21 @@ pub fn lists_view() -> EeGfxRfilFrame {
     frame
 }
 
-/// The raster table's `bar_set`: the bar rhombus `which` (0 the fill, 1 its back) given a rectangle and four
-/// vertex colours, each kept when null.
-pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
-    let r = if rect.is_null() { None } else { Some(*super::records::ref_of(rect)) };
-    let cs = if colors.is_null() {
-        None
-    } else {
-        let s = super::slice_from_raw(colors, 4);
-        Some([s[0], s[1], s[2], s[3]])
-    };
-    if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
-        super::ro_models::bar_set(slot, r, cs);
-    }
-}
-
-/// The raster table's `screen_lines`: `count` lines of the batch in the line texture from u `start_u` to `end_u`,
-/// drawn as one batch.
-///
-/// # Safety
-/// `lines` holds `count` (at most 64) lines.
-pub fn ee_gamecpp_ru_screen_lines(lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) -> i32 {
-    super::ro_models::record_placement_lines(lines, start_u, end_u);
-    0
-}
-
 /// The raster table's `label`: a transparent centred text in the labels' font (`font` 0 the default, 1 Tahoma 12,
 /// 2 Tahoma 16) and `color` at (`x`, `y`), drawn clipped by the targets ee_gfx gives for its height: the main game
 /// form's `view` and `strip`, or the scenario editor's `view`.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_gamecpp_ru_label(
-    text: *const u8,
+    text: &[u8],
     x: f32,
     y: f32,
     color: EeGfxColor,
     font: u32,
-    view: *const GeRectangle,
-    strip: *const GeRectangle,
+    view: &GeRectangle,
+    strip: &GeRectangle,
     bottom: f32,
 ) {
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
-    let text_bytes = super::cstr_bytes(text.cast());
     let est_height = match font {
         1 => 12.0,
         2 => 16.0,
@@ -81,12 +55,12 @@ pub fn ee_gamecpp_ru_label(
         ee_render::gfx::units::label_targets(y, if free_camera { 0.0 } else { est_height }, bottom, free_camera);
     let mut clips = Vec::with_capacity(2);
     if targets & 1 != 0 || targets & 4 != 0 {
-        clips.push(*super::records::ref_of(view));
+        clips.push(*view);
     }
     if targets & 2 != 0 {
-        clips.push(*super::records::ref_of(strip));
+        clips.push(*strip);
     }
-    super::ro_models::record_label(text_bytes, x, y, [color.red, color.green, color.blue], font as u8, &clips);
+    super::ro_models::record_label(text, x, y, [color.red, color.green, color.blue], font as u8, &clips);
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
@@ -165,10 +139,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_bar_set_keeps_what_is_null() {
-        // nothing to set: no C++ call (a host call in a test panics)
-        ee_gamecpp_ru_bar_set(0, std::ptr::null(), std::ptr::null());
-        assert!(!RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed));
+    fn replay_preserves_bar_updates_line_batches_and_text_boundaries() {
+        use ee_render::gfx::raster::EeGfxScreenLine;
+        use ee_render::renderer::world2d::BarSlot;
+
+        let table = EeGfxRaster {
+            bar_set: |slot, rect, colors| {
+                assert_eq!(slot, BarSlot::Back);
+                assert_eq!(rect, None);
+                assert_eq!(colors, Some([EeGfxColor::default(); 4]));
+            },
+            bar_draw: |slot| assert_eq!(slot, BarSlot::Fill),
+            screen_lines: |lines, start, end| {
+                assert_eq!(lines.len(), 2);
+                assert_eq!((start, end), (0.25, 0.75));
+            },
+            draw_text: |_, _, text, _| assert_eq!(text, b"goal"),
+            label: |text, _, _, _, _, view, strip, _| {
+                assert_eq!(text, b"unit");
+                assert_eq!((view.top, strip.top), (0.0, 20.0));
+            },
+            ..*raster()
+        };
+        table.drawn(false, |list| {
+            let color = EeGfxColor::default();
+            list.bar_set(BarSlot::Back, None, Some(&[color; 4]));
+            list.bar_draw(BarSlot::Fill);
+            list.screen_lines(&[EeGfxScreenLine::default(); 2], 0.25, 0.75);
+            list.draw_text(0.0, 0.0, "goal\0tail", color);
+            let view = GeRectangle::default();
+            let strip = GeRectangle { top: 20.0, ..view };
+            list.label(b"unit\0tail", 0.0, 0.0, color, 0, &view, &strip, 0.0);
+        });
     }
 
     #[test]

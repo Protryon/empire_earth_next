@@ -47676,3 +47676,10 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `--target-dir` wrote its workspace crates' rlibs over this one's under the same names (path crates' metadata hash
   does not include their path) and left `release/ee-aoc.exe` the other checkout's: the next build here linked the
   other's `ee_ui` and the staged game was the other's. Touch the crates (or build in their own target dir).
+
+## R4 draw list replay and text boundaries (2026-12-12)
+
+The text and label items own their bytes through replay. Passing a borrowed slice to the raster table removes
+the temporary allocation and the unbounded C string read. Preserve the old first-NUL boundary on replay because
+a Rust string or byte vector can contain a zero followed by padding. The table can point directly at the bar
+and placement-line recorders when it keeps the draw list's slot, optional values and line slice intact.
