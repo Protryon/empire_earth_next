@@ -14,7 +14,6 @@ use crate::screens::game_cpp::{
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
-use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
@@ -97,14 +96,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             }
             c.shell_clear_slot(ctl, 0);
             c.shell_clear_slot(ctl, 1);
-            0
-        }
-        // the chat line's (shells_chat.rs): its texts deleted, as its destructor did
-        EE_SCREENS_SH_CHAT_FREE => {
-            for slot in 0..4 {
-                let text = c.shell_slot(ctl, slot);
-                c.text_delete(text);
-            }
             0
         }
         EE_SCREENS_SH_SIZE => {

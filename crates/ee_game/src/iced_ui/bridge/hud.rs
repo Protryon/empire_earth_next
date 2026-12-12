@@ -46,7 +46,13 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
-        Some(ctl.layout_pixels(self.form_size()))
+        let mut rect = ctl.layout_pixels(self.form_size());
+        if super::super::hud_model::chat::slot(ctl.index).is_some() {
+            let offset = self.model.chat.offset as f32;
+            rect[1] += offset;
+            rect[3] += offset;
+        }
+        Some(rect)
     }
 
     fn player_color(&self, control: u32) -> Option<[f32; 3]> {
@@ -98,6 +104,12 @@ impl hud::HudHost for LiveHudHost<'_> {
 
     fn portrait_help(&mut self) -> [String; 2] {
         self.model.portrait.help.clone()
+    }
+
+    fn chat_line(&mut self, control: u32) -> Option<hud::ChatLine> {
+        let slot = super::super::hud_model::chat::slot(control)?;
+        let line = &self.model.chat.lines[slot];
+        (line.expires > ee_base::plat_core::time::PlatTimeMilliseconds64()).then(|| line.clone())
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {

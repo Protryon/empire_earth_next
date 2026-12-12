@@ -70,7 +70,6 @@ use crate::screens::portrait_ffi::ee_screens_portrait_init;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::{EeScreensShell, EE_SCREENS_SK_ERROR_LOG};
-use crate::screens::shells_chat::EE_SCREENS_SK_CHAT_LINE;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
@@ -945,22 +944,6 @@ pub(crate) fn sf_icon_bar_new(table: usize, form: usize) -> usize {
     );
     // SAFETY: live form
     unsafe { make_shell(&m, SH_CONTROL, EE_SCREENS_SK_ICON_BAR, &[], ptr::null(), 0) as usize }
-}
-
-/// `new EEUIShellControl(EE_SCREENS_SK_CHAT_LINE, {opacity_bits}, table.id, kScratchUMRect, form, table.index, table.border)`.
-pub(crate) fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    let m = EeUiTableMake::of(
-        EeUiTableKind::Button,
-        d.fields.id as u32,
-        form as *mut c_void,
-        d.fields.form_index as u32,
-        d.fields.border_thickness as u32,
-        scratch_um_rect(),
-    );
-    // SAFETY: live form
-    unsafe { make_shell(&m, SH_CONTROL, EE_SCREENS_SK_CHAT_LINE, &[opacity_bits], ptr::null(), 0) as usize }
 }
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----

@@ -8,6 +8,9 @@
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
 
+#[path = "hud_chat.rs"]
+pub(crate) mod chat;
+
 use std::collections::BTreeMap;
 
 use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
@@ -54,6 +57,7 @@ pub(crate) struct HudModel {
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) chat: chat::Chat,
     pub(crate) portrait: SelectedPortrait,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
@@ -204,6 +208,7 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(index, 95..=99 | 224 | 254)
+        || chat::slot(index).is_some()
         || fixed_label(index)
         || super::hud::fits_text(index)
         || super::hud::is_lag_icon(index)
@@ -270,6 +275,11 @@ pub(crate) struct SelectedPortrait {
     pub(crate) unit_id: Option<u32>,
     pub(crate) face: PortraitFace,
     pub(crate) help: [String; 2],
+}
+
+#[cfg(not(test))]
+pub(crate) fn set_chat_offset(offset: i32) {
+    super::mailbox::mailbox(|m| m.hud.chat.offset = offset);
 }
 
 #[cfg(not(test))]
@@ -368,6 +378,10 @@ impl HudModel {
     }
 
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
+        if let Some(slot) = chat::slot(ctl.index) {
+            return self.chat.lines[slot].expires > ee_base::plat_core::time::PlatTimeMilliseconds64()
+                && self.groups.get(&ctl.group).copied().unwrap_or(true);
+        }
         if ctl.index == super::hud::CTL_HELP_INFO {
             return self.help_visible(ee_base::plat_core::time::PlatTimeMilliseconds64());
         }

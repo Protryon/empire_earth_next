@@ -2610,24 +2610,12 @@ shims! {
     // EEUIShell.cpp's factories and bars (shell_factories.rs, UI lane round 12)
     fn sf_shell_op(control: usize, op: u32, a: i64, b: i64, f: EeScreensShimF32Out) -> i64 = tk_direct::sf_shell_op;
     fn sf_slot_set(control: usize, slot: u32, value: usize) = uit_direct::sf_slot_set;
-    fn sf_slots(control: usize) -> usize = uit_direct::sf_slots;
     fn sf_bitmap_new() -> usize = obj_direct::bitmap_new;
     fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ui15a_direct::sf_normal_bitmap;
     fn sf_sound(id: u32) -> usize = ui14a_direct::sf_sound;
     fn sf_sound_load(sound: usize) = ui14a_direct::sf_sound_load;
     fn sf_sound_sample(sound: usize) -> usize = tk_direct::sf_sound_sample;
-    fn sf_table_bg_opacity(table: usize) -> f32 = obj_direct::sf_table_bg_opacity;
-    fn sf_table_always_dirty(table: usize) -> bool = obj_direct::sf_table_always_dirty;
-    fn sf_table_font(table: usize) -> usize = obj_direct::sf_table_font;
-    fn sf_set_always_dirty(control: usize, on: bool) = obj_direct::sf_set_always_dirty;
-    fn sf_bg_color_of_table(control: usize, table: usize) = obj_direct::sf_bg_color_of_table;
-    fn sf_bg_opacity(control: usize, opacity: f32) = obj_direct::sf_bg_opacity;
-    fn sf_bold_font(font: usize) -> usize = ui15a_direct::sf_bold_font;
-    fn sf_text_new(font: usize) -> usize = obj_direct::text_new;
-    fn sf_table_setup_text(table: usize, text: usize) = ui15a_direct::sf_table_setup_text;
-    fn sf_text_at_top_left(text: usize, control: usize) = obj_direct::sf_text_at_top_left;
     fn sf_icon_bar_new(table: usize, form: usize) -> usize = ui_make::sf_icon_bar_new;
-    fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ui_make::sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
     fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;

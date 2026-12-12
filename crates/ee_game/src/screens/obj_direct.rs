@@ -585,9 +585,6 @@ pub(crate) fn control_refresh_opacity(c: usize) {
     direct::control_call_f(ui(c), C::BgOpacity, 0, 0, &mut f);
     direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]);
 }
-pub(crate) fn sf_bg_opacity(c: usize, opacity: f32) {
-    direct::control_set_bg(ui(c), false, [opacity, 0.0, 0.0, 0.0]);
-}
 /// `((UIForm*)form)->GetControl(control)` as a status bar: `SetCurrentRangeValue(value)` (a `long`).
 pub(crate) fn uim_status_value(form: usize, control: u64, value: i64) {
     let c = direct::control(ui(form), control as u32);
@@ -1201,11 +1198,6 @@ pub(crate) fn sb_texture_height(call: usize, index: i64) -> u32 {
 
 // ---- more GEText and GEBitmap statements over controls' rectangles
 
-/// `text->SetLocation(SF(control)->GetRectangle().GetTopLeft())`.
-pub(crate) fn sf_text_at_top_left(t: usize, c: usize) {
-    let r = rect(c);
-    text_at(t, r.left, r.top);
-}
 /// `bitmap->ComputeStretchedCoordsAndScale(icon rect, icon rect, *rectangle, bar->GetScreenIndex())`.
 pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
     let icon = rect(sba!(bar, |r| r.mIcon) as usize);
@@ -1418,14 +1410,6 @@ mod round13 {
     /// `table->GetFont()`.
     pub(crate) fn sf_table_font(table: usize) -> usize {
         table_data(table).font as usize
-    }
-    /// `table->GetBackgroundOpacity()`.
-    pub(crate) fn sf_table_bg_opacity(table: usize) -> f32 {
-        table_data(table).fields.background_opacity
-    }
-    /// `table->GetAlwaysDirty()`.
-    pub(crate) fn sf_table_always_dirty(table: usize) -> bool {
-        table_data(table).fields.always_dirty
     }
     /// `UIFontTable::CreateClosestFont(1, height)`.
     pub(crate) fn sba_closest_font(height: u32) -> usize {
@@ -1673,11 +1657,6 @@ mod round13 {
     }
     pub(crate) fn ct_form_id(table: usize) -> u32 {
         table_data(table).fields.form_id as u32
-    }
-    /// `SetBgColor(table->GetBackground())`.
-    pub(crate) fn sf_bg_color_of_table(c: usize, table: usize) {
-        let b = table_data(table).background;
-        direct::control_set_bg(ui(c), true, [b.red, b.green, b.blue, 0.0]);
     }
     /// The status box's icon `icon`'s new bitmap.
     pub(crate) fn sb_new_bitmap(icon: i64) {

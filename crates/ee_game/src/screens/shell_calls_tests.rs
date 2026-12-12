@@ -34,7 +34,7 @@ fn the_toolkit_shells() {
 }
 
 #[test]
-fn the_icon_bar_and_chat_line() {
+fn the_icon_bar() {
     let mut f = Fake::default();
     f.answer("sound_object", &[5, 0]).answer("shell_slot", &[0, 8]);
     run(&mut f, EE_SCREENS_SH_IB_FREE, 0, 0, [0.0; 4]);
@@ -43,10 +43,6 @@ fn the_icon_bar_and_chat_line() {
         "sound_object(519)\nsound_unload_media(5)\nsound_object(520)\nshell_slot(128, 0)\nshell_slot(128, 1)\n\
          bitmap_dereference(8)\nshell_clear_slot(128, 0)\nshell_clear_slot(128, 1)"
     );
-    let mut f = Fake::default();
-    f.answer("shell_slot", &[1, 2, 3, 4]);
-    run(&mut f, EE_SCREENS_SH_CHAT_FREE, 0, 0, [0.0; 4]);
-    assert_eq!(f.log.iter().filter(|l| l.starts_with("text_delete")).count(), 4);
 }
 
 #[test]

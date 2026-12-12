@@ -246,24 +246,9 @@ pub(crate) unsafe fn main_form(
             }
             0
         }
-        // ---- the chat lines (hud_ctl_ffi.rs: their records, timers and texts; absent from a test build)
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_CHAT_DISPLAY => unsafe {
-            let (color, flags) = ((*call).o.mColor, (*call).o.mFlags);
-            let (name, chat) =
-                (&(*call).name as *const CppWide as *const c_void, &(*call).chat as *const CppWide as *const c_void);
-            crate::screens::hud_ctl_ffi::ee_screens_chat_line_display(ctl(form, a), color, name, chat, flags as u32)
-                as i64
-        },
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_CHAT_COPY => {
-            crate::screens::hud_ctl_ffi::chat_line_copy(ctl(form, a), ctl(form, a + 1)) as i64
-        }
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_CHAT_SHADOW => {
-            let Some(r) = crate::screens::hud_ctl_ffi::chat_record(ctl(form, a)) else { return Some(0) };
-            // SAFETY: the live line's record
-            unsafe { (*r).mShadowOffset = b as u32 as u32 };
+            crate::iced_ui::hud_model::set_chat_offset(b as i32);
             1
         }
         // ---- the labels
