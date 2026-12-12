@@ -77,6 +77,23 @@ fn trigger_radio(word: &str) -> Option<u32> {
     (page < 5).then_some(page)
 }
 
+/// Scripts use the index of the old radio control or its control id.
+fn object_radio(word: &str) -> Option<crate::screens::editor_object::ObjectMode> {
+    use crate::screens::editor_object::ObjectMode;
+    match word.strip_prefix('%') {
+        Some(index) => match strtoul_0(index) {
+            228 => Some(ObjectMode::Map),
+            229 => Some(ObjectMode::Specification),
+            _ => None,
+        },
+        None => match strtoul_0(word) {
+            0x834 => Some(ObjectMode::Map),
+            0x835 => Some(ObjectMode::Specification),
+            _ => None,
+        },
+    }
+}
+
 /// Scripted list selection clamps the requested index before calling SelectEntry, even
 /// when that leaves the selection unchanged. A stale iced click is handled separately.
 fn scripted_trigger_row(requested: u32, count: usize) -> Option<u32> {
@@ -738,6 +755,10 @@ pub fn step(w: &[String]) -> Step {
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "radio" {
+                if let Some(mode) = object_radio(w1) {
+                    x::select_object_mode(mode);
+                    return;
+                }
                 if let Some(page) = trigger_radio(w1) {
                     if x::editor_snapshot().trigger_screen != Some(page as usize) {
                         x::trigger_call(
@@ -1240,6 +1261,17 @@ pub fn g_text(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_mode_replay_recognizes_only_the_two_radio_ids_and_indices() {
+        use crate::screens::editor_object::ObjectMode;
+        assert_eq!(object_radio("%228"), Some(ObjectMode::Map));
+        assert_eq!(object_radio("%229"), Some(ObjectMode::Specification));
+        assert_eq!(object_radio("0x834"), Some(ObjectMode::Map));
+        assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
+        assert_eq!(object_radio("228"), None);
+        assert_eq!(object_radio("%230"), None);
+    }
 
     #[test]
     fn scripted_trigger_page_and_list_selection_match_the_retired_controls() {

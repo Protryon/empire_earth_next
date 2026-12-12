@@ -767,6 +767,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
     }
+    fn object_mode(&mut self) -> Option<crate::screens::editor_object::ObjectMode> {
+        Some(self.1.object_mode)
+    }
     fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
         self.1.trigger_options.clone()
     }
@@ -889,9 +892,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         }
         Sub::Triggers => {}
         Sub::Objects => {
-            for id in 0x834..=0x835 {
-                push(id, K::Radio, false);
-            }
             push(0x836, K::List, false);
             for id in [0x837, 0x838, 0x84c, 0x84d] {
                 push(id, K::Edit, false);
@@ -941,6 +941,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
+        editor_triggers::Action::SetObjectMode(mode) => {
+            crate::screens::scenario_editor_ffi::select_object_mode(form as usize, mode);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);

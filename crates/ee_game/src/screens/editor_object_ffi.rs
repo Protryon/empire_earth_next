@@ -42,7 +42,12 @@ pub struct EeScreensSeObject(Object);
 /// `index` points at the form's next control index.
 pub unsafe fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeObject {
     let mut next = unsafe { *index };
-    let o = Object::new(&mut Host, form as usize, &mut next);
+    let o = Object::new(
+        &mut Host,
+        form as usize,
+        &mut next,
+        crate::screens::editor_form_ffi::building_model(form as usize),
+    );
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSeObject(o)))
 }
@@ -80,10 +85,14 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
         EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),
         EE_SCREENS_SEOB_ACTIVATE => o.activate(h),
         EE_SCREENS_SEOB_STORE => o.store(h, a),
-        EE_SCREENS_SEOB_LOAD => o.load(h, a),
+        EE_SCREENS_SEOB_LOAD => {
+            o.load(h, a, |mode| crate::screens::scenario_editor_ffi::select_object_mode(o.form, mode))
+        }
         EE_SCREENS_SEOB_UPDATE_SELECTION => o.update_selection(h, a),
-        EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map(h) as u32,
-        EE_SCREENS_SEOB_SET_SELECT_ON_MAP => o.select_on_map.set(a != 0),
+        EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map() as u32,
+        EE_SCREENS_SEOB_SET_SELECT_ON_MAP => {
+            o.set_mode(if a != 0 { ObjectMode::Map } else { ObjectMode::Specification })
+        }
         EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.unit_ids.borrow_mut().clear(),
         _ => {}
     }

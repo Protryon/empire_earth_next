@@ -509,6 +509,10 @@ mod screens_sys {
         let _ = (tool, value);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
+    pub(crate) fn select_object_mode(mode: crate::screens::editor_object::ObjectMode) {
+        let _ = mode;
+        fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode))
+    }
     pub(crate) fn select_brush(size: u32) {
         let _ = size;
         fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))

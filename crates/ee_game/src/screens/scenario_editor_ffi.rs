@@ -49,3 +49,13 @@ impl SeHost for Editor<'_> {
 pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
     crate::screens::scenario_editor::dispatch(&mut Editor(host), event)
 }
+
+/// Mode changes can come from an entry load, the editor or a replay.
+pub(crate) fn select_object_mode(form: usize, mode: crate::screens::editor_object::ObjectMode) {
+    let mut host = Form(form as _, std::ptr::null_mut());
+    let on_map = mode == crate::screens::editor_object::ObjectMode::Map;
+    if (Editor(&mut host).call(crate::screens::scenario_editor::EE_SCREENS_SE_OP_OBJECT_IS_MAP, 0, 0) != 0) == on_map {
+        return;
+    }
+    crate::screens::scenario_editor::set_object_mode(&mut Editor(&mut host), on_map);
+}
