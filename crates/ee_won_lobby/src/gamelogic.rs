@@ -62,8 +62,7 @@ use ee_won_net::reqdir::{EE_WON_REQOP_ACCOUNT_EMAIL, EE_WON_REQOP_ACCOUNT_NEWSLE
 use ee_won_net::reqhost::ee_won_hostop_new_request;
 use ee_won_net::reqmake::{ee_won_reqmake_create_account, ee_won_reqmake_update_account};
 use ee_won_net::routeop::{
-    ee_won_routeop_data, ee_won_routeop_set_text_wide, ee_won_routeop_text, EeWonRouteOp, EE_WON_RTT_COMMENT,
-    EE_WON_RTT_TEXT,
+    ee_won_routeop_data, ee_won_routeop_set_text_wide, EeWonRouteOp, EE_WON_RTT_COMMENT, EE_WON_RTT_TEXT,
 };
 use ee_won_net::udpmgr::{ee_won_udpmanager_send, EeWonUdpManager};
 use ee_won_net::udpops::{ee_won_udprecvop_address, EeWonUdpRecvOp};
@@ -162,32 +161,26 @@ fn rt_op(op: isize) -> *mut EeWonRouteOp {
     ee_won_net::cppcore::object_of(op as *mut c_void, EeWonCoreObject::RouteOp) as *mut EeWonRouteOp
 }
 
-unsafe extern "C" fn u16_to_u32_sink(ctx: *mut c_void, units: *const u16, count: usize) {
-    if !ctx.is_null() && !units.is_null() && count > 0 {
-        // SAFETY: `ctx` is `&mut Vec<u32>`, `units` has `count` `u16` elements
-        let src = unsafe { std::slice::from_raw_parts(units, count) };
-        let dst = unsafe { &mut *(ctx as *mut Vec<u32>) };
-        dst.extend(src.iter().map(|&u| u32::from(u)));
+enum RoutingText {
+    Message,
+    Comment,
+}
+
+impl RoutingText {
+    fn read<T>(self, handle: isize, decode: impl FnOnce(&[u16]) -> T) -> T {
+        let field = match self {
+            Self::Message => EE_WON_RTT_TEXT,
+            Self::Comment => EE_WON_RTT_COMMENT,
+        };
+        // SAFETY: the event holds its routing op through this synchronous read.
+        // A missing route object yields the same empty text as the old sink.
+        let route = unsafe { rt_op(handle).as_ref() };
+        decode(route.map_or(&[], |r| r.0.text(field)))
     }
-}
 
-fn rt_units(op: isize, which: i32) -> Vec<u32> {
-    let mut units = Vec::<u32>::new();
-    let r = rt_op(op);
-    if !r.is_null() {
-        // SAFETY: `r` is a live `EeWonRouteOp*`
-        unsafe { ee_won_routeop_text(r, which, u16_to_u32_sink, &mut units as *mut Vec<u32> as *mut c_void) };
+    fn string(self, handle: isize) -> String {
+        self.read(handle, String::from_utf16_lossy)
     }
-    units
-}
-
-fn rt_text_gstr(op: isize, which: i32) -> isize {
-    text_handle::gstr_from_units(&rt_units(op, which)) as isize
-}
-
-fn rt_message(op: isize, which: i32) -> String {
-    let units: Vec<u16> = rt_units(op, which).into_iter().map(|u| u as u16).collect();
-    String::from_utf16_lossy(&units)
 }
 
 fn invitation_text(
@@ -705,13 +698,13 @@ pub(crate) fn game_routing_host(
         O::EvRecvChat => {
             if let Some(route) = crate::logicshell::made_route(obj) {
                 let name = |client| modelobj::text(client, MT::ClientName).to_string();
-                route.record_chat(a, b as u16, c, (e != 0).then_some(e), rt_message(d, EE_WON_RTT_TEXT), name);
+                route.record_chat(a, b as u16, c, (e != 0).then_some(e), RoutingText::Message.string(d), name);
             }
             0
         }
         O::EvJoinAttempt => {
             if let Some(route) = crate::logicshell::made_route(obj) {
-                route.request_join(a, modelobj::text(a, MT::ClientName).to_string(), rt_message(b, EE_WON_RTT_COMMENT));
+                route.request_join(a, modelobj::text(a, MT::ClientName).to_string(), RoutingText::Comment.string(b));
             }
             0
         }
@@ -719,7 +712,7 @@ pub(crate) fn game_routing_host(
             if let Some(route) = crate::logicshell::made_route(obj) {
                 let received = op == O::EvInvitationRecv;
                 let (game, comment) = if received {
-                    (modelobj::text(a, MT::GameName).to_string(), rt_message(d, EE_WON_RTT_COMMENT))
+                    (modelobj::text(a, MT::GameName).to_string(), RoutingText::Comment.string(d))
                 } else {
                     let comment = crate::lobbytext::units(crate::lobbytext::of(d))
                         .into_iter()
@@ -740,7 +733,10 @@ pub(crate) fn game_routing_host(
             0
         }
         O::EvAlertPlain | O::EvAlertTimed => {
-            let text = rt_text_gstr(b, EE_WON_RTT_TEXT);
+            let text = RoutingText::Message.read(b, |units| {
+                let wide: Vec<u32> = units.iter().copied().map(u32::from).collect();
+                text_handle::gstr_from_units(&wide) as isize
+            });
             chat_notice(text);
             rc(false, text);
             0
