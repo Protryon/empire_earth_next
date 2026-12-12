@@ -8,7 +8,7 @@ pub struct DbHotKey {
     /// Negative: no hot key in this slot.
     pub id: i32,
     pub label: [u8; 100],
-    /// `DIK_*` codes, [`KEY_NONE`]: none.
+    /// `DIK_*` codes, `KEY_NONE`: none.
     pub modifiers: [u32; 3],
     pub key: u32,
 }
@@ -26,4 +26,16 @@ impl From<&DbHotKey> for crate::hotkey::DbHotKey {
     fn from(record: &DbHotKey) -> Self {
         Self { id: record.id, modifiers: record.modifiers, key: record.key }
     }
+}
+
+#[test]
+fn legacy_record_passes_the_binding_fields_to_input() {
+    let mut raw = DbHotKey::zeroed();
+    raw.id = 17;
+    raw.modifiers = [42, 54, crate::hotkey::KEY_NONE];
+    raw.key = 38;
+    let binding = crate::hotkey::DbHotKey::from(&raw);
+    assert_eq!(binding.id, 17);
+    assert_eq!(binding.modifiers, [42, 54, crate::hotkey::KEY_NONE]);
+    assert_eq!(binding.key, 38);
 }

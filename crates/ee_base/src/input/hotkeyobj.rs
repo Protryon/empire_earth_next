@@ -115,7 +115,7 @@ impl EeUiHotKey {
         hk
     }
 
-    /// Creates a new `EeUiHotKey` and registers it in the input registry, returning its handle pointer.
+    /// Creates a new `EeUiHotKey` and registers it in the input registry, returning its handle.
     pub fn create(host: HotKeyHost) -> HotKey {
         let hk = Self::new_detached(host);
         register(hk)
@@ -148,13 +148,13 @@ impl EeUiHotKey {
         hk
     }
 
-    /// Copies `other` into a new `EeUiHotKey` registered in the input registry, returning its handle pointer.
+    /// Copies `other` into a new `EeUiHotKey` registered in the input registry, returning its handle.
     pub fn create_copy(host: HotKeyHost, other: &EeUiHotKey, form: usize) -> HotKey {
         let hk = Self::copy_detached(host, other, form);
         register(hk)
     }
 
-    /// Releases events and removes `cpp` from the input registry.
+    /// Removes the handle before releasing events that can re-enter the input registry.
     pub fn destroy(handle: HotKey) {
         let removed = LIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
         if let Some(hk) = removed {
@@ -391,7 +391,7 @@ impl KeysHost for SingleKey<'_> {
     }
 }
 
-/// The shared table (`UIHotKey::sHotKey`): the handle pointers of the hot keys `CreateHotKeys` made (0 for unused).
+/// The shared table (`UIHotKey::sHotKey`): the handles of the hot keys `CreateHotKeys` made (0 for unused).
 static HOT_KEYS: Mutex<Vec<HotKey>> = Mutex::new(Vec::new());
 
 fn table() -> std::sync::MutexGuard<'static, Vec<HotKey>> {
