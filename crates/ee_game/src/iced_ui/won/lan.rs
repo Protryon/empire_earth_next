@@ -60,7 +60,7 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
                 in_progress: g.in_progress,
                 joinable: g.joinable,
                 skill: g.skill,
-                show_details: g.show_details,
+                details: g.details,
                 starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
                 map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
             })
@@ -81,7 +81,7 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
                 in_progress: g.in_progress,
                 joinable: g.joinable,
                 skill: g.skill,
-                show_details: g.show_details,
+                details: g.details,
                 starting_epoch: g.options.map(|o| starting_epoch_text(&o)).unwrap_or_default(),
                 map_type: g.options.map(|o| map_type_text(&o)).unwrap_or_default(),
             })
@@ -110,6 +110,7 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
             lanview::remove_direct_connect(key);
         }
         A::SetPlayerName(name) => lanview::set_player_name(&name),
+        A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
         A::RefreshGames => lanview::refresh(),
         A::JoinGame { key, password } => {
             lanview::join(key, &password);
