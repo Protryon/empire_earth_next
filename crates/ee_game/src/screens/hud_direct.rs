@@ -277,7 +277,7 @@ pub(crate) unsafe fn main_form(
         }
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
             #[cfg(not(test))]
-            super::hud_shortcuts::live::fire(form);
+            super::hud_shortcuts::live::Owner::Hud(form).dispatch();
             0
         }
         EE_SCREENS_MF_OP_BASE => {

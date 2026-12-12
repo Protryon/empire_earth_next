@@ -133,11 +133,16 @@ struct Rec {
     next: usize,
     captured: [bool; 2],
     keys: Vec<(i32, i32)>,
+    shortcuts: Vec<(u32, i32, [i32; 2], [usize; 3])>,
 }
 
 impl EditorFormHost for Rec {
     fn post_initial_tab(&mut self, _tab: &EditorTab) -> bool {
         false
+    }
+
+    fn shortcut(&mut self, _form: &EditorForm, group: u32, key: i32, modifiers: [i32; 2], events: [usize; 3]) {
+        self.shortcuts.push((group, key, modifiers, events));
     }
 
     fn quick_file(&mut self, save: bool) {
@@ -230,8 +235,29 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(form.get(EE_SCREENS_SEFM_POLL), 0x101);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
-    // eight hot keys and the Ctrl+S save as an EESEERust of kind 17
-    assert_eq!(h.log.iter().filter(|l| l.starts_with("814 ") || l.starts_with("815 ")).count(), 9);
+    // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
+    assert_eq!(h.shortcuts.len(), 9);
+    let none = EE_SCREENS_SEFM_KEY_NONE;
+    let ctrl = EE_SCREENS_SEFM_KEY_CONTROL;
+    assert_eq!(
+        h.shortcuts[2],
+        (
+            0,
+            EE_SCREENS_SEFM_KEY_GRAVE,
+            [none; 2],
+            [
+                form.get(EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT),
+                form.get(EE_SCREENS_SEFM_ROTATE_EVENT),
+                form.get(EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT),
+            ]
+        )
+    );
+    let (group, key, mods, events) = h.shortcuts[4];
+    assert_eq!((group, key, mods), (0, EE_SCREENS_SEFM_KEY_S, [ctrl, none]));
+    assert_eq!(&events[..2], &[0, 0]);
+    assert_ne!(events[2], 0);
+    assert_eq!(h.shortcuts[8].0, 1);
+    assert_eq!(h.shortcuts[8].2, [ctrl, EE_SCREENS_SEFM_KEY_SHIFT]);
     assert!(log.contains("812 [17, 0, 0, 0]"));
 }
 

@@ -114,9 +114,11 @@ pub const EE_SCREENS_SEFM_OP_SEE_EVENT: u32 = 812;
 pub const EE_SCREENS_SEFM_OP_MOUSE_EVENT: u32 = 813;
 /// A hot key (`UIHotKey`) on the key i0 (`KEY_*`) with the just-pressed, pressed and just-unpressed events (three
 /// words at p0) added to the form p1's group 0.
+#[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_HOT_KEY: u32 = 814;
 /// The form p1's `AddHotKey(key i0, modifiers i1 and i2, none, the event p0 in event slot i3 & 3, group i3 >> 4,
 /// false)`.
+#[cfg(test)]
 pub const EE_SCREENS_SEFM_OP_ADD_HOT_KEY: u32 = 815;
 /// The grab scroll (`EECreateGrabScroll(1)`) -> into p0 / released (`EEReleaseGrabScroll(1)`).
 pub const EE_SCREENS_SEFM_OP_GRAB_SCROLL: u32 = 816;
@@ -401,6 +403,8 @@ fn make<H: SeplHost + ?Sized>(h: &mut H, code: u32, p: [usize; 2], i: [i32; 4], 
 pub trait EditorFormHost: SeplHost {
     fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
     fn quick_file(&mut self, save: bool);
+    /// Bind borrowed events in just-pressed, pressed, just-unpressed order.
+    fn shortcut(&mut self, form: &EditorForm, group: u32, key: i32, modifiers: [i32; 2], events: [usize; 3]);
 }
 
 /// The editor form.
@@ -411,6 +415,8 @@ pub struct EditorForm {
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
     pub(crate) quick_action: AtomicUsize,
     pub(crate) model: SharedEditorModel,
+    #[cfg(not(test))]
+    pub(crate) shortcuts: Mutex<super::hud_shortcuts::Groups>,
     /// the selected units' ids (`mSelectedUnits`, in its order)
     selected: Mutex<Vec<u32>>,
 }
@@ -420,6 +426,8 @@ impl EditorForm {
         EditorForm {
             shell,
             model: SharedEditorModel::default(),
+            #[cfg(not(test))]
+            shortcuts: Mutex::default(),
             quick_action: AtomicUsize::default(),
             handles: core::array::from_fn(|_| AtomicUsize::new(0)),
             selected: Mutex::new(Vec::new()),
@@ -548,7 +556,7 @@ impl EditorForm {
     }
 
     /// The camera's events and hot keys, the trigger-only save and load, the grab scroll, the debug hot keys.
-    fn create_camera_keys<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         use crate::screens::camera::*;
         use crate::screens::main_game::{
             EE_SCREENS_MG_DUMP_MEDIA_EDITOR, EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL, EE_SCREENS_MG_TOGGLE_HIDDEN,
@@ -561,7 +569,7 @@ impl EditorForm {
         let zoom_in = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_IN);
         self.set(EE_SCREENS_SEFM_ZOOM_IN_EVENT, zoom_in);
         let hot = |h: &mut H, key: i32, events: [usize; 3]| {
-            op(h, EE_SCREENS_SEFM_OP_HOT_KEY, [events.as_ptr() as usize, shell, 0], [key, 0, 0, 0], [0.0; 4]);
+            h.shortcut(self, 0, key, [EE_SCREENS_SEFM_KEY_NONE; 2], events);
         };
         hot(h, EE_SCREENS_SEFM_KEY_RBRACKET, [0, zoom_in, 0]);
         let zoom_out = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_OUT);
@@ -580,14 +588,13 @@ impl EditorForm {
         hot(h, EE_SCREENS_SEFM_KEY_HOME, [home, 0, 0]);
         op(h, EE_SCREENS_SEFM_OP_DEREFERENCE, [home, 0, 0], [DEREF_EVENT, 0, 0, 0], [0.0; 4]);
 
-        let add = |h: &mut H, key: i32, mods: [i32; 2], slot: i32, group: i32, event: usize| {
-            op(
-                h,
-                EE_SCREENS_SEFM_OP_ADD_HOT_KEY,
-                [event, shell, 0],
-                [key, mods[0], mods[1], slot | (group << 4)],
-                [0.0; 4],
-            );
+        let add = |h: &mut H, key: i32, mods: [i32; 2], slot: usize, group: u32, event: usize| {
+            let mut events = [0; 3];
+            events[slot] = event;
+            h.shortcut(self, group, key, mods, events);
+            if event != 0 {
+                op(h, EE_SCREENS_SEFM_OP_DEREFERENCE, [event, 0, 0], [DEREF_EVENT, 0, 0, 0], [0.0; 4]);
+            }
         };
         let ctrl = [EE_SCREENS_SEFM_KEY_CONTROL, EE_SCREENS_SEFM_KEY_NONE];
         let save = make(
