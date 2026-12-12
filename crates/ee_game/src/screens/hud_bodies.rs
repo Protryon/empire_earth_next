@@ -1,12 +1,12 @@
-//! The HUD classes' remaining multi-statement C++ bodies in Rust over one-statement shims (UI lane round 12):
-//! `EEUIFMainGame`'s destructor and `CreateGroup`; `EEUIBUpgrade`'s constructor body and its copy,
-//! dirty, mouse-over and press overrides; `EECBUIListBox`'s constructor body, `AppendStringArray` and `CopyData`. Each
-//! C++ member is now one forward; the order of the calls is the original's.
+//! Main game panel creation and destruction. The original button calls
+//! remain only for the ordered call-trace tests.
 
 // the forwards are the FFI module's (absent from a test binary)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::screens::game_cpp::{Cpp, EeScreensShimPtrOut};
+use crate::screens::game_cpp::Cpp;
+#[cfg(test)]
+use crate::screens::game_cpp::{EeScreensShimPtrOut, Fake};
 
 /// `EEUIFMainGame::CreateGroup(index)`: the main panel group (0) or one of the five Rust groups.
 pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: u32) {
@@ -31,7 +31,8 @@ pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
 }
 
 /// `ButtonDown`: pressed unless disabled; the help text updated.
-pub(crate) fn upgrade_button_down<C: Cpp + ?Sized>(c: &mut C, b: usize) {
+#[cfg(test)]
+pub(crate) fn upgrade_button_down(c: &mut Fake, b: usize) {
     if !c.upb_disabled(b) {
         c.upb_base_button_down(b);
     }
@@ -39,7 +40,8 @@ pub(crate) fn upgrade_button_down<C: Cpp + ?Sized>(c: &mut C, b: usize) {
 }
 
 /// `CopyData`: the button's, then the cost label's (its rectangle dirtied first).
-pub(crate) fn upgrade_copy_data<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
+#[cfg(test)]
+pub(crate) fn upgrade_copy_data(c: &mut Fake, b: usize) -> i64 {
     let mut result = c.upb_base_copy_data(b);
     let label = c.upb_cost_label(b);
     if result == 0 && label != 0 {
@@ -50,7 +52,8 @@ pub(crate) fn upgrade_copy_data<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
 }
 
 /// `MouseOver`: the hover state only when the improvement can be bought.
-pub(crate) fn upgrade_mouse_over<C: Cpp + ?Sized>(c: &mut C, b: usize) {
+#[cfg(test)]
+pub(crate) fn upgrade_mouse_over(c: &mut Fake, b: usize) {
     let mut unit = 0usize;
     if c.upb_can_upgrade(b, EeScreensShimPtrOut::of(&mut unit)) {
         c.upb_base_mouse_over(b);
@@ -58,14 +61,16 @@ pub(crate) fn upgrade_mouse_over<C: Cpp + ?Sized>(c: &mut C, b: usize) {
 }
 
 /// `MouseRButtonDown`: the mouse captured, the button pressed -> 0.
-pub(crate) fn upgrade_right_down<C: Cpp + ?Sized>(c: &mut C, b: usize) -> i64 {
+#[cfg(test)]
+pub(crate) fn upgrade_right_down(c: &mut Fake, b: usize) -> i64 {
     c.upb_capture(b);
     c.upb_button_down(b);
     0
 }
 
 /// `SetDirty(dirty)`: the cost label too when dirtied.
-pub(crate) fn upgrade_set_dirty<C: Cpp + ?Sized>(c: &mut C, b: usize, dirty: bool) {
+#[cfg(test)]
+pub(crate) fn upgrade_set_dirty(c: &mut Fake, b: usize, dirty: bool) {
     if dirty {
         let label = c.upb_cost_label(b);
         if label != 0 {

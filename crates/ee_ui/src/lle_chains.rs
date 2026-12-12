@@ -362,19 +362,8 @@ event_ops! {
 // ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
 // these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
 
-use crate::controlobj::{ee_ui_control_kind_virt, EeUiControlSlot as Ks};
-
-/// `c->X()` for a member the kind may override: whether the game kind's override ran.
-fn kind_virt(c: Cpp, slot: Ks, a: isize) -> bool {
-    let r = direct::fields(c);
-    // SAFETY: a live control's record
-    !r.is_null() && unsafe { ee_ui_control_kind_virt(r, c, slot, a) }
-}
-/// `c->SetDirty(dirty)`: the kind's, else UIControl's.
 pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
-    if !kind_virt(c, Ks::SetDirty, dirty as isize) {
-        ctl_call(c, C::SetDirty, dirty as isize);
-    }
+    ctl_call(c, C::SetDirty, dirty as isize);
 }
 /// Set the rectangle of a control.
 pub(crate) fn virt_set_rect(c: Cpp, f: &mut [f32]) {

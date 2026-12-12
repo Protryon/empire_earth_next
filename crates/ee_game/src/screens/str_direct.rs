@@ -31,9 +31,9 @@ use ee_base::string_ids::{
     IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY,
 };
 use ee_base::ustring::{
-    ee_ustring_text, ee_uwstring_append, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_blank,
-    ee_uwstring_byte_length, ee_uwstring_clear, ee_uwstring_concat, ee_uwstring_delete, ee_uwstring_length,
-    ee_uwstring_new, ee_uwstring_new_text, ee_uwstring_text, EeUString, EeUStringObj, EeUWideString,
+    ee_ustring_text, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_blank, ee_uwstring_byte_length,
+    ee_uwstring_clear, ee_uwstring_concat, ee_uwstring_delete, ee_uwstring_length, ee_uwstring_new,
+    ee_uwstring_new_text, ee_uwstring_text, EeUString, EeUStringObj, EeUWideString,
 };
 use ee_base::util::strings::ee_util_resource_string_get;
 use ee_ui::direct;
@@ -41,7 +41,6 @@ use ee_ui::direct;
 use crate::gamecpp::global_objects as gobj;
 use crate::screens::game_cpp::{ee_screens_shim_out, EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::CppWide;
-use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 
 // ---- the helpers
@@ -349,48 +348,6 @@ pub(crate) fn tt_text_out(o: EeScreensShimOut) {
 
 // ---- EEUserInterface.cpp's
 
-/// `EEUIBUpgradeCall` (ee/EEUIBUpgrade.h): the pointers (hud_fields.rs), then the held text and reason.
-#[repr(C)]
-struct UpgradeCallHead {
-    o: EeScreensUpgradeCallObjects,
-    text: CppWide,
-    reason: CppWide,
-}
-
-/// The call's out string's record and its held text's.
-fn upx(call: usize) -> (*mut EeUWideString, *mut EeUWideString) {
-    let c = call as *const UpgradeCallHead;
-    // SAFETY: the host's live call record
-    unsafe { (wide_at((*c).o.mOut), (*c).text.rec) }
-}
-
-/// `*static_cast<UWideString*>(UPX_CALL.mOut) += UPX_CALL.mText`.
-pub(crate) fn upx_out_append(call: usize, _a: i64, _b: i64) {
-    let (out, text) = upx(call);
-    // SAFETY: live records (the text converts to its characters, as `+=`'s `const char*`)
-    unsafe { ee_uwstring_append(out, ee_uwstring_text(text)) };
-}
-/// `*static_cast<UWideString*>(UPX_CALL.mOut) = UPX_CALL.mText`.
-pub(crate) fn upx_out_set(call: usize, _a: i64, _b: i64) {
-    let (out, text) = upx(call);
-    // SAFETY: live records
-    unsafe { ee_uwstring_assign(out, text) };
-}
-/// `*static_cast<UWideString*>(UPX_CALL.mOut) += std::string((const char*)a, b).c_str()`.
-pub(crate) fn upx_out_bytes(call: usize, a: i64, b: i64) {
-    let (out, _) = upx(call);
-    let bytes: &[u8] =
-        if b <= 0 || a == 0 { &[] } else { unsafe { core::slice::from_raw_parts(a as *const u8, b as usize) } };
-    let text = direct::c_text(bytes);
-    // SAFETY: a live record, a C string
-    unsafe { ee_uwstring_append(out, text.as_ptr().cast::<c_char>()) };
-}
-/// `static_cast<UWideString*>(UPX_CALL.mOut)->GetLength()`.
-pub(crate) fn upx_out_length(call: usize, _a: i64, _b: i64) -> i64 {
-    let (out, _) = upx(call);
-    // SAFETY: a live record
-    unsafe { ee_uwstring_length(out) as i64 }
-}
 /// `EEScratch<UWideString>(kScratchPTFormat) = UWideString()`.
 pub(crate) fn pt_strings_clear() {
     clear(scratch(S::kScratchPTFormat));

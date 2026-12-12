@@ -1122,48 +1122,6 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     crate::gamecpp::map::ee_gamecpp_map_screen_line(&p, line);
 }
 
-/// `EEUIBUpgradeCall` (ee/EEUIBUpgrade.h): pointers, then `mText`, then `mReason`.
-#[repr(C)]
-struct UpgradeCallHead {
-    o: crate::screens::hud_fields::EeScreensUpgradeCallObjects,
-    text: crate::screens::hud_direct::CppWide,
-    reason: crate::screens::hud_direct::CppWide,
-}
-
-fn editor_first_selected_unit() -> usize {
-    // SAFETY: live scenario editor form
-    unsafe {
-        if crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), -1) == 0 {
-            0
-        } else {
-            let id = crate::screens::editor_form_ffi::ee_screens_sefm_selected(se_rust(), 0);
-            ee_sim::units::ffi::ee_units_resolve(id) as usize
-        }
-    }
-}
-
-pub(crate) fn upx_editor_unit(_call: usize, _a: i64, _b: i64) -> i64 {
-    editor_first_selected_unit() as i64
-}
-
-pub(crate) fn up_editor_complex(_call: usize) -> usize {
-    let u = editor_first_selected_unit();
-    r::complex_of(u)
-}
-
-pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
-    let c = call as *mut UpgradeCallHead;
-    // SAFETY: live `EEUIBUpgradeCall`, live `EEUnit*` and `EEUIBUpgrade*`
-    let btn = unsafe { (*c).o.mButton as usize };
-    let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
-    // SAFETY: live upgrade call string handle
-    unsafe {
-        if let Some(name) = improvement_name(a, attr) {
-            ee_base::ustring::ee_uwstring_assign_text((*c).text.rec, name.as_ptr().cast());
-        }
-    }
-}
-
 pub(crate) fn improvement_stats(unit: i64) -> Option<ee_sim::ids::StatsHandle> {
     r::un(unit as usize).mStats
 }
@@ -1172,15 +1130,6 @@ pub(crate) fn improvement_name(unit: i64, attr: i32) -> Option<Vec<u8>> {
     let stats = ee_sim::ids::StatsHandle::opt_raw(improvement_stats(unit));
     let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr)
-}
-
-pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
-    let c = call as *mut UpgradeCallHead;
-    // SAFETY: live `EEUIBUpgradeCall`
-    let (btn, output) = unsafe { ((*c).o.mButton as usize, &mut (*c).text) };
-    let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
-    let text = improvement_gain(improvement_stats(a), b as i32, attr);
-    output.assign_str(&text);
 }
 
 pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i32, attr: i32) -> String {
@@ -1200,16 +1149,6 @@ pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i
         );
         format!(" + {gain}")
     }
-}
-
-pub(crate) fn upx_upgrade(call: usize, a: i64, b: i64) {
-    let c = call as *const UpgradeCallHead;
-    // SAFETY: live `EEUIBUpgradeCall`
-    let btn = unsafe { (*c).o.mButton as usize };
-    let (attr, se) = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| {
-        (f.mAttribute, f.mScenarioEditor)
-    });
-    begin_improvement(a, attr, b != 0, !se);
 }
 
 pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool) {

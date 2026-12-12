@@ -13,23 +13,3 @@ pub fn ee_screens_mfb_destroy(form: usize) {
     b::main_destroy(&mut Ffi, form);
     super::ui14a_direct::Shortcuts(form as _).release();
 }
-
-pub fn ee_screens_upb_button_down(button: usize) {
-    b::upgrade_button_down(&mut Ffi, button)
-}
-
-pub fn ee_screens_upb_copy_data(button: usize) -> i64 {
-    b::upgrade_copy_data(&mut Ffi, button)
-}
-
-pub fn ee_screens_upb_mouse_over(button: usize) {
-    b::upgrade_mouse_over(&mut Ffi, button)
-}
-
-pub fn ee_screens_upb_right_down(button: usize) -> i64 {
-    b::upgrade_right_down(&mut Ffi, button)
-}
-
-pub fn ee_screens_upb_set_dirty(button: usize, dirty: bool) {
-    b::upgrade_set_dirty(&mut Ffi, button, dirty)
-}

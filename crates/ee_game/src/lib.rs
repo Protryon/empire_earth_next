@@ -338,12 +338,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
     #[cfg(not(test))]
     ee_ui::formobj::register_form_drop(screens::ui_make::drop_form);
-    // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: screens list_kinds.rs)
-    #[cfg(not(test))]
-    ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
-    #[cfg(not(test))]
-    ee_ui::ctlslots::register(screens::ctl_slots::slot);
-
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects

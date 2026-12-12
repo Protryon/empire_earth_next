@@ -206,6 +206,66 @@ macro_rules! recorded_calls {
 
 #[cfg(test)]
 recorded_calls! {
+    fn up_attribute(call: usize) -> i64;
+    fn up_set_attribute(call: usize, value: i64);
+    fn up_level(call: usize) -> i64;
+    fn up_set_level(call: usize, value: i64);
+    fn up_last_message(call: usize) -> i64;
+    fn up_set_last_message(call: usize, value: i64);
+    fn up_editor(call: usize) -> bool;
+    fn up_disabled(call: usize) -> bool;
+    fn up_set_disabled(call: usize, value: bool);
+    fn up_editor_complex(call: usize) -> usize;
+    fn up_step(call: usize, unit: usize) -> f32;
+    fn up_cost_factor(call: usize, unit: usize) -> f32;
+    fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32);
+    fn up_sound(which: u32);
+    fn up_help_label(call: usize) -> usize;
+    fn up_help_label_set(label: usize, call: usize);
+    fn up_bg_opacity(call: usize, opacity: f32);
+    fn up_border_opacity(call: usize, opacity: f32);
+    fn upx_allowed(call: usize, a: i64, b: i64) -> i64;
+    fn upx_can_buy(call: usize, a: i64, b: i64) -> i64;
+    fn upx_editor_unit(call: usize, a: i64, b: i64) -> i64;
+    fn upx_can_raise(call: usize, a: i64, b: i64) -> i64;
+    fn upx_maxed(call: usize, a: i64, b: i64) -> i64;
+    fn upx_level(call: usize, a: i64, b: i64) -> i64;
+    fn upx_text_name(call: usize, a: i64, b: i64);
+    fn upx_text_gain(call: usize, a: i64, b: i64);
+    fn upx_text_string(call: usize, a: i64, b: i64);
+    fn upx_out_append(call: usize, a: i64, b: i64);
+    fn upx_out_set(call: usize, a: i64, b: i64);
+    fn upx_out_bytes(call: usize, a: i64, b: i64);
+    fn upx_base_help(call: usize, a: i64, b: i64);
+    fn upx_upgrade(call: usize, a: i64, b: i64);
+    fn upx_out_length(call: usize, a: i64, b: i64) -> i64;
+    fn upx_refusal_interval(call: usize, a: i64, b: i64) -> i64;
+    fn upx_time(call: usize, a: i64, b: i64) -> i64;
+    fn upx_chat(call: usize, a: i64, b: i64);
+    fn upx_update_help(call: usize, a: i64, b: i64);
+    fn upx_pressed(call: usize, a: i64, b: i64) -> i64;
+    fn upx_base_button_up(call: usize, a: i64, b: i64);
+    fn upx_base_move(call: usize, a: i64, b: i64) -> i64;
+    fn upx_help_text(call: usize, a: i64, b: i64);
+    fn upx_contains(call: usize, a: i64, b: i64) -> i64;
+    fn upx_release_mouse(call: usize, a: i64, b: i64);
+    fn upx_cost_differs(call: usize, a: i64, b: i64) -> i64;
+    fn upx_cost_set(call: usize, a: i64, b: i64);
+    fn upx_dirty(call: usize, a: i64, b: i64);
+    fn upx_border_thickness(call: usize, a: i64, b: i64);
+    fn upb_disabled(button: usize) -> bool;
+    fn upb_base_button_down(button: usize);
+    fn upb_update_help(button: usize);
+    fn upb_base_copy_data(button: usize) -> i64;
+    fn upb_cost_label(button: usize) -> usize;
+    fn upb_label_dirty_rect(button: usize, label: usize);
+    fn upb_label_copy_data(label: usize) -> i64;
+    fn upb_can_upgrade(button: usize, unit: EeScreensShimPtrOut) -> bool;
+    fn upb_base_mouse_over(button: usize);
+    fn upb_capture(button: usize);
+    fn upb_button_down(button: usize);
+    fn upb_label_set_dirty(label: usize);
+    fn upb_base_set_dirty(button: usize, dirty: bool);
     fn cu_set_listener(cu: usize, listener: usize);
     fn cu_listener_reference(cu: usize);
     fn cu_always_dirty(cu: usize);
@@ -317,8 +377,6 @@ use crate::screens::civ_direct;
 use crate::screens::civ_direct2;
 #[cfg(not(test))]
 use crate::screens::cpp_direct;
-#[cfg(not(test))]
-use crate::screens::ctl_slots;
 #[cfg(not(test))]
 use crate::screens::cu_direct;
 #[cfg(not(test))]
@@ -1634,27 +1692,10 @@ shims! {
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
-    fn up_attribute(call: usize) -> i64 = uit_direct::up_attribute;
-    fn up_set_attribute(call: usize, value: i64) = uit_direct::up_set_attribute;
-    fn up_level(call: usize) -> i64 = uit_direct::up_level;
-    fn up_set_level(call: usize, value: i64) = uit_direct::up_set_level;
-    fn up_last_message(call: usize) -> i64 = uit_direct::up_last_message;
-    fn up_set_last_message(call: usize, value: i64) = uit_direct::up_set_last_message;
-    fn up_editor(call: usize) -> bool = uit_direct::up_editor;
-    fn up_disabled(call: usize) -> bool = uit_direct::up_disabled;
-    fn up_set_disabled(call: usize, value: bool) = uit_direct::up_set_disabled;
-    fn up_editor_complex(call: usize) -> usize = ui15a_direct::up_editor_complex;
-    fn up_step(call: usize, unit: usize) -> f32 = uit_direct::up_step;
-    fn up_cost_factor(call: usize, unit: usize) -> f32 = uit_direct::up_cost_factor;
     fn up_unit_type(unit: usize) -> i64 = ui14a_direct::up_unit_type;
     fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
     fn up_class_technology(unit_type: i64) -> i64 = ui14a_direct::up_class_technology;
     fn up_node(technology: i64) -> usize = tech_direct::up_node;
-    fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) = ui14a_direct::up_text_cost;
-    fn up_sound(which: u32) = uit_sound::up_sound;
-    fn up_help_label(call: usize) = tk_direct::up_help_label;
-    fn up_bg_opacity(call: usize, opacity: f32) = obj_direct::up_bg_opacity;
-    fn up_border_opacity(call: usize, opacity: f32) = tk_direct::up_border_opacity;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_class_exists(index: i32) -> bool = uit_direct::uh_class_exists;
     fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
@@ -1666,34 +1707,6 @@ shims! {
     fn uh_point_x() -> f32 = obj_direct::uh_point_x;
     fn uh_point_y() -> f32 = obj_direct::uh_point_y;
     fn uh_point_reset() = obj_direct::uh_point_reset;
-    // the improvement button's one-statement host ops (upgrade_ops.rs)
-    fn upx_allowed(call: usize, a: i64, b: i64) -> i64 = uit_world::upx_allowed;
-    fn upx_can_buy(call: usize, a: i64, b: i64) -> i64 = ui14a_direct::upx_can_buy;
-    fn upx_editor_unit(call: usize, a: i64, b: i64) -> i64 = ui15a_direct::upx_editor_unit;
-    fn upx_can_raise(call: usize, a: i64, b: i64) -> i64 = ui14a_direct::upx_can_raise;
-    fn upx_maxed(call: usize, a: i64, b: i64) -> i64 = ui14a_direct::upx_maxed;
-    fn upx_level(call: usize, a: i64, b: i64) -> i64 = ui14a_direct::upx_level;
-    fn upx_text_name(call: usize, a: i64, b: i64) = ui15a_direct::upx_text_name;
-    fn upx_text_gain(call: usize, a: i64, b: i64) = ui15a_direct::upx_text_gain;
-    fn upx_text_string(call: usize, a: i64, b: i64) = ui14a_direct::upx_text_string;
-    fn upx_out_append(call: usize, a: i64, b: i64) = str_direct::upx_out_append;
-    fn upx_out_set(call: usize, a: i64, b: i64) = str_direct::upx_out_set;
-    fn upx_out_bytes(call: usize, a: i64, b: i64) = str_direct::upx_out_bytes;
-    fn upx_base_help(call: usize, a: i64, b: i64) = ctl_slots::upx_base_help;
-    fn upx_upgrade(call: usize, a: i64, b: i64) = ui15a_direct::upx_upgrade;
-    fn upx_out_length(call: usize, a: i64, b: i64) -> i64 = str_direct::upx_out_length;
-    fn upx_refusal_interval(call: usize, a: i64, b: i64) -> i64 = uit_lobby::upx_refusal_interval;
-    fn upx_time(call: usize, a: i64, b: i64) -> i64 = uit_globals::upx_time;
-    fn upx_chat(call: usize, a: i64, b: i64) = tk_direct::upx_chat;
-    fn upx_update_help(call: usize, a: i64, b: i64) = tk_direct::upx_update_help;
-    fn upx_pressed(call: usize, a: i64, b: i64) -> i64 = tk_direct::upx_pressed;
-    fn upx_base_button_up(call: usize, a: i64, b: i64) = ctl_slots::upx_base_button_up;
-    fn upx_base_move(call: usize, a: i64, b: i64) -> i64 = ctl_slots::upx_base_move;
-    fn upx_help_text(call: usize, a: i64, b: i64) = ctl_slots::upx_help_text;
-    fn upx_contains(call: usize, a: i64, b: i64) -> i64 = obj_direct::upx_contains;
-    fn upx_release_mouse(call: usize, a: i64, b: i64) = tk_direct::upx_release_mouse;
-    fn upx_dirty(call: usize, a: i64, b: i64) = obj_direct::upx_dirty;
-    fn upx_border_thickness(call: usize, a: i64, b: i64) = tk_direct::upx_border_thickness;
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
     fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
@@ -2209,19 +2222,6 @@ shims! {
     fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
     fn mfb_calamity_dereference(form: usize) = obj_direct::mfb_calamity_dereference;
     fn mfb_unit_hack_delete(form: usize) = ui14a_direct::mfb_unit_hack_delete;
-    fn upb_disabled(button: usize) -> bool = ui14a_direct::upb_disabled;
-    fn upb_base_button_down(button: usize) = tk_direct::upb_base_button_down;
-    fn upb_update_help(button: usize) = uit_direct::upb_update_help;
-    fn upb_base_copy_data(button: usize) -> i64 = obj_direct::upb_base_copy_data;
-    fn upb_cost_label(button: usize) -> usize = uit_direct::upb_cost_label;
-    fn upb_label_dirty_rect(button: usize, label: usize) = obj_direct::upb_label_dirty_rect;
-    fn upb_label_copy_data(label: usize) -> i64 = tk_direct::upb_label_copy_data;
-    fn upb_can_upgrade(button: usize, unit: EeScreensShimPtrOut) -> bool = ui14a_direct::upb_can_upgrade;
-    fn upb_base_mouse_over(button: usize) = tk_direct::upb_base_mouse_over;
-    fn upb_capture(button: usize) = tk_direct::upb_capture;
-    fn upb_button_down(button: usize) = tk_direct::upb_button_down;
-    fn upb_label_set_dirty(label: usize) = obj_direct::upb_label_set_dirty;
-    fn upb_base_set_dirty(button: usize, dirty: bool) = obj_direct::upb_base_set_dirty;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
     fn civm_file_open(file: usize) -> i32 = civ_direct2::civm_file_open;
     fn civm_read_chunk(file: usize) -> i32 = civ_direct2::civm_read_chunk;

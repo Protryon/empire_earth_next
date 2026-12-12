@@ -1,9 +1,8 @@
-//! The improvement button's host cases (`EEUIBUpgrade::HostOp`, `User Interface Thread/EEUIBUpgrade.cpp`) that were
-//! more than one C++ statement, in Rust over one-statement shims (UI lane round 9; the shims are
-//! `ee_screenscpp_up_*`). `call` is the host's call record (`EEUIBUpgradeCall*`); `upgrade_ffi.rs` asks [`call`]
-//! before the C++ host. (The base class calls, `UIButton::` and `UIControl::`, stay the member's.)
+//! Lookup of the selected unit's improvement technology.
+//! The original control adapter is retained for call-trace tests.
 
 use crate::screens::game_cpp::Cpp;
+#[cfg(test)]
 use crate::screens::upgrade::{
     EE_SCREENS_UP_FIELD_ATTRIBUTE, EE_SCREENS_UP_FIELD_DISABLED, EE_SCREENS_UP_FIELD_EDITOR,
     EE_SCREENS_UP_FIELD_LAST_MESSAGE, EE_SCREENS_UP_FIELD_LEVEL, EE_SCREENS_UP_OP_BG_OPACITY,
@@ -15,8 +14,23 @@ use crate::screens::upgrade::{
 /// The technology of a unit type without a class (`EE_SCREENS_UP_OP_NODE`'s: no node).
 const UP_NO_TECHNOLOGY: i64 = 100000;
 
+/// The current player's technology node for this unit's class.
+pub(crate) fn node(c: &mut impl Cpp, unit: usize) -> i64 {
+    let unit_type = c.up_unit_type(unit);
+    let technology = if c.up_class_exists(unit_type) { c.up_class_technology(unit_type) } else { UP_NO_TECHNOLOGY };
+    c.up_node(technology) as i64
+}
+
+#[cfg(test)]
 /// The case `op` (its arguments a..c), `None` for one that is not here.
-pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: i64, cc: i64) -> Option<i64> {
+pub(crate) fn call(
+    c: &mut crate::screens::game_cpp::Fake,
+    call: usize,
+    op: u32,
+    a: i64,
+    b: i64,
+    cc: i64,
+) -> Option<i64> {
     let float = |v: i64| f32::from_bits(v as u32);
     Some(match op {
         EE_SCREENS_UP_OP_FIELD => match a {
@@ -40,13 +54,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, call: usize, op: u32, a: i64, b: 
         EE_SCREENS_UP_OP_EDITOR_COMPLEX => c.up_editor_complex(call) as i64,
         EE_SCREENS_UP_OP_STEP => c.up_step(call, a as usize).to_bits() as i64,
         EE_SCREENS_UP_OP_COST_FACTOR => c.up_cost_factor(call, a as usize).to_bits() as i64,
-        EE_SCREENS_UP_OP_NODE => {
-            // the current player's node of the unit's class's technology
-            let unit_type = c.up_unit_type(a as usize);
-            let technology =
-                if c.up_class_exists(unit_type) { c.up_class_technology(unit_type) } else { UP_NO_TECHNOLOGY };
-            c.up_node(technology) as i64
-        }
+        EE_SCREENS_UP_OP_NODE => node(c, a as usize),
         EE_SCREENS_UP_OP_TEXT_COST => {
             c.up_text_cost(call, a as usize, b as usize, float(cc));
             0

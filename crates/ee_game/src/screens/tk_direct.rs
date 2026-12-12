@@ -13,19 +13,11 @@
 
 use core::ffi::c_void;
 
-use ee_ui::buttonobj::EeUiButtonCall as B;
-use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlSlot as Slot};
-use ee_ui::ctlslots::slot_long;
 use ee_ui::direct::{self, Cpp};
 
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{wide_bytes, BoxCallHead, CppWide, FormCallHead};
-use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
 use crate::screens::scratch::EeScreensScratch as S;
-
-fn ui(p: usize) -> Cpp {
-    p as Cpp
-}
 
 /// A shim's text (its bytes as handed over).
 fn text(t: EeScreensShimText) -> &'static [u8] {
@@ -37,32 +29,11 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
     }
 }
 
-// ---- the toolkit's controls
-
-/// The control's `CopyData()` / `DrawTextA()` (its kind's slot).
-fn slot(c: usize, which: Slot) -> i64 {
-    slot_long(ui(c), which) as i32 as i64
-}
-pub(crate) fn upb_label_copy_data(label: usize) -> i64 {
-    slot(label, Slot::CopyData)
-}
-
 // ---- the status box's value labels (the call record's held text)
 
 pub(crate) fn box_text(call: usize) -> Vec<u8> {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
     unsafe { wide_bytes(&(*(call as *const BoxCallHead)).text) }
-}
-// ---- the improvement button's cost and help labels (`EEUIBUpgradeCall`: its pointers, then the held text)
-
-#[repr(C)]
-struct UpCallHead {
-    o: EeScreensUpgradeCallObjects,
-    text: CppWide,
-}
-fn up_call<'a>(call: usize) -> &'a UpCallHead {
-    // SAFETY: the shim's contract: a live EEUIBUpgradeCall
-    unsafe { &*(call as *const UpCallHead) }
 }
 // ---- gMouse, gUnitPicker, the sound manager
 
@@ -408,46 +379,6 @@ pub(crate) fn mf_add_hot_key(
     super::hud_shortcuts::live::bind(rec_form(rec), group, key, [m1, m2, m3], [e1, e2, e3, e4], always);
 }
 
-/// The upgrade call's button (`UPB(call)`).
-fn up_button(call: usize) -> Cpp {
-    up_call(call).o.mButton as Cpp
-}
-fn button_form(b: Cpp) -> Cpp {
-    direct::with_fields(b, |r| r.mForm).unwrap_or(core::ptr::null_mut())
-}
-pub(crate) fn upx_update_help(call: usize, _a: i64, _b: i64) {
-    direct::form_call(button_form(up_button(call)), F::UpdateHelpString, 0, 0);
-}
-pub(crate) fn up_help_label(call: usize) {
-    crate::iced_ui::hud_model::record_help(up_call(call).text.bytes(), 0);
-}
-/// `GetState() == kButtonStatePressed`.
-pub(crate) fn upx_pressed(call: usize, _a: i64, _b: i64) -> i64 {
-    (direct::button_call(up_button(call), B::State, 0, 0).unwrap_or(0) as u32 == 2) as i64
-}
-pub(crate) fn upx_release_mouse(call: usize, _a: i64, _b: i64) {
-    direct::control_call(up_button(call), C::ReleaseMouse, 0, 0);
-}
-pub(crate) fn upx_border_thickness(call: usize, a: i64, _b: i64) {
-    direct::control_call(up_button(call), C::SetBorderThickness, a as u32 as isize, 0);
-}
-pub(crate) fn up_border_opacity(call: usize, opacity: f32) {
-    direct::with_fields(up_button(call), |r| r.mBorderOpacity = opacity);
-}
-/// `UIButton::ButtonDown()` (the base's body), `UIButton::MouseOver()`, `UIButton::TabbedFrom()`.
-pub(crate) fn upb_base_button_down(b: usize) {
-    direct::button_call(ui(b), B::VirtButtonDown, 0, 0);
-}
-pub(crate) fn upb_base_mouse_over(b: usize) {
-    direct::button_call(ui(b), B::MouseOver, 0, 0);
-}
-pub(crate) fn upb_capture(b: usize) {
-    direct::control_call(ui(b), C::CaptureMouse, 0, 0);
-}
-/// `ButtonDown()` (the kind's).
-pub(crate) fn upb_button_down(b: usize) {
-    slot_long(ui(b), Slot::ButtonDown);
-}
 pub(crate) fn mg_hide(_group: usize, control: u32) {
     crate::iced_ui::hud_model::record_visible(control, false);
 }
@@ -489,10 +420,6 @@ pub(crate) fn uim_delete_dialog(dialog: usize) {
 /// `gUserInterface->AddChatLogEntry(text, 0)` (a white system line, posted).
 pub(crate) fn chat_line(t: &[u8]) {
     crate::screens::es_direct::add_chat_log(EeScreensShimText { ptr: t.as_ptr(), len: t.len() }, 0);
-}
-pub(crate) fn upx_chat(call: usize, _a: i64, _b: i64) {
-    // SAFETY: the call's live out text
-    chat_line(&unsafe { wide_bytes(up_call(call).o.mOut as *const CppWide) });
 }
 pub(crate) fn sbt_chat_add_string() {
     // SAFETY: the slot's live string
