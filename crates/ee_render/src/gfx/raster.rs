@@ -222,7 +222,7 @@ pub struct EeGfxRaster {
     /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
     pub lighting: fn(kind: EeGfxLighting),
     /// `Draw(model, screen, opacity, gOrthographicView)`
-    pub model_draw: fn(model: EeGfxModel, opacity: f32) -> i32,
+    pub model_draw: fn(model: EeGfxModel, opacity: f32),
     /// the render snapshot's camera transformation (`gRenderSnapshot.mCamera`)
     pub camera: fn() -> GeTransformation,
     /// the main viewport's depth range, then the viewport set on the rasterizer (`gU4E8F08`)
@@ -273,7 +273,7 @@ pub struct EeGfxRaster {
         kind: crate::renderer::effects::EffectBatchKind,
         vertices: &[crate::renderer::effects::EffectVertex],
         texture: EeGfxTexture,
-    ) -> i32,
+    ),
     /// the card's `GetCanModulateTextureAlpha` on the current screen (a capability, not a render state: the 3D
     /// scene's draw state is the renderer's, raster_direct.rs `scene`)
     pub can_modulate_alpha: fn() -> bool,
