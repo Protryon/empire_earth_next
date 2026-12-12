@@ -334,12 +334,11 @@ impl ScreenId {
 
     #[cfg(not(test))]
     pub(crate) fn is_enabled(self) -> bool {
-        if self.is_model_backed() || won::is_lobby_screen(self) {
+        if self.is_model_backed() || won::is_lobby_screen(self) || self == ScreenId::Hud {
             return true;
         }
         let s = crate::gamecpp::records::settings();
         let flag = match self {
-            ScreenId::Hud => s.mIcedHud,
             ScreenId::ScenarioEditor => return true,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
