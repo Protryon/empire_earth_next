@@ -11,8 +11,7 @@ use core::ffi::c_void;
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, ee_fs_read_ulong};
 use ee_base::fs::spec::EeFsSpec;
 use ee_render::ge::bmpobj::{
-    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch, ee_ge_bmp_texture, EeGeBitmap,
-    EeGeBmpQuadCall,
+    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_texture, EeGeBitmap, EeGeBmpQuadCall,
 };
 use ee_render::ge::cppobj::{counted, plain, str_text, surface_logical_size, CppScreen};
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};

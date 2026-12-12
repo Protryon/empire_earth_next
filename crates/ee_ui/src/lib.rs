@@ -106,9 +106,6 @@ pub mod lle_make {
     ) {
         unreachable!()
     }
-    pub unsafe fn manager_bitmap(_: *mut c_void, _: isize) -> *mut c_void {
-        unreachable!()
-    }
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn init_lbstring_in_place<T>(
         _: *mut RustLBString,

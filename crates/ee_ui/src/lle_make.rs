@@ -17,15 +17,13 @@ use ee_base::ustring::{ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_t
 use ee_render::ge::cppobj::{counted, owned, wstr_text, CppUWideString};
 use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFontValue};
 
-use crate::buttonobj::{ee_ui_button_call, ee_ui_button_new, EeUiButton, EeUiButtonCall};
-use crate::checkobj::ee_ui_button_box_rect;
+use crate::buttonobj::{ee_ui_button_new, EeUiButton};
 use crate::comboobj::EeUiCombo;
 use crate::controlobj::EeUiControlKind;
-use crate::direct::{self, Cpp};
+use crate::direct;
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 
 use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
-use crate::formobj::EeUiFormCall;
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
@@ -40,7 +38,6 @@ use crate::lle_hosts::{
     ee_ui_bitmap_host, ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
     ee_ui_status_bar_host,
 };
-use crate::managerobj::EeUiManagerCall;
 use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
 use crate::obj::EeUiOp;
 use crate::rect::{UiPoint, UiRect};
@@ -179,15 +176,6 @@ pub unsafe fn init_head<T>(
         );
         (*head).fields.mRustFree = Some(free_box::<T>);
     }
-}
-
-/// The bitmap `idx` of `form`'s manager.
-///
-/// # Safety
-/// `form` is a live form.
-pub unsafe fn manager_bitmap(form: *mut c_void, idx: isize) -> *mut c_void {
-    let mgr = direct::form_call(form as Cpp, EeUiFormCall::Manager, 0, 0) as Cpp;
-    direct::manager_call(mgr, EeUiManagerCall::Bitmap, idx, 0, 0) as *mut c_void
 }
 
 unsafe fn rust_bitmap_op(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
@@ -356,59 +344,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
-                ctl.cast()
-            }
-            K::CheckBox => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
-                let chk_off = manager_bitmap(form, 11);
-                let chk_down = manager_bitmap(form, 12);
-                let box_rect = ee_ui_button_box_rect(rect, m.flag_a);
-                init_button_in_place::<RustControlObj<EeUiButton>>(
-                    ctl,
-                    m.id,
-                    chk_off,
-                    ptr::null_mut(),
-                    chk_down,
-                    box_rect,
-                    form,
-                    m.index,
-                    m.border,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::CheckBox;
-                let mut f = [rect.height(), if m.flag_a { 1.0 } else { 0.0 }, 0.0, 0.0];
-                if let Some(ref b) = (*ctl).rust {
-                    ee_ui_button_call(b, EeUiButtonCall::CheckInit, m.text, m.font, f.as_mut_ptr());
-                }
-                ctl.cast()
-            }
-            K::RadioButton => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
-                let rad_off = manager_bitmap(form, 17);
-                let rad_down = manager_bitmap(form, 18);
-                let box_rect = ee_ui_button_box_rect(rect, m.flag_c);
-                init_button_in_place::<RustControlObj<EeUiButton>>(
-                    ctl,
-                    m.id,
-                    rad_off,
-                    ptr::null_mut(),
-                    rad_down,
-                    box_rect,
-                    form,
-                    m.index,
-                    m.border,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::RadioButton;
-                let mut f = [
-                    rect.height(),
-                    if m.flag_a { 1.0 } else { 0.0 },
-                    if m.flag_b { 1.0 } else { 0.0 },
-                    if m.flag_c { 1.0 } else { 0.0 },
-                ];
-                if let Some(ref b) = (*ctl).rust {
-                    ee_ui_button_call(b, EeUiButtonCall::RadioInit, m.text, m.font, f.as_mut_ptr());
-                }
                 ctl.cast()
             }
             K::ComboBox => {

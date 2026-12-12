@@ -16,6 +16,7 @@ pub enum EeUiTableKind {
     ScalableButton = 3,
     #[cfg(test)]
     DualButton = 4,
+    #[cfg(test)]
     CheckBox = 5,
     ComboBox = 6,
     #[cfg(test)]
@@ -24,6 +25,7 @@ pub enum EeUiTableKind {
     #[cfg(test)]
     FileListBox = 9,
     ListBox = 11,
+    #[cfg(test)]
     RadioButton = 12,
     ScrollBar = 13,
     #[cfg(test)]

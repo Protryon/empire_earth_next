@@ -511,6 +511,7 @@ pub(crate) fn scroll_button_down(h: &mut impl ScrollButtonHost) {
 
 /// The check box's and radio button's bitmap rectangle (their constructors' `UIButton` argument): a box at most 19
 /// pixels square at the top-left, unless the bitmap scales.
+#[cfg(test)]
 pub fn box_rect(rect: &UiRect, scale_bitmap: bool) -> UiRect {
     let right = if !scale_bitmap && rect.width() <= SCROLL_BAR_WIDTH { rect.left + 19.0 } else { rect.right };
     let bottom = if !scale_bitmap && rect.height() <= SCROLL_BAR_WIDTH { rect.top + 19.0 } else { rect.bottom };
