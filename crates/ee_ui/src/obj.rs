@@ -161,6 +161,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     PartDrawText = 46,
     /// *Pure*: part `a`'s `GetRectangle()` -> `f`.
+    #[cfg(test)]
     PartRect = 47,
     /// Part `a`'s virtual `MouseLButtonDown()` -> its result.
     #[cfg(test)]
@@ -421,6 +422,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlDrawCount = 204,
     /// *Pure*: control `a`'s `GetIndex()`.
+    #[cfg(test)]
     FormCtlIndex = 205,
     /// *Pure*: control `a`'s `GetId()`.
     #[cfg(test)]
@@ -516,6 +518,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormGroupRemove = 244,
     /// Control `a`'s virtual `SetDirty(b != 0)`.
+    #[cfg(test)]
     FormCtlSetDirty = 245,
     /// Control `a`'s virtual `SetDisplayMode(b)`.
     #[cfg(test)]
@@ -542,10 +545,13 @@ pub enum EeUiOp {
     #[cfg(test)]
     FormCtlWheelTurned = 253,
     /// Control `a`'s `FireTriggerEvent(b)`.
+    #[cfg(test)]
     FormCtlFireTrigger = 254,
     /// Control `a`'s virtual `ReleaseCapturedMouse()`.
+    #[cfg(test)]
     FormCtlReleaseMouse = 255,
     /// Control `a`'s virtual `ReleaseCapturedKeyboard()`.
+    #[cfg(test)]
     FormCtlReleaseKeyboard = 256,
     /// Control `a`'s virtual `GetHelpString` into the host's help string (emptied first) -> its result.
     #[cfg(test)]
@@ -667,8 +673,10 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrFormUseGdi = 402,
     /// *Pure*: form `a`'s `GetKeyboardCaptured()` -> the control.
+    #[cfg(test)]
     MgrFormKeyboard = 403,
     /// *Pure*: form `a`'s `GetMouseCaptured()` -> the control.
+    #[cfg(test)]
     MgrFormMouse = 404,
     /// *Pure*: control `a`'s virtual `GetIMEEnabled()`.
     #[cfg(test)]

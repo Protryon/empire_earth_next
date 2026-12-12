@@ -8,11 +8,13 @@
 //! handles. A host call may come back into the form (a control's `SetDisplayMode` dirties the manager, which dirties
 //! this form), so nothing is cached across one: each field is read where the C++ read it.
 
+#[cfg(test)]
 use core::ffi::c_void;
 
 use crate::rect::UiRect;
 
 /// A C++ object the form holds (a control, a controls-table record, an event): opaque, NULL for none.
+#[cfg(test)]
 pub type Handle = *mut c_void;
 
 /// `UIDirtyRectangle`: a rectangle and the surfaces it still has to be redrawn on.
@@ -234,8 +236,10 @@ pub trait LifeHost {
     fn reset_tabbing(&mut self);
 
     /// `mControlCount`.
+    #[cfg(test)]
     fn control_count(&self) -> i32;
     /// `mControls[i]`.
+    #[cfg(test)]
     fn control(&self, i: i32) -> Handle;
     /// `mDrawControls[i] = c`.
     #[cfg(test)]
@@ -332,6 +336,7 @@ pub trait LifeHost {
     fn ctl_index(&self, c: Handle) -> u32;
     #[cfg(test)]
     fn ctl_copy_data(&mut self, c: Handle) -> i32;
+    #[cfg(test)]
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool);
     #[cfg(test)]
     fn ctl_set_display_mode(&mut self, c: Handle, mode: u32);
@@ -342,6 +347,7 @@ pub trait LifeHost {
 }
 
 /// `SetAllControlsDirty`: every control slot's `SetDirty(true)`, last first.
+#[cfg(test)]
 pub(crate) fn set_all_controls_dirty(h: &mut impl LifeHost) {
     let mut i = h.control_count() - 1;
     while i >= 0 {
@@ -423,6 +429,7 @@ pub fn copy_data(h: &mut impl LifeHost) -> i32 {
         let v = if v < 1.0 { v } else { 1.0 }; // min(v, 1.0f)
         let v = if v > 0.0 { v } else { 0.0 }; // max(.., 0.0f)
         h.set_fade_opacity(v);
+        #[cfg(test)]
         set_all_controls_dirty(h);
         let r = h.rect();
         h.manager_add_dirty(r);
@@ -539,12 +546,14 @@ pub fn open(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Open);
     let t = h.now();
     h.set_open_time(t);
+    #[cfg(test)]
     set_all_controls_dirty(h);
 }
 
 /// Notify the form and flush pending events before the caller tears down the form.
 pub fn close(h: &mut impl LifeHost) {
     h.process_event(FormEvent::Close);
+    #[cfg(test)]
     set_all_controls_dirty(h);
     #[cfg(test)]
     {

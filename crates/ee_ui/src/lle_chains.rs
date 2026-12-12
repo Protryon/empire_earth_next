@@ -9,7 +9,6 @@
 
 use core::ffi::c_void;
 
-use crate::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
 use crate::managerobj::EeUiManagerCall as M;
@@ -47,10 +46,6 @@ fn put_rect(f: &mut [f32], r: &UiRect) {
     put(f, &[r.bottom, r.left, r.right, r.top]);
 }
 
-/// The record of the control `c`, read by `g` (0 for an unknown control).
-fn ctl<R: Default>(c: Cpp, g: impl FnOnce(&mut EeUiControlFields) -> R) -> R {
-    direct::with_fields(c, g).unwrap_or_default()
-}
 /// The form's manager (`GetManager()`).
 fn mgr(form: Cpp) -> Cpp {
     form_call(form, F::Manager, 0, 0) as Cpp
@@ -65,9 +60,6 @@ fn mgr_f(m: Cpp, call: M, a: isize, f: &[f32]) -> isize {
     let mut v = f4(f);
     direct::manager_call_f(m, call, a, 0, 0, &mut v)
 }
-fn ctl_call(c: Cpp, call: C, a: isize) -> isize {
-    direct::control_call(c, call, a, 0)
-}
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
     if let Some(o) = direct::form(form) {
@@ -75,17 +67,6 @@ fn form_rect(form: Cpp, f: &mut [f32]) {
     }
 }
 ops! {
-    // ---- the virtuals no class overrides (LLE/UI round 3): the one body, Rust's
-    /// `a->ReleaseCapturedMouse()` (the form's control).
-    form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-
-    // ---- the form's (o the form, a the control, group or background)
-    /// `a->GetIndex()`.
-    form_ctl_index => |o, a, b, f| ctl(p(a), |r| r.mIndex) as isize;
-    /// `f = a->GetRectangle()`.
-    form_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `a->FireTriggerEvent(b)`.
-    form_ctl_fire_trigger => |o, a, b, f| ctl_call(p(a), C::FireTrigger, ul(b)) * 0;
     /// `theForm->GetManager()->ProcessAllEventsForForm(theForm)`.
     form_manager_process_events => |o, a, b, f| mgr_call(mgr(o), M::ProcessAllEventsForForm, o as isize, 0, 0) * 0;
     /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
@@ -95,14 +76,6 @@ ops! {
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
     /// `a->GetFormID()`.
     mgr_form_id => |o, a, b, f| ul(form_call(p(a), F::FormId, 0, 0));
-    /// `a->GetKeyboardCaptured()`.
-    mgr_form_keyboard => |o, a, b, f| form_call(p(a), F::KeyboardCaptured, 0, 0);
-    /// `a->GetMouseCaptured()`.
-    mgr_form_mouse => |o, a, b, f| form_call(p(a), F::MouseCaptured, 0, 0);
-    /// `f = a->GetRectangle()` (a control).
-    mgr_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `a->SetAllControlsDirty()`.
-    mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
 }
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
@@ -123,38 +96,6 @@ pub(crate) fn mgr_add_form(m: usize, form: usize) {
     mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
 }
 
-// ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
-// (direct.rs finds each Rust object by the C++ pointer), else UIControl's body
-
-/// Set a control's background opacity or color.
-pub(crate) fn virt_bg(c: Cpp, color: bool, v: [f32; 4]) {
-    direct::control_set_bg(c, color, v);
-}
-pub(crate) fn virt_release_keyboard(c: Cpp) {
-    ctl_call(c, C::ReleaseKeyboard, 0);
-}
-
-ops! {
-    /// `a->ReleaseCapturedKeyboard()` (the form's control).
-    form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
-}
-
-ops! {
-    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
-}
-
-// ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
-// these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
-
-pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
-    ctl_call(c, C::SetDirty, dirty as isize);
-}
-
-ops! {
-    /// `((UIControl*)a)->SetDirty(b)`.
-    ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
-}
-
 // ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
 
 /// `object->Reference()` of a counted object (a bitmap, font, event, path or texture).
@@ -168,7 +109,7 @@ pub(crate) fn ref_release(object: usize) {
     unsafe { ee_base::util::refcount::release(object as *mut c_void) }
 }
 ops! {
-    /// `((UReferenceCounter*)a)->Dereference()`.
+    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
     ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
 
 }

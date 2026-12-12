@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 use crate::buttonobj::{EeUiButton, EeUiButtonCall};
+#[cfg(test)]
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub enum Kind {
     #[cfg(test)]
     Group,
     /// `UIControl`'s base record ([`EeUiControlFields`]).
+    #[cfg(test)]
     Control,
     #[cfg(test)]
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
@@ -55,6 +57,7 @@ pub enum Kind {
 pub type Cpp = *mut c_void;
 
 /// Typed registry entry for a live `EeUiControlFields` record.
+#[cfg(test)]
 struct ControlRecord {
     fields: usize,
     // Editor labels can be styled before their controls join the form. Keep that
@@ -275,6 +278,7 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
 }
 
 /// The control's record, or NULL.
+#[cfg(test)]
 pub(crate) fn fields(control: Cpp) -> *mut EeUiControlFields {
     get_ref::<ControlRecord>(Kind::Control, control)
         .map_or(core::ptr::null_mut(), |r| r.fields as *mut EeUiControlFields)
@@ -297,11 +301,13 @@ fn transparent_text_color(control: Cpp) -> Option<[f32; 3]> {
 }
 
 /// One of `UIControl`'s base methods on `control`.
+#[cfg(test)]
 pub(crate) fn control_call(control: Cpp, call: EeUiControlCall, a: isize, b: isize) -> isize {
     control_call_f(control, call, a, b, &mut buf())
 }
 
 /// One of `UIControl`'s base methods on `control`, with the float buffer `f`.
+#[cfg(test)]
 pub(crate) fn control_call_f(control: Cpp, call: EeUiControlCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
     let r = fields(control);
     if r.is_null() {
@@ -329,6 +335,7 @@ fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f32; 4
 }
 
 /// A field of the control's record (`GetId()`, `GetIndex()`...), read afresh.
+#[cfg(test)]
 pub(crate) fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) -> R) -> Option<R> {
     let r = fields(control);
     if r.is_null() {
@@ -343,13 +350,6 @@ pub(crate) fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFie
 pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
     let o = get_ref::<EeUiButton>(Kind::Button, control)?;
     Some(o.call_f(call, a, b, f))
-}
-
-/// Set a control's background opacity or color.
-#[cfg(not(test))]
-pub(crate) fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
-    let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
-    control_call_f(control, call, 0, 0, &mut v);
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.

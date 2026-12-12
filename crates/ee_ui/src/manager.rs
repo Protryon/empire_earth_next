@@ -74,6 +74,7 @@ pub trait StackHost {
     /// The virtual `RelayoutForm(rect)`.
     fn relayout(&mut self, form: Form, rect: UiRect);
     /// `form->SetAllControlsDirty()`.
+    #[cfg(test)]
     fn set_all_dirty(&mut self, form: Form);
 }
 
@@ -342,6 +343,7 @@ pub fn redraw_all(h: &mut impl StackHost) {
         let form = h.visible(i);
         let rect = h.rect(form);
         h.add_dirty(form, rect);
+        #[cfg(test)]
         h.set_all_dirty(form);
         i += 1;
     }

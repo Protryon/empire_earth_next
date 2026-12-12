@@ -18,9 +18,9 @@ use crate::draw::{self, Clipping, TextDraw};
 use crate::form::FormHost;
 #[cfg(test)]
 use crate::form::{self, HitHost};
-use crate::form_state::{self, FormEvent, Handle, LifeHost};
+use crate::form_state::{self, FormEvent, LifeHost};
 #[cfg(test)]
-use crate::form_state::{intersects, DirtyRect, Lists, HIDDEN, SHOWN};
+use crate::form_state::{intersects, DirtyRect, Handle, Lists, HIDDEN, SHOWN};
 #[cfg(test)]
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
@@ -30,7 +30,9 @@ use crate::obj::{buf_rect, read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
 /// `kControlTriggerMouseOver`, `kControlTriggerMouseOut`.
+#[cfg(test)]
 const TRIGGER_MOUSE_OVER: isize = 0x3f2;
+#[cfg(test)]
 const TRIGGER_MOUSE_OUT: isize = 0x3f3;
 /// `kToolTipShadowOpacity`.
 #[cfg(test)]
@@ -140,6 +142,7 @@ pub enum EeUiFormCall {
     /// `RemoveHotKey(index a, group b)`.
     #[cfg(test)]
     RemoveHotKeyAt = 44,
+    #[cfg(test)]
     SetAllControlsDirty = 45,
     /// One of the seventeen event setters: event index `a` (`EV_*`), the event `b`.
     SetEvent = 46,
@@ -176,8 +179,11 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     UpdateHelpString = 61,
     UpdateMouseLocation = 62,
+    #[cfg(test)]
     SetKeyboardCaptured = 63,
+    #[cfg(test)]
     SetMouseCaptured = 64,
+    #[cfg(test)]
     SetMouseOverControl = 65,
     #[cfg(test)]
     UpdateHelpText = 66,
@@ -207,12 +213,15 @@ pub enum EeUiFormCall {
     #[cfg(test)]
     HelpTextLabel = 80,
     HowLongOpen = 81,
+    #[cfg(test)]
     KeyboardCaptured = 82,
+    #[cfg(test)]
     MouseCaptured = 83,
     UseExclusiveCoords = 84,
     Manager = 85,
     /// -> the address of the mouse location (`GE2DPoint`'s layout).
     MouseLocation = 86,
+    #[cfg(test)]
     MouseOverControl = 87,
     /// -> the address of the music file name's NUL-terminated bytes.
     #[cfg(test)]
@@ -273,16 +282,20 @@ struct State {
     mouse: UiPoint,
     #[cfg(test)]
     groups: Vec<isize>,
+    #[cfg(test)]
     controls: Vec<isize>,
     #[cfg(test)]
     draws: Vec<isize>,
     manager: isize,
+    #[cfg(test)]
     keyboard: isize,
+    #[cfg(test)]
     mouse_captured: isize,
     #[cfg(test)]
     popup: isize,
     #[cfg(test)]
     copied_popup: isize,
+    #[cfg(test)]
     mouse_over: isize,
     #[cfg(test)]
     help_label: isize,
@@ -293,6 +306,7 @@ struct State {
     help_poll: isize,
     #[cfg(test)]
     lock: isize,
+    #[cfg(test)]
     control_count: i32,
     #[cfg(test)]
     group_count: i32,
@@ -396,6 +410,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
     }
 }
 
+#[cfg(test)]
 fn at(v: &[isize], i: i32) -> isize {
     if i < 0 {
         return 0;
@@ -431,16 +446,20 @@ impl EeUiForm {
             mouse: UiPoint::default(),
             #[cfg(test)]
             groups: Vec::new(),
+            #[cfg(test)]
             controls: Vec::new(),
             #[cfg(test)]
             draws: Vec::new(),
             manager,
+            #[cfg(test)]
             keyboard: 0,
+            #[cfg(test)]
             mouse_captured: 0,
             #[cfg(test)]
             popup: 0,
             #[cfg(test)]
             copied_popup: 0,
+            #[cfg(test)]
             mouse_over: 0,
             #[cfg(test)]
             help_label: 0,
@@ -451,6 +470,7 @@ impl EeUiForm {
             help_poll: 0,
             #[cfg(test)]
             lock: 0,
+            #[cfg(test)]
             control_count: 0,
             #[cfg(test)]
             group_count: 0,
@@ -479,9 +499,12 @@ impl EeUiForm {
     }
 
     /// The constructor `UIForm(controls, groups, manager, id, gdi)`: tool tips and tabbing off, then `Init`.
-    pub fn new(host: Host, controls: u32, _groups: u32, manager: isize, id: u32, gdi: bool) -> Self {
+    pub fn new(host: Host, _controls: u32, _groups: u32, manager: isize, id: u32, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
-        s.control_count = controls as i32;
+        #[cfg(test)]
+        {
+            s.control_count = _controls as i32;
+        }
         #[cfg(test)]
         {
             s.group_count = _groups as i32;
@@ -496,7 +519,10 @@ impl EeUiForm {
     /// Apply the form flags before initialization, then the layout and tab order.
     fn with_layout(host: Host, manager: isize, d: FormSpec, gdi: bool) -> Self {
         let mut s = Self::blank(manager);
-        s.control_count = d.control_count as i32;
+        #[cfg(test)]
+        {
+            s.control_count = d.control_count as i32;
+        }
         #[cfg(test)]
         {
             s.group_count = d.control_group_count as i32;
@@ -543,10 +569,12 @@ impl EeUiForm {
         self.host.op_rect(op, a, 0, r)
     }
 
+    #[cfg(test)]
     fn ctl_rect(&self, c: isize) -> UiRect {
         self.host.get_rect(Op::PartRect, c)
     }
 
+    #[cfg(test)]
     fn control(&self, i: i32) -> isize {
         self.with(|s| at(&s.controls, i))
     }
@@ -571,6 +599,7 @@ impl EeUiForm {
             let poll = self.op(Op::PollCreate, delay as isize, 0);
             self.with(|s| s.help_poll = poll);
         }
+        #[cfg(test)]
         self.with(|s| {
             let n = s.control_count.max(0) as usize;
             s.controls = vec![0; n];
@@ -754,17 +783,20 @@ impl EeUiForm {
             let poll = self.with(|s| s.help_poll);
             self.op(Op::PollStop, poll, 0);
         }
-        let c = self.with(|s| s.mouse_captured);
-        if c != 0 {
-            self.op(Op::FormCtlReleaseMouse, c, 0);
-            self.with(|s| s.mouse_captured = 0);
+        #[cfg(test)]
+        {
+            let c = self.with(|s| s.mouse_captured);
+            if c != 0 {
+                self.op(Op::FormCtlReleaseMouse, c, 0);
+                self.with(|s| s.mouse_captured = 0);
+            }
+            let c = self.with(|s| s.keyboard);
+            if c != 0 {
+                self.op(Op::FormCtlReleaseKeyboard, c, 0);
+                self.with(|s| s.keyboard = 0);
+            }
+            self.with(|s| s.mouse_over = 0);
         }
-        let c = self.with(|s| s.keyboard);
-        if c != 0 {
-            self.op(Op::FormCtlReleaseKeyboard, c, 0);
-            self.with(|s| s.keyboard = 0);
-        }
-        self.with(|s| s.mouse_over = 0);
     }
 
     /// The form's current rectangle in screen pixels.
@@ -1241,11 +1273,13 @@ impl EeUiForm {
         form_state::set_popup(&mut Life(self), c as Handle);
     }
 
+    #[cfg(test)]
     fn set_keyboard_captured(&self, c: isize) {
         self.with(|s| s.keyboard = c);
         self.fire(EV_KEYBOARD);
     }
 
+    #[cfg(test)]
     pub fn set_mouse_over_control(&self, c: isize) {
         let old = self.with(|s| s.mouse_over);
         if old != 0 {
@@ -1288,6 +1322,13 @@ impl EeUiForm {
         }
     }
 
+    /// Keep the pointer coordinates for world and editor gestures.
+    #[cfg(not(test))]
+    pub fn update_mouse_location(&self, p: UiPoint) {
+        self.with(|s| s.mouse = p);
+    }
+
+    #[cfg(test)]
     pub fn update_mouse_location(&self, p: UiPoint) {
         let mut found = 0;
         let captured = self.with(|s| {
@@ -1420,6 +1461,7 @@ impl EeUiForm {
             C::RemoveHotKeyKeys => self.remove_hot_key_keys(a, b as u32),
             #[cfg(test)]
             C::RemoveHotKeyAt => self.remove_hot_key_at(a as u32, b as u32),
+            #[cfg(test)]
             C::SetAllControlsDirty => form_state::set_all_controls_dirty(&mut Life(self)),
             C::SetEvent => {
                 if (a as usize) < EVENTS {
@@ -1485,8 +1527,11 @@ impl EeUiForm {
             #[cfg(test)]
             C::UpdateHelpString => self.update_help_string(),
             C::UpdateMouseLocation => self.update_mouse_location(UiPoint { x: buf[0], y: buf[1] }),
+            #[cfg(test)]
             C::SetKeyboardCaptured => self.set_keyboard_captured(a),
+            #[cfg(test)]
             C::SetMouseCaptured => self.with(|s| s.mouse_captured = a),
+            #[cfg(test)]
             C::SetMouseOverControl => self.set_mouse_over_control(a),
             #[cfg(test)]
             C::UpdateHelpText => self.update_help_text(a != 0),
@@ -1536,11 +1581,14 @@ impl EeUiForm {
                 let now = self.op(Op::FormNow, 0, 0) as u32;
                 return now.wrapping_sub(self.with(|s| s.open_time)) as isize;
             }
+            #[cfg(test)]
             C::KeyboardCaptured => return self.with(|s| s.keyboard),
+            #[cfg(test)]
             C::MouseCaptured => return self.with(|s| s.mouse_captured),
             C::UseExclusiveCoords => return self.with(|s| s.exclusive) as isize,
             C::Manager => return self.with(|s| s.manager),
             C::MouseLocation => return self.field_addr(|s| &s.mouse as *const UiPoint as *const u8),
+            #[cfg(test)]
             C::MouseOverControl => return self.with(|s| s.mouse_over),
             #[cfg(test)]
             C::MusicFileName => return self.field_addr(|s| s.music.as_ptr()),
@@ -1670,9 +1718,11 @@ impl LifeHost for Life<'_> {
         let on = self.0.with(|s| s.tabbing_on);
         self.0.set_tabbing(on);
     }
+    #[cfg(test)]
     fn control_count(&self) -> i32 {
         self.0.with(|s| s.control_count)
     }
+    #[cfg(test)]
     fn control(&self, i: i32) -> Handle {
         self.0.control(i) as Handle
     }
@@ -1842,6 +1892,7 @@ impl LifeHost for Life<'_> {
     fn ctl_copy_data(&mut self, c: Handle) -> i32 {
         self.ctl(Op::PartCopyData, c) as i32
     }
+    #[cfg(test)]
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool) {
         self.0.op(Op::FormCtlSetDirty, c as isize, dirty as isize);
     }

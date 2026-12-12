@@ -234,15 +234,11 @@ pub(crate) unsafe fn main_form(
             }
             0
         }
-        EE_SCREENS_MF_OP_ALL_DIRTY => {
-            direct::form_call(form, EeUiFormCall::SetAllControlsDirty, 0, 0);
-            0
-        }
         EE_SCREENS_MF_OP_BACKGROUND => {
             crate::iced_ui::hud_model::record_background(a as u32, b != 0);
             0
         }
-        EE_SCREENS_MF_OP_REDRAW_ALL => {
+        EE_SCREENS_MF_OP_ALL_DIRTY | EE_SCREENS_MF_OP_REDRAW_ALL => {
             ee_base::plat_ui::frame::request_redraw();
             0
         }

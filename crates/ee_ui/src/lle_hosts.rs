@@ -92,7 +92,7 @@ include!("lle_hosts_tables.rs");
 
 /// The manager's form calls (`b`: managerobj.rs F_OPEN .. F_DELETE) -> the call's result (0 for the void ones).
 #[cfg(not(test))]
-fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
+fn mgr_form_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     use crate::formobj::EeUiFormSlot as S;
     // the form a's once-virtual members by its kind (formobj.rs EeUiForm::virt), its clears, its delete (C++)
     let slot = match b {
@@ -100,7 +100,6 @@ fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut
         1 => S::Close,
         2 => S::Activate,
         3 => S::Deactivate,
-        5 => return chains::mgr_form_all_dirty(o, a, b, c, d, f),
         6 => S::CopyData,
         9 => S::UpdateKeyboard,
         10 => S::UpdateMouse,
@@ -145,23 +144,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     };
     chains::form_floats(a, call, f);
     0
-}
-
-/// `UIControl::SetBgOpacity`, `SetBgColor` and `ReleaseCapturedKeyboard` for their C++ callers (only toolkit classes
-/// overrode them; LLE/UI round 3): `which` 0 the opacity `f[0]`, 1 the colour `f[0..3]`, 2 the keyboard's release.
-/// The override of the control's kind (lle_chains.rs `virt_bg`, `virt_release_keyboard`), else UIControl's.
-///
-/// # Safety
-/// `control` a live control, `f` four floats.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32) {
-    // SAFETY: the contract
-    let v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
-    match which {
-        0 => chains::virt_bg(control, false, v),
-        1 => chains::virt_bg(control, true, v),
-        _ => chains::virt_release_keyboard(control),
-    }
 }
 
 /// The GE objects a toolkit object owns by address (`GERhombus`, `GELine`, `GEText`), made and freed here (LLE/UI

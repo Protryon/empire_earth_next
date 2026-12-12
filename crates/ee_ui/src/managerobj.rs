@@ -235,6 +235,7 @@ const F_ACTIVATE: isize = 2;
 const F_DEACTIVATE: isize = 3;
 #[cfg(test)]
 const F_CLEAR_CLIPS: isize = 4;
+#[cfg(test)]
 const F_ALL_DIRTY: isize = 5;
 const F_COPY: isize = 6;
 #[cfg(test)]
@@ -605,11 +606,13 @@ impl EeUiManager {
         let mut result = 0;
         self.enter();
         let top = self.top();
-        if top != 0
-            && (self.op(Op::MgrKeyboardShouldUpdate, 0, 0, 0, 0) != 0
-                || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0
-                || self.with(|s| s.force_update))
-        {
+        let should_update = top != 0 && {
+            let changed = self.op(Op::MgrKeyboardShouldUpdate, 0, 0, 0, 0) != 0;
+            #[cfg(test)]
+            let changed = changed || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0;
+            changed || self.with(|s| s.force_update)
+        };
+        if should_update {
             self.op(Op::MgrHotKeyPoll, 0, 0, 0, 0);
             result = self.op(Op::MgrFormCall, top, F_UPDATE_KEYBOARD, 0, 0);
         }
@@ -623,12 +626,13 @@ impl EeUiManager {
         let mut result = 0;
         self.enter();
         let top = self.top();
-        if top != 0
-            && !self.with(|s| s.top_covered)
-            && (self.op(Op::MgrMouseShouldUpdate, 0, 0, 0, 0) != 0
-                || self.op(Op::MgrFormMouse, top, 0, 0, 0) != 0
-                || self.with(|s| s.force_update))
-        {
+        let should_update = top != 0 && !self.with(|s| s.top_covered) && {
+            let changed = self.op(Op::MgrMouseShouldUpdate, 0, 0, 0, 0) != 0;
+            #[cfg(test)]
+            let changed = changed || self.op(Op::MgrFormMouse, top, 0, 0, 0) != 0;
+            changed || self.with(|s| s.force_update)
+        };
+        if should_update {
             self.op_f(Op::MgrFormRectCall, top, R_MOUSE_LOCATION, 0, [p.x, p.y, 0.0, 0.0]);
             result = self.op(Op::MgrFormCall, top, F_UPDATE_MOUSE, 0, 0);
         }
@@ -657,7 +661,10 @@ impl EeUiManager {
     /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
         let top = self.top();
-        if top == 0 || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0 || !shortcut() {
+        let defer = top == 0;
+        #[cfg(test)]
+        let defer = defer || self.op(Op::MgrFormKeyboard, top, 0, 0, 0) != 0;
+        if defer || !shortcut() {
             self.update_keyboard();
         }
         self.update_mouse(UiPoint { x, y });
@@ -979,6 +986,7 @@ impl StackHost for Stack<'_> {
     fn relayout(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_RELAYOUT, 0, rect_buf(rect));
     }
+    #[cfg(test)]
     fn set_all_dirty(&mut self, form: Form) {
         self.0.op(Op::MgrFormCall, form as isize, F_ALL_DIRTY, 0, 0);
     }

@@ -20,9 +20,11 @@ pub mod buttonobj;
 pub mod checkobj;
 #[cfg(test)]
 mod control_make;
+#[cfg(test)]
 pub mod controlobj;
 #[cfg(test)]
 pub(crate) mod controls_table;
+#[cfg(test)]
 pub mod ctlslots;
 pub mod direct;
 #[cfg(test)]
@@ -41,6 +43,7 @@ pub mod fonttableobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
+#[cfg(test)]
 mod geometry;
 #[cfg(test)]
 pub mod groupobj;
