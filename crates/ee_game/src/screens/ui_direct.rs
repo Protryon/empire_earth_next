@@ -82,7 +82,7 @@ const SPLASH_LOAD_LABEL: u32 = 3;
 
 /// The UI thread messages' handlers that only read the world and set a label (`ee_screenscpp_ui_message`).
 pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
-    use crate::screens::hud_direct::{label_set_text, resource_string};
+    use crate::screens::hud_direct::resource_string;
     use crate::screens::ui_thread::*;
     let m = direct::manager_of(core::ptr::null_mut());
     match op {
