@@ -1,5 +1,5 @@
 //! The unit tab's host ops that were C++ statement sequences (`ee_screenscpp_seun`, Scenario Editor/EESEUnit.cpp;
-//! the scenario editor lane's round 4): the type buttons, the cargo and rotation buttons, the tools, the panel's
+//! the scenario editor lane's round 4): the type buttons, the cargo button, the tools, the panel's
 //! background, the build tools' wall and gate (placement, previews at the mouse, start, hold, cancel), the game
 //! view, the class pick, the mouse and keys; composed here of single C++ statements (`EE_SCREENS_SEUNX_*`,
 //! `ee_screenscpp_seunx`) in the C++'s order. The placement action's calls (`ee_screens_sew_*`) are Rust and are
@@ -13,36 +13,16 @@ use ee_base::math::types::Ge2DPoint;
 use crate::screens::editor_unit::*;
 
 // ---- the statements (p0 the made object's out slot, else as named; p1, p2 the operands)
-/// `new GEBitmap`; the form p1's `GetButtonTexture()`; texture p1's `GetWidth()`; bitmap p0's `SetTexture(texture
-/// p1, form p2's screen)`; bitmap p1's `SetTextureCoordinates` of the corners (f0, f1)-(f2, f3), `SetXYScale(f0,
-/// f1)`.
+/// `new GEBitmap` for the panel background.
 pub const EE_SCREENS_SEUNX_NEW_BITMAP: u32 = 0;
-pub const EE_SCREENS_SEUNX_BUTTON_TEXTURE: u32 = 1;
-pub const EE_SCREENS_SEUNX_TEXTURE_WIDTH: u32 = 2;
-pub const EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM: u32 = 3;
-pub const EE_SCREENS_SEUNX_BITMAP_SCALE: u32 = 5;
-/// A unit type button (`EEUIShellRadio`, index i0, id i1, checked i2, the rectangle f) on form p1; its
-/// up checked, down checked, down unchecked, up unchecked bitmaps (p2), no focused bitmap, the draw offset 0, the
-/// button-up event p2, the string id i0; added to form p1 (p2 the radio, layer i0).
-pub const EE_SCREENS_SEUNX_TYPE_RADIO: u32 = 6;
-pub const EE_SCREENS_SEUNX_RADIO_UP_CHECKED: u32 = 7;
-pub const EE_SCREENS_SEUNX_RADIO_DOWN_CHECKED: u32 = 8;
-pub const EE_SCREENS_SEUNX_RADIO_DOWN_UNCHECKED: u32 = 9;
-pub const EE_SCREENS_SEUNX_RADIO_UP_UNCHECKED: u32 = 10;
-pub const EE_SCREENS_SEUNX_RADIO_NO_FOCUS: u32 = 11;
-pub const EE_SCREENS_SEUNX_RADIO_DRAW_OFFSET: u32 = 12;
-pub const EE_SCREENS_SEUNX_RADIO_TRIGGER: u32 = 13;
-pub const EE_SCREENS_SEUNX_RADIO_STRING_ID: u32 = 14;
-pub const EE_SCREENS_SEUNX_ADD_RADIO: u32 = 15;
 /// `IDS_SE_REMOVE` into the host's text; button p1's `SetText(the text, the screen font)`, `SetBgOpacity(1)`, its
-/// text white and transparent; added to form p1 (p2, layer i0); button p1's `SetStringTableID(IDS_ROTATE)`.
+/// text white and transparent; added to form p1 (p2, layer i0).
 pub const EE_SCREENS_SEUNX_STRING_REMOVE: u32 = 16;
 pub const EE_SCREENS_SEUNX_BUTTON_SET_TEXT: u32 = 18;
 pub const EE_SCREENS_SEUNX_BUTTON_OPAQUE: u32 = 19;
 pub const EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE: u32 = 20;
 pub const EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT: u32 = 21;
 pub const EE_SCREENS_SEUNX_ADD_BUTTON: u32 = 22;
-pub const EE_SCREENS_SEUNX_ROTATION_STRING: u32 = 24;
 /// The actions: `new EESEAMouseClick`, `new EESEALasso`, `new EESEARust(kSEAPlaceUnit)`, `(kSEAPlaceGate)`,
 /// `(kSEAPlaceWall)`, `(kSEAMoveUnit)`.
 pub const EE_SCREENS_SEUNX_ACTION_CLICK: u32 = 25;
@@ -71,11 +51,10 @@ pub const EE_SCREENS_SEUNX_TEX_BIAS: u32 = 42;
 pub const EE_SCREENS_SEUNX_TEX_WRAP: u32 = 43;
 pub const EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN: u32 = 44;
 /// The upgrade panel (p2 the id and the index, two `unsigned long`s it takes by reference, form p1); p1's `Dereference()` as
-/// an action, a bitmap, an event; the panel p1 deleted.
+/// an action or a bitmap; the panel p1 deleted.
 pub const EE_SCREENS_SEUNX_UPGRADE_PANEL: u32 = 45;
 pub const EE_SCREENS_SEUNX_RELEASE_ACTION: u32 = 46;
 pub const EE_SCREENS_SEUNX_RELEASE_BITMAP: u32 = 47;
-pub const EE_SCREENS_SEUNX_RELEASE_EVENT: u32 = 48;
 pub const EE_SCREENS_SEUNX_DELETE_PANEL: u32 = 49;
 /// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
 /// its gate's tile x, y, technology, direction.
@@ -116,11 +95,10 @@ pub const EE_SCREENS_SEUNX_MINIMAP_REFRESH: u32 = 77;
 pub const EE_SCREENS_SEUNX_REDRAW_ALL: u32 = 78;
 pub const EE_SCREENS_SEUNX_ALL_DIRTY: u32 = 79;
 /// The tab p1's panel rectangle `And` the rectangle p2 into the rectangle *p0; the form's `DrawBackground(bitmap
-/// p2, the rectangle *p0, (0, 0, 255, 255), the panel)`; the rotation control p1's angle (bits); the panel's left,
+/// p2, the rectangle *p0, (0, 0, 255, 255), the panel)`; the panel's left,
 /// top, right, bottom set to f0; the panel added dirty to control p2's form.
 pub const EE_SCREENS_SEUNX_PANEL_AND: u32 = 80;
 pub const EE_SCREENS_SEUNX_DRAW_PANEL: u32 = 81;
-pub const EE_SCREENS_SEUNX_ROTATION_ANGLE: u32 = 82;
 pub const EE_SCREENS_SEUNX_PANEL_LEFT: u32 = 83;
 pub const EE_SCREENS_SEUNX_PANEL_TOP: u32 = 84;
 pub const EE_SCREENS_SEUNX_PANEL_RIGHT: u32 = 85;
@@ -196,33 +174,13 @@ pub const EE_SCREENS_SEUNX_GATE_FIELDS: u32 = 135;
 pub const EE_SCREENS_SEUNX_WALL_FIELDS: u32 = 136;
 
 // round 6 (4000..)
-/// Bitmap p1's Rust object (`EeGeBitmap`); Rust's own statement (`ge_op`): the bitmap p0's
-/// `SetTextureCoordinates((f0, f1), (f2, f1), (f0, f3), (f2, f3))` (the original's corner order).
-pub const EE_SCREENS_SEUNX_BITMAP_RUST: u32 = 4000;
-pub const EE_SCREENS_SEUNX_GE_UVS: u32 = 4001;
 /// `new EEUIShellButton(kind i1, id i2, no bitmaps, the rectangle f, form p1, index i0, border i3)`.
 pub const EE_SCREENS_SEUNX_NEW_BUTTON: u32 = 4002;
 /// The current player's id.
 pub const EE_SCREENS_SEUNX_CURRENT_PLAYER: u32 = 4003;
 
-/// The buttons' kinds and ids (the Remove Cargo button 0x3f4, the Rotation button 0x3f5).
+/// The Remove Cargo button (0x3f4).
 const SEUNX_KIND_REMOVE_CARGO: i32 = crate::screens::shells_unit::EE_SCREENS_SK_REMOVE_CARGO as i32;
-const SEUNX_KIND_ROTATION: i32 = crate::screens::shells_unit::EE_SCREENS_SK_ROTATION as i32;
-
-/// Rust's own statements (`EE_SCREENS_SEUNX_GE_*` on the bitmaps' Rust objects), `None` for the C++'s.
-///
-/// # Safety
-/// The operands are the live objects the statement names.
-pub unsafe fn ge_op(op: u32, p: [usize; 3], f: &[f32; 4]) -> Option<i32> {
-    if op != EE_SCREENS_SEUNX_GE_UVS {
-        return None;
-    }
-    // GETextureCoordinate is u, v
-    let mut uv = [[f[0], f[1]], [f[2], f[1]], [f[0], f[3]], [f[2], f[3]]];
-    let quad = uv.each_mut().map(|c| c.as_mut_ptr().cast::<core::ffi::c_void>());
-    unsafe { ee_render::ge::bmpobj::ee_ge_bmp_set_uvs(p[0] as *mut ee_render::ge::bmpobj::EeGeBitmap, &quad) };
-    Some(0)
-}
 
 /// The bitmap `bitmap`'s texture coordinates over a cell: `(u0, v0), (u1, v0), (u0, v1), (u1, v1)` (the original's
 /// corner order; the diplomacy buttons' cells).
@@ -236,7 +194,9 @@ pub unsafe fn ee_screens_bitmap_uvs(
     u1: f32,
     v1: f32,
 ) {
-    unsafe { ge_op(EE_SCREENS_SEUNX_GE_UVS, [bitmap as usize, 0, 0], &[u0, v0, u1, v1]) };
+    let mut uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+    let quad = uv.each_mut().map(|c| c.as_mut_ptr().cast::<core::ffi::c_void>());
+    unsafe { ee_render::ge::bmpobj::ee_ge_bmp_set_uvs(bitmap, &quad) };
 }
 
 /// `SeplColor`'s colour for a made control's flags (`EE_SCREENS_SEPL_FG*`): white, red or yellow, none without one.
@@ -347,47 +307,6 @@ fn mouse_tile(x: &mut Seunx) -> (i32, i32) {
     (tx, ty)
 }
 
-/// `SeunTypeButton`: a unit type button with its normal and pressed bitmaps cut from the form's button texture
-/// (p0 the out handles: the button, the normal and the pressed bitmaps).
-fn type_button(x: &mut Seunx, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> [usize; 3] {
-    const W: f32 = 35.0;
-    let form = p[1];
-    let texture = mk(x, EE_SCREENS_SEUNX_BUTTON_TEXTURE, form, 0, [0; 4], [0.0; 4]);
-    let size = on(x, EE_SCREENS_SEUNX_TEXTURE_WIDTH, texture) as u32 as f32;
-    let y_scale = 25.0f32 / size;
-    let x_scale = W / size;
-    let normal = mk(x, EE_SCREENS_SEUNX_NEW_BITMAP, 0, 0, [0; 4], [0.0; 4]);
-    let pressed = mk(x, EE_SCREENS_SEUNX_NEW_BITMAP, 0, 0, [0; 4], [0.0; 4]);
-    for b in [normal, pressed] {
-        x(EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM, [b, texture, form], &mut [0; 4], &mut [0.0; 4]);
-    }
-    for (k, b) in [normal, pressed].into_iter().enumerate() {
-        let (cx, cy) = (f[k * 2], f[k * 2 + 1]);
-        let corners = [cx / size, cy / size, (cx + W) / size, (cy + 25.0) / size];
-        let rust = mk(x, EE_SCREENS_SEUNX_BITMAP_RUST, b, 0, [0; 4], [0.0; 4]);
-        x(EE_SCREENS_SEUNX_GE_UVS, [rust, 0, 0], &mut [0; 4], &mut { corners });
-    }
-    for b in [normal, pressed] {
-        st(x, EE_SCREENS_SEUNX_BITMAP_SCALE, b, 0, [0; 4], [x_scale, y_scale, 0.0, 0.0]);
-    }
-    let rect = sized(i[3] as u32 as f32, 0.0, W, 25.0);
-    let button = mk(x, EE_SCREENS_SEUNX_TYPE_RADIO, form, 0, [i[0], i[1] + 0x406, i32::from(i[1] == 0), 0], rect);
-    for (op, b) in [
-        (EE_SCREENS_SEUNX_RADIO_UP_CHECKED, pressed),
-        (EE_SCREENS_SEUNX_RADIO_DOWN_CHECKED, pressed),
-        (EE_SCREENS_SEUNX_RADIO_DOWN_UNCHECKED, pressed),
-        (EE_SCREENS_SEUNX_RADIO_UP_UNCHECKED, normal),
-    ] {
-        st(x, op, button, b, [0; 4], [0.0; 4]);
-    }
-    on(x, EE_SCREENS_SEUNX_RADIO_NO_FOCUS, button);
-    on(x, EE_SCREENS_SEUNX_RADIO_DRAW_OFFSET, button);
-    st(x, EE_SCREENS_SEUNX_RADIO_TRIGGER, button, p[2], [0; 4], [0.0; 4]);
-    on_i(x, EE_SCREENS_SEUNX_RADIO_STRING_ID, button, i[2]);
-    st(x, EE_SCREENS_SEUNX_ADD_RADIO, form, button, [6, 0, 0, 0], [0.0; 4]);
-    [button, normal, pressed]
-}
-
 /// The wall tool's ghosts at the mouse: its first tile, or the tiles from its start to the mouse.
 fn preview_wall(x: &mut Seunx, tab: usize) {
     let (tx, ty) = mouse_tile(x);
@@ -463,14 +382,6 @@ pub unsafe fn compose(
 ) -> Option<i32> {
     let z = [0.0f32; 4];
     Some(match op {
-        EE_SCREENS_SEUN_OP_TYPE_BUTTON => {
-            let m = type_button(x, p, i, f);
-            for (k, v) in m.into_iter().enumerate() {
-                // SAFETY: p0 the op's three out slots
-                unsafe { put(p[0], k, v) };
-            }
-            0
-        }
         EE_SCREENS_SEUN_OP_REMOVE_CARGO => {
             on(x, EE_SCREENS_SEUNX_STRING_REMOVE, 0);
             let ints = [i[0], SEUNX_KIND_REMOVE_CARGO, 0x3f4, 2];
@@ -479,15 +390,6 @@ pub unsafe fn compose(
             on(x, EE_SCREENS_SEUNX_BUTTON_OPAQUE, t);
             on(x, EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE, t);
             on(x, EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT, t);
-            st(x, EE_SCREENS_SEUNX_ADD_BUTTON, p[1], t, [6, 0, 0, 0], z);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, t) };
-            0
-        }
-        EE_SCREENS_SEUN_OP_ROTATION => {
-            let ints = [i[0], SEUNX_KIND_ROTATION, 0x3f5, 0];
-            let t = mk(x, EE_SCREENS_SEUNX_NEW_BUTTON, p[1], 0, ints, sized(500.0, 633.0, 50.0, 50.0));
-            on(x, EE_SCREENS_SEUNX_ROTATION_STRING, t);
             st(x, EE_SCREENS_SEUNX_ADD_BUTTON, p[1], t, [6, 0, 0, 0], z);
             // SAFETY: p0 the op's out slot
             unsafe { put(p[0], 0, t) };
@@ -552,7 +454,6 @@ pub unsafe fn compose(
             let what = match i[0] {
                 0 => EE_SCREENS_SEUNX_RELEASE_ACTION,
                 1 => EE_SCREENS_SEUNX_RELEASE_BITMAP,
-                2 => EE_SCREENS_SEUNX_RELEASE_EVENT,
                 _ => EE_SCREENS_SEUNX_DELETE_PANEL,
             };
             on(x, what, p[0]);
@@ -642,10 +543,6 @@ pub unsafe fn compose(
             if x(EE_SCREENS_SEUNX_PANEL_AND, [c, p[0], p[2]], &mut [0; 4], &mut [0.0; 4]) != 0 {
                 x(EE_SCREENS_SEUNX_DRAW_PANEL, [c, p[0], p[1]], &mut [0; 4], &mut [0.0; 4]);
             }
-            0
-        }
-        EE_SCREENS_SEUN_OP_ANGLE => {
-            f[0] = f32::from_bits(on(x, EE_SCREENS_SEUNX_ROTATION_ANGLE, p[0]) as u32);
             0
         }
         EE_SCREENS_SEUN_OP_DIRTY => {

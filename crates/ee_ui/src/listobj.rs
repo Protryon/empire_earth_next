@@ -165,7 +165,7 @@ const TRIGGER_BUTTON_UP: isize = 0x3f0;
 pub enum EeUiListKind {
     /// `UIListBox<T>` itself.
     Plain = 0,
-    /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
+    /// `UILBString` (including the combo box's list).
     String = 1,
     /// `EECBUIListBox` (a string list: the civilization builder's).
     CivBuilder = 2,

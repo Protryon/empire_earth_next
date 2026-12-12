@@ -145,14 +145,8 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUN_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
             EE_SCREENS_SEUN_OP_START_COMMAND => start(p[0], true, f[0], f[1]),
-            EE_SCREENS_SEUN_OP_ROTATION_KEYS => {
-                let slot = ee_ui::controlobj::EeUiControlSlot::UpdateKeyboard;
-                ee_ui::ctlslots::ee_ui_control_slot(direct::fields(p[0] as Cpp), slot, 0, 0, core::ptr::null());
-            }
             // ---- the statements
             EE_SCREENS_SEUNX_NEW_BITMAP => slot(Ffi.bitmap_new()),
-            EE_SCREENS_SEUNX_TEXTURE_WIDTH => return Some(Ffi.mm_texture_width(p[1]) as i32),
-            EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM => Ffi.bitmap_set_texture(p[0], p[1], Ffi.form_screen(p[2])),
             EE_SCREENS_SEUNX_STRING_REMOVE => {
                 if let Some(s) = crate::screens::hud_direct::resource_string(ee_base::string_ids::IDS_SE_REMOVE as i64)
                 {

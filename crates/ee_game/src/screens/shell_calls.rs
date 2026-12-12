@@ -37,8 +37,7 @@ use crate::screens::shells_tech::{
     EE_SCREENS_SH_TECH_OBSOLETED,
 };
 use crate::screens::shells_unit::{
-    EE_SCREENS_SH_KEY, EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_ROTATE,
-    EE_SCREENS_SH_UNIT_CLASS, EE_SCREENS_SH_UNIT_NAME_AND_ID,
+    EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE, EE_SCREENS_SH_UNIT_CLASS, EE_SCREENS_SH_UNIT_NAME_AND_ID,
 };
 
 /// The button sounds (`kSoundButton1`, `kSoundButton2`).
@@ -59,9 +58,9 @@ fn editor_tree<C: Cpp + ?Sized>(c: &mut C) -> usize {
     c.sh_player_tree(s as u32)
 }
 
-/// `EEShellRotate`: the ghosts (`ghosts`) or the editor's selected units that can turn, turned to `angle`.
-fn rotate<C: Cpp + ?Sized>(c: &mut C, ctl: usize, ghosts: bool, angle: f32) {
-    if ghosts {
+/// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.
+pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
+    if c.sh_ghost_count() > 0 {
         c.sh_ghosts_enter();
         for i in 0..c.sh_ghost_count() {
             if !c.sh_ghost_turns(i) {
@@ -74,8 +73,8 @@ fn rotate<C: Cpp + ?Sized>(c: &mut C, ctl: usize, ghosts: bool, angle: f32) {
         c.sh_ghosts_leave();
         return;
     }
-    for i in 0..c.sh_editor_selected_count(ctl) {
-        let unit = c.sh_editor_selected(ctl, i);
+    for i in 0..c.sh_editor_selected_count() {
+        let unit = c.sh_editor_selected(i);
         if !c.sh_unit_has_complex(unit) || !c.sh_unit_turns(unit) {
             continue;
         }
@@ -405,26 +404,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
         EE_SCREENS_SH_UNIT_NAME_AND_ID => {
             let unit = a as usize;
             c.sh_unit_name_id(unit) << 32 | c.sh_unit_id(unit) as i64
-        }
-        EE_SCREENS_SH_ROTATE => {
-            // a == 2: whether there are ghosts; else the ghosts (a) or the editor's selected units turned to f[0]
-            if a == 2 {
-                return Some((c.sh_ghost_count() > 0) as i64);
-            }
-            rotate(c, ctl, a != 0, f[0]);
-            0
-        }
-        EE_SCREENS_SH_KEY => {
-            // the comma's (a == 0) or the period's: GetEntity's result << 8 | 1 just pressed, 2 just released
-            let r = c.sh_key_load((a != 0) as u32);
-            let state = if c.sh_key_just_pressed() {
-                1
-            } else if c.sh_key_just_unpressed() {
-                2
-            } else {
-                0
-            };
-            r << 8 | state
         }
         EE_SCREENS_SH_SCREEN_LINE => {
             // the screen line under (f[0], f[1]) into a's six floats (its start and direction)

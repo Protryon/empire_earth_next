@@ -63,8 +63,6 @@ pub const EE_SCREENS_SEPL_TEXT_STRING: u32 = 1;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER: u32 = 2;
 pub const EE_SCREENS_SEPL_TEXT_STRING_NUMBER: u32 = 3;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER_STRING: u32 = 4;
-/// The character `number & 0xff`, `number >> 8` times (at least once).
-pub const EE_SCREENS_SEPL_TEXT_CHAR: u32 = 5;
 /// An engine choice's text (Classic, Random, or the AI's manifest name): `string` is the choice.
 pub const EE_SCREENS_SEPL_TEXT_ENGINE: u32 = 6;
 

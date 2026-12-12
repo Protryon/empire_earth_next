@@ -46,14 +46,19 @@ mod ty {
     pub(crate) const RADIO_TAB: u32 = T::kDbControlRadioTab as u32;
     #[cfg(test)]
     pub(crate) const STATUS_BAR: u32 = T::kDbControlStatusBar as u32;
+    #[cfg(test)]
     pub(crate) const HORIZONTAL_SCROLL_BAR: u32 = T::kDbControlHorizontalScrollBar as u32;
     pub(crate) const TEXT_LABEL: u32 = T::kDbControlTextLabel as u32;
     pub(crate) const MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlMultiLineTextLabel as u32;
+    #[cfg(test)]
     pub(crate) const HORIZONTAL_SLIDER: u32 = T::kDbControlHorizontalSlider as u32;
+    #[cfg(test)]
     pub(crate) const VERTICAL_SLIDER: u32 = T::kDbControlVerticalSlider as u32;
+    #[cfg(test)]
     pub(crate) const VERTICAL_SCROLL_BAR: u32 = T::kDbControlVerticalScrollBar as u32;
     pub(crate) const NUMBER_TEXT_LABEL: u32 = T::kDbControlNumberTextLabel as u32;
     pub(crate) const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
+    #[cfg(test)]
     pub(crate) const FILE_LIST_BOX: u32 = T::kDbControlFileListBox as u32;
     pub(crate) const HELP_TEXT_LABEL: u32 = T::kDbControlHelpTextLabel as u32;
     pub(crate) const MULTI_LINE_HELP_TEXT_LABEL: u32 = T::kDbControlMultiLineHelpTextLabel as u32;
@@ -117,6 +122,7 @@ pub enum EeUiTableKind {
     #[cfg(test)]
     FileComboBox = 7,
     EditBox = 8,
+    #[cfg(test)]
     FileListBox = 9,
     ListBox = 11,
     RadioButton = 12,
@@ -227,14 +233,20 @@ pub enum EeUiTableSet {
     ListScrollOpacity = 17,
     ListSelection = 18,
     /// `AddValidExtension` of each of the strings `c`.
+    #[cfg(test)]
     FileListExtensions = 19,
     RadioUpUnchecked = 22,
     /// `SetDownUncheckedBitmap`, `SetDownCheckedBitmap`, `SetUpCheckedBitmap` (bitmap `c`).
     RadioPressed = 23,
+    #[cfg(test)]
     ScrollRange = 24,
+    #[cfg(test)]
     ScrollValue = 25,
+    #[cfg(test)]
     SliderRange = 26,
+    #[cfg(test)]
     SliderValue = 27,
+    #[cfg(test)]
     SliderPage = 28,
     #[cfg(test)]
     StatusRange = 29,
@@ -682,6 +694,7 @@ impl EeUiControlsTable {
         }
     }
 
+    #[cfg(test)]
     fn create_file_list_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let ctl = self.construct(&self.make_args(EeUiTableKind::FileListBox, form, r));
@@ -734,6 +747,9 @@ impl EeUiControlsTable {
         ctl
     }
 
+    // Only the original table replay builds standalone bars and sliders.
+    // The controls embedded in lists and scroll bars use the live part factory.
+    #[cfg(test)]
     fn create_scroll_bar(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let f = self.fields();
@@ -770,6 +786,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_slider(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let f = self.fields();
@@ -862,6 +879,7 @@ impl EeUiControlsTable {
             ty::RADIO_BUTTON | ty::RADIO_TAB => self.create_radio_button(m, r),
             #[cfg(test)]
             ty::STATUS_BAR => self.create_status_bar(m, r),
+            #[cfg(test)]
             ty::HORIZONTAL_SCROLL_BAR | ty::VERTICAL_SCROLL_BAR => self.create_scroll_bar(m, r),
             ty::TEXT_LABEL
             | ty::MULTI_LINE_TEXT_LABEL
@@ -869,7 +887,9 @@ impl EeUiControlsTable {
             | ty::NUMBER_MULTI_LINE_TEXT_LABEL
             | ty::HELP_TEXT_LABEL
             | ty::MULTI_LINE_HELP_TEXT_LABEL => self.create_text_label(m, r),
+            #[cfg(test)]
             ty::HORIZONTAL_SLIDER | ty::VERTICAL_SLIDER => self.create_slider(m, r),
+            #[cfg(test)]
             ty::FILE_LIST_BOX => self.create_file_list_box(m, r),
             #[cfg(test)]
             ty::FILE_COMBO_BOX => self.create_file_combo_box(m, r),
@@ -1024,9 +1044,9 @@ impl TablesHost for Array<'_> {
     }
 }
 
-/// Read every controls record, leaving empty slots for model-owned forms. Control events
+/// Read every controls record, leaving empty slots for model-owned controls. Control events
 /// refer to the original database row numbers, so live entries must retain their indices.
-pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_form: fn(u32) -> bool) -> i32 {
+pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_control: fn(u32, u32) -> bool) -> i32 {
     let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
     let packed = h.op(Op::TblFileReadCount, file, 0, 0, 0) as u64;
@@ -1044,7 +1064,7 @@ pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_form: fn(u
             // SAFETY: DbControl is plain data of RECORD_SIZE bytes (any bytes are a record)
             let r: DbControl = unsafe { core::ptr::read_unaligned(record.as_ptr() as *const DbControl) };
             let mut entry = None;
-            if ct::record_is_control(r.id) && creates_form(r.form_id as u32) {
+            if ct::record_is_control(r.id) && creates_control(r.form_id as u32, r.form_index as u32) {
                 entry = Some(EeUiControlsTable::wrap(EeUiControlsTable::from_record(h, &r)));
                 let form = h.op(Op::TblFormById, r.form_id as isize, 0, 0, m);
                 h.op(Op::TblAddDatabaseControl, form, i as isize, 0, 0);
@@ -1147,7 +1167,7 @@ pub enum EeUiTablesCall {
 #[cfg(test)]
 pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, host: EeUiHostFn, f: *mut f32) -> isize {
     match call {
-        EeUiTablesCall::Create => create(a, b, host, |_| true) as isize,
+        EeUiTablesCall::Create => create(a, b, host, |_, _| true) as isize,
         // SAFETY: the contract
         EeUiTablesCall::AddControlLike => add_control_like(a, unsafe { &*(b as *const EeUiTableLike) }) as isize,
         EeUiTablesCall::MoveControlsHorizontally => {

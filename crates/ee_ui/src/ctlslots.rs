@@ -353,7 +353,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_list_call(&o, call, 0, 0, f))
             }
-            // TLScrolling, LBString, FileListBox: their bases'
+            // TLScrolling, LBString: their bases'
             _ => None,
         }
     }
@@ -394,7 +394,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 /// As [`drop_kinds`].
 #[cfg(not(test))]
 fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
-    use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, labelobj as lo};
+    use crate::{buttonobj as bo, comboobj as co, editobj as eo, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
     match k {
         K::Button => {
@@ -405,11 +405,6 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
         K::ComboBox => {
             if let Some(c) = direct::get_ref::<co::EeUiCombo>(Kind::Combo, cpp) {
                 co::ee_ui_combo_free(&c);
-            }
-        }
-        K::FileListBox => {
-            if let Some(fl) = direct::get_ref::<fo::EeUiFileList>(Kind::FileList, cpp) {
-                fo::ee_ui_file_list_free(&fl);
             }
         }
         K::EditBox => {

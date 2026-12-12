@@ -389,17 +389,10 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     Some(out(i, c))
 }
 
-/// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases): its type radio buttons and its
-/// buttons on the form p1, out in the slot p0.
+/// Make the Units tab's remove cargo button.
 pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_seunx::{EE_SCREENS_SEUNX_NEW_BUTTON, EE_SCREENS_SEUNX_TYPE_RADIO};
-    use crate::screens::shells_unit::EE_SCREENS_SK_UNIT_TYPE_BUTTON;
+    use crate::screens::editor_seunx::EE_SCREENS_SEUNX_NEW_BUTTON;
     let c = match op {
-        EE_SCREENS_SEUNX_TYPE_RADIO => {
-            let mut m = args(i[1] as u32, p[1], i[0] as u32, 0, *f);
-            (m.font, m.flag_a, m.flag_b) = (font!(gU531930) as isize, true, i[2] != 0);
-            shell(RADIO, EE_SCREENS_SK_UNIT_TYPE_BUTTON, &[], &m, b"", &[])
-        }
         EE_SCREENS_SEUNX_NEW_BUTTON => {
             let m = args(i[2] as u32, p[1], i[0] as u32, i[3] as u32, *f);
             shell(BUTTON, i[1] as u32, &[], &m, b"", &[])

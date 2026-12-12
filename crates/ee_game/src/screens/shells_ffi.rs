@@ -132,8 +132,6 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         crate::screens::list_kinds::shell_form_self(ctl, a as u32)
     } else if op >= EE_SCREENS_SH_BASE {
         crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
-    } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
-        crate::screens::ctl_slots::shell_self(ctl, a as u32)
     } else if matches!(
         op,
         crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE

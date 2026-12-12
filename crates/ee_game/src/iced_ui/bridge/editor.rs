@@ -28,6 +28,9 @@ pub(crate) fn classify_trigger_control(control: u32) -> TriggerControlTarget {
 
 #[cfg(not(test))]
 fn control_by_id(form: Cpp, id: u32) -> Cpp {
+    if let Some((original, n)) = editor_triggers::object_control_binding(id) {
+        return nth_control_with_id(form, original, n);
+    }
     // the Instructions tab's hints and history boxes share an id: the hints box is the first of it, the history box
     // (named by its own constant) the second; `GetControlByID` finds the last
     match id {
@@ -309,8 +312,11 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
-    fn unit_type_mode(&mut self) -> usize {
-        crate::screens::shells_unit::ee_screens_shell_unit_type_mode().max(0) as usize
+    fn unit_filters(&mut self) -> crate::screens::editor_unit::UnitFilters {
+        crate::screens::editor_form_ffi::unit_filters(self.0 as usize)
+    }
+    fn unit_palette(&mut self) -> crate::screens::editor_unit::UnitPalette {
+        crate::screens::editor_form_ffi::unit_palette(self.0 as usize)
     }
 
     fn active_tab_index(&mut self) -> usize {
@@ -372,12 +378,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn unit_rotation(&mut self) -> u32 {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_UNIT_ROTATION);
-        if ctl.is_null() {
-            return 0;
-        }
-        let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_INDEX;
-        crate::sim_driver::sed_host::shell_op(ctl as usize, op, 0, 0) as u32
+        crate::screens::editor_form_ffi::unit_rotation(self.0 as usize).index()
     }
 }
 
@@ -389,6 +390,12 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::SelectUnitFilter(filter) => {
+            crate::screens::editor_form_ffi::select_unit_filter(form as usize, filter);
+        }
+        scenario_editor::Action::SelectUnitPalette(palette) => {
+            crate::screens::editor_form_ffi::select_unit_palette(form as usize, palette);
+        }
         scenario_editor::Action::SelectElevationTool(tool) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
         }
@@ -474,11 +481,10 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
         }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
         scenario_editor::Action::RotateStep(step) => {
-            let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);
-            if !ctl.is_null() {
-                let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_STEP;
-                crate::sim_driver::sed_host::shell_op(ctl as usize, op, i64::from(step), 0);
-            }
+            crate::screens::editor_unit_ffi::rotate(
+                form as usize,
+                crate::screens::editor_unit::RotationInput::Step(step),
+            );
         }
         scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.page(control, y));
@@ -773,6 +779,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
     }
+    fn object_mode(&mut self) -> Option<crate::screens::editor_object::ObjectMode> {
+        Some(self.1.object_mode)
+    }
     fn trigger_options(&mut self) -> crate::screens::editor_trigger::TriggerOptions {
         self.1.trigger_options.clone()
     }
@@ -895,17 +904,11 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         }
         Sub::Triggers => {}
         Sub::Objects => {
-            for id in 0x834..=0x835 {
-                push(id, K::Radio, false);
-            }
             push(0x836, K::List, false);
             for id in [0x837, 0x838, 0x84c, 0x84d] {
                 push(id, K::Edit, false);
             }
-            for id in [0x839, 0x83a, 0x83b, 0x83c, 0x83d, 0x83e, 0x83f, 0x840, 0x845, 0x855, 0x856] {
-                push(id, K::Label, false);
-            }
-            for id in [0x841, 0x842, 0x843, 0x847, 0x849, 0x84b, 0x84f, 0x851, 0x853, 0x854] {
+            for id in [0x841, 0x842, 0x843, 0x847, 0x849, 0x84b, 0x84f, 0x851, 0x853, 0x854, 0x859] {
                 push(id, K::Combo, false);
             }
             for id in [0x844, 0x846, 0x848, 0x84a, 0x84e, 0x850, 0x852, 0x857] {
@@ -948,6 +951,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         editor_triggers::Action::ChooseEntry(row) => {
             crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
         }
+        editor_triggers::Action::SetObjectMode(mode) => {
+            crate::screens::scenario_editor_ffi::select_object_mode(form as usize, mode);
+        }
         editor_triggers::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
         }
@@ -959,6 +965,12 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             let entity = control_by_id(form, control);
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+        }
+        editor_triggers::Action::CommitObjectCombo { control, line } => {
+            let ctl = control_by_id(form, control);
+            if !ctl.is_null() {
+                direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
+            }
         }
         editor_triggers::Action::SelectListLine { control, line, event } => {
             let ctl = control_by_id(form, control);

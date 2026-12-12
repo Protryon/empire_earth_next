@@ -1231,3 +1231,20 @@ fn unaffordable_production_allows_shift_right_cancel_only_when_queued() {
         }
     }
 }
+
+#[test]
+fn help_strip_fits_dynamic_command_and_button_text_at_1024_by_640() {
+    theme::load_test_fonts();
+    let mut db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    db.resolve_fonts(&UiDb::repo());
+    let help = db.controls.iter().find(|c| c.index == CTL_HELP_INFO).unwrap();
+    let fonts = FontCache::default();
+    // The original form's final label bounds for an idle citizen, a command and cancel.
+    for (text, right) in [("Idle Citizen (Tab)", 105.0), ("Populate (G)", 79.0), ("Cancel Action", 87.0)] {
+        assert_eq!(fitted_help(&fonts, help, text, (1023.0, 639.0), 1200.0), Some([0.0, 624.0, right, 639.0]));
+    }
+}

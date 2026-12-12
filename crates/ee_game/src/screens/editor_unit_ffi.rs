@@ -6,7 +6,28 @@
 use core::ffi::c_void;
 
 use crate::screens::editor_players::SeplHost;
-use crate::screens::editor_unit::UnitTab;
+use crate::screens::editor_unit::{RotationInput, UnitTab};
+
+pub(crate) fn rotate(form: usize, input: RotationInput) {
+    let mut turn = None;
+    crate::screens::editor_form_ffi::update_model(form, |model| turn = model.unit_rotation.input(input));
+    if let Some(angle) = turn {
+        // Turning the selection may reenter the editor. Release both model locks first.
+        crate::screens::shell_calls::rotate(&mut crate::screens::game_cpp::Ffi, angle);
+    }
+}
+
+fn rotation_keys(form: usize) {
+    use crate::screens::game_cpp::{Cpp, Ffi};
+    for (key, direction) in [(0, -1), (1, 1)] {
+        Ffi.sh_key_load(key);
+        if Ffi.sh_key_just_pressed() {
+            rotate(form, RotationInput::Press(direction));
+        } else if Ffi.sh_key_just_unpressed() {
+            rotate(form, RotationInput::Release(direction));
+        }
+    }
+}
 
 struct Host;
 
@@ -189,9 +210,6 @@ impl SeplHost for Host {
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     // the statement sequences composed in Rust (editor_seunx.rs) over the C++'s single statements
                     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-                        if let Some(r) = crate::screens::editor_seunx::ge_op(op, p, f) {
-                            return r;
-                        }
                         if let Some(r) =
                             record(op, p, i, f).or_else(|| crate::screens::editor_shells::seunx(op, p, i, f))
                         {
@@ -272,7 +290,14 @@ pub unsafe fn ee_screens_seun_new(
     index: *mut u32,
 ) -> *mut EeScreensSeUnit {
     let mut next = unsafe { *index };
-    let u = UnitTab::new(&mut Host, shell as usize, form as usize, players as usize, &mut next);
+    let u = UnitTab::new(
+        &mut Host,
+        shell as usize,
+        form as usize,
+        players as usize,
+        &mut next,
+        crate::screens::editor_form_ffi::building_model(form as usize),
+    );
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSeUnit(u)))
 }
@@ -303,9 +328,15 @@ pub unsafe fn ee_screens_seun_call(tab: *const EeScreensSeUnit, what: u32, a: i3
     let h = &mut Host;
     match what {
         EE_SCREENS_SEUN_UPDATE => u.update(h),
-        EE_SCREENS_SEUN_LEAVE => u.leave(h),
+        EE_SCREENS_SEUN_LEAVE => {
+            rotate(u.form, RotationInput::Cancel);
+            u.leave(h);
+        }
         EE_SCREENS_SEUN_ENTER => u.enter(h),
-        EE_SCREENS_SEUN_UPDATE_KEYS => u.update_keys(h),
+        EE_SCREENS_SEUN_UPDATE_KEYS => {
+            u.update_keys(h);
+            rotation_keys(u.form);
+        }
         EE_SCREENS_SEUN_PLACE_WALL => u.place_wall(h),
         EE_SCREENS_SEUN_END_WALL => u.end_wall(h),
         EE_SCREENS_SEUN_PLACE_GATE => u.place_gate(h),
@@ -334,10 +365,9 @@ pub unsafe fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: u32) -> i32
         return 0;
     }
     let u = unsafe { &(*tab).0 };
-    let h = &mut Host;
     match what {
-        EE_SCREENS_SEUN_GET_LAYER => u.get_layer(h),
-        EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(h),
+        EE_SCREENS_SEUN_GET_LAYER => u.get_layer(),
+        EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(),
         EE_SCREENS_SEUN_GET_UNDER_MOUSE => u.under_mouse.get(),
         EE_SCREENS_SEUN_GET_FLAGS => {
             u.placing.get() as i32
@@ -377,7 +407,7 @@ pub unsafe fn ee_screens_seun_set_under_mouse(tab: *const EeScreensSeUnit, unit:
     }
 }
 
-/// `GetRotationAngle`: the rotation button's yaw.
+/// The placement yaw of this tab's editor.
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL).
@@ -385,5 +415,7 @@ pub unsafe fn ee_screens_seun_angle(tab: *const EeScreensSeUnit) -> f32 {
     if tab.is_null() {
         return 0.0;
     }
-    unsafe { &(*tab).0 }.rotation_angle(&mut Host)
+    // SAFETY: the caller supplies a live tab.
+    let form = unsafe { (*tab).0.form };
+    crate::screens::editor_form_ffi::unit_rotation(form).yaw()
 }

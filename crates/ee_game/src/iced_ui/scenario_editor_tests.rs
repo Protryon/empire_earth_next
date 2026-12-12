@@ -787,7 +787,7 @@ fn map_tab_radios_combos_boxes_and_create_reach_the_toolkit() {
 }
 
 #[test]
-fn units_tab_list_radios_player_box_and_colours_reach_the_toolkit() {
+fn units_tab_owner_controls_player_box_and_dispatches_list_changes() {
     let mut host = FakeEditorHost::sample();
     host.active_tab = 3;
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
@@ -797,8 +797,15 @@ fn units_tab_list_radios_player_box_and_colours_reach_the_toolkit() {
         "the unit to place is the toolkit list's line"
     );
     assert_eq!(
-        screen.update(Message::PressControl(CTL_UNIT_PLAYERS_RADIO)),
-        vec![Action::TriggerControl(CTL_UNIT_PLAYERS_RADIO)]
+        screen.update(Message::SelectUnitFilter(UnitFilter::World)),
+        vec![Action::SelectUnitFilter(UnitFilter::World)]
+    );
+    screen.update(Message::ToggleCombo(CTL_PLAYER_COMBO));
+    assert_eq!(screen.open_combo(), None);
+    assert_eq!(screen.update(Message::SelectComboLine { control: CTL_PLAYER_COMBO, line: 1 }), vec![]);
+    assert_eq!(
+        screen.update(Message::SelectUnitFilter(UnitFilter::Players)),
+        vec![Action::SelectUnitFilter(UnitFilter::Players)]
     );
     screen.update(Message::ToggleCombo(CTL_PLAYER_COMBO));
     assert_eq!(screen.open_combo(), Some(CTL_PLAYER_COMBO));
@@ -887,12 +894,21 @@ fn simulator_drags_the_elevation_slider_and_clicks_the_units_tab() {
     assert_eq!(
         msgs,
         vec![
-            Message::PressControl(CTL_UNIT_PLAYERS_RADIO),
+            Message::SelectUnitFilter(UnitFilter::Players),
             Message::ToggleCombo(CTL_PLAYER_COMBO),
-            Message::PressControl(CTL_UNIT_EPOCH_RADIO),
-            Message::PressControl(CTL_UNIT_TYPE_FIRST + 2),
+            Message::SelectUnitFilter(UnitFilter::SORTS[1]),
+            Message::SelectUnitPalette(UnitPalette::Naval),
         ]
     );
+}
+
+#[test]
+fn unit_palette_messages_change_the_active_icon_and_request_a_refresh() {
+    let mut screen = map_screen(false);
+    for palette in UnitPalette::ALL {
+        assert_eq!(screen.update(Message::SelectUnitPalette(palette)), vec![Action::SelectUnitPalette(palette)]);
+        assert_eq!(screen.snapshot.unit_type_mode, palette);
+    }
 }
 
 #[test]

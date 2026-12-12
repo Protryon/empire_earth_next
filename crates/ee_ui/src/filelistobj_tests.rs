@@ -13,10 +13,19 @@ const GOLDEN: &str = include_str!("golden_filelistobj.txt");
 const EXTENSIONS: [&core::ffi::CStr; 6] = [c".bmp", c".sav", c".scn", c".SCN", c".ab", c".bmpx"];
 
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, _b: isize, _f: *mut f32) -> isize {
-    // SAFETY: the test's live object; the call numbers are the enum's (the golden's)
+    use EeUiFileListCall::*;
+    let call = match call {
+        1 => AddExtension,
+        2 => CreateEntries,
+        3 => DeleteSelected,
+        4 => SetSearchPaths,
+        5 => FilePath,
+        6 => Release,
+        _ => panic!("unexpected file list call {call}"),
+    };
+    // SAFETY: the test's live object and NUL-terminated extension strings.
     unsafe {
         let l = &*(target as *const Option<FileListRef>);
-        let call = core::mem::transmute::<u32, EeUiFileListCall>(call);
         let a = if call == EeUiFileListCall::AddExtension { EXTENSIONS[a as usize].as_ptr() as isize } else { a };
         l.as_ref().map_or(0, |l| ee_ui_file_list_call(l, call, a))
     }
@@ -31,7 +40,7 @@ fn replay(golden: &str) -> usize {
             let mut list = EeUiFileList::new(Host::new(core::ptr::null_mut(), Some(host_current)));
             list.full_names = w[1] == "1";
             // SAFETY: the test's slot
-            unsafe { *slot = Some(list.register()) };
+            unsafe { *slot = Some(Arc::new(list)) };
             true
         }
         "free" => {
