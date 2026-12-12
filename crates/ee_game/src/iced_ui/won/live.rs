@@ -382,6 +382,9 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::JoinGame { game_id, game_name } => {
             ee_won_lobby::lanview::internet_join_game(game_id, &game_name)
         }
+        won_internet::Action::CreateRoom { name, password } => {
+            ee_won_lobby::lanview::internet_create_room(&name, password.as_deref())
+        }
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
         }
@@ -401,10 +404,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
         }
-        won_internet::Action::SelectRootTab(_)
-        | won_internet::Action::OpenOptions
-        | won_internet::Action::CreateRoom { .. }
-        | won_internet::Action::AdminAction { .. }
+        won_internet::Action::AdminAction { .. }
         | won_internet::Action::RemoveBadUser(_) => {}
     }
 }

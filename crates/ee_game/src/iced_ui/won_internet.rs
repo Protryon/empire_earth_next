@@ -1555,15 +1555,7 @@ impl WonRootScreen {
                         let name = self.create_room_form.name.trim().to_owned();
                         let password =
                             self.create_room_form.password_protected.then(|| self.create_room_form.password.clone());
-                        let next_id = self.snapshot.rooms.iter().map(|r| r.id).max().unwrap_or(100) + 1;
-                        self.snapshot.rooms.push(WonRoomRow {
-                            id: next_id,
-                            name: name.clone(),
-                            user_count: 1,
-                            max_users: 64,
-                            has_password: password.is_some(),
-                        });
-                        self.snapshot.selected_room = Some(self.snapshot.rooms.len() - 1);
+                        // Wait for the server's group list before displaying or selecting a new room.
                         self.lobby_modal = LobbyModal::None;
                         vec![WonInternetAction::CreateRoom { name, password }]
                     }

@@ -442,8 +442,8 @@ fn room_creation_validation_and_selection() {
         vec![WonInternetAction::CreateRoom { name: "Pro Players".into(), password: Some("vip42".into()) }]
     );
     assert_eq!(*s.lobby_modal(), LobbyModal::None);
-    assert_eq!(s.snapshot().rooms.len(), 4);
-    assert!(s.snapshot().rooms.last().unwrap().has_password);
+    assert_eq!(s.snapshot().rooms.len(), 3);
+    assert_eq!(s.snapshot().selected_room, Some(1));
 }
 
 #[test]
