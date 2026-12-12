@@ -1883,9 +1883,9 @@ pub fn step(w: &[String]) -> Step {
             // SAFETY: the terrain tab group's Rust object
             {
                 if w1 == "update" {
-                    x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0, 0);
+                    x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0);
                 } else {
-                    x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, f(1), f(2), 0);
+                    x::ee_screens_segr_call(t, EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, f(1), f(2));
                 }
             }
         }),

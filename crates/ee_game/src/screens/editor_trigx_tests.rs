@@ -603,11 +603,10 @@ fn the_views_leave_and_enter() {
     let ops = fake.ops();
     assert_eq!(
         ops[..3],
-        [EE_SCREENS_SETSX_GAME_VIEW_RECT, EE_SCREENS_SETSX_SET_GAME_VIEW, EE_SCREENS_SETSX_GROUP_ENABLE]
+        [EE_SCREENS_SETSX_GAME_VIEW_RECT, EE_SCREENS_SETSX_SET_GAME_VIEW, EE_SCREENS_SETSX_CLEAR_529066]
     );
     assert!(ops.contains(&EE_SCREENS_SETSX_MINIMAP_REFRESH));
-    assert_eq!(fake.seen[1].f[3], 447.0);
-    assert_eq!(fake.seen[2].i[0], 14);
+    assert_eq!(fake.seen[1].f, [0.0, 0.0, crate::screens::editor_form::editor_width(), 447.0]);
 }
 
 // ---- the area screen

@@ -205,15 +205,15 @@ mod screens_sys {
 
     pub fn ee_screens_segr_tab(g: usize) -> usize {
         let _ = g;
-        fwd!(crate::screens::editor_groups_ffi::ee_screens_segr_tab(g as *const _) as usize)
+        fwd!(crate::screens::editor_groups_ffi::initialized(g))
     }
     pub fn ee_screens_segr_parts(g: usize) -> usize {
         let _ = g;
-        fwd!(crate::screens::editor_groups_ffi::ee_screens_segr_parts(g as *const _) as usize)
+        fwd!(crate::screens::editor_groups_ffi::unit_parts(g))
     }
-    pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32, p: usize) {
-        let _ = (g, slot, x, y, p);
-        fwd!(crate::screens::editor_groups_ffi::ee_screens_segr_call(g as *const _, slot, x, y, p as *mut c_void))
+    pub fn ee_screens_segr_call(g: usize, slot: i32, x: f32, y: f32) {
+        let _ = (g, slot, x, y);
+        fwd!(crate::screens::editor_groups_ffi::dispatch(g, slot, x, y))
     }
     pub fn ee_screens_sets_call(tab: usize, what: u32, a: u32, x: f32, y: f32, p: usize) {
         let _ = (tab, what, a, x, y, p);

@@ -901,8 +901,8 @@ fn se_rust() -> *const crate::screens::editor_form_ffi::EeScreensSeForm {
     crate::screens::editor_form_ffi::editor_rust()
 }
 
-/// `editor->GetTab(tab_index)` (`ee_screens_segr_tab(GetSlot(GROUP + tab))`).
-fn se_tab(tab_index: i32) -> *mut c_void {
+/// `editor->GetTab(tab_index)` (`initialized(GetSlot(GROUP + tab))`).
+fn se_tab(tab_index: i32) -> usize {
     use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
     // SAFETY: live editor form's tab group slot
     unsafe {
@@ -910,7 +910,7 @@ fn se_tab(tab_index: i32) -> *mut c_void {
             se_rust(),
             EE_SCREENS_SEFM_GROUP.wrapping_add(tab_index as u32),
         );
-        crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _)
+        crate::screens::editor_groups_ffi::initialized(group)
     }
 }
 
@@ -931,7 +931,7 @@ pub(crate) fn choose_player_count(line: usize) {
 fn se_player_call(
     run: impl FnOnce(&crate::screens::editor_players::Players, &mut dyn crate::screens::editor_players::SeplHost),
 ) {
-    let group = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS) as usize;
+    let group = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
     crate::screens::editor_calls::with_players(group, run);
 }
 

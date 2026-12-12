@@ -17,7 +17,7 @@ pub const EE_SCREENS_SEE_QUICK_SAVE: u32 = 4;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
-/// `EEUIETerrainTypeChange` (object: the terrain tab's group, `EeScreensSeGroup`): the tab's type change.
+/// `EEUIETerrainTypeChange` (object: the terrain tab's group token): the tab's type change.
 #[cfg(test)]
 pub const EE_SCREENS_SEE_TERRAIN_TYPE: u32 = 4000;
 /// `EEUIETerrainColorChange` (object: the terrain tab's group): the tab's colour change.

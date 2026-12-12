@@ -148,7 +148,7 @@ const MAP_LIST_MAX_HEIGHT: f32 = 384.0;
 const PLAYER_COMBO_AT: [f32; 3] = [0.0, 72.0, 140.0];
 
 // Fractional layout rectangles (1024 x 768 design, matching `editor_form.rs`: PANEL = [0, 606, 1023, 767],
-// MINI_MAP_SIZE = 169.84 at bottom-right; Hide UI checkbox `editor_shells.rs:420` at (849, 718, 20x20);
+// MINI_MAP_SIZE = 169.84 at bottom-right; Hide UI checkbox at (849, 718, 20x20);
 // leaving y = 0..606 completely transparent for the 3D world).
 pub const RECT_BOTTOM_PANEL: [f32; 4] = [0.0, 606.0 / 768.0, 1.0, 1.0];
 pub const RECT_UNIT_LEFT_PANEL: [f32; 4] = [0.0, 0.0, 224.0 / 1024.0, 606.0 / 768.0];

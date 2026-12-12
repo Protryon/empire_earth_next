@@ -250,8 +250,6 @@ pub mod editor_setnx;
 pub mod editor_seunx;
 #[cfg(not(test))]
 mod editor_seunx_direct;
-#[cfg(not(test))]
-mod editor_shells;
 mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]

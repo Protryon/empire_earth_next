@@ -401,14 +401,14 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
                 // SAFETY: the live editor's Rust form; the tab's parts p0 and the index p2
                 let g = {
-                    crate::screens::editor_groups_ffi::ee_screens_segr_new(
+                    crate::screens::editor_groups_ffi::create(
                         i[0] as u32,
                         ptr::<c_void>(p[1]),
                         ptr::<c_void>(p[0]),
-                        ptr::<u32>(p[2]),
+                        &mut *ptr::<u32>(p[2]),
                     )
                 };
-                return Some(out(i, g as usize));
+                return Some(out(i, g));
             }
             EE_SCREENS_SEFMX_SET_RECTANGLE => {
                 // the form's `SetRectangle(GERectangle(f0, f1, f2, f3))` (by its kind: a once-virtual member)

@@ -38,10 +38,10 @@ mod real {
 
     // SAFETY (every entry below): the handles are the live objects (or NULL) the caller names
     pub fn segr_tab(g: usize) -> usize {
-        editor_groups_ffi::ee_screens_segr_tab(g as *const _) as usize
+        editor_groups_ffi::initialized(g)
     }
-    pub fn segr_call(g: usize, slot: i32, x: f32, y: f32, p: usize) {
-        editor_groups_ffi::ee_screens_segr_call(g as *const _, slot, x, y, p as *mut c_void)
+    pub fn segr_call(g: usize, slot: i32, x: f32, y: f32) {
+        editor_groups_ffi::dispatch(g, slot, x, y)
     }
     pub fn seun_call(tab: usize, what: u32, a: i32, p: usize) {
         if let Some(event) = editor_unit_ffi::UnitEvent::decode(what, a != 0, [0.; 2], p) {
@@ -97,7 +97,7 @@ mod real {
     pub(crate) fn segr_tab(_: usize) -> usize {
         0
     }
-    pub(crate) fn segr_call(_: usize, _: i32, _: f32, _: f32, _: usize) {}
+    pub(crate) fn segr_call(_: usize, _: i32, _: f32, _: f32) {}
     pub(crate) fn seun_call(_: usize, _: u32, _: i32, _: usize) {}
     pub(crate) fn sefm_get(_: usize, _: u32) -> usize {
         0
