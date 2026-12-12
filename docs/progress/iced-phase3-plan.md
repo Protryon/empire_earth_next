@@ -1851,3 +1851,11 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   - Form 25 still owns the legacy event handler, preferences, reporting and close effects. Its campaign exit
     already posts form 33 through `request_screen`, which runs the scenario selection open handler on the stack.
     Remove the redundant event installations when migrating the form lifecycle. Live reference checks remain.
+
+- 2026-12-12, P3-4 campaign exit (`p3-postgame-linux`): after a successful campaign reload the post-game
+  screen asks for one `OpenForm` swap to scenario selection. The live host checks whether the destination has
+  a toolkit form and skips installing events for model-backed form 33. The original driver's replay still
+  exercises the legacy handler wiring. The Exit test covers the requested nav destination, the retained menu
+  and a failed reload that clears the campaign and closes the summary. Form 25's lifecycle remains separate.
+  - All 41 post-game, nav and request queue tests passed along with ee_game clippy, formatting, the unsafe
+    ratchet and the debug Linux build. The campaign transition has not been exercised in a running game.

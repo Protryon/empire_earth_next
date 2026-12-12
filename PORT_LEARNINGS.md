@@ -47732,3 +47732,10 @@ math as the form. A duplicate time at the tail replaces its previous sample even
 then keeps the maximum among remaining samples at each time. Combine citizens and military after pruning, with
 an empty series for every missing row so players remain aligned. The form still builds its graphs for the
 legacy event handler. The iced view now gets all four graphs from the history alone.
+
+## Campaign exit from the post-game summary (P3-4, 2026-12-12)
+
+The campaign selector already opens through the UI thread's `OpenForm` request. For a model-backed target the
+screen stack runs `CS_OPEN` on entry, and `CS_CLOSE` is empty. Installing those handlers on the absent form 33
+before posting the request is redundant. Ask the host whether a toolkit destination exists before attaching
+handlers. The C++ golden driver had that form, so its replay still exercises the original sequence and hashes.
