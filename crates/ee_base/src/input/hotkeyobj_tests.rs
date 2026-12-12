@@ -9,6 +9,74 @@ use std::collections::VecDeque;
 
 use super::*;
 
+/// Operations on the keyboard and the attached events. Numeric values are the original replay trace IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    /// *Pure*: entity `a`'s `GetValue()`.
+    Value = 570,
+    /// *Pure*: entity `a`'s `JustDoublePressed()`.
+    DoublePressed = 571,
+    /// *Pure*: entity `a`'s `JustPressed()`.
+    JustPressed = 572,
+    /// *Pure*: entity `a`'s `JustUnpressed()`.
+    JustUnpressed = 573,
+    /// *Pure*: `gISKeyboard->GetModifierState()`.
+    KeyboardState = 574,
+    /// *Pure*: `ISKeyboard::ComputeModifierState(a)`.
+    ModifierState = 575,
+    /// *Pure*: entity `a`'s `GetIndex()`.
+    KeyIndex = 576,
+    /// *Pure*: the entity `gISKeyboard->GetEntity(a, ...)` gives (NULL for a code without a key).
+    Entity = 577,
+    /// Event `a`'s `Uninitialize()` (b 0), `Dereference()` (1), `Reference()` (2) or `Initialize()` (3).
+    EventCall = 578,
+    /// Event `a`'s `ProcessEvent(the form, this hot key)`.
+    Process = 579,
+    /// *Pure*: `gISKeyboard->GetEntity(a, ...)`'s result.
+    EntityResult = 582,
+}
+
+#[derive(Debug)]
+struct Trace(fn(HotKey, Op, isize, isize) -> isize);
+
+impl Trace {
+    fn read(&self, op: Op, arg: usize) -> isize {
+        self.0(HotKey::default(), op, arg as isize, 0)
+    }
+}
+
+impl HotKeyHost for Trace {
+    fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall) {
+        self.0(key, Op::EventCall, event as isize, call as isize);
+    }
+    fn process(&self, key: HotKey, event: hotkey::Event) {
+        self.0(key, Op::Process, event as isize, 0);
+    }
+    fn binding(&self, scan: ScanCode) -> (usize, i32) {
+        (self.read(Op::Entity, scan.0 as usize) as usize, self.read(Op::EntityResult, scan.0 as usize) as i32)
+    }
+    fn modifier_state(&self, scan: ScanCode) -> u32 {
+        self.read(Op::ModifierState, scan.0 as usize) as u32
+    }
+    fn keyboard_state(&self) -> u32 {
+        self.read(Op::KeyboardState, 0) as u32
+    }
+    fn key_index(&self, handle: usize) -> ScanCode {
+        ScanCode(self.read(Op::KeyIndex, handle) as u32)
+    }
+    fn value(&self, handle: usize) -> i32 {
+        self.read(Op::Value, handle) as i32
+    }
+    fn key_test(&self, handle: usize, event: HotKeyEvent) -> bool {
+        match event {
+            HotKeyEvent::DoublePressed => self.read(Op::DoublePressed, handle) != 0,
+            HotKeyEvent::JustPressed => self.read(Op::JustPressed, handle) != 0,
+            HotKeyEvent::Pressed => self.value(handle) > 0,
+            HotKeyEvent::JustUnpressed => self.read(Op::JustUnpressed, handle) != 0,
+        }
+    }
+}
+
 const GOLDEN: &str = include_str!("golden_hotkeyobj.txt");
 
 struct Fnv(u32);
@@ -41,18 +109,6 @@ fn digest(keys: &[Option<HotKeyRef>; 2]) -> isize {
     h.0 as isize
 }
 
-fn call_from_u32(call: u32) -> EeUiHotKeyCall {
-    match call {
-        3 => EeUiHotKeyCall::Release,
-        4 => EeUiHotKeyCall::SetEvent,
-        5 => EeUiHotKeyCall::SetModifier,
-        6 => EeUiHotKeyCall::SetKey,
-        7 => EeUiHotKeyCall::CountKeys,
-        8 => EeUiHotKeyCall::FireEvents,
-        _ => panic!("unexpected hotkey call {call}"),
-    }
-}
-
 fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isize {
     match call {
         90 => {
@@ -74,7 +130,23 @@ fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize) -> isi
         _ => {
             let (who, call) = if (50..90).contains(&call) { (1, call - 50) } else { (0, call) };
             let hk = keys[who].clone().expect("hotkey created");
-            return hk.call(call_from_u32(call), a, b);
+            match call {
+                3 => hk.release(),
+                4 => {
+                    let e = match a {
+                        0 => HotKeyEvent::DoublePressed,
+                        1 => HotKeyEvent::JustPressed,
+                        2 => HotKeyEvent::Pressed,
+                        _ => HotKeyEvent::JustUnpressed,
+                    };
+                    hk.set_event(e, b as usize);
+                }
+                5 => hk.set_modifier(a as u32, b as usize),
+                6 => hk.set_key(a as u32),
+                7 => hk.count_keys(),
+                8 => return hk.fire_events() as isize,
+                _ => panic!("unexpected hotkey call {call}"),
+            }
         }
     }
     0
@@ -96,7 +168,7 @@ const ZERO: &str = "00000000 00000000 00000000 00000000";
 
 fn host_current(_: HotKey, op: Op, a: isize, b: isize) -> isize {
     WORLD.with_borrow_mut(|world| match op {
-        Op::HkEventCall | Op::HkProcess => {
+        Op::EventCall | Op::Process => {
             world.trace.push_back(format!("op {} {a} {b} 0 0 {ZERO}", op as u32));
             world.trace.push_back(format!("= 0 {ZERO}"));
             0
@@ -121,10 +193,10 @@ fn replay(golden: &str) -> usize {
             "set" => WORLD.with_borrow_mut(|world| {
                 world.answers.insert((number(1) as u32, number(2)), number(3));
             }),
-            "new" => keys[0] = Some(EeUiHotKey::new_detached(host_current)),
+            "new" => keys[0] = Some(EeUiHotKey::new_detached(&Trace(host_current))),
             "copy" => {
                 let src = keys[0].as_ref().expect("source hotkey");
-                keys[1] = Some(EeUiHotKey::copy_detached(host_current, src, number(1) as usize));
+                keys[1] = Some(EeUiHotKey::copy_detached(&Trace(host_current), src, number(1) as usize));
             }
             "free" => {
                 // Release the events, retaining both snapshots for the next digest as the driver did.
@@ -174,12 +246,22 @@ fn database_slots_and_copies_have_separate_lifetimes() {
             *count = 3;
             0
         }
-        fn read_record(&mut self, record: &mut hotkey::DbHotKey) -> i32 {
-            record.id = if self.0 < 2 { self.0 as i32 } else { -1 };
-            record.key = 37;
-            record.modifiers = [42, hotkey::KEY_NONE, hotkey::KEY_NONE];
+        fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
+            let id = if self.0 < 2 { self.0 as i32 } else { -1 };
+            record[4..8].copy_from_slice(&id.to_le_bytes());
+            if self.0 == 0 {
+                record[108..112].copy_from_slice(&42_u32.to_le_bytes());
+                record[112..116].copy_from_slice(&hotkey::KEY_NONE.to_le_bytes());
+                record[116..120].copy_from_slice(&hotkey::KEY_NONE.to_le_bytes());
+                record[120..].copy_from_slice(&37_u32.to_le_bytes());
+            }
+            // A short second read updates only the ID. The previous binding must survive.
             self.0 += 1;
-            0
+            if self.0 == 2 {
+                9
+            } else {
+                0
+            }
         }
         fn close(&mut self) {
             assert_eq!(self.0, 3);
@@ -187,15 +269,15 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     }
     fn keyboard(_: HotKey, op: Op, a: isize, _: isize) -> isize {
         match op {
-            Op::HkEntity => a + 1000,
-            Op::HkModifierState => 1,
-            Op::HkEntityResult => 0,
+            Op::Entity => a + 1000,
+            Op::ModifierState => 1,
+            Op::EntityResult => 0,
             _ => panic!("unexpected {op:?}"),
         }
     }
 
     assert!(table().is_empty());
-    assert_eq!(create_all(&mut File(0), keyboard), 0);
+    assert_eq!(create_all(&mut File(0), &Trace(keyboard)), 0);
     assert_eq!(table().len(), 3);
     assert_ne!(table()[0], HotKey::default(), "slot zero is populated but reserved");
     for i in [-1, 0, 2, 3, i32::MAX] {
@@ -206,7 +288,7 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     assert_eq!(src.key(), 1037);
     assert_eq!(src.modifier(0), 1042);
     assert_eq!(src.key_count(), 2);
-    let copy = EeUiHotKey::create_copy(keyboard, &src, 0);
+    let copy = EeUiHotKey::create_copy(&Trace(keyboard), &src, 0);
     delete_all();
     assert_eq!(database_key(1), HotKey::default());
     assert!(hotkey(key).is_none());
@@ -218,12 +300,12 @@ fn database_slots_and_copies_have_separate_lifetimes() {
 #[test]
 fn release_callbacks_see_the_handle_already_removed() {
     fn host(key: HotKey, op: Op, _: isize, call: isize) -> isize {
-        assert_eq!(op, Op::HkEventCall);
+        assert_eq!(op, Op::EventCall);
         let releasing = call == EventCall::Uninitialize as isize || call == EventCall::Dereference as isize;
         assert_eq!(hotkey(key).is_none(), releasing);
         0
     }
-    let key = EeUiHotKey::create(host);
+    let key = EeUiHotKey::create(&Trace(host));
     let event = 1;
     let live = hotkey(key).unwrap();
     live.set_event(HotKeyEvent::JustPressed, event);

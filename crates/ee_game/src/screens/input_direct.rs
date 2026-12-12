@@ -7,17 +7,17 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
+use ee_base::input::bindings::UiKey;
 use ee_base::input::ffi::{
-    ee_input_entity_just_double_pressed, ee_input_entity_just_pressed, ee_input_entity_just_unpressed,
-    ee_input_entity_value, ee_input_keyboard_entity, ee_input_keyboard_modifiers, ee_input_keyboard_suspend,
-    EeInputEntity,
+    ee_input_entity_just_pressed, ee_input_entity_value, ee_input_keyboard_modifiers, ee_input_keyboard_suspend,
+    keyboard_key, EeInputEntity,
 };
+use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::input::system::{
     ee_input_keyboard_refresh_now, ee_input_keyboard_resume_now, ee_input_mouse_resume_window,
     ee_input_mouse_suspend_window, system_keyboard, system_mouse,
 };
 use ee_ui::direct;
-use ee_ui::lle_control::{ee_ui_key_slot, EeUiKey};
 use ee_ui::managerobj::EeUiManagerCall as M;
 
 use crate::gamecpp::globals::{get, have};
@@ -27,45 +27,34 @@ use crate::gamecpp::msg_direct;
 const KEY_CONTROL: u32 = 0xe0;
 const KEY_SHIFT: u32 = 0xe1;
 
-/// The toolkit's looked-up key (`*ee_ui_key_slot(key)`; NULL reads as released).
-fn ui_key(key: EeUiKey) -> *const EeInputEntity {
-    // SAFETY: the toolkit's slot, a static
-    unsafe { *ee_ui_key_slot(key) as *const EeInputEntity }
-}
-
-/// `EEKey(key)`: the keyboard's entity (NULL when the keyboard has none).
+/// The system keyboard entity, or null before initialization and for an unbound scan code.
 pub(crate) fn key(code: u32) -> *const EeInputEntity {
-    let mut e: *const EeInputEntity = core::ptr::null();
-    // SAFETY: the system keyboard (NULL before ISInitialize: no entity)
-    if unsafe { ee_input_keyboard_entity(system_keyboard(), code, &mut e) } != 0 {
-        return core::ptr::null();
-    }
-    e
+    keyboard_key(ScanCode(code)).map_or(core::ptr::null(), core::ptr::from_ref)
 }
 
 // ---- the mouse buttons and the keys
 
 pub(crate) fn mouse_left_just_pressed() -> bool {
-    ee_input_entity_just_pressed(ui_key(EeUiKey::LeftMouse))
+    UiKey::LeftMouse.test(HotKeyEvent::JustPressed)
 }
 pub(crate) fn mouse_left_down() -> bool {
-    ee_input_entity_value(ui_key(EeUiKey::LeftMouse)) != 0
+    UiKey::LeftMouse.value() != 0
 }
 /// `UIManager::GetLMouseButton()->JustDoublePressed()`.
 pub(crate) fn mouse_left_just_double_pressed() -> bool {
-    ee_input_entity_just_double_pressed(ui_key(EeUiKey::LeftMouse))
+    UiKey::LeftMouse.test(HotKeyEvent::DoublePressed)
 }
 pub(crate) fn mouse_left_just_unpressed() -> bool {
-    ee_input_entity_just_unpressed(ui_key(EeUiKey::LeftMouse))
+    UiKey::LeftMouse.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn mouse_right_just_pressed() -> bool {
-    ee_input_entity_just_pressed(ui_key(EeUiKey::RightMouse))
+    UiKey::RightMouse.test(HotKeyEvent::JustPressed)
 }
 pub(crate) fn mouse_right_down() -> bool {
-    ee_input_entity_value(ui_key(EeUiKey::RightMouse)) != 0
+    UiKey::RightMouse.value() != 0
 }
 pub(crate) fn mouse_right_just_unpressed() -> bool {
-    ee_input_entity_just_unpressed(ui_key(EeUiKey::RightMouse))
+    UiKey::RightMouse.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn key_shift_value() -> i32 {
     ee_input_entity_value(key(KEY_SHIFT)) as i32

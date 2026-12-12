@@ -100,14 +100,16 @@ fn the_main_game() {
 }
 
 #[test]
-fn the_diplomacy_form() {
+fn diplomacy_controls_do_not_reach_toolkit_or_game_shims() {
+    use crate::screens::{game_texts, toolkit};
     let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_OP_DS_UV, 2, 0.25f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits());
-    assert_eq!(f.calls(), "bitmap_set_corners(256, 2, 0.25, 0.0, 0.5, 0.0, 0.25, 1.0, 0.5, 1.0)");
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_OP_DS_FG, 2, 3, 1, 0);
-    run(&mut f, EE_SCREENS_OP_DS_FG, 2, 3, 0, 0);
-    assert_eq!(f.calls(), "button_text_player_colour(256, 2, 3)\nlabel_text_player_colour(256, 2, 3)");
+    // Former diplomacy paint, disable and number reads, then the tribute button text.
+    for op in (0x273..=0x278).chain([0x12e]) {
+        assert_eq!(toolkit::op(core::ptr::null_mut(), core::ptr::null_mut(), op, 2, 3, 1, 0), None);
+        assert_eq!(run(&mut f, op, 2, 3, 1, 0), None);
+    }
+    assert_eq!(game_texts::put(&mut f, FORM, 0x7d, 25, b"100"), None);
+    assert!(f.log.is_empty());
 }
 
 #[test]

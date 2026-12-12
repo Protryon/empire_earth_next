@@ -558,70 +558,103 @@ pub(crate) fn dispatch_hud_click(host: &mut impl ButtonHost, right_button: bool,
     button_up_with_modifiers(host, modifiers);
 }
 
-/// Resolve a HUD action against a live status button. The record offset alone cannot identify the class.
+/// The target bound by the command panel when a slot is shown. Identifiers only, so a click
+/// can outlive the copy of the icon and never borrows the button or its tech node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CommandTarget {
+    Button(u32),
+    Research(Research),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Research {
+    pub(crate) technology: i32,
+    pub(crate) unit_id: u32,
+    pub(crate) unit_type: u32,
+}
+
+/// Use the same gameplay decisions as a toolkit click, resolving the live tech tree by technology
+/// ID. The form still owns its targeting modes, panel visibility and scratch strings.
 #[cfg(not(test))]
 pub(crate) fn dispatch_live_click(
     form: ee_ui::direct::Cpp,
-    button: ee_ui::direct::Cpp,
+    target: CommandTarget,
+    last_error: &mut u32,
     right_button: bool,
     shift: bool,
 ) {
-    use ee_ui::controlobj::EeUiControlKind;
-    if button.is_null()
-        || !matches!(ee_ui::direct::with_fields(button, |f| f.mControlKind), Some(EeUiControlKind::StatusButton))
-        || super::main_form_fields::button_record(button).is_none()
-    {
-        return;
-    }
-    use super::hud_direct::{CppWide, EeScreensFormCallObjects, FormCallHead};
-    use ee_base::ustring::ee_uwstring_new;
+    use super::{main_form_ffi, ui14a_direct as game, ui15a_direct, uit_direct};
 
-    struct CallGuard(FormCallHead);
-    impl Drop for CallGuard {
-        fn drop(&mut self) {
-            // SAFETY: the three strings were allocated in `dispatch_live_click` and nothing retains them
-            unsafe {
-                self.0.text.free();
-                self.0.name.free();
-                self.0.chat.free();
-            }
-        }
+    struct LiveHost<'a> {
+        call: ee_ui::direct::Cpp,
+        target: CommandTarget,
+        last_error: &'a mut u32,
     }
-
-    struct LiveHost(ee_ui::direct::Cpp);
-    impl ButtonHost for LiveHost {
+    impl ButtonHost for LiveHost<'_> {
         fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
-            super::status_button_ffi::ee_screens_status_button_op(self.0, op, a, b, c)
+            use CommandTarget::{Button, Research};
+            match (op, self.target) {
+                (EE_SCREENS_SB_OP_IS_COMMAND, target) => return i64::from(matches!(target, Button(_))),
+                (EE_SCREENS_SB_OP_BUTTON, Button(index)) => return i64::from(index),
+                (EE_SCREENS_SB_OP_TIME, _) => return ee_base::time::ee_time_get() as i64,
+                (EE_SCREENS_SB_OP_LAST_ERROR, _) => return i64::from(*self.last_error),
+                (EE_SCREENS_SB_OP_SET_LAST_ERROR, _) => *self.last_error = a as u32,
+                // The command panel's base buttons have no release sound. The widget owns its press.
+                (EE_SCREENS_SB_OP_BASE_BUTTON_UP, _) => {}
+                (EE_SCREENS_SB_OP_START_FLARE, _) => main_form_ffi::ee_screens_main_form_start(self.call, 3, 0),
+                (EE_SCREENS_SB_OP_START_PATROL, _) => main_form_ffi::ee_screens_main_form_start(self.call, 4, 0),
+                (
+                    EE_SCREENS_SB_OP_START_GATE | EE_SCREENS_SB_OP_START_WALL | EE_SCREENS_SB_OP_START_CALAMITY,
+                    Research(r),
+                ) => {
+                    let mode = match op {
+                        EE_SCREENS_SB_OP_START_GATE => 0,
+                        EE_SCREENS_SB_OP_START_WALL => 1,
+                        _ => 2,
+                    };
+                    main_form_ffi::ee_screens_main_form_start(self.call, mode, i64::from(r.technology));
+                }
+                (EE_SCREENS_SB_OP_BUILD_UNIT, Research(r)) => {
+                    main_form_ffi::ee_screens_main_form_build_unit(
+                        self.call,
+                        i64::from(r.unit_id),
+                        i64::from(r.technology),
+                    );
+                }
+                (EE_SCREENS_SB_OP_NODE_KIND, Research(r)) => {
+                    return uit_direct::sbt_node_kind(game::research_node(r.technology))
+                }
+                (EE_SCREENS_SB_OP_NODE_CLASS, Research(r)) => {
+                    return uit_direct::sbt_node_class(game::research_node(r.technology))
+                }
+                (EE_SCREENS_SB_OP_NODE_MAKES_UNIT, Research(r)) => {
+                    return uit_direct::sbt_node_makes_unit(game::research_node(r.technology))
+                }
+                (EE_SCREENS_SB_OP_NODE_CONTAINS, Research(r)) => {
+                    return i64::from(game::sbt_node_contains(game::research_node(r.technology), a))
+                }
+                (EE_SCREENS_SB_OP_CALAMITY_COST, Research(r)) => {
+                    let calamity = ui15a_direct::sbt_node_calamity_class(game::research_node(r.technology));
+                    return if calamity == 0 { 0 } else { game::sbt_calamity_cost(calamity) };
+                }
+                (EE_SCREENS_SB_OP_CAN_PRODUCE, Research(r)) => {
+                    return i64::from(game::can_produce_research(self.call as usize, r, a))
+                }
+                (EE_SCREENS_SB_OP_SEND, Research(r)) if a == EE_SCREENS_SB_SEND_RESEARCH => {
+                    game::send_research(r.unit_id, r.technology, b != 0)
+                }
+                (EE_SCREENS_SB_OP_SEND, Research(r)) if a == EE_SCREENS_SB_SEND_REMOVE => {
+                    game::send_remove_research(r.unit_id, r.technology, b != 0)
+                }
+                _ => return super::status_button_ffi::ee_screens_status_button_op(self.call, op, a, b, c),
+            }
+            0
         }
     }
 
-    let wide = || CppWide { rec: ee_uwstring_new() };
-    let mut guard = CallGuard(FormCallHead {
-        o: EeScreensFormCallObjects {
-            mForm: form,
-            mPicked: core::ptr::null_mut(),
-            mColor: core::ptr::null(),
-            mFlags: 0,
-            mMessage: core::ptr::null(),
-            mNode: None,
-            mUnit: core::ptr::null_mut(),
-            mCaster: core::ptr::null_mut(),
-            mCalamity: core::ptr::null_mut(),
-            mOldMedia: core::ptr::null_mut(),
-            mMedia: core::ptr::null_mut(),
-            mFirst: core::ptr::null_mut(),
-            mTile: core::ptr::null_mut(),
-            mWall: core::ptr::null_mut(),
-            mGate: core::ptr::null_mut(),
-            mButton: button,
-            mOut: core::ptr::null_mut(),
-        },
-        text: wide(),
-        name: wide(),
-        chat: wide(),
+    game::with_form_call(form, |call| {
+        dispatch_hud_click(&mut LiveHost { call, target, last_error }, right_button, shift)
     });
-    let mut host = LiveHost(core::ptr::from_mut(&mut guard.0).cast());
-    dispatch_hud_click(&mut host, right_button, shift);
 }
 
 /// The help text's held text = a text of kind a (`EE_SCREENS_SB_TEXT_*`) with b; its length in bytes, -1 when there is

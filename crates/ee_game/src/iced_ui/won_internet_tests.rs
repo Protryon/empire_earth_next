@@ -98,9 +98,27 @@ impl WonInternetHost for FakeWonInternetHost {
 
 fn sample_rooms() -> Vec<WonRoomRow> {
     vec![
-        WonRoomRow { id: 1, name: "Main Lobby".into(), user_count: 42, max_users: 100, has_password: false },
-        WonRoomRow { id: 2, name: "Clan Wars".into(), user_count: 14, max_users: 64, has_password: true },
-        WonRoomRow { id: 3, name: "Beginners".into(), user_count: 9, max_users: 64, has_password: false },
+        WonRoomRow {
+            id: ee_won_lobby::lanview::RoomId { group: Some(1), ..Default::default() },
+            name: "Main Lobby".into(),
+            user_count: 42,
+            max_users: 100,
+            has_password: false,
+        },
+        WonRoomRow {
+            id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
+            name: "Clan Wars".into(),
+            user_count: 14,
+            max_users: 64,
+            has_password: true,
+        },
+        WonRoomRow {
+            id: ee_won_lobby::lanview::RoomId { group: Some(3), ..Default::default() },
+            name: "Beginners".into(),
+            user_count: 9,
+            max_users: 64,
+            has_password: false,
+        },
     ]
 }
 
@@ -180,8 +198,7 @@ fn sample_players() -> Vec<WonPlayerRow> {
 fn sample_bad_users() -> Vec<BadUserEntry> {
     vec![BadUserEntry {
         name: "Troublemaker".into(),
-        is_banned: false,
-        is_muted: true,
+        key: RestrictionKey { revision: 7, user_id: 842, muted: true },
         reason: "Chat spam".into(),
         remaining_mins: 15,
     }]
@@ -421,7 +438,10 @@ fn room_creation_validation_and_selection() {
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
     assert_eq!(
         s.update(Message::SelectRoom(1)),
-        vec![WonInternetAction::JoinRoom { room_id: 2, room_name: "Clan Wars".into() }]
+        vec![WonInternetAction::JoinRoom {
+            room_id: ee_won_lobby::lanview::RoomId { group: Some(2), ..Default::default() },
+            room_name: "Clan Wars".into()
+        }]
     );
 
     s.update(Message::OpenCreateRoomModal);
@@ -548,17 +568,19 @@ fn player_actions_admin_moderation_and_bad_user_list() {
             comment: "Repeated flooding".into(),
         }]
     );
-    assert_eq!(s.snapshot().players.len(), 2);
-    assert!(s.snapshot().bad_users.iter().any(|b| b.name == "Troublemaker" && b.is_banned));
-
-    // Bad User list viewer + Remove
-    s.update(Message::OpenBadUserList);
+    assert_eq!(s.snapshot().players.len(), 3);
+    assert_eq!(s.snapshot().bad_users, sample_bad_users());
+    let key = s.snapshot().bad_users[0].key;
+    assert!(s.update(Message::RemoveBadUser(key)).is_empty());
+    assert_eq!(s.update(Message::OpenBadUserList), vec![WonInternetAction::RefreshBadUsers]);
     assert_eq!(*s.lobby_modal(), LobbyModal::BadUserList);
-    assert_eq!(
-        s.update(Message::RemoveBadUser("Troublemaker".into())),
-        vec![WonInternetAction::RemoveBadUser("Troublemaker".into())]
-    );
-    assert!(s.snapshot().bad_users.is_empty());
+    for stale in [RestrictionKey { muted: false, ..key }, RestrictionKey { revision: 6, ..key }] {
+        assert!(s.update(Message::RemoveBadUser(stale)).is_empty());
+    }
+    assert_eq!(s.update(Message::RemoveBadUser(key)), vec![WonInternetAction::RemoveBadUser(key)]);
+    s.refresh_snapshot(sample_lobby_snapshot(false));
+    assert!(s.update(Message::RemoveBadUser(key)).is_empty());
+    assert!(s.update(Message::OpenBadUserList).is_empty());
 }
 
 #[test]
@@ -1039,6 +1061,8 @@ fn internet_lobby_and_modals_interaction_and_probes() {
     s.update(Message::OpenBadUserList);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(format!("Troublemaker ({}, 15 minutes) - Chat spam", t.mute).as_str()).expect("a bad user");
+    ui.click(t.remove.as_str()).expect("remove restriction");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::RemoveBadUser(sample_bad_users()[0].key)]);
 }
 
 // ---- Level 3: Pixels (Deterministic CPU tiny-skia golden hashes at 800x600 & 1024x768)
@@ -1201,4 +1225,20 @@ fn internet_rows_handle_unreported_capacity_and_pending_ping() {
     assert!(game.is_joinable());
     game.join_allowed = false;
     assert!(!game.is_joinable());
+}
+
+#[test]
+fn room_selection_does_not_follow_a_group_to_another_server() {
+    let mut lobby = sample_lobby_snapshot(true);
+    lobby.selected_room = Some(0);
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    lobby.rooms[0].id.port = 4321;
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(screen.snapshot().selected_room, None);
+    lobby.rooms[0].id.group = None;
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(
+        screen.update(Message::SelectRoom(0)),
+        vec![WonInternetAction::JoinRoom { room_id: lobby.rooms[0].id, room_name: lobby.rooms[0].name.clone() }]
+    );
 }

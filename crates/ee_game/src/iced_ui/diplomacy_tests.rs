@@ -28,8 +28,6 @@ impl DiplomacyHost for FakeDiplomacyHost {
             EE_SCREENS_GAME_DS_PLAYERS => self.players.len() as u32,
             EE_SCREENS_GAME_DS_TEAMS_LOCKED => self.teams_locked as u32,
             EE_SCREENS_OP_CHECKBOX => self.checkboxes.get(&a).copied().unwrap_or(false) as u32,
-            EE_SCREENS_OP_DS_BUTTON_NUMBER => self.tribute_buttons.get(&a).copied().unwrap_or(0),
-            EE_SCREENS_OP_DS_LABEL_NUMBER => self.label_numbers.get(&a).copied().unwrap_or(0) as u32,
             _ => 0,
         }
     }
@@ -48,7 +46,16 @@ impl DiplomacyHost for FakeDiplomacyHost {
         }
     }
 
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
+    fn set_label(&mut self, _control: u32, _text: &[u8]) {}
+    fn label_number(&mut self, a: u32) -> i32 {
+        self.label_numbers.get(&a).copied().unwrap_or_default()
+    }
+    fn tribute(&mut self, a: u32) -> i32 {
+        self.tribute_buttons.get(&a).copied().unwrap_or_default() as i32
+    }
+    fn set_tribute(&mut self, a: u32, amount: i32) {
+        self.tribute_buttons.insert(a, amount as u32);
+    }
 
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
@@ -266,8 +273,24 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("diplomacy", |size| d.view::<Cpu>(size));
 }
 
-/// The game's players, and the screen's model the open and the clicks write, as the formless host
-/// (`screens::menus_ffi::Form::op` / `put`) writes the top screen's: the pending tributes are the model's numbers.
+#[test]
+fn covered_diplomacy_keeps_its_own_ledger_and_checks() {
+    use crate::iced_ui::{nav::Nav, ScreenId};
+    let mut nav = Nav::default();
+    nav.push(ScreenId::Diplomacy, &[]);
+    let dialog = nav.model_mut().unwrap();
+    dialog.set_tribute(25, 100);
+    dialog.set_checked(20, true);
+    nav.push(ScreenId::PauseMenu, &[]);
+    nav.model_mut().unwrap().set_tribute(25, 300);
+    let dialog = model(&mut nav).unwrap();
+    assert_eq!(dialog.tribute(25), 100);
+    assert!(dialog.checked(20));
+    dialog.set_tribute(25, 0);
+    assert_eq!(nav.model_mut().unwrap().tribute(25), 300);
+}
+
+/// The game's players and diplomacy model, including its typed tribute ledger.
 struct ModelDiplomacyHost {
     players: Vec<Option<EeScreensDiplomacyPlayer>>,
     model: crate::iced_ui::nav::Model,
@@ -286,9 +309,6 @@ impl DiplomacyHost for ModelDiplomacyHost {
             EE_SCREENS_GAME_DS_PLAYERS => return self.players.len() as u32,
             EE_SCREENS_OP_SET_CHECKBOX => self.fired.extend(m.set_checked(a, b != 0)),
             EE_SCREENS_OP_CHECKBOX => return m.checked(a) as u32,
-            EE_SCREENS_OP_LABEL_NUMBER => m.set_label(a, (b as i32).to_string().as_bytes()),
-            EE_SCREENS_OP_DS_LABEL_NUMBER => return crate::campaign::atoi(&m.label(a)) as u32,
-            EE_SCREENS_OP_DS_BUTTON_NUMBER => return m.tribute(a) as u32,
             crate::screens::menus::EE_SCREENS_OP_ENTITY_INDEX => return m.entity(),
             EE_SCREENS_OP_TRIGGER_HERE => m.set_trigger(a, Trigger::of(b).expect("a trigger"), c),
             EE_SCREENS_GAME_DS_RESOURCES => self.resources_posted.push((a, b, c, d)),
@@ -305,16 +325,18 @@ impl DiplomacyHost for ModelDiplomacyHost {
         format!("P{arg}").into_bytes()
     }
 
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
-        match which {
-            crate::screens::menus::EE_SCREENS_TEXT_LABEL => self.model.set_label(arg, text),
-            crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON => {
-                self.model.set_tribute(arg, crate::campaign::atoi(text))
-            }
-            _ => {}
-        }
+    fn set_label(&mut self, control: u32, text: &[u8]) {
+        self.model.set_label(control, text);
     }
-
+    fn label_number(&mut self, control: u32) -> i32 {
+        crate::campaign::atoi(&self.model.label(control))
+    }
+    fn tribute(&mut self, control: u32) -> i32 {
+        self.model.tribute(control)
+    }
+    fn set_tribute(&mut self, control: u32, amount: i32) {
+        self.model.set_tribute(control, amount);
+    }
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }

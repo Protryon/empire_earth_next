@@ -8,6 +8,8 @@ use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use ee_base::input::hotkeyobj::hotkey;
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
@@ -23,7 +25,7 @@ use crate::gamecpp::globals::{get, set};
 use crate::screens::actions;
 use crate::screens::editor_form::*;
 use crate::screens::editor_sefmx::*;
-use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_FONT_HEIGHT, EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
+use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 
 #[inline]
@@ -86,15 +88,10 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
     (unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, 0, 0, core::ptr::null_mut()) }) as i32 as i32
 }
 
-/// The hot key's event `which` set (`SetDoublePressedEvent` 0, `SetJustPressedEvent` 1, `SetPressedEvent` 2,
-/// `SetJustUnpressedEvent` 3).
-fn hot_key(key: usize, which: isize, event: usize) {
-    hot_key_call(key, ee_base::input::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
-}
-
-/// The hot key's `call(a, b)`.
-fn hot_key_call(key: usize, call: ee_base::input::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
+fn hot_key(key: usize, which: HotKeyEvent, event: usize) {
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_event(which, event);
+    }
 }
 
 /// `gUIManager`.
@@ -188,9 +185,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
             // ---- the hot keys
             EE_SCREENS_SEFMX_NEW_HOT_KEY => return Some(out(i, direct::hot_key_new() as usize)),
-            EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], 1, p[1]),
-            EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], 2, p[2]),
-            EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], 3, p[2]),
+            EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], HotKeyEvent::JustPressed, p[1]),
+            EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], HotKeyEvent::Pressed, p[2]),
+            EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], HotKeyEvent::JustUnpressed, p[2]),
             EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY => {
                 direct::form_call(form, EeUiFormCall::AddHotKey, p[0] as isize, 0);
             }
@@ -246,9 +243,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_FONT_LARGE => {
                 let font = get!(gU531938);
                 set!(gSeplScreenFont, font)
-            }
-            _ if op == seelx(EE_SCREENS_SEELX_FONT_HEIGHT) => {
-                return Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as i32);
             }
             EE_SCREENS_SEFMX_SCREEN_INDEX => return Some(crate::gamecpp::records::settings().mScreenID as u32 as i32),
             EE_SCREENS_SEFMX_FREE_CAMERA => set!(gFreeCamera, i[0] != 0),
@@ -348,9 +342,6 @@ static SEFX_KEY: AtomicUsize = AtomicUsize::new(0);
 static SEFX_UNIT: AtomicUsize = AtomicUsize::new(0);
 /// `sSefxTurn`: the camera turns' transformation (a fresh one each sequence: `EE_SCREENS_SEFMX_TURN_RESET`).
 static SEFX_TURN: Mutex<GeTransformation> = Mutex::new(GeTransformation::IDENTITY);
-/// `sSefxIndex`: the brush group's next control index (`EE_SCREENS_SEFMX_NEW_BRUSH_GROUP` advances it).
-static SEFX_INDEX: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
 /// A `GERectangle(left, top, right, bottom)` of four floats.
 fn ge_rect(f: &[f32]) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] }
@@ -492,7 +483,9 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // ---- the controls and hot keys
             EE_SCREENS_SEFMX_DELETE_CONTROL => Ffi.control_delete(p[0]),
             EE_SCREENS_SEFMX_HOT_KEY_KEY => {
-                hot_key_call(p[0], ee_base::input::hotkeyobj::EeUiHotKeyCall::SetKey, sefm_key(i[0]) as isize, 0)
+                if let Some(k) = hotkey(HotKey(p[0])) {
+                    k.set_key(sefm_key(i[0]));
+                }
             }
             EE_SCREENS_SEFMX_HOT_KEY_DELETE => Ffi.hot_key_delete(p[0]),
             EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS => {
@@ -557,33 +550,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
             EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
-            // ---- the brush group (an `EEUIFSEBrushGroup` is its Rust record: Rust's own)
-            EE_SCREENS_SEFMX_INDEX_SET => SEFX_INDEX.store(i[0] as u32, Ordering::Relaxed),
-            EE_SCREENS_SEFMX_INDEX_GET => return Some(SEFX_INDEX.load(Ordering::Relaxed) as i32),
-            EE_SCREENS_SEFMX_NEW_BRUSH_GROUP => {
-                if crate::screens::editor_form_ffi::model_panels() {
-                    return Some(out(i, 0));
-                }
-                use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};
-                let model = crate::screens::editor_form_ffi::building_model(p[1]);
-                let g = Box::into_raw(Box::new(EeScreensSeBrushGroup { model, ..Default::default() }));
-                let mut index = SEFX_INDEX.load(Ordering::Relaxed) as u32;
-                let font = get!(gU531930);
-                // SAFETY: the new group; the index, advanced; the form and the small font
-                ee_screens_sebr_group_new(g, &mut index, f[0], f[1], ptr::<c_void>(p[1]), font);
-                SEFX_INDEX.store(index as u32, Ordering::Relaxed);
-                return Some(out(i, g as usize));
-            }
-            EE_SCREENS_SEFMX_DELETE_BRUSH_GROUP => {
-                let g = ptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p[0]);
-                if !g.is_null() {
-                    // SAFETY: the group NEW_BRUSH_GROUP made, its controls freed, deleted once
-                    {
-                        crate::screens::editor_seplx::ee_screens_sebr_group_free(g);
-                        drop(Box::from_raw(g));
-                    }
-                }
-            }
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
                 let form = crate::screens::editor_form_ffi::editor_rust();
@@ -594,7 +560,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                         i[0] as u32,
                         ptr::<c_void>(p[1]),
                         slot(EE_SCREENS_SEFM_EDGE_SCROLL),
-                        slot(EE_SCREENS_SEFM_BRUSH_GROUP),
                         slot(EE_SCREENS_SEFM_PLAYER_COMBO),
                         ptr::<c_void>(p[0]),
                         ptr::<u32>(p[2]),
@@ -1188,11 +1153,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         EE_SCREENS_SEPX_FONT_HEIGHT => {
             let font = crate::screens::editor_shells::sepl_font(i[0] as u32);
             return Some(crate::screens::editor_hosts::font_height(font as *mut c_void) as i32);
-        }
-        EE_SCREENS_SEPX_SCREEN_FONT => return Some(out(i, get!(gSeplScreenFont) as usize)),
-        EE_SCREENS_SEPX_SET_SCREEN_FONT => set!(gSeplScreenFont, ptr::<c_void>(p[0])),
-        EE_SCREENS_SEPX_BRUSH_SIZE => {
-            return Some(shell_op(p[0], crate::screens::shells::EE_SCREENS_SKOP_BRUSH_SIZE, 0) as i32);
         }
         EE_SCREENS_SEPX_CIV_COUNT => return Some(ee_sim::tech::civ::ee_tech_civ_civilization_count() as i32),
         _ => return None,

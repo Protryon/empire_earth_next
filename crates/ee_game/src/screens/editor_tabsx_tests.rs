@@ -114,24 +114,8 @@ fn the_map_seed_and_radio() {
 }
 
 #[test]
-fn the_elevation_slider_and_highlight() {
+fn the_elevation_highlight() {
     use crate::screens::editor_elevation::*;
-    let mut out = 0usize;
-    let (r, log) = run(
-        |_, op, _| match op {
-            EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER => MAKE,
-            EE_SCREENS_SEELX_SLIDER_MAX => 0x40,
-            EE_SCREENS_SEELX_SLIDER_VALUE => 0x28,
-            _ => 0,
-        },
-        |x, y| unsafe {
-            let p = [&mut out as *mut usize as usize, 0x50, 0];
-            seel(x, y, EE_SCREENS_SEEL_OP_ELEVATION_SLIDER, p, &[5, 0, 0, 0], &mut [1.0, 2.0, 100.0, 0.0])
-        },
-    );
-    assert_eq!(r, 0x40 - 0x28 - 0x18);
-    assert_eq!(log[3].3[0], 0x40 - 0x18);
-    assert_eq!(out, 0x1001);
     // outside the view: hidden only
     let (_, log) = run(
         |_, _, _| 0,

@@ -75,38 +75,7 @@ fn sample_games() -> Vec<LanGameRow> {
     ]
 }
 
-fn sample_players(local_is_host: bool, client_ready: bool) -> Vec<StagingPlayer> {
-    vec![
-        StagingPlayer {
-            id: ClientId(1),
-            slot: Some(0),
-            name: "Augustus".into(),
-            team: 1,
-            color: 0,
-            color_rgb: [0, 0, 255],
-            ready: true,
-            is_host: true,
-            is_local: local_is_host,
-        },
-        StagingPlayer {
-            id: ClientId(2),
-            slot: Some(1),
-            name: "Brutus".into(),
-            team: 2,
-            color: 1,
-            color_rgb: [255, 0, 0],
-            ready: client_ready,
-            is_host: false,
-            is_local: !local_is_host,
-        },
-    ]
-}
-
-struct FakeHost {
-    staging: bool,
-    host: bool,
-    ready: bool,
-}
+struct FakeHost;
 
 impl LanLobbyHost for FakeHost {
     fn texts(&mut self) -> Texts {
@@ -118,42 +87,17 @@ impl LanLobbyHost for FakeHost {
     fn games(&mut self) -> Vec<LanGameRow> {
         sample_games()
     }
-    fn in_staging(&mut self) -> bool {
-        self.staging
-    }
-    fn is_host(&mut self) -> bool {
-        self.host
-    }
-    fn is_ready(&mut self) -> bool {
-        self.ready
-    }
-    fn staging_players(&mut self) -> Vec<StagingPlayer> {
-        if self.staging {
-            sample_players(self.host, self.ready)
-        } else {
-            Vec::new()
-        }
-    }
-    fn chat_log(&mut self) -> Vec<ChatEntry> {
-        vec![
-            ChatEntry { sender: "Augustus".into(), text: "gl hf".into(), team: false, whisper: false },
-            ChatEntry { sender: "Brutus".into(), text: "rush left".into(), team: true, whisper: false },
-        ]
-    }
-    fn game_settings(&mut self) -> GameSettingsSummary {
-        GameSettingsSummary {
-            game_name: "Battle of Zama".into(),
-            lines: vec![("Map Size".into(), "Medium".into()), ("Starting Epoch".into(), "Stone Age".into())],
-        }
-    }
+}
+
+#[test]
+fn the_browser_cannot_enter_the_game_tab() {
+    let mut screen = LanLobbyScreen::new(Assets::synthetic(), browser());
+    assert!(screen.update(Message::SelectTab(LanTab::Game)).is_empty());
+    assert_eq!(screen.snapshot().active_tab, LanTab::Lan);
 }
 
 fn browser() -> Snapshot {
-    Snapshot::read(&mut FakeHost { staging: false, host: false, ready: false })
-}
-
-fn staging(host: bool, ready: bool) -> Snapshot {
-    Snapshot::read(&mut FakeHost { staging: true, host, ready })
+    Snapshot::read(&mut FakeHost)
 }
 
 fn simulator(s: &LanLobbyScreen) -> Simulator<'_, Message, Theme, Cpu> {
@@ -175,10 +119,6 @@ fn every_text_is_the_lobby_resource_files() {
     assert_eq!(t.host_game, "Host Game");
     assert_eq!(t.list_summary, "Games: <s1> (<s2>)");
     assert_eq!(t.password_title, "Enter Password...");
-    assert_eq!(t.not_ready, "Not Ready");
-    assert_eq!(t.teams, vec!["-", "1", "2", "3", "4"]);
-    assert_eq!(t.team(0), "-");
-    assert_eq!(t.team_count(), 5);
     // no text is missing (a missing one shows its id, "Resource.Name")
     let all = [
         &t.title,
@@ -206,19 +146,6 @@ fn every_text_is_the_lobby_resource_files() {
         &t.ok,
         &t.cancel,
         &t.password_title,
-        &t.player_options,
-        &t.game_options,
-        &t.lobby_chat,
-        &t.team_chat,
-        &t.players_heading,
-        &t.team_heading,
-        &t.ready,
-        &t.not_ready,
-        &t.start_game,
-        &t.leave_game,
-        &t.dissolve_game,
-        &t.kick,
-        &t.send,
     ];
     for text in all {
         assert!(!text.is_empty() && !text.contains("Ctrl.") && !text.contains("Global."), "missing: {text}");
@@ -263,18 +190,12 @@ fn the_screen_source_has_no_literal_user_facing_text() {
 }
 
 #[test]
-fn snapshots_read_the_browser_and_the_game_room() {
+fn snapshots_read_the_browser() {
     let b = browser();
     assert_eq!(b.mode, ViewMode::Browser);
     assert_eq!(b.games.len(), 3);
     // no game selected until one is clicked (the lobby's list shows none)
     assert_eq!(b.selected_game, None);
-    let s = staging(true, false);
-    assert_eq!(s.mode, ViewMode::Staging);
-    assert!(s.is_host);
-    assert_eq!(s.ready_counts(), (1, 2));
-    assert!(!s.all_players_ready());
-    assert!(staging(true, true).all_players_ready());
     assert_eq!(sample_games()[2].status(), GameStatus::InProgress);
     assert_eq!(sample_games()[0].status(), GameStatus::Open);
     let full = LanGameRow { joinable: false, ..sample_games()[0].clone() };
@@ -345,50 +266,6 @@ fn the_host_form_hosts_by_name_and_password() {
     s.update(Message::OpenCreateModal);
     assert!(s.update(Message::CancelCreateGame).is_empty());
     assert_eq!(s.mode(), ViewMode::Browser);
-    // the lobby entering its game room takes over the open form
-    s.update(Message::OpenCreateModal);
-    s.refresh_snapshot(staging(true, true));
-    assert_eq!(s.mode(), ViewMode::Staging);
-}
-
-#[test]
-fn the_game_room_asks_the_lobby() {
-    let mut host = LanLobbyScreen::new(Assets::synthetic(), staging(true, false));
-    assert!(host.update(Message::LaunchGame).is_empty(), "not everyone is ready");
-    assert!(host.update(Message::ToggleReady).is_empty(), "the host has no ready flag");
-    assert_eq!(host.update(Message::KickPlayer(ClientId(2))), vec![Action::KickPlayer(ClientId(2))]);
-    assert!(host.update(Message::KickPlayer(ClientId(1))).is_empty(), "not the host itself");
-    assert_eq!(host.update(Message::CyclePlayerTeam(1)), vec![Action::SetSlotTeam { slot: 1, team: 3 }]);
-    // the next colour no one else has: 1 is the other player's, so 0 -> 2
-    assert_eq!(host.update(Message::CyclePlayerColor(0)), vec![Action::SetSlotColor { slot: 0, color: 2 }]);
-    assert_eq!(host.update(Message::LeaveGame), vec![Action::LeaveGame]);
-    let mut ready_host = LanLobbyScreen::new(Assets::synthetic(), staging(true, true));
-    assert_eq!(ready_host.update(Message::LaunchGame), vec![Action::LaunchGame]);
-
-    let mut client = LanLobbyScreen::new(Assets::synthetic(), staging(false, false));
-    assert_eq!(client.update(Message::ToggleReady), vec![Action::ToggleReady]);
-    assert!(client.update(Message::LaunchGame).is_empty());
-    assert!(client.update(Message::KickPlayer(ClientId(1))).is_empty());
-    assert!(client.update(Message::CyclePlayerTeam(0)).is_empty(), "not the client's slot");
-    assert_eq!(client.update(Message::CyclePlayerTeam(1)), vec![Action::SetSlotTeam { slot: 1, team: 3 }]);
-    // the team wraps to "none"
-    let mut wrap = staging(false, false);
-    wrap.staging_players[1].team = 4;
-    let mut c = LanLobbyScreen::new(Assets::synthetic(), wrap);
-    assert_eq!(c.update(Message::CyclePlayerTeam(1)), vec![Action::SetSlotTeam { slot: 1, team: 0 }]);
-}
-
-#[test]
-fn the_room_chat_sends_lines_and_team_lines() {
-    let mut s = LanLobbyScreen::new(Assets::synthetic(), staging(false, false));
-    assert!(s.update(Message::SendChat).is_empty());
-    s.update(Message::ChatInputChanged("  hello  ".into()));
-    assert_eq!(s.update(Message::SendChat), vec![Action::SendChat { text: "hello".into(), team: false }]);
-    assert_eq!(s.chat_input(), "");
-    s.update(Message::ToggleTeamChat);
-    assert!(s.team_chat());
-    s.update(Message::ChatInputChanged("flank".into()));
-    assert_eq!(s.update(Message::SendChat), vec![Action::SendChat { text: "flank".into(), team: true }]);
 }
 
 // ---- level 2: interaction (headless, the CPU renderer)
@@ -469,39 +346,6 @@ fn the_forms_send_their_messages() {
     assert!(probe_keys(&p).ends_with(&["lan_join_password", "lan_join_confirm", "lan_join_cancel"]));
 }
 
-#[test]
-fn the_game_room_widgets_send_their_messages() {
-    theme::load_test_fonts();
-    let s = LanLobbyScreen::new(Assets::synthetic(), staging(true, true));
-    let mut ui = simulator(&s);
-    ui.find("Battle of Zama").expect("the game's name");
-    ui.find("Medium").expect("an option");
-    ui.find("(Team) Brutus: rush left").expect("a team line, with the lobby template's (Team)");
-    ui.click("Kick").expect("Kick");
-    ui.click("Start Game").expect("Start Game");
-    ui.click("Dissolve Game").expect("the host's leave");
-    ui.click("Send").expect("Send");
-    let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(
-        msgs,
-        vec![Message::KickPlayer(ClientId(2)), Message::LaunchGame, Message::LeaveGame, Message::SendChat]
-    );
-    let keys = probe_keys(&s);
-    for k in ["lan_slot_team_0", "lan_slot_color_1", "lan_slot_kick_1", "lan_chat_input", "lan_launch", "lan_leave"] {
-        assert!(keys.contains(&k), "{k}");
-    }
-    assert!(!keys.contains(&"lan_slot_kick_0"), "no kick for the host");
-
-    let c = LanLobbyScreen::new(Assets::synthetic(), staging(false, false));
-    let mut ui = simulator(&c);
-    ui.click("Ready").expect("Ready");
-    ui.click("Leave Game").expect("Leave Game");
-    let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::ToggleReady, Message::LeaveGame]);
-    let keys = probe_keys(&c);
-    assert!(keys.contains(&"lan_ready") && !keys.contains(&"lan_launch") && !keys.contains(&"lan_slot_kick_1"));
-}
-
 // ---- level 3: pixels (the CPU renderer's golden hashes)
 
 fn check(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
@@ -515,7 +359,7 @@ fn check(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
 }
 
 #[test]
-fn pixels_of_the_browser_the_forms_and_the_game_room() {
+fn pixels_of_the_browser_and_forms() {
     theme::load_test_fonts();
     let shot = |s: &LanLobbyScreen, name: &str| check(&mut simulator(s), name);
     let b = shot(&LanLobbyScreen::new(Assets::synthetic(), browser()), "lan_lobby_browser");
@@ -526,12 +370,8 @@ fn pixels_of_the_browser_the_forms_and_the_game_room() {
     prompt.update(Message::SelectGame(key(11)));
     prompt.update(Message::JoinSelectedGame);
     let p = shot(&prompt, "lan_lobby_password");
-    let h = shot(&LanLobbyScreen::new(Assets::synthetic(), staging(true, true)), "lan_lobby_staging_host");
-    let j = shot(&LanLobbyScreen::new(Assets::synthetic(), staging(false, false)), "lan_lobby_staging_client");
     assert_ne!(b, c);
     assert_ne!(c, p);
-    assert_ne!(b, h);
-    assert_ne!(h, j);
 }
 
 #[test]
@@ -545,41 +385,6 @@ fn control_actions_dispatch_to_lan_lobby_variants() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = LanLobbyScreen::new(Assets::synthetic(), browser());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_browser", |size| s.view::<Cpu>(size));
-    let st = LanLobbyScreen::new(Assets::synthetic(), staging(true, true));
-    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_staging", |size| st.view::<Cpu>(size));
-}
-
-#[test]
-fn team_chat_simulator_toggles_and_sends_team_message() {
-    theme::load_test_fonts();
-    let mut s = LanLobbyScreen::new(Assets::synthetic(), staging(false, false));
-    assert!(!s.team_chat());
-
-    // Click the Team Chat checkbox through Simulator and apply the emitted ToggleTeamChat message.
-    {
-        let mut ui = simulator(&s);
-        ui.click("Team Chat").expect("Team Chat checkbox");
-        let msgs: Vec<Message> = ui.into_messages().collect();
-        assert_eq!(msgs, vec![Message::ToggleTeamChat]);
-    }
-    assert!(s.update(Message::ToggleTeamChat).is_empty());
-    assert!(s.team_chat());
-
-    // Type a team message and click Send through Simulator; verify Action::SendChat { team: true }.
-    s.update(Message::ChatInputChanged("Attack at dawn".into()));
-    {
-        let mut ui = simulator(&s);
-        ui.click("Send").expect("Send button");
-        let msgs: Vec<Message> = ui.into_messages().collect();
-        assert_eq!(msgs, vec![Message::SendChat]);
-    }
-    assert_eq!(s.update(Message::SendChat), vec![Action::SendChat { text: "Attack at dawn".into(), team: true }]);
-
-    // the room's lines through the lobby's own templates: the team line's "(Team)" is ChatCtrl.TeamChat's
-    assert_eq!(s.snapshot().texts.team_chat_line, "<c8>(Team) <c1><l1>: <s1>");
-    let mut ui = simulator(&s);
-    ui.find("(Team) Brutus: rush left").expect("the team line");
-    ui.find("Augustus: gl hf").expect("a line to everyone");
 }
 
 fn direct_connect() -> Snapshot {

@@ -19,8 +19,6 @@ pub const EE_SCREENS_SEPL_NO_SELECT_COLOR: u32 = 512;
 
 /// The areas' list operation i0 (`EE_SCREENS_SEOB_SM_*`) on the area i1 (the selection + 2).
 pub const EE_SCREENS_SEAR_OP_LIST: u32 = 600;
-/// The user areas' names into the `std::vector<UWideString>` p0.
-pub const EE_SCREENS_SEAR_OP_NAMES: u32 = 601;
 /// The editor's paint area highlighted (i0 = 1) or not / set to (f0, f1, f2, f3) (`SetPaintArea`).
 pub const EE_SCREENS_SEAR_OP_HIGHLIGHT: u32 = 602;
 pub const EE_SCREENS_SEAR_OP_PAINT_AREA: u32 = 603;
@@ -250,6 +248,9 @@ impl AreaScreen {
         let has =
             state.has_rectangle.then_some(state.rectangle).or_else(|| state.has_point.then(|| state.point_rect()));
         self.show_area(h, has, true);
+        // Selecting the loaded mode used to fire the combo's selection callback after loading the geometry.
+        // Keep the initial brush rectangle but highlight only a shape belonging to the active mode.
+        self.set_area_mode(h, state.mode);
     }
 
     /// `SetAreaMode` (0x57d5c5): rectangle or point mode; the area drawn in that mode highlighted, the label or
@@ -346,11 +347,6 @@ impl AreaScreen {
             self.model.lock().trigger_area.no_selection_visible = false;
         }
     }
-
-    /// `GetNames`: the user areas' names into the vector `names`.
-    pub fn names<H: SeplHost + ?Sized>(&self, h: &mut H, names: usize) {
-        call(h, EE_SCREENS_SEAR_OP_NAMES, names, [0; 4], [0.0; 4]);
-    }
 }
 
 #[cfg(test)]
@@ -439,6 +435,9 @@ mod tests {
         assert_eq!(h.ops[0].2[0], 3);
         assert_eq!(s.state().flags(), 1 | 4);
         assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEAR_OP_PAINT_AREA && o.3 == [5.0, 6.0, 5.0, 6.0]));
+        let last_highlight = h.ops.iter().rev().find(|o| o.0 == EE_SCREENS_SEAR_OP_HIGHLIGHT).unwrap();
+        assert_eq!(last_highlight.2[0], 0);
+        assert!(s.state().no_selection_visible);
         // rectangle mode with no rectangle: no centre; point mode: the anchor
         assert_eq!(s.state().center(), None);
         s.call(&mut h, EE_SCREENS_SEAR_SET_MODE, 1, 1);

@@ -336,7 +336,7 @@ impl ScreenId {
         let s = crate::gamecpp::records::settings();
         let flag = match self {
             ScreenId::Hud => s.mIcedHud,
-            ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
+            ScreenId::ScenarioEditor => return true,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
             _ => unreachable!("model-backed screens are always enabled"),
@@ -1227,28 +1227,22 @@ fn screen_for(id: u32, form: Cpp) -> Option<ScreenId> {
         let triggers_tab = ScreenId::EditorTriggers.is_enabled() && bridge::editor::is_editor_triggers_tab_active(form);
         let tab =
             scenario_editor::ScenarioEditorHost::active_tab_index(&mut bridge::editor::LiveScenarioEditorHost(form));
-        return editor_screen(
+        return Some(editor_screen(
             triggers_tab,
             ScreenId::EditorSubscreens.is_enabled() && editor_subscreens::is_subscreen_tab(tab),
-            ScreenId::ScenarioEditor.is_enabled(),
-        );
+        ));
     }
     ScreenId::from_form(id).filter(|s| s.is_enabled())
 }
 
-/// The scenario editor's screen: the triggers dialog on the triggers tab, the sub-dialogs on a tab that covers the
-/// game view (map, players, instructions: `sub_dialog_tab`), else the main shell, if each is on (`None`: the
-/// toolkit draws the editor). The sub-dialogs never cover a tab that edits the map (terrain, units: they took its
-/// clicks).
-const fn editor_screen(triggers_tab: bool, sub_dialog_tab: bool, main_shell: bool) -> Option<ScreenId> {
+/// Map-editing tabs leave clicks over the map to the editor shell.
+const fn editor_screen(triggers_tab: bool, sub_dialog_tab: bool) -> ScreenId {
     if triggers_tab {
-        Some(ScreenId::EditorTriggers)
+        ScreenId::EditorTriggers
     } else if sub_dialog_tab {
-        Some(ScreenId::EditorSubscreens)
-    } else if main_shell {
-        Some(ScreenId::ScenarioEditor)
+        ScreenId::EditorSubscreens
     } else {
-        None
+        ScreenId::ScenarioEditor
     }
 }
 

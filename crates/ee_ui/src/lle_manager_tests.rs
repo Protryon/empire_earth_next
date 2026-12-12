@@ -70,18 +70,16 @@ fn scaled_bitmap_copies_the_texture_and_coordinates() {
 }
 
 #[test]
-fn events_callbacks_and_instances_pick_by_b() {
+fn events_and_instances_pick_by_b() {
     let mut fake = Fake::default();
     let mut f = [0.0; 4];
     run(&mut fake, Op::FormEventCall, [3, 1, 0, 0], &mut f);
     run(&mut fake, Op::FormEventCall, [3, 0, 0, 0], &mut f);
-    run(&mut fake, Op::MgrCallback, [9, 0, 12, 0], &mut f);
-    run(&mut fake, Op::MgrCallback, [9, 1, 12, 5], &mut f);
     run(&mut fake, Op::MgrInstanceRef, [4, 0, 0, 0], &mut f);
     run(&mut fake, Op::MgrInstanceRef, [4, 1, 0, 0], &mut f);
     assert_eq!(
         fake.calls(),
-        "event_dereference(3)\nevent_reference(3)\ncallback_manager(9, 256, 12)\ncallback_form(9, 5, 12)\n\
+        "event_dereference(3)\nevent_reference(3)\n\
          instance_reference(4)\ninstance_dereference(4)"
     );
 }

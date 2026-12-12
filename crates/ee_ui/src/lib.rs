@@ -41,12 +41,14 @@ pub mod fonttableobj;
 pub(crate) mod form;
 pub(crate) mod form_state;
 pub mod formobj;
-pub(crate) mod graph;
+// The old graph algorithms and object are kept only for the original host replays.
+#[cfg(test)]
+mod graph;
+#[cfg(test)]
 pub mod graphobj;
 pub mod groupobj;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
-mod hotkey_db;
 pub mod iced_forms;
 pub mod ids;
 pub(crate) use ee_base::plat_ui::label_fit;
@@ -68,7 +70,6 @@ pub mod lle_make {
     use core::ffi::c_void;
     use ee_render::ge::cppobj::CppUWideString;
 
-    use crate::graphobj::{EeUiGraphFormatFn, EeUiGraphKind};
     use crate::ids::UIControlType;
     use crate::listobj::{EeUiLineOps, EeUiList, EeUiListKind};
     use crate::lle_control::RustControlHead;
@@ -151,18 +152,6 @@ pub mod lle_make {
         _: u32,
         _: u32,
         _: EeUiListKind,
-    ) -> *mut c_void {
-        unreachable!()
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn make_graph(
-        _: u32,
-        _: UiRect,
-        _: *mut c_void,
-        _: u32,
-        _: u32,
-        _: EeUiGraphKind,
-        _: EeUiGraphFormatFn,
     ) -> *mut c_void {
         unreachable!()
     }

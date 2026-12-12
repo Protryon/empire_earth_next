@@ -41,7 +41,7 @@ STRUCT_SOURCES = {
     'UIDbDataForms': 'crates/ee_ui/src/formobj.rs',
     'UIDbDataEvents': 'crates/ee_ui/src/event.rs',
     'UIDbDataFonts': 'crates/ee_ui/src/font.rs',
-    'UIDbDataHotKeys': 'crates/ee_ui/src/hotkey_db.rs',
+    'UIDbDataHotKeys': 'crates/ee_base/src/input/hotkey.rs',
     'EERandomMapRecord': 'crates/ee_data/src/tables.rs',
     'EETerrainGrayTextureRecord': 'crates/ee_data/src/tables.rs',
 }
@@ -84,7 +84,7 @@ RUST_STRUCTS = {
     'UIDbDataBackgrounds': 'DbBackground',
     'UIDbDataEvents': 'DbEvent',
     'UIDbDataFonts': 'DbFont',
-    'UIDbDataHotKeys': 'DbHotKey',
+    'UIDbDataHotKeys': 'HotKeyRecord',  # wire bytes, fields in VIRTUAL_STRUCTS
     'EETechTreeRecord': 'EeTechTreeRecord',
     'EECivPower': 'EeTechCivPower',
     'EECivilizationCategoryEntry': 'EeTechCivCategory',
@@ -100,6 +100,10 @@ COMMENT_SIZES = {}
 
 # Records with no source struct (loaded field by field). Fields: (name, type, count, class).
 VIRTUAL_STRUCTS = {
+    # dbuihotkey.dat, decoded by ee_base::input::hotkey::DbHotKey
+    'UIDbDataHotKeys': [('mUnused', 'raw', 4, 'unused'), ('mID', 's32', 1, 'named'),
+                        ('mLabel', 'str', 100, 'label'), ('mModifiers', 'u32', 3, 'named'),
+                        ('mKey', 'u32', 1, 'named')],
     # dbevents.dat row head; the u32 effect count and the effect list follow (EEEvent::LoadEvents reads the name into
     # a local it never uses, the id into EEEvent::mID, which is private and read by nothing)
     'EEEventRow': [('mLabel', 'str', 100, 'label'), ('mUnusedID', 'raw', 4, 'unused')],

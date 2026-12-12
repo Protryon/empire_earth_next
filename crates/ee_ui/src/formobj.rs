@@ -80,6 +80,7 @@ pub enum EeUiFormCall {
     AddControl = 16,
     /// `AddDatabaseControl({a, b})`.
     AddDatabaseControl = 17,
+    #[cfg(test)]
     ReserveControlIndex = 18,
     AddDrawControl = 19,
     /// `AddEvent({id a, type b})`.
@@ -1010,6 +1011,7 @@ impl EeUiForm {
         core::ptr::with_exposed_provenance_mut(self.control_by_id(id) as usize)
     }
 
+    #[cfg(test)]
     fn reserve_control_index(&self, index: u32) {
         self.with(|s| {
             if (index as i32) < s.control_count {
@@ -1420,6 +1422,7 @@ impl EeUiForm {
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
             C::AddControl => self.add_control(a, b as u32),
             C::AddDatabaseControl => self.with(|s| s.db.push((a as u32, b))),
+            #[cfg(test)]
             C::ReserveControlIndex => self.reserve_control_index(a as u32),
             C::AddDrawControl => self.with(|s| {
                 let c = at(&s.controls, a as u32 as i32);

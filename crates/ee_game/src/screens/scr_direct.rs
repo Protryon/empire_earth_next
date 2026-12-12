@@ -14,19 +14,20 @@
 
 use core::ffi::c_void;
 
-use ee_base::input::hotkeyobj::EeUiHotKeyCall;
-use ee_render::ge::smallobj::{ee_ge_text_color, ee_ge_text_font, ee_ge_text_string, EeGeText};
+use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use ee_base::input::hotkeyobj::hotkey;
+use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
 use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
-use ee_ui::direct::{self, Cpp as UiCpp, Kind};
+use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::labelobj::EeUiLabelCall;
 use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
-use crate::screens::hud_direct::{atoi, label_set_text, label_text, wide_bytes, CppWide};
+use crate::screens::hud_direct::{label_set_text, label_text, CppWide};
 use crate::screens::ui_ids::{EEChatControl, EEFormID, EEMainGameControl};
 use crate::screens::ui_objects;
 
@@ -64,11 +65,6 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
     unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, bytes.as_ptr(), bytes.len()) };
 }
 
-/// `dynamic_cast<K*>(control) != NULL` for a toolkit class `kind` (one base chain: the cast moves no pointer).
-fn is(kind: Kind, control: UiCpp) -> bool {
-    direct::is(kind, control as *const c_void)
-}
-
 /// `gUIManager->GetMainGameForm()` (the game manager's Rust record; NULL before the manager is made).
 fn main_form() -> UiCpp {
     // SAFETY: the registered live manager's record
@@ -82,26 +78,6 @@ fn ge_text(text: isize) -> *mut EeGeText {
     }
     // SAFETY: a live GEText shell: one pointer, the Rust object
     unsafe { *(text as *const *mut EeGeText) }
-}
-
-/// `text->SetFgColor(GEColor(red, green, blue))` on a `GEText*` shell.
-fn text_set_fg(text: isize, red: f32, green: f32, blue: f32) {
-    let t = ge_text(text);
-    if t.is_null() {
-        return;
-    }
-    // SAFETY: a live text; the colour is three floats (GEColor's layout)
-    unsafe {
-        let c = ee_ge_text_color(t, true);
-        *c = red;
-        *c.add(1) = green;
-        *c.add(2) = blue;
-    }
-}
-
-/// One of `UIHotKey`'s methods.
-fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
 }
 
 // ---- forms and the manager
@@ -285,20 +261,11 @@ pub(crate) fn label_delete_array(label: usize) {
     direct::label_call(ui(label), EeUiLabelCall::DeleteArray, 0, 0);
 }
 
-/// `static_cast<UITextLabel*>(form->GetControl(control))->GetTextAsInt(0)` (`atoi` of line 0).
-pub(crate) fn sc_ds_label_number(form: usize, control: u32) -> u32 {
-    atoi(&label_text(ctl(ui(form), control))) as u32
-}
-
-/// `dynamic_cast<UITextLabel*>(gUIManager->GetFormByID(kFormDebugSound)->GetControlById(id))`.
-pub(crate) fn debug_sound_label(id: u32) -> usize {
+/// Update the matching volume label if the sound panel has one.
+pub(crate) fn set_debug_sound_value(id: u32, value: i32) {
     let form = form_by_id(EEFormID::kFormDebugSound as u32);
-    let c = direct::form_call(form, EeUiFormCall::ControlById, id as u32 as isize, 0) as UiCpp;
-    if is(Kind::Label, c) {
-        c as usize
-    } else {
-        0
-    }
+    let label = direct::form_call(form, EeUiFormCall::ControlById, id as isize, 0) as UiCpp;
+    crate::screens::hud_direct::label_set_long(label, value);
 }
 
 // ---- buttons
@@ -313,17 +280,6 @@ pub(crate) fn button_font(form: usize, control: u32) -> usize {
     unsafe { ee_ge_text_font(t) as usize }
 }
 
-/// `atoi(static_cast<UIButton*>(form->GetControl(control))->GetGEText()->GetText())`.
-pub(crate) fn sc_ds_button_number(form: usize, control: u32) -> u32 {
-    let t = ge_text(direct::button_call(ctl(ui(form), control), EeUiButtonCall::Text, 0, 0).unwrap_or(0));
-    if t.is_null() {
-        return 0;
-    }
-    // SAFETY: a live text and its string (a UWideString it holds)
-    let bytes = unsafe { wide_bytes(ee_ge_text_string(t) as *const CppWide) };
-    atoi(&bytes) as u32
-}
-
 /// `static_cast<UIBlinkingButton*>(button)->SetIsBlinking(value)`.
 pub(crate) fn cbh_button_blink(button: usize, value: bool) {
     direct::button_call(ui(button), EeUiButtonCall::BlinkSetIsBlinking, value as isize, 0);
@@ -333,27 +289,20 @@ pub(crate) fn cbh_button_blink(button: usize, value: bool) {
 
 /// `key->SetKey(code)`.
 pub(crate) fn hot_key_set_key(key: usize, code: u32) {
-    hot_key(key, EeUiHotKeyCall::SetKey, code as u32 as isize, 0);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_key(code);
+    }
 }
 
 /// `key->SetJustPressedEvent(event)`.
 pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
-    hot_key(key, EeUiHotKeyCall::SetEvent, 1, event as isize);
+    if let Some(k) = hotkey(HotKey(key)) {
+        k.set_event(HotKeyEvent::JustPressed, event);
+    }
 }
 
 // ---- the screens' control calls (LLE/UI round 11: once EEScreens.cpp's one-statement shims; each the same inward
 // call the C++ forwarder made, on the control's Rust object)
-
-/// `GEColor` of player `player` (`gWorld.GetPlayer(player)->GetColor()`; white for a missing player).
-fn player_colour(player: u32) -> [f32; 3] {
-    let p = crate::gamecpp::state::player(player as usize);
-    if p == 0 {
-        return [1.0; 3];
-    }
-    // SAFETY: a live player's objects record
-    let c = unsafe { &(*ee_sim::units::player_objects::objects_of(p as u64)).mColor };
-    [c.red, c.green, c.blue]
-}
 
 /// `static_cast<UITextureBackground*>(background)->GetTextureFileName()`.
 pub(crate) fn background_texture_file(background: usize, o: EeScreensShimOut) {
@@ -372,18 +321,6 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
     direct::button_call(ctl(ui(form), control), EeUiButtonCall::SetText, p, font as isize);
     // SAFETY: made here; the button copied it
     unsafe { w.free() };
-}
-
-/// `static_cast<UIButton*>(form->GetControl(control))->GetGEText()->SetFgColor(the player's colour)`.
-pub(crate) fn button_text_player_colour(form: usize, control: u32, player: u32) {
-    let [r, g, b] = player_colour(player);
-    text_set_fg(direct::button_call(ctl(ui(form), control), EeUiButtonCall::Text, 0, 0).unwrap_or(0), r, g, b);
-}
-
-/// `static_cast<UITextLabel*>(form->GetControl(control))->GetGEText()->SetFgColor(the player's colour)`.
-pub(crate) fn label_text_player_colour(form: usize, control: u32, player: u32) {
-    let [r, g, b] = player_colour(player);
-    text_set_fg(direct::label_call(ctl(ui(form), control), EeUiLabelCall::Text, 0, 0).unwrap_or(0), r, g, b);
 }
 
 /// `EEUIShell::Op(form->GetControl(control), EE_SCREENS_SKOP_SG_SET_UNIT, the current player's first selected unit)`.
@@ -415,55 +352,6 @@ pub(crate) fn event_process(event: usize, entity: usize) {
 pub(crate) fn header_load(header: usize, file: usize) -> i32 {
     let (header, file) = (header as *mut std::ffi::c_void, file as *mut std::ffi::c_void);
     crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file) as i32
-}
-
-// ---- EEScreens.cpp's control and question shims (LLE/UI round 12): the bitmap's corners and checks, the ping
-// meter, the delete question; each the toolkit's own call on the control's kind record
-
-/// `static_cast<UIBitmap*>(form->GetControl(control))`'s record (its kind record); NULL for another control.
-fn bitmap_record(form: usize, control: u32) -> *mut ee_ui::mediaobj::EeUiBitmapFields {
-    let c = ctl(ui(form), control);
-    if !direct::control_is(c, ee_ui::controlobj::EeUiControlKind::Bitmap) {
-        return core::ptr::null_mut();
-    }
-    direct::with_fields(c, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut()).cast()
-}
-
-/// `static_cast<UIBitmap*>(form->GetControl(control))->GetBitmap()->SetTextureCoordinates(tl, tr, br, bl)`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn bitmap_set_corners(
-    form: usize,
-    control: u32,
-    tlu: f32,
-    tlv: f32,
-    tru: f32,
-    trv: f32,
-    bru: f32,
-    brv: f32,
-    blu: f32,
-    blv: f32,
-) {
-    let r = bitmap_record(form, control);
-    if r.is_null() {
-        return;
-    }
-    // SAFETY: a live bitmap control's record; its bitmap is NULL or a live GEBitmap
-    let bmp = unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>((*r).mBitmap as usize) };
-    if bmp.is_null() {
-        return;
-    }
-    let q = [[tlu, tlv], [tru, trv], [bru, brv], [blu, blv]];
-    // SAFETY: a live bitmap; the four coordinates (two floats each, GETextureCoordinate's layout) live for the call
-    unsafe {
-        ee_render::ge::bmpobj::ee_ge_bmp_quad(
-            bmp,
-            ee_render::ge::bmpobj::EeGeBmpQuadCall::SetUvs,
-            q[0].as_ptr().cast(),
-            q[1].as_ptr().cast(),
-            q[2].as_ptr().cast(),
-            q[3].as_ptr().cast(),
-        )
-    }
 }
 
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's

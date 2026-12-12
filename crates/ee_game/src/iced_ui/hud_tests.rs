@@ -685,6 +685,7 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         font: None,
         text_color: [255, 255, 255, 255],
         align: TextAlign::Left,
+        help_id: 0,
         blocks_world_clicks: true,
     });
     let mut assets = Assets::synthetic();
@@ -817,6 +818,23 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
     assert_eq!(db.backgrounds.len(), 1);
     assert_eq!(db.controls.len(), 1);
     assert_eq!(db.controls[0].index, CTL_MINIMAP);
+}
+
+#[test]
+fn help_uses_the_database_string_unless_a_writer_overrides_it() {
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let mut host = FakeHudHost::idle();
+    let help = |host: &mut FakeHudHost| {
+        Snapshot::read_with_db(host, &db).controls.into_iter().find(|c| c.index == CTL_DIPLOMACY).unwrap().help
+    };
+    host.help_ids.clear();
+    assert_eq!(help(&mut host), "Diplomacy");
+    host.help_ids.insert(CTL_DIPLOMACY, IDS_HELP_CHAT);
+    assert_eq!(help(&mut host), "Chat (Enter)");
 }
 
 #[test]

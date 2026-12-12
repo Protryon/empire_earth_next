@@ -244,12 +244,21 @@ pub const KEY_NONE: u32 = 0x7fff;
 /// `kErrorOK`.
 const ERROR_OK: i32 = 0;
 
-/// The binding fields supplied by a shortcut database.
-#[derive(Clone, Copy, Default)]
-pub struct DbHotKey {
-    pub id: i32,
-    pub modifiers: [u32; 3],
-    pub key: u32,
+/// One UIDbDataHotKeys wire record. The four unused bytes and 100-byte label are skipped.
+pub type HotKeyRecord = [u8; 124];
+const _: () = assert!(core::mem::size_of::<HotKeyRecord>() == 124);
+
+struct DbHotKey {
+    id: i32,
+    modifiers: [u32; 3],
+    key: u32,
+}
+
+impl From<&HotKeyRecord> for DbHotKey {
+    fn from(bytes: &HotKeyRecord) -> Self {
+        let word = |offset: usize| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+        Self { id: word(4) as i32, modifiers: [word(108), word(112), word(116)], key: word(120) }
+    }
 }
 
 /// Which key member `GetEntity` fills: a modifier slot (0 to 2) or the key.
@@ -282,7 +291,7 @@ pub fn set_modifier(h: &mut impl KeysHost, key: HotKey, code: ScanCode, slot: us
 pub trait CreateHost: KeysHost {
     fn open(&mut self);
     fn read_count(&mut self, count: &mut u32) -> i32;
-    fn read_record(&mut self, record: &mut DbHotKey) -> i32;
+    fn read_record(&mut self, record: &mut HotKeyRecord) -> i32;
     /// `new UIHotKey`.
     fn create(&mut self) -> HotKey;
     /// `sHotKey.push_back(key)` (NULL for an unused record).
@@ -299,10 +308,11 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
     let mut count: u32 = 0;
     let mut result = h.read_count(&mut count);
     if result == ERROR_OK {
-        let mut record = DbHotKey::default();
+        let mut bytes: HotKeyRecord = [0; 124];
         let mut i: u32 = 0;
         while i < count {
-            result = h.read_record(&mut record);
+            result = h.read_record(&mut bytes);
+            let record = DbHotKey::from(&bytes);
             let key = if record.id >= 0 {
                 let k = h.create();
                 for m in 0..3 {

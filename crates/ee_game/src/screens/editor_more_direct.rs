@@ -564,7 +564,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_sefmx::*;
     use crate::screens::editor_selt_direct::{new, post};
-    use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_NEW_SLIDER_CHANGE, EE_SCREENS_SEX_ASK_EXIT};
+    use crate::screens::editor_tabsx::EE_SCREENS_SEX_ASK_EXIT;
     // SAFETY: (every arm) live handles per the statement contract
     unsafe {
         match op {
@@ -668,9 +668,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> O
                     qa_callback(crate::screens::question_answers_ffi::EE_SCREENS_QA_SE_EXIT, 1),
                     false,
                 );
-            }
-            x if x == EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE => {
-                return Some(out_i(i, slider_change_event_new(ptr::<c_void>(p[2] as usize), -4.0, 0x28) as usize));
             }
             EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
                 let civ = (p[1] + core::mem::size_of::<usize>()) as *mut c_void;

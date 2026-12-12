@@ -127,6 +127,9 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
         show_count: true,
         count: 4,
     };
+    // Assignment publishes before CopyData, then the count and availability can change.
+    model.set_command(HudStatusButtonState { available: true, count: 0, ..state() });
+    assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
     model.set_command(state());
     let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
     assert_eq!(model.command(111), Some(expected));
@@ -140,8 +143,9 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     assert_eq!(model.command(112), None);
     model.set_command(HudStatusButtonState { draw_icon: false, icon_id: None, show_count: false, ..state() });
     assert_eq!(model.command(111), Some(CommandFace::default()));
+    model.clear_commands();
     model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
-    assert_eq!(model.command(111), Some(CommandFace::default()));
+    assert_eq!(model.command(111), None);
 }
 
 #[test]
@@ -162,4 +166,23 @@ fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() 
     assert_eq!(hud.improvement(69), None);
     *hud.improvement_slot_mut(11, 0).unwrap() = Some(1);
     assert_eq!(hud.improvement(69), Some(Improvement { attribute: 1, last_message: 500 }));
+}
+
+#[test]
+fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selection() {
+    use crate::screens::status_button::Research;
+    let mut model = HudModel::default();
+    let citizen = CommandTarget::Research(Research { technology: 12, unit_type: 41, unit_id: 7 });
+    model.bind_command(111, citizen);
+    model.bind_command(78, CommandTarget::Button(3));
+    model.bind_command(77, citizen);
+    assert_eq!(model.command_input(111), Some((citizen, 0)));
+    assert_eq!(model.command_input(78), Some((CommandTarget::Button(3), 0)));
+    assert_eq!(model.command_input(77), None);
+    model.command_refused(111, 33);
+    model.clear_commands();
+    assert_eq!(model.command_input(78), None);
+    assert_eq!(model.command_input(111), None);
+    model.bind_command(111, citizen);
+    assert_eq!(model.command_input(111), Some((citizen, 33)));
 }

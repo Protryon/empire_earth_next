@@ -95,7 +95,13 @@ impl FilePickerKind {
     pub(crate) fn control_event(self, control: u32, game: GameState) -> Option<u32> {
         let at = self.buttons().iter().position(|&c| c == control)?;
         let id = self.button_events()[at];
-        let event = crate::screens::factories::control_event_for(id as _, game.screen_active, game.in_editor);
+        let event = match self {
+            FilePickerKind::LoadGame => crate::screens::save_load::sp_load_event_for(id),
+            FilePickerKind::Scenario => crate::screens::save_load::scenario_load_event_for(id),
+            FilePickerKind::InGameLoad => {
+                crate::screens::factories::save_load_event_for(id, game.screen_active, game.in_editor)
+            }
+        };
         (event != 0).then_some(event)
     }
 }

@@ -391,6 +391,8 @@ fn post_text(x: &mut Seltx, t: usize, text: &[u8]) {
 
 /// The epoch `epoch`'s title string id (`EEEpochTitleID`).
 fn epoch_title(epoch: u32) -> i64 {
+    // Handle406 runs on the editor loader after locked_player releases its read lock.
+    let _world = crate::gamecpp::WorldReadGuard::acquire();
     ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as i64
 }
 

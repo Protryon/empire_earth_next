@@ -34,6 +34,9 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    /// First logical form index of the iced brush rows, when they replace toolkit controls.
+    pub brush_start: Option<u32>,
+    pub elevation_start: Option<u32>,
     pub elevation: crate::screens::editor_elevation::ElevationState,
     pub terrain: crate::screens::editor_terrain::TerrainSelection,
     pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
@@ -53,6 +56,7 @@ pub(crate) struct EditorModel {
     pub saved_view: [f32; 4],
     /// Selected trigger sub-screen (trigger, condition, effect, object or area) after the tab has been built.
     pub trigger_screen: Option<usize>,
+    pub trigger_entries: crate::screens::editor_tscreen::TriggerEntries,
     pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
     pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],

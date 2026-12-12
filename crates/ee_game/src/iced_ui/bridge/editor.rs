@@ -260,14 +260,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        match control {
-            scenario_editor::CTL_ELEV_TITLE => self.string(20018),
-            scenario_editor::CTL_ELEV_STRENGTH_TITLE => self.string(20019),
-            scenario_editor::CTL_ELEV_STRENGTH_LABEL => {
-                crate::screens::editor_form_ffi::editor_snapshot().elevation.label().to_string()
-            }
-            _ => read_control_text(self.0, control),
+        if let Some(row) = crate::screens::editor_elevation::ElevationRow::from_id(control) {
+            return row.text(crate::screens::editor_form_ffi::editor_snapshot().elevation, |id| self.string(id));
         }
+        read_control_text(self.0, control)
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
@@ -387,7 +383,7 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
         scenario_editor::Action::SelectElevationTool(tool) => {
-            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.tool = tool);
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
         }
         scenario_editor::Action::ScenarioEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
@@ -416,10 +412,8 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                     crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
                     return;
                 }
-                if let Some(size) = control
-                    .checked_sub(scenario_editor::CTL_BRUSH_BASE)
-                    .filter(|&size| size < scenario_editor::BRUSH_SIZE_COUNT as u32)
-                {
+                use crate::screens::editor_brush::BrushRow;
+                if let Some(BrushRow::Preset(size)) = BrushRow::from_id(control) {
                     crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
                     return;
                 }
@@ -592,6 +586,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         ]
     }
 
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_entries
+    }
     fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
         crate::screens::editor_form_ffi::editor_snapshot().trigger_area
     }
@@ -605,6 +602,9 @@ pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::S
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
     match action {
+        editor_subscreens::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
+        }
         editor_subscreens::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
         }
@@ -754,6 +754,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_slider_value(self.0, control)
     }
 
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        self.1.trigger_entries.clone()
+    }
     fn area_state(&mut self) -> crate::screens::editor_area::TriggerArea {
         self.1.trigger_area
     }
@@ -921,6 +924,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
     match action {
         editor_triggers::Action::ShowTab(page) => {
             crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
+        }
+        editor_triggers::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);

@@ -256,13 +256,26 @@ fn replay(lines: &[String]) {
 fn replays_the_golden() {
     let text = include_str!("golden_routelogic.txt");
     let mut seqs: Vec<Vec<String>> = Vec::new();
+    let mut retired = [0; 2];
     for line in text.lines() {
+        // The iced sidebar replaces RoomDialog. Keep every routing sequence, including
+        // the exact connect, join and leave operations surrounding the two GUI calls.
+        let gui = match line {
+            "op 155 3 0 0 0 0 = 1" | "op 155 3 0 0 0 0 = 0" => Some(0),
+            "op 156 0 0 0 0 0 = 0" => Some(1),
+            _ => None,
+        };
+        if let Some(i) = gui {
+            retired[i] += 1;
+            continue;
+        }
         if line.starts_with("seq ") {
             seqs.push(Vec::new());
         } else {
             seqs.last_mut().unwrap().push(line.to_string());
         }
     }
+    assert_eq!(retired, [24, 17]);
     assert!(seqs.len() > 100, "{} sequences", seqs.len());
     for s in &seqs {
         replay(s);
@@ -360,6 +373,7 @@ fn pending_room_change_cannot_be_replaced_by_another_row_click() {
     let lg = with_script(Box::new(|_, _| panic!("second join reached the host")));
     lg.pending.set(8);
     lg.join_selected_room(8, 45);
+    lg.join_server_room(12);
     assert_eq!(lg.pending.get(), 8);
     lg.pending.set(0);
 }
@@ -559,4 +573,63 @@ fn a_regular_room_member_cannot_submit_a_moderator_request() {
         }),
     );
     lg.release_all();
+}
+
+#[test]
+fn restriction_rows_are_scoped_to_the_query_room_and_list_kind() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ServerNum if v[1] == S_CONNECTION => 44,
+        Op::ServerNum if v[1] == S_MY_CLIENT => 7,
+        Op::ClientNum if v[1] == C_ADMIN => 1,
+        Op::GroupNum if v[1] == G_ID => 5,
+        _ => 0,
+    }));
+    lg.current.set(1);
+    lg.set_chat_room(2);
+    let revision = lg.room_restrictions().revision;
+    let row = |user_id| crate::dlgsplit::BadUserRec {
+        name: "Duplicate".encode_utf16().collect(),
+        user_id,
+        expiration: 61,
+        moderator_name: vec![],
+        moderator_id: 7,
+        comment: "test".encode_utf16().collect(),
+    };
+    assert!(lg.accept_restrictions(revision, false, vec![row(42), row(0)]));
+    assert!(lg.accept_restrictions(revision, true, vec![row(42), row(73)]));
+    let rows = lg.restrictions();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].remaining_mins, 2);
+    assert_eq!(rows[0].reason, "test");
+    lg.pending.set(3);
+    lg.remove_restriction(rows[0].key);
+    assert!(lg.restrictions().is_empty());
+    assert!(made(Op::ConnBanByWonId).is_empty());
+    lg.pending.set(0);
+    lg.remove_restriction(rows[2].key);
+    lg.remove_restriction(rows[2].key);
+    assert_eq!(made(Op::ConnMuteByWonId), [[44, 5, 73, 0, 0]]);
+    lg.remove_restriction(rows[0].key);
+    assert_eq!(made(Op::ConnBanByWonId), [[44, 5, 42, 0, 0]]);
+    assert_eq!(lg.restrictions(), rows[1..2]);
+    lg.set_chat_room(4);
+    assert!(!lg.accept_restrictions(revision, true, vec![row(42)]));
+    assert!(lg.restrictions().is_empty());
+    lg.remove_restriction(rows[1].key);
+    assert_eq!(made(Op::ConnMuteByWonId).len(), 1);
+    lg.release_all();
+}
+
+#[test]
+fn server_picker_uses_current_directory_order_and_skips_missing_entries() {
+    let lg = with_script(Box::new(|op, v| match op {
+        Op::ListNum => 3,
+        Op::ListAt => [9, 0, 4][v[0] as usize],
+        _ => 0,
+    }));
+    assert_eq!(lg.available_servers().collect::<Vec<_>>(), [9, 4]);
+    lg.current.set(9);
+    lg.join_server_room(9);
+    assert!(made(Op::RNew).is_empty());
+    lg.current.set(0);
 }

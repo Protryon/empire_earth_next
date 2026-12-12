@@ -330,49 +330,31 @@ ops! {
     file_close_a => |o, a, b, c, d, f| { file_close(a as usize); 0 };
 }
 
-// ---- the hot keys' events, the event makers' callbacks (typed shims)
+// ---- the hot keys' events (typed shims)
 
-fn hot_key_set(key: usize, which: isize, event: usize) {
-    crate::lle_hosts::chains::hot_key_call(
-        key as Cpp,
-        crate::hotkeyobj::EeUiHotKeyCall::SetEvent,
-        which,
-        event as isize,
-    );
+use crate::hotkey::HotKeyEvent;
+
+fn hot_key_set(key: usize, which: HotKeyEvent, event: usize) {
+    if let Some(k) = direct::hotkey(key as Cpp) {
+        k.set_event(which, event);
+    }
 }
 /// `key->SetJustPressedEvent(event)`.
 pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
-    hot_key_set(key, 1, event)
+    hot_key_set(key, HotKeyEvent::JustPressed, event)
 }
 /// `key->SetPressedEvent(event)`.
 pub(crate) fn hot_key_set_pressed(key: usize, event: usize) {
-    hot_key_set(key, 2, event)
+    hot_key_set(key, HotKeyEvent::Pressed, event)
 }
 /// `key->SetJustUnpressedEvent(event)`.
 pub(crate) fn hot_key_set_just_unpressed(key: usize, event: usize) {
-    hot_key_set(key, 3, event)
+    hot_key_set(key, HotKeyEvent::JustUnpressed, event)
 }
 /// `key->SetDoublePressedEvent(event)`.
 pub(crate) fn hot_key_set_double_pressed(key: usize, event: usize) {
-    hot_key_set(key, 0, event)
+    hot_key_set(key, HotKeyEvent::DoublePressed, event)
 }
-/// `((UIEvent* (*)(UIManager*, unsigned long))callback)(m, id)`.
-///
-/// # Safety
-/// `callback` is such a C++ function.
-pub(crate) unsafe fn callback_manager(callback: usize, m: usize, id: u32) -> usize {
-    // SAFETY: the contract
-    unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(usize, u32) -> usize>(callback)(m, id) }
-}
-/// `((UIEvent* (*)(UIForm*, unsigned long))callback)(form, id)`.
-///
-/// # Safety
-/// `callback` is such a C++ function.
-pub(crate) unsafe fn callback_form(callback: usize, form: usize, id: u32) -> usize {
-    // SAFETY: the contract
-    unsafe { callback_manager(callback, form, id) }
-}
-
 /// platform/PlatWindow.h (the platform layer's export).
 ///
 /// cbindgen:ignore

@@ -301,5 +301,5 @@ pub(crate) fn save_triggers() -> i32 {
 /// EE-SIM still issues control queries against these panels. The graphical iced editor
 /// only needs the two world paint areas, which remain on the game form.
 pub(crate) fn model_panels() -> bool {
-    ee_base::plat_core::sim::gPlatSimMode.get() == 0 && crate::iced_ui::ScreenId::ScenarioEditor.is_enabled()
+    ee_base::plat_core::sim::gPlatSimMode.get() == 0
 }

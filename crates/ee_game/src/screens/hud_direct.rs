@@ -392,6 +392,12 @@ pub(crate) unsafe fn main_form(
 pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::status_button::*;
     use ee_ui::buttonobj::EeUiButtonCall as B;
+    // The cancel button belongs to the form. A HUD action has no source button record.
+    if op == EE_SCREENS_SB_OP_SHOW_CANCEL {
+        let cancel = ctl(form, EE_SCREENS_MF_CTL_CANCEL_UI_MODE);
+        direct::control_virtual(cancel, EeUiOp::SetDisplayMode, 1, 0, &mut [0.0; 4]);
+        return Some(0);
+    }
     let rec = crate::screens::main_form_fields::button_record(button)?;
     // SAFETY: the live button's record; no call out while the reference lives
     let field = |f: &mut dyn FnMut(&mut crate::screens::main_form_fields::EeScreensStatusButtonFields) -> i64| {
@@ -429,11 +435,6 @@ pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, 
         }
         EE_SCREENS_SB_OP_RELEASE_MOUSE => {
             direct::control_virtual(button, EeUiOp::ReleaseMouse, 0, 0, &mut [0.0; 4]);
-            0
-        }
-        EE_SCREENS_SB_OP_SHOW_CANCEL => {
-            let cancel = ctl(form, EE_SCREENS_MF_CTL_CANCEL_UI_MODE);
-            direct::control_virtual(cancel, EeUiOp::SetDisplayMode, 1, 0, &mut [0.0; 4]);
             0
         }
         EE_SCREENS_SB_OP_HELP_OUT => {
@@ -575,7 +576,16 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             0
         }
         EE_SCREENS_BOX_OP_STRING_ID => {
-            direct::with_fields(control(a), |r| r.mStringTableID = b as u32);
+            let form = direct::with_fields(control(a), |r| {
+                r.mStringTableID = b as u32;
+                r.mForm
+            });
+            if let Some(form) = form {
+                let id = direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32;
+                if id == crate::iced_ui::hud::FORM_MAIN_GAME {
+                    crate::iced_ui::hud_model::record_bar_help(a, b as u32);
+                }
+            }
             0
         }
         EE_SCREENS_BOX_OP_SET_TEXT => {

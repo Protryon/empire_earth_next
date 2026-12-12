@@ -333,7 +333,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.pressed = sb(if right { 7 } else { 5 });
             toolkit(K::Button, &m, None)
         }
-        EE_SCREENS_SEPX_MAKE_LIST_PLAIN => shell(EE_SCREENS_SHELL_LIST, 0, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);
             m.flag_a = true;
@@ -370,9 +369,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::editor_form::EeScreensSefmButton;
     use crate::screens::editor_ids::*;
     use crate::screens::editor_sefmx::*;
-    use crate::screens::editor_tabsx::{
-        EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER, EE_SCREENS_SEELX_NEW_PAINT, EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER,
-    };
+    use crate::screens::editor_tabsx::EE_SCREENS_SEELX_NEW_PAINT;
     use crate::screens::shells_paint::EE_SCREENS_SK_PAINT_ELEVATION;
     use crate::screens::shells_seditor::EE_SCREENS_SK_ACTION_BUTTON;
     let form = p[1];
@@ -423,24 +420,11 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             toolkit(K::CheckBox, &m, Some(b""))
         }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_PAINT) => {
-            // SAFETY: p2 the two words of the paint area's arguments
-            let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
+            let a = [p[2] as i64];
             let w = crate::screens::editor_form::editor_width();
             let r = sized(0.0, 0.0, w, 606.0);
             let m = args(EE_SCREENS_SE_ELEVATION_PAINT as u32, form, i[0] as u32, 0, r);
             shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, b"", &[])
-        }
-        _ if op == seelx(EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER) => {
-            let r = sized(f[0], f[1], 20.0, f[2] as u32 as f32);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER as u32, form, i[0] as u32, 2, r);
-            m.style = 1;
-            shell(SLIDER, EE_SCREENS_SK_ELEVATION_SLIDER, &[], &m, b"", &[])
-        }
-        _ if op == seelx(EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER) => {
-            let r = sized(f[0], f[1], 20.0, f[2]);
-            let mut m = args(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER as u32, form, i[0] as u32, 2, r);
-            m.style = 1;
-            toolkit(K::Slider, &m, None)
         }
         _ => return None,
     };
@@ -505,11 +489,8 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     if op != EE_SCREENS_SETNX_PAINT_NEW {
         return None;
     }
-    // SAFETY: p2 the kind's arguments (`EESEArgs`: their count, then each)
-    let a = unsafe {
-        let n = *(p[2] as *const i64) as usize;
-        core::slice::from_raw_parts((p[2] as *const i64).add(1), n).to_vec()
-    };
+    // SAFETY: TerrainTab::add_canvas passes the scroll and tab handles together.
+    let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
     let m = args(205, p[1], i[0] as u32, 0, *f);
     let c = shell(CONTROL, EE_SCREENS_SK_TERRAIN_PAINT, &a, &m, b"", &[]);
     // SAFETY: p0 the statement's out slot

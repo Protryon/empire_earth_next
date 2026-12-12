@@ -42,8 +42,8 @@ pub const EE_SCREENS_SETN_OP_TYPE_LIST: u32 = 1005;
 /// types of p2[1], each its colours; its event over the tab p2[0], its line i2 selected, the selection's background
 /// clear, its own at 0.4, added to group 3 -> into p0.
 pub const EE_SCREENS_SETN_OP_COLOR_LIST: u32 = 1006;
-/// The paint area (`EEUIFSETerrainPaint`, id 205, 1024 x 606 at the top left) over the scroll p2[0], the brushes
-/// p2[1] and the tab p2[2] on the form p1, the index i0, added to group 3 -> into p0.
+/// The paint area (`EEUIFSETerrainPaint`, id 205, 1024 x 606 at the top left) over the scroll p2[0]
+/// and the tab p2[1] on the form p1, the index i0, added to group 3 -> into p0.
 pub const EE_SCREENS_SETN_OP_PAINT: u32 = 1007;
 /// The preview bitmap (`UIBitmap`, id 0xc9, 64 x 64, a new `GEBitmap`) on the form p1 at (f0, f1), the index i0,
 /// added to group 3 -> into p0.
@@ -269,20 +269,19 @@ impl TerrainTab {
         t
     }
 
-    pub(crate) fn add_canvas<H: SeplHost + ?Sized>(&mut self, h: &mut H, p2: [usize; 3], index: &mut u32) {
+    pub(crate) fn add_canvas<H: SeplHost + ?Sized>(&mut self, h: &mut H, p2: [usize; 2], index: &mut u32) {
         self.paint =
             make(h, EE_SCREENS_SETN_OP_PAINT, [self.form, p2.as_ptr() as usize], [*index as i32, 0, 0, 0], [0.0; 4]);
         *index += 1;
     }
 
-    /// The constructor on `form` (the C++ tab `tab`, the form's `scroll` and `brushes`) from the control index
+    /// The constructor on `form` (the C++ tab `tab`, the form's `scroll`) from the control index
     /// `*index` (advanced).
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
         tab: usize,
         form: usize,
         scroll: usize,
-        brushes: usize,
         index: &mut u32,
         model: SharedEditorModel,
     ) -> Self {
@@ -340,7 +339,7 @@ impl TerrainTab {
             [r[0], r[3] + 5.0, width(r), 0.0],
         );
         *index += 1;
-        t.add_canvas(h, [scroll, brushes, tab], index);
+        t.add_canvas(h, [scroll, tab], index);
         op(h, EE_SCREENS_SETN_OP_ADD, [t.terrain_button, form, 0], [GROUP as i32, 0, 0, 0]);
         let r = rect(h, t.colour_list);
         let at = [r[2] + 10.0, (r[3] - r[1]) * 0.5 + r[1] - 32.0, 0.0, 0.0];

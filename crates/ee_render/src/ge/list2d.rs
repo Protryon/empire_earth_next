@@ -1,26 +1,16 @@
-//! The 2D draw list (the HUD 2D lane, round 1): the bitmaps, rhombi, lines and texts the toolkit, the HUD
-//! and the screens draw, recorded as [`Cmd`]s on a [`Target`] (a rasterizer and its screen) and executed by the
-//! rasterizer's own draws.
+//! Immediate GE drawing for the toolkit, HUD and font bitmaps.
 //!
-//! The objects are the Graphics Engine's (each a Rust object: `bmpobj.rs`, `prim.rs`, `smallobj.rs`), named by the
-//! C++ pointer every draw takes (`GEBitmap*`, `GERhombus*`, a `GELine` array, `GEText*`; a primitive's
-//! C++ object is its Rust object's pointer alone, `cppobj.rs`), so a command made in Rust draws exactly what the C++
-//! `GERasterizer::Draw` of the same object drew:
-//! - on a DX7 rasterizer ([`ee_ge_draw2d_direct`] registers each one) the bitmap, rhombus and line draws are
-//!   `ee_dx7r_draw_*` (`dx7/draw2d.rs`), the bodies `DX7Rasterizer::Draw` forwards to;
-//! - every other draw (a text: the GX surface and the font bitmap are the C++'s; any draw on another rasterizer,
-//!   e.g. the store gate's) goes through the executor the C++ registers ([`ee_ge_draw2d_init`]), one virtual
-//!   `GERasterizer::Draw` per command.
+//! Bitmap, line and rhombus draws use the registered DX7 rasterizer. Clipped text uses the font
+//! bitmap when present, otherwise it draws on the designated surface or the screen's secondary
+//! surface. Unclipped text draws onto the font bitmap's surface.
 //!
-//! [`Shape`] is a rhombus or line made and owned in Rust with the C++ object's layout (its one pointer), for
-//! the draws whose C++ built a temporary primitive (the error form's buttons, a background's colour, the icon bar's
-//! marks). Nothing here is reached by a replay: the goldens' hosts never register an executor, and without one
-//! [`ready`] is false and a [`Shape`] cannot be made.
+//! A replay uses its own host and never registers game drawing. In that case [`ready`] is false
+//! and temporary [`Shape`]s are unavailable.
 #![allow(clippy::missing_safety_doc)]
 
 use core::ffi::c_void;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
@@ -31,53 +21,14 @@ use crate::ge::prim::{
     ee_ge_prim_vertex, EeGePrim, EeGePrimKind,
 };
 
-/// What a command draws.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeDraw2DKind {
-    /// `Draw(GEBitmap*, screen)`.
-    Bitmap = 1,
-    /// `Draw(GERhombus*, screen)`.
-    Rhombus,
-    /// `Draw(GELine*, count, screen)`.
-    Lines,
-    /// `Draw(GEText*, clip, surface)`: `surface` null is the screen's secondary surface (`UIManager::GetDrawingSurface`).
-    TextClipped,
-    /// `Draw(GEText*, surface)`.
-    Text,
-}
-
-/// One command as the executor reads it.
-#[derive(Clone, Copy, Debug)]
-pub struct EeGeDraw2D {
-    pub kind: EeGeDraw2DKind,
-    /// The C++ object (`GEBitmap*`, `GERhombus*`, `GELine*`, `GEText*`).
-    pub object: *mut c_void,
-    /// The lines' count.
-    pub count: u32,
-    /// The text's clip (`TextClipped`).
-    pub clip: GeRectangle,
-    /// The text's surface (`GESurface*`; null: the secondary surface of the screen).
-    pub surface: *mut c_void,
-}
-
-/// The C++ executor: one `GERasterizer::Draw` of `cmd` on `rasterizer`'s `screen` -> its result.
-pub type EeGeDraw2DExecFn = Option<unsafe fn(rasterizer: *mut c_void, screen: u32, cmd: *const EeGeDraw2D) -> i32>;
-
-/// The primitives' vertex host (`GEVertexHost`, an `EeGeBmpHostFn`; spelled out for cbindgen).
-pub type EeGeDraw2DVertexHost =
-    Option<unsafe fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
-
-static EXEC: Mutex<EeGeDraw2DExecFn> = Mutex::new(None);
-static VERTEX_HOST: Mutex<Option<EeGeBmpHostFn>> = Mutex::new(None);
+static VERTEX_HOST: OnceLock<EeGeBmpHostFn> = OnceLock::new();
 /// `GERasterizer*` -> its `EeDx7Rasterizer*` (the DX7 rasterizers alive).
 static DIRECT: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
-/// The game's executor and the primitives' vertex host (`GEVertexHost`), set once by the C++ (`GERasterizer`'s
-/// constructor).
-pub fn ee_ge_draw2d_init(exec: EeGeDraw2DExecFn, vertex_host: EeGeDraw2DVertexHost) {
-    *EXEC.lock().unwrap_or_else(|e| e.into_inner()) = exec;
-    *VERTEX_HOST.lock().unwrap_or_else(|e| e.into_inner()) = vertex_host;
+/// All game rasterizers use the same vertex host. Replays leave it unset.
+#[cfg(not(test))]
+pub(super) fn set_vertex_host(host: EeGeBmpHostFn) {
+    let _ = VERTEX_HOST.set(host);
 }
 
 /// `rasterizer` (a `GERasterizer*`) draws through `dx7` (its `EeDx7Rasterizer*`); null `dx7` forgets it (the
@@ -91,17 +42,9 @@ pub fn ee_ge_draw2d_direct(rasterizer: *mut c_void, dx7: *mut c_void) {
     }
 }
 
-/// Whether the game's executor is set (never in a cargo test: the replays keep their hosts' draw ops).
+/// Whether the game has registered its 2D primitives.
 pub fn ready() -> bool {
-    EXEC.lock().unwrap_or_else(|e| e.into_inner()).is_some()
-}
-
-fn exec() -> EeGeDraw2DExecFn {
-    *EXEC.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn vertex_host() -> Option<EeGeBmpHostFn> {
-    *VERTEX_HOST.lock().unwrap_or_else(|e| e.into_inner())
+    VERTEX_HOST.get().is_some()
 }
 
 fn direct_of(rasterizer: usize) -> usize {
@@ -130,89 +73,94 @@ pub enum Cmd {
     Text { text: usize, surface: usize },
 }
 
-impl Cmd {
-    fn record(&self) -> EeGeDraw2D {
-        let zero = GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 };
-        let (kind, object, count, clip, surface) = match *self {
-            Cmd::Bitmap(o) => (EeGeDraw2DKind::Bitmap, o, 0, zero, 0),
-            Cmd::Rhombus(o) => (EeGeDraw2DKind::Rhombus, o, 0, zero, 0),
-            Cmd::Lines(o, n) => (EeGeDraw2DKind::Lines, o, n, zero, 0),
-            Cmd::TextClipped { text, clip, surface } => (EeGeDraw2DKind::TextClipped, text, 0, clip, surface),
-            Cmd::Text { text, surface } => (EeGeDraw2DKind::Text, text, 0, zero, surface),
-        };
-        EeGeDraw2D { kind, object: object as *mut c_void, count, clip, surface: surface as *mut c_void }
+/// Text backed by a font bitmap is drawn through its atlas. Only ordinary text needs a surface.
+#[derive(Debug, PartialEq, Eq)]
+enum ClippedTarget {
+    FontBitmap(usize),
+    Surface(usize),
+}
+
+fn clipped_target(bitmap: usize, surface: usize, secondary: impl FnOnce() -> usize) -> ClippedTarget {
+    if bitmap != 0 {
+        ClippedTarget::FontBitmap(bitmap)
+    } else if surface != 0 {
+        ClippedTarget::Surface(surface)
+    } else {
+        ClippedTarget::Surface(secondary())
     }
 }
 
-/// The DX7 rasterizer's own draw of a bitmap, rhombus or line command (`DX7Rasterizer::Draw`'s bodies).
+/// Draw one command immediately. Without a live backend the original host returns zero.
+pub fn draw(t: Target, cmd: &Cmd) -> i32 {
+    if !ready() {
+        return 0;
+    }
+    #[cfg(not(test))]
+    {
+        draw_direct(t, cmd)
+    }
+    #[cfg(test)]
+    {
+        let _ = (t, cmd);
+        unreachable!("a replay must use its own draw host")
+    }
+}
+
 #[cfg(not(test))]
-fn draw_direct(dx7: usize, screen: u32, cmd: &Cmd) -> Option<i32> {
-    use crate::dx7::draw_ffi::{ee_dx7r_draw_bitmap, ee_dx7r_draw_lines, ee_dx7r_draw_rhombus};
+fn draw_direct(t: Target, cmd: &Cmd) -> i32 {
+    use crate::dx7::draw_ffi::{
+        ee_dx7r_draw_bitmap, ee_dx7r_draw_lines, ee_dx7r_draw_rhombus, ee_dx7r_draw_text, ee_dx7r_draw_text_clipped,
+    };
     use crate::dx7::rastobj::EeDx7Rasterizer;
-    let r = dx7 as *mut EeDx7Rasterizer;
-    // SAFETY: a registered (live) DX7 rasterizer; the objects are live C++ GE objects (the caller's)
+    use crate::dx7::surfobj::ee_dx7sf_gx;
+    use crate::ge::smallobj::{ee_ge_font_bitmap, ee_ge_text_font};
+    let r = match cmd {
+        Cmd::Bitmap(_) | Cmd::Rhombus(_) | Cmd::Lines(_, _) => {
+            let dx7 = direct_of(t.rasterizer);
+            if dx7 == 0 {
+                return 0;
+            }
+            dx7 as *mut EeDx7Rasterizer
+        }
+        Cmd::Text { .. } | Cmd::TextClipped { .. } => core::ptr::null_mut(),
+    };
+    // SAFETY: the registered rasterizer and command objects live through this synchronous call.
+    // Bitmap and surface handles refer to counted objects. Text and rasterizer handles are plain.
     unsafe {
         match *cmd {
-            Cmd::Bitmap(b) => {
-                let rust: *mut EeGeBitmap = cppobj::counted(b);
-                Some(ee_dx7r_draw_bitmap(r, screen, rust.cast()))
+            Cmd::Bitmap(bitmap) => {
+                let rust: *mut EeGeBitmap = cppobj::counted(bitmap);
+                ee_dx7r_draw_bitmap(r, t.screen, rust.cast())
             }
-            Cmd::Rhombus(o) => Some(ee_dx7r_draw_rhombus(r, screen, o as *mut c_void)),
-            Cmd::Lines(o, n) => Some(ee_dx7r_draw_lines(r, screen, o as *mut c_void, n)),
-            Cmd::TextClipped { .. } | Cmd::Text { .. } => None,
+            Cmd::Rhombus(shape) => ee_dx7r_draw_rhombus(r, t.screen, shape as *mut c_void),
+            Cmd::Lines(lines, count) => ee_dx7r_draw_lines(r, t.screen, lines as *mut c_void, count),
+            Cmd::TextClipped { text, clip, surface } => {
+                let font = ee_ge_text_font(cppobj::plain(text));
+                let fb = ee_ge_font_bitmap(cppobj::counted(font as usize));
+                let text = text as *mut c_void;
+                let target = clipped_target(fb as usize, surface, || {
+                    (*crate::ge::rastobj::ee_ge_rast_screen(cppobj::plain(t.rasterizer), t.screen)).secondary_surface
+                        as usize
+                });
+                match target {
+                    ClippedTarget::FontBitmap(bitmap) => crate::ge::fbobj::ee_ge_fb_draw(
+                        cppobj::counted(bitmap),
+                        text,
+                        &clip,
+                        t.rasterizer as *mut c_void,
+                        0,
+                    ),
+                    ClippedTarget::Surface(surface) => {
+                        let gx = ee_dx7sf_gx(cppobj::counted(surface));
+                        ee_dx7r_draw_text_clipped(text, core::ptr::from_ref(&clip).cast(), gx)
+                    }
+                }
+            }
+            Cmd::Text { text, surface } => {
+                let gx = ee_dx7sf_gx(cppobj::counted(surface));
+                ee_dx7r_draw_text(text as *mut c_void, core::ptr::null(), gx)
+            }
         }
-    }
-}
-
-#[cfg(test)]
-fn draw_direct(_dx7: usize, _screen: u32, _cmd: &Cmd) -> Option<i32> {
-    None
-}
-
-/// Executes one command on the target: its draw's result (0 without the game's executor).
-pub fn draw(t: Target, cmd: &Cmd) -> i32 {
-    let dx7 = direct_of(t.rasterizer);
-    if dx7 != 0 {
-        if let Some(r) = draw_direct(dx7, t.screen, cmd) {
-            return r;
-        }
-    }
-    let record = cmd.record();
-    match exec() {
-        // SAFETY: the executor is the C++'s; the record lives for the call
-        Some(f) => unsafe { f(t.rasterizer as *mut c_void, t.screen, &record) },
-        None => 0,
-    }
-}
-
-/// Commands recorded on one target, executed in order by [`DrawList::flush`].
-#[derive(Debug)]
-pub struct DrawList {
-    pub target: Target,
-    cmds: Vec<Cmd>,
-}
-
-impl DrawList {
-    pub fn new(target: Target) -> DrawList {
-        DrawList { target, cmds: Vec::new() }
-    }
-
-    pub fn push(&mut self, cmd: Cmd) -> &mut Self {
-        self.cmds.push(cmd);
-        self
-    }
-
-    pub fn commands(&self) -> &[Cmd] {
-        &self.cmds
-    }
-
-    /// Draws the commands in order and empties the list -> the last draw's result (0 for none).
-    pub fn flush(&mut self) -> i32 {
-        let mut r = 0;
-        for cmd in self.cmds.drain(..) {
-            r = draw(self.target, &cmd);
-        }
-        r
     }
 }
 
@@ -228,7 +176,7 @@ pub struct Shape {
 
 impl Shape {
     fn make(make: impl FnOnce(EeGeBmpHostFn, *mut c_void) -> *mut EeGePrim, vertices: u32) -> Option<Shape> {
-        let host = vertex_host()?;
+        let host = *VERTEX_HOST.get()?;
         let mut cell = Box::new(core::ptr::null_mut::<EeGePrim>());
         let owner = core::ptr::from_mut(&mut *cell).cast::<c_void>();
         *cell = make(host, owner);
@@ -425,43 +373,36 @@ pub fn fill(t: Target, rect: GeRectangle, color: Color, opacity: f32) -> i32 {
     draw(t, &Cmd::Rhombus(r.handle()))
 }
 
-/// One line from `start` to `end` in a colour, opaque (`GELine l; l.SetStartPoint; l.SetEndPoint; l.SetColor;
-/// Draw(&l, 1)`) -> the draw's result.
-pub fn line(t: Target, start: Ge2DPoint, end: Ge2DPoint, color: Color) -> i32 {
-    let Some(mut l) = Shape::line() else { return 0 };
-    l.set_point(0, start).set_point(1, end).set_color(color);
-    draw(t, &Cmd::Lines(l.handle(), 1))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn without_the_executor_nothing_draws() {
+    fn without_a_renderer_every_command_is_a_noop() {
         assert!(!ready());
         assert!(Shape::rhombus().is_none());
-        let t = Target { rasterizer: 0x1000, screen: 0 };
-        assert_eq!(draw(t, &Cmd::Rhombus(0x2000)), 0);
-        let mut l = DrawList::new(t);
-        l.push(Cmd::Bitmap(1)).push(Cmd::Lines(2, 3));
-        assert_eq!(l.commands().len(), 2);
-        assert_eq!(l.flush(), 0);
-        assert!(l.commands().is_empty());
+        assert!(Shape::line().is_none());
+        let t = Target { rasterizer: 0x1000, screen: 1 };
+        let clip = GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
+        for cmd in [
+            Cmd::Rhombus(0x2000),
+            Cmd::Bitmap(1),
+            Cmd::Lines(2, 3),
+            Cmd::TextClipped { text: 7, clip, surface: 0 },
+            Cmd::TextClipped { text: 7, clip, surface: 11 },
+            Cmd::Text { text: 3, surface: 11 },
+        ] {
+            assert_eq!(draw(t, &cmd), 0, "{cmd:?}");
+        }
     }
 
     #[test]
-    fn records_name_the_kind_object_and_count() {
-        let clip = GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
-        let r = Cmd::TextClipped { text: 7, clip, surface: 0 }.record();
-        assert_eq!(r.kind, EeGeDraw2DKind::TextClipped);
-        assert_eq!(r.object as usize, 7);
-        assert_eq!(r.clip, clip);
-        assert!(r.surface.is_null());
-        let r = Cmd::Lines(9, 5).record();
-        assert_eq!((r.kind, r.object as usize, r.count), (EeGeDraw2DKind::Lines, 9, 5));
-        let r = Cmd::Text { text: 3, surface: 11 }.record();
-        assert_eq!((r.kind, r.surface as usize), (EeGeDraw2DKind::Text, 11));
+    fn clipped_text_uses_the_font_bitmap_then_the_requested_surface_then_the_screen() {
+        let unused = || panic!("unexpected screen lookup");
+        assert_eq!(clipped_target(5, 7, unused), ClippedTarget::FontBitmap(5));
+        assert_eq!(clipped_target(5, 0, unused), ClippedTarget::FontBitmap(5));
+        assert_eq!(clipped_target(0, 7, unused), ClippedTarget::Surface(7));
+        assert_eq!(clipped_target(0, 0, || 9), ClippedTarget::Surface(9));
     }
 
     #[test]

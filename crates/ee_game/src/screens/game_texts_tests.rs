@@ -183,8 +183,9 @@ fn the_rest() {
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LOAD, 0, b"civ"), Some(4));
     assert_eq!(f.calls(), "pdcs_name_reset()\npdcs_upgrades_clear()\npdcs_load(\"civ\")");
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_DSU_LABEL, 3, b"x");
-    assert_eq!(f.calls(), "debug_sound_label(3)");
+    // Debug sound writes its own value label directly.
+    assert_eq!(put(&mut f, FORM, 0x82, 3, b"x"), None);
+    assert_eq!(f.calls(), "");
     let mut f = Fake::default();
     f.answer("ll_check_load", &[1]);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LE_OPEN_HEADER, 4, b"a\0b"), Some(3));

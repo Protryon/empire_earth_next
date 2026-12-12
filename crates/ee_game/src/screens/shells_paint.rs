@@ -11,13 +11,13 @@ use core::ffi::CStr;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
+use crate::screens::editor_elevation::ElevationTool;
 use crate::screens::shells::*;
-use crate::screens::shells_tech::EE_SCREENS_SH_FORM_CHECKED;
 use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
 
-/// `EEUIFSEPaintElevation` (a control; args: the scroll action, unused).
+/// `EEUIFSEPaintElevation` (a control; args: the scroll action).
 pub const EE_SCREENS_SK_PAINT_ELEVATION: u32 = 0x60;
-/// `EEUIFSETerrainPaint` (a control; args: the scroll action, unused, the terrain tab).
+/// `EEUIFSETerrainPaint` (a control; args: the scroll action, the terrain tab).
 pub const EE_SCREENS_SK_TERRAIN_PAINT: u32 = 0x61;
 
 /// `mIsCentered` / `SetIsCentered(a)`.
@@ -66,18 +66,11 @@ pub const EE_SCREENS_SH_BRUSH_HIGHLIGHT: u32 = 0x8f;
 pub const EE_SCREENS_SH_BRUSH_GROUP_SIZE: u32 = 0x90;
 /// -> whether the Space key is held (`GetEntity`'s result 0 and its value above 0).
 pub const EE_SCREENS_SH_SPACE: u32 = 0x91;
-/// -> the form's slider of id `a`: its `GetMaxRange()` << 32 | `GetCurrentRangeValue()` (both `long`s).
-pub const EE_SCREENS_SH_SLIDER_OF: u32 = 0x92;
 /// -> the terrain tab `a`'s Rust (`EEUIFSETerrain::mRust`: made after its paint area).
 pub const EE_SCREENS_SH_TERRAIN_RUST: u32 = 0x93;
 
 /// `kSEAPaintElevation` (ee/EESEAPaint.h).
 const PAINT_ELEVATION: i64 = 1;
-/// `kSEElevationRaiseButton`, `kSEElevationLowerButton`, `kSEElevationElevationSlider`, `kSEElevationStrengthSlider`.
-const RAISE_BUTTON: i64 = 0x96;
-const LOWER_BUTTON: i64 = 0x97;
-const ELEVATION_SLIDER: i64 = 0x9d;
-const STRENGTH_SLIDER: i64 = 0xa2;
 /// `kSEPELevelHeight` (0x445618) and the scales (the unit's float literals).
 const LEVEL_HEIGHT: f32 = 0.204_124_14;
 const RAISE_SCALE: f32 = 4.898_979_7;
@@ -114,7 +107,7 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
             brush: Cell::new(0),
             level: Cell::new(0),
         }),
-        EE_SCREENS_SK_TERRAIN_PAINT => Box::new(TerrainPaint { paint: paint(true), tab: arg(2) }),
+        EE_SCREENS_SK_TERRAIN_PAINT => Box::new(TerrainPaint { paint: paint(true), tab: arg(1) }),
         _ => return crate::screens::shells_saved::make(kind, args),
     })
 }
@@ -353,27 +346,21 @@ struct Elevation {
 }
 
 impl Elevation {
-    fn checked(c: &Ctx, id: i64) -> bool {
-        c.call(EE_SCREENS_SH_FORM_CHECKED, id, 0) != 0
-    }
     fn tile_height(&self, c: &Ctx) -> f32 {
         let (x, y) = self.tile.get();
         let mut f = [0.0f32; 4];
         c.host.call(c.ctl, EE_SCREENS_SH_MAP_TILE, i64::from(x), i64::from(y), &mut f);
         f[0]
     }
-    fn slider(c: &Ctx, id: i64) -> (i32, i32) {
-        let s = c.call(EE_SCREENS_SH_SLIDER_OF, id, 0);
-        ((s >> 32) as i32, s as i32)
-    }
     /// `CreatePaintAction`.
     fn create(&self, c: &Ctx) -> i64 {
         let space = c.call(EE_SCREENS_SH_SPACE, 0, 0) != 0;
+        let (tool, selected_level) = c.host.elevation_paint();
         let mut level: i8 = 0;
         if c.buttons() & RIGHT_DOWN != 0 {
-            if Self::checked(c, RAISE_BUTTON) {
+            if tool == ElevationTool::Hills {
                 level = floor_char(self.tile_height(c) * RAISE_SCALE + 0.00001);
-            } else if Self::checked(c, LOWER_BUTTON) {
+            } else if tool == ElevationTool::Cliffs {
                 level = floor_char(self.tile_height(c) * LOWER_SCALE + 0.00001);
             }
         } else if space {
@@ -381,12 +368,8 @@ impl Elevation {
             let (_, t) = c.floats(EE_SCREENS_SH_PICK, 1, m);
             let (_, half) = c.floats(EE_SCREENS_SH_MAP_HALF, 0, [0.0; 4]);
             level = floor_char(t[2] / (half[0] * 0.5) + 0.00001);
-        } else if Self::checked(c, RAISE_BUTTON) {
-            let (max, value) = Self::slider(c, ELEVATION_SLIDER);
-            level = max.wrapping_sub(value).wrapping_sub(0x18) as i8;
         } else {
-            let (max, value) = Self::slider(c, STRENGTH_SLIDER);
-            level = cvtt(max.wrapping_sub(value) as f32 - 6.0) as i8;
+            level = selected_level;
         }
         let action = c.call(EE_SCREENS_SH_PAINT_NEW, PAINT_ELEVATION, i64::from(level));
         self.paint.centered.set(false);
@@ -434,10 +417,11 @@ impl Elevation {
         let t = line.intersects_plane(&plane).unwrap_or(0.0);
         let point = line.point_at(t);
         let t = f32::from(self.level.get()) * LEVEL_HEIGHT + point.z - plane.point.z;
-        let (new, check, old) = if Self::checked(c, RAISE_BUTTON) {
+        let (tool, _) = c.host.elevation_paint();
+        let (new, check, old) = if tool == ElevationTool::Hills {
             let new = um::floor(t * RAISE_SCALE + 0.00001) as f32 as i32;
             (new, new, um::floor(self.tile_height(c) * RAISE_SCALE + 0.00001) as f32 as i32)
-        } else if Self::checked(c, LOWER_BUTTON) {
+        } else if tool == ElevationTool::Cliffs {
             let new = um::floor(t * LOWER_SCALE + 0.00001) as f32 as i32;
             (new, new.wrapping_mul(4), um::floor(self.tile_height(c) * LOWER_SCALE + 0.00001) as f32 as i32)
         } else {

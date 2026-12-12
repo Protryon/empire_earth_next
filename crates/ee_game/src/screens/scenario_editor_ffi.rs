@@ -7,6 +7,13 @@ use crate::screens::scenario_editor::SeHost;
 struct Editor<'a>(&'a mut Form);
 
 impl SeHost for Editor<'_> {
+    fn select_elevation_tool(&mut self) {
+        let id = self.call(crate::screens::scenario_editor::EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
+        if let Some(tool) = crate::screens::editor_elevation::ElevationTool::from_radio(id) {
+            crate::screens::editor_form_ffi::update_model(self.0 .0 as usize, |m| m.elevation.select(tool));
+        }
+    }
+
     // (the toolkit's ops and the texts answered in Rust: editor_direct.rs)
     fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
         if let Some(r) = crate::screens::editor_direct::se(self.0 .0, self.0 .1, op, a, b) {
@@ -40,11 +47,5 @@ impl SeHost for Editor<'_> {
 
 /// One of the editor's events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
-    if event == crate::screens::scenario_editor::EE_SCREENS_SE_ELEVATION_TOOL {
-        let id = Editor(host).call(crate::screens::scenario_editor::EE_SCREENS_SE_OP_ENTITY_ID, 0, 0);
-        if let Some(tool) = crate::screens::editor_elevation::ElevationTool::from_radio(id) {
-            crate::screens::editor_form_ffi::update_model(host.0 as usize, |m| m.elevation.tool = tool);
-        }
-    }
     crate::screens::scenario_editor::dispatch(&mut Editor(host), event)
 }

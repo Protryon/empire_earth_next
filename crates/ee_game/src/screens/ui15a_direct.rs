@@ -1035,9 +1035,9 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_BRUSH_SIZE, EE_SCREENS_SH_COPY_FIRST_TO_ALL,
-            EE_SCREENS_SH_OBJECT_STORE, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
-            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_STORE,
+            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
+            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{
             EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
@@ -1079,11 +1079,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                 se_unit_call(EE_SCREENS_SEUN_SELECT, 0, core::ptr::null_mut());
                 0
             }
-            EE_SCREENS_SH_ENTER_KEY => {
-                // SAFETY: UIControl::Key(EeUiKey::Enter) is a live ISEntity*
-                let key = { *ee_ui::lle_control::ee_ui_key_slot(ee_ui::lle_control::EeUiKey::Enter) };
-                (ee_input_entity_value(key.cast()) != 0) as i64
-            }
+            EE_SCREENS_SH_ENTER_KEY => (ee_base::input::bindings::UiKey::Enter.value() != 0) as i64,
             EE_SCREENS_SH_DELETE_UNIT => {
                 sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
                 0
@@ -1201,12 +1197,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
                 se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
-                0
-            }
-            EE_SCREENS_SH_BRUSH_SIZE => {
-                if let Some(form) = direct::with_fields(ctl, |f| f.mForm) {
-                    editor_form_ffi::update_model(form as usize, |model| model.brush.size = b as u32);
-                }
                 0
             }
             _ => return None,
@@ -3100,48 +3090,6 @@ pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
     direct::manager_call_f(mgr, M::UpdateMouse, 0, 0, 0, &mut f) as i64
 }
 
-/// `UMG(manager)->RegisterControlEventCallback(EECreateGameEvent)`.
-pub(crate) fn um_register_game_event(manager: usize) {
-    extern "C" fn cb(form: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterControlCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
-/// `UMG(manager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent)`.
-pub(crate) fn um_register_wns_event(manager: usize) {
-    extern "C" fn cb(_form: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterControlCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
-/// `UMG(manager)->RegisterFormEventCallback(EECreateFormEvent)`.
-pub(crate) fn um_register_form_event(manager: usize) {
-    extern "C" fn cb(_manager: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterFormCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
 /// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
 pub(crate) fn um_load_database(manager: usize) {
     let mut empty = EeUStringObj::blank();
@@ -3152,59 +3100,6 @@ pub(crate) fn um_load_database(manager: usize) {
         sys::ee_ui_manager_load_database(ptr::<c_void>(manager as usize), path, core::ptr::from_ref(&empty).cast());
         empty.free();
     }
-}
-
-/// `UIControlsTable::AddControlLike(...)`.
-pub(crate) fn um_add_like(manager: usize, control: usize) -> i64 {
-    // SAFETY: live EeScreensManagerControl
-    let c = unsafe { &*(control as *const crate::screens::ui_manager::EeScreensManagerControl) };
-    let like = ee_ui::tableobj::EeUiTableLike {
-        template_id: c.template_id as i32,
-        id: c.id as i32,
-        form_index: c.form_index as i32,
-        group: c.group as u32,
-        left: c.left,
-        right: c.right,
-        top: c.top,
-        bottom: c.bottom,
-        string_table_begin: c.string_begin as i32,
-        string_table_end: c.string_end as i32,
-        help_string_id: c.help as u32,
-    };
-    // SAFETY: static UIControlsTable dispatcher
-    unsafe {
-        ee_ui::tableobj::ee_ui_controls_tables(
-            ee_ui::tableobj::EeUiTablesCall::AddControlLike,
-            manager as isize,
-            (core::ptr::from_ref(&like)) as isize,
-            None,
-            core::ptr::null_mut(),
-        ) as i32 as i64
-    }
-}
-
-/// `UIControlsTable::MoveControlsHorizontally(...)`.
-pub(crate) fn um_move(moves: usize) -> i64 {
-    // SAFETY: live EeScreensManagerMove
-    let m = unsafe { &*(moves as *const crate::screens::ui_manager::EeScreensManagerMove) };
-    let packed = (m.first as u32 as u64) | ((m.last as u32 as u64) << 32);
-    let mut f = [m.left_delta, m.right_delta, 0.0, 0.0];
-    // SAFETY: static UIControlsTable dispatcher
-    unsafe {
-        ee_ui::tableobj::ee_ui_controls_tables(
-            ee_ui::tableobj::EeUiTablesCall::MoveControlsHorizontally,
-            m.form as i32 as isize,
-            packed as isize,
-            None,
-            f.as_mut_ptr(),
-        ) as i32 as i64
-    }
-}
-
-/// `UMG(manager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(event)`.
-pub(crate) fn um_save_form_set_activate(manager: usize, event: usize) {
-    let form = direct::form_by_id(manager as Cpp, crate::screens::ui_ids::EEFormID::kFormSaveGame as u32);
-    direct::form_call(form, ee_ui::formobj::EeUiFormCall::SetEvent, 14, event as isize);
 }
 
 /// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.

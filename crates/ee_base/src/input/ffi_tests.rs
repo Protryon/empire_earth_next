@@ -33,7 +33,7 @@ fn system_keyboard_and_mouse_through_the_c_abi() {
         ee_input_mouse_resume(m);
         ee_input_handle_event(super::super::event::MOUSE_DOWN, 0, 0, 0, 1, 0.0);
         ee_input_mouse_refresh(m, 10);
-        assert!(ee_input_entity_just_pressed(left) && ee_input_entity_index(left) == 3);
+        assert!(ee_input_entity_just_pressed(left) && key_index(left.addr()).0 == 3);
         assert_eq!(entity_name(None, left.addr()).unwrap(), b"Left button");
     }
 

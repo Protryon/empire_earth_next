@@ -73,7 +73,7 @@ pub fn terrain_tab(g: usize) -> Option<Arc<TerrainTab>> {
 }
 
 /// `CreateTabGroup`: the tab `tab`'s group, its controls made on `form` from the control index `*index` (advanced);
-/// `scroll` and `brushes` the form's edge scroll and brush group (the elevation and terrain tabs'), `players` its
+/// `scroll` the form's edge scroll (the elevation and terrain tabs'), `players` its
 /// player combo box (the unit and player tabs'), `parts` the unit tab's C++ shell.
 ///
 /// # Safety
@@ -82,7 +82,6 @@ pub unsafe fn ee_screens_segr_new(
     tab: u32,
     form: *mut c_void,
     scroll: *mut c_void,
-    brushes: *mut c_void,
     players: *mut c_void,
     parts: *mut c_void,
     index: *mut u32,
@@ -98,8 +97,8 @@ pub unsafe fn ee_screens_segr_new(
     let obj = unsafe {
         match tab {
             TAB_MAP => TabObj::Map(ee_screens_semp_new(shell, form, &mut *index)),
-            TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, scroll, brushes, &mut *index)),
-            TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(shell, form, scroll, brushes, index)),
+            TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, scroll, &mut *index)),
+            TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(shell, form, scroll, index)),
             TAB_UNITS => TabObj::Raw(ee_screens_seun_new(parts, form, players, index) as usize),
             TAB_TRIGGERS => TabObj::Raw(ee_screens_sets_new(form, index) as usize),
             TAB_PLAYERS => TabObj::Raw(ee_screens_sepl_new(form, players, index) as usize),

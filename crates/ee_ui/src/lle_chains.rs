@@ -231,7 +231,7 @@ ops! {
     /// `a->RelayoutBackground()` (the form's background).
     form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
-    form_hot_key_fire => |o, a, b, f| bl(hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::FireEvents, 0, 0));
+    form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
     /// `this->DrawStrectchedBackground(rect f, rect f + 4)` (o the record).
     bg_stretched => |o, a, b, f| crate::bgobj::ee_ui_bg_call(o as *mut EeUiBackgroundFields, crate::bgobj::EeUiBgCall::BitmapStretched, 0, 0, f.as_mut_ptr()) as i32 as isize;
     /// `l->CheckScrollBar()` (o the label).
@@ -300,10 +300,8 @@ ops! {
     tbl_form_designed_height => |o, a, b, f| ul(form_call(p(a), F::DesignedHeight, 0, 0));
     /// `TF->GetUseGDIForText()`.
     tbl_form_gdi => |o, a, b, f| bl(form_call(p(a), F::UseGdiForText, 0, 0));
-    /// `TF->ReserveControlIndex(b)`.
-    tbl_reserve_index => |o, a, b, f| form_call(p(a), F::ReserveControlIndex, ul(b), 0) * 0;
     /// `TF->GetManager()->CreateControlEvent(TF, b)`.
-    tbl_event_new => |o, a, b, f| mgr_call(mgr(p(a)), M::CreateControlEvent, a, ul(b), 0);
+    tbl_event_new => |o, a, b, f| (crate::lle_hosts::hooks().create_control_event)(b as u32) as isize;
     /// `TF->GetControl(b)`.
     tbl_form_control => |o, a, b, f| form_call(p(a), F::Control, ul(b), 0);
     // ---- the form's (o the form, a the control, group or background)
@@ -357,7 +355,7 @@ ops! {
     /// `theForm->GetManager()->StopMusic()`.
     form_music_stop => |o, a, b, f| mgr_call(mgr(o), M::StopMusic, 0, 0, 0) * 0;
     /// `theForm->GetManager()->CreateFormEvent(a)`.
-    form_create_form_event => |o, a, b, f| mgr_call(mgr(o), M::CreateFormEvent, ul(a), 0, 0);
+    form_create_form_event => |o, a, b, f| (crate::lle_hosts::hooks().create_form_event)(a as u32) as isize;
     // ---- the entity groups' (a the entity, a control)
     /// `ctl->GetDisplayMode() == kDisplayModeShown`.
     group_shown => |o, a, b, f| (ctl(p(a), |r| r.mDisplayMode) == crate::ids::UIDisplayMode::kDisplayModeShown as u32) as isize;
@@ -392,7 +390,7 @@ ops! {
     mgr_form_clear_clips => |o, a, b, f| form_call(p(a), F::ClearAllClipRectangles, 0, 0) * 0;
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
-    // ---- the labels', lists', edit boxes' and graphs' (o the control)
+    // ---- the labels', lists' and edit boxes' (o the control)
     /// `l->GetForm()->RedrawIntersectControls(rect f)`.
     label_redraw_intersect => |o, a, b, f| form_f(form_of(o), F::RedrawIntersectControls, 0, 0, f) * 0;
     /// `l->SetBgRectangle(rect f)`.
@@ -533,29 +531,13 @@ fn table_call(t: Cpp, call: crate::tableobj::EeUiTableCall, a: isize, b: isize) 
     // SAFETY: a live table
     unsafe { crate::tableobj::ee_ui_controls_table_call(&o, call, a, b, core::ptr::null_mut()) }
 }
-/// `UIControlsTable::GetUIControlsTable(index)`.
-fn table_at(index: isize) -> isize {
-    // SAFETY: the static array's lookup (no host, no floats)
-    unsafe {
-        crate::tableobj::ee_ui_controls_tables(
-            crate::tableobj::EeUiTablesCall::At,
-            index,
-            0,
-            None,
-            core::ptr::null_mut(),
-        )
-    }
-}
+use crate::tableobj::table_at;
 
 // ---- the hot keys (a `UIHotKey*`: its Arc<EeUiHotKey> found by direct.rs)
 
 /// The Rust `EeUiHotKey` of `k`, passed to `g`.
 fn hot_key<R: Default>(k: Cpp, g: impl FnOnce(&crate::hotkeyobj::EeUiHotKey) -> R) -> R {
     direct::hotkey(k).map_or_else(R::default, |hk| g(&hk))
-}
-/// One of the hot key `k`'s methods.
-pub(crate) fn hot_key_call(k: Cpp, call: crate::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) -> isize {
-    direct::hotkey_call(k, call, a, b)
 }
 
 // ---- UIControl's virtuals that only toolkit classes overrode (LLE/UI round 3): the override of the control's kind
@@ -795,7 +777,7 @@ ops! {
     /// `a->mAlwaysFire = b != 0`.
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `a->SetKey(b)`.
-    form_hot_key_set_key => |o, a, b, f| hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::SetKey, ul(b), 0) * 0;
+    form_hot_key_set_key => |o, a, b, f| { hot_key(p(a), |k| k.set_key(b as u32)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).
     group_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     // a control's scroll bar (a the bar)
@@ -845,7 +827,7 @@ pub(crate) fn form_hot_key_set_modifier(
     _d: isize,
     _f: &mut [f32],
 ) -> isize {
-    hot_key_call(p(a), crate::hotkeyobj::EeUiHotKeyCall::SetModifier, ul(b), c as u8 as isize);
+    hot_key(p(a), |k| k.set_modifier(b as u32, c as u8 as usize));
     0
 }
 /// `t->SetFgColor(table->GetTextForeground())` (o the table, a the text): SetupGEText's colour.
@@ -881,7 +863,6 @@ pub(crate) fn table_add_event(t: usize, id: u32, kind: u32) {
 // manager's LoadDatabase and RemoveDatabase, the controls table's fonts)
 
 use crate::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
-use crate::tableobj::{ee_ui_controls_tables, EeUiTablesCall};
 
 /// `UIFontTable::Create(*file, m)`.
 ///
@@ -922,16 +903,7 @@ pub(crate) fn db_create_backgrounds(m: usize) {
 /// # Safety
 /// As [`db_fonts`].
 pub(crate) unsafe fn db_controls(file: usize, m: usize) {
-    // SAFETY: the contract
-    unsafe {
-        ee_ui_controls_tables(
-            EeUiTablesCall::Create,
-            file as isize,
-            m as isize,
-            Some(crate::lle_table::ee_ui_table_host),
-            core::ptr::null_mut(),
-        )
-    };
+    crate::tableobj::create(file as isize, m as isize, Some(crate::lle_table::ee_ui_table_host));
 }
 /// `UIEvent::CreateControlEvents(*file)`.
 ///
@@ -968,35 +940,12 @@ pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
 /// # Safety
 /// As [`db_backgrounds`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
-    use crate::lle_cpp::{Cpp as _, EeUiShimU8Out, EeUiShimULongOut, Ffi};
-    struct File(usize, crate::hotkey_db::DbHotKey);
-    impl crate::hotkeyobj::HotKeyFile for File {
-        fn open(&mut self) {
-            Ffi.file_open(self.0)
-        }
-        fn read_count(&mut self, count: &mut u32) -> i32 {
-            Ffi.file_read_count(self.0, EeUiShimULongOut::of(count))
-        }
-        fn read_record(&mut self, record: &mut crate::hotkey::DbHotKey) -> i32 {
-            // A short read preserves the previous record's remaining bytes.
-            let len = core::mem::size_of_val(&self.1) as u32;
-            let result = Ffi.file_read(self.0, EeUiShimU8Out(core::ptr::from_mut(&mut self.1).cast()), len);
-            *record = (&self.1).into();
-            result
-        }
-        fn close(&mut self) {
-            Ffi.file_close(self.0)
-        }
-    }
-    crate::hotkeyobj::create_all(
-        &mut File(file, crate::hotkey_db::DbHotKey::zeroed()),
-        crate::lle_hosts::ee_ui_hotkey_host,
-    );
+    let mut file = ee_base::fs::CppFile(file as Cpp);
+    crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
-    // SAFETY: no host, no floats
-    unsafe { ee_ui_controls_tables(EeUiTablesCall::DeleteAll, 0, 0, None, core::ptr::null_mut()) };
+    crate::tableobj::delete_all();
 }
 /// `UIBackgroundTable::DeleteAll()`.
 pub(crate) fn db_remove_backgrounds() {
@@ -1111,14 +1060,6 @@ fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v
     // SAFETY: a live combo box
     unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-/// One of `UIGraph`'s methods (`a`, `b`, `c` and the floats `v`).
-fn graph(g: Cpp, call: crate::graphobj::EeUiGraphCall, a: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::graphobj::EeUiGraph>(Kind::Graph, g) else {
-        return 0;
-    };
-    // SAFETY: a live graph
-    unsafe { crate::graphobj::ee_ui_graph_call(&o, call, a, 0, 0, v.as_mut_ptr()) }
-}
 
 use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
@@ -1166,10 +1107,6 @@ setters! {
     tbl_set_list_focused_rect => |a, c, d, f| list(p(a), Ls::SetFocusedRectColor, 0, 0, rgb(f));
     /// `SetScrollBarBgOpacity(f[0])`.
     tbl_set_list_scroll_opacity => |a, c, d, f| list(p(a), Ls::SetScrollBarBgOpacity, 0, 0, one(f));
-    /// `SetFont(c)` (a graph).
-    tbl_set_graph_font => |a, c, d, f| graph(p(a), crate::graphobj::EeUiGraphCall::SetFont, c, [0.0; 4]);
-    /// `SetFontColor(GEColor(f))`.
-    tbl_set_graph_font_color => |a, c, d, f| graph(p(a), crate::graphobj::EeUiGraphCall::SetFontColor, 0, rgb(f));
     /// `SetUpUncheckedBitmap(c)` (a radio button).
     tbl_set_radio_up_unchecked => |a, c, d, f| button(p(a), Bt::RadioSetUpUnchecked, c, 0, [0.0; 4]);
     /// `SetRange(c, d)` (a scroll bar).
@@ -1437,8 +1374,7 @@ pub(crate) fn radio_set_up_checked(control: usize, bitmap: usize) {
     button(control as Cpp, Bt::RadioSetUpChecked, bitmap as isize, 0, [0.0; 4]);
 }
 
-// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's, edit box's and
-// graph's text calls
+// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's and edit box's text calls
 
 /// The text of the label `l` (`GetGEText()`).
 fn label_text_of(l: Cpp) -> isize {
@@ -1462,13 +1398,7 @@ ops! {
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
     /// `static_cast<UIStatusBar*>(a)->GetGEText()`.
     tbl_text_status => |o, a, b, f| status(p(a), St::Text, 0, 0, [0.0; 4]);
-    /// `*(GEColor*)f = a->GetFgColor()` (a graph's text).
-    graph_text_fg_color => |o, a, b, f| {
-        let text = *(a as *const *mut ee_render::ge::smallobj::EeGeText);
-        let c = core::slice::from_raw_parts(ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
-        put(f, c);
-        0
-    };
+
 }
 
 /// `label->GetGEText()` (lle_combo.rs).

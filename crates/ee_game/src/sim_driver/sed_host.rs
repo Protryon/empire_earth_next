@@ -344,10 +344,6 @@ mod screens_sys {
             p as *mut c_void
         ))
     }
-    pub fn ee_screens_sets_control(tab: usize, what: u32, a: u32) -> usize {
-        let _ = (tab, what, a);
-        fwd_unsafe!(crate::screens::editor_tscreen_ffi::ee_screens_sets_control(tab as *const _, what, a) as usize)
-    }
     pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: Option<&mut i32>, has: Option<&mut bool>) -> usize {
         let _ = (tab, k, &selection, &has);
         fwd_unsafe!({
@@ -491,7 +487,15 @@ mod screens_sys {
     }
     pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
         let _ = tool;
-        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.tool = tool))
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
+    }
+    pub(crate) fn set_elevation(tool: crate::screens::editor_elevation::ElevationTool, value: i32) {
+        let _ = (tool, value);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
+    }
+    pub(crate) fn select_brush(size: u32) {
+        let _ = size;
+        fwd!(crate::screens::editor_form_ffi::update_brush(|brush| brush.size = size))
     }
     pub(crate) fn brush_highlight(at: [f32; 2], centered: bool) {
         let _ = (at, centered);
@@ -1027,6 +1031,27 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn elevation_row(word: &str) -> Option<crate::screens::editor_elevation::ElevationRow> {
+    use crate::screens::editor_elevation::ElevationRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().elevation_start?;
+    match word.strip_prefix('%') {
+        Some(n) => ElevationRow::at(first, strtoul_0(n)),
+        None => ElevationRow::from_id(strtoul_0(word)),
+    }
+}
+
+/// Resolve script references to the logical brush rows without a toolkit handle.
+pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::BrushRow> {
+    use crate::screens::editor_brush::BrushRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().brush_start?;
+    match word.strip_prefix('%') {
+        Some(n) => BrushRow::at(first, strtoul_0(n)),
+        None => BrushRow::from_id(strtoul_0(word)),
+    }
 }
 
 /// An editor control by its id (decimal or 0x), or "%N": the form's control N (ids repeat on the trigger screens).

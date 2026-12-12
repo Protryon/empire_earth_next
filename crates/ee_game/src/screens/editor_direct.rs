@@ -523,13 +523,6 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
             }
             0
         }
-        EE_SCREENS_SE_OP_RANGE => {
-            direct::slider_call(by_id(a), EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as u32
-        }
-        EE_SCREENS_SE_OP_LABEL_NUMBER => {
-            label_set_long(by_id(a), b as i32 as i32);
-            0
-        }
         EE_SCREENS_SE_OP_EDIT_LINES => direct::edit_call(entity, EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32,
         _ => return None,
     })
@@ -835,18 +828,6 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         )
         .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
         .unwrap_or(0),
-        EE_SCREENS_SETS_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
-            Some((0, f)) => f[0].to_bits() as i32,
-            _ => -1,
-        },
-        EE_SCREENS_SETS_OP_LIST_COUNT => {
-            direct::list_op(c, EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
-        }
-        EE_SCREENS_SETS_OP_LIST_SELECT => {
-            let (line, b, d) = (i[0] as u32 as isize, (i[1] != 0) as isize, (i[2] != 0) as isize);
-            direct::list_op(c, EeUiOp::ListChangeSelection, line, b, d);
-            0
-        }
         EE_SCREENS_SETS_OP_GROUP => {
             group_enable(c, i[0], i[1] != 0);
             0

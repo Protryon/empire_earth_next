@@ -115,32 +115,12 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
-        if let Some(detail) = mailbox(|m| m.hud.bar(control)) {
-            return Some(detail);
-        }
-        // A visible bar before its first write (including when returning to a previously covered HUD).
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
-            return None;
-        }
-        let mut detail = read_bar(ctl);
-        mailbox(|m| m.hud.bar_visuals(control, &mut detail));
-        Some(detail)
+        // Fill sets the range and current value before showing any bar, including garrisons.
+        mailbox(|m| m.hud.bar(control))
     }
 
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
-        if super::super::hud_model::command_slot(hud::FORM_MAIN_GAME, control).is_none() {
-            return hud::CommandFace::default();
-        }
-        if let Some(face) = mailbox(|m| m.hud.command(control)) {
-            return face;
-        }
-        // A new selection can be visible before CopyData has run on its commands.
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return hud::CommandFace::default();
-        }
-        crate::screens::uit_direct::hud_status_button_state(ctl).into()
+        mailbox(|m| m.hud.command(control).unwrap_or_default())
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
@@ -164,11 +144,7 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return 0;
-        }
-        direct::with_fields(ctl, |f| f.mStringTableID).unwrap_or(0)
+        mailbox(|m| m.hud.help_ids.get(&control).copied().unwrap_or_default())
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -246,8 +222,12 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
         hud::Action::Command { control, right_button, shift } => {
-            let ctl = direct::control(form, control);
-            crate::screens::status_button::dispatch_live_click(form, ctl, right_button, shift);
+            let Some((target, mut last)) = mailbox(|m| m.hud.command_input(control)) else { return };
+            let previous = last;
+            crate::screens::status_button::dispatch_live_click(form, target, &mut last, right_button, shift);
+            if last != previous {
+                mailbox(|m| m.hud.command_refused(control, last));
+            }
         }
         hud::Action::SelectIdle { unit, shift } => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
@@ -324,12 +304,11 @@ pub(super) fn run_in_game_action(form: Cpp, action: InGameAction) {
         InGameAction::Diplomacy(act) => match act {
             // the box set on the screen's model, which fires the event its open hung on the check or uncheck
             diplomacy::Action::ToggleCheckbox { control, checked } => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+                crate::screens::diplomacy_ffi::set_checked(control, checked);
             }
             // the clicked button is the event's entity (its index, the model's)
             diplomacy::Action::TributeClick { control, event } => {
-                super::super::with_nav_model(super::super::FORM_DIPLOMACY, |m| m.set_entity(control));
+                diplomacy::with_model(|m| m.set_entity(control));
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }

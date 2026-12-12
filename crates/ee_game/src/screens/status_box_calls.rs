@@ -18,7 +18,7 @@ pub(crate) fn written_bar(op: u32, slot: i64) -> Option<u32> {
     }
 }
 
-fn bar_control_index(box_ctl: i64) -> Option<u32> {
+pub(crate) fn bar_control_index(box_ctl: i64) -> Option<u32> {
     match box_ctl {
         EE_SCREENS_BOX_CTL_LEFT_BAR => Some(30),
         EE_SCREENS_BOX_CTL_MIDDLE_BAR => Some(31),

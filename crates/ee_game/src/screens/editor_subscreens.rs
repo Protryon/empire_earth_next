@@ -226,11 +226,6 @@ impl ConditionScreen {
         self.with_cx(h, entry, |c| self.types.call(c, self.ty.get(), slot));
     }
 
-    /// `GetNames`: the user conditions' names into the vector `names`.
-    pub fn names<H: SeplHost + ?Sized>(&self, h: &mut H, names: usize) {
-        self.cx(h, None).get_names(names);
-    }
-
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
     pub fn call<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, what: u32, sel: i32) {
         if let Some((op, k)) = list_op(what, sel.wrapping_add(1)) {
@@ -433,11 +428,6 @@ impl EffectScreen {
 
     fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, slot: u32, entry: Entry) {
         self.with_fx(h, entry, me, |c| self.types.call(c, self.ty.get(), slot));
-    }
-
-    /// `GetNames`: the user effects' names into the vector `names`.
-    pub fn names<H: SeplHost + ?Sized>(&self, h: &mut H, names: usize) {
-        self.fx(h, None, 0).get_names(names);
     }
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`); `me`

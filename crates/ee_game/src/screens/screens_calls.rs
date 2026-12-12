@@ -1,5 +1,5 @@
 //! The game screens' host calls that were the original's dispatcher chain under `ee_screenscpp_call`
-//! (`UI Events/EEScreens.cpp`: `EEScreensHotKeyCall`, `_ChatCall`, `_MainGameCall`, `_CameraCall`, `_DiplomacyCall`,
+//! (`UI Events/EEScreens.cpp`: `EEScreensHotKeyCall`, `_ChatCall`, `_MainGameCall`, `_CameraCall`,
 //! `_PostGameCall`, `_SplashCall`, `_CivChoiceCall`, `_DebugSoundCall`, and the root's
 //! multi-statement cases) in Rust over one-statement C++ shims (UI lane round 9; the shims are `ee_screenscpp_sc_*`
 //! in `EEScreens.cpp`). `game_calls_more.rs` asks [`call`] for the ops it does not have.
@@ -12,7 +12,6 @@ use crate::screens::camera::{
 use crate::screens::chat::{EE_SCREENS_GAME_CL_UNPAUSE, EE_SCREENS_OP_CH_MOUSE_INSIDE};
 use crate::screens::civ_choice::EE_SCREENS_GAME_PDCS_PAUSE;
 use crate::screens::debug_sound::{EE_SCREENS_GAME_DSU_SOUND, EE_SCREENS_GAME_DSU_VOLUME};
-use crate::screens::diplomacy::{EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_LABEL_NUMBER};
 use crate::screens::game_cpp::Cpp;
 use crate::screens::hot_keys::{
     EE_SCREENS_GAME_HK_RESET_SAVED, EE_SCREENS_GAME_HK_SHIFT, EE_SCREENS_GAME_HK_UPDATE_SELECTION,
@@ -161,9 +160,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_CAM_COS => c.sc_cam_cos(float(a)).to_bits(),
-        // the diplomacy form's (diplomacy.rs)
-        EE_SCREENS_OP_DS_BUTTON_NUMBER => c.sc_ds_button_number(form, a),
-        EE_SCREENS_OP_DS_LABEL_NUMBER => c.sc_ds_label_number(form, a),
         // the post-game summary's (post_game.rs)
         EE_SCREENS_GAME_PGS_SET_PAGE => {
             c.sc_pgs_set_page(a as i32);
@@ -500,8 +496,6 @@ mod tests {
             EE_SCREENS_GAME_CAM_RESET_ZOOM,
             EE_SCREENS_GAME_CAM_CHANGED,
             EE_SCREENS_GAME_CAM_SET_ZOOM,
-            EE_SCREENS_OP_DS_BUTTON_NUMBER,
-            EE_SCREENS_OP_DS_LABEL_NUMBER,
             EE_SCREENS_GAME_PGS_SET_PAGE,
             EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,

@@ -26,7 +26,7 @@ const LIST_SELECTION_EVENT: u32 = 20;
 /// in the editor (the fixture's `click`, EE-SIM's; the form is model-backed).
 pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option<u32> {
     let &(_, id) = BUTTONS.iter().find(|(c, _)| *c == control)?;
-    let event = crate::screens::factories::control_event_for(id as _, game.screen_active, game.in_editor);
+    let event = crate::screens::save_load::save_load_event_for(id, game.screen_active, game.in_editor);
     (event != 0).then_some(event)
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option
 /// box: `EE_SCREENS_SL_DISPLAY_NEW_FILE`).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn list_selection_event() -> u32 {
-    crate::screens::factories::control_event_for(LIST_SELECTION_EVENT as _, false, false)
+    crate::screens::save_load::save_load_event_for(LIST_SELECTION_EVENT, false, false)
 }
 
 /// Apply a save row click before a possible Save in the same batch. A queued name change

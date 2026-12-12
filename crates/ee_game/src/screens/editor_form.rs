@@ -36,7 +36,6 @@ pub const EE_SCREENS_SEFM_MINI_MAP: u32 = 5;
 pub const EE_SCREENS_SEFM_PLAYER_COMBO: u32 = 6;
 pub const EE_SCREENS_SEFM_LOAD_TEXT: u32 = 7;
 pub const EE_SCREENS_SEFM_HELP_LABEL: u32 = 8;
-pub const EE_SCREENS_SEFM_BRUSH_GROUP: u32 = 9;
 pub const EE_SCREENS_SEFM_UNDO: u32 = 10;
 pub const EE_SCREENS_SEFM_REDO: u32 = 11;
 /// The tab groups, by group (`kEditorTab*`): 12 .. 18.
@@ -126,8 +125,6 @@ pub const EE_SCREENS_SEFM_OP_PLAYER_COMBO: u32 = 802;
 /// The load text label (i0 = 0: id 9, right aligned, at (500, 0)) or the help label (i0 = 1: id 0x10, the form's
 /// tool tips on, 600 ms) at the index i1; group 0, hidden -> into p0.
 pub const EE_SCREENS_SEFM_OP_LABEL: u32 = 803;
-/// The brush group at (f0, f1) from the index *p1 (advanced) -> into p0.
-pub const EE_SCREENS_SEFM_OP_BRUSH_GROUP: u32 = 804;
 /// The undo (i0 = 0) or redo (1) button at (f0, f1), the index i1, its text white -> into p0.
 pub const EE_SCREENS_SEFM_OP_UNDO_REDO: u32 = 805;
 /// The tab group i0 (`kEditorTab*`) made from the index *p1 (advanced) -> into p0 (NULL for another group).
@@ -158,7 +155,7 @@ pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
 pub const EE_SCREENS_SEFM_OP_TAB_CHECK: u32 = 818;
 /// p0 dereferenced as an event (i0 = 0), a texture (1), a bitmap (2), an action (3) or the edge scroll (4).
 pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
-/// p0 deleted as a control (i0 = 0), a tab group (1), the poll (2), the brush group (3) or the full background (4).
+/// p0 deleted as a control (i0 = 0), a tab group (1), the poll (2) or the full background (3).
 pub const EE_SCREENS_SEFM_OP_DELETE: u32 = 820;
 /// The tab group p0's member i0 (`EE_SCREENS_SEFM_GROUP_*`) with the point (f0, f1) or rectangle f.
 pub const EE_SCREENS_SEFM_OP_GROUP_CALL: u32 = 821;
@@ -683,9 +680,9 @@ impl EditorForm {
     /// `CreatePanels`: the brush group, the undo and redo buttons, the seven tab groups.
     fn create_panels<H: SeplHost + ?Sized>(&self, h: &mut H, index: &mut u32) {
         let shell = self.shell;
-        let idx = index as *mut u32 as usize;
-        let brush = make(h, EE_SCREENS_SEFM_OP_BRUSH_GROUP, [shell, idx], [0; 4], [5.0, 616.0, 0.0, 0.0]);
-        self.set(EE_SCREENS_SEFM_BRUSH_GROUP, brush);
+        // Brush rows share the form's logical index space with the remaining toolkit controls.
+        self.model().brush_start = Some(*index);
+        *index += 1 + crate::screens::editor_brush::BrushRow::PRESETS;
         let undo = make(h, EE_SCREENS_SEFM_OP_UNDO_REDO, [shell, 0], [0, *index as i32, 0, 0], [5.0, 718.0, 0.0, 0.0]);
         self.set(EE_SCREENS_SEFM_UNDO, undo);
         *index += 1;
@@ -829,8 +826,7 @@ impl EditorForm {
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         delete(h, self.get(EE_SCREENS_SEFM_UNDO), 0);
         delete(h, self.get(EE_SCREENS_SEFM_REDO), 0);
-        delete(h, self.get(EE_SCREENS_SEFM_BRUSH_GROUP), 3);
-        delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 4);
+        delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 3);
         for slot in [
             EE_SCREENS_SEFM_LOAD_TEXT,
             EE_SCREENS_SEFM_LOAD_BUTTON,

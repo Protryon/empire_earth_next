@@ -53,7 +53,8 @@ pub const CTL_TAB_BASE: u32 = 220;
 pub(crate) fn ui_hidden(box_visible: bool, box_checked: bool) -> bool {
     box_visible && !box_checked
 }
-pub const CTL_BRUSH_BASE: u32 = 2;
+use crate::screens::editor_brush::BrushRow;
+pub const CTL_BRUSH_BASE: u32 = BrushRow::FIRST_ID;
 pub const CTL_MAP_CREATE: u32 = 0x65;
 pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
 pub const CTL_MAP_HEIGHT_LABEL: u32 = 0x67;
@@ -100,8 +101,6 @@ const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_SE_MAP_TERRAIN: u32 = 20018;
 const IDS_SE_MAP_ELEVATION: u32 = 20019;
-const IDS_BRUSH_SIZE: u32 = 20500;
-const IDS_SE_TINY: u32 = 20501;
 const IDS_SE_TERRAIN: u32 = 20508;
 const IDS_BULLDOZER: u32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
@@ -172,8 +171,9 @@ pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - 169.84) / 1024.0, (768.0 - 169.84)
 pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.0 / 1024.0, 738.0 / 768.0];
 
 /// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
-pub const BRUSH_SIZE_COUNT: usize = 5;
+pub const BRUSH_SIZE_COUNT: usize = BrushRow::PRESETS as usize;
 
+use crate::screens::editor_elevation::ElevationRow;
 pub use crate::screens::editor_elevation::ElevationTool;
 
 impl ElevationTool {
@@ -505,8 +505,8 @@ impl Snapshot {
         let players = host.list_lines(CTL_PLAYER_COMBO);
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
         let brush_size = host.brush_size();
-        let brush_size_header = tr(host, IDS_BRUSH_SIZE);
-        let brush_size_labels = core::array::from_fn(|i| tr(host, IDS_SE_TINY + i as u32));
+        let brush_size_header = tr(host, BrushRow::Header.string());
+        let brush_size_labels = core::array::from_fn(|i| tr(host, BrushRow::Preset(i as u32).string()));
 
         let map_mode = host.map_mode();
         let map_mode_labels = [tr(host, IDS_BLANK), tr(host, IDS_RANDOM), tr(host, IDS_SEED)];
@@ -2052,8 +2052,8 @@ impl ScenarioEditorScreen {
                     let label = self.snapshot.elevation_tool_labels[i].as_str();
                     let active = self.snapshot.elevation_tool == tool;
                     let icon = if active { radio_on } else { radio_off };
-                    let y = 616.0 + i as f32 * 20.0;
-                    let rect = Rectangle { x: 0.0, y: 0.0, width: 140.0 * sx, height: 20.0 * sy };
+                    let [x, y, w, h] = ElevationRow::Radio(tool).bounds();
+                    let rect = Rectangle { x: 0.0, y: 0.0, width: w * sx, height: h * sy };
                     let bg_row = row![
                         image::Image::new(icon.clone())
                             .width(Length::Fixed(20.0 * sx))
@@ -2110,13 +2110,7 @@ impl ScenarioEditorScreen {
                             ..button::Style::default()
                         })
                         .on_press(Message::SelectElevationTool(tool));
-                    layers.push(place(
-                        130.0,
-                        y,
-                        140.0,
-                        20.0,
-                        ProbeWrap::new(tool.probe_key(), label.to_string(), btn).into(),
-                    ));
+                    layers.push(place(x, y, w, h, ProbeWrap::new(tool.probe_key(), label.to_string(), btn).into()));
                 }
 
                 // Terrain & Elevation headers (`editor_elevation.rs:141-145`: x=280, y=616/628, w=60, h=11)
@@ -2142,25 +2136,20 @@ impl ScenarioEditorScreen {
                         .into()
                 };
                 let tool = self.snapshot.elevation_tool;
-                if tool != ElevationTool::CliffPaths {
+                if ElevationRow::Value.visible(tool) {
                     let slider_id = tool.slider();
-                    layers.push(place(
-                        280.0,
-                        616.0,
-                        60.0,
-                        11.0,
-                        make_elev_hdr(self.snapshot.elevation_title.as_str(), 60.0, 11.0),
-                    ));
-                    layers.push(place(
-                        280.0,
-                        627.0,
-                        60.0,
-                        11.0,
-                        make_elev_hdr(self.snapshot.strength_title.as_str(), 60.0, 11.0),
-                    ));
+                    for (row, caption) in [
+                        (ElevationRow::Terrain, self.snapshot.elevation_title.as_str()),
+                        (ElevationRow::Elevation, self.snapshot.strength_title.as_str()),
+                    ] {
+                        let [x, y, w, h] = row.bounds();
+                        layers.push(place(x, y, w, h, make_elev_hdr(caption, w, h)));
+                    }
 
-                    // Vertical Elevation slider (`editor_elevation.rs:147-168`: x=297, y=640, w=20, h=80; 0..64, default 40)
-                    let slider_h = 80.0f32;
+                    // The inset track begins inside the two-pixel bevel.
+                    let [slider_x, outer_y, slider_w, outer_h] = ElevationRow::Slider(tool).bounds();
+                    let slider_y = outer_y + 2.0;
+                    let slider_h = outer_h - 3.0;
                     let track = container(Space::new().width(Length::Fill).height(Length::Fill))
                         .width(Length::Fill)
                         .height(Length::Fill)
@@ -2175,11 +2164,11 @@ impl ScenarioEditorScreen {
                     let thumb =
                         self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
                             || {
-                                let at = 640.0 + (frac * (slider_h - 20.0)).round();
+                                let at = slider_y + (frac * (slider_h - 20.0)).round();
                                 (at, at + 19.0)
                             },
                         );
-                    let thumb_y = (thumb.0 - 640.0) * sy;
+                    let thumb_y = (thumb.0 - slider_y) * sy;
                     let input = EditorSliderInput::new(
                         "se_elevation_slider",
                         self.snapshot.elevation_slider_value.to_string(),
@@ -2205,16 +2194,10 @@ impl ScenarioEditorScreen {
                     ])
                     .width(Length::Fill)
                     .height(Length::Fill);
-                    layers.push(place(297.0, 640.0, 20.0, slider_h, slider_el.into()));
+                    layers.push(place(slider_x, slider_y, slider_w, slider_h, slider_el.into()));
 
-                    // Strength value label (`editor_elevation.rs:145`: x=297, y=721, w=20, h=11)
-                    layers.push(place(
-                        297.0,
-                        721.0,
-                        20.0,
-                        11.0,
-                        make_elev_hdr(self.snapshot.strength_value_text.as_str(), 20.0, 11.0),
-                    ));
+                    let [x, y, w, h] = ElevationRow::Value.bounds();
+                    layers.push(place(x, y, w, h, make_elev_hdr(self.snapshot.strength_value_text.as_str(), w, h)));
                 }
             }
             EditorTab::Units | EditorTab::Groups => {
@@ -2520,14 +2503,20 @@ impl ScenarioEditorScreen {
             ["se_brush_tiny", "se_brush_small", "se_brush_medium", "se_brush_large", "se_brush_huge"];
         let radio_on = &self.assets.chrome.controls.radio.checked;
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
-        let gold = Color::from_rgb8(255, 248, 32);
-        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
+        let [r, g, b] = BrushRow::FOREGROUND;
+        let gold = Color::from_rgb8(r, g, b);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, BrushRow::OPACITY);
         let text_layout =
             TextLayout { fonts: &self.fonts, window_height: sy * DESIGN.height, designed_height: DESIGN.height };
         // the brush group's `gSeplScreenFont` (the small font, `gU531930`)
         let small_font = ControlFont::global(FONT_U531930);
 
-        let hdr_rect = Rectangle { x: 0.0, y: 0.0, width: 100.0 * sx, height: 11.0 * sy };
+        let scaled = |row: BrushRow| {
+            let [x, y, w, h] = row.bounds();
+            Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }
+        };
+        let header = scaled(BrushRow::Header);
+        let hdr_rect = Rectangle { x: 0.0, y: 0.0, ..header };
         let hdr_inner: Element<'_, Message, R> = if let Some(placed) = text_layout.label(
             self.snapshot.brush_size_header.as_str(),
             hdr_rect,
@@ -2550,13 +2539,14 @@ impl ScenarioEditorScreen {
                 background: Some(Background::Color(dark_bg)),
                 ..container::Style::default()
             });
-        layers.push(place_rect(Rectangle { x: 5.0 * sx, y: 616.0 * sy, width: 100.0 * sx, height: 11.0 * sy }, hdr));
+        layers.push(place_rect(header, hdr));
 
         for (idx, &key) in BRUSH_KEYS.iter().enumerate() {
             let label = self.snapshot.brush_size_labels[idx].as_str();
             let active = self.snapshot.brush_size == idx;
             let icon = if active { radio_on } else { radio_off };
-            let r_rect = Rectangle { x: 0.0, y: 0.0, width: 100.0 * sx, height: 20.0 * sy };
+            let bounds = scaled(BrushRow::Preset(idx as u32));
+            let r_rect = Rectangle { x: 0.0, y: 0.0, ..bounds };
             // `editor_setnx.rs`: brush radios set `0.4` dark background on the full 100x20 control (behind the icon too).
             let bg_row = container(
                 row![
@@ -2609,10 +2599,7 @@ impl ScenarioEditorScreen {
                 .height(Length::Fill)
                 .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
                 .on_press(Message::SelectBrushSize(idx));
-            layers.push(place_rect(
-                Rectangle { x: 5.0 * sx, y: (627.0 + idx as f32 * 20.0) * sy, width: 100.0 * sx, height: 20.0 * sy },
-                ProbeWrap::new(key, label.to_string(), btn),
-            ));
+            layers.push(place_rect(bounds, ProbeWrap::new(key, label.to_string(), btn)));
         }
     }
 }

@@ -18,6 +18,8 @@ use crate::obj::EeUiOp;
 /// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
+    pub create_control_event: fn(id: u32) -> usize,
+    pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
     pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
@@ -152,11 +154,10 @@ include!("lle_hosts_tables.rs");
 /// `UIObjHost::Base`'s Enter and Space key ops (a: bit 0 Enter, else Space; a < 2 just pressed, else just released).
 #[cfg(not(test))]
 fn base_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_control::{key, EeUiKey};
-    use crate::lle_cpp::Cpp;
-    let k = key(if a & 1 != 0 { EeUiKey::Enter } else { EeUiKey::Space });
-    let mut cpp = crate::lle_cpp::Ffi;
-    (if a < 2 { cpp.entity_just_pressed(k) } else { cpp.entity_just_unpressed(k) }) as isize
+    use ee_base::input::bindings::UiKey;
+    use ee_base::input::hotkey::HotKeyEvent;
+    let k = if a & 1 != 0 { UiKey::Enter } else { UiKey::Space };
+    k.test(if a < 2 { HotKeyEvent::JustPressed } else { HotKeyEvent::JustUnpressed }) as isize
 }
 
 /// `CreateBackgrounds`' background for the entry `a` on the form `b` (texture description `c`): the entry's type's
@@ -375,33 +376,26 @@ fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, 
 /// The keyboard's input entity for key `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e: *mut c_void = core::ptr::null_mut();
-    // SAFETY: the slot is live for the call
-    unsafe { input::keyboard_entity(a as u32, &mut e) };
-    e as isize
+    use ee_base::input::{ffi, hotkey::ScanCode};
+    ffi::keyboard_key(ScanCode(a as u32)).map_or(0, |e| core::ptr::from_ref(e).addr() as isize)
 }
 
 /// The mouse's input entity for button `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e: *mut c_void = core::ptr::null_mut();
-    // SAFETY: the slot is live for the call
-    unsafe { input::mouse_entity(a as u32, &mut e) };
-    e as isize
+    ee_base::input::ffi::mouse_binding(a as u32) as isize
 }
 
 /// The edit and list boxes' key questions (`EditKey`, edit_keys.rs' numbering): UIControl's key predicates, Control's
 /// and Backspace's values, Enter's and the keypad Enter's presses; false for another number.
 #[cfg(not(test))]
 fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_control::{ee_ui_key_pressed, key, EeUiKey as K, EeUiKeyPress as P};
-    use crate::lle_cpp::Cpp;
-    let mut c = crate::lle_cpp::Ffi;
-    let p = |w: P| ee_ui_key_pressed(w);
+    use ee_base::input::bindings::{pressed as p, UiKey as K, UiKeyPress as P};
+    use ee_base::input::hotkey::HotKeyEvent;
     (match a {
         0 => p(P::Shift),
-        1 => c.entity_value(key(K::Control)) != 0,
-        2 => c.entity_value(key(K::BackSpace)) != 0,
+        1 => K::Control.value() != 0,
+        2 => K::BackSpace.value() != 0,
         3 => p(P::Delete),
         4 => p(P::Right),
         5 => p(P::Left),
@@ -413,8 +407,8 @@ fn ui_key(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [
         11 => p(P::Cut),
         12 => p(P::Copy),
         13 => p(P::Paste),
-        17 => c.entity_just_pressed(key(K::Enter)),
-        18 => c.entity_just_pressed(key(K::NumEnter)),
+        17 => K::Enter.test(HotKeyEvent::JustPressed),
+        18 => K::NumEnter.test(HotKeyEvent::JustPressed),
         _ => false,
     }) as isize
 }
@@ -487,7 +481,6 @@ macro_rules! hosts {
 
 hosts! {
     ee_ui_button_host => [base, media, part, button];
-    ee_ui_graph_host => [base, media, graph];
     ee_ui_slider_host => [base, media, slider];
     ee_ui_status_bar_host => [base, media];
     ee_ui_label_host => [base, media, part, label];
@@ -562,67 +555,27 @@ fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f
     0
 }
 
-/// Connect a shortcut to the live keyboard and the form's event targets.
+/// Only event ownership and dispatch still belong to the legacy forms.
 #[cfg(not(test))]
-pub(crate) fn ee_ui_hotkey_host(o: crate::hotkey::HotKey, op: crate::hotkeyobj::HotKeyOp, a: isize, b: isize) -> isize {
-    use crate::hotkeyobj::HotKeyOp::*;
-    let call = match op {
-        HkValue => input::entity_value,
-        HkDoublePressed => input::entity_double_pressed,
-        HkJustPressed => input::entity_just_pressed,
-        HkJustUnpressed => input::entity_just_unpressed,
-        HkKeyboardState => input::keyboard_modifiers,
-        HkModifierState => input::modifier_of,
-        HkKeyIndex => input::entity_index,
-        HkProcess => chains::hk_process,
-        HkEntity => hotkey_entity,
-        HkEntityResult => hotkey_entity_result,
-        HkEventCall => hotkey_event_call,
-    };
-    call(core::ptr::without_provenance_mut(o.0), a, b, 0, 0, &mut [0.0; 4])
-}
+#[derive(Debug)]
+pub(crate) struct FormEvents;
 
-/// The hot keys' `HkEntity`: the keyboard's entity of key `a` (`a` itself when there is none, the original's
-/// unset local).
 #[cfg(not(test))]
-fn hotkey_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e = a as *mut c_void;
-    // SAFETY: e is the shim's in-out entity
-    unsafe { hotkey_get_entity(a, &mut e) };
-    e as isize
-}
-
-/// The hot keys' `HkEntityResult`: the keyboard's lookup of key `a`'s entity, its result.
-#[cfg(not(test))]
-fn hotkey_entity_result(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    let mut e = a as *mut c_void;
-    // SAFETY: e is the shim's in-out entity
-    unsafe { hotkey_get_entity(a, &mut e) }
-}
-
-/// The hot keys' `HkEventCall`: event `a`'s 0 `Uninitialize`, 1 `Dereference`, 2 `Reference`, else `Initialize`.
-#[cfg(not(test))]
-fn hotkey_event_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::lle_cpp::Cpp;
-    let mut cpp = crate::lle_cpp::Ffi;
-    let e = a as usize;
-    match b {
-        0 => cpp.event_uninitialize(e),
-        1 => cpp.event_dereference(e),
-        2 => cpp.event_reference(e),
-        _ => cpp.event_initialize(e),
+impl crate::hotkeyobj::HotKeyHost for FormEvents {
+    fn event_call(&self, _: crate::hotkey::HotKey, event: crate::hotkey::Event, call: crate::hotkey::EventCall) {
+        use crate::hotkey::EventCall;
+        use crate::lle_cpp::Cpp;
+        let mut cpp = crate::lle_cpp::Ffi;
+        match call {
+            EventCall::Uninitialize => cpp.event_uninitialize(event),
+            EventCall::Dereference => cpp.event_dereference(event),
+            EventCall::Reference => cpp.event_reference(event),
+            EventCall::Initialize => cpp.event_initialize(event),
+        }
     }
-    0
-}
-
-/// The keyboard's entity of a key into `entity` (UIHotKey.cpp), the lookup's result.
-///
-/// # Safety
-/// `entity` a live pointer.
-#[cfg(not(test))]
-unsafe fn hotkey_get_entity(key: isize, entity: *mut *mut c_void) -> isize {
-    // SAFETY: the contract
-    unsafe { input::keyboard_entity(key as u32, entity) as isize }
+    fn process(&self, key: crate::hotkey::HotKey, event: crate::hotkey::Event) {
+        chains::hk_process(core::ptr::without_provenance_mut(key.0), event as isize, 0, 0, 0, &mut []);
+    }
 }
 
 /// The GE objects a toolkit object owns by address (`GERhombus`, `GELine`, `GEText`), made and freed here (LLE/UI
@@ -725,8 +678,6 @@ pub mod ge {
         rhombus_delete => |a| { prim_delete(a as usize); 0 };
         /// `new GELine(origin, origin, black, black, 1.0f)`.
         line_create => |a| line_new_black() as isize;
-        /// `new GELine`.
-        line_create_plain => |a| line_new() as isize;
         /// `delete` of a line `a`.
         line_delete => |a| { prim_delete(a as usize); 0 };
         /// `new GEText(font a)`.
@@ -759,57 +710,22 @@ pub mod ge_game {
 pub(crate) mod input {
     use core::ffi::c_void;
 
-    use ee_base::input::ffi::{self as i, EeInputEntity};
+    use ee_base::input::ffi as i;
     use ee_base::input::system::{system_keyboard, system_mouse};
 
-    /// `gISKeyboard->GetEntity(key, *out)`.
-    ///
-    /// # Safety
-    /// `out` a live pointer.
-    pub(crate) unsafe fn keyboard_entity(key: u32, out: *mut *mut c_void) -> i32 {
-        // SAFETY: the contract
-        unsafe { i::ee_input_keyboard_entity(system_keyboard(), key, out.cast()) }
-    }
-    /// `gISMouse->GetEntity(button, *out)`.
-    ///
-    /// # Safety
-    /// `out` a live pointer.
-    pub(crate) unsafe fn mouse_entity(button: u32, out: *mut *mut c_void) -> i32 {
-        // SAFETY: the contract
-        unsafe { i::ee_input_mouse_entity(system_mouse(), button, out.cast()) }
-    }
-    fn e(a: isize) -> *const EeInputEntity {
-        a as *const EeInputEntity
-    }
     macro_rules! ops {
-        ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
+        ($( $(#[$m:meta])* $name:ident => $x:expr; )*) => {$(
             $(#[$m])*
-            #[allow(unused_unsafe, unused_variables)]
-            pub(crate) fn $name(_o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-                // SAFETY: the host contract
-                unsafe { $x }
+            pub(crate) fn $name(_: *mut c_void, _: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
+                $x
             }
         )*};
     }
     ops! {
-        /// `a->GetValue()`.
-        entity_value => |a| i::ee_input_entity_value(e(a)) as isize;
-        /// `a->JustDoublePressed()`.
-        entity_double_pressed => |a| i::ee_input_entity_just_double_pressed(e(a)) as isize;
-        /// `a->JustPressed()`.
-        entity_just_pressed => |a| i::ee_input_entity_just_pressed(e(a)) as isize;
-        /// `a->JustUnpressed()`.
-        entity_just_unpressed => |a| i::ee_input_entity_just_unpressed(e(a)) as isize;
-        /// `a->GetIndex()`.
-        entity_index => |a| i::ee_input_entity_index(e(a)) as isize;
-        /// `gISKeyboard->GetModifierState()`.
-        keyboard_modifiers => |a| i::ee_input_keyboard_modifiers(system_keyboard()) as isize;
-        /// `ISKeyboard::ComputeModifierState(a)`.
-        modifier_of => |a| i::ee_input_modifier_state(a as u32) as isize;
         /// `gISKeyboard->GetShouldUpdate()`.
-        keyboard_should_update => |a| i::ee_input_keyboard_should_update(system_keyboard()) as isize;
+        keyboard_should_update => i::ee_input_keyboard_should_update(system_keyboard()) as isize;
         /// `gISMouse->GetShouldUpdate()`.
-        mouse_should_update => |a| i::ee_input_mouse_should_update(system_mouse()) as isize;
+        mouse_should_update => i::ee_input_mouse_should_update(system_mouse()) as isize;
     }
 }
 
@@ -871,8 +787,8 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::tbl_set_list_scroll_opacity)),
     Some(SetFn::R(chains::tbl_set_list_selection)),
     None,
-    Some(SetFn::R(chains::tbl_set_graph_font)),
-    Some(SetFn::R(chains::tbl_set_graph_font_color)),
+    None, // 20 and 21 were the graph font and colour.
+    None,
     Some(SetFn::R(chains::tbl_set_radio_up_unchecked)),
     None,
     Some(SetFn::R(chains::tbl_set_scroll_range)),
@@ -1063,12 +979,12 @@ mod polls {
 mod own {
     use core::ffi::c_void;
 
-    use ee_base::input::ffi as input;
+    use ee_base::input::hotkey::HotKeyEvent;
     use ee_base::math::types::Ge2DPoint;
     use ee_base::ts::{self, EeTsSection};
     use ee_render::ge::smallobj::{self as ge, EeGeText};
 
-    use crate::lle_control::{key, EeUiKey};
+    use ee_base::input::bindings::{key, UiKey};
 
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident, $b:ident, $f:ident| $e:expr; )*) => {$(
@@ -1118,16 +1034,16 @@ mod own {
         /// `TMGetTime()`.
         now => |a, b, f| ee_base::time::ee_time_get() as isize;
         /// The form's keys looked up (`UIControl::Key(Tab) != NULL`).
-        keys_ready => |a, b, f| (key(EeUiKey::Tab) != 0) as isize;
+        keys_ready => |a, b, f| (key(UiKey::Tab) != 0) as isize;
         /// Tab just pressed.
-        tab_just_pressed => |a, b, f| input::ee_input_entity_just_pressed(key(EeUiKey::Tab) as *const _) as isize;
+        tab_just_pressed => |a, b, f| UiKey::Tab.test(HotKeyEvent::JustPressed) as isize;
         /// Shift's value.
-        shift_value => |a, b, f| input::ee_input_entity_value(key(EeUiKey::Shift) as *const _) as isize;
+        shift_value => |a, b, f| UiKey::Shift.value() as isize;
         /// The wheel looked up (`UIManager::GetMouseWheel() != NULL`).
-        mouse_wheel => |a, b, f| (key(EeUiKey::MouseWheel) != 0) as isize;
+        mouse_wheel => |a, b, f| (key(UiKey::MouseWheel) != 0) as isize;
         /// The wheel's scroll step: -1 rolled forward, 1 back, 0 still.
         wheel_amount => |a, b, f| crate::managerobj::ee_ui_manager_wheel_scroll_amount(
-            input::ee_input_entity_normalized_value(key(EeUiKey::MouseWheel) as *const _)) as isize;
+            UiKey::MouseWheel.normalized_value()) as isize;
         /// The platform's clipboard set to the text `a` (the edit box's copy and cut).
         clipboard_set => |a, b, f| {
             let text = core::ffi::CStr::from_ptr(a as *const core::ffi::c_char).to_bytes();
@@ -1150,7 +1066,7 @@ mod own {
         text_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(ge::ee_ge_text_string(text(a)) as usize)) as isize;
         /// `a->SetText(*(const UWideString*)b)`.
         text_set_text => |a, b, f| { ge::ee_ge_text_set_text(text(a), b as *const c_void); 0 };
-        /// `a->SetText(UWideString((const char*)b))` (the edit box's and the graph's).
+        /// `a->SetText(UWideString((const char*)b))`.
         text_set_bytes => |a, b, f| {
             let w = ee_base::ustring::ee_uwstring_new_text(b as *const core::ffi::c_char);
             ge::ee_ge_text_set_text(text(a), &w as *const _ as *const c_void);

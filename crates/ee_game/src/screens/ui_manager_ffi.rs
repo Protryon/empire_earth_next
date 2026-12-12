@@ -23,7 +23,6 @@ impl UiHost for ManagerHost {
             return r;
         }
         match op {
-            ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64,
             ui_manager::EE_SCREENS_UM_OP_MUSIC => {
                 ui15a_direct::um_music(self.0);
                 0
@@ -89,6 +88,12 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             create_background: create_bg,
             create_control: create_ctl,
             create_form,
+            create_control_event: |id| {
+                crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, id)
+            },
+            create_form_event: |id| {
+                crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id)
+            },
             update_keyboard: update_kb,
             update_mouse,
             form_manager_delete: crate::screens::form_managers::ee_screens_form_manager_delete,

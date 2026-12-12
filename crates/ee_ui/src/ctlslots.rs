@@ -15,7 +15,6 @@ use crate::controlobj::{
 };
 use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
-use crate::graphobj::{ee_ui_graph_call, EeUiGraph, EeUiGraphCall as G};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
 use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiListCall as Li, EeUiListSlot as Lv};
 use crate::mediaobj::{bitmap_call, EeUiBitmapCall as Bm, EeUiBitmapFields};
@@ -269,24 +268,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_slider_call(&o, call, 0, 0, f))
             }
-            K::Graph => {
-                let o = direct::get_ref::<EeUiGraph>(Kind::Graph, cpp)?;
-                let call = match slot {
-                    S::CopyData => G::CopyData,
-                    S::DrawPolygons => G::DrawPolygons,
-                    S::DrawText => G::DrawText,
-                    S::TabbedTo => G::TabbedTo,
-                    S::TabbedFrom => G::TabbedFrom,
-                    S::UpdateKeyboard
-                    | S::MouseLButtonDown
-                    | S::MouseLButtonUp
-                    | S::MouseMove
-                    | S::MouseRButtonDown
-                    | S::MouseRButtonUp => return zero(),
-                    _ => return None,
-                };
-                Some(ee_ui_graph_call(&o, call, 0, 0, 0, f))
-            }
             K::StatusBar => {
                 let o = direct::get_ref::<EeUiStatusBar>(Kind::StatusBar, cpp)?;
                 let call = match slot {
@@ -413,7 +394,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 /// As [`drop_kinds`].
 #[cfg(not(test))]
 fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
-    use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
+    use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
     match k {
         K::Button => {
@@ -444,11 +425,6 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
         K::Slider => {
             if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
                 sl::ee_ui_slider_free(&s);
-            }
-        }
-        K::Graph => {
-            if let Some(g) = direct::get_ref::<go::EeUiGraph>(Kind::Graph, cpp) {
-                go::ee_ui_graph_free(&g);
             }
         }
         K::StatusBar => {

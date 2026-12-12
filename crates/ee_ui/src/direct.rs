@@ -56,8 +56,6 @@ pub enum Kind {
     Edit,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
-    /// A line graph ([`crate::graphobj::EeUiGraph`]).
-    Graph,
     /// `UIListBox<T>`'s [`EeUiList`] (every instantiation; its lines too, UI round 15).
     List,
     /// `UIStatusBar`'s [`EeUiStatusBar`].
@@ -334,11 +332,6 @@ pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
         check(Kind::HotKey, key, found.is_some());
     }
     found
-}
-
-/// One of `UIHotKey`'s methods on `key`.
-pub fn hotkey_call(key: Cpp, call: crate::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) -> isize {
-    hotkey(key).map_or(0, |hk| hk.call(call, a, b))
 }
 
 /// The Rust `UIControlsTable` for `table`, if registered.

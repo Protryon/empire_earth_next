@@ -32,6 +32,5 @@ pub use crate::screens::main_form_fields::{
     EeScreensMainFormFields, EeScreensMainFormObjects, EeScreensMainGroupFields, EeScreensStatusBoxFields,
     EeScreensStatusButtonFields,
 };
-pub use crate::screens::ping::EeScreensPingFields;
 pub use crate::screens::select_units::EeScreensSelectUnitsFields;
 pub use crate::screens::ui_objects::{EeScreensUiManagerFields, EeScreensUserInterfaceFields};

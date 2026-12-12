@@ -791,7 +791,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.screen("editor_triggers", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;
 
-    // 26. lan_lobby (populated lobby Texts + player name + chat + game row)
+    // 26. lan_lobby (populated lobby Texts + player name + game row)
     let lan_snap = lan_lobby::Snapshot {
         mode: lan_lobby::ViewMode::Browser,
         texts: lan_lobby::Texts::read(lobby),
@@ -807,12 +807,6 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             ..Default::default()
         }],
         selected_game: Some(Default::default()),
-        chat: vec![lan_lobby::ChatEntry {
-            sender: "Augustus".into(),
-            text: "Ready for LAN match!".into(),
-            team: false,
-            whisper: false,
-        }],
         ..Default::default()
     };
     // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the

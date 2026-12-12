@@ -156,7 +156,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_rooms()
             .into_iter()
             .map(|room| won_internet::WonRoomRow {
-                id: room.id.into(),
+                id: room.id,
                 name: room.name,
                 user_count: room.users,
                 max_users: room.capacity,
@@ -206,7 +206,7 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn bad_users(&mut self) -> Vec<won_internet::BadUserEntry> {
-        Vec::new()
+        ee_won_lobby::lanview::internet_restrictions()
     }
 
     fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
@@ -426,7 +426,8 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
                 lanview::InternetPlayerAction::Moderate(Moderation { kind, duration_mins, comment }),
             );
         }
-        won_internet::Action::RemoveBadUser(_) => {}
+        won_internet::Action::RefreshBadUsers => ee_won_lobby::lanview::internet_refresh_restrictions(),
+        won_internet::Action::RemoveBadUser(key) => ee_won_lobby::lanview::internet_remove_restriction(key),
     }
 }
 

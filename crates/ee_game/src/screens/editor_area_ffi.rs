@@ -66,13 +66,3 @@ pub unsafe fn ee_screens_sear_mouse_move(screen: *const EeScreensSeArea, x: f32,
         unsafe { &(*screen).0 }.mouse_move(&mut Host, x, y);
     }
 }
-
-/// `GetNames`: the user areas' names into the `std::vector<UWideString>` `names`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sear_new` (or is NULL); `names` is a `std::vector<UWideString>`.
-pub unsafe fn ee_screens_sear_names(screen: *const EeScreensSeArea, names: *mut c_void) {
-    if !screen.is_null() {
-        unsafe { &(*screen).0 }.names(&mut Host, names as usize);
-    }
-}
