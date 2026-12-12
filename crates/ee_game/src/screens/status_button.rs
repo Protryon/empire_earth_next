@@ -587,7 +587,7 @@ mod live {
     use crate::screens::{main_form_ffi, tk_direct, ui14a_direct as game, ui15a_direct, uit_direct, uit_globals};
 
     struct LiveHost<'a> {
-        call: ee_ui::direct::Cpp,
+        call: *mut core::ffi::c_void,
         target: CommandTarget,
         last_error: &'a mut u32,
         face: CommandFace,
@@ -702,7 +702,7 @@ mod live {
     }
 
     pub(crate) fn dispatch_live_click(
-        form: ee_ui::direct::Cpp,
+        form: *mut core::ffi::c_void,
         target: CommandTarget,
         last_error: &mut u32,
         right_button: bool,
@@ -726,7 +726,7 @@ mod live {
 
     /// Reuse the current form call after its group refresh. Do all game queries outside
     /// the mailbox lock, then publish the command panel as one update.
-    pub(crate) fn refresh_commands(call: ee_ui::direct::Cpp) {
+    pub(crate) fn refresh_commands(call: *mut core::ffi::c_void) {
         let mut buttons = hud_model::command_snapshot();
         for (_, target, face) in &mut buttons {
             face.icon_id = game::command_icon(*target);

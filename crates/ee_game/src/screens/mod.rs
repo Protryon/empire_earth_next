@@ -404,8 +404,6 @@ pub(crate) mod hud_more_ffi;
 pub mod list_kinds;
 pub(crate) mod shell_calls;
 #[cfg(test)]
-mod shell_form_slots;
-#[cfg(test)]
 pub mod shells;
 // Historical dialog host retained by its replay tests.
 #[cfg(test)]
