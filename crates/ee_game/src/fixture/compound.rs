@@ -613,9 +613,6 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     _ => -1,
                 }
             }
-            Op::FxMyGame | Op::FxMyClient => {
-                ee_won_lobby::lobbyprv::ee_won_lobbyprv_staging_slot(i32::from(c.op == Op::FxMyClient)) as i64
-            }
             _ => return None,
         }
     };

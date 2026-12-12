@@ -16,7 +16,7 @@
 //!     stderr ("TEST UI ...").
 //!
 //! The C++ side (Empire Earth/EETestFixture.cpp) is the host ([`host`]): the UI's controls, the input devices, the
-//! game's messages and actions, the picker, the units' methods, the WON lobby's walk. The world's members are read
+//! game's messages and actions, the picker, the units' methods, the WON lobby's model. The world's members are read
 //! through the world views.
 
 /// cbindgen:ignore
