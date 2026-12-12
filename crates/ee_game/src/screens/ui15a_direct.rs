@@ -72,7 +72,6 @@ mod sys {
     pub(crate) use ee_sim::units::ucp_people::game::ee_units_ucp_can_convert;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
-    pub(crate) use ee_ui::hotkey_ffi::ee_ui_hotkey_display_name;
     pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
     pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
@@ -3090,11 +3089,11 @@ pub(crate) fn sbt_load_dither(manager: usize) -> usize {
 
 /// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
 pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
-    // SAFETY: live FormCallHead and UIHotKey
+    let name = ee_base::input::hotkeyobj::display_name(ee_base::input::hotkey::HotKey(hk));
+    // SAFETY: the form call owns the live destination text record.
     unsafe {
         let fc = rec as *mut crate::screens::hud_direct::FormCallHead;
-        let name = sys::ee_ui_hotkey_display_name(cptr::<c_void>(hk as usize));
-        ee_base::ustring::ee_uwstring_assign_text((*fc).text.rec, name);
+        (*(*fc).text.rec).assign_bytes(&name);
     }
 }
 

@@ -47,7 +47,6 @@ pub mod groupobj;
 pub(crate) use ee_base::input::hotkey;
 pub(crate) use ee_base::input::hotkeyobj;
 mod hotkey_db;
-pub mod hotkey_ffi;
 pub mod iced_forms;
 pub mod ids;
 pub(crate) mod label_fit;
