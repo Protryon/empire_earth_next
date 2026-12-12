@@ -982,11 +982,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
                 push(id, K::List, false);
             }
         }
-        Sub::Triggers => {}
-        Sub::Objects => {
-            push(0x836, K::List, false);
-        }
-        Sub::Areas => {}
+        Sub::Triggers | Sub::Objects | Sub::Areas => {}
     }
 
     out
@@ -1043,6 +1039,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CommitObjectCounts => {
             crate::screens::editor_tabsx::commit_object_counts(form as usize)
+        }
+        editor_triggers::Action::SelectObjectUnit(line) => {
+            crate::screens::scenario_editor_ffi::select_object_unit(form as usize, line);
         }
         editor_triggers::Action::SetObjectMode(mode) => {
             crate::screens::scenario_editor_ffi::select_object_mode(form as usize, mode);

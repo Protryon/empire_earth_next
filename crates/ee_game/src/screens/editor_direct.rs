@@ -506,10 +506,6 @@ pub fn se(form: Cpp, entity: Cpp, op: u32, a: u32, b: u32) -> Option<u32> {
         |id: u32| direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp;
     Some(match op {
         EE_SCREENS_SE_OP_ENTITY_ID => direct::with_fields(entity, |r| r.mId).unwrap_or(0) as u32,
-        EE_SCREENS_SE_OP_LIST_SELECTION => match direct::list_op(entity, EeUiOp::ListSelection, 0, 0, 0) {
-            Some((0, f)) => f[0].to_bits(),
-            _ => 0xffff_ffff,
-        },
         EE_SCREENS_SE_OP_COMBO_SELECTION => {
             direct::combo_call(entity, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as u32
         }

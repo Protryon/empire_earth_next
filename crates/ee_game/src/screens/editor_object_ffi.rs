@@ -101,7 +101,7 @@ pub unsafe fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
     b.0.destroy(&mut Host);
 }
 
-/// One of the screen's members (`EE_SCREENS_SEOB_REFRESH` ...) with its arguments; `GetIsSelectOnMap`'s answer.
+/// One of the screen's members (`EE_SCREENS_SEOB_LOAD` ...) with its arguments; `GetIsSelectOnMap`'s answer.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL).
@@ -113,10 +113,7 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
     let o = unsafe { &(*screen).0 };
     let h = &mut Host;
     match what {
-        EE_SCREENS_SEOB_REFRESH => o.refresh(h),
-        EE_SCREENS_SEOB_SHOW => o.show(h),
-        EE_SCREENS_SEOB_HIDE => o.hide(h),
-        EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(h),
+        EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(),
         EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
         EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),
         EE_SCREENS_SEOB_ACTIVATE => o.activate(h),

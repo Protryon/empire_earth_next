@@ -1,6 +1,6 @@
 //! The scenario editor's trigger object screen (`EESETSObject`). The shared model owns the mode,
-//! numeric fields, filters and fixed choices. The unit list, selection tool and dynamic combos
-//! still use the editor's control host. Store and load translate between the UI and the scenario
+//! fields and unit list. The map selection tool still uses the editor's control host.
+//! Store and load translate between the UI and the scenario
 //! entry, including generated names and the selected unit IDs.
 //!
 //! Selection callbacks may re-enter the screen, so release any model lock or borrow of
@@ -8,7 +8,6 @@
 
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::*;
-use crate::screens::scenario_editor::EE_SCREENS_SE_OBJECT_UNIT_SELECT;
 use core::cell::RefCell;
 
 // ---- the object screen's host ops (`ee_screenscpp_seob`)
@@ -40,8 +39,6 @@ pub const EE_SCREENS_SEOB_OP_OBJ_EXISTS: u32 = 118;
 pub const EE_SCREENS_SEOB_OP_NAME_TO_EDIT: u32 = 119;
 /// The scenario object i0's existing units selected in the editor (the form of the control p0).
 pub const EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS: u32 = 120;
-/// The unit list p0 refilled with the names of the editor's selected units (the form p1) -> their count.
-pub const EE_SCREENS_SEOB_OP_UNIT_LIST_FILL: u32 = 123;
 /// -> the editor's (the form p0) selected unit i0's id / the number of selected units.
 pub const EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID: u32 = 124;
 pub const EE_SCREENS_SEOB_OP_SELECTED_COUNT: u32 = 125;
@@ -140,14 +137,11 @@ pub const EE_SCREENS_SEOB_HAS_STATE_CHECK: u32 = 0x850;
 pub const EE_SCREENS_SEOB_SELECTED_BY_CHECK: u32 = 0x852;
 pub const EE_SCREENS_SEOB_SELECT_UNITS: u32 = 0x855;
 
-/// The object's control group.
-const GROUP: u32 = 10;
-
 /// The trigger screens' combo box classes (`EE_SCREENS_SEPL_LIST_COMBO`'s extra[0]).
 pub const EE_SCREENS_SEPL_COMBO_PLAIN: i32 = 0;
 pub const EE_SCREENS_SEPL_COMBO_PLAYER: i32 = 2;
 pub const EE_SCREENS_SEPL_COMBO_SCENARIO: i32 = 3;
-/// Its lines (extra[1]): none, the unit families and the listed unit sets, the resource strings from `string`
+/// Its lines (extra[1]): none or the resource strings from `string`
 /// (`number` of them).
 pub const EE_SCREENS_SEPL_COMBO_LINES_NONE: i32 = 0;
 pub const EE_SCREENS_SEPL_COMBO_LINES_STRINGS: i32 = 2;
@@ -249,6 +243,8 @@ impl ObjectFilter {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFields {
     pub font_height: u32,
+    pub unit_labels: std::sync::Arc<[String]>,
+    pub unit_line: Option<usize>,
     pub families: ObjectTypes,
     pub classes: ObjectTypes,
     pub area_names: std::sync::Arc<[String]>,
@@ -532,7 +528,6 @@ pub struct Object {
     pub lasso: usize,
     pub select_units: usize,
     model: SharedEditorModel,
-    pub unit_list: usize,
     /// the units picked on the map (their ids)
     pub unit_ids: RefCell<Vec<u32>>,
 }
@@ -567,9 +562,7 @@ fn obj_set<H: SeplHost + ?Sized>(h: &mut H, entry: u32, field: i32, value: i32) 
 }
 
 impl Object {
-    /// `EESETSObject`'s constructor on the form: the selection tool, then the controls (group 10) from the control
-    /// index `*index` (advanced), in the original's order; the specification mode first (`SetDetailMode(true)`:
-    /// units picked on the map).
+    /// Create the map selection tool, preserving the original control indices for later panels.
     pub(crate) fn new<H: ObjectHost + ?Sized>(
         h: &mut H,
         form: usize,
@@ -599,51 +592,20 @@ impl Object {
             model.object_fields.families.entries = families.into();
             model.object_fields.font_height = font_height as u32;
         }
-        // Preserve the slots of the model fields between the selection tool and unit list.
-        let mut m = Maker { h, form, index: *index + 17 };
-        let y = 458.0 + font_height;
-        let bottom = 572.0 + 2.0 * font_height;
-        let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x836, 589.0, y, 200.0, bottom - y)
-            .font(EE_SCREENS_SEPL_FONT_530)
-            .flags(EE_SCREENS_SEPL_FG)
-            .bg(YELLOW_BG)
-            .bg2(YELLOW_BG)
-            .group(GROUP);
-        o.unit_list = m.make(c);
-        screen_event(m.h, o.unit_list, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SEPL_ON_SELECTION);
-        // All filter controls are model fields.
-        m.index += 19;
-        *index = m.index;
+        *index += 37;
         o.set_mode(ObjectMode::Map);
-        o.refresh(m.h);
         o
     }
 
-    /// The destructor: every control deleted in the original's order, the click and the lasso released.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.unit_list, self.select_units] {
-            delete(h, c);
-        }
+        delete(h, self.select_units);
         call(h, EE_SCREENS_SEOB_OP_RELEASE, [self.mouse_click, self.lasso, 0], [0; 4]);
     }
 
-    pub fn refresh<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        display(h, self.unit_list, self.is_select_on_map());
-    }
-
-    /// `Show`: the current mode's controls.
-    pub fn show<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        self.refresh(h);
-    }
-
-    pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        display(h, self.unit_list, false);
-    }
-
-    pub fn clear_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.unit_list != 0 {
-            call(h, EE_SCREENS_SEPL_OP_LIST_CLEAR, [self.unit_list, 0, 0], [0; 4]);
-        }
+    pub fn clear_unit_list(&self) {
+        let mut m = self.model.lock();
+        m.object_fields.unit_labels = Default::default();
+        m.object_fields.unit_line = None;
     }
 
     /// `Deactivate`: the editor's selection cleared.
@@ -827,12 +789,22 @@ impl Object {
     pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
         let map = self.is_select_on_map();
         if map {
-            let n = call(h, EE_SCREENS_SEOB_OP_UNIT_LIST_FILL, [self.unit_list, self.form, 0], [0; 4]).max(0) as u32;
+            let n = call(h, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [self.form, 0, 0], [0; 4]).max(0) as u32;
             let mut ids = Vec::with_capacity(n as usize);
+            let mut labels = Vec::with_capacity(n as usize);
+            let mut label = String::new();
             for i in 0..n {
+                // A missing class resource leaves the previous name in the original's buffer.
+                if let Some(name) = text(h, EE_SCREENS_SEOB_TEXT_UNIT_CLASS, i as i32, self.form) {
+                    label = String::from_utf8_lossy(&name).into_owned();
+                }
+                labels.push(label.clone());
                 ids.push(call(h, EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID, [self.form, 0, 0], [i as i32, 0, 0, 0]) as u32);
             }
             *self.unit_ids.borrow_mut() = ids;
+            let mut m = self.model.lock();
+            m.object_fields.unit_labels = labels.into();
+            m.object_fields.unit_line = None;
         }
         let e = selection.wrapping_add(1);
         if call(h, EE_SCREENS_SEOB_OP_OBJ_EXISTS, [0; 3], [e as i32, 0, 0, 0]) == 0 {
@@ -910,12 +882,9 @@ impl Object {
     }
 }
 
-/// `Refresh`, `Show`, `Hide`, `ClearUnitList`, `Deactivate`, a list operation
+/// `ClearUnitList`, `Deactivate`, a list operation
 /// (`a`: `EE_SCREENS_SEOB_SM_*`, `b`: the selection), `Activate`, `Store(a)`, `Load(a)`, `UpdateSelection(a)`,
 /// `GetIsSelectOnMap` (answered), the mode set (`a`), the picked units' ids cleared.
-pub const EE_SCREENS_SEOB_REFRESH: u32 = 1;
-pub const EE_SCREENS_SEOB_SHOW: u32 = 2;
-pub const EE_SCREENS_SEOB_HIDE: u32 = 3;
 pub const EE_SCREENS_SEOB_CLEAR_UNIT_LIST: u32 = 5;
 pub const EE_SCREENS_SEOB_DEACTIVATE: u32 = 6;
 pub const EE_SCREENS_SEOB_LIST_OP: u32 = 7;
@@ -932,13 +901,8 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    /// A recording host: controls are handles from 1 with their records (the selection tool from 1000); a
-    /// rectangle is its record's (a font height of 16). Display modes, tri-states, selections and
-    /// scenario fields are kept. Other operations are logged.
     #[derive(Default)]
     struct Rec {
-        made: Vec<EeScreensSeplCtl>,
-        mode: HashMap<usize, i32>,
         class_reads: usize,
         fields: HashMap<(i32, i32), i32>,
         names: HashMap<i32, Vec<u8>>,
@@ -964,29 +928,13 @@ mod tests {
     }
 
     impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             match op {
-                EE_SCREENS_SEPL_OP_MAKE => {
-                    let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
-                    self.made.push(c);
-                    unsafe { *(p[0] as *mut usize) = self.made.len() };
-                    0
-                }
                 EE_SCREENS_SEOB_OP_SELECT_UNITS => {
                     let out = p[0] as *mut usize;
                     unsafe { *out = 1000 };
                     unsafe { *out.add(1) = 1001 };
                     unsafe { *out.add(2) = 1002 };
-                    0
-                }
-                EE_SCREENS_SEPL_OP_RECT => {
-                    let c = self.made[p[0] - 1];
-                    let h = if c.flags & EE_SCREENS_SEPL_FONT_HEIGHT != 0 { 16.0 + c.h } else { c.h };
-                    *f = [c.x, c.y, c.x + c.w - 1.0, c.y + h - 1.0];
-                    0
-                }
-                EE_SCREENS_SEPL_OP_SET_DISPLAY => {
-                    self.mode.insert(p[0], i[0]);
                     0
                 }
                 EE_SCREENS_SEOB_OP_OBJ_GET => *self.fields.get(&(i[0], i[1])).unwrap_or(&0),
@@ -1002,7 +950,7 @@ mod tests {
                     }
                     4
                 }
-                EE_SCREENS_SEOB_OP_SELECTED_COUNT | EE_SCREENS_SEOB_OP_UNIT_LIST_FILL => self.selected.len() as i32,
+                EE_SCREENS_SEOB_OP_SELECTED_COUNT => self.selected.len() as i32,
                 EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => self.selected[i[0] as usize].0,
                 EE_SCREENS_SEOB_OP_TEXT => {
                     let t: Vec<u8> = match i[0] {
@@ -1010,6 +958,7 @@ mod tests {
                             Some(n) => n.clone(),
                             None => return -1,
                         },
+                        EE_SCREENS_SEOB_TEXT_UNIT_CLASS if self.selected[i[1] as usize].1.is_empty() => return -1,
                         EE_SCREENS_SEOB_TEXT_UNIT_CLASS => self.selected[i[1] as usize].1.clone(),
                         EE_SCREENS_SEOB_TEXT_STRING if i[1] == 30481 => b"Set: %s".to_vec(),
                         EE_SCREENS_SEOB_TEXT_STRING => format!("S{}", i[1]).into_bytes(),
@@ -1040,33 +989,28 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_makes_its_controls_in_the_originals_order() {
-        let (h, o, index) = made();
+    fn the_selection_tool_preserves_control_indices_and_loads_families() {
+        let (_, o, index) = made();
         assert_eq!(index, 264);
-        assert_eq!(h.made.iter().map(|c| c.index).collect::<Vec<_>>(), [244]);
-        assert!(h.made.iter().all(|c| c.groups == 1 << 10));
         assert!(o.is_select_on_map());
         // the family combo: the unit sets 1 and 3 listed
         let f = o.model.lock().object_fields.families.clone();
         assert_eq!(f.entries.len(), EE_SCREENS_SEOB_FAMILIES as usize + 2);
         assert_eq!(f.entries[117], (118, b"Set: Ships".to_vec()));
         assert_eq!(f.entries[118], (120, b"Set: Ground".to_vec()));
-        // the unit list down to the max count's box (583 + 22 - 1)
-        let list = &h.made[o.unit_list - 1];
-        assert_eq!(list.kind, EE_SCREENS_SEPL_UNIT_LIST);
-        assert_eq!(list.y, 458.0 + 16.0);
-        assert_eq!(list.h, 583.0 + 22.0 - 1.0 - 474.0);
-        // the pick-on-map mode shown: the unit list, not the specification
-        assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_SHOWN);
     }
 
     #[test]
-    fn refresh_shows_only_the_selected_mode() {
+    fn unit_list_preserves_order_and_last_found_name_and_clears_selection() {
         let (mut h, o, _) = made();
-        o.set_mode(ObjectMode::Specification);
-        o.refresh(&mut h);
-        assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
-        o.hide(&mut h);
+        h.selected = vec![(7, b"Pike".to_vec()), (2, vec![]), (3, b"Citizen".to_vec())];
+        o.update_selection(&mut h, 0);
+        assert_eq!(&*o.model.lock().object_fields.unit_labels, ["Pike", "Pike", "Citizen"]);
+        assert_eq!(*o.unit_ids.borrow(), [7, 2, 3]);
+        o.model.lock().object_fields.unit_line = Some(2);
+        o.clear_unit_list();
+        assert!(o.model.lock().object_fields.unit_labels.is_empty());
+        assert_eq!(o.model.lock().object_fields.unit_line, None);
     }
 
     #[test]
@@ -1263,11 +1207,7 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 2);
-        let mut sorted = deleted.clone();
-        sorted.sort();
-        sorted.dedup();
-        assert_eq!(sorted.len(), 2);
+        assert_eq!(deleted, [1002]);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }

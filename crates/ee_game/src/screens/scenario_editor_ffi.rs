@@ -50,6 +50,21 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
     crate::screens::scenario_editor::dispatch(&mut Editor(host), event)
 }
 
+/// Repeated clicks on the same row still center the camera.
+pub(crate) fn select_object_unit(form: usize, line: u32) {
+    let mut valid = false;
+    crate::screens::editor_form_ffi::update_model(form, |m| {
+        if (line as usize) < m.object_fields.unit_labels.len() {
+            m.object_fields.unit_line = Some(line as usize);
+            valid = true;
+        }
+    });
+    if valid {
+        let mut host = Form(form as _, std::ptr::null_mut());
+        crate::screens::scenario_editor::center_object_unit(&mut Editor(&mut host), line);
+    }
+}
+
 /// Mode changes can come from an entry load, the editor or a replay.
 pub(crate) fn select_object_mode(form: usize, mode: crate::screens::editor_object::ObjectMode) {
     let mut host = Form(form as _, std::ptr::null_mut());

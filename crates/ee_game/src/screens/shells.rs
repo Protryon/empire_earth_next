@@ -99,8 +99,6 @@ pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
 pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 /// `EEUIFMGErrorLog` (a string list box).
 pub const EE_SCREENS_SK_ERROR_LOG: u32 = 10;
-/// `EESETSOUnitList` (a string list box).
-pub const EE_SCREENS_SK_UNIT_LIST: u32 = 13;
 
 // ---- the kinds' ops (`EEUIShell::Op`: a deleted class's own methods)
 
@@ -172,8 +170,6 @@ pub const EE_SCREENS_SH_TRIGGER_REFRESH: u32 = 0x40;
 pub const EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: u32 = 0x41;
 /// `EESETriggerJump(a, b)` (the jump to the entry of kind `a`, line `b`).
 pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
-/// `kControlTriggerSelectionChanged` (lle/UIControl.h).
-const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
 const SCREEN_CONDITION: i64 = 1;
 const SCREEN_EFFECT: i64 = 2;
@@ -277,7 +273,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         }
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
-        EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
         _ => return crate::screens::shells_tech::make(kind, args),
     })
 }
@@ -587,26 +582,6 @@ impl Kind for ErrorLog {
             c.call(EE_SCREENS_SH_RELEASE_MOUSE, 0, 0);
         }
         r
-    }
-}
-
-/// `EESETSOUnitList`: the object page's unit list; a selection always fires its event (the base's never does).
-struct UnitList;
-
-impl Kind for UnitList {
-    fn name(&self) -> &'static CStr {
-        c"EESETSOUnitList"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_SELECTION_INDEX)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        if v != EE_SCREENS_SV_CHANGE_SELECTION_INDEX {
-            return c.base(v, a, b, f);
-        }
-        c.base(v, a, b & 2, f);
-        c.call(EE_SCREENS_SH_FIRE, TRIGGER_SELECTION_CHANGED, 0);
-        0
     }
 }
 
