@@ -620,12 +620,10 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                 } else {
                     None
                 };
-                let mgr = ee_ui::direct::manager_of(null_mut());
                 GA_SCRATCH.with(|sc| {
                     let b = sc.borrow();
                     let text = b.msg.strip_suffix(&[0]).unwrap_or(&b.msg);
                     crate::gamecpp::server_direct::error_display(
-                        mgr,
                         crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
                         text,
                         null_mut(),

@@ -27,7 +27,7 @@ enum SdCmd<'a> {
     MbsCmp(&'a [u8], &'a [u8], bool),
     EeGlue(ee_won_lobby::eeglue::EeWonEeGlueCall, isize, isize),
     #[cfg(not(test))]
-    DialogShow(*mut c_void, u32, *const c_void, *mut c_void, Option<Callback>, Option<Callback>, bool),
+    DialogShow(u32, *const c_void, *mut c_void, Option<Callback>, Option<Callback>, bool),
     LoadSound(&'a mut EeUStringObj),
     #[cfg(not(test))]
     OpenSaveGame(crate::screens::game_cpp::EeScreensShimText, crate::screens::game_cpp::EeScreensShimText, *mut P),
@@ -47,9 +47,9 @@ fn exec_sd(cmd: SdCmd<'_>) -> isize {
             }
             SdCmd::EeGlue(call, a, b) => ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0),
             #[cfg(not(test))]
-            SdCmd::DialogShow(manager, kind, text, data, first, second, flag) => {
+            SdCmd::DialogShow(kind, text, data, first, second, flag) => {
                 let bytes = crate::screens::hud_direct::wide_bytes(text.cast());
-                error_display(manager, kind, &bytes, data, first, second, flag);
+                error_display(kind, &bytes, data, first, second, flag);
                 0
             }
             SdCmd::LoadSound(s) => {
@@ -264,9 +264,7 @@ extern "C" fn cancel_game_callback(_form: *mut c_void) {
 /// `gUIManager->DisplayMessage(text, true, NULL, cancel ? the cancel-game callback : NULL, flag)`.
 pub(crate) fn display_message(text: P, cancel: bool, flag: bool) {
     let callback: Option<Callback> = if cancel { Some(cancel_game_callback) } else { None };
-    let manager = get!(gUIManager);
     error_display_at(
-        manager,
         crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
         text as *const c_void,
         core::ptr::null_mut(),
@@ -283,7 +281,6 @@ pub(crate) type Callback = unsafe extern "C" fn(*mut c_void);
 /// centred, no close form) over the text's bytes: `gUIManager->DisplayMessage(text, true, data, first, flag)`,
 /// `DisplayQuestion(text, true, data, first, second)`.
 pub(crate) fn error_display(
-    manager: *mut c_void,
     kind: u32,
     text: &[u8],
     data: *mut c_void,
@@ -291,7 +288,6 @@ pub(crate) fn error_display(
     second: Option<Callback>,
     flag: bool,
 ) {
-    let _ = manager; // the display no longer constructs a toolkit form
     #[cfg(not(test))]
     {
         use crate::screens::dialog::request::{Answer, Request};
@@ -299,12 +295,11 @@ pub(crate) fn error_display(
         crate::screens::dialog_inputs_ffi::show(kind, Request::new(text.to_vec(), answers), flag);
     }
     #[cfg(test)]
-    let _ = (manager, kind, text, data, first, second, flag);
+    let _ = (kind, text, data, first, second, flag);
 }
 
 /// As [`error_display`], over a `UWideString*`.
 pub(crate) fn error_display_at(
-    manager: *mut c_void,
     kind: u32,
     text: *const c_void,
     data: *mut c_void,
@@ -313,9 +308,9 @@ pub(crate) fn error_display_at(
     flag: bool,
 ) {
     #[cfg(not(test))]
-    exec_sd(SdCmd::DialogShow(manager, kind, text, data, first, second, flag));
+    exec_sd(SdCmd::DialogShow(kind, text, data, first, second, flag));
     #[cfg(test)]
-    let _ = (manager, kind, text, data, first, second, flag);
+    let _ = (kind, text, data, first, second, flag);
 }
 
 /// `gUIManager->GetFormByID(id)`.

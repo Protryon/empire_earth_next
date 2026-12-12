@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
-use ee_ui::direct::{self, Cpp};
 
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
 
@@ -137,25 +136,9 @@ fn qa_callback(group: u32, which: u32) -> Option<crate::gamecpp::server_direct::
     }
 }
 
-/// `UIForm::GetManager()`.
-fn form_manager(form: usize) -> *mut c_void {
-    direct::form_call(form as Cpp, ee_ui::formobj::EeUiFormCall::Manager, 0, 0) as *mut c_void
-}
-
-/// `gUIManager`.
-fn ui_manager() -> *mut c_void {
-    get!(gUIManager)
-}
-
 /// `gUserInterface`.
 fn user_interface() -> *mut c_void {
     get!(gUserInterface)
-}
-
-/// `gUIManager->GetMainGameForm()`.
-fn main_game_form() -> *mut c_void {
-    let m = get!(gUIManager);
-    direct::form_by_id(m, 0x64)
 }
 
 /// The trigger tab family's statements (were `ee_screenscpp_seetx` cases: p0 and p1 the objects, p2 the out word);
@@ -332,7 +315,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                 let text =
                     core::ffi::CStr::from_ptr(crate::screens::editor_sefmx_direct::ee_screens_sefx_text()).to_bytes();
                 crate::gamecpp::server_direct::error_display(
-                    ui_manager(),
                     crate::screens::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
                     text,
                     core::ptr::null_mut(),
@@ -424,10 +406,8 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                     as i64
             }
             EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
-                let mgr = if op == EE_SCREENS_SELTX_MESSAGE { ui_manager() } else { form_manager(p[0]) };
                 let bytes = core::slice::from_raw_parts(cptr::<u8>(p[2] as usize), a[2].max(0) as usize);
                 crate::gamecpp::server_direct::error_display(
-                    mgr,
                     crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
                     bytes,
                     core::ptr::null_mut(),
@@ -438,11 +418,9 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCREENS_SELTX_QUESTION | EE_SCREENS_SELTX_FORM_QUESTION => {
-                let mgr = if op == EE_SCREENS_SELTX_QUESTION { ui_manager() } else { form_manager(p[0]) };
                 let bytes = core::slice::from_raw_parts(cptr::<u8>(p[2] as usize), a[2].max(0) as usize);
                 let cb = qa_callback(crate::screens::question_answers_ffi::EE_SCREENS_QA_SEIA, u32::from(a[0] != 0));
                 crate::gamecpp::server_direct::error_display(
-                    mgr,
                     crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
                     bytes,
                     ptr::<c_void>(p[1] as usize),
@@ -530,7 +508,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
                 let tab = &mut *(ptr::<EeScreensSeUnitParts>(p[1] as usize));
                 let mut call: crate::screens::hud_direct::FormCallHead = core::mem::zeroed();
-                call.o.mForm = main_game_form();
+                call.o.mForm = super::ui_objects::main_game_form();
                 if op == EE_SCREENS_SEUNX_GATE_UPDATE {
                     call.o.mGate = core::ptr::from_mut(&mut tab.mBuildGate).cast();
                     crate::screens::main_form_ffi::ee_screens_gate_update(

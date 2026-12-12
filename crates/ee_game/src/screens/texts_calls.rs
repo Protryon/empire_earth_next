@@ -278,16 +278,14 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_le_boot_question(t);
             0
         }
-        // the in-game options menu's (main_game_options.rs): on the form's manager (the game's without a form)
         EE_SCREENS_TEXT_GO_QUESTION => {
-            let manager = if form != 0 { c.form_manager(form) } else { c.tp_ui_manager() };
             let yes = match arg {
                 EE_SCREENS_GO_RESIGN_YES => 0,
                 EE_SCREENS_GO_RESTART_YES => 1,
                 EE_SCREENS_GO_RETURN_TO_EDITOR_YES => 2,
                 _ => 3,
             };
-            c.tp_go_question(manager, yes, t);
+            c.tp_go_question(yes, t);
             0
         }
         // the post-game summary's (post_game.rs)
@@ -303,11 +301,8 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_pgs_campaign_name(t);
             0
         }
-        // the campaign editor's (campaign_editor.rs), on the game's manager: the main screen's and the editor's
-        // questions were on the editor form's manager, which was the game's (the editor is model-backed: no form)
         EE_SCREENS_TEXT_CE_QUESTION => {
-            let manager = c.tp_ui_manager();
-            c.tp_ce_question(manager, form, arg % 5, t);
+            c.tp_ce_question(form, arg % 5, t);
             0
         }
         EE_SCREENS_TEXT_CE_TRANSLATE => {
@@ -389,17 +384,15 @@ mod tests {
     }
 
     #[test]
-    fn the_questions_pick_their_manager_and_answer() {
+    fn questions_keep_the_answer_and_callback_data_without_a_manager() {
         let mut f = Fake::default();
-        f.answer("form_manager", &[0x30]).answer("tp_ui_manager", &[0x40]);
         put(&mut f, 0x10, EE_SCREENS_TEXT_GO_QUESTION, EE_SCREENS_GO_RESTART_YES, b"q");
         put(&mut f, 0, EE_SCREENS_TEXT_GO_QUESTION, 99, b"q");
         put(&mut f, 0x10, EE_SCREENS_TEXT_CE_QUESTION, 7, b"q");
         put(&mut f, 0, EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_CE_ASK_MAIN, b"m");
         assert_eq!(
             f.calls(),
-            "form_manager(16)\ntp_go_question(48, 1, \"q\")\ntp_ui_manager()\ntp_go_question(64, 3, \"q\")\n\
-             tp_ui_manager()\ntp_ce_question(0, 16, 2, \"q\")\ntp_ui_manager()\ntp_ce_question(0, 0, 2, \"m\")"
+            "tp_go_question(1, \"q\")\ntp_go_question(3, \"q\")\ntp_ce_question(16, 2, \"q\")\ntp_ce_question(0, 2, \"m\")"
         );
     }
 

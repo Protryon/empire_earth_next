@@ -652,11 +652,9 @@ unsafe extern "C" fn cb_answer_accept(form: *mut c_void) {
 
 pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
     const ANSWERS: [crate::gamecpp::server_direct::Callback; 3] = [cb_answer_write, cb_answer_delete, cb_answer_accept];
-    let manager = crate::gamecpp::globals::get!(gUIManager).cast();
     let b = shim_bytes(text);
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     crate::gamecpp::server_direct::error_display(
-        manager,
         crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
         &b[..end],
         form as *mut c_void,

@@ -159,13 +159,13 @@ use crate::screens::question_answers_ffi::{
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 
 /// `manager->DisplayQuestion(text, true, data, yes, no)`.
-fn question(manager: UiCpp, t: &[u8], data: *mut c_void, yes: Option<Callback>, no: Option<Callback>) {
-    error_display(manager, EE_SCREENS_DIALOG_QUESTION, t, data, yes, no, false);
+fn question(t: &[u8], data: *mut c_void, yes: Option<Callback>, no: Option<Callback>) {
+    error_display(EE_SCREENS_DIALOG_QUESTION, t, data, yes, no, false);
 }
 
 /// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
 fn message(t: &[u8], callback: Option<Callback>, flag: bool) {
-    error_display(manager(), EE_SCREENS_DIALOG_MESSAGE, t, core::ptr::null_mut(), callback, None, flag);
+    error_display(EE_SCREENS_DIALOG_MESSAGE, t, core::ptr::null_mut(), callback, None, flag);
 }
 
 /// The text of the `UWideString` scratch slot `slot`.
@@ -235,7 +235,7 @@ pub(crate) fn tp_message_close_campaign(t: EeScreensShimText) {
 }
 
 pub(crate) fn tp_question(form: usize, t: EeScreensShimText) {
-    question(manager(), text(t), ui(form), Some(restore_default_yes), None)
+    question(text(t), ui(form), Some(restore_default_yes), None)
 }
 
 pub(crate) fn tp_message(t: EeScreensShimText, close: bool) {
@@ -259,21 +259,21 @@ pub(crate) fn cem_differs_show() {
 /// The save's overwrite question: its yes the answer `post`, its no the save dropped.
 pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
     let save = scratch_ptr(S::kScratchSaveObject);
-    question(manager(), text(t), save, answer(EE_SCREENS_QA_SAVE_YES, post), Some(drop_save))
+    question(text(t), save, answer(EE_SCREENS_QA_SAVE_YES, post), Some(drop_save))
 }
 
 /// The lobby's boot question on the slot copy.
 pub(crate) fn tp_le_boot_question(t: EeScreensShimText) {
     let copy = scratch_ptr(S::kScratchLobbyBoot);
-    question(manager(), text(t), copy, answer(EE_SCREENS_QA_BOOT, 0), answer(EE_SCREENS_QA_BOOT, 1))
+    question(text(t), copy, answer(EE_SCREENS_QA_BOOT, 0), answer(EE_SCREENS_QA_BOOT, 1))
 }
 
 /// The in-game options' questions (`manager->DisplayQuestion(text, true, NULL, <yes>, 0)`).
-pub(crate) fn tp_go_question(m: usize, yes: u32, t: EeScreensShimText) {
-    question(ui(m), text(t), core::ptr::null_mut(), answer(EE_SCREENS_QA_GO_YES, yes), None)
+pub(crate) fn tp_go_question(yes: u32, t: EeScreensShimText) {
+    question(text(t), core::ptr::null_mut(), answer(EE_SCREENS_QA_GO_YES, yes), None)
 }
 
 /// The campaign editor's questions on its form.
-pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShimText) {
-    question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
+pub(crate) fn tp_ce_question(form: usize, index: u32, t: EeScreensShimText) {
+    question(text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
 }
