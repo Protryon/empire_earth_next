@@ -4,7 +4,7 @@
 //! `EECreateFormEvent`, `EECreateWonNetServerSelectEvent`) and the members `CreateScenarioEditor`,
 //! `DeleteScenarioEditor`, `CreateForm`, `CreateUserDefinedBackground` and `CreateUserDefinedControl`.
 
-use crate::screens::factories::{EE_SCREENS_CPP_LOAD_UNIT, EE_SCREENS_CPP_WNS_OPEN};
+use crate::screens::factories::{EE_SCREENS_CPP_LOAD_UNIT, WON_STATS_OPEN};
 use crate::screens::game_cpp::Cpp;
 use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_manager::*;
@@ -124,7 +124,7 @@ pub(crate) fn game_event(c: &mut impl Cpp, id: u32) -> usize {
 
 /// Model-backed forms handle their lifecycle directly. Only WON stats retains an open event.
 pub(crate) fn form_event(c: &mut impl Cpp, id: u32) -> usize {
-    if crate::screens::factories::form_event_for(id) == EE_SCREENS_CPP_WNS_OPEN {
+    if id == WON_STATS_OPEN {
         return c.um_new_wns_open();
     }
     0
