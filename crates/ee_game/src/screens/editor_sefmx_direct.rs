@@ -230,7 +230,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
             EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
             EE_SCREENS_SEFMX_REDRAW_ALL => {
-                direct::manager_call(ui_manager(), EeUiManagerCall::RedrawAll, 0, 0, 0);
+                ee_base::plat_ui::frame::request_redraw();
             }
             EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY => {
                 let current = direct::manager_call(ui_manager(), EeUiManagerCall::CurrentForm, 0, 0, 0);
@@ -751,7 +751,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUN_OP_REDRAW => {
                 let form = direct::with_fields(p[0] as Cpp, |r| r.mForm as usize).unwrap_or(0);
-                direct::manager_call(direct::manager_of(form as Cpp), EeUiManagerCall::RedrawAll, 0, 0, 0);
+                ee_base::plat_ui::frame::request_redraw();
             }
             EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
                 crate::screens::editor_calls::sefm_call(
@@ -866,7 +866,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
             EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
             EE_SCREENS_SEUNX_REDRAW_ALL => {
-                direct::manager_call(ui_manager(), EeUiManagerCall::RedrawAll, 0, 0, 0);
+                ee_base::plat_ui::frame::request_redraw();
             }
             EE_SCREENS_SEUNX_ALL_DIRTY => {
                 let current = direct::manager_call(ui_manager(), EeUiManagerCall::CurrentForm, 0, 0, 0);

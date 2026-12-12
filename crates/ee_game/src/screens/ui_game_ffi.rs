@@ -66,7 +66,7 @@ pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool) {
     const LAG_BUTTON: u32 = 0x111;
     const IDS_WAITING_FOR_PLAYERS: u32 = 30606;
     let m = direct::manager_of(core::ptr::null_mut());
-    direct::manager_call(m, EeUiManagerCall::LockForCopy, 0, 0, 0);
+    let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
     let current = direct::manager_call(m, EeUiManagerCall::CurrentForm, 0, 0, 0) as *mut c_void;
     let main_game = current == direct::form_by_id(m, FORM_MAIN_GAME);
     // (the lobby's form is model-backed: the screen stack's top)
@@ -87,5 +87,4 @@ pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool) {
             }
         }
     }
-    direct::manager_call(m, EeUiManagerCall::LockForCopy, 1, 0, 0);
 }

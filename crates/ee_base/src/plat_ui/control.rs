@@ -1,4 +1,8 @@
-//! Control kinds in the UI database and their font sizing policy.
+//! Control kinds, font sizing policy and the shared control border palette.
+
+/// Bevel shadow and highlight from the original game startup, in GE floating-point RGB.
+pub const BEVEL_DARK: [f32; 3] = [0.34765625, 0.39453125, 0.390625];
+pub const BEVEL_LIGHT: [f32; 3] = [0.69140625, 0.76171875, 0.7578125];
 
 /// UI database control type (UIControlsTable::CreateControl; >= 1000: EEUIManager::CreateUserDefinedControl)
 /// (the C++ `enum UIDbControlType`, UIControlsTable.h)
