@@ -79,6 +79,8 @@ pub(crate) struct ListTrack {
 }
 
 impl ListTrack {
+    pub(crate) const CARGO: Self =
+        Self { x: 461, y: 636, height: 93, shown: crate::screens::editor_unit::classes::Cargo::SHOWN };
     pub(crate) const CLASSES: Self =
         Self { x: 191, y: 128, height: 475, shown: crate::screens::editor_unit::classes::UnitClasses::SHOWN };
 
@@ -108,6 +110,23 @@ impl ListTrack {
         }
         .min(last)
     }
+}
+
+#[test]
+fn cargo_scroll_exposes_the_last_passenger_and_resets_after_removal() {
+    use crate::screens::editor_unit::classes::Cargo;
+    let mut cargo = Cargo::default();
+    cargo.refill((0..7).map(|id| (id, b"Rider".to_vec())).collect());
+    let track = ListTrack::CARGO;
+    let control = 0x3f2;
+    let call = ListScrollCall::Drag { control, x: 471, y: 710 };
+    cargo.top = track.scroll(cargo.top, cargo.ids.len(), &call);
+    assert_eq!(track.window(cargo.top, 7).window(7), 2..7);
+    cargo.select(6);
+    assert_eq!(cargo.selected_id(), Some(6));
+    cargo.refill((0..5).map(|id| (id, b"Rider".to_vec())).collect());
+    assert_eq!((cargo.top, cargo.selected_id()), (0, Some(4)));
+    assert_eq!(track.window(cargo.top, 5).thumb, None);
 }
 
 #[test]

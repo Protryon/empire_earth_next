@@ -15,8 +15,6 @@ use crate::screens::editor_players::*;
 
 // ---- the unit tab's host ops (`ee_screenscpp_seun`)
 
-/// The remove cargo button: p0 -> its handle, made on the form p1 at the index i0, at x f0.
-pub const EE_SCREENS_SEUN_OP_REMOVE_CARGO: u32 = 303;
 /// An action made (i0: `EE_SCREENS_SEUN_ACTION_*`) -> its handle in p0.
 pub const EE_SCREENS_SEUN_OP_ACTION: u32 = 305;
 /// The selection tool: p0 -> its handle (`EEUICSelectUnits` on the form p1 at the index i0, the click and the lasso
@@ -61,10 +59,6 @@ pub const EE_SCREENS_SEUN_OP_PUT_DOWN: u32 = 322;
 pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
 /// The upgrade panel p0 shows the unit p1 (NULL: none).
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
-/// The list p0's selection -> it, -1 for none / its line count / the line i0 selected / its scroll at 0.
-pub const EE_SCREENS_SEUN_OP_LIST_SELECTION: u32 = 329;
-pub const EE_SCREENS_SEUN_OP_LIST_COUNT: u32 = 330;
-pub const EE_SCREENS_SEUN_OP_LIST_SELECT: u32 = 331;
 /// The build tool i0 (0 the wall, 1 the gate) of the shell p0 cancelled (`Cancel`).
 pub const EE_SCREENS_SEUN_OP_CANCEL_BUILD: u32 = 333;
 /// The unit list p0's line i1 for the player i0: -> the player's id; i1 whether the player may place the class, i2
@@ -75,9 +69,7 @@ pub const EE_SCREENS_SEUN_OP_PLACE_INFO: u32 = 334;
 pub const EE_SCREENS_SEUN_OP_START_BUILD: u32 = 335;
 /// The unit list p1's line i0's class and the player id i1 posted to the editor's load thread (form p0; 0x402).
 pub const EE_SCREENS_SEUN_OP_POST_GHOST: u32 = 336;
-/// The cargo list p0 emptied / the editor's selected units (form p1) -> their count / the selected unit i0 -> its
-/// cargo count / its cargo i1 added to the list p0.
-pub const EE_SCREENS_SEUN_OP_CARGO_CLEAR: u32 = 337;
+/// Number of selected units, a carrier's cargo count, and the trace of each cargo item.
 pub const EE_SCREENS_SEUN_OP_SELECTED_COUNT: u32 = 338;
 pub const EE_SCREENS_SEUN_OP_CARGO_COUNT: u32 = 339;
 pub const EE_SCREENS_SEUN_OP_CARGO_ADD: u32 = 340;
@@ -145,8 +137,6 @@ pub const EE_SCREENS_SEUN_PALETTE_NAVAL: i32 = 2;
 pub const EE_SCREENS_SEUN_PALETTE_STRUCTURES: i32 = 3;
 pub const EE_SCREENS_SEUN_PALETTE_HEROES: i32 = 4;
 pub const EE_SCREENS_SEUN_PALETTE_RESOURCES: i32 = 5;
-
-pub const EE_SCREENS_SEPL_LIST_CARGO: i32 = 2;
 
 // ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
 
@@ -319,10 +309,7 @@ pub struct UnitTab {
     pub(crate) form: usize,
     /// the C++ shell (its build tools)
     pub shell: usize,
-    pub cargo_title: usize,
     model: crate::screens::editor_form::SharedEditorModel,
-    pub cargo_list: usize,
-    pub remove_cargo: usize,
     pub mouse_click: usize,
     pub lasso: usize,
     pub place_unit: usize,
@@ -364,16 +351,6 @@ fn lock<H: SeplHost + ?Sized>(h: &mut H, enter: bool) {
     op(h, EE_SCREENS_SEUN_OP_LOCK, [0; 3], [enter as i32, 0, 0, 0], [0.0; 4]);
 }
 
-/// A yellow left-aligned label of the tab at the font's height.
-fn label(id: u32, string: u32, x: f32, y: f32, w: f32) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 0.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-        .align(EE_SCREENS_SEPL_ALIGN_LEFT)
-        .bg(YELLOW_BG)
-        .group(GROUP)
-}
-
 /// Whether a class with the flags `c` belongs to the palette `mode` (`RefreshUnitList`'s chain: heroes, air,
 /// buildings, land, sea, space as air, the rest resources).
 pub fn in_palette(c: i32, mode: i32) -> bool {
@@ -413,48 +390,27 @@ impl UnitTab {
     ) -> UnitTab {
         model.lock().unit_start = Some(*index);
         let mut u = UnitTab { form, model, shell, ..UnitTab::default() };
-        let font = EE_SCREENS_SEPL_FONT_SCREEN;
-        let mut m = Maker { h, form, index: *index };
-        u.cargo_title = m.make(label(0x3f3, EE_SCREENS_SEUN_IDS_CARGO, 260.0, 613.0, 225.0).font(font));
-        // World/Players, Sort label and six palette icons are owned by iced.
-        m.index += 3 + UnitPalette::ALL.len() as u32;
-        m.index += 1; // the class list
-        m.index += UnitFilter::SORTS.len() as u32;
-        u.cargo_list = m.make(
-            EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x3f2, 260.0, 633.0, 225.0, 99.0)
-                .font(font)
-                .flags(EE_SCREENS_SEPL_FG)
-                .bg(YELLOW_BG)
-                .group(GROUP)
-                .extra([EE_SCREENS_SEPL_LIST_CARGO, 0, 0, 0]),
-        );
-        let x = rect(m.h, u.cargo_list)[2] + 2.0;
-        u.remove_cargo =
-            made(m.h, EE_SCREENS_SEUN_OP_REMOVE_CARGO, form, 0, [m.index as i32, 0, 0, 0], [x, 0.0, 0.0, 0.0]);
-        m.index += 1;
-        // Preserve the rotation arrow's logical index. It is drawn and managed by iced.
-        m.index += 1;
+        // The model owns the first seventeen logical slots, through the rotation arrow.
+        let mut next = *index + 17;
         let action = |h: &mut H, kind: i32| made(h, EE_SCREENS_SEUN_OP_ACTION, 0, 0, [kind, 0, 0, 0], [0.0; 4]);
-        u.mouse_click = action(m.h, EE_SCREENS_SEUN_ACTION_CLICK);
-        u.lasso = action(m.h, EE_SCREENS_SEUN_ACTION_LASSO);
-        u.place_unit = action(m.h, EE_SCREENS_SEUN_ACTION_PLACE_UNIT);
-        u.place_gate = action(m.h, EE_SCREENS_SEUN_ACTION_PLACE_GATE);
-        u.place_wall = action(m.h, EE_SCREENS_SEUN_ACTION_PLACE_WALL);
-        u.move_unit = action(m.h, EE_SCREENS_SEUN_ACTION_MOVE);
+        u.mouse_click = action(h, EE_SCREENS_SEUN_ACTION_CLICK);
+        u.lasso = action(h, EE_SCREENS_SEUN_ACTION_LASSO);
+        u.place_unit = action(h, EE_SCREENS_SEUN_ACTION_PLACE_UNIT);
+        u.place_gate = action(h, EE_SCREENS_SEUN_ACTION_PLACE_GATE);
+        u.place_wall = action(h, EE_SCREENS_SEUN_ACTION_PLACE_WALL);
+        u.move_unit = action(h, EE_SCREENS_SEUN_ACTION_MOVE);
         let tools = [u.mouse_click, u.lasso];
-        let ints = [m.index as i32, 0, 0, 0];
-        u.select_units = made(m.h, EE_SCREENS_SEUN_OP_SELECT_UNITS, form, tools.as_ptr() as usize, ints, [0.0; 4]);
-        m.index += 1;
-        let ints = [m.index as i32, 0, 0, 0];
-        u.command_units = made(m.h, EE_SCREENS_SEUN_OP_COMMAND_UNITS, form, u.mouse_click, ints, [0.0; 4]);
-        m.index += 1;
-        let h = m.h;
-        let mut next = m.index;
+        let ints = [next as i32, 0, 0, 0];
+        u.select_units = made(h, EE_SCREENS_SEUN_OP_SELECT_UNITS, form, tools.as_ptr() as usize, ints, [0.0; 4]);
+        next += 1;
+        let ints = [next as i32, 0, 0, 0];
+        u.command_units = made(h, EE_SCREENS_SEUN_OP_COMMAND_UNITS, form, u.mouse_click, ints, [0.0; 4]);
+        next += 1;
         u.under_mouse.set(-1);
         u.layer.set(2);
         u.sort_mode.set(3);
         u.type_mode.set(6);
-        u.show_cargo(h, false);
+        u.show_cargo(false);
         let mut out = 0usize;
         let mut i = [next as i32, 0, 0, 0];
         h.op(EE_SCREENS_SEUN_OP_UPGRADE_PANEL, [&mut out as *mut usize as usize, form, 0], &mut i, &mut [0.0; 4]);
@@ -466,7 +422,7 @@ impl UnitTab {
 
     /// Release remaining controls, actions and panel in construction dependency order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.cargo_title, self.cargo_list, self.remove_cargo, self.select_units, self.command_units] {
+        for c in [self.select_units, self.command_units] {
             delete(h, c);
         }
         let release = |h: &mut H, p: usize, kind: i32| {
@@ -570,16 +526,8 @@ impl UnitTab {
         clear_ghosts(h, false);
     }
 
-    /// `ShowCargo`: the cargo title, list and remove button shown or hidden, only when the list's state changes.
-    pub fn show_cargo<H: SeplHost + ?Sized>(&self, h: &mut H, show: bool) {
-        let mode = call(h, EE_SCREENS_SEPL_OP_DISPLAY, [self.cargo_list, 0, 0], [0; 4]);
-        let from = if show { EE_SCREENS_SEPL_HIDDEN } else { EE_SCREENS_SEPL_SHOWN };
-        if mode != from {
-            return;
-        }
-        for c in [self.cargo_list, self.cargo_title, self.remove_cargo] {
-            display(h, c, show);
-        }
+    pub fn show_cargo(&self, show: bool) {
+        self.model.lock().cargo.shown = show;
     }
 
     /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
@@ -633,7 +581,7 @@ impl UnitTab {
             self.placing.set(true);
             op(h, EE_SCREENS_SEUN_OP_START_BUILD, [self.shell, self.form, 0], [player, line, 1, 0], [0.0; 4]);
         }
-        op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.cargo_title, self.form, 0], [line, id, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEUN_OP_POST_GHOST, [self.form, self.form, 0], [line, id, 0, 0], [0.0; 4]);
     }
 
     fn cancel_builds<H: SeplHost + ?Sized>(&self, h: &mut H) {
@@ -648,25 +596,17 @@ impl UnitTab {
     /// `UpdateSelection`: the cargo list refilled from the selected units' cargo, its selected line kept where it
     /// can be (else the last line).
     pub fn update_selection<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let mut keep = op(h, EE_SCREENS_SEUN_OP_LIST_SELECTION, [self.cargo_list, 0, 0], [0; 4], [0.0; 4]);
-        if keep < 0 {
-            keep = 0;
-        }
-        let list = self.cargo_list;
-        op(h, EE_SCREENS_SEUN_OP_CARGO_CLEAR, [list, 0, 0], [0; 4], [0.0; 4]);
-        let count = op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0, list, 0], [0; 4], [0.0; 4]) as u32;
+        let count = op(h, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0, self.form, 0], [0; 4], [0.0; 4]);
+        let mut entries = Vec::new();
         for k in 0..count {
-            let cargo = op(h, EE_SCREENS_SEUN_OP_CARGO_COUNT, [0, list, 0], [k as i32, 0, 0, 0], [0.0; 4]) as u32;
+            let cargo = op(h, EE_SCREENS_SEUN_OP_CARGO_COUNT, [0, self.form, 0], [k, 0, 0, 0], [0.0; 4]);
             for j in 0..cargo {
-                op(h, EE_SCREENS_SEUN_OP_CARGO_ADD, [list, list, 0], [k as i32, j as i32, 0, 0], [0.0; 4]);
+                if let Some(entry) = h.cargo_row(k, j) {
+                    entries.push(entry);
+                }
             }
         }
-        let lines = op(h, EE_SCREENS_SEUN_OP_LIST_COUNT, [list, 0, 0], [0; 4], [0.0; 4]) as u32;
-        if lines == 0 {
-            return;
-        }
-        let line = if (keep as u32) < lines { keep as u32 } else { lines - 1 };
-        op(h, EE_SCREENS_SEUN_OP_LIST_SELECT, [list, 0, 0], [line as i32, 0, 0, 0], [0.0; 4]);
+        self.model.lock().cargo.refill(entries);
     }
 
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
@@ -791,46 +731,27 @@ impl UnitTab {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     /// A recording host: the controls as records, radios, displays, the list's lines, the classes.
     #[derive(Default)]
     struct Rec {
-        made: Vec<EeScreensSeplCtl>,
         next: usize,
-        mode: HashMap<usize, i32>,
         classes: Vec<i32>,
         place: (i32, i32, i32),
         cargo: Vec<u32>,
-        cargo_lines: u32,
-        keep: i32,
         buttons: i32,
         pick: (i32, i32),
         log: Vec<(u32, [i32; 4])>,
     }
 
     impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        fn cargo_row(&mut self, carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
+            Some(((carrier * 10 + index) as u32, if carrier == 2 { b"Archer".to_vec() } else { b"Rider".to_vec() }))
+        }
+        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
             let out = |v: usize| unsafe { *(p[0] as *mut usize) = v };
             match op {
-                EE_SCREENS_SEPL_OP_MAKE => {
-                    let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
-                    self.made.push(c);
-                    out(self.made.len());
-                    self.mode.insert(self.made.len(), EE_SCREENS_SEPL_SHOWN);
-                }
-                EE_SCREENS_SEPL_OP_RECT => {
-                    let c = self.made[p[0] - 1];
-                    *f = [c.x, c.y, c.x + c.w - 1.0, c.y + 20.0 - 1.0];
-                }
-                EE_SCREENS_SEPL_OP_DISPLAY => return *self.mode.get(&p[0]).unwrap_or(&EE_SCREENS_SEPL_SHOWN),
-                EE_SCREENS_SEPL_OP_SET_DISPLAY => {
-                    self.mode.insert(p[0], i[0]);
-                }
-                EE_SCREENS_SEUN_OP_REMOVE_CARGO
-                | EE_SCREENS_SEUN_OP_ACTION
-                | EE_SCREENS_SEUN_OP_SELECT_UNITS
-                | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
+                EE_SCREENS_SEUN_OP_ACTION | EE_SCREENS_SEUN_OP_SELECT_UNITS | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
                     self.next += 1;
                     out(8000 + self.next);
                 }
@@ -843,8 +764,6 @@ mod tests {
                     i[1] = i[0] + 100;
                     return self.classes[i[0] as usize];
                 }
-                EE_SCREENS_SEUN_OP_LIST_COUNT => return self.cargo_lines as i32,
-                EE_SCREENS_SEUN_OP_LIST_SELECTION => return self.keep,
                 EE_SCREENS_SEUN_OP_PLACE_INFO => {
                     i[1] = self.place.1;
                     i[2] = self.place.2;
@@ -852,7 +771,6 @@ mod tests {
                 }
                 EE_SCREENS_SEUN_OP_SELECTED_COUNT => return self.cargo.len() as i32,
                 EE_SCREENS_SEUN_OP_CARGO_COUNT => return self.cargo[i[0] as usize] as i32,
-                EE_SCREENS_SEUN_OP_CARGO_ADD => self.cargo_lines += 1,
                 EE_SCREENS_SEUN_OP_MOUSE => return self.buttons,
                 EE_SCREENS_SEUN_OP_IN_VIEW => return 1,
                 EE_SCREENS_SEUN_OP_PICK => {
@@ -883,15 +801,9 @@ mod tests {
     fn the_constructor_makes_the_controls_in_order_at_their_indexes() {
         let mut r = Rec::default();
         let u = tab(&mut r);
-        let ids: Vec<(u32, u32)> = r.made.iter().map(|c| (c.id, c.index)).collect();
-        assert_eq!(ids, [(0x3f3, 55), (0x3f2, 69)]);
-        // the remove button right of the cargo list, rotation after it
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_REMOVE_CARGO)[0][0], 70);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_SELECT_UNITS)[0][0], 72);
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
-        // the cargo hidden at the end
-        assert_eq!(r.mode[&u.cargo_list], EE_SCREENS_SEPL_HIDDEN);
-        assert_eq!(r.mode[&u.cargo_title], EE_SCREENS_SEPL_HIDDEN);
+        assert!(!u.model.lock().cargo.shown);
         assert_eq!((u.layer.get(), u.sort_mode.get(), u.type_mode.get(), u.under_mouse.get()), (2, 3, 6, -1));
     }
 
@@ -1037,19 +949,21 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         r.cargo = vec![2, 0, 1];
-        r.keep = 5;
-        r.log.clear();
+        u.show_cargo(true);
         u.update_selection(&mut r);
-        assert_eq!(r.cargo_lines, 3);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SELECT), [[2, 0, 0, 0]]);
-        r.cargo_lines = 0;
-        r.keep = 1;
-        r.log.clear();
+        {
+            let cargo = &mut u.model.lock().cargo;
+            assert!(cargo.shown);
+            assert_eq!(cargo.ids.as_ref(), [20, 0, 1]);
+            assert_eq!(cargo.selected_id(), Some(20));
+            cargo.select(2);
+        }
+        r.cargo = vec![2];
         u.update_selection(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SELECT), [[1, 0, 0, 0]]);
-        // shown once, hidden once
-        u.show_cargo(&mut r, true);
-        assert_eq!(r.mode[&u.remove_cargo], EE_SCREENS_SEPL_SHOWN);
+        assert_eq!(u.model.lock().cargo.selected_id(), Some(1));
+        r.cargo.clear();
+        u.update_selection(&mut r);
+        assert_eq!(u.model.lock().cargo.selected, None);
     }
 
     #[test]
@@ -1106,7 +1020,7 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 5);
+        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 2);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
         assert_eq!(released.iter().map(|args| args[0]).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 0, 3]);
     }

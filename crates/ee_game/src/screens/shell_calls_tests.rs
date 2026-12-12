@@ -71,11 +71,6 @@ fn the_rest_of_the_shells_round_9() {
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_SH_APPEND_NUMBERED, 7, 2, [0.0; 4]);
     assert!(f.calls().ends_with("sh_numbered_print(2)\nsh_combo_append_text(128)"));
-    // the selections: -1 without one
-    let mut f = Fake::default();
-    f.answer("sh_list_current", &[1, 1]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 0, 0, [0.0; 4]).0, Some(-1));
-    assert_eq!(run(&mut f, EE_SCREENS_SH_LIST_CURRENT, 1, 0, [0.0; 4]).0, Some(0));
     // the rotation: the turning ghosts only, inside the lock
     let mut f = Fake::default();
     f.answer("sh_ghost_count", &[2, 2]).answer("sh_ghost_turns", &[0, 1]);
@@ -94,18 +89,13 @@ fn the_rest_of_the_shells_round_9() {
     f.answer("sh_key_value", &[1]);
     assert_eq!(run(&mut f, EE_SCREENS_SH_SPACE, 0, 0, [0.0; 4]).0, Some(1));
     assert_eq!(f.calls(), "sh_key_load(2)\nsh_key_value()");
-    // the list line: 4,499 bytes at most, zero padded
-    let mut f = Fake::default();
-    f.text("sh_list_data", b"abc");
-    let mut line = [0xffu8; 4500];
-    run(&mut f, EE_SCREENS_SH_LIST_LINE, 0, line.as_mut_ptr() as i64, [0.0; 4]);
-    assert_eq!((&line[..4], line[4499]), (&b"abc\0"[..], 0));
     let mut out = [0.0f32; 6];
     let mut f = Fake::default();
     f.answer("sh_line_direction_z", &[3]);
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
-    for op in [EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_UNIT_NAME_AND_ID, EE_SCREENS_SH_MOUSE_BUTTONS] {
+    {
+        let op = EE_SCREENS_SH_MOUSE_BUTTONS;
         let mut f = Fake::default();
         assert!(run(&mut f, op, 1, 2, [0.0; 4]).0.is_some(), "{op}");
     }

@@ -8,9 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::screens::game_calls::string;
-use crate::screens::game_cpp::{
-    Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut, EeScreensShimText as Text, EeScreensShimULongOut as OutUL,
-};
+use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimText as Text};
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
@@ -18,10 +16,6 @@ use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE}
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
     EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
-};
-use crate::screens::shells_unit::{
-    EE_SCREENS_SH_LIST_CURRENT, EE_SCREENS_SH_LIST_INSERT_BYTES, EE_SCREENS_SH_LIST_LINE,
-    EE_SCREENS_SH_UNIT_NAME_AND_ID,
 };
 
 /// The button sounds (`kSoundButton1`, `kSoundButton2`).
@@ -145,39 +139,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
                 c.sh_combo_append_text(ctl);
             }
             0
-        }
-        EE_SCREENS_SH_LIST_CURRENT => {
-            let mut s: u32 = 0;
-            let r = c.sh_list_current(ctl, OutUL::of(&mut s));
-            if a != 0 || r == 0 {
-                s as i64
-            } else {
-                -1
-            }
-        }
-        EE_SCREENS_SH_LIST_INSERT_BYTES => {
-            c.sh_list_insert(ctl, a as usize, b);
-            0
-        }
-        EE_SCREENS_SH_LIST_LINE => {
-            // line a into b's 4,500 bytes (strncpy's 4,499, zero padded, and a last 0)
-            let mut line = Vec::new();
-            c.sh_list_data(ctl, a, EeScreensShimOut::of(&mut line));
-            line.truncate(4499);
-            line.resize(4500, 0);
-            // SAFETY: the 4,500-byte buffer shells.rs hands with the op
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    line.as_ptr(),
-                    core::ptr::with_exposed_provenance_mut::<u8>(b as usize),
-                    line.len(),
-                )
-            };
-            0
-        }
-        EE_SCREENS_SH_UNIT_NAME_AND_ID => {
-            let unit = a as usize;
-            c.sh_unit_name_id(unit) << 32 | c.sh_unit_id(unit) as i64
         }
         EE_SCREENS_SH_SCREEN_LINE => {
             // the screen line under (f[0], f[1]) into a's six floats (its start and direction)

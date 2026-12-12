@@ -14,7 +14,6 @@ struct Fake {
 
 /// The ops whose p0 is an out slot.
 const MAKERS: &[u32] = &[
-    EE_SCREENS_SEUNX_NEW_BUTTON,
     EE_SCREENS_SEUNX_ACTION_CLICK,
     EE_SCREENS_SEUNX_ACTION_LASSO,
     EE_SCREENS_SEUNX_ACTION_PLACE_UNIT,
@@ -310,5 +309,5 @@ fn pick_keys_mouse_and_the_rest() {
         ]
     );
     let mut fake = Fake::new();
-    assert_eq!(run(&mut fake, EE_SCREENS_SEUN_OP_LIST_COUNT, [0; 3], &mut [0; 4], &mut [0.0; 4]).0, None);
+    assert_eq!(run(&mut fake, u32::MAX, [0; 3], &mut [0; 4], &mut [0.0; 4]).0, None);
 }

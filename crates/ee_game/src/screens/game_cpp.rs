@@ -1835,11 +1835,6 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
-    fn sh_list_insert(control: usize, text: usize, index: i64) = ui15a_direct::sh_list_insert;
-    fn sh_list_data(control: usize, index: i64, out: EeScreensShimOut) = obj_direct::sh_list_data;
-    fn sh_unit_name_id(unit: usize) -> i64 = uit_direct::sh_unit_name_id;
-    fn sh_unit_id(unit: usize) -> u32 = ui14a_direct::sh_unit_id;
     fn sh_ghost_count() -> u32 = uit_globals::sh_ghost_count;
     fn sh_ghosts_enter() = es_direct::ghosts_lock_enter;
     fn sh_ghosts_leave() = es_direct::ghosts_lock_leave;

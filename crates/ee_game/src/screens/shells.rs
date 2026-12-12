@@ -135,8 +135,6 @@ pub const EE_SCREENS_SH_BG_COLOR: u32 = 2;
 pub const EE_SCREENS_SH_BG_PLAYER_COLOR: u32 = 3;
 /// The text (`a` 0: the control's `GetGEText()`, 1: its label's) coloured `f[0..3]` and transparent.
 pub const EE_SCREENS_SH_TEXT_FG: u32 = 4;
-/// A list box's `GetSelectedBackground()->SetColor(f[0..3])`.
-pub const EE_SCREENS_SH_SELECTED_COLOR: u32 = 5;
 /// A list box's `GetSelectedBackground()->SetOpacity(f[0])`.
 pub const EE_SCREENS_SH_SELECTED_OPACITY: u32 = 6;
 /// A combo box's `GetSelectionIndex()`.
@@ -271,7 +269,7 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         }
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
-        _ => return crate::screens::shells_unit::make(kind, args),
+        _ => return crate::screens::shells_paint::make(kind, args),
     })
 }
 

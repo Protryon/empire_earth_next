@@ -214,7 +214,7 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
 fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
-    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op) {
+    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_EFFECT).contains(&op) {
         return None;
     }
     // SAFETY: the maker's live record p0
@@ -266,7 +266,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.flag_a = true;
             shell(EE_SCREENS_SHELL_LIST, 0, &[], &m, b"", &[])
         }
-        EE_SCREENS_SEPX_MAKE_LIST_UNIT => shell(LIST, i[0] as u32, &[], &m(3), b"", &[]),
         _ => return None,
     })
 }
@@ -291,21 +290,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
         _ => return None,
     };
     Some(out(i, c))
-}
-
-/// Make the Units tab's remove cargo button.
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_seunx::EE_SCREENS_SEUNX_NEW_BUTTON;
-    let c = match op {
-        EE_SCREENS_SEUNX_NEW_BUTTON => {
-            let m = args(i[2] as u32, p[1], i[0] as u32, i[3] as u32, *f);
-            shell(BUTTON, i[1] as u32, &[], &m, b"", &[])
-        }
-        _ => return None,
-    };
-    // SAFETY: p0 the statement's out slot
-    unsafe { *(p[0] as *mut usize) = c };
-    Some(0)
 }
 
 /// The terrain tab's statements answered in Rust (were `ee_screenscpp_setnx` cases): its paint area on the form p1,

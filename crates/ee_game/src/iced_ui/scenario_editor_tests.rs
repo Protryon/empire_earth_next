@@ -1004,6 +1004,28 @@ fn the_rotation_button_steps_the_toolkits_and_draws_its_step() {
 }
 
 #[test]
+fn cargo_list_click_and_remove_use_the_selected_passenger() {
+    theme::load_test_fonts();
+    let mut snapshot = Snapshot::read(&mut units_host());
+    snapshot.cargo.shown = true;
+    snapshot.cargo.refill(vec![(4, b"Rider".to_vec()), (9, b"Archer".to_vec())]);
+    snapshot.cargo_title = "Cargo".into();
+    snapshot.cargo_remove = "Remove".into();
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snapshot);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    click_at(&mut ui, Point::new(281.0, 661.0));
+    click_at(&mut ui, Point::new(520.0, 717.0));
+    let msgs: Vec<_> = ui.into_messages().filter(|m| !matches!(m, Message::PointerMoved { .. })).collect();
+    assert_eq!(msgs, [Message::SelectCargo(1), Message::RemoveCargo]);
+    assert_eq!(screen.update(Message::SelectCargo(1)), [Action::SelectListLine { control: CTL_CARGO_LIST, line: 1 }]);
+    assert_eq!(screen.snapshot.cargo.selected_id(), Some(4));
+    assert_eq!(screen.update(Message::RemoveCargo), [Action::RemoveCargo]);
+    screen.snapshot.cargo.refill(Vec::new());
+    assert!(screen.update(Message::RemoveCargo).is_empty());
+}
+
+#[test]
 fn simulator_rotates_with_either_button_and_scrolls_the_unit_list() {
     theme::load_test_fonts();
     let mut host = units_host();

@@ -1,5 +1,5 @@
 //! The unit tab's host ops that were C++ statement sequences (`ee_screenscpp_seun`, Scenario Editor/EESEUnit.cpp;
-//! the scenario editor lane's round 4): the type buttons, the cargo button, the tools, the
+//! the scenario editor lane's round 4): the placement tools, the
 //! build tools' wall and gate (placement, previews at the mouse, start, hold, cancel), the game
 //! view, the class pick, the mouse and keys; composed here of single C++ statements (`EE_SCREENS_SEUNX_*`,
 //! `ee_screenscpp_seunx`) in the C++'s order. The placement action's calls (`ee_screens_sew_*`) are Rust and are
@@ -13,14 +13,6 @@ use ee_base::math::types::Ge2DPoint;
 use crate::screens::editor_unit::*;
 
 // ---- the statements (p0 the made object's out slot, else as named; p1, p2 the operands)
-/// `IDS_SE_REMOVE` into the host's text; button p1's `SetText(the text, the screen font)`, `SetBgOpacity(1)`, its
-/// text white and transparent; added to form p1 (p2, layer i0).
-pub const EE_SCREENS_SEUNX_STRING_REMOVE: u32 = 16;
-pub const EE_SCREENS_SEUNX_BUTTON_SET_TEXT: u32 = 18;
-pub const EE_SCREENS_SEUNX_BUTTON_OPAQUE: u32 = 19;
-pub const EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE: u32 = 20;
-pub const EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT: u32 = 21;
-pub const EE_SCREENS_SEUNX_ADD_BUTTON: u32 = 22;
 /// The actions: `new EESEAMouseClick`, `new EESEALasso`, `new EESEARust(kSEAPlaceUnit)`, `(kSEAPlaceGate)`,
 /// `(kSEAPlaceWall)`, `(kSEAMoveUnit)`.
 pub const EE_SCREENS_SEUNX_ACTION_CLICK: u32 = 25;
@@ -147,13 +139,8 @@ pub const EE_SCREENS_SEUNX_GATE_FIELDS: u32 = 135;
 pub const EE_SCREENS_SEUNX_WALL_FIELDS: u32 = 136;
 
 // round 6 (4000..)
-/// `new EEUIShellButton(kind i1, id i2, no bitmaps, the rectangle f, form p1, index i0, border i3)`.
-pub const EE_SCREENS_SEUNX_NEW_BUTTON: u32 = 4002;
 /// The current player's id.
 pub const EE_SCREENS_SEUNX_CURRENT_PLAYER: u32 = 4003;
-
-/// The Remove Cargo button (0x3f4).
-const SEUNX_KIND_REMOVE_CARGO: i32 = crate::screens::shells_unit::EE_SCREENS_SK_REMOVE_CARGO as i32;
 
 /// `SeplColor`'s colour for a made control's flags (`EE_SCREENS_SEPL_FG*`): white, red or yellow, none without one.
 pub fn sepl_color(flags: u32) -> Option<[f32; 3]> {
@@ -184,11 +171,6 @@ pub unsafe fn ee_screens_sepl_color(text: *mut ee_render::ge::smallobj::EeGeText
             ee_ge_text_set_transparent(text, true);
         }
     }
-}
-
-/// `GERectangle(GE2DPoint(x, y), width, height)` as left, top, right, bottom (its constructor's sums).
-fn sized(x: f32, y: f32, width: f32, height: f32) -> [f32; 4] {
-    [x, y, x + (width - 1.0), y + (height - 1.0)]
 }
 
 /// The tech tree id of no technology (`kTechNone`).
@@ -338,19 +320,6 @@ pub unsafe fn compose(
 ) -> Option<i32> {
     let z = [0.0f32; 4];
     Some(match op {
-        EE_SCREENS_SEUN_OP_REMOVE_CARGO => {
-            on(x, EE_SCREENS_SEUNX_STRING_REMOVE, 0);
-            let ints = [i[0], SEUNX_KIND_REMOVE_CARGO, 0x3f4, 2];
-            let t = mk(x, EE_SCREENS_SEUNX_NEW_BUTTON, p[1], 0, ints, sized(f[0], 707.0, 100.0, 25.0));
-            on(x, EE_SCREENS_SEUNX_BUTTON_SET_TEXT, t);
-            on(x, EE_SCREENS_SEUNX_BUTTON_OPAQUE, t);
-            on(x, EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE, t);
-            on(x, EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT, t);
-            st(x, EE_SCREENS_SEUNX_ADD_BUTTON, p[1], t, [6, 0, 0, 0], z);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, t) };
-            0
-        }
         EE_SCREENS_SEUN_OP_ACTION => {
             let what = match i[0] {
                 EE_SCREENS_SEUN_ACTION_CLICK => EE_SCREENS_SEUNX_ACTION_CLICK,

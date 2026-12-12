@@ -11,6 +11,39 @@ pub struct UnitClasses {
     pub top: usize,
 }
 
+/// Cargo from every selected carrier in stable display order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cargo {
+    pub ids: Arc<[u32]>,
+    pub labels: Arc<[String]>,
+    pub selected: Option<usize>,
+    pub shown: bool,
+    pub top: usize,
+}
+
+impl Cargo {
+    pub const SHOWN: usize = (98 - 6) / 17;
+    pub fn refill(&mut self, mut entries: Vec<(u32, Vec<u8>)>) {
+        entries.sort_by(|a, b| a.1.cmp(&b.1));
+        self.ids = entries.iter().map(|e| e.0).collect();
+        self.labels = entries.into_iter().map(|e| String::from_utf8_lossy(&e.1).into_owned()).collect();
+        let line = self.selected.take().unwrap_or(0);
+        self.top = 0;
+        if let Some(last) = self.ids.len().checked_sub(1) {
+            self.select(line.min(last));
+        }
+    }
+    pub fn select(&mut self, line: usize) {
+        if line < self.ids.len() {
+            self.selected = Some(line);
+            self.top = self.top.clamp((line + 1).saturating_sub(Self::SHOWN), line);
+        }
+    }
+    pub fn selected_id(&self) -> Option<u32> {
+        self.ids.get(self.selected?).copied()
+    }
+}
+
 #[derive(Default)]
 pub struct ClassRow {
     pub id: i32,

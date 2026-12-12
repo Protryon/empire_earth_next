@@ -101,6 +101,7 @@ const IDS_TERRAIN_COLOR: u32 = 20542;
 const IDS_ELEVATION_FILE: u32 = 30482;
 const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
+pub const CTL_CARGO_LIST: u32 = 0x3f2;
 pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
 pub const CTL_TOOLBAR_SAVE: u32 = 11;
@@ -343,6 +344,9 @@ pub trait ScenarioEditorHost {
     fn slider_value(&mut self, _control: u32) -> Option<i32> {
         None
     }
+    fn cargo(&mut self) -> crate::screens::editor_unit::classes::Cargo {
+        Default::default()
+    }
     fn unit_filters(&mut self) -> UnitFilters {
         UnitFilters::default()
     }
@@ -435,6 +439,9 @@ pub struct Snapshot {
     pub unit_world_label: String,
     pub unit_players_label: String,
     pub unit_filters: UnitFilters,
+    pub cargo: crate::screens::editor_unit::classes::Cargo,
+    pub cargo_title: String,
+    pub cargo_remove: String,
     pub unit_sort_label: String,
     pub unit_sort_labels: [String; 3],
     pub unit_type_mode: UnitPalette,
@@ -668,6 +675,9 @@ impl Snapshot {
             unit_world_label,
             unit_players_label,
             unit_filters,
+            cargo: host.cargo(),
+            cargo_title: host.string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO),
+            cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE as u32),
             unit_sort_label,
             unit_sort_labels,
             unit_type_mode,
@@ -701,9 +711,9 @@ pub struct EditorChromeAssets {
     pub toolbar_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
     /// `(normal, pressed)` 37x25 sprites for the 6 Units-tab palette buttons in palette order.
     pub unit_type_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
-    /// 50x50 straight rotation arrow (`shells_unit.rs`: `0..50, 0..50` of `se buttons.png`).
+    /// 50x50 straight rotation arrow (`0..50, 0..50` of `se buttons.png`).
     pub rotation_arrow: iced_core::image::Handle,
-    /// 50x50 diagonal rotation arrow (`shells_unit.rs`: `100..150, 0..50`), shown for an odd rotation.
+    /// 50x50 diagonal rotation arrow (`100..150, 0..50`), shown for an odd rotation.
     pub rotation_diagonal: iced_core::image::Handle,
     pub scroll_up: iced_core::image::Handle,
     pub scroll_up_normal: iced_core::image::Handle,
@@ -1016,6 +1026,7 @@ pub enum Action {
     RotateStep(i32),
     /// A list's scroll bar or wheel input on the toolkit's bar.
     ListScroll(ListScrollCall),
+    RemoveCargo,
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
     PointerAt {
         x: i32,
@@ -1040,6 +1051,7 @@ pub enum Message {
     SelectUnitPalette(UnitPalette),
     SelectUnitFilter(UnitFilter),
     SelectUnit(u32),
+    SelectCargo(usize),
     UnitCategory(Option<String>),
     UnitFilter(String),
     TreeSelect(u32),
@@ -1081,6 +1093,7 @@ pub enum Message {
     },
     /// A list's scroll bar or wheel input.
     ListScroll(ListScrollCall),
+    RemoveCargo,
     /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
     /// mouse-over and its help label (`UIForm::UpdateMouseLocation`).
     PointerMoved {
@@ -1289,6 +1302,9 @@ impl ScenarioEditorScreen {
         self.snapshot.unit_world_label = snapshot.unit_world_label;
         self.snapshot.unit_players_label = snapshot.unit_players_label;
         self.snapshot.unit_filters = snapshot.unit_filters;
+        self.snapshot.cargo = snapshot.cargo;
+        self.snapshot.cargo_title = snapshot.cargo_title;
+        self.snapshot.cargo_remove = snapshot.cargo_remove;
         self.snapshot.unit_sort_label = snapshot.unit_sort_label;
         self.snapshot.unit_sort_labels = snapshot.unit_sort_labels;
         self.snapshot.unit_type_mode = snapshot.unit_type_mode;
@@ -1414,6 +1430,22 @@ impl ScenarioEditorScreen {
             Message::SelectUnitPalette(palette) => {
                 self.snapshot.unit_type_mode = palette;
                 vec![Action::SelectUnitPalette(palette)]
+            }
+            Message::SelectCargo(line) => {
+                let cargo = &mut self.snapshot.cargo;
+                if !cargo.shown || line >= cargo.ids.len() {
+                    return Vec::new();
+                }
+                cargo.select(line);
+                vec![Action::SelectListLine { control: CTL_CARGO_LIST, line: line as u32 }]
+            }
+            Message::RemoveCargo => {
+                let cargo = &self.snapshot.cargo;
+                if cargo.shown && cargo.selected_id().is_some() {
+                    vec![Action::RemoveCargo]
+                } else {
+                    Vec::new()
+                }
             }
             Message::SelectUnit(id) => {
                 self.snapshot.selected_unit = Some(id);
@@ -2260,6 +2292,91 @@ impl ScenarioEditorScreen {
                 let med_font = ControlFont::global(FONT_U531934);
                 let sel_blue = Color::from_rgb8(0, 0, 255);
                 let combo_arrow = &self.assets.chrome.controls.combo.arrow;
+
+                let cargo = &self.snapshot.cargo;
+                if cargo.shown {
+                    let caption =
+                        container(text(self.snapshot.cargo_title.as_str()).font(font).size(14.0 * sy).color(gold))
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(dark_bg)),
+                                ..Default::default()
+                            });
+                    layers.push(place(260.0, 613.0, 225.0, 16.0, caption.into()));
+                    let scroll = list_scroll::ListTrack::CARGO.window(cargo.top, cargo.labels.len());
+                    let mut rows = Vec::new();
+                    for line in scroll.window(cargo.labels.len()) {
+                        let name = &cargo.labels[line];
+                        let selected = cargo.selected == Some(line);
+                        let row = button(text(name.as_str()).font(font).size(14.0 * sy).color(gold))
+                            .width(Length::Fill)
+                            .height(Length::Fixed(17.0 * sy))
+                            .padding(0)
+                            .style(move |_, _| button::Style {
+                                background: selected.then_some(Background::Color(sel_blue)),
+                                text_color: gold,
+                                ..button::Style::default()
+                            })
+                            .on_press(Message::SelectCargo(line));
+                        rows.push(ProbeWrap::new("se_cargo_row", name.clone(), row).into());
+                    }
+                    let body = container(column(rows).spacing(0.0).width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .padding(3)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            ..Default::default()
+                        });
+                    let mut parts = vec![theme::bevel_frame(body.into(), 3.0, true)];
+                    if scroll.thumb.is_some() {
+                        let art = BarArt {
+                            up: &self.assets.chrome.scroll_up_normal,
+                            thumb: &self.assets.chrome.scroll_thumb,
+                            down: &self.assets.chrome.scroll_down_normal,
+                        };
+                        let bar = list_scroll::view_bar(
+                            art,
+                            CTL_CARGO_LIST,
+                            Some(&scroll),
+                            (20.0, 93.0 * sy),
+                            636.0,
+                            (sx, sy),
+                            Message::ListScroll,
+                        );
+                        parts.push(theme::place(
+                            bar,
+                            201.0 * sx,
+                            3.0 * sy,
+                            Length::Fixed(20.0 * sx),
+                            Length::Fixed(93.0 * sy),
+                        ));
+                    }
+                    let list = Stack::with_children(parts).width(Length::Fill).height(Length::Fill);
+                    layers.push(place(
+                        260.0,
+                        633.0,
+                        225.0,
+                        99.0,
+                        list_scroll::with_wheel(list.into(), CTL_CARGO_LIST, Message::ListScroll),
+                    ));
+                    let remove = FlatButton::new(
+                        FlatButtonSkin {
+                            background: Color::BLACK,
+                            pressed_background: Color::from_rgb(0.15, 0.15, 0.15),
+                            border_color: Color::from_rgb8(130, 130, 130),
+                            font,
+                            text_size: 14.0 * sy,
+                            text_color: Color::WHITE,
+                            focus_color: theme::BUTTON_FOCUS_COLOR,
+                        },
+                        "se_remove_cargo",
+                        self.snapshot.cargo_remove.as_str(),
+                    )
+                    .on_press(Message::RemoveCargo);
+                    layers.push(place(486.0, 707.0, 100.0, 25.0, remove.into()));
+                }
 
                 // 1. Left vertical panel background (`scenunit.png`, 0..224, 0..606)
                 layers.push(place(

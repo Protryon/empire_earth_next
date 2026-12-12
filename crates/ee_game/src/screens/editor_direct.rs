@@ -703,29 +703,6 @@ fn form_group_enable(form: Cpp, group: i32, on: bool) {
 
 // ---------------------------------------------------------------------------------------------- the map tab's host
 
-// ------------------------------------------------------------------------------------------- the unit tab's host
-
-/// The unit tab's host ops on its lists answered in Rust (`ee_screenscpp_seun`,
-/// `Scenario Editor/EESEUnit.cpp`; p0 the list or the control). `None`: the C++ host's.
-pub fn seun(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_unit::*;
-    let c = p[0] as Cpp;
-    Some(match op {
-        EE_SCREENS_SEUN_OP_LIST_SELECTION => match direct::list_op(c, EeUiOp::ListSelection, 0, 0, 0) {
-            Some((0, f)) => f[0].to_bits() as i32,
-            _ => -1,
-        },
-        EE_SCREENS_SEUN_OP_LIST_COUNT => {
-            direct::list_op(c, EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n as i32)
-        }
-        EE_SCREENS_SEUN_OP_LIST_SELECT => {
-            direct::list_op(c, EeUiOp::ListChangeSelection, i[0] as u32 as isize, 1, 0);
-            0
-        }
-        _ => return None,
-    })
-}
-
 // --------------------------------------------------------------------------------------- the editor events' host
 
 /// The editor events' host ops on the toolkit answered in Rust (`ee_screenscpp_see`,

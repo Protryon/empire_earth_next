@@ -1003,6 +1003,25 @@ fn toolbar_control(
 fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
     use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
     let first = model.unit_start?;
+    let cargo = &model.cargo;
+    let mode = u8::from(cargo.shown);
+    if i == first {
+        let caption = editor_string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO);
+        return Some(format!("  c{i} UITextLabel id=0x3f3 ix={i} g={group} r=260,613,484,628 m={mode} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{caption}'"));
+    }
+    if i == first + 14 {
+        let n = cargo.labels.len();
+        let selected = selection_text(cargo.selected.map(|index| index as u32));
+        let mut line=format!("  c{i} EEUIFSELBCargoList id=0x3f2 ix={i} g={group} r=260,633,484,731 m={mode} bg=0.4,0,0,0 b=3 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' n={n} sel={selected}");
+        for (k, label) in cargo.labels.iter().take(6).enumerate() {
+            line += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
+        }
+        return Some(line);
+    }
+    if i == first + 15 {
+        let caption = editor_string(ee_base::string_ids::IDS_SE_REMOVE as u32);
+        return Some(format!("  c{i} EEUIFSEBRemoveCargo id=0x3f4 ix={i} g={group} r=486,707,585,731 m={mode} bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 '{caption}'"));
+    }
     if i == first + 10 {
         let classes = &model.unit_classes;
         let n = classes.labels.len();
