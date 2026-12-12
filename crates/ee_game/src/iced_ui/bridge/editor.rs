@@ -78,12 +78,14 @@ fn read_control_text(form: Cpp, id: u32) -> String {
 
 #[cfg(not(test))]
 fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
+    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
+        return crate::screens::editor_terrain_ffi::active_tab()
+            .map(|tab| tab.entries.iter().map(|(name, _)| name.clone()).collect())
+            .unwrap_or_default();
+    }
     let ctl = control_by_id(form, id);
     if ctl.is_null() {
         return Vec::new();
-    }
-    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
-        return crate::screens::editor_terrain::terrain_type_names(ctl);
     }
     let combo_l = direct::combo_list(ctl);
     let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -325,13 +327,11 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_TYPE_LIST);
-        crate::screens::editor_terrain::terrain_type_entries(ctl)
+        crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.entries.clone()).unwrap_or_default()
     }
 
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_COLOR_LIST);
-        crate::screens::editor_terrain::terrain_color_ramps(ctl)
+        crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.ramps.clone()).unwrap_or_default()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -354,6 +354,13 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
+            let tab = crate::screens::editor_terrain_ffi::active_tab()?;
+            let total =
+                if control == scenario_editor::CTL_TERRAIN_TYPE_LIST { tab.entries.len() } else { tab.ramps.len() };
+            let selection = crate::screens::editor_form_ffi::editor_snapshot().terrain;
+            return Some(scenario_editor::terrain_scroll::window(&selection, control, total));
+        }
         read_list_scroll(self.0, control)
     }
 
@@ -439,7 +446,18 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             let mut f = [x as f32, y as f32, 0.0, 0.0];
             direct::slider_call_f(control_by_id(form, control), ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
         }
-        scenario_editor::Action::ListScroll(call) => dispatch_list_scroll(form, call),
+        scenario_editor::Action::ListScroll(call) => {
+            let mut handled = false;
+            if let Some(tab) = crate::screens::editor_terrain_ffi::active_tab() {
+                let counts = [tab.entries.len(), tab.ramps.len()];
+                crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                    handled = scenario_editor::terrain_scroll::scroll(&mut model.terrain, &call, counts);
+                });
+            }
+            if !handled {
+                dispatch_list_scroll(form, call);
+            }
+        }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
         scenario_editor::Action::RotateStep(step) => {
             let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);

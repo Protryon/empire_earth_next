@@ -97,24 +97,6 @@ pub const EE_SCREENS_SETN_GET_TERRAIN_ID: u32 = 3;
 pub const EE_SCREENS_SETN_GET_COLOR_COUNT: u32 = 4;
 pub const EE_SCREENS_SETN_GET_COLOR_ID: u32 = 5;
 
-/// Live terrain type names read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
-#[cfg(not(test))]
-pub(crate) fn terrain_type_names(ctl: ee_ui::direct::Cpp) -> Vec<String> {
-    super::editor_setlb_direct::terrain_type_names(ctl)
-}
-
-/// Live `(name, category)` pairs read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
-#[cfg(not(test))]
-pub(crate) fn terrain_type_entries(ctl: ee_ui::direct::Cpp) -> Vec<(String, String)> {
-    super::editor_setlb_direct::terrain_type_entries(ctl)
-}
-
-/// Live terrain color ramps read directly from the `EESEUITerrainColorLB` (`0xcf`) instance `ctl`.
-#[cfg(not(test))]
-pub(crate) fn terrain_color_ramps(ctl: ee_ui::direct::Cpp) -> Vec<Vec<[f32; 3]>> {
-    super::editor_setlb_direct::terrain_color_ramps(ctl)
-}
-
 const IDS_SE_TERRAIN: i32 = 20508;
 const IDS_BULLDOZER: i32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
@@ -161,7 +143,11 @@ pub(crate) struct TerrainSelection {
     pub mode: TerrainPaintMode,
     pub kind: Option<u32>,
     pub colour: Option<u32>,
+    pub kind_top: usize,
+    pub colour_top: usize,
 }
+
+pub(crate) const PALETTE_ROWS: usize = 5;
 
 fn call<H: SeplHost + ?Sized>(
     h: &mut H,
@@ -219,6 +205,8 @@ pub enum PaintAction {
 pub struct TerrainTab {
     form: usize,
     terrains: Vec<Terrain>,
+    pub(crate) entries: Vec<(String, String)>,
+    pub(crate) ramps: Vec<Vec<[f32; 3]>>,
     colours: Vec<(usize, i32)>,
     /// each terrain's colour set (the colour list's line)
     sets: Vec<i32>,
@@ -336,6 +324,8 @@ impl TerrainTab {
             mode: TerrainPaintMode::Terrain,
             kind: (!t.terrains.is_empty()).then_some(0),
             colour: sets.first().copied().map(|set| set as u32),
+            colour_top: (sets.first().copied().unwrap_or_default() as usize).saturating_sub(PALETTE_ROWS - 1),
+            kind_top: 0,
         };
         t.sets = sets;
 
@@ -349,6 +339,16 @@ impl TerrainTab {
         *index += 1;
         op(h, EE_SCREENS_SETN_OP_PREVIEWS, [0; 3], [1, 0, 0, 0]);
         t
+    }
+
+    /// Use the same filtered, sorted table order for the palette, paint actions and preview.
+    pub(crate) fn load_palette(
+        &mut self,
+        mut entry: impl FnMut(usize) -> (String, String),
+        mut ramp: impl FnMut(usize) -> Vec<[f32; 3]>,
+    ) {
+        self.entries = self.terrains.iter().map(|terrain| entry(terrain.table)).collect();
+        self.ramps = self.colours.iter().map(|&(table, _)| ramp(table)).collect();
     }
 
     /// The destructor's deletes in the original's order, then the previews released.
@@ -448,7 +448,14 @@ impl TerrainTab {
     /// The iced lists supply the chosen row directly. The type list also selects its default colour.
     pub(crate) fn pick_type<H: SeplHost + ?Sized>(&self, h: &mut H, row: u32) {
         if let Some(&set) = self.sets.get(row as usize) {
-            self.model.lock().terrain.colour = Some(set as u32);
+            {
+                let mut model = self.model.lock();
+                let terrain = &mut model.terrain;
+                terrain.colour = Some(set as u32);
+                // Selecting a type scrolls its default colour into view.
+                let row = set as usize;
+                terrain.colour_top = terrain.colour_top.clamp(row.saturating_sub(PALETTE_ROWS - 1), row);
+            }
             self.select_terrain(h, row);
         }
     }

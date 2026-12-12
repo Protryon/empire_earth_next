@@ -399,7 +399,7 @@ pub(super) fn terrain_set_texture_set_id(t: P, id: i32) {
     terrain_obj(t).members.mTextureSetID = id;
 }
 
-pub(super) fn terrain_color_at(i: u32) -> [f32; 3] {
+pub(crate) fn terrain_color_at(i: u32) -> [f32; 3] {
     let entry = terrain_colors().at(i as usize) as *const EeGameTerrainColor;
     // SAFETY: live terrain color entry in the table
     let c = super::records::at_head_mut::<EeGameTerrainColor>(entry as P, 0).mColor;
