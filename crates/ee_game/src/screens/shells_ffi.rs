@@ -100,12 +100,7 @@ fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         crate::screens::list_kinds::shell_form_self(ctl, a as u32)
     } else if op >= EE_SCREENS_SH_BASE {
         crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
-    } else if matches!(
-        op,
-        crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
-            | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
-    ) {
-        // a path's or an action's release (UReferenceCounter's: Rust's)
+    } else if op == crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE {
         crate::screens::obj_direct::ref_release(a as usize);
         0
     } else if let Some(r) = crate::screens::obj_direct::shell_op(ctl as usize, op, a, b, f) {

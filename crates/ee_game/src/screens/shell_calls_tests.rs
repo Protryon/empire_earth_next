@@ -21,16 +21,6 @@ fn the_toolkit_shells() {
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_SH_TEXT_FG, 1, 0, [0.5, 0.25, 1.0, 0.0]);
     assert_eq!(f.calls(), "shell_text_fg(128, 1, 0.5, 0.25, 1.0)\nshell_text_transparent(128, 1)");
-    let mut f = Fake::default();
-    f.answer("shell_combo_line_count", &[3, 3, 3]).answer("shell_combo_line_is", &[0, 1]);
-    assert_eq!(run(&mut f, EE_SCREENS_SH_FILE_FIND_LINE, 0x99, 0, [0.0; 4]).0, Some(1));
-    assert_eq!(
-        f.calls(),
-        "shell_combo_line_count(128)\nshell_combo_line_is(128, 0, 153)\nshell_combo_line_count(128)\n\
-         shell_combo_line_is(128, 1, 153)"
-    );
-    let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_SH_FILE_FIND_LINE, 0x99, 0, [0.0; 4]).0, Some(-1));
 }
 
 #[test]
@@ -78,15 +68,6 @@ fn the_paint_areas() {
 
 #[test]
 fn the_rest_of_the_shells_round_9() {
-    // the listed files, their extensions cut; the numbered lines
-    let mut f = Fake::default();
-    f.answer("sh_files_count", &[2]);
-    run(&mut f, EE_SCREENS_SH_FILE_APPEND_LISTED, 0x10, 0x20, [0.0; 4]);
-    assert_eq!(
-        f.calls(),
-        "sh_files_clear()\nsh_files_list(16, 32)\nsh_files_count()\nsh_text_from_file(0)\n\
-         sh_text_trim4()\nsh_combo_append_text(128)\nsh_text_from_file(1)\nsh_text_trim4()\nsh_combo_append_text(128)"
-    );
     let mut f = Fake::default();
     run(&mut f, EE_SCREENS_SH_APPEND_NUMBERED, 7, 2, [0.0; 4]);
     assert!(f.calls().ends_with("sh_numbered_print(2)\nsh_combo_append_text(128)"));

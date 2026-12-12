@@ -881,8 +881,6 @@ shims! {
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;
     fn shell_text_transparent(control: usize, which: u32) = ui15a_direct::shell_text_transparent;
     fn shell_combo_append(control: usize, text: EeScreensShimText) = tk_direct::shell_combo_append;
-    fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
-    fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
     fn sound_unload_media(sound: usize) = ui14a_direct::sound_unload_media;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     fn player_group(group: u32) -> usize = ui14a_direct::player_group;
@@ -1838,11 +1836,6 @@ shims! {
     fn md_set_entity_group(rec: usize, group: i64) = ui14a_direct::md_set_entity_group;
     fn md_gate_clear(rec: usize) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_files_clear() = str_direct::sh_files_clear;
-    fn sh_files_list(path: usize, pattern: usize) = str_direct::sh_files_list;
-    fn sh_files_count() -> u32 = str_direct::sh_files_count;
-    fn sh_text_from_file(index: u32) = str_direct::sh_text_from_file;
-    fn sh_text_trim4() = str_direct::sh_text_trim4;
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;

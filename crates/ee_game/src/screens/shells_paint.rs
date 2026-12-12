@@ -108,7 +108,7 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
             level: Cell::new(0),
         }),
         EE_SCREENS_SK_TERRAIN_PAINT => Box::new(TerrainPaint { paint: paint(true), tab: arg(1) }),
-        _ => return crate::screens::shells_icon_bar::make(kind, args),
+        _ => return crate::screens::shells_icon_bar::make(kind),
     })
 }
 

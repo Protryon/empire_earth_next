@@ -71,7 +71,6 @@ use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::{EeScreensShell, EE_SCREENS_SK_ERROR_LOG};
 use crate::screens::shells_ffi::ee_screens_shell_make;
-use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
 use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
@@ -881,30 +880,6 @@ pub(crate) unsafe fn make_shell(
             }
         }
     }
-}
-
-/// `EEUIShellNewFileCombo`: references `path` and constructs an `EEUIShellCombo` of `EE_SCREENS_SK_FILE_COMBO`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn make_file_combo(
-    path: usize,
-    pattern: &core::ffi::CStr,
-    id: u32,
-    font: usize,
-    x: f32,
-    y: f32,
-    width: u32,
-    form: usize,
-    index: u32,
-) -> usize {
-    crate::screens::obj_direct::ref_reference(path);
-    let rect = UiRect::new(x, y, x + (width as f32 - 1.0), y + 19.0);
-    let mut m = EeUiTableMake::of(EeUiTableKind::ComboBox, id as u32, form as *mut c_void, index as u32, 2, rect);
-    m.style = 1;
-    m.font = font as isize;
-    m.list_height = 400;
-    let args = [path as i64, pattern.as_ptr() as i64];
-    // SAFETY: live form, font, path, and pattern CStr
-    unsafe { make_shell(&m, SH_COMBO, EE_SCREENS_SK_FILE_COMBO, &args, ptr::null(), 0) as usize }
 }
 
 /// `new EEUIShellList(EE_SCREENS_SK_ERROR_LOG, {}, table.id, {}, table.font, false, kScratchUMRect, form, table.index, 0)`.
