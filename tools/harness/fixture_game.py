@@ -1261,7 +1261,7 @@ ICED_SWITCHES = ('main_menu', 'single_player', 'settings', 'random_map', 'campai
 # toolkit form, so iced always draws them, whatever their switch says.
 MODEL_BACKED = ('main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
                 'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
-                'chat_input', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash')
+                'chat_input', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game')
 # The model-backed game tools' buttons the editor exercises click (its screen events' iced keys).
 SCREEN_CLICK_KEYS = {(EDITORS, EDITORS_SCENARIO_EDITOR): 'scenario_editor',
                      (EDITORS, CAMPAIGN_EDITOR_OPEN): 'campaign_editor'}

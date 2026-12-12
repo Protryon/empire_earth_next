@@ -143,6 +143,23 @@ fn golden_ui_members() {
         if matches!(head[0], "L" | "R") {
             ops = splash_by_id(ops);
         }
+        if head[0] == "C" {
+            // The original CancelGame fetched form 25 and compared it with the same form before the
+            // one-record test. The destination now travels by id, as the splash does.
+            let lookup =
+                |o: &Vec<i64>| o[0] == EE_SCREENS_UG_OP_FORM as i64 && o[1] == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY;
+            if let Some(summary) = ops.iter().find(|o| lookup(o)).map(|o| o[3]) {
+                assert_eq!(ops.iter().filter(|o| lookup(o)).map(|o| o[3]).collect::<Vec<_>>(), [summary, summary]);
+                ops.retain(|o| !lookup(o));
+                for o in &mut ops {
+                    if o[0] == EE_SCREENS_UG_OP_SWAP as i64 {
+                        assert_eq!(o[1], summary);
+                        o[0] = EE_SCREENS_UG_OP_SWAP_ID as i64;
+                        o[1] = EE_SCREENS_UG_FORM_POST_GAME_SUMMARY;
+                    }
+                }
+            }
+        }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         let which = match head[0] {
             "M" => EE_SCREENS_UG_DO_LEAVE_MAP,
@@ -159,6 +176,18 @@ fn golden_ui_members() {
     }
     for kind in ["M", "C", "X", "E", "L", "B", "R"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) >= 50, "{kinds:?}");
+    }
+}
+
+#[test]
+fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
+    for one in [false, true] {
+        let mut h =
+            Log { ops: Vec::new(), answer: move |op, _, _, _| i64::from(op == EE_SCREENS_UG_OP_ONE_RECORD && one) };
+        cancel_game(&mut h);
+        assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_FORM || o.0 == EE_SCREENS_UG_OP_SWAP));
+        assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_SWAP_ID, 25, 0)), !one);
+        assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_POP, 0, 0)), one);
     }
 }
 

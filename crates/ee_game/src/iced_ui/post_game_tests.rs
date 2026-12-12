@@ -4,7 +4,7 @@ use super::*;
 use crate::iced_ui::{nav, ScreenId};
 use crate::screens::menus::EE_SCREENS_OP_OPEN_FORM;
 use crate::screens::post_game::{
-    dispatch, event_for_control, PostGame, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
+    dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
     EE_SCREENS_TEXT_PGS_CAMPAIGN,
 };
 use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
@@ -18,6 +18,10 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 
 #[derive(Debug, PartialEq)]
 enum CampaignAction {
+    Page(u32),
+    Cleanup,
+    Save,
+    Rejoin,
     Load,
     Setup,
     Open(ScreenId),
@@ -40,6 +44,10 @@ impl PostGameHost for FakePostGameHost {
     fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
         self.actions.push(match op {
             EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
+            crate::screens::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
+            crate::screens::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
+            crate::screens::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
+            crate::screens::post_game::EE_SCREENS_GAME_PGS_REJOIN => CampaignAction::Rejoin,
             EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => CampaignAction::Setup,
             EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => CampaignAction::Clear,
             EE_SCREENS_OP_CLOSE_FORM => CampaignAction::Close,
@@ -74,7 +82,7 @@ impl PostGameHost for FakePostGameHost {
 
     fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint> {
         assert!(record > 0 && record < self.history.records);
-        assert!((12..=14).contains(&index));
+        assert!(matches!(index, 3 | 4 | 12..=14));
         self.points.get(&(record, index)).cloned().unwrap_or_default()
     }
 
@@ -307,20 +315,21 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
 #[test]
 fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_form_events() {
     use CampaignAction::*;
-    let state = std::sync::Mutex::new(PostGame::new());
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { is_campaign: true, ..Default::default() },
         campaign_loads: true,
         ..Default::default()
     };
     let event = screen(true).update(Message::Exit).unwrap();
-    assert_eq!(dispatch(&mut host, &state, event), Some(0));
+    assert_eq!(dispatch_model(&mut host, event), Some(0));
     assert_eq!(host.actions, [Load, Setup, Open(ScreenId::CampaignScenario)]);
 
     // The UI thread replaces form 25 with the requested screen, retaining the campaign menu below it.
     let mut stack = nav::Nav::default();
     stack.push(ScreenId::Campaign, &[]);
-    assert_eq!(stack.merged(&[crate::iced_ui::FORM_POST_GAME]), [8, 25]);
+    stack.push(ScreenId::PostGame, &[]);
+    assert_eq!(stack.merged(&[]), [8, 25]);
+    assert_eq!(stack.pop(&[]), Some(ScreenId::PostGame));
     let Some(Open(destination)) = host.actions.pop() else { unreachable!() };
     stack.push(destination, &[]);
     assert_eq!(stack.top(&[]), Some(ScreenId::CampaignScenario));
@@ -328,8 +337,29 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
 
     host.campaign_loads = false;
     host.actions.clear();
-    assert_eq!(dispatch(&mut host, &state, event), Some(0));
+    assert_eq!(dispatch_model(&mut host, event), Some(0));
     assert_eq!(host.actions, [Load, Clear, Close]);
+}
+
+#[test]
+fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
+    use crate::screens::post_game::{EE_SCREENS_PGS_CLOSE, EE_SCREENS_PGS_OPEN};
+    use CampaignAction::*;
+    let mut host = FakePostGameHost {
+        history: EeScreensPgsHistory { records: 2, is_scenario: true, ..Default::default() },
+        saved_page: 4,
+        ..Default::default()
+    };
+    for ev in [
+        EE_SCREENS_PGS_OPEN,
+        EE_SCREENS_PGS_TAB + 1,
+        EE_SCREENS_PGS_NEXT_GRAPH,
+        EE_SCREENS_PGS_UNCHECKED,
+        EE_SCREENS_PGS_CLOSE,
+    ] {
+        assert_eq!(dispatch_model(&mut host, ev), Some(0));
+    }
+    assert_eq!(host.actions, [Page(1), Cleanup, Page(2), Save, Rejoin]);
 }
 
 // ---- Level 2: Interaction

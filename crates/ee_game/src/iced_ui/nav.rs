@@ -20,8 +20,8 @@ use super::{
     ScreenId, FORM_CAMPAIGN, FORM_CAMPAIGN_EDITOR, FORM_CAMPAIGN_SCENARIO, FORM_CHAT_INPUT, FORM_CHAT_LOG,
     FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_CIV_LOAD, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CUSTOM_CAMPAIGN,
     FORM_DIPLOMACY, FORM_GAME_TOOLS, FORM_IN_GAME_LOAD, FORM_MAIN_MENU, FORM_MODAL_DIALOG, FORM_PAUSE_MENU,
-    FORM_RANDOM_MAP, FORM_SAVE_GAME, FORM_SCENARIO_INTRO, FORM_SCENARIO_LOAD, FORM_SETTINGS, FORM_SINGLE_PLAYER,
-    FORM_SPLASH, FORM_SP_LOAD,
+    FORM_POST_GAME, FORM_RANDOM_MAP, FORM_SAVE_GAME, FORM_SCENARIO_INTRO, FORM_SCENARIO_LOAD, FORM_SETTINGS,
+    FORM_SINGLE_PLAYER, FORM_SPLASH, FORM_SP_LOAD,
 };
 
 /// One model-backed screen on the stack: the screen, the toolkit's form ids under it when it was pushed, and its
@@ -604,6 +604,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CHAT_LOG => Some(ScreenId::ChatLog),
         FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
         FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
+        FORM_POST_GAME => Some(ScreenId::PostGame),
         FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
         FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
         FORM_CIV_NAME => Some(ScreenId::CivName),
@@ -640,6 +641,12 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
         ScreenId::Campaign => super::campaign::control_event(control),
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
+        ScreenId::PostGame => match control {
+            33 => Some(crate::screens::post_game::EE_SCREENS_PGS_EXIT),
+            34..=40 => Some(crate::screens::post_game::EE_SCREENS_PGS_TAB + control - 34),
+            42 => Some(crate::screens::post_game::EE_SCREENS_PGS_NEXT_GRAPH),
+            _ => None,
+        },
         ScreenId::ChatLog => super::chat_log::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         ScreenId::CampaignEditor => super::campaign_editor::control_event(control),

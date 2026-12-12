@@ -357,6 +357,7 @@ fn the_model_backed_screens_and_the_others() {
         ChatInput,
         Diplomacy,
         Splash,
+        PostGame,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
