@@ -44,6 +44,8 @@ use crate::screens::scenario_editor::{
 };
 use help::HelpPopup;
 
+mod instructions;
+
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_map.rs`, `editor_players.rs`, `editor_area.rs`,
 // `editor_instructions.rs`, `editor_form.rs`).
 pub const CTL_TAB_BASE: u32 = 220;
@@ -1297,6 +1299,7 @@ pub enum Message {
     ToggleDiplomacy(u32),
     /// Enter in a text box or the localization file name.
     SubmitText(u32),
+    InstructionScroll(scroll::ListScrollCall),
     /// A list's scroll bar or wheel input.
     ListScroll(scroll::ListScrollCall),
     /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
@@ -1341,6 +1344,7 @@ pub struct EditorSubscreensScreen {
     assets: Assets,
     snapshot: Snapshot,
     fonts: FontCache,
+    instruction_windows: [Option<instructions::Window>; 3],
     player_category: Option<String>,
     player_filter: String,
     /// The combo box whose drop-down is open (its toolkit control id).
@@ -1387,15 +1391,18 @@ impl EditorSubscreensScreen {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        Self {
+        let mut screen = Self {
             assets,
             snapshot,
+            instruction_windows: [None, None, None],
             fonts: FontCache::default(),
             player_category: None,
             player_filter: String::new(),
             open_combo: None,
             held_arrow: None,
-        }
+        };
+        screen.instruction_windows = std::array::from_fn(|i| screen.instruction_window(i, 0));
+        screen
     }
 
     /// The combo box whose drop-down is open, if any.
@@ -1495,7 +1502,13 @@ impl EditorSubscreensScreen {
         {
             self.held_arrow = None;
         }
-        self.snapshot = snapshot;
+        let previous = std::mem::replace(&mut self.snapshot, snapshot);
+        // Preserve each scroll position across the host's regular refreshes. Imports and lookups start at line one.
+        for (i, value) in self.snapshot.instr_full.fields().into_iter().enumerate() {
+            if previous.instr_full.fields()[i] != value {
+                self.instruction_windows[i] = self.instruction_window(i, 0);
+            }
+        }
     }
 
     pub(crate) fn cancel_tech_repeat(&mut self) {
@@ -1694,12 +1707,29 @@ impl EditorSubscreensScreen {
                 self.show_combo_text(control, text);
                 vec![Action::CommitComboLine { control, line }]
             }
+            Message::InstructionScroll(call) => {
+                self.scroll_instruction(call);
+                Vec::new()
+            }
             Message::EditCell { control, text } => {
                 let Some((max, numeric)) = cell_limits(control) else {
                     return Vec::new();
                 };
                 let text = edit_filter(&text, max, numeric);
+                let field = INSTR_TEXT_BOXES.iter().position(|&id| id == control).map(|i| {
+                    let old = self.snapshot.instr_full.fields()[i];
+                    let top = if text.starts_with(old) || old.starts_with(&text) {
+                        // Follow typing and backspacing at the end of the document.
+                        i32::MAX as u32
+                    } else {
+                        self.instruction_windows[i].as_ref().map_or(0, |w| w.scroll.top as u32)
+                    };
+                    (i, top)
+                });
                 self.show_cell_text(control, text.clone());
+                if let Some((i, top)) = field {
+                    self.instruction_windows[i] = self.instruction_window(i, top);
+                }
                 vec![Action::SetEditText { control, text }]
             }
             Message::ToggleCheck(control) => {
@@ -2885,35 +2915,36 @@ impl EditorSubscreensScreen {
 
         // an edit box: its text laid out as the toolkit's (a text box's lines wrapped, the file name's one line)
         // under the input that takes the typing; Enter runs the box's own Enter
-        let dark_box = |control: u32, value: &'a str, w: f32, h: f32, lines: bool| -> Element<'a, Message, R> {
-            let inner_w = (w * sx - 4.0).max(1.0);
-            let inner_h = (h * sy - 4.0).max(1.0);
-            let inner_text: Element<'a, Message, R> = if value.is_empty() {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            } else {
-                let rect = Rectangle { x: 0.0, y: 0.0, width: inner_w, height: inner_h };
-                let placed = if lines {
-                    text_layout.multi_line(value, rect, large_font, 0.0, gold)
+        let dark_box =
+            |control: u32, value: &'a str, visible: &'a str, w: f32, h: f32, lines: bool| -> Element<'a, Message, R> {
+                let inner_w = (w * sx - 4.0).max(1.0);
+                let inner_h = (h * sy - 4.0).max(1.0);
+                let inner_text: Element<'a, Message, R> = if visible.is_empty() {
+                    Space::new().width(Length::Fill).height(Length::Fill).into()
                 } else {
-                    text_layout.label(value, rect, large_font, 0.0, Align::Left, false, gold)
+                    let rect = Rectangle { x: 0.0, y: 0.0, width: inner_w, height: inner_h };
+                    let placed = if lines {
+                        text_layout.multi_line(visible, rect, large_font, 0.0, gold)
+                    } else {
+                        text_layout.label(visible, rect, large_font, 0.0, Align::Left, false, gold)
+                    };
+                    if let Some(placed) = placed {
+                        placed.width(Length::Fill).height(Length::Fill).into()
+                    } else {
+                        text(visible).font(font).size(text_sz).color(gold).into()
+                    }
                 };
-                if let Some(placed) = placed {
-                    placed.width(Length::Fill).height(Length::Fill).into()
-                } else {
-                    text(value).font(font).size(text_sz).color(gold).into()
-                }
+                let inner = container(inner_text)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    })
+                    .into();
+                edit_box(theme::bevel_frame(inner, 2.0, true), control, value, text_sz, h * sy, true)
             };
-            let inner = container(inner_text)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dark_bg)),
-                    border: Border::default(),
-                    ..container::Style::default()
-                })
-                .into();
-            edit_box(theme::bevel_frame(inner, 2.0, true), control, value, text_sz, h * sy, true)
-        };
 
         let instr_btn = |key: &'static str, caption: &'a str, msg: Message| -> Element<'a, Message, R> {
             let rect =
@@ -2972,12 +3003,37 @@ impl EditorSubscreensScreen {
 
         // Scenario Instructions, Hints, History (`editor_instructions.rs:150-164`; edit boxes reserve 19px on right for scrollbar -> 965px)
         layers.push(place(20.0, 62.0, 984.0, 16.0, dark_hdr(f.instructions_label.as_str(), 984.0, 16.0)));
-        let text_box = |control: u32, value: &'a str| dark_box(control, value, 965.0, 120.0, true);
-        layers.push(place(20.0, 80.0, 965.0, 120.0, text_box(CTL_INSTR_TEXT, f.instructions_text.as_str())));
         layers.push(place(20.0, 202.0, 984.0, 16.0, dark_hdr(f.hints_label.as_str(), 984.0, 16.0)));
-        layers.push(place(20.0, 220.0, 965.0, 120.0, text_box(CTL_INSTR_HINTS, f.hints_text.as_str())));
         layers.push(place(20.0, 342.0, 984.0, 16.0, dark_hdr(f.history_label.as_str(), 984.0, 16.0)));
-        layers.push(place(20.0, 360.0, 965.0, 120.0, text_box(CTL_INSTR_HISTORY, f.history_text.as_str())));
+        let keys = ["esub_instr_text", "esub_instr_hints", "esub_instr_history"];
+        for (i, value) in f.fields().into_iter().enumerate() {
+            let control = INSTR_TEXT_BOXES[i];
+            let window = self.instruction_windows[i].as_ref();
+            let visible = window.map_or(value, |w| w.text.as_str());
+            let field = dark_box(control, value, visible, 965.0, 120.0, true);
+            let mut field = ProbeWrap::new(keys[i], value, field).into();
+            if let Some(window) = window {
+                field = scroll::with_wheel(field, control, Message::InstructionScroll);
+                let art = scroll::BarArt {
+                    up: &self.assets.chrome.scroll_up_normal,
+                    thumb: &self.assets.chrome.scroll_thumb,
+                    down: &self.assets.chrome.scroll_down,
+                };
+                let r = window.bar;
+                let (w, h) = (r.width() + 1.0, r.height() + 1.0);
+                let bar = scroll::view_bar(
+                    art,
+                    control,
+                    Some(&window.scroll),
+                    (w * sx, h * sy),
+                    r.top,
+                    (sx, sy),
+                    Message::InstructionScroll,
+                );
+                layers.push(place(r.left, r.top, w, h, bar));
+            }
+            layers.push(place(20.0, instructions::TOPS[i], 965.0, 120.0, field));
+        }
 
         // Import & Export buttons (`editor_instructions.rs:185-200`)
         layers.push(place(
@@ -2997,7 +3053,9 @@ impl EditorSubscreensScreen {
 
         // Localization Text File Name label & edit box (`editor_instructions.rs:201-208`)
         layers.push(place(200.0, 494.0, 400.0, 20.0, dark_hdr(f.localization_label.as_str(), 400.0, 20.0)));
-        let file_name = dark_box(CTL_INSTR_LOCALIZATION, f.localization_text.as_str(), 400.0, 20.0, false);
+        let file_name =
+            dark_box(CTL_INSTR_LOCALIZATION, &f.localization_text, &f.localization_text, 400.0, 20.0, false);
+        let file_name = ProbeWrap::new("esub_instr_localization", &f.localization_text, file_name).into();
         layers.push(place(200.0, 516.0, 400.0, 20.0, file_name));
     }
 

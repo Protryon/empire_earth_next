@@ -76,6 +76,11 @@ fn read_control_text(form: Cpp, id: u32) -> String {
     if ctl.is_null() {
         return String::new();
     }
+    if editor_subscreens::INSTR_TEXT_BOXES.contains(&id) {
+        // MenuHost::edit_text reads line zero only. A refresh must not truncate wrapped scenario text.
+        let text = crate::screens::editor_instructions_ffi::all_text(ctl);
+        return String::from_utf8_lossy(&text).into_owned();
+    }
     let lbl = crate::screens::hud_direct::label_text(ctl);
     if !lbl.is_empty() {
         return String::from_utf8_lossy(&lbl).into_owned();

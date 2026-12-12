@@ -1213,3 +1213,49 @@ fn the_help_label_and_the_tech_lists_scroll_come_from_the_toolkit() {
     let call = scroll::ListScrollCall::Step { control: CTL_TECH_DISABLED_LIST, by: -1 };
     assert_eq!(screen.update(Message::ListScroll(call.clone())), vec![Action::ListScroll(call)]);
 }
+
+#[test]
+fn instructions_scroll_independently_without_truncating_the_edits() {
+    use iced_core::{mouse, Event, Point};
+    theme::load_test_fonts();
+    let mut host = FakeSubscreensHost::sample(TAB_INSTRUCTIONS as usize);
+    let document = (0..30).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+    for control in INSTR_TEXT_BOXES {
+        host.labels.insert(control, document.clone());
+    }
+    // Snapshot::read includes the text even while another tab is showing.
+    let mut snapshot = Snapshot::read(&mut host);
+    snapshot.active_subscreen = SubscreenKind::Players;
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), snapshot);
+    screen.update(Message::SelectSubscreen(SubscreenKind::Instructions));
+    let mut renderer = Cpu::new(Font::DEFAULT, Pixels(16.0));
+    let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    for key in ["esub_instr_text", "esub_instr_hints", "esub_instr_history", "esub_instr_localization"] {
+        assert!(probed.iter().any(|p| p.key == key), "{key}");
+    }
+    assert_eq!(probed.iter().filter(|p| p.key == "list_scroll_down").count(), 3);
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    click_at(&mut ui, Point::new(995.0, 188.0));
+    ui.point_at(Point::new(50.0, 260.0));
+    ui.simulate([Event::Mouse(mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 } })]);
+    let messages: Vec<_> = ui.into_messages().collect();
+    for msg in messages {
+        if matches!(msg, Message::InstructionScroll(_)) {
+            assert!(screen.update(msg).is_empty());
+        }
+    }
+    screen.set_snapshot(Snapshot::read(&mut host));
+    let tops = screen.instruction_windows.each_ref().map(|window| window.as_ref().unwrap().scroll.top);
+    assert_eq!(tops, [1, 1, 0]);
+    assert!(screen.instruction_windows[0].as_ref().unwrap().text.starts_with("Line 1\n"));
+    let control = CTL_INSTR_HISTORY;
+    let text = format!("{document}\nLast line");
+    let actions = screen.update(Message::EditCell { control, text: text.clone() });
+    assert_eq!(actions, vec![Action::SetEditText { control, text }]);
+    assert!(screen.instruction_windows[2].as_ref().unwrap().text.ends_with("Last line"));
+    host.labels.insert(control, "short".to_owned());
+    screen.set_snapshot(Snapshot::read(&mut host));
+    assert!(screen.instruction_windows[2].is_none());
+    assert_eq!(screen.instruction_windows[1].as_ref().unwrap().scroll.top, 1);
+}
