@@ -448,28 +448,22 @@ fn game<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u3
 fn trigger_attribute<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: &SharedEditorModel, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
-            if let Some(s) = c.selection(SCEN, 0) {
+            if let Some(s) = model.lock().trigger_draft.condition_trigger.selected {
                 c.e().mTrigger = s as u32;
             }
             let [on, fired, _] = model.lock().trigger_draft.condition_checks;
             c.e().mIsTriggerOn = on;
             c.e().mHasTriggerFired = fired;
         }
-        EE_SCREENS_SEET_HIDE => {
-            c.hide(SCEN, 0);
-        }
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
-            c.select(SCEN, 0, e.mTrigger as u32);
+            model.lock().trigger_draft.condition_trigger.select(e.mTrigger as usize);
             model.lock().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
         }
         EE_SCREENS_SEET_SHOW => {
-            c.clear(SCEN, 0);
-            c.fill_names(SCEN, 0, NAMES_TRIGGERS, false);
-            c.locate(SCEN, 0, 14.0, 666.0);
-            c.width(SCEN, 0, 0x122);
-            c.show(SCEN, 0);
-            c.scen_mode(0, MODE_TRIGGER);
+            let names = c.names(NAMES_TRIGGERS);
+            model.lock().trigger_draft.condition_trigger =
+                crate::screens::editor_tscreen::ConditionTrigger { names: names.into(), selected: None };
         }
         _ => {}
     }
@@ -536,6 +530,24 @@ mod tests {
         assert_eq!(captions.items[1].alignment, Some(AL_LEFT));
         assert_eq!(captions.items[3].alignment, Some(AL_CENTER));
         assert_eq!(captions.items[0].text(0, |id| id.to_string()), IDS_GAME_CHAT.to_string());
+    }
+
+    #[test]
+    fn condition_trigger_preserves_source_bytes_and_ignores_missing_rows() {
+        let types = ConditionTypes::default();
+        let mut f = EeScenarioConditionFields { mTrigger: 1, ..Default::default() };
+        types.model.lock().trigger_draft.condition_trigger.names = vec![b"<First>".to_vec(), vec![0xe9]].into();
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+        {
+            let mut model = types.model.lock();
+            let target = &mut model.trigger_draft.condition_trigger;
+            assert_eq!(target.name(), &[0xe9]);
+            target.select(7);
+            assert_eq!(target.selected, Some(1));
+            target.select(0);
+        }
+        run(TRIGGER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+        assert_eq!(f.mTrigger, 0);
     }
 
     #[test]
