@@ -46,8 +46,11 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
-        let fitted = self.model.fitted_rects.get(&ctl.index).copied();
-        Some(fitted.unwrap_or_else(|| ctl.layout_pixels(self.form_size())))
+        Some(ctl.layout_pixels(self.form_size()))
+    }
+
+    fn label_color(&self, control: u32) -> Option<[f32; 3]> {
+        self.model.label_colors.get(&control).copied()
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {

@@ -2304,21 +2304,8 @@ pub(crate) fn mf_population_limit() -> i64 {
     ) as i32 as i64
 }
 
-pub(crate) fn mf_label_player_color(call: usize, control: i64, player: i64) {
-    let ctl = direct::control(fc(call).o.mForm, control as u32);
-    let txt_cpp = direct::label_call(ctl, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize;
-    if txt_cpp == 0 {
-        return;
-    }
-    let col = crate::gamecpp::pcolor(player as usize);
-    // SAFETY: live `GEText` (sole member `*mut EeGeText`)
-    unsafe {
-        let t = *(txt_cpp as *const *mut ee_render::ge::smallobj::EeGeText);
-        let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
-        *c = col[0];
-        *c.add(1) = col[1];
-        *c.add(2) = col[2];
-    }
+pub(crate) fn mf_label_player_color(_call: usize, control: i64, player: i64) {
+    crate::iced_ui::hud_model::record_label_color(control as u32, crate::gamecpp::pcolor(player as usize));
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
