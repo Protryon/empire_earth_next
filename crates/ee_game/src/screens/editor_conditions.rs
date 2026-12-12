@@ -395,8 +395,13 @@ mod tests {
                 }
                 EE_SCREENS_SEET_OP_TECHS => 3,
                 EE_SCREENS_SEET_OP_TECH => 100 + i[2],
-                EE_SCREENS_SEET_OP_STRING | EE_SCREENS_SEET_OP_TECH_NAME => {
-                    let s = format!("s{}", i[2]);
+                EE_SCREENS_SEET_OP_STRING | EE_SCREENS_SEET_OP_TECH_NAME | EE_SCREENS_SEET_OP_EFFECT_TEXT => {
+                    let s = if op == EE_SCREENS_SEET_OP_EFFECT_TEXT {
+                        assert_eq!(i[2], EE_SCREENS_SEET_S_CHAT);
+                        b"caf\xe9".to_vec()
+                    } else {
+                        format!("s{}", i[2]).into_bytes()
+                    };
                     if (i[1] as usize) >= s.len() {
                         // SAFETY: the buffer p2 holds i1 bytes
                         unsafe { core::ptr::copy_nonoverlapping(s.as_ptr(), p[2] as *mut u8, s.len()) };
@@ -585,6 +590,82 @@ mod tests {
             run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
             assert_eq!(f.mUsesPlayerAttribute, compare);
         }
+    }
+
+    #[test]
+    fn attribute_edits_survive_a_switch_to_diplomacy_and_back() {
+        let types = ConditionTypes::default();
+        types.model.lock().trigger_draft.condition_players.count = Some(2);
+        let mut attribute = EeScenarioConditionFields {
+            mPlayer: 7,
+            mOtherPlayer: 8,
+            mAttribute: 23,
+            mOperator: 3,
+            mAmount: 150,
+            mOtherAttribute: 40,
+            mUsesPlayerAttribute: true,
+            ..Default::default()
+        };
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut attribute, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut attribute, &types);
+        {
+            let mut model = types.model.lock();
+            let draft = &mut model.trigger_draft;
+            assert_eq!(draft.condition_players.lines, [Some(5), Some(6)]);
+            assert_eq!(draft.choices.each_ref().map(|c| c.selected), [Some(23), Some(3), Some(40)]);
+            assert!(draft.choices.iter().all(|c| c.visible));
+            draft.set_comparison(false);
+            assert!(!draft.choices[2].visible);
+            draft.choices[0].select(15);
+            draft.choices[1].select(4);
+            draft.set_number(0, "1234567");
+        }
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut attribute, &types);
+        assert_eq!((attribute.mAttribute, attribute.mOperator, attribute.mAmount), (15, 4, 123456));
+        assert!(!attribute.mUsesPlayerAttribute);
+        assert_eq!(attribute.mOtherAttribute, 40);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_HIDE, &mut attribute, &types);
+        let mut diplomacy =
+            EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 7, mDiplomacy: 1, ..Default::default() };
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_SHOW, &mut diplomacy, &types);
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_LOAD, &mut diplomacy, &types);
+        {
+            let mut model = types.model.lock();
+            let draft = &mut model.trigger_draft;
+            assert_eq!(draft.condition_players.lines, [Some(1), Some(5)]);
+            assert_eq!(draft.choices.each_ref().map(|c| c.visible), [true, false, false]);
+            assert_eq!(draft.choices[0].selected, Some(1));
+            draft.choices[0].select(0);
+            draft.choices[0].select(100);
+        }
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_STORE, &mut diplomacy, &types);
+        assert_eq!((diplomacy.mPlayer, diplomacy.mOtherPlayer, diplomacy.mDiplomacy), (2, 7, 0));
+        run(PLAYER_DIPLOMACY, EE_SCREENS_SEET_HIDE, &mut diplomacy, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_SHOW, &mut attribute, &types);
+        run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut attribute, &types);
+        let model = types.model.lock();
+        let draft = &model.trigger_draft;
+        assert_eq!(draft.condition_players.lines, [Some(5), Some(6)]);
+        assert_eq!(draft.choices.each_ref().map(|c| c.selected), [Some(15), Some(4), Some(40)]);
+        assert_eq!(draft.number(0), 123456);
+        assert!(!draft.choices[2].visible);
+    }
+
+    #[test]
+    fn chat_load_and_store_preserve_original_bytes_and_clear_new_entries() {
+        let types = ConditionTypes::default();
+        let mut fields = EeScenarioConditionFields::default();
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_SHOW, &mut fields, &types);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_LOAD, &mut fields, &types);
+        assert_eq!(&*types.model.lock().trigger_draft.chat, b"caf\xe9");
+        let saved = run(CHAT_MESSAGE, EE_SCREENS_SEET_STORE, &mut fields, &types);
+        assert_eq!(saved.texts, [b"caf\xe9".to_vec()]);
+        types.model.lock().trigger_draft.set_chat(b"first\r\nsecond");
+        let edited = run(CHAT_MESSAGE, EE_SCREENS_SEET_STORE, &mut fields, &types);
+        assert_eq!(edited.texts, [b"first".to_vec()]);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_HIDE, &mut fields, &types);
+        run(CHAT_MESSAGE, EE_SCREENS_SEET_SHOW, &mut fields, &types);
+        assert!(types.model.lock().trigger_draft.chat.is_empty());
     }
 
     #[test]
