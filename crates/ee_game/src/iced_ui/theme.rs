@@ -691,7 +691,7 @@ pub fn scale_rect(rect: [f32; 4], size: Size) -> Rectangle {
 }
 
 /// Scales a fractional `[left, top, right, bottom]` rectangle (0.0..=1.0 of form size) to `size`,
-/// matching `ee_ui::layout::Layout::calculate` (inclusive `0..=W-1` / `0..=H-1` rounded to whole pixels).
+/// matching `ee_base::plat_ui::layout::Layout::calculate` (inclusive `0..=W-1` / `0..=H-1` rounded to whole pixels).
 pub fn scale_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
     let [x0, y0, x1, y1] = rect;
     let max_x = (size.width - 1.0).max(0.0);

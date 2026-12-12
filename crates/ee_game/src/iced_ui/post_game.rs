@@ -663,9 +663,8 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
         let ui_h = (bounds.height - 1.0).max(1.0);
         let (cols, rows) = self.divisions;
         if cols > 0 {
-            let step_x = ui_w / cols as f32;
-            for c in 0..=cols {
-                let x = (bounds.x + c as f32 * step_x).round();
+            for x in ee_iced::graph::grid_positions(bounds.x, ui_w, cols) {
+                let x = x.round();
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: Rectangle { x, y: bounds.y, width: 1.0, height: bounds.height },
@@ -677,9 +676,8 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for LineGraphPlot {
             }
         }
         if rows > 0 {
-            let step_y = ui_h / rows as f32;
-            for r in 0..=rows {
-                let y = (bounds.y + r as f32 * step_y).round();
+            for y in ee_iced::graph::grid_positions(bounds.y, ui_h, rows) {
+                let y = y.round();
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: Rectangle { x: bounds.x, y, width: bounds.width, height: 1.0 },
