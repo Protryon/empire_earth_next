@@ -35,14 +35,12 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
     0
 }
 
-/// Update the world texture before the base form copies frame data. Iced
-/// samples the minimap image and camera outline when drawing the next frame.
-pub(crate) fn copy_data(form: &world_form::WorldForm) -> i32 {
+/// Refresh the minimap texture before Iced draws the next editor frame.
+pub(crate) fn update_minimap() {
     let map = get!(gMiniMap);
     if !map.is_null() {
         crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
     }
-    form.copy_data()
 }
 
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
@@ -53,11 +51,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_FORM_OPEN => {
             if let Some(form) = world_form::get(ptr(p[1])) {
                 form.open();
-            }
-        }
-        EE_SCREENS_SEFMX_FORM_CLOSE => {
-            if let Some(form) = world_form::get(ptr(p[1])) {
-                form.close();
             }
         }
         // ---- the events and actions

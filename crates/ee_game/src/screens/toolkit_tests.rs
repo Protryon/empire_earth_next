@@ -81,15 +81,8 @@ fn model_screen_lifecycle_does_not_install_toolkit_events() {
 }
 
 #[test]
-fn lifecycle_events_bind_to_world_forms_and_zero_clears_the_slot() {
+fn control_events_belong_to_screen_models() {
     let f = p(0x6600);
-    super::super::world_form::register(core::ptr::NonNull::new(f).unwrap(), Default::default());
-    let form = super::super::world_form::get(f).unwrap();
-    set_form_event(f, 0, 5);
-    assert_eq!(form.events.fire(0, f as usize), Some(0));
-    set_form_event(f, 0, 0);
-    assert_eq!(form.events.fire(0, f as usize), None);
-    // Control events belong to screen models. Even a nonzero trigger must not allocate an event.
     for operation in [
         EE_SCREENS_OP_TRIGGER_HERE,
         EE_SCREENS_OP_TRIGGER,
@@ -105,6 +98,17 @@ fn lifecycle_events_bind_to_world_forms_and_zero_clears_the_slot() {
     ] {
         assert_eq!(op(f, operation, 1, 2), None, "{operation:#x}");
     }
-    assert_eq!(form.events.get(0), 0);
-    super::super::world_form::get(f).unwrap().unregister();
+}
+
+#[test]
+fn only_the_load_model_keeps_the_lobby_open_handler() {
+    use crate::iced_ui::{nav_open_event, FORM_IN_GAME_LOAD, FORM_MAIN_GAME, FORM_SCENARIO_EDITOR};
+    for event in [19, 27, 0] {
+        for id in [FORM_MAIN_GAME, FORM_SCENARIO_EDITOR, FORM_IN_GAME_LOAD] {
+            assert_eq!(op(null_mut(), EE_SCREENS_OP_OPEN_EVENT, id, event), Some(0));
+        }
+        assert_eq!(nav_open_event(FORM_MAIN_GAME), None);
+        assert_eq!(nav_open_event(FORM_SCENARIO_EDITOR), None);
+        assert_eq!(nav_open_event(FORM_IN_GAME_LOAD), (event != 0).then_some(event));
+    }
 }

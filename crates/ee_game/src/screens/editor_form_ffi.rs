@@ -437,13 +437,14 @@ pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::wor
             editor.open(&mut Host);
             0
         }),
-        Slot::Close => EDITORS.dispatch(world.address(), |editor| {
-            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, editor.shell());
+        Slot::Close => EDITORS.dispatch(world.address(), |_| {
+            super::editor_sefmx::close(&mut super::editor_sefmx::cpp);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
             editor.copy_data(&mut Host);
-            super::editor_sefmx_direct::copy_data(world) as isize
+            super::editor_sefmx_direct::update_minimap();
+            0
         }),
     }
 }

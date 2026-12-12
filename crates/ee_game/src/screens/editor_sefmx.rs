@@ -150,10 +150,9 @@ pub const EE_SCREENS_SEFMX_MINIMAP: u32 = 144;
 pub const EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW: u32 = 145;
 pub const EE_SCREENS_SEFMX_MINIMAP_UPDATE: u32 = 146;
 pub const EE_SCREENS_SEFMX_MINIMAP_REDRAW: u32 = 147;
-/// `gWorld.mScenarioManager->mIsMovingCamera = false`; the form's `UIForm::Open()`, `UIForm::Close()`.
+/// Stop camera movement and open the editor layout.
 pub const EE_SCREENS_SEFMX_CAMERA_MOVE_OFF: u32 = 148;
 pub const EE_SCREENS_SEFMX_FORM_OPEN: u32 = 149;
-pub const EE_SCREENS_SEFMX_FORM_CLOSE: u32 = 150;
 /// `new EESEARust(kSEAExit)`; `gUserInterface->PostAction(p0)`.
 pub const EE_SCREENS_SEFMX_NEW_EXIT_ACTION: u32 = 151;
 pub const EE_SCREENS_SEFMX_POST_ACTION: u32 = 152;
@@ -300,8 +299,8 @@ pub(crate) fn load_triggers(x: &mut Sefmx) {
 }
 
 /// `EEUIFScenarioEditor::Close`: the game camera mode, the full background unloaded, the game's render list, the
-/// window's mouse bounds, `UIForm::Close`.
-pub fn close(x: &mut Sefmx, form: usize) {
+/// window's mouse bounds.
+pub fn close(x: &mut Sefmx) {
     st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [0; 4], [0.0; 4]);
     on(x, EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED, 0, 0);
     on(x, EE_SCREENS_SEFMX_CAMERA_CHANGED, 0, 0);
@@ -309,7 +308,6 @@ pub fn close(x: &mut Sefmx, form: usize) {
     on(x, EE_SCREENS_SEFMX_PUSH_BASE_RENDER, 0, 0);
     on(x, EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW, 0, 0);
     st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [0; 4], [0.0; 4]);
-    on(x, EE_SCREENS_SEFMX_FORM_CLOSE, 0, form);
 }
 
 /// The op composed (`p0` the out words or the op's object, `p1` the form, `p2` the op's second pointer).
