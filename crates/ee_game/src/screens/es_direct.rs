@@ -263,12 +263,6 @@ pub fn won_rejoin_room(flag: bool) -> bool {
     unsafe { ee_won_wonnet_call(won(), EeWonNetCall::RejoinRoom, flag as isize, 0, 0) != 0 }
 }
 
-/// `gWonNet->LeaveRoom()`.
-pub fn won_leave_room() {
-    // SAFETY: as won_clear_game_list
-    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::LeaveRoom, 0, 0, 0) };
-}
-
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
 
 /// cbindgen:ignore
@@ -509,11 +503,6 @@ pub fn server_start_threads() {
 /// `->StopPing()`.
 pub fn server_stop_ping() {
     net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0)
-}
-
-/// `->StartPing()`.
-pub fn rc_le_start_ping() {
-    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 1)
 }
 
 /// `->AllowNewPlayers(allow)`.
