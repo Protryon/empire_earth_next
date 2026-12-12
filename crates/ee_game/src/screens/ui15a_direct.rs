@@ -2386,20 +2386,6 @@ pub(crate) fn mg_verify(line: i64) {
     ee_base::error::verify("EEUserInterface.cpp", line as i32 as u32, "false");
 }
 
-pub(crate) fn sba_bar_verify(bar: usize) {
-    let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mBar);
-    if p.is_null() {
-        ee_base::error::verify("EEUserInterface.cpp", 125, "mBar");
-    }
-}
-
-pub(crate) fn sba_value_verify(bar: usize) {
-    let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mValue);
-    if p.is_null() {
-        ee_base::error::verify("EEUserInterface.cpp", 148, "mValue");
-    }
-}
-
 pub(crate) fn sba_bar_delete(bar: usize) {
     let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mBar);
     direct::control_delete(p);

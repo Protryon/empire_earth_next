@@ -52,10 +52,9 @@ use crate::screens::editor_shells::{
     LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
-use crate::screens::hud_bodies_ffi::ee_screens_upb_construct;
 use crate::screens::hud_ctl::{
-    ee_screens_rc_control_kind, ee_screens_upk_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP,
-    EE_SCREENS_RC_NONE, EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RC_SELECT_UNITS, EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
+    ee_screens_rc_control_kind, EE_SCREENS_RC_COMMAND_UNITS, EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RC_NONE,
+    EE_SCREENS_RC_SELECT_UNITS, EE_SCREENS_RC_TRIGGER_SELECT_UNITS,
 };
 use crate::screens::hud_ctl_ffi::{ee_screens_command_units, ee_screens_su_construct};
 use crate::screens::hud_fields::{
@@ -64,16 +63,13 @@ use crate::screens::hud_fields::{
 };
 use crate::screens::main_form_fields::{ee_screens_status_button_fields, EeScreensStatusButtonFields};
 use crate::screens::mini_map_calls::ffi::ee_screens_mm_construct;
-use crate::screens::portrait_ffi::ee_screens_portrait_init;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 use crate::screens::select_units::EeScreensSelectUnitsFields;
 use crate::screens::shells::EeScreensShell;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
-use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
 use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
 use crate::screens::uit_direct::Rec;
-use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
 
 // ---- Layouts ----
 
@@ -265,56 +261,6 @@ unsafe fn init_rust_control<T>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn init_upgrade_in_place<T>(
-    base: *mut RustUpgradeHead,
-    id: u32,
-    x: f32,
-    y: f32,
-    width: u32,
-    height: u32,
-    form: *mut c_void,
-    index: u32,
-    scenario_editor: bool,
-    border: u32,
-    upk_kind: u32,
-) {
-    let rect = UiRect::new(x, y, x + (width as f32 - 1.0), y + (height as f32 - 1.0));
-    let rf = rect_floats(rect);
-    let ctl = base as *mut c_void;
-    // SAFETY: `base` is freshly allocated
-    unsafe {
-        (*base).head.entity_type = 1;
-        ee_ui_control_construct(
-            &mut *addr_of_mut!((*base).head.fields),
-            ctl,
-            UIControlType::kControlTypeButton as u32,
-            id,
-            rf.as_ptr(),
-            form,
-            index,
-            border,
-            1,
-        );
-        (*base).head.fields.mRustFree = Some(free_box::<T>);
-        ptr::write(
-            addr_of_mut!((*base).rust),
-            Some(ee_ui_button_new(ctl, Some(ee_ui_button_host), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())),
-        );
-        (*base).upgrade = EeScreensUpgradeFields {
-            mAttribute: 0,
-            mCostLabel: ptr::null_mut(),
-            mLastMessageTime: 0,
-            mLevel: 0,
-            mNumQueued: 0,
-            mScenarioEditor: scenario_editor,
-            mDisabled: false,
-        };
-        (*base).head.fields.mControlKind = ee_screens_upk_control_kind(upk_kind);
-        ee_screens_upb_construct(ctl as usize);
-    }
-}
-
 fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
     let rust = direct::table(table as Cpp).expect("live UIControlsTable");
     ee_ui_controls_table_data(&rust)
@@ -331,27 +277,6 @@ fn scratch_um_rect() -> UiRect {
 }
 
 // ---- Controls ----
-
-/// `new EEUICPortrait(form, rect, id, index, show_level)`.
-pub(crate) fn make_portrait(form: usize, rect: UiRect, id: u32, index: u32, show_level: bool) -> usize {
-    // SAFETY: zeroed storage initialized immediately below
-    unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustPortrait>()));
-        init_rust_control::<RustPortrait>(
-            ctl.cast(),
-            &mut *addr_of_mut!((*ctl).head),
-            id as u32,
-            rect,
-            form as *mut c_void,
-            index as u32,
-            0,
-            EE_SCREENS_RC_PORTRAIT,
-            ptr::null_mut(),
-        );
-        ee_screens_portrait_init(ctl.cast(), rect.left, rect.top, rect.right, rect.bottom, show_level);
-        ctl as usize
-    }
-}
 
 /// `new EEUICCommandUnits(form, id, index, listener, editor)`.
 pub(crate) fn make_command_units(form: usize, id: u32, index: u32, listener: usize, editor: bool) -> usize {
@@ -524,60 +449,6 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
             crate::iced_ui::hud_model::command_slot(d.fields.form_id as u32, d.fields.form_index as u32);
         ee_screens_status_button_fields(ctl as *mut c_void, addr_of_mut!((*ctl).fields));
         ee_screens_sbt_construct(ctl as usize);
-        ctl as usize
-    }
-}
-
-/// Construct an editor attribute button with the shared upgrade state and mouse handling.
-pub(crate) fn make_attribute(form: usize, rect: UiRect, index: u32, id: u32) -> usize {
-    // SAFETY: zeroed storage initialized immediately below
-    unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustUpgradeHead>()));
-        init_upgrade_in_place::<RustUpgradeHead>(
-            ctl,
-            id,
-            rect.left,
-            rect.top,
-            rect.width() as u32,
-            rect.height() as u32,
-            form as *mut c_void,
-            index,
-            true,
-            0,
-            EE_SCREENS_UPK_ATTRIBUTE,
-        );
-        ctl as usize
-    }
-}
-
-/// `new EEUIFMGStatusBar(id, index, ..., rect, form, scenario_editor, enabled, arg10)`.
-pub(crate) fn make_status_bar(
-    id: u32,
-    index: u32,
-    rect: UiRect,
-    form: usize,
-    scenario_editor: bool,
-    enabled: bool,
-    arg10: bool,
-) -> usize {
-    // SAFETY: zeroed storage initialized immediately below
-    unsafe {
-        let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustStatusBar>()));
-        init_upgrade_in_place::<RustStatusBar>(
-            addr_of_mut!((*ctl).base),
-            id as u32,
-            rect.left,
-            rect.top,
-            rect.width() as u32,
-            rect.height() as u32,
-            form as *mut c_void,
-            index as u32,
-            scenario_editor,
-            u32::from(scenario_editor),
-            EE_SCREENS_UPK_STATUS_BAR,
-        );
-        (*ctl).status_bar.mEnabled = enabled;
-        ee_screens_sba_construct(ctl as usize, &rect as *const UiRect as usize, form, scenario_editor, arg10);
         ctl as usize
     }
 }

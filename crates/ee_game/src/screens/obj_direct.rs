@@ -20,11 +20,9 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_render::ge::bmpobj::{ee_ge_bmp_set_location, EeGeBitmap};
+use ee_render::ge::bmpobj::EeGeBitmap;
 use ee_render::ge::cppobj;
-use ee_render::ge::smallobj::{
-    ee_ge_text_color, ee_ge_text_set_transparent, ee_ge_win_os, ee_ge_win_size, EeGeText, EeGeWin,
-};
+use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
 use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlFields};
 use ee_ui::direct::{self, Cpp};
@@ -32,14 +30,10 @@ use ee_ui::formobj::EeUiFormCall as F;
 use ee_ui::labelobj::EeUiLabelCall as L;
 use ee_ui::rect::UiRect;
 use ee_ui::statusobj::EeUiStatusBarCall as S;
-use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
-use crate::screens::hud_fields::{EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF};
+use crate::screens::hud_fields::EeScreensStatusBarFields as SbaF;
 use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
-
-/// `kTextAlignRight` (gestate.h).
-const TEXT_ALIGN_RIGHT: u32 = 2;
 
 fn ui(p: usize) -> Cpp {
     p as Cpp
@@ -92,45 +86,11 @@ fn long(v: Option<isize>) -> i64 {
     v.unwrap_or(0) as i32 as i64
 }
 
-// ---- GEText (its only member is its Rust object)
-
-fn text(t: usize) -> *mut EeGeText {
-    // SAFETY: a GEText* or NULL (the C++ asserts the layout)
-    unsafe { cppobj::plain::<EeGeText>(t) }
-}
-
-/// `text->SetFgColor(GEColor(red, green, blue))`.
-fn text_fg(t: usize, rgb: [f32; 3]) {
-    let p = text(t);
-    if !p.is_null() {
-        // SAFETY: a live text's three colour floats
-        unsafe { *(ee_ge_text_color(p, true) as *mut [f32; 3]) = rgb };
-    }
-}
-
-/// `text->SetIsTransparent(true)`.
-fn text_transparent(t: usize) {
-    let p = text(t);
-    if !p.is_null() {
-        // SAFETY: a live text
-        unsafe { ee_ge_text_set_transparent(p, true) };
-    }
-}
-
 // ---- GEBitmap (reference-counted: the vtable, the count, then its Rust object)
 
 fn bitmap(b: usize) -> *mut EeGeBitmap {
     // SAFETY: a GEBitmap* or NULL (the C++ asserts the layout)
     unsafe { cppobj::counted::<EeGeBitmap>(b) }
-}
-
-/// `bitmap->SetLocation(GE2DPoint(x, y))`.
-fn bitmap_at(b: usize, x: f32, y: f32) {
-    let p = bitmap(b);
-    if !p.is_null() {
-        // SAFETY: a live bitmap
-        unsafe { ee_ge_bmp_set_location(p, &Ge2DPoint { x, y }) };
-    }
 }
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
@@ -215,70 +175,6 @@ fn sba_bar(bar: usize) -> usize {
     sba!(bar, |r| r.mBar) as usize
 }
 
-pub(crate) fn sba_border(bar: usize) -> f32 {
-    border(bar) as f32
-}
-pub(crate) fn sba_rect_left(r: usize) -> f32 {
-    ge_rect(r).left
-}
-pub(crate) fn sba_rect_top(r: usize) -> f32 {
-    ge_rect(r).top
-}
-pub(crate) fn sba_rect_right(r: usize) -> f32 {
-    ge_rect(r).right
-}
-pub(crate) fn sba_rect_bottom(r: usize) -> f32 {
-    ge_rect(r).bottom
-}
-pub(crate) fn sba_rect_width(r: usize) -> f32 {
-    let r = ge_rect(r);
-    r.right - r.left
-}
-pub(crate) fn sba_rect_height(r: usize) -> f32 {
-    let r = ge_rect(r);
-    r.bottom - r.top
-}
-/// `mBar->SetStatusBarColor(GEColor(0, 1, 0))`.
-pub(crate) fn sba_bar_green(bar: usize) {
-    let mut f = [0.0, 1.0, 0.0, 0.0];
-    direct::status_call(ui(sba_bar(bar)), S::SetStatusBarColor, 0, 0, &mut f);
-}
-/// `mBar->SetBgColor(GEColor(0.5, 0.5, 0.5))`.
-pub(crate) fn sba_bar_grey(bar: usize) {
-    direct::control_set_bg(ui(sba_bar(bar)), true, [0.5, 0.5, 0.5, 0.0]);
-}
-/// `mBar->SetBgOpacity(1.0f)`.
-pub(crate) fn sba_bar_opaque(bar: usize) {
-    direct::control_set_bg(ui(sba_bar(bar)), false, [1.0, 0.0, 0.0, 0.0]);
-}
-pub(crate) fn sba_bar_top(bar: usize) -> f32 {
-    rect(sba_bar(bar)).top
-}
-pub(crate) fn sba_bar_bottom(bar: usize) -> f32 {
-    rect(sba_bar(bar)).bottom
-}
-/// The value label's `SetAlignment(kTextAlignRight)`.
-pub(crate) fn sba_value_right(bar: usize, which: u32) {
-    direct::label_call(ui(sba_value(bar, which)), L::SetAlignment, TEXT_ALIGN_RIGHT as isize, 0);
-}
-/// The value label's `GetGEText()`.
-fn sba_value_text(bar: usize, which: u32) -> usize {
-    direct::label_call(ui(sba_value(bar, which)), L::Text, 0, 0).unwrap_or(0) as usize
-}
-pub(crate) fn sba_value_white(bar: usize, which: u32) {
-    text_fg(sba_value_text(bar, which), [1.0, 1.0, 1.0]);
-}
-pub(crate) fn sba_value_transparent(bar: usize, which: u32) {
-    text_transparent(sba_value_text(bar, which));
-}
-/// `SetBgColor(GEColor(0, 0, 0))`.
-pub(crate) fn sba_black(bar: usize) {
-    direct::control_set_bg(ui(bar), true, [0.0; 4]);
-}
-/// `SetBgOpacity(1.0f)`.
-pub(crate) fn sba_bg_opaque(bar: usize) {
-    direct::control_set_bg(ui(bar), false, [1.0, 0.0, 0.0, 0.0]);
-}
 /// `EEUIBUpgrade::CopyData()` (its Rust body).
 #[cfg(not(test))]
 pub(crate) fn sba_base_copy_data(bar: usize) -> i64 {
@@ -296,9 +192,6 @@ pub(crate) fn sba_value_copy_data(bar: usize, which: u32) -> i64 {
 /// `GERectangle(left, top, right, bottom).Contains(GetMouseLocation())`.
 pub(crate) fn pt_contains(p: usize, left: f32, top: f32, right: f32, bottom: f32) -> bool {
     contains(&UiRect { bottom, left, right, top }, mouse(p))
-}
-pub(crate) fn pt_bitmap_location(p: usize, x: f32, y: f32) {
-    bitmap_at(with_rec!(p, Portrait, PtF, |r| r.mPortrait) as usize, x, y);
 }
 
 // ---- more of a control's record and forwarders
@@ -443,9 +336,6 @@ pub(crate) fn upb_base_set_dirty(button: usize, dirty: bool) {
 }
 pub(crate) fn up_bg_opacity(call: usize, opacity: f32) {
     direct::control_set_bg(ui(up_button(call)), false, [opacity, 0.0, 0.0, 0.0]);
-}
-pub(crate) fn upb_bg_opacity(button: usize, opacity: f32) {
-    direct::control_set_bg(ui(button), false, [opacity, 0.0, 0.0, 0.0]);
 }
 /// `UIButton::CopyData()`.
 pub(crate) fn upb_base_copy_data(button: usize) -> i64 {
@@ -847,39 +737,6 @@ fn scratch<T: Copy>(slot: EeScreensScratch) -> T {
     unsafe { *(ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *const T) }
 }
 
-/// A part of the status bar `bar` (its id and index; border 0) in `form`.
-fn sba_part(bar: usize, kind: K, form: usize, rect: UiRect) -> Make {
-    let (id, index) = ctl(bar, (0, 0), |r| (r.mId, r.mIndex));
-    Make::of(kind, id, ui(form), index, 0, rect)
-}
-/// `mIcon = new UIBitmap(id, NULL, rect, form, index)`.
-pub(crate) fn sba_icon_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    let icon = direct::make(&sba_part(bar, K::Bitmap, form, UiRect::new(left, top, right, bottom)));
-    sba!(bar, |r| r.mIcon = icon)
-}
-/// `mBar = new UIStatusBar(id, rect, form, index, 0)`.
-pub(crate) fn sba_bar_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    let status = direct::make(&sba_part(bar, K::StatusBar, form, UiRect::new(left, top, right, bottom)));
-    sba!(bar, |r| r.mBar = status)
-}
-/// `mValue` (`which` 0) or `mValue2` `= new UITextLabel(UWideString("888"), font, id, rect, form, 0, index, 0)`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sba_value_new(
-    bar: usize,
-    which: u32,
-    font: usize,
-    form: usize,
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
-) {
-    let mut m = sba_part(bar, K::TextLabel, form, UiRect::new(left, top, right, bottom));
-    (m.font, m.chars) = (font as isize, c"888".as_ptr());
-    let label = direct::make(&m);
-    sba!(bar, |r| if which == 0 { r.mValue = label } else { r.mValue2 = label })
-}
-
 // ---- the counted objects (LLE/UI round 12): `UReferenceCounter`'s `Reference()` and `Dereference()` are Rust's
 // (ee_base util refcount.rs: the count, then the delete by the object's kind), so the shims that called them on a
 // bitmap, font, surface, path, event or action are these, over the object or the record field that holds it
@@ -971,33 +828,12 @@ mod round13 {
     pub(crate) fn bitmap_new() -> usize {
         ee_ge_bitmap_make() as usize
     }
-    /// `UIFontTable::CreateClosestFont(index, height)`.
-    fn closest_font(index: u32, height: u32) -> usize {
-        use ee_ui::fonttableobj::{ee_ui_font_tables, EeUiFontsCall};
-        use ee_ui::lle_hosts::ee_ui_font_table_host;
-        ee_ui_font_tables(
-            EeUiFontsCall::CreateClosestFont,
-            index as isize,
-            height as isize,
-            0,
-            0,
-            Some(ee_ui_font_table_host),
-        ) as usize
-    }
     /// A `UIControlsTable*`'s data (its Rust table's).
     fn table_data(table: usize) -> ee_ui::tableobj::EeUiControlsTableData {
         let rust = ee_ui::direct::table(table as *mut c_void).expect("live UIControlsTable");
         ee_ui::tableobj::ee_ui_controls_table_data(&rust)
     }
-    /// `UIFontTable::CreateClosestFont(1, height)`.
-    pub(crate) fn sba_closest_font(height: u32) -> usize {
-        closest_font(1, height as u32)
-    }
 
-    pub(crate) fn pt_new_bitmap(p: usize) {
-        let b = bitmap_new();
-        with_rec!(p, Portrait, PtF, |r| r.mPortrait = b as *mut c_void);
-    }
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
     pub(crate) fn shell_op(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {

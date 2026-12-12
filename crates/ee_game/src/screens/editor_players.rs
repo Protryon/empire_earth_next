@@ -425,6 +425,10 @@ pub trait SeplHost {
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
+    fn unit_status(&mut self, _unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
+        Default::default()
+    }
+
     fn cargo_row(&mut self, _carrier: i32, _index: i32) -> Option<(u32, Vec<u8>)> {
         None
     }

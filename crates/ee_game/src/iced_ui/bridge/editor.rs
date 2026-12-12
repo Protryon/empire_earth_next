@@ -295,6 +295,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
+    fn unit_status(&mut self) -> std::sync::Arc<crate::screens::editor_unit::status::UnitStatus> {
+        crate::screens::editor_form_ffi::unit_status(self.0 as usize)
+    }
     fn cargo(&mut self) -> crate::screens::editor_unit::classes::Cargo {
         crate::screens::editor_form_ffi::cargo(self.0 as usize)
     }

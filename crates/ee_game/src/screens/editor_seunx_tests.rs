@@ -22,7 +22,6 @@ const MAKERS: &[u32] = &[
     EE_SCREENS_SEUNX_ACTION_MOVE_UNIT,
     EE_SCREENS_SEUNX_SELECT_UNITS,
     EE_SCREENS_SEUNX_COMMAND_UNITS,
-    EE_SCREENS_SEUNX_UPGRADE_PANEL,
     EE_SCREENS_SEUNX_SEW_ACTION,
     EE_SCREENS_SEUNX_PLAYER,
     EE_SCREENS_SEUNX_TREE_NODE,
@@ -71,13 +70,6 @@ impl Fake {
             EE_SCREENS_SEUNX_WALL_END => {
                 f[0] = 7.0;
                 f[1] = 8.0;
-            }
-            EE_SCREENS_SEUNX_UPGRADE_PANEL => {
-                // SAFETY: p2 the composed op's index
-                unsafe {
-                    assert_eq!(*(p[2] as *const u32), 0x41a);
-                    *(p[2] as *mut u32).add(1) += 3;
-                }
             }
             _ => {}
         }
@@ -289,11 +281,6 @@ fn pick_keys_mouse_and_the_rest() {
         run(&mut fake, EE_SCREENS_SEUN_OP_MOUSE, [0; 3], &mut [0; 4], &mut [0.0; 4]).0,
         Some(EE_SCREENS_SEUN_MOUSE_L_PRESSED | EE_SCREENS_SEUN_MOUSE_R_RELEASED)
     );
-    let mut fake = Fake::new();
-    let mut i = [4, 0, 0, 0];
-    let mut out = 0usize;
-    run(&mut fake, EE_SCREENS_SEUN_OP_UPGRADE_PANEL, [&mut out as *mut usize as usize, 0x50, 0], &mut i, &mut [0.0; 4]);
-    assert_eq!((i[0], out), (7, 0x100));
     let mut fake = Fake::new();
     run(&mut fake, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], &mut [1, 0, 0, 0], &mut [0.0; 4]);
     assert_eq!(fake.lines[0].4, [225.0, 0.0, 1024.0, 606.0]);

@@ -173,16 +173,6 @@ pub fn ee_screens_portrait_set_unit(portrait: *mut c_void, unit: *mut c_void) {
     portrait::set_unit(&mut Portrait::Editor(portrait), unit as i64);
 }
 
-/// The constructor's body (`EEUICPortrait::EEUICPortrait`: the rectangle, the level shown).
-pub fn ee_screens_portrait_init(portrait: *mut c_void, left: f32, top: f32, right: f32, bottom: f32, show: bool) {
-    crate::screens::portrait_calls::init(
-        &mut crate::screens::game_cpp::Ffi,
-        portrait as usize,
-        [left, top, right, bottom],
-        show,
-    )
-}
-
 /// The destructor's body (`EEUICPortrait::~EEUICPortrait`).
 pub fn ee_screens_portrait_free(portrait: *mut c_void) {
     crate::screens::portrait_calls::free(&mut crate::screens::game_cpp::Ffi, portrait as usize)

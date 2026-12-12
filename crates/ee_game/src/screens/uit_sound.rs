@@ -63,14 +63,6 @@ pub(crate) fn su_always_dirty(control: usize) {
 pub(crate) fn mm_release(control: usize) {
     direct::control_call(control as direct::Cpp, EeUiControlCall::ReleaseMouse, 0, 0);
 }
-/// `SetBorderOpacity(opacity)`.
-pub(crate) fn upb_border_opacity(button: usize, opacity: f32) {
-    direct::with_fields(button as direct::Cpp, |r| r.mBorderOpacity = opacity);
-}
-/// `SetBorderThickness(thickness)`.
-pub(crate) fn upb_border_thickness(button: usize, thickness: u32) {
-    direct::control_call(button as direct::Cpp, EeUiControlCall::SetBorderThickness, thickness as isize, 0);
-}
 /// `GetState()`.
 pub(crate) fn sbm_state(button: usize) -> u32 {
     direct::button_call(button as direct::Cpp, EeUiButtonCall::State, 0, 0).unwrap_or(0) as u32

@@ -200,6 +200,20 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
 }
 
 impl SeplHost for Host {
+    fn unit_status(&mut self, unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
+        let mut panel = Default::default();
+        crate::screens::editor_world::host(
+            crate::screens::editor_unit::EE_SCREENS_SEUN_OP_SHOW_UNIT,
+            &mut [0; 4],
+            &mut [0.0; 4],
+            |_, _| {
+                panel = crate::screens::editor_more_direct::unit_status(unit);
+                0
+            },
+        );
+        panel
+    }
+
     fn cargo_row(&mut self, carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
         let mut item = None;
         crate::screens::editor_world::host(

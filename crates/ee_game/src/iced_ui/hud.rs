@@ -1489,6 +1489,91 @@ fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
     tex.clone()
 }
 
+/// The editor only needs portraits and improvement cells from the HUD atlases.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct UnitArt {
+    pub icons: HashMap<usize, image::Handle>,
+    specs: HashMap<i32, ButtonIconSpec>,
+    cache: Arc<Mutex<ButtonIconCache>>,
+}
+
+impl UnitArt {
+    pub(crate) fn load() -> Self {
+        Self {
+            icons: status_icons(&mut HashMap::new()),
+            specs: load_button_specs(Path::new(".")).unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn portrait(&self, id: i32) -> Option<image::Handle> {
+        button_icon(&self.cache, &self.specs, id)
+    }
+}
+
+fn button_icon(cache: &Mutex<ButtonIconCache>, specs: &HashMap<i32, ButtonIconSpec>, id: i32) -> Option<image::Handle> {
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(cached) = cache.handles.get(&id) {
+        return cached.clone();
+    }
+    let spec = specs.get(&id)?;
+    if !cache.textures.contains_key(&spec.texture) {
+        let loaded = theme::texture(&spec.texture).ok();
+        cache.textures.insert(spec.texture.clone(), loaded);
+    }
+    let handle = cache.textures.get(&spec.texture).and_then(|opt| opt.as_ref()).and_then(|tex| {
+        let cut = cut_button_cell(tex, spec.col, spec.row);
+        (cut.width > 0 && cut.height > 0).then(|| cut.handle())
+    });
+    cache.handles.insert(id, handle.clone());
+    handle
+}
+
+fn status_icons(raw_textures: &mut HashMap<String, Rgba>) -> HashMap<usize, image::Handle> {
+    let mut status_icons = HashMap::new();
+    for i in 0..50 {
+        if let Some((stem, uv)) = crate::screens::status_box::icon_cell_spec(i) {
+            if !raw_textures.contains_key(stem) {
+                if let Ok(img) = theme::texture(stem) {
+                    raw_textures.insert(stem.to_owned(), img);
+                }
+            }
+            if let Some(tex) = raw_textures.get(stem) {
+                let cut_img = cut_sprite(tex, uv);
+                if cut_img.width > 0 && cut_img.height > 0 {
+                    status_icons.insert(i, cut_img.handle());
+                }
+            }
+        }
+    }
+
+    status_icons
+}
+
+impl StatusBarDetail {
+    pub(crate) fn widget(
+        &self,
+        icons: &HashMap<usize, image::Handle>,
+        font: Font,
+        scale_y: f32,
+        track_color: Color,
+        text_color: Color,
+    ) -> HudStatusBar {
+        let frac = if self.max > 0 { (self.cur as f32 / self.max as f32).clamp(0.0, 1.0) } else { 0.0 };
+        let fill_color = match self.color_code {
+            1 => Color::from_rgb8(56, 132, 224),
+            2 => Color::from_rgb8(224, 196, 48),
+            _ => Color::from_rgb8(0, 255, 0),
+        };
+        let icon = self.icon_index.and_then(|i| icons.get(&i).cloned());
+        let bar_text_size = (11.5 * scale_y).round().max(9.0);
+        HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+            .icon(icon)
+            .show_backdrop(false)
+            .values(self.value_top.clone(), self.value_bottom.clone(), font, bar_text_size, text_color)
+    }
+}
+
 /// Preloaded form 11 database definitions, fonts, and pre-cut HUD sprite handles.
 #[derive(Clone, Debug)]
 pub struct Assets {
@@ -1530,21 +1615,7 @@ impl Assets {
 
     /// Resolves a `dbbuttons.csv` row ID to a cached `image::Handle` (lazy-cutting on first access).
     pub fn button_icon(&self, id: i32) -> Option<image::Handle> {
-        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = cache.handles.get(&id) {
-            return cached.clone();
-        }
-        let spec = self.button_specs.get(&id)?;
-        if !cache.textures.contains_key(&spec.texture) {
-            let loaded = theme::texture(&spec.texture).ok();
-            cache.textures.insert(spec.texture.clone(), loaded);
-        }
-        let handle = cache.textures.get(&spec.texture).and_then(|opt| opt.as_ref()).and_then(|tex| {
-            let cut = cut_button_cell(tex, spec.col, spec.row);
-            (cut.width > 0 && cut.height > 0).then(|| cut.handle())
-        });
-        cache.handles.insert(id, handle.clone());
-        handle
+        button_icon(&self.button_cache, &self.button_specs, id)
     }
 
     /// Loads form 11's db definitions and preloads + cuts every referenced HUD texture from `Data/Textures/`.
@@ -1588,23 +1659,7 @@ impl Assets {
             }
         }
 
-        let mut status_icons = HashMap::new();
-        for i in 0..50 {
-            if let Some((stem, uv)) = crate::screens::status_box::icon_cell_spec(i) {
-                if !raw_textures.contains_key(stem) {
-                    if let Ok(img) = theme::texture(stem) {
-                        raw_textures.insert(stem.to_owned(), img);
-                    }
-                }
-                if let Some(tex) = raw_textures.get(stem) {
-                    let cut_img = cut_sprite(tex, uv);
-                    if cut_img.width > 0 && cut_img.height > 0 {
-                        status_icons.insert(i, cut_img.handle());
-                    }
-                }
-            }
-        }
-
+        let status_icons = status_icons(&mut raw_textures);
         let dither = theme::texture("dither").ok().map(|img| img.handle());
         let button_specs = load_button_specs(Path::new("."))?;
 
@@ -2254,24 +2309,13 @@ impl HudScreen {
                 ControlRole::StatusBar => {
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));
                     if let Some(d) = &live_ctl.status_detail {
-                        let frac = if d.max > 0 { (d.cur as f32 / d.max as f32).clamp(0.0, 1.0) } else { 0.0 };
-                        let fill_color = match d.color_code {
-                            1 => Color::from_rgb8(56, 132, 224),
-                            2 => Color::from_rgb8(224, 196, 48),
-                            _ => Color::from_rgb8(0, 255, 0),
-                        };
-                        let icon = d.icon_index.and_then(|i| self.assets.status_icons.get(&i).cloned());
-                        let bar_text_size = (11.5 * scale_y).round().max(9.0);
-                        let mut bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
-                            .icon(icon)
-                            .show_backdrop(false)
-                            .values(
-                                d.value_top.clone(),
-                                d.value_bottom.clone(),
-                                self.assets.font_regular,
-                                bar_text_size,
-                                text_color,
-                            );
+                        let mut bar = d.widget(
+                            &self.assets.status_icons,
+                            self.assets.font_regular,
+                            scale_y,
+                            track_color,
+                            text_color,
+                        );
                         if !text_clips.is_empty() {
                             bar = bar.clip_text_outside(text_clips.clone());
                         }

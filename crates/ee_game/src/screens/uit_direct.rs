@@ -184,13 +184,7 @@ pub(crate) fn pt_set_first_bar(p: usize, v: bool) {
 pub(crate) fn pt_set_second_bar(p: usize, v: bool) {
     with_rec!(p, Portrait, PtF, |r| r.mShowSecondBar = v)
 }
-pub(crate) fn pt_set_show_level(p: usize, v: bool) {
-    with_rec!(p, Portrait, PtF, |r| r.mShowLevel = v)
-}
 
-pub(crate) fn sba_set_pressed(bar: usize, pressed: bool) {
-    with_rec!(bar, StatusBar, SbaF, |r| r.mPressed = pressed)
-}
 /// Typed snapshot of an `EEUIFMGStatusButton` control's icon, availability, and queue count.
 pub(crate) struct HudStatusButtonState {
     pub hud_slot: Option<u32>,
@@ -275,11 +269,6 @@ fn with_box<R>(call: Cpp, read: impl FnOnce(&BoxF) -> R) -> Option<R> {
     unsafe { (*call.cast::<BoxCall>()).mBox.cast::<BoxF>().as_ref().map(read) }
 }
 
-/// The owner is stable throughout a status-box operation. Static icon loading has no box.
-pub(crate) fn status_box_form(call: Cpp) -> Cpp {
-    with_box(call, |b| b.mForm).unwrap_or_default()
-}
-
 pub(crate) fn up_attribute(call: usize) -> i64 {
     with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute as i64)
 }
@@ -318,22 +307,6 @@ pub(crate) fn up_bar_pressed(call: usize) -> bool {
 /// The upgrade op's `mPressed = a != 0` (`b` unread).
 pub(crate) fn upx_bar_set_pressed(call: usize, a: i64, _b: i64) {
     with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed = a != 0)
-}
-
-pub(crate) fn upb_set_num_queued(button: usize, value: i64) {
-    with_rec!(button, Upgrade, UpF, |r| r.mNumQueued = value as i32)
-}
-pub(crate) fn upb_set_level(button: usize, value: i64) {
-    with_rec!(button, Upgrade, UpF, |r| r.mLevel = value as i32)
-}
-pub(crate) fn upb_set_last_message(button: usize, value: u64) {
-    with_rec!(button, Upgrade, UpF, |r| r.mLastMessageTime = value as u32)
-}
-pub(crate) fn upb_set_cost_label(button: usize, label: usize) {
-    with_rec!(button, Upgrade, UpF, |r| r.mCostLabel = ui(label))
-}
-pub(crate) fn upb_set_disabled(button: usize, value: bool) {
-    with_rec!(button, Upgrade, UpF, |r| r.mDisabled = value)
 }
 
 pub(crate) fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 {
@@ -467,11 +440,6 @@ pub(crate) fn status_box_unit(call: Cpp) -> i64 {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
     unsafe { (*call.cast::<BoxCall>()).mUnit as i64 }
 }
-/// The status box call's box has its third and fourth bars (`mCA8`, `mCAC` bound).
-pub(crate) fn status_box_two_bars(call: Cpp) -> bool {
-    with_box(call, |b| !b.mCA8.is_null() && !b.mCAC.is_null()).unwrap_or(false)
-}
-
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 

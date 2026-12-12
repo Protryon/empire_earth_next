@@ -32,22 +32,6 @@ pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
     c.mfb_unit_hack_delete(form);
 }
 
-/// `kBgOpacity` (EEUIBUpgrade.cpp).
-const UPGRADE_OPACITY: f32 = 0.15;
-
-/// `EEUIBUpgrade(..)`'s body: nothing queued, level 0, no message yet, no cost label, faintly tinted with a thin
-/// border, enabled.
-pub(crate) fn upgrade_construct<C: Cpp + ?Sized>(c: &mut C, b: usize) {
-    c.upb_set_num_queued(b, 0);
-    c.upb_set_level(b, 0);
-    c.upb_set_last_message(b, 0);
-    c.upb_set_cost_label(b, 0);
-    c.upb_bg_opacity(b, UPGRADE_OPACITY);
-    c.upb_border_opacity(b, UPGRADE_OPACITY * 3.0);
-    c.upb_border_thickness(b, 1);
-    c.upb_set_disabled(b, false);
-}
-
 /// `ButtonDown`: pressed unless disabled; the help text updated.
 pub(crate) fn upgrade_button_down<C: Cpp + ?Sized>(c: &mut C, b: usize) {
     if !c.upb_disabled(b) {
@@ -119,11 +103,6 @@ mod tests {
 
     #[test]
     fn the_upgrade_button() {
-        let mut fake = Fake::default();
-        upgrade_construct(&mut fake, 4);
-        assert!(fake
-            .calls()
-            .contains("upb_bg_opacity(4, 0.15)\nupb_border_opacity(4, 0.45000002)\nupb_border_thickness(4, 1)"));
         let mut fake = Fake::default();
         fake.answer("upb_disabled", &[1, 0]);
         upgrade_button_down(&mut fake, 4);

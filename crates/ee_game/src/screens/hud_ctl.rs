@@ -162,17 +162,6 @@ pub fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKi
     }
 }
 
-/// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
-pub fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
-    use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
-    use ee_ui::controlobj::EeUiControlKind as C;
-    match kind {
-        EE_SCREENS_UPK_ATTRIBUTE => C::Attribute,
-        EE_SCREENS_UPK_STATUS_BAR => C::MgStatusBar,
-        _ => C::Upgrade,
-    }
-}
-
 pub const EE_SCREENS_HC_HIDDEN: i64 = 0;
 pub const EE_SCREENS_HC_SHOWN: i64 = 1;
 

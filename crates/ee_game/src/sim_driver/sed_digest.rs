@@ -1015,10 +1015,65 @@ fn toolbar_control(
     format!("  c{index} {kind} id={id:#x} ix={index} g={group} r={x},{y},{r},{b} m={visible} bg=0,0,0,0 b=0 h={help}{details}")
 }
 
+/// The panel's 23 logical slots, including the bonus labels whose values depend on
+/// when the load thread refreshes the technology tree.
+fn unit_status_control(
+    i: u32,
+    slot: u32,
+    group: &str,
+    status: &crate::screens::editor_unit::status::UnitStatus,
+) -> String {
+    use crate::screens::editor_unit::status::{UnitStatus, ARMOR};
+    let id = 0x41a + slot;
+    let head = |kind: &str| format!("  c{i} {kind} id=0x{id:x} ix={i} g={group}");
+    let shown = u8::from(status.shown);
+    match slot {
+        0 => format!("{} r=6,619,36,649 m={shown} bg=0,0,0,0 b=0 h=0", head("EEUICPortrait")),
+        1 => format!(
+            "{} r=40,619,239,633 m={shown} bg=0,0,0,0 b=0 h=0 fg=0,0,0 tr=1 fh=14 '' lines=1 '{}'",
+            head("UITextLabel"),
+            status.name
+        ),
+        2 | 3 => {
+            let top = 656 + (slot - 2) * 37;
+            let mode = u8::from(status.bars[(slot - 2) as usize].is_some());
+            format!("{} r=6,{top},56,{} m={mode} bg=1,0,0,0 b=1 h=0 fg=none", head("EEUIFMGStatusBar"), top + 34)
+        }
+        4..=21 => {
+            let row = (slot as usize - 4) / 2;
+            let [x, y, width] = UnitStatus::row_rect(row);
+            let right = x + width + 18;
+            let bottom = y + 16;
+            let mode = u8::from(status.rows[row].is_some());
+            if slot.is_multiple_of(2) {
+                format!(
+                    "{} r={x},{y},{right},{bottom} m={mode} bg=0.14902,0,0,0 b=1 h=0 fg=none",
+                    head("EEUIFMGAttribute")
+                )
+            } else {
+                format!(
+                    "{} r={},{y},{right},{bottom} m={mode} bg=0,0,0,0 b=0 h=0 (an attribute value)",
+                    head("UITextLabel"),
+                    x + 19
+                )
+            }
+        }
+        _ => format!(
+            "{} r=156,634,240,650 m=0 bg=0,0,0,0 b=0 h=0 fg=0,0,0 tr=1 fh=14 '' lines=1 '{}'",
+            head("UITextLabel"),
+            editor_string(ARMOR)
+        ),
+    }
+}
+
 /// Project the model-backed Units panel into the editor replay's original control format.
 fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
     use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
     let first = model.unit_start?;
+    let panel = first + 19;
+    if (panel..panel + crate::screens::editor_unit::status::SLOTS).contains(&i) {
+        return Some(unit_status_control(i, i - panel, group, &model.unit_status));
+    }
     let cargo = &model.cargo;
     let mode = u8::from(cargo.shown);
     if i == first {
@@ -1575,13 +1630,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             );
         } else if h(O::IsSlider, c, &[]) != 0 {
             line += &format!(" v={} max={}", h(O::SliderValue, c, &[]) as i32, h(O::SliderMax, c, &[]) as i32);
-        } else if i > 0 && {
-            let before = h(O::FormControl, form, &[i as i64 - 1]) as usize;
-            before != 0 && type_name(before) == "EEUIFMGAttribute"
-        } {
-            // a unit attribute's value (the unit tab's panel): its bonus follows the tech tree the load thread
-            // reloads, shown on a later frame (a timing)
-            line += " (an attribute value)";
         } else if h(O::IsTextLabel, c, &[]) != 0 {
             line += &label_text(c);
         }
@@ -2085,6 +2133,10 @@ mod tests {
         }
         assert!(unit_control(65, "6", &m).unwrap().contains("EEUIFSELBUnitList id=0x3f1"));
         assert!(unit_control(71, "6", &m).unwrap().contains("EEUIFSEBRotation id=0x3f5"));
+        assert!(unit_control(74, "6d", &m).unwrap().contains("EEUICPortrait id=0x41a ix=74 g=6d r=6,619,36,649 m=0"));
+        assert!(unit_control(95, "6", &m).unwrap().contains("r=175,714,222,730 m=0"));
+        assert!(unit_control(96, "6", &m).unwrap().contains("id=0x430"));
+        assert_eq!(unit_control(97, "6", &m), None);
     }
 
     #[test]

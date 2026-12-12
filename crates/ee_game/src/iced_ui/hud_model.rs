@@ -150,9 +150,15 @@ pub(crate) enum BoxWrite {
     Visible(bool),
 }
 
+/// Status boxes share the main HUD's slot mapping. The editor writes to its own model for
+/// the duration of a selection refresh. The live HUD borrows its model only for each write,
+/// so reading a portrait or text never holds the mailbox across another UI operation.
 #[cfg(not(test))]
-pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
-    super::mailbox::mailbox(|m| m.hud.write_box(form, slot, write));
+pub(crate) fn with_status_model<R>(editor: Option<&mut HudModel>, f: impl FnOnce(&mut HudModel) -> R) -> R {
+    match editor {
+        Some(model) => f(model),
+        None => super::mailbox::mailbox(|m| f(&mut m.hud)),
+    }
 }
 
 // Nine icon buttons and four status bars each keep their own refusal timer.
@@ -164,31 +170,6 @@ fn improvement_slot(index: u32) -> Option<usize> {
     }
     let slot = index.checked_sub(CTL_UPGRADE_FIRST)? as usize;
     (slot < CTL_UPGRADE_COUNT).then_some(slot)
-}
-
-#[cfg(not(test))]
-pub(crate) fn box_attribute(index: u32) -> i64 {
-    super::mailbox::mailbox(|m| {
-        improvement_slot(index).and_then(|slot| m.hud.box_visuals.improvements[slot]).unwrap_or(-1) as i64
-    })
-}
-
-#[cfg(not(test))]
-pub(crate) fn box_icon_is(index: u32, pressed: bool, cell: usize) -> bool {
-    super::mailbox::mailbox(|m| {
-        let (normal, down) = m.hud.attr_icons(index);
-        (if pressed { down } else { normal }) == Some(cell)
-    })
-}
-
-#[cfg(not(test))]
-pub(crate) fn box_shown(index: u32) -> bool {
-    super::mailbox::mailbox(|m| m.hud.shown.get(&index).copied().unwrap_or(false))
-}
-
-#[cfg(not(test))]
-pub(crate) fn bar_line_changed(index: u32, top: bool, text: &[u8]) -> bool {
-    super::mailbox::mailbox(|m| m.hud.bar_line_changed(index, top, text))
 }
 
 /// The colour code a bar has before the status box set one (green).
@@ -310,11 +291,6 @@ pub(crate) struct SelectedPortrait {
 #[cfg(not(test))]
 pub(crate) fn set_chat_offset(offset: i32) {
     super::mailbox::mailbox(|m| m.hud.chat.offset = offset);
-}
-
-#[cfg(not(test))]
-pub(crate) fn record_portrait(portrait: SelectedPortrait) {
-    super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
 /// Publish at object assignment and again when CopyData updates the icon, dither and count.
@@ -499,7 +475,7 @@ impl HudModel {
         self.commands.get(&slot).copied()
     }
 
-    fn set_label(&mut self, index: u32, text: String) {
+    pub(crate) fn set_label(&mut self, index: u32, text: String) {
         self.labels.insert(index, text);
     }
 
@@ -507,7 +483,16 @@ impl HudModel {
         self.labels.get(&index).map(String::as_str)
     }
 
-    fn write_box(&mut self, form: u32, slot: i64, write: BoxWrite) {
+    #[cfg(not(test))]
+    pub(crate) fn box_attribute(&self, index: u32) -> i64 {
+        improvement_slot(index).and_then(|slot| self.box_visuals.improvements[slot]).unwrap_or(-1) as i64
+    }
+
+    pub(crate) fn box_shown(&self, index: u32) -> bool {
+        self.shown.get(&index).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn write_box(&mut self, form: u32, slot: i64, write: BoxWrite) {
         if form != super::hud::FORM_MAIN_GAME {
             return;
         }
@@ -578,7 +563,7 @@ impl HudModel {
         detail.color_code = self.box_visuals.bar_colors.get(&control).copied().unwrap_or(DEFAULT_BAR_COLOR);
     }
 
-    fn bar_line_changed(&self, control: u32, top: bool, text: &[u8]) -> bool {
+    pub(crate) fn bar_line_changed(&self, control: u32, top: bool, text: &[u8]) -> bool {
         let Some(bar) = self.box_visuals.bars.get(&control) else { return true };
         let held = if top { &bar.value_top } else { &bar.value_bottom };
         held.as_bytes() != text
