@@ -34,8 +34,6 @@ pub const EE_SCREENS_SEOB_OP_CLEAR_SELECTION: u32 = 108;
 pub const EE_SCREENS_SEOB_OP_PLAYER_COUNT: u32 = 109;
 /// The trigger screen's description hidden and its alphabetical sort shown.
 pub const EE_SCREENS_SEOB_OP_TRIGGER_TEXT: u32 = 110;
-/// The scenario's names i0 (`EE_SCREENS_SEOB_NAMES_*`) appended to the combo boxes p0 and p1 (p1 may be none).
-pub const EE_SCREENS_SEOB_OP_APPEND_NAMES: u32 = 112;
 /// The scenario object i0 (1 from the first): its field i1 (`EE_SCREENS_SEOB_F_*`) -> / set to i2.
 pub const EE_SCREENS_SEOB_OP_OBJ_GET: u32 = 114;
 pub const EE_SCREENS_SEOB_OP_OBJ_SET: u32 = 115;
@@ -69,10 +67,6 @@ pub const EE_SCREENS_SEOB_SM_UP: i32 = 2;
 pub const EE_SCREENS_SEOB_SM_DELETE: i32 = 3;
 pub const EE_SCREENS_SEOB_SM_DUPLICATE: i32 = 4;
 pub const EE_SCREENS_SEOB_SM_NEW: i32 = 5;
-
-/// The scenario's names: the areas and every object.
-pub const EE_SCREENS_SEOB_NAMES_AREAS: i32 = 0;
-pub const EE_SCREENS_SEOB_NAMES_OBJECTS: i32 = 1;
 
 /// The texts: the scenario object i1's name (by its own index, not from the selection), the editor's selected
 /// unit i1's class name, the resource string i1, the line i1 of the combo box p1.
@@ -262,6 +256,9 @@ impl ObjectFilter {
 /// Both count and attribute ranges use five-digit numeric edits. Keep the empty state until store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFields {
+    pub area_names: std::sync::Arc<[String]>,
+    pub object_names: std::sync::Arc<[String]>,
+    pub references: [Option<u32>; 3],
     pub player_count: u32,
     pub player_lines: [Option<u32>; 3],
     pub filters: [FilterState; 6],
@@ -272,6 +269,59 @@ pub struct ObjectFields {
     pub attributes: ObjectRange,
     pub dynamic: bool,
     pub percent: bool,
+}
+
+pub trait ObjectHost: SeplHost {
+    fn scenario_names(&mut self, kind: u32) -> Vec<String>;
+}
+
+/// The parent and proximity lists share the scenario's object names, including built-ins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectReference {
+    Area,
+    Near,
+    Parent,
+}
+
+impl ObjectReference {
+    pub fn from_id(id: u32) -> Option<Self> {
+        match id {
+            0x847 => Some(Self::Area),
+            0x854 => Some(Self::Near),
+            0x859 => Some(Self::Parent),
+            _ => None,
+        }
+    }
+
+    pub fn names(self, fields: &ObjectFields) -> &[String] {
+        if self == Self::Area {
+            &fields.area_names
+        } else {
+            &fields.object_names
+        }
+    }
+
+    pub fn select(self, fields: &mut ObjectFields, line: u32) {
+        if (line as usize) < self.names(fields).len() {
+            fields.references[self as usize] = Some(line);
+        }
+    }
+
+    fn load(self, fields: &mut ObjectFields, line: u32) {
+        let len = self.names(fields).len();
+        fields.references[self as usize] = match len {
+            0 => None,
+            _ if (line as usize) < len => Some(line),
+            _ => Some(0),
+        };
+    }
+}
+
+impl ObjectFields {
+    pub fn cycle(&mut self, filter: ObjectFilter) {
+        let state = &mut self.filters[filter as usize];
+        *state = state.next();
+    }
 }
 
 /// Each list has a different set of player categories before the numbered players.
@@ -439,10 +489,7 @@ pub struct Object {
     model: SharedEditorModel,
     pub group_combo: usize,
     pub type_combo: usize,
-    pub parent_combo: usize,
     pub unit_list: usize,
-    pub area_combo: usize,
-    pub near_object: usize,
     /// the unit sets listed after the unit groups (their indexes in the unit set manager)
     pub unit_sets: Vec<i32>,
     /// the units picked on the map (their ids)
@@ -532,12 +579,8 @@ impl Object {
         m.index += 1;
         let y = y + font_height;
         o.type_combo = m.make(combo(OB, 0x841, 589.0, y, 200.0, NO, 2, true));
-        let y = rect(m.h, o.type_combo)[3] + 3.0;
-        m.index += 1;
-        let y = y + font_height;
-        o.parent_combo = m.make(combo(OB, 0x859, 589.0, y, 200.0, NO, 2, true));
-        // the units picked on the map, as tall as down to the max count's box
-        m.index += 1;
+        // Parent caption, parent dropdown and selected-units caption.
+        m.index += 3;
         let y = 458.0 + font_height;
         let bottom = 572.0 + 2.0 * font_height;
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x836, 589.0, y, 200.0, bottom - y)
@@ -548,15 +591,8 @@ impl Object {
             .group(GROUP);
         o.unit_list = m.make(c);
         screen_event(m.h, o.unit_list, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SEPL_ON_SELECTION);
-        // The filter checkboxes occupy logical slots between their associated combos.
-        m.index += 1;
-        let c = combo(EE_SCREENS_SEPL_COMBO_SCENARIO, 0x847, 114.0, 616.0, 270.0, NO, 2, true);
-        o.area_combo = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, SCREEN_AREA, SCREEN_OBJECT));
-        // Near check and proximity list.
-        m.index += 2;
-        o.near_object = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, 114.0, 652.0, 270.0, NO, 2, true));
-        // All fields after the near-object list now belong to the model.
-        m.index += 14;
+        // All filter controls are model fields.
+        m.index += 19;
         *index = m.index;
         o.set_mode(ObjectMode::Map);
         o.refresh(m.h);
@@ -565,22 +601,14 @@ impl Object {
 
     /// The destructor: every control deleted in the original's order, the click and the lasso released.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [
-            self.near_object,
-            self.parent_combo,
-            self.group_combo,
-            self.type_combo,
-            self.unit_list,
-            self.area_combo,
-            self.select_units,
-        ] {
+        for c in [self.group_combo, self.type_combo, self.unit_list, self.select_units] {
             delete(h, c);
         }
         call(h, EE_SCREENS_SEOB_OP_RELEASE, [self.mouse_click, self.lasso, 0], [0; 4]);
     }
 
-    fn specification(&self) -> [usize; 3] {
-        [self.type_combo, self.parent_combo, self.group_combo]
+    fn specification(&self) -> [usize; 2] {
+        [self.type_combo, self.group_combo]
     }
 
     /// `Refresh`: the unit list in the pick-on-map mode, else the specification column.
@@ -599,24 +627,9 @@ impl Object {
 
     /// `Hide`: the specification column and the unit list.
     pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.group_combo, self.type_combo, self.parent_combo, self.unit_list] {
+        for c in [self.group_combo, self.type_combo, self.unit_list] {
             display(h, c, false);
         }
-    }
-
-    fn set_filter<H: SeplHost + ?Sized>(&self, h: &mut H, filter: ObjectFilter, state: FilterState) {
-        self.model.lock().object_fields.filters[filter as usize] = state;
-        let target = match filter {
-            ObjectFilter::Area => self.area_combo,
-            ObjectFilter::Near => self.near_object,
-            _ => return, // Iced reads the remaining filters directly.
-        };
-        display(h, target, state != FilterState::Off);
-    }
-
-    pub fn cycle_filter<H: SeplHost + ?Sized>(&self, h: &mut H, filter: ObjectFilter) {
-        let next = self.model.lock().object_fields.filters[filter as usize].next();
-        self.set_filter(h, filter, next);
     }
 
     pub fn clear_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
@@ -640,7 +653,7 @@ impl Object {
     }
 
     /// Activate the player and area lists, populate unit classes once, and clear the action selection.
-    pub fn activate<H: SeplHost + ?Sized>(&self, h: &mut H) {
+    pub fn activate<H: ObjectHost + ?Sized>(&self, h: &mut H) {
         let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.select_units, 0, 0], [0; 4]);
         call(h, EE_SCREENS_SEOB_OP_TRIGGER_TEXT, [0; 3], [0; 4]);
         {
@@ -648,8 +661,12 @@ impl Object {
             model.object_fields.player_count = players.max(0) as u32;
             model.object_fields.player_lines = [None; 3];
         }
-        call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.area_combo, 0, 0], [0; 4]);
-        call(h, EE_SCREENS_SEOB_OP_APPEND_NAMES, [self.area_combo, 0, 0], [EE_SCREENS_SEOB_NAMES_AREAS, 0, 0, 0]);
+        let areas = h.scenario_names(ee_sim::scenario::lists::EE_SCENARIO_NAMES_AREAS);
+        {
+            let mut model = self.model.lock();
+            model.object_fields.area_names = areas.into();
+            model.object_fields.references[ObjectReference::Area as usize] = None;
+        }
         if self.unit_types.borrow().is_empty() {
             let cap = 4096usize;
             let mut types = vec![0u32; cap];
@@ -693,13 +710,13 @@ impl Object {
         }
         let class = self.unit_types.borrow().get(t as usize).copied().unwrap_or(0);
         obj_set(h, e, EE_SCREENS_SEOB_F_CLASS, class as i32);
-        let v = selection_of(h, self.parent_combo);
+        let v = self.model.lock().object_fields.references[ObjectReference::Parent as usize].unwrap_or(NONE);
         obj_set(h, e, EE_SCREENS_SEOB_F_PARENT, v as i32);
         let filters = self.model.lock().object_fields.filters;
         for filter in ObjectFilter::ALL {
             obj_set(h, e, filter.field(), filters[filter as usize] as i32);
         }
-        let area = selection_of(h, self.area_combo);
+        let area = self.model.lock().object_fields.references[ObjectReference::Area as usize].unwrap_or(NONE);
         if area != NONE {
             obj_set(h, e, EE_SCREENS_SEOB_F_AREA, area as i32);
         } else {
@@ -707,7 +724,7 @@ impl Object {
         }
         let v = self.model.lock().object_fields.proximity;
         obj_set(h, e, EE_SCREENS_SEOB_F_NEAR_MODE, v as i32);
-        let near = selection_of(h, self.near_object);
+        let near = self.model.lock().object_fields.references[ObjectReference::Near as usize].unwrap_or(NONE);
         if near != NONE {
             obj_set(h, e, EE_SCREENS_SEOB_F_NEAR_OBJECT, near as i32);
         } else {
@@ -731,12 +748,15 @@ impl Object {
 
     /// `Load`: the object lists, then the controls from the scenario object of the entry `selection` (a value past
     /// its list selects the first line), the picked units selected in the editor, the name regenerated.
-    pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, mode_changed: impl FnOnce(ObjectMode)) {
+    pub fn load<H: ObjectHost + ?Sized>(&self, h: &mut H, selection: u32, mode_changed: impl FnOnce(ObjectMode)) {
         let e = selection.wrapping_add(1);
-        call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.near_object, 0, 0], [0; 4]);
-        call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.parent_combo, 0, 0], [0; 4]);
-        let p = [self.near_object, self.parent_combo, 0];
-        call(h, EE_SCREENS_SEOB_OP_APPEND_NAMES, p, [EE_SCREENS_SEOB_NAMES_OBJECTS, 0, 0, 0]);
+        let objects = h.scenario_names(ee_sim::scenario::lists::EE_SCENARIO_NAMES_OBJECTS);
+        {
+            let mut model = self.model.lock();
+            model.object_fields.object_names = objects.into();
+            model.object_fields.references[ObjectReference::Parent as usize] = None;
+            model.object_fields.references[ObjectReference::Near as usize] = None;
+        }
         call(h, EE_SCREENS_SEOB_OP_NAME_TO_EDIT, [0; 3], [e as i32, 0, 0, 0]);
         let mode = if obj_get(h, e, EE_SCREENS_SEOB_F_SELECT_ON_MAP) != 0 {
             ObjectMode::Map
@@ -779,20 +799,15 @@ impl Object {
         }
         for filter in ObjectFilter::ALL {
             let value = obj_get(h, e, filter.field());
-            self.set_filter(h, filter, FilterState::from_field(value));
+            self.model.lock().object_fields.filters[filter as usize] = FilterState::from_field(value);
         }
-        for (combo, field) in [
-            (self.area_combo, EE_SCREENS_SEOB_F_AREA),
-            (self.near_object, EE_SCREENS_SEOB_F_NEAR_OBJECT),
-            (self.parent_combo, EE_SCREENS_SEOB_F_PARENT),
+        for (role, field) in [
+            (ObjectReference::Area, EE_SCREENS_SEOB_F_AREA),
+            (ObjectReference::Near, EE_SCREENS_SEOB_F_NEAR_OBJECT),
+            (ObjectReference::Parent, EE_SCREENS_SEOB_F_PARENT),
         ] {
-            let v = obj_get(h, e, field) as u32;
-            let lines = line_count(h, combo);
-            if v < lines {
-                set_selection(h, combo, v);
-            } else if lines > 0 {
-                set_selection(h, combo, 0);
-            }
+            let value = obj_get(h, e, field) as u32;
+            role.load(&mut self.model.lock().object_fields, value);
         }
         let proximity = obj_get(h, e, EE_SCREENS_SEOB_F_NEAR_MODE) as u32;
         let attribute = obj_get(h, e, EE_SCREENS_SEOB_F_ATTRIBUTE) as u32;
@@ -853,7 +868,7 @@ impl Object {
                 type_name.push(b'+');
             }
         } else {
-            let parent = selection_of(h, self.parent_combo);
+            let parent = self.model.lock().object_fields.references[ObjectReference::Parent as usize].unwrap_or(NONE);
             if parent == 0 {
                 let mut combo = self.type_combo;
                 let mut s = selection_of(h, combo);
@@ -913,10 +928,6 @@ fn selection_of<H: SeplHost + ?Sized>(h: &mut H, combo: usize) -> u32 {
     selection(h, combo)
 }
 
-/// The scenario combo box's screens (`kSETriggerScreenObject`, `kSETriggerScreenArea`).
-const SCREEN_OBJECT: i32 = 3;
-const SCREEN_AREA: u32 = 4;
-
 /// `Refresh`, `Show`, `Hide`, `ClearUnitList`, `Deactivate`, a list operation
 /// (`a`: `EE_SCREENS_SEOB_SM_*`, `b`: the selection), `Activate`, `Store(a)`, `Load(a)`, `UpdateSelection(a)`,
 /// `GetIsSelectOnMap` (answered), the mode set (`a`), the picked units' ids cleared.
@@ -933,7 +944,6 @@ pub const EE_SCREENS_SEOB_UPDATE_SELECTION: u32 = 11;
 pub const EE_SCREENS_SEOB_IS_SELECT_ON_MAP: u32 = 12;
 pub const EE_SCREENS_SEOB_SET_SELECT_ON_MAP: u32 = 13;
 pub const EE_SCREENS_SEOB_CLEAR_UNIT_IDS: u32 = 14;
-pub const EE_SCREENS_SEOB_CYCLE_FILTER: u32 = 15;
 
 #[cfg(test)]
 mod tests {
@@ -953,6 +963,16 @@ mod tests {
         names: HashMap<i32, Vec<u8>>,
         selected: Vec<(i32, Vec<u8>)>,
         log: Vec<(u32, [usize; 3], [i32; 4])>,
+    }
+
+    impl ObjectHost for Rec {
+        fn scenario_names(&mut self, kind: u32) -> Vec<String> {
+            if kind == ee_sim::scenario::lists::EE_SCENARIO_NAMES_AREAS {
+                vec!["Off Map".into(), "A".into()]
+            } else {
+                vec!["None".into(), "B".into(), "C".into()]
+            }
+        }
     }
 
     impl SeplHost for Rec {
@@ -1041,16 +1061,8 @@ mod tests {
     #[test]
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, o, index) = made();
-        // Preserve the logical slots of the mode controls and labels.
-        let retired = [
-            228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 239, 241, 243, 245, 247, 248, 250, 251, 252, 253, 254,
-            255, 256, 257, 258, 259, 260, 261, 262, 263,
-        ];
         assert_eq!(index, 264);
-        assert_eq!(
-            h.made.iter().map(|c| c.index).collect::<Vec<_>>(),
-            (228..264).filter(|i| !retired.contains(i)).collect::<Vec<_>>()
-        );
+        assert_eq!(h.made.iter().map(|c| c.index).collect::<Vec<_>>(), [238, 240, 244]);
         assert!(h.made.iter().all(|c| c.groups == 1 << 10));
         assert!(o.is_select_on_map());
         // the family combo: the unit sets 1 and 3 listed
@@ -1066,7 +1078,7 @@ mod tests {
     }
 
     #[test]
-    fn refresh_shows_one_mode_and_nonzero_filters_reveal_their_controls() {
+    fn refresh_shows_only_the_selected_mode() {
         let (mut h, o, _) = made();
         o.set_mode(ObjectMode::Specification);
         o.refresh(&mut h);
@@ -1074,32 +1086,21 @@ mod tests {
             assert_eq!(h.mode[&c], EE_SCREENS_SEPL_SHOWN);
         }
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
-        o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Negated);
-        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::Attribute as usize], FilterState::Negated);
-        o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Off);
-        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::Attribute as usize], FilterState::Off);
-        o.set_filter(&mut h, ObjectFilter::SelectedBy, FilterState::On);
-        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::SelectedBy as usize], FilterState::On);
         o.hide(&mut h);
         assert_eq!(h.mode[&o.group_combo], EE_SCREENS_SEPL_HIDDEN);
     }
 
     #[test]
-    fn every_filter_cycles_on_negated_off_and_toggles_its_companion() {
-        let (mut h, o, _) = made();
-        for (filter, child) in ObjectFilter::ALL.into_iter().zip([o.area_combo, o.near_object, 0, 0, 0, 0]) {
+    fn every_filter_cycles_on_negated_off() {
+        let mut fields = ObjectFields::default();
+        for filter in ObjectFilter::ALL {
             for state in [FilterState::On, FilterState::Negated, FilterState::Off] {
-                o.cycle_filter(&mut h, filter);
-                assert_eq!(o.model.lock().object_fields.filters[filter as usize], state);
-                if child == 0 {
-                    continue;
-                }
-                assert_eq!(
-                    h.mode[&child],
-                    if state == FilterState::Off { EE_SCREENS_SEPL_HIDDEN } else { EE_SCREENS_SEPL_SHOWN }
-                );
+                fields.cycle(filter);
+                assert_eq!(fields.filters[filter as usize], state);
             }
         }
+        ObjectReference::Near.load(&mut fields, 123);
+        assert_eq!(fields.references[ObjectReference::Near as usize], None);
     }
 
     #[test]
@@ -1194,11 +1195,11 @@ mod tests {
         o.model.lock().object_fields.attributes = ObjectRange::new(9, 12);
         h.sel.insert(o.group_combo, EE_SCREENS_SEOB_FAMILIES + 1);
         h.sel.insert(o.type_combo, 2);
-        h.sel.insert(o.parent_combo, 1);
-        o.set_filter(&mut h, ObjectFilter::Area, FilterState::On);
-        o.set_filter(&mut h, ObjectFilter::Near, FilterState::Negated);
+        o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(1);
+        o.model.lock().object_fields.filters[ObjectFilter::Area as usize] = FilterState::On;
+        o.model.lock().object_fields.filters[ObjectFilter::Near as usize] = FilterState::Negated;
         // no area selected: the area check cleared; a near object: kept
-        h.sel.insert(o.near_object, 0);
+        o.model.lock().object_fields.references[ObjectReference::Near as usize] = Some(0);
         o.store(&mut h, 4);
         let f = |h: &Rec, k| h.fields[&(5, k)];
         assert_eq!(&*o.model.lock().object_fields.counts.max, "5");
@@ -1222,9 +1223,6 @@ mod tests {
         let (mut h, o, _) = made();
         o.activate(&mut h);
         h.lines.insert(o.group_combo, 200);
-        h.lines.insert(o.area_combo, 2);
-        h.lines.insert(o.parent_combo, 3);
-        h.lines.insert(o.near_object, 0);
         h.fields.insert((2, EE_SCREENS_SEOB_F_FAMILY), 3 + EE_SCREENS_SEOB_FAMILIES as i32);
         h.fields.insert((2, EE_SCREENS_SEOB_F_CLASS), 20);
         h.fields.insert((2, EE_SCREENS_SEOB_F_AREA), 5);
@@ -1234,9 +1232,7 @@ mod tests {
         o.load(&mut h, 1, |mode| o.set_mode(mode));
         assert_eq!(h.sel[&o.group_combo], EE_SCREENS_SEOB_FAMILIES + 1);
         assert_eq!(h.sel[&o.type_combo], 3);
-        assert_eq!(h.sel[&o.area_combo], 0);
-        assert_eq!(h.sel[&o.parent_combo], 2);
-        assert_eq!(h.sel.get(&o.near_object), None);
+        assert_eq!(o.model.lock().object_fields.references, [Some(0), Some(1), Some(2)]);
         assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::HasState as usize], FilterState::Negated);
         assert!(!o.is_select_on_map());
         // an unknown set: any family
@@ -1261,11 +1257,11 @@ mod tests {
         // the specification: the parent, else the class, the family, the owner's units; dynamic
         o.set_mode(ObjectMode::Specification);
         o.model.lock().object_fields.dynamic = true;
-        h.sel.insert(o.parent_combo, 2);
+        o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(2);
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], b"<#:Mine*>");
         o.model.lock().object_fields.dynamic = false;
-        h.sel.insert(o.parent_combo, 0);
+        o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(0);
         h.sel.insert(o.type_combo, 0);
         h.sel.insert(o.group_combo, 4);
         o.update_selection(&mut h, 0);
@@ -1290,11 +1286,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 7);
+        assert_eq!(deleted.len(), 4);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 7);
+        assert_eq!(sorted.len(), 4);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }

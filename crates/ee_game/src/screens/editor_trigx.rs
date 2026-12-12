@@ -1047,18 +1047,6 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_ALPHA_SORT, 0, 0, 0]);
             0
         }
-        EE_SCREENS_SEOB_OP_APPEND_NAMES => {
-            let kind =
-                if i[0] == EE_SCREENS_SEOB_NAMES_AREAS { EE_SCENARIO_NAMES_AREAS } else { EE_SCENARIO_NAMES_OBJECTS };
-            let names = names(x, NAMES_OWN, kind);
-            for n in &names {
-                put(x, EE_SCREENS_TRGX_R_COMBO_APPEND, p[0], n, [0; 3]);
-                if p[1] != 0 {
-                    put(x, EE_SCREENS_TRGX_R_COMBO_APPEND, p[1], n, [0; 3]);
-                }
-            }
-            0
-        }
         EE_SCREENS_SEOB_OP_OBJ_GET => object_fields(o, |r| match seob_flag(r, i[1]) {
             Some(b) => *b as i32,
             None => *seob_field(r, i[1]) as i32,

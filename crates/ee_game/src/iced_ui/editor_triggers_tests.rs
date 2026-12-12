@@ -63,6 +63,7 @@ impl FakeTriggersHost {
             (30308, "Select On Map"),
             (30309, "Object Specification"),
             (30310, "Owner"),
+            (30375, "Use Object"),
             (30313, "Min"),
             (30314, "Max"),
             (30315, "Dynamic"),
@@ -1064,8 +1065,8 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 #[test]
 fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
-    let ids = [CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_OBJECT];
-    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1), (0x849, 0)]);
+    let ids = [CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS];
+    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1)]);
     h.strings.insert(20538, "Family".into());
     h.strings.insert(30311, "Class".into());
     let mut controls = Vec::new();
@@ -1190,6 +1191,37 @@ fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibili
         assert_eq!(
             screen.update(Message::SelectDetailCombo { control, line: 2 }),
             vec![Action::SetObjectPlayer(role, 2)]
+        );
+    }
+}
+
+#[test]
+fn reference_dropdowns_share_names_but_have_distinct_selections() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(3);
+    h.object_mode = Some(ObjectMode::Specification);
+    let mut snap = Snapshot::read(&mut h);
+    snap.detail_controls.clear();
+    let mut fields = ObjectFields {
+        object_names: vec!["None".into(), "caravan".into()].into(),
+        area_names: vec!["off map".into(), "port".into()].into(),
+        references: [Some(1), Some(0), Some(1)],
+        ..Default::default()
+    };
+    fields.filters[ObjectFilter::Area as usize] = FilterState::On;
+    fields.filters[ObjectFilter::Near as usize] = FilterState::Negated;
+    append_object_fields(&mut h, &mut snap.detail_controls, false, &fields);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    for (control, role, label) in [
+        (0x847, ObjectReference::Area, "port"),
+        (CTL_OBJECT_NEAR_OBJECT, ObjectReference::Near, "None"),
+        (CTL_OBJECT_PARENT, ObjectReference::Parent, "caravan"),
+    ] {
+        let c = screen.snapshot.detail_controls.iter().find(|c| c.id == control).unwrap();
+        assert_eq!(c.text, label);
+        assert_eq!(
+            screen.update(Message::SelectDetailCombo { control, line: 0 }),
+            vec![Action::SetObjectReference(role, 0)]
         );
     }
 }
