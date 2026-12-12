@@ -423,7 +423,6 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
         EE_SCREENS_SEPL_OP_SET_COLOR => {
             shell(EE_SCREENS_SKOP_SET_COLOR, i[0] as i64);
         }
-        EE_SCREENS_SEPL_OP_RADIO_CHECK => crate::screens::editor_sefmx_direct::radio_check(c),
         EE_SCREENS_SEPL_OP_DIPLOMACY => return Some(shell(EE_SCREENS_SKOP_DIPLOMACY_STATE, 0) as i32),
         EE_SCREENS_SEPL_OP_SET_DIPLOMACY => {
             shell(EE_SCREENS_SKOP_DIPLOMACY_SET, i[0] as i64);

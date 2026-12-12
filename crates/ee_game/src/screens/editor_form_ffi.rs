@@ -133,6 +133,25 @@ pub(crate) fn set_trigger_text(description: bool, bytes: &[u8]) {
     });
 }
 
+pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechFilter {
+    read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
+}
+
+pub(crate) fn select_tech_filter(shell: usize, filter: crate::screens::editor_players::TechFilter) {
+    use crate::screens::editor_calls::{segr_tab, sepl_call, EE_SCREENS_SEPL_FILL_TECH_LISTS};
+    let group = read_editor(shell, |form| {
+        form.model.lock().tech_filter = filter;
+        form.get(EE_SCREENS_SEFM_GROUP + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS as u32)
+    });
+    if let Some(group) = group.filter(|&g| g != 0) {
+        sepl_call(segr_tab(group), EE_SCREENS_SEPL_FILL_TECH_LISTS);
+    }
+}
+
+pub(crate) fn player_page(shell: usize) -> crate::screens::editor_players::PlayerPage {
+    read_editor(shell, |form| form.model.lock().player_page).unwrap_or_default()
+}
+
 pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPalette {
     read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
 }

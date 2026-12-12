@@ -268,23 +268,8 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
-        EE_SCREENS_SEPX_MAKE_UNIT_TYPE => {
-            let mut m = m(0);
-            m.flag_b = c.extra[0] != 0;
-            shell(RADIO, EE_SCREENS_SK_UNIT_TYPES, &[], &m, &text, &[])
-        }
         EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_SELECT => shell(BUTTON, EE_SCREENS_SK_SELECT, &[font as i64], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_TAB => {
-            let mut m = m(3);
-            (m.flag_a, m.flag_b) = (true, c.extra[0] != 0);
-            shell(RADIO, EE_SCREENS_SK_TAB, &[font as i64], &m, b"", &[])
-        }
-        EE_SCREENS_SEPX_MAKE_SET_PLAYERS => {
-            let mut m = m(3);
-            m.id = 0x144;
-            shell(BUTTON, EE_SCREENS_SK_SET_PLAYERS, &[font as i64], &m, b"", &[])
-        }
         EE_SCREENS_SEPX_MAKE_COLOR => shell(BUTTON, EE_SCREENS_SK_COLOR, &[c.extra[0] as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_RADIO => {
             let mut m = m(0);

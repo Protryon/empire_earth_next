@@ -824,6 +824,12 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(filter)) = (c, x::tech_filter(w1)) {
+                return x::select_tech_filter(filter);
+            }
+            if let ("radio", Some(page)) = (c, x::player_page(w1)) {
+                return x::select_player_page(page);
+            }
             if let ("radio", Some(filter)) = (c, x::unit_filter(w1)) {
                 return x::select_unit_filter(filter);
             }
@@ -870,7 +876,24 @@ pub fn step(w: &[String]) -> Step {
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
+            let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
+                if x::set_all_players(word) || x::player_page(word).is_some() || x::tech_filter(word).is_some() {
+                    out.push(format!("  {word} mode=1"));
+                    continue;
+                }
+                let heading = match word.strip_prefix('%') {
+                    Some(slot) => headings.at(strtoul_0(slot)),
+                    None => headings.by_id(strtoul_0(word)),
+                };
+                if let Some(heading) = heading {
+                    out.push(format!(
+                        "  {word} mode={} '{}'",
+                        u8::from(heading.shown),
+                        d::editor_string(heading.string)
+                    ));
+                    continue;
+                }
                 if let Some(row) = x::toolbar_row(word) {
                     out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
                     continue;
@@ -1075,6 +1098,15 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(filter) = x::tech_filter(w1) {
+                return x::select_tech_filter(filter);
+            }
+            if x::set_all_players(w1) {
+                return x::copy_first_player_to_all();
+            }
+            if let Some(page) = x::player_page(w1) {
+                return x::select_player_page(page);
+            }
             if let Some(filter) = x::unit_filter(w1) {
                 return x::select_unit_filter(filter);
             }

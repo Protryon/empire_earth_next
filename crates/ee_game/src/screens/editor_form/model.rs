@@ -34,6 +34,9 @@ impl SharedEditorModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub tech_filter: crate::screens::editor_players::TechFilter,
+    pub player_page: crate::screens::editor_players::PlayerPage,
+    pub player_headings: crate::screens::editor_players::PlayerHeadings,
     pub unit_start: Option<u32>,
     pub unit_filters: crate::screens::editor_unit::UnitFilters,
     pub unit_palette: crate::screens::editor_unit::UnitPalette,

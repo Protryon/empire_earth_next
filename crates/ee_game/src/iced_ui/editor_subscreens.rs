@@ -31,11 +31,11 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_players::{
-    EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS,
-    EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES,
-    EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST, EE_SCREENS_SEPL_IDS_SE_HUMAN,
-    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST, EE_SCREENS_SEPL_IDS_START_EPOCH,
-    EE_SCREENS_SEPL_IDS_UNIT_TYPES,
+    PlayerPage, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
+    EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
+    EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST,
+    EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
+    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH, EE_SCREENS_SEPL_IDS_UNIT_TYPES,
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
@@ -64,14 +64,7 @@ pub const CTL_MAP_LAND_HEIGHT_LABEL: u32 = 0x77;
 pub const CTL_MAP_LAND_HEIGHT: u32 = 0x79;
 pub const CTL_MAP_WATER_DEPTH_LABEL: u32 = 0x7b;
 pub const CTL_MAP_WATER_DEPTH: u32 = 0x7c;
-pub const CTL_PLAYERS_TABS: [u32; 5] = [0x12c, 0x15d, 0x170, 0x12d, 0x15a];
-pub const CTL_PLAYERS_RES_TITLE: u32 = 0x12e;
-pub const CTL_PLAYERS_RES_COL_BASE: u32 = 0x12f;
-pub const CTL_PLAYERS_START_EPOCH_LABEL: u32 = 0x13b;
-pub const CTL_PLAYERS_ALL_LABEL: u32 = 0x143;
-pub const CTL_PLAYERS_MAX_LABEL: u32 = 0x15b;
 pub const CTL_PLAYERS_MAX_COMBO: u32 = 0x15c;
-pub const CTL_PLAYERS_END_EPOCH_LABEL: u32 = 0x16b;
 pub const CTL_PLAYERS_ALL_RES_BASE: u32 = 400;
 pub const CTL_PLAYERS_ALL_END_EPOCH: u32 = 405;
 pub const CTL_PLAYERS_ALL_START_EPOCH: u32 = 406;
@@ -97,19 +90,12 @@ pub const ROW_SLIDER_LABEL: u32 = 23;
 pub const CTL_PLAYERS_ALL_AI_FIRST: u32 = 408;
 pub const CTL_PLAYERS_ALL_SLIDER: u32 = 416;
 pub const CTL_PLAYERS_ALL_SLIDER_LABEL: u32 = 417;
-/// Set All Players (`EESEPSSetPlayers`, made with the id 0x144): the first row copied to every player.
-pub const CTL_PLAYERS_SET_ALL: u32 = 0x144;
 /// The options page's sliders (the game's unit limit, the wonders for victory) and its five check boxes.
 pub const CTL_OPT_UNIT_LIMIT: u32 = 0x160;
 pub const CTL_OPT_WONDERS: u32 = 0x164;
 pub const CTL_OPT_CHECKS: [u32; 5] = [0x166, 0x167, 0x168, 0x169, 0x17c];
 /// The diplomacy grid's first button: the upper triangle's pairs from here in `pair_index` order.
 pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
-pub const CTL_TECH_PLAYER_LABEL: u32 = 0x145;
-pub const CTL_TECH_UNIT_TYPES_LABEL: u32 = 0x146;
-pub const CTL_TECH_ENABLE_LABEL: u32 = 0x147;
-pub const CTL_TECH_DISABLE_LABEL: u32 = 0x148;
-pub const CTL_TECH_UNIT_TYPE_BASE: u32 = 0x14a;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_TECH_SELECT_BASE: u32 = 0x156;
@@ -151,7 +137,6 @@ const IDS_SEED: u32 = 20007;
 const IDS_DEFAULT_TERRAIN: u32 = 20008;
 const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
-const IDS_PLAYERS_TABS: [u32; 5] = [20519, 20520, 20565, 20521, 20546];
 const IDS_SET_ALL_PLAYERS: u32 = 20522;
 const IDS_WATER_DEPTH: u32 = 30484;
 const IDS_LAND_HEIGHT: u32 = 30485;
@@ -325,6 +310,9 @@ pub trait EditorSubscreensHost {
     /// The slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom), if it is a slider.
     fn slider_thumb(&mut self, _control: u32) -> Option<[i32; 4]> {
         None
+    }
+    fn tech_filter(&mut self) -> TechFilter {
+        TechFilter::default()
     }
     fn players_page(&mut self) -> usize {
         0
@@ -663,16 +651,15 @@ impl Snapshot {
             },
         ];
 
-        let players_tab_labels = core::array::from_fn(|i| ctl_or_str(host, CTL_PLAYERS_TABS[i], IDS_PLAYERS_TABS[i]));
-        let max_players_label = ctl_or_str(host, CTL_PLAYERS_MAX_LABEL, EE_SCREENS_SEPL_IDS_MAX_PLAYERS);
-        let all_players_label = ctl_or_str(host, CTL_PLAYERS_ALL_LABEL, EE_SCREENS_SEPL_IDS_ALL_PLAYERS);
+        let players_tab_labels = core::array::from_fn(|i| tr(host, PlayerPage::ALL[i].string()));
+        let max_players_label = tr(host, EE_SCREENS_SEPL_IDS_MAX_PLAYERS);
+        let all_players_label = tr(host, EE_SCREENS_SEPL_IDS_ALL_PLAYERS);
         let set_all_players_label = tr(host, IDS_SET_ALL_PLAYERS);
-        let resources_label = ctl_or_str(host, CTL_PLAYERS_RES_TITLE, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES);
-        let resource_col_labels = core::array::from_fn(|i| {
-            ctl_or_str(host, CTL_PLAYERS_RES_COL_BASE + i as u32, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32)
-        });
-        let start_epoch_label = ctl_or_str(host, CTL_PLAYERS_START_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_START_EPOCH);
-        let end_epoch_label = ctl_or_str(host, CTL_PLAYERS_END_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_END_EPOCH);
+        let resources_label = tr(host, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES);
+        let resource_col_labels =
+            core::array::from_fn(|i| tr(host, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32));
+        let start_epoch_label = tr(host, EE_SCREENS_SEPL_IDS_START_EPOCH);
+        let end_epoch_label = tr(host, EE_SCREENS_SEPL_IDS_END_EPOCH);
 
         let max_players_text = selected_list_text(host, CTL_PLAYERS_MAX_COMBO);
         let all_players_resources = core::array::from_fn(|i| host.label_text(CTL_PLAYERS_ALL_RES_BASE + i as u32));
@@ -704,14 +691,18 @@ impl Snapshot {
                 s
             }
         };
-        let page2_player_label = opt_ctl_or_str(host, 0x13f, EE_SCREENS_SEPL_IDS_SE_PLAYER, "Player");
-        let page2_civ_label = opt_ctl_or_str(host, 0x13e, 20524, "Civilization");
-        let page2_los_labels = [
-            opt_ctl_or_str(host, 0x16c, 30455, "CPU"),
-            opt_ctl_or_str(host, 0x16d, 30456, "Only"),
-            opt_ctl_or_str(host, 0x16e, 30457, "Shared"),
-            opt_ctl_or_str(host, 0x16f, 30458, "LOS"),
-        ];
+        let mut heading = |id: u32, fallback: &str| {
+            let text = host.string(id);
+            if text.is_empty() {
+                fallback.to_string()
+            } else {
+                text
+            }
+        };
+        let page2_player_label = heading(EE_SCREENS_SEPL_IDS_SE_PLAYER, "Player");
+        let page2_civ_label = heading(EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, "Civilization");
+        let page2_los_labels =
+            core::array::from_fn(|k| heading(IDS_CPU + k as u32, ["CPU", "Only", "Shared", "LOS"][k]));
         const AI_FALLBACKS: [&str; 9] = [
             "Active",
             "Cheat",
@@ -723,8 +714,7 @@ impl Snapshot {
             "Gather",
             "Citizen Percentage",
         ];
-        let ai_headers =
-            core::array::from_fn(|k| opt_ctl_or_str(host, 0x171 + k as u32, 20556 + k as u32, AI_FALLBACKS[k]));
+        let ai_headers = core::array::from_fn(|k| heading(EE_SCREENS_SEPL_IDS_SE_ACTIVE + k as u32, AI_FALLBACKS[k]));
 
         let human_str = tr(host, EE_SCREENS_SEPL_IDS_SE_HUMAN);
         let player_str = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER);
@@ -988,14 +978,12 @@ impl Snapshot {
         let selected_group =
             host.list_selection(CTL_UNIT_LIST).filter(|&i| i < groups_tree.len()).map(|i| i as u32 + 1);
 
-        let tech_player_label = ctl_or_str(host, CTL_TECH_PLAYER_LABEL, EE_SCREENS_SEPL_IDS_SE_PLAYER);
-        let tech_unit_types_label = ctl_or_str(host, CTL_TECH_UNIT_TYPES_LABEL, EE_SCREENS_SEPL_IDS_UNIT_TYPES);
-        let tech_enable_label = ctl_or_str(host, CTL_TECH_ENABLE_LABEL, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES);
-        let tech_disable_label = ctl_or_str(host, CTL_TECH_DISABLE_LABEL, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES);
-        let tech_type_labels = core::array::from_fn(|i| {
-            ctl_or_str(host, CTL_TECH_UNIT_TYPE_BASE + i as u32, EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST + i as u32)
-        });
-        let tech_active_type = (0..4).find(|&i| host.is_checked(CTL_TECH_UNIT_TYPE_BASE + i as u32)).unwrap_or(0);
+        let tech_player_label = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER);
+        let tech_unit_types_label = tr(host, EE_SCREENS_SEPL_IDS_UNIT_TYPES);
+        let tech_enable_label = tr(host, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES);
+        let tech_disable_label = tr(host, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES);
+        let tech_type_labels = TechFilter::ALL.map(|filter| tr(host, filter.string()));
+        let tech_active_type = host.tech_filter() as usize;
         let tech_enabled_items = host.list_lines(CTL_TECH_ENABLED_LIST);
         let tech_enabled_selection =
             host.list_selection(CTL_TECH_ENABLED_LIST).filter(|&i| i < tech_enabled_items.len());
@@ -1158,6 +1146,9 @@ impl Assets {
 pub enum Action {
     ChooseEntry(u32),
     SetAreaMode(AreaMode),
+    SelectPlayerPage(PlayerPage),
+    SetAllPlayers,
+    SelectTechFilter(TechFilter),
     /// Dispatch a scenario editor screen event through `screens::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
@@ -1484,7 +1475,7 @@ impl EditorSubscreensScreen {
             Message::SelectSubscreen(kind) => {
                 self.snapshot.active_subscreen = kind;
                 if kind == SubscreenKind::Tech {
-                    return vec![Action::TriggerControl(CTL_PLAYERS_TABS[3])];
+                    return vec![Action::SelectPlayerPage(PlayerPage::Tech)];
                 }
                 let mut actions = Vec::new();
                 if let Some(tab) = kind.form_tab_index() {
@@ -1516,13 +1507,13 @@ impl EditorSubscreensScreen {
             Message::SelectPlayersPage(page) => {
                 self.snapshot.active_subscreen = SubscreenKind::Players;
                 self.snapshot.players_page = page;
-                let tab_idx = match page {
-                    PlayersPage::General => 0,
-                    PlayersPage::Diplomacy => 1,
-                    PlayersPage::Ai => 2,
-                    PlayersPage::GameOptions => 4,
+                let selected = match page {
+                    PlayersPage::General => PlayerPage::Resources,
+                    PlayersPage::Diplomacy => PlayerPage::Players,
+                    PlayersPage::Ai => PlayerPage::Ai,
+                    PlayersPage::GameOptions => PlayerPage::Options,
                 };
-                vec![Action::TriggerControl(CTL_PLAYERS_TABS[tab_idx])]
+                vec![Action::SelectPlayerPage(selected)]
             }
             Message::SelectPlayer(id) => {
                 self.snapshot.selected_player = id;
@@ -1602,9 +1593,9 @@ impl EditorSubscreensScreen {
                 }
             }
             Message::SelectTechType(idx) => {
-                if idx < 4 {
+                if let Some(&filter) = TechFilter::ALL.get(idx) {
                     self.snapshot.tech_active_type = idx;
-                    vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + idx as u32)]
+                    vec![Action::SelectTechFilter(filter)]
                 } else {
                     Vec::new()
                 }
@@ -1665,7 +1656,7 @@ impl EditorSubscreensScreen {
             }
             Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
             Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
-            Message::SetAllPlayers => vec![Action::TriggerControl(CTL_PLAYERS_SET_ALL)],
+            Message::SetAllPlayers => vec![Action::SetAllPlayers],
             Message::ListScroll(call) => vec![Action::ListScroll(call)],
             Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::CycleColor { control, back } => vec![Action::CycleColor { control, back }],
@@ -3173,7 +3164,7 @@ impl EditorSubscreensScreen {
             make_hdr(self.snapshot.tech_unit_types_label.as_str(), 140.0, 16.0, false),
         ));
 
-        // 4 unit-type radio buttons (`0x14a..=0x14d`, x=5, y=220 + i*25, 140x24; `EE_SCREENS_SEPL_UNIT_TYPE`)
+        // Four technology filters at x=5, y=220 + i*25.
         let type_keys = ["esub_tech_type_0", "esub_tech_type_1", "esub_tech_type_2", "esub_tech_type_3"];
         let radio_label_rect = Rectangle { x: 0.0, y: 0.0, width: (120.0 * sx).max(1.0), height: 24.0 * sy };
         for (i, key) in type_keys.into_iter().enumerate() {

@@ -1221,18 +1221,6 @@ fn check_checked(c: usize) -> bool {
 pub(crate) fn sh_check_checked(c: usize) -> bool {
     check_checked(c)
 }
-pub(crate) fn sh_radio_clear_down_checked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetDownChecked, 0, 0);
-}
-pub(crate) fn sh_radio_clear_up_checked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetUpChecked, 0, 0);
-}
-pub(crate) fn sh_radio_clear_down_unchecked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetDownUnchecked, 0, 0);
-}
-pub(crate) fn sh_radio_clear_up_unchecked(c: usize) {
-    direct::button_call(ui(c), B::RadioSetUpUnchecked, 0, 0);
-}
 /// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
