@@ -490,7 +490,9 @@ fn control(form: direct::Cpp, index: i64) -> direct::Cpp {
 /// The control's `SetDisplayMode(mode)` (a virtual: through the control's host).
 #[cfg_attr(test, allow(dead_code))]
 fn set_mode(form: direct::Cpp, index: i64, mode: i64) {
-    direct::control_virtual(control(form, index), EeUiOp::SetDisplayMode, mode as isize, 0, &mut [0.0; 4]);
+    if !crate::iced_ui::hud::fits_text(index as u32) {
+        direct::control_virtual(control(form, index), EeUiOp::SetDisplayMode, mode as isize, 0, &mut [0.0; 4]);
+    }
     crate::iced_ui::hud_model::record_visible(index as u32, mode == 1);
 }
 

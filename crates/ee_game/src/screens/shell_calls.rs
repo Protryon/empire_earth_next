@@ -14,12 +14,12 @@ use crate::screens::game_cpp::{
 use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::EE_SCREENS_SH_FILL;
-use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_BUTTON_TEXT, EE_SCREENS_SH_TEXT_FG};
+use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
 use crate::screens::shells_editor::{
-    EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_CLEAR_RADIO_BITMAPS, EE_SCREENS_SH_EDITOR_PLAYER,
-    EE_SCREENS_SH_LIST_OF_COMBO_SELECTION, EE_SCREENS_SH_LIST_SELECTION, EE_SCREENS_SH_NEW_BITMAP,
-    EE_SCREENS_SH_SELECT_TAB, EE_SCREENS_SH_TECH_TREE_MOVE, EE_SCREENS_SH_TEXTURE_SIZE,
+    EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_EDITOR_PLAYER, EE_SCREENS_SH_LIST_OF_COMBO_SELECTION,
+    EE_SCREENS_SH_LIST_SELECTION, EE_SCREENS_SH_NEW_BITMAP, EE_SCREENS_SH_SELECT_TAB, EE_SCREENS_SH_TECH_TREE_MOVE,
+    EE_SCREENS_SH_TEXTURE_SIZE,
 };
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
@@ -101,11 +101,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
         EE_SCREENS_SH_TEXT_FG => {
             c.shell_text_fg(ctl, a as u32, f[0], f[1], f[2]);
             c.shell_text_transparent(ctl, a as u32);
-            0
-        }
-        EE_SCREENS_SH_BUTTON_TEXT => {
-            let s = string(a as u32);
-            c.shell_button_set_text(ctl, Text::of(&s), b as usize);
             0
         }
         EE_SCREENS_SH_APPEND_STRING => {
@@ -273,13 +268,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
                 c.sh_numbered_print(i as u32);
                 c.sh_combo_append_text(ctl);
             }
-            0
-        }
-        EE_SCREENS_SH_CLEAR_RADIO_BITMAPS => {
-            c.sh_radio_clear_down_checked(ctl);
-            c.sh_radio_clear_up_checked(ctl);
-            c.sh_radio_clear_down_unchecked(ctl);
-            c.sh_radio_clear_up_unchecked(ctl);
             0
         }
         EE_SCREENS_SH_LIST_SELECTION => {

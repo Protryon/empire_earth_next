@@ -332,19 +332,20 @@ impl ScreenId {
         }
     }
 
+    /// Only screens with a live setting retain a toolkit fallback. A world input form
+    /// (the HUD or editor shell) does not imply a second UI implementation.
+    fn iced_setting(self) -> Option<fn(&crate::app::settings::EeAppSettingsFields) -> bool> {
+        match self {
+            ScreenId::EditorSubscreens => Some(|s| s.mIcedEditorSubscreens),
+            ScreenId::EditorTriggers => Some(|s| s.mIcedEditorTriggers),
+            _ => None,
+        }
+    }
+
     #[cfg(not(test))]
     pub(crate) fn is_enabled(self) -> bool {
-        if self.is_model_backed() || won::is_lobby_screen(self) || self == ScreenId::Hud {
-            return true;
-        }
-        let s = crate::gamecpp::records::settings();
-        let flag = match self {
-            ScreenId::ScenarioEditor => return true,
-            ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
-            ScreenId::EditorTriggers => s.mIcedEditorTriggers,
-            _ => unreachable!("model-backed screens are always enabled"),
-        };
-        flag && !mailbox(|m| m.failed.contains(self))
+        let Some(enabled) = self.iced_setting() else { return true };
+        enabled(crate::gamecpp::records::settings()) && !mailbox(|m| m.failed.contains(self))
     }
 
     /// Whether the screen covers the whole frame (a menu: nothing under it shows, so it is drawn over a cleared
@@ -484,7 +485,7 @@ pub(crate) fn creates_toolkit_form(id: u32) -> bool {
 /// Keep the world input form while omitting HUD controls already owned by its model.
 pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
     creates_toolkit_form(form)
-        && !(form == hud::FORM_MAIN_GAME && (hud_model::fixed_label(slot) || slot == hud::CTL_HELP_INFO))
+        && !(form == hud::FORM_MAIN_GAME && (hud_model::fixed_label(slot) || hud::fits_text(slot)))
 }
 
 /// The screens' push of form `form` (`EE_SCREENS_OP_PUSH`): a model-backed screen goes on the screen stack, over the

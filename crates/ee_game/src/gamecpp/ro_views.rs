@@ -59,23 +59,12 @@ fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
 
 // ---- EEROUserInterface
 
-/// One call on the user interface's render object's UI manager (rts render_objects.rs).
-fn ui_manager(call: ee_ui::managerobj::EeUiManagerCall) {
-    ee_ui::direct::manager_call(crate::rts::render_objects::ui_manager().cast(), call, 0, 0, 0);
-}
-
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
-    let _ = ro;
-    // Only toolkit forms use dirty rectangles. Iced draws every frame.
-    let manager = crate::rts::render_objects::ui_manager().cast();
-    if !ee_ui::direct::manager_current_form(manager).is_null()
-        && (super::global_objects::with_pref(|p| p.mAntiAliasing) || !rast().dirty_rectangle_support())
-    {
-        ee_base::plat_ui::frame::request_redraw();
-    }
-    ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
+pub fn ee_gamecpp_gu_frame_starting() {
+    crate::screens::ui_objects::copy_forms(|| {
+        super::global_objects::with_pref(|p| p.mAntiAliasing) || !rast().dirty_rectangle_support()
+    });
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && ((super::pobj(player).mSelectedGroup.raw() != 0
@@ -116,7 +105,7 @@ pub fn ee_gamecpp_gu_scene_starting() {
 /// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
 /// z buffer off, the fog and alpha reference restored (lighting stays off). The states are the rasterizer's (the
 /// polygons' 2D) and the 3D scene's (the command units' arrow drawn among them).
-pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
+pub fn ee_gamecpp_gu_render_scene() {
     let r = rast();
     let fog = r.fog();
     let alpha_ref = r.alpha_ref();
@@ -150,8 +139,7 @@ pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     );
     r.set_viewport(viewport);
     super::rast::scene_viewport(super::records::ref_of(viewport));
-    let _ = ro;
-    ui_manager(ee_ui::managerobj::EeUiManagerCall::DrawPolygons);
+    crate::screens::ui_objects::draw_form_polygons();
     r.set_fog(fog);
     r.set_alpha_ref(alpha_ref);
     scene(|s| {

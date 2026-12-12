@@ -55,8 +55,7 @@ pub enum EeSimDriverSed {
     CheckIsChecked,
     CheckTextLabel,
     CheckSetChecked,
-    TriStateCheckState,
-    ButtonGeText,
+    ButtonGeText = Self::CheckSetChecked as u32 + 2,
     ButtonUp,
     ComboList,
     ComboSelection,
@@ -513,6 +512,17 @@ mod screens_sys {
         let _ = mode;
         fwd!(crate::screens::scenario_editor_ffi::select_object_mode(super::editor(), mode))
     }
+    pub(crate) fn select_tech_filter(filter: crate::screens::editor_players::TechFilter) {
+        let _ = filter;
+        fwd!(crate::screens::editor_form_ffi::select_tech_filter(super::editor(), filter))
+    }
+    pub(crate) fn copy_first_player_to_all() {
+        fwd!(crate::screens::ui15a_direct::copy_first_player_to_all())
+    }
+    pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
+        let _ = page;
+        fwd!(crate::screens::ui15a_direct::select_player_page(page))
+    }
     pub(crate) fn select_unit_filter(filter: crate::screens::editor_unit::UnitFilter) {
         let _ = filter;
         fwd!(crate::screens::editor_form_ffi::select_unit_filter(super::editor(), filter))
@@ -645,7 +655,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             button(B::CheckSetChecked, (a[0] != 0) as isize);
             0
         }
-        O::TriStateCheckState => button(B::TriCheckState, 0) as u32 as i64,
+
         O::ButtonGeText => button(B::Text, 0),
         // the combo boxes, lists, edit boxes, sliders and labels
         O::ComboList => ui::combo_list(cpp) as i64,
@@ -1064,6 +1074,45 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::TechFilter> {
+    use crate::screens::editor_players::TechFilter;
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_filter_at(strtoul_0(n)),
+        None => TechFilter::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn set_all_players(word: &str) -> bool {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.is_set_all(strtoul_0(n)),
+        None => strtoul_0(word) == 0x144,
+    }
+}
+
+pub(crate) fn player_page(word: &str) -> Option<crate::screens::editor_players::PlayerPage> {
+    use crate::screens::editor_players::PlayerPage;
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tab_at(strtoul_0(n)),
+        None => PlayerPage::from_id(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn toolbar_row(word: &str) -> Option<crate::screens::editor_form::ToolbarRow> {
+    use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().toolbar_start?;
+    match word.strip_prefix('%') {
+        Some(n) => ToolbarRow::at(first, strtoul_0(n)),
+        None => {
+            let id = strtoul_0(word);
+            (0..TOOLBAR_ROWS).filter_map(|i| ToolbarRow::at(0, i)).find(|row| row.id() == id)
+        }
+    }
 }
 
 pub(crate) fn unit_filter(word: &str) -> Option<crate::screens::editor_unit::UnitFilter> {

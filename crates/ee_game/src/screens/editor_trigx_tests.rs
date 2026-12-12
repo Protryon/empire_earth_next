@@ -42,7 +42,6 @@ const FINDS: &[u32] = &[
     EE_SCREENS_SETRX_CONDITION,
     EE_SCREENS_SETRX_EFFECT,
     EE_SCREENS_SETRX_TRIGGER_TAB,
-    EE_SCREENS_SETSX_CONTROL_BY_ID,
     EE_SCREENS_SEARX_AREA,
     EE_SCREENS_SEARX_TILE_AT,
     EE_SCREENS_SEINX_NEW_PATH,
@@ -837,8 +836,6 @@ fn the_views_leave_and_enter() {
     assert_eq!(
         fake.ops(),
         [
-            EE_SCREENS_SETSX_CONTROL_BY_ID,
-            EE_SCREENS_SETSX_SET_DISPLAY,
             EE_SCREENS_SETSX_SET_GAME_VIEW,
             EE_SCREENS_SETSX_CLEAR_529066,
             EE_SCREENS_SETSX_CLEAR_FOLLOWING,
@@ -848,28 +845,18 @@ fn the_views_leave_and_enter() {
             EE_SCREENS_SETSX_ALL_DIRTY
         ]
     );
-    assert_eq!(fake.seen[0].i[0], 0x12);
-    assert_eq!(fake.seen[1].i[0], 0, "hidden");
+    assert_eq!(fake.seen[0].f[3], 606.0);
     let (_, fake) = with(&[(EE_SCREENS_SETSX_MINIMAP, 1)], |x| {
         sets(x, EE_SCREENS_SETS_OP_VIEW, [1, 0, 0], &mut [1, 0, 0, 0], &mut [0.0; 4])
     });
     let ops = fake.ops();
     assert_eq!(
-        ops[..8],
-        [
-            EE_SCREENS_SETSX_CONTROL_BY_ID,
-            EE_SCREENS_SETSX_GAME_VIEW_RECT,
-            EE_SCREENS_SETSX_SET_DISPLAY,
-            EE_SCREENS_SETSX_HIDE_UI_VIEWS,
-            EE_SCREENS_SETSX_SET_GAME_VIEW,
-            EE_SCREENS_SETSX_CONTROL_BY_ID,
-            EE_SCREENS_SETSX_SET_CHECKED,
-            EE_SCREENS_SETSX_GROUP_ENABLE
-        ]
+        ops[..3],
+        [EE_SCREENS_SETSX_GAME_VIEW_RECT, EE_SCREENS_SETSX_SET_GAME_VIEW, EE_SCREENS_SETSX_GROUP_ENABLE]
     );
     assert!(ops.contains(&EE_SCREENS_SETSX_MINIMAP_REFRESH));
-    assert_eq!(fake.seen[2].i[0], 1, "shown");
-    assert_eq!(fake.seen[7].i[0], 14);
+    assert_eq!(fake.seen[1].f[3], 447.0);
+    assert_eq!(fake.seen[2].i[0], 14);
 }
 
 #[test]

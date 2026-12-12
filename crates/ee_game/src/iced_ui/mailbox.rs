@@ -267,7 +267,7 @@ pub(super) struct Mailbox {
     pub(super) updated_modal_dialog: Option<modal_dialog::Snapshot>,
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_modal_dialog: Option<modal_dialog::Snapshot>,
-    /// from the graphics thread: the screens whose pictures did not load (the toolkit draws them again)
+    /// Optional screens whose assets failed to load and will use the toolkit.
     pub(super) failed: ScreenSet,
     /// from the screen: actions for the UI thread
     pub(super) outbox: Vec<ScreenAction>,

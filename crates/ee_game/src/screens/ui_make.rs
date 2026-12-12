@@ -30,7 +30,7 @@ use ee_ui::ids::UIControlType;
 use ee_ui::layout::Layout;
 use ee_ui::listobj::EeUiListKind;
 use ee_ui::lle_control::{free_box, RustControlHead};
-use ee_ui::lle_make::{init_head, init_lbstring_in_place, make_tristate, manager_bitmap, CppWideVec, RustLBString};
+use ee_ui::lle_make::{init_head, init_lbstring_in_place, manager_bitmap, CppWideVec, RustLBString};
 use ee_ui::managerobj::{ee_ui_manager_new, EeUiManagerCall, ManagerRef};
 use ee_ui::rect::UiRect;
 use ee_ui::sliderobj::{ee_ui_slider_new, EeUiSlider};
@@ -60,7 +60,7 @@ use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_D
 use crate::screens::command_units_calls::ffi::ee_screens_cu_construct;
 use crate::screens::editor_shells::{
     BUTTON as SH_BUTTON, CHECK as SH_CHECK, COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO,
-    EE_SCREENS_SHELL_TRISTATE, LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
+    LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::game_cpp::EeScreensShimText;
@@ -834,8 +834,8 @@ unsafe fn finish_shell(head: *mut RustControlHead, shell: *mut RustShellData, ba
     }
 }
 
-/// Replaces `ee_screenscpp_shell_new` (EEUIFScenarioEditor.cpp): allocates any of the 8 `EEUIShell*`
-/// control classes or the 3 toolkit controls (`TRISTATE`, `COMBO`, `LIST`) directly in Rust.
+/// Replaces `ee_screenscpp_shell_new` (EEUIFScenarioEditor.cpp): allocates `EEUIShell*`
+/// control classes or toolkit combo boxes and lists directly in Rust.
 ///
 /// # Safety
 /// `m` holds valid pointers for `base`; `lines` points to `line_count` live `UWideString`s (or is null).
@@ -1047,12 +1047,6 @@ pub(crate) unsafe fn make_shell(
                 );
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
-            }
-            EE_SCREENS_SHELL_TRISTATE => {
-                let text = CppUWideString { rec: ee_uwstring_new_text(text_cstr) };
-                let ctl = make_tristate(m.id, core::ptr::from_ref(&text).cast(), font, rect, form, m.index, m.border);
-                ee_uwstring_delete(text.rec);
-                ctl
             }
             EE_SCREENS_SHELL_COMBO => {
                 let vec = CppWideVec::from_raw(lines, line_count as usize);

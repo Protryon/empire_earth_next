@@ -31,10 +31,6 @@ fn the_toolkit_shells() {
     );
     let mut f = Fake::default();
     assert_eq!(run(&mut f, EE_SCREENS_SH_FILE_FIND_LINE, 0x99, 0, [0.0; 4]).0, Some(-1));
-    let mut f = Fake::default();
-    run(&mut f, EE_SCREENS_SH_BUTTON_TEXT, 9, 0x70, [0.0; 4]);
-    assert!(f.calls().starts_with("shell_button_set_text(128, "));
-    assert!(f.calls().ends_with(", 112)"));
 }
 
 #[test]
@@ -175,7 +171,6 @@ fn the_rest_of_the_shells_round_9() {
     run(&mut f, EE_SCREENS_SH_SCREEN_LINE, out.as_mut_ptr() as i64, 0, [1.0, 2.0, 0.0, 0.0]);
     assert_eq!(out[5], 3.0);
     for op in [
-        EE_SCREENS_SH_CLEAR_RADIO_BITMAPS,
         EE_SCREENS_SH_EDITOR_PLAYER,
         EE_SCREENS_SH_TECH_TREE_MOVE,
         EE_SCREENS_SH_LIST_OF_COMBO_SELECTION,

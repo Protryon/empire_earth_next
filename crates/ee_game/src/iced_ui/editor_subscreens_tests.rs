@@ -124,7 +124,6 @@ impl FakeSubscreensHost {
         h.lists.insert(CTL_TECH_ENABLED_LIST, vec!["Clubman".into(), "Granary".into()]);
         h.selections.insert(CTL_TECH_ENABLED_LIST, 0);
         h.lists.insert(CTL_TECH_DISABLED_LIST, vec!["Catapult".into()]);
-        h.checked.insert(CTL_TECH_UNIT_TYPE_BASE);
         h.player_colors.insert(0, [0, 0, 255]);
         h.player_colors.insert(1, [255, 0, 0]);
         h
@@ -367,7 +366,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
 
     // Tech subscreen (`screens/editor_players.rs:691-733`)
     screen.update(Message::SelectSubscreen(SubscreenKind::Tech));
-    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::TriggerControl(CTL_TECH_UNIT_TYPE_BASE + 2)]);
+    assert_eq!(screen.update(Message::SelectTechType(2)), vec![Action::SelectTechFilter(TechFilter::Heroes)]);
     assert_eq!(screen.snapshot().tech_active_type, 2);
     assert_eq!(
         screen.update(Message::SelectEnabledTech(1)),
@@ -538,7 +537,7 @@ const EPOCHS: [&str; 15] = [
 ];
 
 /// The sample's Players tab with the editor's real combo lines: every epoch, the civilizations, the AI engines.
-fn players_host(page2: bool) -> FakeSubscreensHost {
+fn players_host() -> FakeSubscreensHost {
     let mut h = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
     let epochs: Vec<String> = EPOCHS.iter().map(|s| s.to_string()).collect();
     let civs: Vec<String> = ["None", "Babylonians", "Greeks", "Romans"].iter().map(|s| s.to_string()).collect();
@@ -563,10 +562,24 @@ fn players_host(page2: bool) -> FakeSubscreensHost {
     h.visible.insert(engine);
     h.lists.insert(engine, vec!["Classic".into(), "Classic Lua".into()]);
     h.selections.insert(engine, 1);
-    if page2 {
-        h.checked.insert(CTL_PLAYERS_TABS[1]);
-    }
     h
+}
+
+#[test]
+fn player_pages_dispatch_typed_selections_including_the_tech_tree() {
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut players_host()));
+    for (shown, target) in [
+        (PlayersPage::General, PlayerPage::Resources),
+        (PlayersPage::Diplomacy, PlayerPage::Players),
+        (PlayersPage::Ai, PlayerPage::Ai),
+        (PlayersPage::GameOptions, PlayerPage::Options),
+    ] {
+        assert_eq!(screen.update(Message::SelectPlayersPage(shown)), vec![Action::SelectPlayerPage(target)]);
+    }
+    assert_eq!(
+        screen.update(Message::SelectSubscreen(SubscreenKind::Tech)),
+        vec![Action::SelectPlayerPage(PlayerPage::Tech)]
+    );
 }
 
 struct PlayersPageHost(FakeSubscreensHost, usize);
@@ -605,7 +618,7 @@ impl EditorSubscreensHost for PlayersPageHost {
 }
 
 fn players_screen(page: usize) -> EditorSubscreensScreen {
-    let mut host = PlayersPageHost(players_host(page == 1), page);
+    let mut host = PlayersPageHost(players_host(), page);
     EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host))
 }
 
@@ -873,7 +886,7 @@ const PLAYER2: u32 = CTL_PLAYERS_ROW_BASE + CTL_PLAYERS_ROW_STRIDE;
 
 /// The Players tab on `page` with the AI rows shown (player 2 a computer), sliders and the options page's grid.
 fn live_players_host(page: usize) -> PlayersPageHost {
-    let mut h = players_host(page == 1);
+    let mut h = players_host();
     for k in 0..8 {
         h.visible.insert(PLAYER2 + ROW_AI_FIRST + k);
     }
@@ -966,7 +979,7 @@ fn checks_sliders_and_buttons_reach_the_toolkit_controls() {
         screen.update(Message::SliderRelease { control: slider, x: 680, y: 160 }),
         vec![Action::SliderReleaseAt { control: slider, x: 680, y: 160 }]
     );
-    assert_eq!(screen.update(Message::SetAllPlayers), vec![Action::TriggerControl(CTL_PLAYERS_SET_ALL)]);
+    assert_eq!(screen.update(Message::SetAllPlayers), vec![Action::SetAllPlayers]);
     let color = HUMAN + ROW_COLOR;
     assert_eq!(
         screen.update(Message::CycleColor { control: color, back: true }),

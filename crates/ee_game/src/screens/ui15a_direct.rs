@@ -992,6 +992,14 @@ fn se_tab(tab_index: i32) -> *mut c_void {
     }
 }
 
+pub(crate) fn copy_first_player_to_all() {
+    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
+}
+
+pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
+    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_SELECT_PAGE, page as u32, 0);
+}
+
 fn se_player_call(what: u32, a: u32, b: u32) {
     let tab = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
     // SAFETY: live player tab
@@ -1018,22 +1026,16 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
         use crate::screens::editor_form_ffi;
         use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
         use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
-        use crate::screens::editor_players_ffi::{
-            EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SELECT_PAGE,
-            EE_SCREENS_SEPL_SET_PLAYER_COUNT,
-        };
+        use crate::screens::editor_players_ffi::{EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SET_PLAYER_COUNT};
         use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_COPY_FIRST_TO_ALL, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION,
-            EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH,
-            EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
+            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
-        use crate::screens::shells_editor::{
-            EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_PLAYER_PAGE, EE_SCREENS_SH_SET_PLAYER_COUNT,
-        };
+        use crate::screens::shells_editor::{EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_SET_PLAYER_COUNT};
         use crate::screens::shells_paint::{
             EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
             EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
@@ -1053,10 +1055,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_SELECTION_INDEX => {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::Selection, 0, 0).unwrap_or(0) as u32 as i64
-            }
-            EE_SCREENS_SH_PLAYER_PAGE => {
-                se_player_call(EE_SCREENS_SEPL_SELECT_PAGE, a as u32, 0);
-                0
             }
             EE_SCREENS_SH_FILL_TECH_LISTS => {
                 se_player_call(EE_SCREENS_SEPL_FILL_TECH_LISTS, 0, 0);
@@ -1162,10 +1160,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
                         0,
                     );
                 }
-                0
-            }
-            EE_SCREENS_SH_COPY_FIRST_TO_ALL => {
-                se_player_call(EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
                 0
             }
             _ => return None,
@@ -2280,21 +2274,8 @@ pub(crate) fn mf_population_limit() -> i64 {
     ) as i32 as i64
 }
 
-pub(crate) fn mf_label_player_color(call: usize, control: i64, player: i64) {
-    let ctl = direct::control(fc(call).o.mForm, control as u32);
-    let txt_cpp = direct::label_call(ctl, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize;
-    if txt_cpp == 0 {
-        return;
-    }
-    let col = crate::gamecpp::pcolor(player as usize);
-    // SAFETY: live `GEText` (sole member `*mut EeGeText`)
-    unsafe {
-        let t = *(txt_cpp as *const *mut ee_render::ge::smallobj::EeGeText);
-        let c = ee_render::ge::smallobj::ee_ge_text_color(t, true);
-        *c = col[0];
-        *c.add(1) = col[1];
-        *c.add(2) = col[2];
-    }
+pub(crate) fn mf_label_player_color(_call: usize, control: i64, player: i64) {
+    crate::iced_ui::hud_model::record_label_color(control as u32, crate::gamecpp::pcolor(player as usize));
 }
 
 /// Formats `sprintf(out, fmt, name, time)` for wonder victory countdown (`%s`, `%u`/`%lu`/`%d`/`%ld`, `%%`).
@@ -2656,17 +2637,17 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize) {
 }
 
 pub(crate) fn mg_box_bind(group: usize, slot: u32, control: u32) {
+    if crate::iced_ui::hud_model::status_label(control) {
+        return;
+    }
     let h = mg_head(group);
     let ctl = direct::control(h.m_owner, control as u32);
     // SAFETY: `EEUIFMGStatusBox` derives solely from `EeScreensStatusBoxFields`
     let b = unsafe { &mut *(h.m_status_box as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields) };
     match slot {
         0 => b.mC8C = ctl,
-        1 => b.mC94 = ctl,
-        2 => b.mC90 = ctl,
         3 => b.mC84 = ctl,
         4 => b.mC88 = ctl,
-        5 => b.mC98 = ctl,
         6 => b.mCAC = ctl,
         7 => b.mCA8 = ctl,
         _ => {}
@@ -2676,14 +2657,13 @@ pub(crate) fn mg_box_bind(group: usize, slot: u32, control: u32) {
 pub(crate) fn mg_box_pair(group: usize, index: u32) {
     let h = mg_head(group);
     let icon = direct::control(h.m_owner, (index + 0x45) as u32);
-    let label = direct::control(h.m_owner, (index + 0x20) as u32);
     // SAFETY: live status box record
     unsafe {
         crate::screens::main_form_fields::ee_screens_status_box_set_controls(
             h.m_status_box.cast(),
             index as i32 as i64,
             icon,
-            label,
+            core::ptr::null_mut(),
         );
     }
 }

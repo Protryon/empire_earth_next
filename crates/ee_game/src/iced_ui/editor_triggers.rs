@@ -32,7 +32,7 @@ use crate::screens::editor_ids::{
     EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
     EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
 };
-use crate::screens::editor_object::{ObjectFields, ObjectFlag, ObjectMode, ObjectNumber};
+use crate::screens::editor_object::{FilterState, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber};
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
 };
@@ -46,7 +46,7 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_CONDITION_TYPE,
     EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CHANGE_EFFECT_TYPE, EE_SCREENS_SE_CLEAR_ADD_LINE,
     EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
-    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_OBJECT_CHECK,
+    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
     EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
@@ -125,8 +125,6 @@ pub const CTL_OBJECT_NEAR_OBJECT: u32 = 0x854;
 pub const CTL_OBJECT_ATTR_MIN: u32 = 0x84d;
 pub const CTL_OBJECT_ATTR_MAX: u32 = 0x84c;
 pub const CTL_OBJECT_PARENT: u32 = 0x859;
-pub const CTL_OBJECT_AREA_CHECK: u32 = 0x846;
-pub const CTL_OBJECT_ATTR_CHECK: u32 = 0x84a;
 pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
 
 // String table IDs (`ee/EEStringIDs.h` via `editor_effects_ids.rs`, `editor_tscreen.rs`, `editor_trigger.rs`).
@@ -518,6 +516,7 @@ pub enum DetailControlKind {
     Edit,
     Combo,
     Check,
+    Filter(FilterState),
     Radio,
     Button,
     Slider,
@@ -962,6 +961,24 @@ fn append_object_fields(
             thumb: None,
         })
     };
+    for filter in ObjectFilter::ALL {
+        let (x, y, w) = match filter {
+            ObjectFilter::Area => (4.0, 616.0, 100.0),
+            ObjectFilter::Near => (4.0, 652.0, 22.0),
+            ObjectFilter::Attribute => (4.0, 688.0, 110.0),
+            ObjectFilter::VisibleBy => (404.0, 616.0, 100.0),
+            ObjectFilter::HasState => (404.0, 652.0, 100.0),
+            ObjectFilter::SelectedBy => (404.0, 688.0, 100.0),
+        };
+        let state = fields.filters[filter as usize];
+        add(
+            filter.id(),
+            K::Filter(state),
+            [x, y, x + w - 1.0, y + 19.0],
+            filter.label().map(|id| tr(host, id)).unwrap_or_default(),
+            state != FilterState::Off,
+        );
+    }
     if !on_map {
         add(
             0x844,
@@ -1497,13 +1514,13 @@ fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields) 
         },
         PropertyRow {
             id: 4,
-            label: ctl_or_str(host, CTL_OBJECT_AREA_CHECK, IDS_TAB_AREA),
-            value: PropertyValue::Toggle(host.is_checked(CTL_OBJECT_AREA_CHECK)),
+            label: tr(host, IDS_TAB_AREA),
+            value: PropertyValue::Toggle(fields.filters[ObjectFilter::Area as usize] != FilterState::Off),
         },
         PropertyRow {
             id: 5,
-            label: ctl_or_str(host, CTL_OBJECT_ATTR_CHECK, IDS_ATTRIBUTE),
-            value: PropertyValue::Toggle(host.is_checked(CTL_OBJECT_ATTR_CHECK)),
+            label: tr(host, IDS_ATTRIBUTE),
+            value: PropertyValue::Toggle(fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off),
         },
     ]
 }
@@ -1577,6 +1594,7 @@ pub enum Action {
     SetObjectMode(ObjectMode),
     SetObjectNumber(ObjectNumber, String),
     SetObjectFlag(ObjectFlag, bool),
+    CycleObjectFilter(ObjectFilter),
     CommitObjectCounts,
     SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
@@ -2031,6 +2049,16 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if let Some(filter) = ObjectFilter::from_id(control) {
+                    if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
+                        if let DetailControlKind::Filter(state) = &mut c.kind {
+                            *state = state.next();
+                            c.checked = *state != FilterState::Off;
+                            return vec![Action::CycleObjectFilter(filter)];
+                        }
+                    }
+                    return Vec::new();
+                }
                 if matches!(control, 0x844 | 0x857) {
                     if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
                         c.checked = !c.checked;
@@ -2175,8 +2203,11 @@ impl EditorTriggersScreen {
                 let control = if *clear { CTL_EFFECT_AREA_RADIO } else { CTL_EFFECT_OBJECT_RADIO };
                 vec![Action::ScenarioControlEvent { control, event: EE_SCREENS_SE_CLEAR_ADD_LINE }]
             }
-            (TriggerSubScreen::Objects, PropertyChange::Toggle(4 | 5, _)) => {
-                vec![Action::ScenarioEvent(EE_SCREENS_SE_OBJECT_CHECK)]
+            (TriggerSubScreen::Objects, PropertyChange::Toggle(4, _)) => {
+                vec![Action::CycleObjectFilter(ObjectFilter::Area)]
+            }
+            (TriggerSubScreen::Objects, PropertyChange::Toggle(5, _)) => {
+                vec![Action::CycleObjectFilter(ObjectFilter::Attribute)]
             }
             _ => Vec::new(),
         }
@@ -2805,8 +2836,9 @@ impl EditorTriggersScreen {
                         combo.into()
                     }
                 }
-                DetailControlKind::Radio | DetailControlKind::Check => {
+                DetailControlKind::Radio | DetailControlKind::Check | DetailControlKind::Filter(_) => {
                     let icon = match (dc.kind, dc.checked) {
+                        (DetailControlKind::Filter(FilterState::Negated), _) => &self.assets.chrome.controls.check_not,
                         (DetailControlKind::Radio, true) => radio_on,
                         (DetailControlKind::Radio, false) => radio_off,
                         (_, true) => chk_on,
@@ -2845,6 +2877,12 @@ impl EditorTriggersScreen {
                         })
                         .on_press(Message::ClickDetailControl(dc.id));
                     let key = match dc.id {
+                        0x846 => Some("et_obj_area"),
+                        0x848 => Some("et_obj_near"),
+                        0x84a => Some("et_obj_attribute"),
+                        0x84e => Some("et_obj_visible"),
+                        0x850 => Some("et_obj_state"),
+                        0x852 => Some("et_obj_selected"),
                         CTL_OBJECT_UNITS_RADIO => Some("et_obj_mode_map"),
                         CTL_OBJECT_SPEC_RADIO => Some("et_obj_mode_spec"),
                         CTL_TRIGGER_IS_ON => Some("et_trigger_on"),

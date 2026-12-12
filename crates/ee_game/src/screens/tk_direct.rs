@@ -129,11 +129,6 @@ pub(crate) fn upx_cost_differs(call: usize, _a: i64, _b: i64) -> i64 {
 pub(crate) fn upx_cost_set(call: usize, _a: i64, _b: i64) {
     let label = cost_label(call);
     label_set_wide(label, up_call(call).o.mOut as *const CppWide);
-    if let Some((form, index @ 32..=40)) = direct::with_fields(label, |f| (f.mForm, f.mIndex)) {
-        if direct::form_call(form, F::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
-            crate::iced_ui::hud_model::record_label(index, &label_text(label));
-        }
-    }
 }
 pub(crate) fn up_help_label_set(label: usize, call: usize) {
     label_set_wide(ui(label), &up_call(call).text);
@@ -141,9 +136,6 @@ pub(crate) fn up_help_label_set(label: usize, call: usize) {
 
 // ---- the shells' and the labels' texts
 
-pub(crate) fn shell_button_set_text(control: usize, t: EeScreensShimText, font: usize) {
-    button_text(ui(control), text(t), font);
-}
 pub(crate) fn shell_combo_append(control: usize, t: EeScreensShimText) {
     combo_append(ui(control), text(t));
 }

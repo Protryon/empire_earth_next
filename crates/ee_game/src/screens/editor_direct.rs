@@ -590,9 +590,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         EE_SCREENS_SEPL_OP_CHECKED => {
             (direct::button_call(c, EeUiButtonCall::CheckIsChecked, 0, 0).unwrap_or(0) != 0) as i32
         }
-        EE_SCREENS_SEPL_OP_RADIO_CHECKED | EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED => {
-            (direct::button_call(c, EeUiButtonCall::RadioIsChecked, 0, 0).unwrap_or(0) != 0) as i32
-        }
         EE_SCREENS_SEPL_OP_COMBO_CLEAR => {
             direct::combo_call(c, EeUiComboCall::DeleteAllEntries, 0, 0);
             0
@@ -637,11 +634,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
         EE_SCREENS_SEPL_OP_SET_LOCATION => {
             let mut g = [f[0], f[1], 0.0, 0.0];
             direct::control_virtual(c, EeUiOp::VirtSetLocation, 0, 0, &mut g);
-            0
-        }
-        EE_SCREENS_SEPL_OP_TRI_STATE => direct::button_call(c, EeUiButtonCall::TriCheckState, 0, 0).unwrap_or(0) as i32,
-        EE_SCREENS_SEPL_OP_SET_TRI_STATE => {
-            direct::button_call(c, EeUiButtonCall::TriSetCheckState, i[0] as u32 as isize, 0);
             0
         }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
@@ -925,14 +917,6 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
                 ee_ui::groupobj::EeUiEntityGroupCall::Disable
             };
             direct::group_call(g as Cpp, call, 0);
-            0
-        }
-        EE_SCREENS_SEFM_OP_FIRE => {
-            // (`kControlTriggerButtonUp` of the form's control i0, when there is one)
-            let c = direct::form_call(form, EeUiFormCall::ControlById, i[0] as u32 as isize, 0) as Cpp;
-            if !c.is_null() {
-                direct::control_call(c, EeUiControlCall::FireTrigger, 0x3f0, 0);
-            }
             0
         }
         EE_SCREENS_SEFM_OP_CAPTURED => {

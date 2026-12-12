@@ -699,7 +699,6 @@ shims! {
     fn set_locale_numeric_english() = tk_direct::set_locale_numeric_english;
     fn set_locale_ctype_c() = tk_direct::set_locale_ctype_c;
     fn query_locale() = tk_direct::query_locale;
-    fn ui_render_object_new() = gfx_direct::ui_render_object_new;
     fn gfx_push_ui_render_object() = gfx_direct::push_ui_render_object;
     fn gfx_set_flag54(flag: bool) = gfx_direct::set_flag54;
     fn gfx_post_resume() = gfx_direct::post_resume;
@@ -894,7 +893,6 @@ shims! {
     // EEUIShell.cpp's (shell_calls.rs)
     fn shell_text_fg(control: usize, which: u32, red: f32, green: f32, blue: f32) = ui15a_direct::shell_text_fg;
     fn shell_text_transparent(control: usize, which: u32) = ui15a_direct::shell_text_transparent;
-    fn shell_button_set_text(control: usize, text: EeScreensShimText, font: usize) = tk_direct::shell_button_set_text;
     fn shell_combo_append(control: usize, text: EeScreensShimText) = tk_direct::shell_combo_append;
     fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
     fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
@@ -2025,10 +2023,6 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_radio_clear_down_checked(control: usize) = obj_direct::sh_radio_clear_down_checked;
-    fn sh_radio_clear_up_checked(control: usize) = obj_direct::sh_radio_clear_up_checked;
-    fn sh_radio_clear_down_unchecked(control: usize) = obj_direct::sh_radio_clear_down_unchecked;
-    fn sh_radio_clear_up_unchecked(control: usize) = obj_direct::sh_radio_clear_up_unchecked;
     fn sh_form_list_selection(control: usize, id: i64, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_form_list_selection;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
     fn sh_tech_tree_move(a: i32, b: i32, c: i32, flag: bool) = ui15a_direct::sh_tech_tree_move;

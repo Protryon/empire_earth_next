@@ -23,6 +23,8 @@ pub(crate) struct BoxVisuals {
     pub(crate) bar_icons: BTreeMap<u32, usize>,
     /// Bar control -> bar colour code (`1` blue, `2` yellow, `3` green).
     pub(crate) bar_colors: BTreeMap<u32, u8>,
+    /// The cost label bound to an improvement button for this selection.
+    cost_labels: BTreeMap<u32, u32>,
     /// Current selection's improvement IDs, independent of the two sprite indices.
     improvements: [Option<i32>; super::hud::CTL_UPGRADE_COUNT],
     /// Improvement button (`69..=77`) -> `(normal icon, pressed icon)`.
@@ -35,7 +37,7 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
-    pub(crate) fitted_rects: BTreeMap<u32, [f32; 4]>,
+    pub(crate) label_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
@@ -86,7 +88,7 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
         EE_SCREENS_BOX_CTL_PORTRAIT => Some(CTL_PORTRAIT),
         EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
         EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
-        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(41),
+        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(CTL_ARMOR_TITLE),
         _ => crate::screens::status_box_calls::bar_control_index(slot),
     }
 }
@@ -120,6 +122,8 @@ pub(crate) enum BarWrite {
 pub(crate) enum BoxWrite {
     Reset,
     Improvement(i32),
+    CostLabel(i64),
+    Cost(String),
     Icon { pressed: bool, cell: usize },
     Bar(BarWrite),
     BarIcon(usize),
@@ -136,16 +140,17 @@ pub(crate) fn record_box(form: u32, slot: i64, write: BoxWrite) {
 /// The colour code a bar has before the status box set one (green).
 const DEFAULT_BAR_COLOR: u8 = 3;
 
-/// The status box is shared with the editor. Translate only form 11's name slots (main_group::open).
+/// The editor owns its separate status box labels. Form 11 has both unit and civilization names.
 pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
-    use super::hud::{CTL_CIV_NAME, CTL_UNIT_NAME, FORM_MAIN_GAME};
-    use crate::screens::status_box::{EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME};
-
-    match (form_id, slot) {
-        (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_NAME) => Some(CTL_UNIT_NAME),
-        (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_CIV) => Some(CTL_CIV_NAME),
-        _ => None,
+    if form_id != super::hud::FORM_MAIN_GAME {
+        return None;
     }
+    box_index(slot).filter(|&index| status_label(index))
+}
+
+pub(crate) fn status_label(index: u32) -> bool {
+    use super::hud::{CTL_ARMOR_TITLE, CTL_CIV_NAME, CTL_STAT_FIRST, CTL_UNIT_NAME};
+    matches!(index, CTL_STAT_FIRST..=CTL_ARMOR_TITLE | CTL_UNIT_NAME | CTL_CIV_NAME)
 }
 
 /// New hover starts the database delay. Changes to an already-hovered control keep its deadline.
@@ -154,15 +159,15 @@ pub(crate) fn record_help(text: &[u8], delay_ms: u32) {
     super::mailbox::mailbox(|m| m.hud.set_help(text, delay_ms, ee_base::plat_core::time::PlatTimeMilliseconds64()));
 }
 
-/// Countdowns and the clock are laid out to the width of their current text.
-pub(crate) fn record_fitted_rect(index: u32, rect: [f32; 4]) {
-    super::mailbox::mailbox(|m| m.hud.fitted_rects.insert(index, rect));
+#[cfg(not(test))]
+pub(crate) fn record_label_color(index: u32, rgb: [f32; 3]) {
+    super::mailbox::mailbox(|m| m.hud.label_colors.insert(index, rgb));
 }
 
-/// Resource counters (including the unused oil slot), population and epoch have fixed bounds.
+/// Resource counters, population, epoch and status labels have fixed bounds.
 pub(crate) fn fixed_label(index: u32) -> bool {
     use super::hud::{CTL_FOOD, CTL_POPULATION, CTL_TITLE};
-    matches!(index, CTL_FOOD..=11 | CTL_POPULATION | CTL_TITLE)
+    matches!(index, CTL_FOOD..=11 | CTL_POPULATION | CTL_TITLE) || status_label(index)
 }
 
 /// RefreshStatus compares the last rendered counter before writing. All counters start at zero.
@@ -303,6 +308,21 @@ impl HudModel {
         let Some(index) = box_index(slot) else { return };
         match write {
             BoxWrite::Reset => self.box_visuals = BoxVisuals::default(),
+            BoxWrite::CostLabel(target) => {
+                use crate::screens::status_box::{EE_SCREENS_BOX_CTL_LABEL, EE_SCREENS_BOX_CTL_LEFT_BAR};
+                if (EE_SCREENS_BOX_CTL_LABEL..EE_SCREENS_BOX_CTL_LEFT_BAR).contains(&target) {
+                    if let Some(label) = box_label_index(form, target) {
+                        self.box_visuals.cost_labels.insert(index, label);
+                    }
+                } else {
+                    self.box_visuals.cost_labels.remove(&index);
+                }
+            }
+            BoxWrite::Cost(text) => {
+                if let Some(label) = self.box_visuals.cost_labels.get(&index) {
+                    self.set_label(*label, text);
+                }
+            }
             BoxWrite::Improvement(id) => {
                 if let Some(binding) = self.improvement_slot_mut(form, slot) {
                     *binding = Some(id);

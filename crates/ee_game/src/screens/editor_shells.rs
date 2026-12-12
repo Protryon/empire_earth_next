@@ -26,7 +26,6 @@ use crate::screens::shells_editor::*;
 use crate::screens::shells_tech::EE_SCREENS_SK_TECH_LIST;
 
 /// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-pub const EE_SCREENS_SHELL_TRISTATE: u32 = 16;
 pub const EE_SCREENS_SHELL_COMBO: u32 = 17;
 pub const EE_SCREENS_SHELL_LIST: u32 = 18;
 
@@ -182,9 +181,7 @@ fn set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
         }
         EE_SCREENS_SEPX_COLOR_COMBO => sepl_color(direct::combo_ge_text(h) as isize, i[0]),
         EE_SCREENS_SEPX_COLOR_BUTTON => sepl_color(direct::button_call(h, B::Text, 0, 0).unwrap_or(0), i[0]),
-        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO | EE_SCREENS_SEPX_COLOR_TRISTATE => {
-            sepl_color(label_text(label()), i[0])
-        }
+        EE_SCREENS_SEPX_COLOR_CHECK | EE_SCREENS_SEPX_COLOR_RADIO => sepl_color(label_text(label()), i[0]),
         EE_SCREENS_SEPX_COMBO_TEXT_BG => bg(direct::combo_call(h, C::Part, 0, 0).unwrap_or(0) as Cpp),
         EE_SCREENS_SEPX_COMBO_SELECT => {
             direct::combo_call(h, C::SetCurrentSelection, i[0] as u32 as isize, 0);
@@ -268,30 +265,14 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_CHECK => toolkit(K::CheckBox, &m(0), Some(&text)),
         EE_SCREENS_SEPX_MAKE_SLIDER => toolkit(K::Slider, &m(2), None),
-        EE_SCREENS_SEPX_MAKE_UNIT_TYPE => {
-            let mut m = m(0);
-            m.flag_b = c.extra[0] != 0;
-            shell(RADIO, EE_SCREENS_SK_UNIT_TYPES, &[], &m, &text, &[])
-        }
         EE_SCREENS_SEPX_MAKE_TECH_LIST => shell(LIST, EE_SCREENS_SK_TECH_LIST, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_SELECT => shell(BUTTON, EE_SCREENS_SK_SELECT, &[font as i64], &m(3), b"", &[]),
-        EE_SCREENS_SEPX_MAKE_TAB => {
-            let mut m = m(3);
-            (m.flag_a, m.flag_b) = (true, c.extra[0] != 0);
-            shell(RADIO, EE_SCREENS_SK_TAB, &[font as i64], &m, b"", &[])
-        }
-        EE_SCREENS_SEPX_MAKE_SET_PLAYERS => {
-            let mut m = m(3);
-            m.id = 0x144;
-            shell(BUTTON, EE_SCREENS_SK_SET_PLAYERS, &[font as i64], &m, b"", &[])
-        }
         EE_SCREENS_SEPX_MAKE_COLOR => shell(BUTTON, EE_SCREENS_SK_COLOR, &[c.extra[0] as i64], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_RADIO => {
             let mut m = m(0);
             m.flag_b = c.extra[0] != 0;
             toolkit(K::RadioButton, &m, Some(&text))
         }
-        EE_SCREENS_SEPX_MAKE_TRISTATE => shell(EE_SCREENS_SHELL_TRISTATE, 0, &[], &m(0), &text, &[]),
         EE_SCREENS_SEPX_MAKE_SHELL_COMBO => shell(COMBO, i[0] as u32, &[], &table(&c), b"", &lines()),
         EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO => {
             let a = [c.number as i64, c.string as u32 as i64];
@@ -318,7 +299,6 @@ fn font_height(font: usize) -> f32 {
 /// The form's statements answered in Rust (were `ee_screenscpp_sefmx` cases): the controls it makes on the form p1
 /// (out in i0 and i1).
 pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_form::EeScreensSefmButton;
     use crate::screens::editor_ids::*;
     use crate::screens::editor_sefmx::*;
     use crate::screens::editor_tabsx::EE_SCREENS_SEELX_NEW_PAINT;
@@ -347,29 +327,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEFMX_NEW_ACTION_BUTTON => {
             let m = args(id(i[0]), form, i[1] as u32, 0, sized(f[0], f[1], 65.0, 25.0));
             shell(BUTTON, EE_SCREENS_SK_ACTION_BUTTON, &[p[0] as i64], &m, b"", &[])
-        }
-        EE_SCREENS_SEFMX_NEW_MAIN_RADIO => {
-            // SAFETY: the button's live record p2, its four cells' bits p0
-            let (b, bits) = unsafe { (*(p[2] as *const EeScreensSefmButton), *(p[0] as *const [u32; 4])) };
-            let mut t = [0i32; 4];
-            cpp(EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE, [0, form, 0], &mut t, &mut [0.0; 4]); // (editor_sefmx.rs)
-            let texture = (t[0] as u32 as u64 | (t[1] as u32 as u64) << 32) as i64;
-            let [b0, b1, b2, b3] = bits.map(|v| v as i64);
-            let a = [b.flag as u8 as i64, texture, b.tab as i64, b0, b1, b2, b3];
-            let mut m = args(b.id as u32, form, b.index as u32, 0, sized(b.rect[0], b.rect[1], 32.0, 32.0));
-            (m.font, m.flag_b) = (font!(gU531930) as isize, b.checked != 0);
-            shell(RADIO, EE_SCREENS_SK_MAIN_BUTTON, &a, &m, b"", &[])
-        }
-        EE_SCREENS_SEFMX_NEW_BUTTON => {
-            let mut m = args(id(i[0]), form, i[1] as u32, 0, *f);
-            (m.normal, m.pressed) = (p[0] as isize, p[2] as isize);
-            toolkit(K::Button, &m, None)
-        }
-        EE_SCREENS_SEFMX_NEW_HIDE_UI => {
-            let r = sized(849.0, 718.0, 20.0, 20.0);
-            let mut m = args(EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32, form, i[0] as u32, 0, r);
-            m.font = font!(gU531934) as isize;
-            toolkit(K::CheckBox, &m, Some(b""))
         }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_PAINT) => {
             let a = [p[2] as i64];

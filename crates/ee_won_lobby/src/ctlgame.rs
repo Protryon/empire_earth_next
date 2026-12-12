@@ -4,29 +4,18 @@
 //! controls deliver, made in Rust ([`new_event`]). Each answer is the C++ case's statements in
 //! order; an op that is not one, or not in the real game (a driver's world answers it with its own host), is `None`.
 
-#[cfg(test)]
 use ee_won_gui::comboobj::EeWonComboCall as CC;
-#[cfg(test)]
 use ee_won_gui::compobj::{is_real_game, EeWonCompCall as K};
-#[cfg(test)]
 use ee_won_gui::listobj::EeWonListCall as L;
-#[cfg(test)]
 use ee_won_net::ipobj::EeWonIpAddr;
 
-#[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::lobbyevt::EeWonLobbyEvtKind as EK;
-#[cfg(test)]
 use crate::lobbyids::*;
-#[cfg(test)]
 use crate::lobbytext as lt;
-#[cfg(test)]
 use crate::persistobj::EeWonPersistCall as PC;
-#[cfg(test)]
 use crate::prefsobj::EeWonPrefsText as PT;
-#[cfg(test)]
 use crate::resource::EeWonLobbyRes as R;
-#[cfg(test)]
 use crate::widgets::{self as w, kcall};
 
 /// The game's references of a Rust-made event's objects (`AddRef`, `Release`).
@@ -49,20 +38,17 @@ pub(crate) fn new_event(ty: i32, kind: EK, args: &[isize]) -> isize {
 }
 
 /// A `GUIString` argument over the text `data` (one text pointer), for a widget call taking `const GUIString*`.
-#[cfg(test)]
 fn gs(data: &isize) -> isize {
     data as *const isize as isize
 }
 
 /// `ctl->DeliverEvent(e, now)` of a new event `e` (Component's former virtual, its layers').
-#[cfg(test)]
 fn deliver(ctl: isize, e: isize, now: bool) -> isize {
     kcall(ctl, K::Deliver, e, now as isize);
     0
 }
 
 /// A held text given to `f`, then released (the C++ temporary `GUIString`).
-#[cfg(test)]
 fn with_held(t: isize, f: impl FnOnce(isize) -> Option<isize>) -> Option<isize> {
     let r = f(t);
     lt::release(t);
@@ -70,20 +56,17 @@ fn with_held(t: isize, f: impl FnOnce(isize) -> Option<isize>) -> Option<isize> 
 }
 
 /// A resource string's text (`gLobbyResources[r].mString`).
-#[cfg(test)]
 fn res(r: R) -> isize {
     lt::res(r as isize)
 }
 
 /// The EE lobby string named `name` (`EE_LOBBY_STRING(name)`), its text.
-#[cfg(test)]
 fn ee_string(name: &std::ffi::CStr) -> isize {
     // SAFETY: a NUL-terminated name of the table
     lt::of(crate::eeresource::named(name) as isize)
 }
 
 /// `LobbyFormatStringN(format, texts..)`: a new held text (`format`, `texts` texts; NULL the empty one).
-#[cfg(test)]
 fn format(f: isize, texts: &[isize]) -> isize {
     let p = |t: isize| if t == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { t };
     let f = p(f);
@@ -102,49 +85,23 @@ fn format(f: isize, texts: &[isize]) -> isize {
     lt::held(r)
 }
 
-/// The adapters' list of the dialog's fill (AdaptersGet's).
-/// `LobbyGetNetAddresses(aList, true)`: this machine's adapters, each its name and address (host order). TEST ONLY:
-/// in the test profile, `EE_TEST_FAKE_ADAPTER=<name>,<a.b.c.d>` adds one adapter after them (the UI fixture's
-/// adapter dialog shows the same rows on every run and machine; tools/harness/lan_game.py sets it for both ends).
-pub(crate) fn adapter_list() -> Vec<(Vec<u8>, u32)> {
-    #[allow(unused_mut)]
-    let mut list = ee_won_net::ipaddr::local_addresses(true);
-    #[cfg(feature = "test_profile")]
-    if let Some(fake) = std::env::var("EE_TEST_FAKE_ADAPTER").ok().as_deref().and_then(fake_adapter) {
-        list.push(fake);
-    }
-    list
-}
-
-/// `<name>,<a.b.c.d>` -> the adapter's name and host-order address.
-#[cfg(any(test, feature = "test_profile"))]
-fn fake_adapter(spec: &str) -> Option<(Vec<u8>, u32)> {
-    let (name, address) = spec.rsplit_once(',')?;
-    let ip: std::net::Ipv4Addr = address.trim().parse().ok()?;
-    Some((name.trim().as_bytes().to_vec(), u32::from(ip)))
-}
-
 /// The texts at `(const intptr_t*)c` (`n` of them).
-#[cfg(test)]
 fn texts_at(c: isize, n: usize) -> Vec<isize> {
     // SAFETY: the op's array of `n` texts
     (0..n).map(|i| unsafe { *(c as *const isize).add(i) }).collect()
 }
 
 /// A narrow text's new held `GUIString` data (`GUIString(std::string)`).
-#[cfg(test)]
 fn narrow_held(b: &[u8]) -> isize {
     lt::held(lt::narrow_new(b.as_ptr() as isize, b.len()))
 }
 
 /// The input box `input`'s text (`GetText()`: its real text's data).
-#[cfg(test)]
 fn input_text(input: isize) -> Option<isize> {
     Some(lt::of(w::input(input)?.real_text_ptr() as isize))
 }
 
 /// A text's units as a `std::wstring`'s bytes (`wchar_t` each).
-#[cfg(test)]
 fn wide_bytes(data: isize) -> Vec<u8> {
     let u = lt::units(data);
     if ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR == 2 {
@@ -155,13 +112,11 @@ fn wide_bytes(data: isize) -> Vec<u8> {
 }
 
 /// `(std::string)GUIString(data)`.
-#[cfg(test)]
 fn narrow_bytes(data: isize) -> Vec<u8> {
     ee_won_core::guistring::narrow(&lt::units(data), ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)
 }
 
 /// `*(SmartPtr<T>*)(obj + at) = p`: the new pointer referenced, then the old one released.
-#[cfg(test)]
 fn assign_ref(obj: isize, at: usize, p: isize) {
     let slot = (obj as usize + at) as *mut isize;
     // SAFETY: the caller's live object, a SmartPtr member at `at`
@@ -180,7 +135,6 @@ fn assign_ref(obj: isize, at: usize, p: isize) {
 }
 
 /// An address value's text (`GetHostString(true)`), a held narrow text; the value freed when `own`.
-#[cfg(test)]
 fn addr_text(a: *mut EeWonIpAddr, own: bool, with_port: bool) -> isize {
     // SAFETY: a live address
     let r = unsafe { &*a };
@@ -193,7 +147,6 @@ fn addr_text(a: *mut EeWonIpAddr, own: bool, with_port: bool) -> isize {
 }
 
 /// The browser's Rust record and its call.
-#[cfg(test)]
 fn browser(
     b: isize,
     call: ee_won_gui::browserobj::EeWonBrowserCall,
@@ -207,7 +160,6 @@ fn browser(
 }
 
 /// `((BrowserComponent*)b)->Go(text)`.
-#[cfg(test)]
 fn browser_go(b: isize, data: isize) -> isize {
     // SAFETY: a live text (or NULL: the empty one)
     let (p, n) = if data == 0 {
@@ -219,13 +171,11 @@ fn browser_go(b: isize, data: isize) -> isize {
 }
 
 /// `ComponentConfig::GetResourceFile(path)`'s bytes.
-#[cfg(test)]
 fn resource_file(path: &str) -> Vec<u8> {
     crate::lobby_data::resource_file(path.as_bytes())
 }
 
 /// The controls' host cases answered in Rust in the game (`ctl` the C++ control, 0 for a row's op).
-#[cfg(test)]
 pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     if !is_real_game() {
         return None;
@@ -577,7 +527,6 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
 }
 
 /// `TextArea`'s Rust area call (its registered object).
-#[cfg(test)]
 fn text_call(area: isize, call: ee_won_gui::textobj::EeWonTextCall, x: isize) -> Option<isize> {
     let t = ee_won_gui::registry::lookup::<ee_won_gui::textobj::EeWonText>(area)?;
     Some(t.call(call, x, 0, 0))
@@ -588,17 +537,4 @@ thread_local! {
     static FMT: std::cell::RefCell<([isize; 3], [isize; 3])> = const { std::cell::RefCell::new(([0; 3], [0; 3])) };
     /// The account event being filled (`sEELobbyEvent`, a `SmartPtr<LobbyEvent>`).
     static HELD_EVENT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-mod fake_adapter_tests {
-    #[test]
-    fn a_fake_adapter_is_a_name_and_a_dotted_address() {
-        assert_eq!(
-            super::fake_adapter("Fixture Adapter,10.11.12.13"),
-            Some((b"Fixture Adapter".to_vec(), 0x0a0b_0c0d))
-        );
-        assert_eq!(super::fake_adapter("no address"), None);
-        assert_eq!(super::fake_adapter("x,300.1.1.1"), None);
-    }
 }

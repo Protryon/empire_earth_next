@@ -11,7 +11,7 @@
 
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::*;
-use crate::screens::scenario_editor::{EE_SCREENS_SE_OBJECT_CHECK, EE_SCREENS_SE_OBJECT_UNIT_SELECT};
+use crate::screens::scenario_editor::EE_SCREENS_SE_OBJECT_UNIT_SELECT;
 use core::cell::RefCell;
 
 // ---- the object screen's host ops (`ee_screenscpp_seob`)
@@ -200,9 +200,88 @@ pub enum ObjectMode {
     Specification,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FilterState {
+    #[default]
+    Off,
+    On,
+    Negated,
+}
+
+impl FilterState {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::On,
+            Self::On => Self::Negated,
+            Self::Negated => Self::Off,
+        }
+    }
+
+    fn from_field(value: i32) -> Self {
+        match value {
+            1 => Self::On,
+            2 => Self::Negated,
+            _ => Self::Off,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectFilter {
+    Area,
+    Near,
+    Attribute,
+    VisibleBy,
+    HasState,
+    SelectedBy,
+}
+
+impl ObjectFilter {
+    pub const ALL: [Self; 6] =
+        [Self::Area, Self::Near, Self::Attribute, Self::VisibleBy, Self::HasState, Self::SelectedBy];
+
+    pub fn id(self) -> u32 {
+        match self {
+            Self::Area => EE_SCREENS_SEOB_AREA_CHECK,
+            Self::Near => EE_SCREENS_SEOB_NEAR_CHECK,
+            Self::Attribute => EE_SCREENS_SEOB_ATTRIBUTE_CHECK,
+            Self::VisibleBy => EE_SCREENS_SEOB_VISIBLE_BY_CHECK,
+            Self::HasState => EE_SCREENS_SEOB_HAS_STATE_CHECK,
+            Self::SelectedBy => EE_SCREENS_SEOB_SELECTED_BY_CHECK,
+        }
+    }
+
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|filter| filter.id() == id)
+    }
+
+    pub fn label(self) -> Option<u32> {
+        Some(match self {
+            Self::Area => IDS_IN_AREA,
+            Self::Near => return None,
+            Self::Attribute => IDS_HAS_ATTRIBUTE,
+            Self::VisibleBy => IDS_VISIBLE_BY,
+            Self::HasState => IDS_HAS_STATE,
+            Self::SelectedBy => IDS_SELECTED_BY,
+        })
+    }
+
+    fn field(self) -> i32 {
+        match self {
+            Self::Area => EE_SCREENS_SEOB_F_IN_AREA_CHECK,
+            Self::Near => EE_SCREENS_SEOB_F_NEAR_CHECK,
+            Self::Attribute => EE_SCREENS_SEOB_F_HAS_ATTRIBUTE_CHECK,
+            Self::VisibleBy => EE_SCREENS_SEOB_F_VISIBLE_BY_CHECK,
+            Self::HasState => EE_SCREENS_SEOB_F_HAS_STATE_CHECK,
+            Self::SelectedBy => EE_SCREENS_SEOB_F_SELECTED_BY_CHECK,
+        }
+    }
+}
+
 /// Both count and attribute ranges use five-digit numeric edits. Keep the empty state until store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFields {
+    pub filters: [FilterState; 6],
     pub counts: ObjectRange,
     pub attributes: ObjectRange,
     pub dynamic: bool,
@@ -282,18 +361,12 @@ pub struct Object {
     pub type_combo: usize,
     pub parent_combo: usize,
     pub unit_list: usize,
-    pub area_check: usize,
     pub area_combo: usize,
-    pub near_check: usize,
     pub near_mode: usize,
     pub near_object: usize,
-    pub attribute_check: usize,
     pub attribute_combo: usize,
-    pub visible_by_check: usize,
     pub player_bc: usize,
-    pub has_state_check: usize,
     pub action_combo: usize,
-    pub selected_by_check: usize,
     pub player_cc: usize,
     /// the unit sets listed after the unit groups (their indexes in the unit set manager)
     pub unit_sets: Vec<i32>,
@@ -315,27 +388,8 @@ fn combo(kind: i32, id: u32, x: f32, y: f32, w: f32, lines: i32, border: i32, di
         .extra([kind, lines, border, dirty as i32])
 }
 
-/// A tri-state check box (20 pixels high); `yellow`: its text yellow over the yellow texts' background.
-fn tri_state(id: u32, string: u32, x: f32, y: f32, w: f32, yellow: bool) -> EeScreensSeplCtl {
-    let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_TRISTATE, id, x, y, w, 20.0).group(GROUP);
-    let c = if string != 0 { c.string(string) } else { c };
-    if yellow {
-        c.flags(EE_SCREENS_SEPL_FG).bg(YELLOW_BG)
-    } else {
-        c
-    }
-}
-
 pub(crate) fn screen_event<H: SeplHost + ?Sized>(h: &mut H, control: usize, code: u32, on: i32) {
     call(h, EE_SCREENS_SEPL_OP_SCREEN_EVENT, [control, 0, 0], [code as i32, on, 0, 0]);
-}
-
-fn tri<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> i32 {
-    call(h, EE_SCREENS_SEPL_OP_TRI_STATE, [control, 0, 0], [0; 4])
-}
-
-fn set_tri<H: SeplHost + ?Sized>(h: &mut H, control: usize, state: i32) {
-    call(h, EE_SCREENS_SEPL_OP_SET_TRI_STATE, [control, 0, 0], [state, 0, 0, 0]);
 }
 
 fn line_count<H: SeplHost + ?Sized>(h: &mut H, combo: usize) -> u32 {
@@ -427,48 +481,28 @@ impl Object {
             .group(GROUP);
         o.unit_list = m.make(c);
         screen_event(m.h, o.unit_list, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SEPL_ON_SELECTION);
-        // the filters
-        const BOTH: i32 = EE_SCREENS_SEPL_ON_CHECKED | EE_SCREENS_SEPL_ON_UNCHECKED;
-        o.area_check = m.make(tri_state(EE_SCREENS_SEOB_AREA_CHECK, IDS_IN_AREA, 4.0, 616.0, 100.0, true));
-        screen_event(m.h, o.area_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
+        // The filter checkboxes occupy logical slots between their associated combos.
+        m.index += 1;
         let c = combo(EE_SCREENS_SEPL_COMBO_SCENARIO, 0x847, 114.0, 616.0, 270.0, NO, 2, true);
         o.area_combo = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, SCREEN_AREA, SCREEN_OBJECT));
-        o.near_check = m.make(tri_state(EE_SCREENS_SEOB_NEAR_CHECK, 0, 4.0, 652.0, 22.0, false));
-        screen_event(m.h, o.near_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
-        let x = rect(m.h, o.near_check)[2] + 2.0;
+        m.index += 1;
+        let x = 27.0;
         let c =
             combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, x, 652.0, 80.0, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, false);
         o.near_mode = m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST, 3));
         o.near_object = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x849, 114.0, 652.0, 270.0, NO, 2, true));
-        o.attribute_check =
-            m.make(tri_state(EE_SCREENS_SEOB_ATTRIBUTE_CHECK, IDS_HAS_ATTRIBUTE, 4.0, 688.0, 110.0, true));
-        screen_event(m.h, o.attribute_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
-        let r = rect(m.h, o.attribute_check);
-        let c = combo(
-            EE_SCREENS_SEPL_COMBO_PLAIN,
-            0x84b,
-            4.0,
-            r[3] + 1.0,
-            225.0,
-            EE_SCREENS_SEPL_COMBO_LINES_STRINGS,
-            2,
-            true,
-        );
+        m.index += 1;
+        let c =
+            combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x84b, 4.0, 708.0, 225.0, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, true);
         o.attribute_combo =
             m.make(c.text(EE_SCREENS_SEPL_TEXT_NONE, EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST, ATTRIBUTES));
         // Attribute range, percent flag and their captions.
         m.index += 6;
-        o.visible_by_check =
-            m.make(tri_state(EE_SCREENS_SEOB_VISIBLE_BY_CHECK, IDS_VISIBLE_BY, 404.0, 616.0, 100.0, true));
-        screen_event(m.h, o.visible_by_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
+        m.index += 1;
         o.player_bc = m.make(combo(P, 0x84f, 508.0, 616.0, 150.0, NO, 2, true));
-        o.has_state_check =
-            m.make(tri_state(EE_SCREENS_SEOB_HAS_STATE_CHECK, IDS_HAS_STATE, 404.0, 652.0, 100.0, true));
-        screen_event(m.h, o.has_state_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
+        m.index += 1;
         o.action_combo = m.make(combo(EE_SCREENS_SEPL_COMBO_PLAIN, 0x851, 508.0, 652.0, 150.0, NO, 2, true));
-        o.selected_by_check =
-            m.make(tri_state(EE_SCREENS_SEOB_SELECTED_BY_CHECK, IDS_SELECTED_BY, 404.0, 688.0, 100.0, true));
-        screen_event(m.h, o.selected_by_check, EE_SCREENS_SE_OBJECT_CHECK, BOTH);
+        m.index += 1;
         o.player_cc = m.make(combo(P, 0x853, 508.0, 688.0, 150.0, NO, 2, true));
         *index = m.index;
         o.set_mode(ObjectMode::Map);
@@ -485,16 +519,10 @@ impl Object {
             self.group_combo,
             self.type_combo,
             self.unit_list,
-            self.area_check,
             self.area_combo,
-            self.near_check,
-            self.attribute_check,
             self.attribute_combo,
-            self.visible_by_check,
             self.player_bc,
-            self.has_state_check,
             self.action_combo,
-            self.selected_by_check,
             self.player_cc,
             self.near_mode,
             self.select_units,
@@ -529,24 +557,24 @@ impl Object {
         }
     }
 
-    /// `CheckChanged`: the controls of the filter check box `id` shown while it is on or "not" (`state` != 0).
-    pub fn check_changed<H: SeplHost + ?Sized>(&self, h: &mut H, id: u32, state: i32) {
-        let shown = state != 0;
-        let controls: &[usize] = match id {
-            EE_SCREENS_SEOB_AREA_CHECK => &[self.area_combo],
-            EE_SCREENS_SEOB_NEAR_CHECK => &[self.near_object],
-            EE_SCREENS_SEOB_ATTRIBUTE_CHECK => &[self.attribute_combo],
-            EE_SCREENS_SEOB_VISIBLE_BY_CHECK => &[self.player_bc],
-            EE_SCREENS_SEOB_HAS_STATE_CHECK => &[self.action_combo],
-            EE_SCREENS_SEOB_SELECTED_BY_CHECK => &[self.player_cc],
-            _ => &[],
+    fn set_filter<H: SeplHost + ?Sized>(&self, h: &mut H, filter: ObjectFilter, state: FilterState) {
+        self.model.lock().object_fields.filters[filter as usize] = state;
+        let target = match filter {
+            ObjectFilter::Area => self.area_combo,
+            ObjectFilter::Near => self.near_object,
+            ObjectFilter::Attribute => self.attribute_combo,
+            ObjectFilter::VisibleBy => self.player_bc,
+            ObjectFilter::HasState => self.action_combo,
+            ObjectFilter::SelectedBy => self.player_cc,
         };
-        for &c in controls {
-            display(h, c, shown);
-        }
+        display(h, target, state != FilterState::Off);
     }
 
-    /// `ClearUnitList`: the picked units' list emptied.
+    pub fn cycle_filter<H: SeplHost + ?Sized>(&self, h: &mut H, filter: ObjectFilter) {
+        let next = self.model.lock().object_fields.filters[filter as usize].next();
+        self.set_filter(h, filter, next);
+    }
+
     pub fn clear_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
         if self.unit_list != 0 {
             call(h, EE_SCREENS_SEPL_OP_LIST_CLEAR, [self.unit_list, 0, 0], [0; 4]);
@@ -569,7 +597,7 @@ impl Object {
 
     /// `Activate`: the player combos' counts and flags, the areas, the class list (the first time), the actions.
     pub fn activate<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.area_check, 0, 0], [0; 4]);
+        let players = call(h, EE_SCREENS_SEOB_OP_PLAYER_COUNT, [self.select_units, 0, 0], [0; 4]);
         call(h, EE_SCREENS_SEOB_OP_TRIGGER_TEXT, [0; 3], [0; 4]);
         for (combo, flags) in [(self.player_bc, 0xc6), (self.player_cc, 0x82), (self.player, 0xe7)] {
             player_combo(h, combo, EE_SCREENS_SEOB_PC_COUNT, players);
@@ -625,9 +653,9 @@ impl Object {
         obj_set(h, e, EE_SCREENS_SEOB_F_CLASS, class as i32);
         let v = selection_of(h, self.parent_combo);
         obj_set(h, e, EE_SCREENS_SEOB_F_PARENT, v as i32);
-        for (c, f) in self.checks() {
-            let v = tri(h, c);
-            obj_set(h, e, f, v);
+        let filters = self.model.lock().object_fields.filters;
+        for filter in ObjectFilter::ALL {
+            obj_set(h, e, filter.field(), filters[filter as usize] as i32);
         }
         let area = selection_of(h, self.area_combo);
         if area != NONE {
@@ -658,18 +686,6 @@ impl Object {
         obj_set(h, e, EE_SCREENS_SEOB_F_SELECTED_BY, v);
     }
 
-    /// The six filter check boxes with their fields.
-    fn checks(&self) -> [(usize, i32); 6] {
-        [
-            (self.area_check, EE_SCREENS_SEOB_F_IN_AREA_CHECK),
-            (self.near_check, EE_SCREENS_SEOB_F_NEAR_CHECK),
-            (self.attribute_check, EE_SCREENS_SEOB_F_HAS_ATTRIBUTE_CHECK),
-            (self.visible_by_check, EE_SCREENS_SEOB_F_VISIBLE_BY_CHECK),
-            (self.has_state_check, EE_SCREENS_SEOB_F_HAS_STATE_CHECK),
-            (self.selected_by_check, EE_SCREENS_SEOB_F_SELECTED_BY_CHECK),
-        ]
-    }
-
     /// `Load`: the object lists, then the controls from the scenario object of the entry `selection` (a value past
     /// its list selects the first line), the picked units selected in the editor, the name regenerated.
     pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32, mode_changed: impl FnOnce(ObjectMode)) {
@@ -688,9 +704,9 @@ impl Object {
         if self.model.lock().object_mode != mode {
             mode_changed(mode);
         }
-        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.area_check, 0, 0], [0; 4]);
+        call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.select_units, 0, 0], [0; 4]);
         self.unit_ids.borrow_mut().clear();
-        call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.area_check, 0, 0], [e as i32, 0, 0, 0]);
+        call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.select_units, 0, 0], [e as i32, 0, 0, 0]);
         let min = obj_get(h, e, EE_SCREENS_SEOB_F_MIN);
         let max = obj_get(h, e, EE_SCREENS_SEOB_F_MAX);
         let value = obj_get(h, e, EE_SCREENS_SEOB_F_DYNAMIC) != 0;
@@ -718,9 +734,9 @@ impl Object {
         if let Some(t) = found {
             set_selection(h, self.type_combo, t as u32);
         }
-        for (c, f) in self.checks() {
-            let v = obj_get(h, e, f);
-            set_tri(h, c, v);
+        for filter in ObjectFilter::ALL {
+            let value = obj_get(h, e, filter.field());
+            self.set_filter(h, filter, FilterState::from_field(value));
         }
         for (combo, field) in [
             (self.area_combo, EE_SCREENS_SEOB_F_AREA),
@@ -857,13 +873,12 @@ fn selection_of<H: SeplHost + ?Sized>(h: &mut H, combo: usize) -> u32 {
 const SCREEN_OBJECT: i32 = 3;
 const SCREEN_AREA: u32 = 4;
 
-/// `Refresh`, `Show`, `Hide`, `CheckChanged(a: id, b: state)`, `ClearUnitList`, `Deactivate`, a list operation
+/// `Refresh`, `Show`, `Hide`, `ClearUnitList`, `Deactivate`, a list operation
 /// (`a`: `EE_SCREENS_SEOB_SM_*`, `b`: the selection), `Activate`, `Store(a)`, `Load(a)`, `UpdateSelection(a)`,
 /// `GetIsSelectOnMap` (answered), the mode set (`a`), the picked units' ids cleared.
 pub const EE_SCREENS_SEOB_REFRESH: u32 = 1;
 pub const EE_SCREENS_SEOB_SHOW: u32 = 2;
 pub const EE_SCREENS_SEOB_HIDE: u32 = 3;
-pub const EE_SCREENS_SEOB_CHECK_CHANGED: u32 = 4;
 pub const EE_SCREENS_SEOB_CLEAR_UNIT_LIST: u32 = 5;
 pub const EE_SCREENS_SEOB_DEACTIVATE: u32 = 6;
 pub const EE_SCREENS_SEOB_LIST_OP: u32 = 7;
@@ -874,6 +889,7 @@ pub const EE_SCREENS_SEOB_UPDATE_SELECTION: u32 = 11;
 pub const EE_SCREENS_SEOB_IS_SELECT_ON_MAP: u32 = 12;
 pub const EE_SCREENS_SEOB_SET_SELECT_ON_MAP: u32 = 13;
 pub const EE_SCREENS_SEOB_CLEAR_UNIT_IDS: u32 = 14;
+pub const EE_SCREENS_SEOB_CYCLE_FILTER: u32 = 15;
 
 #[cfg(test)]
 mod tests {
@@ -887,7 +903,6 @@ mod tests {
     struct Rec {
         made: Vec<EeScreensSeplCtl>,
         mode: HashMap<usize, i32>,
-        state: HashMap<usize, i32>,
         sel: HashMap<usize, u32>,
         lines: HashMap<usize, u32>,
         fields: HashMap<(i32, i32), i32>,
@@ -920,11 +935,6 @@ mod tests {
                 }
                 EE_SCREENS_SEPL_OP_SET_DISPLAY => {
                     self.mode.insert(p[0], i[0]);
-                    0
-                }
-                EE_SCREENS_SEPL_OP_TRI_STATE => *self.state.get(&p[0]).unwrap_or(&0),
-                EE_SCREENS_SEPL_OP_SET_TRI_STATE => {
-                    self.state.insert(p[0], i[0]);
                     0
                 }
                 EE_SCREENS_SEPL_OP_SET_SELECTION => {
@@ -988,7 +998,10 @@ mod tests {
     fn the_screen_makes_its_controls_in_the_originals_order() {
         let (h, o, index) = made();
         // Preserve the logical slots of the mode controls and labels.
-        let retired = [228, 229, 230, 231, 232, 233, 234, 235, 237, 239, 241, 243, 252, 253, 254, 255, 256, 257];
+        let retired = [
+            228, 229, 230, 231, 232, 233, 234, 235, 237, 239, 241, 243, 245, 247, 250, 252, 253, 254, 255, 256, 257,
+            258, 260, 262,
+        ];
         assert_eq!(index, 264);
         assert_eq!(
             h.made.iter().map(|c| c.index).collect::<Vec<_>>(),
@@ -1009,7 +1022,7 @@ mod tests {
     }
 
     #[test]
-    fn refresh_shows_one_mode_and_check_changed_its_filter() {
+    fn refresh_shows_one_mode_and_nonzero_filters_reveal_their_controls() {
         let (mut h, o, _) = made();
         o.set_mode(ObjectMode::Specification);
         o.refresh(&mut h);
@@ -1017,15 +1030,37 @@ mod tests {
             assert_eq!(h.mode[&c], EE_SCREENS_SEPL_SHOWN);
         }
         assert_eq!(h.mode[&o.unit_list], EE_SCREENS_SEPL_HIDDEN);
-        o.check_changed(&mut h, EE_SCREENS_SEOB_ATTRIBUTE_CHECK, 2);
+        o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Negated);
         assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_SHOWN);
         assert_eq!(h.mode.get(&o.player_bc), None);
-        o.check_changed(&mut h, EE_SCREENS_SEOB_ATTRIBUTE_CHECK, 0);
+        o.set_filter(&mut h, ObjectFilter::Attribute, FilterState::Off);
         assert_eq!(h.mode[&o.attribute_combo], EE_SCREENS_SEPL_HIDDEN);
-        o.check_changed(&mut h, EE_SCREENS_SEOB_SELECTED_BY_CHECK, 1);
+        o.set_filter(&mut h, ObjectFilter::SelectedBy, FilterState::On);
         assert_eq!(h.mode[&o.player_cc], EE_SCREENS_SEPL_SHOWN);
         o.hide(&mut h);
         assert_eq!(h.mode[&o.player], EE_SCREENS_SEPL_HIDDEN);
+    }
+
+    #[test]
+    fn every_filter_cycles_on_negated_off_and_toggles_its_companion() {
+        let (mut h, o, _) = made();
+        for (filter, child) in ObjectFilter::ALL.into_iter().zip([
+            o.area_combo,
+            o.near_object,
+            o.attribute_combo,
+            o.player_bc,
+            o.action_combo,
+            o.player_cc,
+        ]) {
+            for state in [FilterState::On, FilterState::Negated, FilterState::Off] {
+                o.cycle_filter(&mut h, filter);
+                assert_eq!(o.model.lock().object_fields.filters[filter as usize], state);
+                assert_eq!(
+                    h.mode[&child],
+                    if state == FilterState::Off { EE_SCREENS_SEPL_HIDDEN } else { EE_SCREENS_SEPL_SHOWN }
+                );
+            }
+        }
     }
 
     #[test]
@@ -1072,8 +1107,8 @@ mod tests {
         h.sel.insert(o.group_combo, EE_SCREENS_SEOB_FAMILIES + 1);
         h.sel.insert(o.type_combo, 2);
         h.sel.insert(o.parent_combo, 1);
-        h.state.insert(o.area_check, 1);
-        h.state.insert(o.near_check, 2);
+        o.set_filter(&mut h, ObjectFilter::Area, FilterState::On);
+        o.set_filter(&mut h, ObjectFilter::Near, FilterState::Negated);
         // no area selected: the area check cleared; a near object: kept
         h.sel.insert(o.near_object, 0);
         o.store(&mut h, 4);
@@ -1115,7 +1150,7 @@ mod tests {
         assert_eq!(h.sel[&o.area_combo], 0);
         assert_eq!(h.sel[&o.parent_combo], 2);
         assert_eq!(h.sel.get(&o.near_object), None);
-        assert_eq!(h.state[&o.has_state_check], 2);
+        assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::HasState as usize], FilterState::Negated);
         assert!(!o.is_select_on_map());
         // an unknown set: any family
         h.fields.insert((2, EE_SCREENS_SEOB_F_FAMILY), 2 + EE_SCREENS_SEOB_FAMILIES as i32);
@@ -1168,11 +1203,11 @@ mod tests {
         h.log.clear();
         o.destroy(&mut h);
         let deleted: Vec<usize> = h.log.iter().filter(|l| l.0 == EE_SCREENS_SEPL_OP_DELETE).map(|l| l.1[0]).collect();
-        assert_eq!(deleted.len(), 19);
+        assert_eq!(deleted.len(), 13);
         let mut sorted = deleted.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 19);
+        assert_eq!(sorted.len(), 13);
         assert_eq!(h.log.last().unwrap().0, EE_SCREENS_SEOB_OP_RELEASE);
     }
 }

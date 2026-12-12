@@ -105,6 +105,20 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_filter(word: &str) -> Option<crate::screens::editor_object::ObjectFilter> {
+    use crate::screens::editor_object::ObjectFilter;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(245) => Some(ObjectFilter::Area),
+        Some(247) => Some(ObjectFilter::Near),
+        Some(250) => Some(ObjectFilter::Attribute),
+        Some(258) => Some(ObjectFilter::VisibleBy),
+        Some(260) => Some(ObjectFilter::HasState),
+        Some(262) => Some(ObjectFilter::SelectedBy),
+        Some(_) => None,
+        None => ObjectFilter::from_id(strtoul_0(word)),
+    }
+}
+
 fn object_flag(word: &str) -> Option<crate::screens::editor_object::ObjectFlag> {
     use crate::screens::editor_object::ObjectFlag;
     match (word, strtoul_0(word)) {
@@ -349,7 +363,8 @@ pub fn step(w: &[String]) -> Step {
     let w1 = w.get(1).map_or("", |s| s.as_str());
     let code: Code = match c {
         "tab" => Box::new(|_: &mut Vec<String>| {
-            x::shell_op(x::slot(19 + l(1) as u32), crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT, 0, 0);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::select_tab(l(1) as u32);
         }),
         "blank" => Box::new(|_: &mut Vec<String>| {
             #[cfg(not(test))]
@@ -583,6 +598,10 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if x::toolbar_row(w1) == Some(crate::screens::editor_form::ToolbarRow::HideUi) {
+                    crate::screens::editor_form_ffi::show_panels(l(2) != 0);
+                    return;
+                }
                 if let Some(flag) = object_flag(w1) {
                     crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                         flag.set(&mut m.object_fields, l(2) != 0)
@@ -618,9 +637,8 @@ pub fn step(w: &[String]) -> Step {
             out.push(format!("  view {} hidden={}", rect_text(r), (x::slot(52) != 0) as i32));
         }),
         "click" => Box::new(|_: &mut Vec<String>| {
-            // click quicksave
-            let button = x::slot(31); // kSlotQuickSaveButton
-            x::process_event(x::trigger_event(button, x::TRIGGER_BUTTON_UP), button);
+            #[cfg(not(test))]
+            crate::screens::editor_form_ffi::quick_file(true);
         }),
         "editorsave" => Box::new(|out: &mut Vec<String>| {
             // the editor's own quick save file (EEQuickSave + the scenario extension)
@@ -781,6 +799,13 @@ pub fn step(w: &[String]) -> Step {
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
             if c == "radio" {
+                #[cfg(not(test))]
+                if let Some(crate::screens::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
+                    if x::editor_snapshot().current_tab != tab {
+                        crate::screens::editor_form_ffi::select_tab(tab as u32);
+                    }
+                    return;
+                }
                 if let Some(mode) = object_radio(w1) {
                     x::select_object_mode(mode);
                     return;
@@ -813,6 +838,12 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(filter)) = (c, x::tech_filter(w1)) {
+                return x::select_tech_filter(filter);
+            }
+            if let ("radio", Some(page)) = (c, x::player_page(w1)) {
+                return x::select_player_page(page);
+            }
             if let ("radio", Some(filter)) = (c, x::unit_filter(w1)) {
                 return x::select_unit_filter(filter);
             }
@@ -859,7 +890,33 @@ pub fn step(w: &[String]) -> Step {
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
+            let headings = x::editor_snapshot().player_headings;
             for word in &w[1..] {
+                if x::set_all_players(word) || x::player_page(word).is_some() || x::tech_filter(word).is_some() {
+                    out.push(format!("  {word} mode=1"));
+                    continue;
+                }
+                let heading = match word.strip_prefix('%') {
+                    Some(slot) => headings.at(strtoul_0(slot)),
+                    None => headings.by_id(strtoul_0(word)),
+                };
+                if let Some(heading) = heading {
+                    out.push(format!(
+                        "  {word} mode={} '{}'",
+                        u8::from(heading.shown),
+                        d::editor_string(heading.string)
+                    ));
+                    continue;
+                }
+                if let Some(row) = x::toolbar_row(word) {
+                    out.push(format!("  {word} mode={}", u8::from(row.visible(&x::editor_snapshot()))));
+                    continue;
+                }
+                if let Some(filter) = object_filter(word) {
+                    let state = x::editor_snapshot().object_fields.filters[filter as usize];
+                    out.push(format!("  {word} mode=1 state={}", state as u32));
+                    continue;
+                }
                 if let Some(row) = x::terrain_row(word) {
                     use crate::screens::editor_terrain::TerrainRow;
                     let mut line =
@@ -908,10 +965,6 @@ pub fn step(w: &[String]) -> Step {
                         String::new()
                     };
                     s += &format!(" '{first}'");
-                }
-                if kind == 12 {
-                    // kControlTypeTriStateCheckBox
-                    s += &format!(" state={}", h(O::TriStateCheckState, control, &[]) as u32);
                 }
                 out.push(s);
             }
@@ -1060,6 +1113,19 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(filter) = x::tech_filter(w1) {
+                return x::select_tech_filter(filter);
+            }
+            if x::set_all_players(w1) {
+                return x::copy_first_player_to_all();
+            }
+            if let Some(page) = x::player_page(w1) {
+                return x::select_player_page(page);
+            }
+            #[cfg(not(test))]
+            if let Some(filter) = object_filter(w1) {
+                return crate::screens::editor_tabsx::cycle_object_filter(x::editor(), filter);
+            }
             if let Some(filter) = x::unit_filter(w1) {
                 return x::select_unit_filter(filter);
             }
@@ -1328,6 +1394,8 @@ mod tests {
         assert_eq!(object_radio("0x835"), Some(ObjectMode::Specification));
         assert_eq!(object_radio("228"), None);
         assert_eq!(object_radio("%230"), None);
+        assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
+        assert_eq!(object_filter("0x84a"), object_filter("%250"));
         assert_eq!(object_number("%253"), object_number("0x84a"));
         assert_eq!(object_flag("%234"), Some(crate::screens::editor_object::ObjectFlag::Dynamic));
     }
