@@ -4,29 +4,30 @@ use crate::input::bindings::EntityHandle;
 use crate::input::hotkey::HotKeyEvent::JustPressed;
 
 #[test]
-fn system_keyboard_and_mouse_through_the_c_abi() {
+fn system_keyboard_and_mouse_entities() {
     let _guard = test_system();
     ee_input_system_init();
     let k = keyboard_create(None, 0);
     let m = ee_input_mouse_create();
     assert_eq!(keyboard_lock().as_ref().map(|kb| kb.kind(0xe1)), Some(KeyKind::Extended(0x2a, 0x36)));
-    let mut shift: *const EeInputEntity = ptr::null();
-    let mut none: *const EeInputEntity = &KEY_ENTITIES[0];
-    unsafe {
-        assert_eq!(ee_input_keyboard_entity(k, 0xe1, &mut shift), ERROR_OK);
-        assert_eq!(ee_input_keyboard_entity(k, 0, &mut none), ERROR_OK);
-        assert!(none.is_null());
-        assert_eq!(ee_input_keyboard_entity(k, 300, &mut none), ERROR_BEYOND_END);
-    }
-    assert_eq!(entity_name(keyboard_lock().as_ref(), shift.addr()).unwrap(), b"SHIFT key (left) and SHIFT key (right)");
+    let (shift, status) = keyboard_entity(!k.is_null(), 0xe1);
+    assert_eq!(status, ERROR_OK);
+    let shift = EntityHandle(ptr::from_ref(shift.unwrap()).addr());
+    let (none, status) = keyboard_entity(true, 0);
+    assert_eq!(status, ERROR_OK);
+    assert!(none.is_none());
+    let (none, status) = keyboard_entity(true, 300);
+    assert_eq!(status, ERROR_BEYOND_END);
+    assert!(none.is_none());
+    assert_eq!(entity_name(keyboard_lock().as_ref(), shift.0).unwrap(), b"SHIFT key (left) and SHIFT key (right)");
     ee_input_keyboard_resume(k, 0);
     ee_input_handle_event(super::super::event::KEY_DOWN, 0x36, 0, 0, 0, 0.0);
     ee_input_keyboard_refresh(k, 10);
-    assert!(EntityHandle(shift.addr()).test(JustPressed) && ee_input_entity_value(shift) == 1);
+    assert!(shift.test(JustPressed) && shift.value() == 1);
     assert_eq!(ee_input_keyboard_modifiers(k), 1);
     assert!(ee_input_keyboard_should_update(k));
     // a NULL entity reads as released
-    assert!(!EntityHandle(0).test(JustPressed) && ee_input_entity_value(ptr::null()) == 0);
+    assert!(!EntityHandle(0).test(JustPressed) && EntityHandle(0).value() == 0);
 
     let (left, status) = mouse_entity(!m.is_null(), 3);
     assert_eq!(status, ERROR_OK);
@@ -42,7 +43,7 @@ fn system_keyboard_and_mouse_through_the_c_abi() {
     ee_input_keyboard_suspend(k);
     ee_input_keyboard_destroy(k);
     ee_input_system_shutdown();
-    assert_eq!(ee_input_entity_value(shift), 0);
+    assert_eq!(shift.value(), 0);
 }
 
 #[test]

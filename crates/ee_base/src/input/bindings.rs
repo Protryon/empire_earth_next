@@ -104,8 +104,17 @@ pub fn fetch_tab_key() {
     write().slots[UiKey::Tab as usize] = ffi::binding(ScanCode(0x0f)).0;
 }
 
+const SHIFT: ScanCode = ScanCode(crate::lle_enums::ISKeyCode::kKeyShift as u32);
+
 pub fn fetch_shift_key() {
-    write().slots[UiKey::Shift as usize] = ffi::binding(ScanCode(0xe1)).0;
+    write().slots[UiKey::Shift as usize] = ffi::binding(SHIFT).0;
+}
+
+/// Physics queries the live keyboard independently of any form bindings.
+/// A missing keyboard or failed lookup must not end the player's Shift mode.
+pub fn shift_key_up() -> bool {
+    let (handle, result) = ffi::binding(SHIFT);
+    result == super::devices::ERROR_OK && EntityHandle(handle).value() == 0
 }
 
 /// The manager's initial left, right and wheel lookup. An absent device can be retried.
