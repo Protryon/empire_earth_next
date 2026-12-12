@@ -12,10 +12,9 @@ use crate::gameprv::{
     self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_broadcast_event,
     ee_won_lobby_broadcast_lobby_event, ee_won_lobby_dispatch_event, ee_won_lobby_exit, ee_won_lobby_game_screen_type,
     ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_open_rust_popup,
-    ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root, ee_won_lobby_root_window,
-    ee_won_lobby_send_event_to, ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen,
-    ee_won_lobby_show_lan_screen, ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen,
-    ee_won_lobby_staging_bytes, show_lobby_error,
+    ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root, ee_won_lobby_send_event_to,
+    ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen,
+    ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
@@ -43,7 +42,6 @@ use ee_won_core::text::WonText;
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
-use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
 use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmField};
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
@@ -608,10 +606,8 @@ pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b
             rc(false, p);
             0
         }
-        O::RootWindow => ee_won_lobby_root_window() as isize,
-        O::KeyMod => {
-            gamewin::parts(a).map_or(0, |p| p.win.call(EeWonWinCall::GetField, EeWonWinField::KeyMod as isize, 0))
-        }
+        #[cfg(test)]
+        O::RootWindow | O::KeyMod => 0,
         O::UserTOUNewer => {
             let u = a as *const crate::persistobj::EeWonPersistUser;
             // SAFETY: `u` is a live `EeWonPersistUser*`
@@ -680,14 +676,7 @@ pub(crate) fn game_routing_host(
     use EeWonRouteLogicOp as O;
     match op {
         O::Killed => isize::from(ee_won_logicshell_made_killed(obj)),
-        O::LastInputTick => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            if wm != 0 {
-                gamewin::made::call(wm, EeWonWmCall::GetField, EeWonWmField::LastInputTick as isize, 0) as u32 as isize
-            } else {
-                0
-            }
-        }
+        O::LastInputTick => crate::lobbyqueue::last_input() as isize,
         O::BroadcastLobby => {
             ee_won_lobby_broadcast_lobby_event(a as i32, true);
             0
