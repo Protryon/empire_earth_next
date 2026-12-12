@@ -695,10 +695,7 @@ def lclick(g, form, x, y, what, settle=1.5):
 
 
 def pclick(g, form, x, y, what, settle=1.5):
-    """A person's left click at the form's logical pixel (x, y). The window's events reach the top iced screen
-    first, so where the screen draws a widget under the point (its probed rectangle; the smallest of those there)
-    the click is that widget's (iclick); elsewhere, or with no iced screen, it is the toolkit's hit test (lclick: the
-    fixture's input reaches the toolkit only, under any iced screen)."""
+    """Click the smallest interactive widget at the editor's logical pixel (x, y)."""
     # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
     # from the state after moving the pointer. The help label is transparent to a real click.
     seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
@@ -711,8 +708,7 @@ def pclick(g, form, x, y, what, settle=1.5):
         if left <= x < left + width and top <= y < top + height:
             under.append((width * height, i, w['key']))
     if not under:
-        lclick(g, form, x, y, what, settle)
-        return
+        raise RuntimeError(f'{what}: no editor widget at {int(x)},{int(y)} on form {form}')
     _, index, key = min(under)
     seq = fixture_driver._command(g, f'iclick {form} {index}', ('iced-clicked',), f'{what} ({key})', 30)
     g.wait(lambda s: s['command'] >= seq, what, 30)
@@ -772,12 +768,9 @@ def editor_players(g, results, form):
     game view and, on a wide window, the strip right of the original's 1024 columns (else both keep the picture under
     them: the map, the loading screen), and the closed list's pixels are drawn over again (else the list stays)."""
     w, h = fixture_driver.window_state(g)['window'] or (1024, 768)
-    iced_editor = bool(g.state()['iced'])
     pclick(g, form, 236, h - 18, 'the players tab')
-    if iced_editor:   # the iced tab's first frame (its Scenfull tiles load on its first open)
-        start = time.monotonic()
-        iced_listing(g, form, True, settle=30, keys=('esub_players_general',))
-        g.note(f'UI the iced players tab drawn after {time.monotonic() - start:.1f} s more')
+    # The Players tab loads its Scenfull tiles on first open.
+    widget(g, form, 'esub_players_general', 'the Players tab')
     players = milestone(g, results, 'editor-players', form, differ='editor')
     editor = (g.out / 'editor.bmp').read_bytes()
     checks = {}
@@ -851,7 +844,7 @@ def editor_players_controls(g, results, form):
     _, win_h = g.state().get('window') or (1024, 768)
     s = win_h / 768
     pclick(g, form, int(375 * s), int(12 * s), 'the AI Settings page')
-    iced_listing(g, form, bool(g.state()['iced']), settle=10, keys=('esub_players_ai_check',))
+    widget(g, form, 'esub_players_ai_check', 'the AI page')
     before = checked_boxes(g.raw())
     frame0 = fixture_driver.capture_frame(g, 'editor-players-ai-before')
     pclick(g, form, int(192 * s), int(84 * s), 'the Active box')
@@ -894,10 +887,9 @@ def editor_diplomacy_help(g, results, form):
     if n < 50:
         raise RuntimeError(f'the options page: the clicked pair drew no sprite ({n} of {of} pixels changed)')
     checks = dict(sprite=f'{n}/{of}')
-    if g.state()['iced']:
-        if not any(w['key'] == 'editor_help_label' for w in g.state()['iced'].values()):
-            raise RuntimeError('the options page: no help label after resting on the diplomacy pair')
-        checks['help'] = 'shown'
+    if not any(w['key'] == 'editor_help_label' for w in g.state()['iced'].values()):
+        raise RuntimeError('the options page: no help label after resting on the diplomacy pair')
+    checks['help'] = 'shown'
     # the options page's check boxes reach the toolkit's (one more checked box, then one less)
     for name, x, y in EDITOR_OPTIONS_EDITS:
         before = checked_boxes(g.raw())
@@ -955,8 +947,6 @@ def editor_map_mode(g, results, form):
             time.sleep(0.25)
             n = combos()
         return n
-    if not g.state()['iced']:
-        return
     _, win_h = g.state().get('window') or (1024, 768)
     s = win_h / 768
     blank = combos()
@@ -1074,13 +1064,6 @@ def editor(g, a, summary):
     summary['result'] = 'PASS'
 
 
-# Each model-only screen must list its named buttons. The HUD can still use the game form's events.
-ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign', 34: 'custom_campaign',
-               33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save', 4: 'load_save',
-               20: 'scenario_picker', 23: 'splash', 26: 'random_map', 11: 'hud', 28: 'pause_menu', 29: 'chat_log',
-               18: 'chat_input', 27: 'diplomacy', 3: 'save_game', 25: 'post_game', 9: 'game_tools',
-               7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor',
-               MESSAGE_BOX: 'modal_dialog'}
 PLAY_CAMPAIGN, SP_LOAD, IN_GAME_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
     8, 13, 4, 20, 34, 33, 35, 19, 23
 PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE, CIV_LOAD = \
@@ -1152,17 +1135,6 @@ def iced_check_tick(pt, due, per_ct):
     return max(pt, due + 2 * per_ct)
 
 
-# Only these shared screens still have a toolkit fallback. Keep in sync with app/settings.rs.
-ICED_SWITCHES = ('editor_subscreens', 'editor_triggers')
-
-
-# These screens always draw through iced. The HUD and editor retain world input forms.
-MODEL_BACKED = ('hud', 'scenario_editor', 'main_menu', 'game_tools', 'single_player', 'campaign', 'custom_campaign', 'campaign_scenario',
-                'scenario_intro', 'civ_choice', 'civ_builder', 'random_map', 'settings', 'chat_log', 'pause_menu',
-                'chat_input', 'debug_sound', 'diplomacy', 'campaign_editor', 'load_save', 'scenario_picker', 'save_game', 'splash', 'post_game',
-                'modal_dialog', 'lan_lobby', 'won_internet', 'won_dialogs', 'won_staging')
-
-
 def iced_count(raw, name):
     """The fixture's `<name> <n>` line (iced_pumps, iced_drawn): n, or None without the line."""
     for line in raw.splitlines():
@@ -1202,38 +1174,13 @@ def wait_iced_help(g, what, timeout=30):
     g.wait(lambda s: 'iced_help 1' in g.raw(), what, timeout)
 
 
-def iced_switches(a):
-    """The ui_iced switches on in the run: every switch (the game's default), less those it pins off
-    (--config ui_iced.<screen>=false); the last pin of a switch wins, as in the config file. A model-backed screen's
-    is always on."""
-    on = set(ICED_SWITCHES)
-    for c in a.config:
-        c = c.replace(' ', '')
-        if not c.startswith('ui_iced.') or '=' not in c:
-            continue
-        key, value = c.split('=', 1)
-        key = key.split('.', 1)[1]
-        if key not in ICED_SWITCHES:
-            continue
-        if value.lower() in ('true', '1', 'yes'):
-            on.add(key)
-        else:
-            on.discard(key)
-    on.update(MODEL_BACKED)
-    return on
-
-
-def iced_listing(g, form, wanted, settle=60.0, keys=None):
-    """The top form's iced widgets once its screen has drawn ({index: {key, rect}}; empty for a toolkit form).
-    When `keys` is given and `wanted` is true, waits up to `settle` s for one of `keys` to appear so a stale listing
-    from the previous form on the frame of a transition does not cause a spurious miss. The wait ends at the listing:
-    iced takes the toolkit's new form on the UI thread's next pump, which a loaded machine can hold back for over
-    10 s (the pause menu opened again in a gate run: no pump within the fixture's 2 s, no listing within 10 s)."""
+def iced_listing(g, form, keys, settle=60.0):
+    """Wait for a named probe on the expected form, including across delayed screen transitions."""
     st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
-    end = time.monotonic() + (settle if wanted else 0.5)
+    end = time.monotonic() + settle
     while True:
         listing = st['iced'] if st['form'] == form and st.get('iced_top_form') in (None, form) else {}
-        if time.monotonic() >= end or (listing and (not keys or any(w['key'] in keys for w in listing.values()))):
+        if time.monotonic() >= end or any(w['key'] in keys for w in listing.values()):
             return listing
         time.sleep(0.2)
         st = g.state()
@@ -1241,9 +1188,10 @@ def iced_listing(g, form, wanted, settle=60.0, keys=None):
 
 def widget(g, form, key, what):
     """Wait for a named button on the expected form, including after a screen transition."""
-    listing = iced_listing(g, form, True, keys=(key,))
+    wanted = (key,) if isinstance(key, str) else key
+    listing = iced_listing(g, form, wanted)
     for i, w in listing.items():
-        if w['key'] == key:
+        if w['key'] in wanted:
             return i, listing
     keys = sorted({w['key'] for w in listing.values()})
     raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
@@ -1253,9 +1201,10 @@ def click_widget(g, coverage, form, key, what, timeout=60):
     i, listing = widget(g, form, key, what)
     seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
     if coverage is not None:
-        seen = coverage.setdefault(str(form), dict(switch=ICED_SWITCH[form], iced=True, keys=[], clicked=[]))
+        screen = 'editor' if form in EDITOR_FORMS else str(form)
+        seen = coverage.setdefault(screen, dict(iced=True, keys=[], clicked=[]))
         seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
-        seen['clicked'].append(key)
+        seen['clicked'].append(listing[i]['key'])
     return seq
 
 
@@ -1279,10 +1228,7 @@ def multiplayer_hover(rect, window):
 
 
 def editor_pointer_back(g, form, what, at=None):
-    """After an iclick on an iced editor screen (which forwards its pointer to the toolkit form, as a person's mouse
-    moves it): the toolkit's mouse back where the toolkit run's pointer is, `at` (the point its lclick used) or the
-    fixture's pointer, so its mouse-over and help label are the toolkit run's (the frozen references' run A moved no
-    pointer for a scripted tab or a screen event)."""
+    """Restore the pointer used in the frozen capture so the same hover and help text appear."""
     at = at or getattr(g, 'pointer_at', None)
     if at is None:
         return
@@ -1290,132 +1236,56 @@ def editor_pointer_back(g, form, what, at=None):
     g.wait(lambda s: s['command'] >= seq, f'{what}: the pointer back', 30)
 
 
-def editor_tab(g, a, coverage, form, tab, keys, what):
-    """An editor tab: its iced tab button (one of `keys`: the main shell's, the sub-dialogs') when the editor's screen
-    lists one, else the scripted editor's `tab N` (editorstep)."""
-    wanted = bool(iced_switches(a) & {'scenario_editor', 'editor_subscreens', 'editor_triggers'})
-    listing = iced_listing(g, form, wanted, keys=keys)
-    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
-                                              clicked=[]))
-    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
-    match = [(i, w['key']) for i, w in listing.items() if w['key'] in keys]
-    if match:
-        seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq and s.get('editor_tab') == tab, what, 30)
-        if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
-        seen['clicked'].append(match[0][1])
-        g.note(f'UI {what}: iclick {match[0][1]}')
-        editor_pointer_back(g, form, what)
-    else:
-        editor_step(g, form, f'tab {tab}')
-        g.wait(lambda s: s.get('editor_tab') == tab, what, 30)
+def editor_tab(g, coverage, form, tab, keys, what):
+    """The shell and the sub-dialog can expose different keys for the same tab."""
+    seq = click_widget(g, coverage, form, keys, what, 30)
+    g.wait(lambda s: s['command'] >= seq and s.get('editor_tab') == tab, what, 30)
+    editor_pointer_back(g, form, what)
     time.sleep(2)
 
 
-def editor_trigger_sub(g, a, coverage, form, sub_idx, key, what):
-    """A trigger-editor sub-tab (`Trigger`/`Condition`/`Effect`/`Object`/`Area`): clicks its iced sub-tab button when
-    `editor_triggers` is active, else runs `editorstep trigger N`."""
-    wanted = bool(iced_switches(a) & {'editor_triggers'})
-    listing = iced_listing(g, form, wanted, keys=(key,))
-    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
-                                              clicked=[]))
-    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
-    match = [(i, w['key']) for i, w in listing.items() if w['key'] == key]
-    if match:
-        seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq and s.get('editor_trigger_sub') == sub_idx, what, 30)
-        if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
-        seen['clicked'].append(match[0][1])
-        g.note(f'UI {what}: iclick {match[0][1]}')
-        editor_pointer_back(g, form, what)
-    else:
-        editor_step(g, form, f'trigger {sub_idx}')
-        g.wait(lambda s: s.get('editor_trigger_sub') == sub_idx, what, 30)
+def editor_trigger_sub(g, coverage, form, sub_idx, key, what):
+    seq = click_widget(g, coverage, form, key, what, 30)
+    g.wait(lambda s: s['command'] >= seq and s.get('editor_trigger_sub') == sub_idx, what, 30)
+    editor_pointer_back(g, form, what)
     time.sleep(1.5)
 
 
-def editor_trigger_new_entry(g, a, coverage, form, what):
-    """Create a live entry on the active trigger sub-tab so the detail workbench (conditions/effects/objects/areas) renders."""
-    wanted = bool(iced_switches(a) & {'editor_triggers'})
-    listing = iced_listing(g, form, wanted, keys=('et_btn_new',))
-    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
-                                              clicked=[]))
-    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
-    match = [(i, w['key']) for i, w in listing.items() if w['key'] == 'et_btn_new']
-    if match:
-        seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq, what, 30)
-        if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
-        seen['clicked'].append(match[0][1])
-        g.note(f'UI {what}: iclick {match[0][1]}')
-        editor_pointer_back(g, form, what)
-    else:
-        editor_step(g, form, 'newentry')
+def editor_trigger_new_entry(g, coverage, form, what):
+    """Create a live entry on the active trigger sub-tab so its detail workbench renders."""
+    seq = click_widget(g, coverage, form, 'et_btn_new', what, 30)
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    editor_pointer_back(g, form, what)
     time.sleep(1.0)
 
 
-def editor_players_page(g, a, coverage, form, page_idx, key, what):
-    """Switch to one of the 5 Players sub-pages (0=Page1, 1=Page2, 2=AI, 3=Tech, 4=Options/Diplomacy)."""
-    wanted = bool(iced_switches(a) & {'editor_subscreens'})
-    listing = iced_listing(g, form, wanted, keys=(key,))
-    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
-                                              clicked=[]))
-    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
-    match = [(i, w['key']) for i, w in listing.items() if w['key'] == key]
-    if match:
-        seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq, what, 30)
-        if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
-        seen['clicked'].append(match[0][1])
-        g.note(f'UI {what}: iclick {match[0][1]}')
-        editor_pointer_back(g, form, what, (75 + page_idx * 151, 12))
-    else:
-        # Top 5 EESETab buttons: x = 0, 151, 302, 453, 604; w = 150, h = 25 (screens/editor_players.rs:678-688).
-        lclick(g, form, 75 + page_idx * 151, 12, what, settle=0.5)
+def editor_players_page(g, coverage, form, page_idx, key, what):
+    seq = click_widget(g, coverage, form, key, what, 30)
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    editor_pointer_back(g, form, what, (75 + page_idx * 151, 12))
     time.sleep(1.5)
 
 
-def editor_toggle_hide_ui(g, a, coverage, form, what):
-    """Toggle the Scenario Editor Hide UI checkbox (849, 718, 20x20) on the Triggers tab."""
-    wanted = bool(iced_switches(a) & {'editor_triggers', 'scenario_editor'})
-    listing = iced_listing(g, form, wanted, keys=('et_chk_hide_ui', 'se_chk_hide_ui'))
-    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
-                                              clicked=[]))
-    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
-    match = [(i, w['key']) for i, w in listing.items() if w['key'] in ('et_chk_hide_ui', 'se_chk_hide_ui')]
-    if match:
-        seq = g.command(f'iclick {form} {match[0][0]}')
-        g.wait(lambda s: s['command'] >= seq, what, 30)
-        if g.verdict(seq) not in (None, 'iced-clicked'):
-            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
-        seen['clicked'].append(match[0][1])
-        g.note(f'UI {what}: iclick {match[0][1]}')
-    else:
-        # Click left side of Hide UI checkbox (849..869, 718..738) strictly left of the minimap (x >= 854.16).
-        lclick(g, form, 851, 728, what, settle=0.5)
+def editor_toggle_hide_ui(g, coverage, form, what):
+    """Toggle Hide UI and check both the game view and the panels on the Triggers tab."""
+    seq = click_widget(g, coverage, form, ('et_chk_hide_ui', 'se_chk_hide_ui'), what, 30)
+    g.wait(lambda s: s['command'] >= seq, what, 30)
     time.sleep(1.5)
-    # the live round trip: the toolkit's game view hidden (606 high) or shown (447), and the iced triggers screen
-    # drawing only its box when hidden, its panels again when shown
     hide = what.endswith(' on')
     view = ' '.join(editor_step(g, form, 'view'))
     if f'hidden={int(hide)}' not in view:
-        raise RuntimeError(f"{what}: the toolkit editor's view says {view!r}")
-    if wanted and iced_switches(a) & {'editor_triggers'}:
-        keys = {w['key'] for w in g.state()['iced'].values()}
-        panels = any(k.startswith('et_') and k != 'et_chk_hide_ui' for k in keys)
-        if 'et_chk_hide_ui' not in keys or panels == hide:
-            raise RuntimeError(f'{what}: the iced triggers screen draws {sorted(keys)} (panels expected {not hide})')
-    g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
+        raise RuntimeError(f"{what}: the editor view says {view!r}")
+    keys = {w['key'] for w in g.state()['iced'].values()}
+    panels = any(k.startswith('et_') and k != 'et_chk_hide_ui' for k in keys)
+    if 'et_chk_hide_ui' not in keys or panels == hide:
+        raise RuntimeError(f'{what}: the iced triggers screen draws {sorted(keys)} (panels expected {not hide})')
+    g.note(f'UI {what}: editor view {view} agrees with the visible panels')
     if hide:
         # The world draws the pointer while the panels are hidden. Restore the window center from
         # the original run so a previous Players hover cannot leave it over the terrain.
         width, height = g.state().get('window') or (1024, 768)
         editor_pointer_back(g, form, what, (width // 2, height // 2))
-    elif match:   # the panels shown again: the pointer where the toolkit run's clicks left it, on the box
+    else:   # Once the panels return, restore the original pointer position on the checkbox.
         editor_pointer_back(g, form, what, (851, 728))
 
 
@@ -1454,27 +1324,27 @@ def combo_open_view(raw):
 
 
 def editor_combo_view(raw):
-    """The editor's epoch list still supports the toolkit subscreen."""
+    """Confirm the epoch control is present before interpreting the popup state."""
     keys = iced_keys(raw)
-    if keys:
-        return 'combo_open' if 'combo_popup' in keys else 'combo_closed'
-    return 'combo_open' if any(line.split()[:1] == ['comboopen'] for line in raw.splitlines()) else 'combo_closed'
+    if 'esub_players_end_epoch' not in keys:
+        return 'none'
+    return 'combo_open' if 'combo_popup' in keys else 'combo_closed'
 
 
 CHAT_RADIO_KEYS = {'ally', 'all', 'enemy', 'custom'}   # the iced chat input's recipient radios (chat_input.rs)
 
 
 def chat_input_view(raw):
-    """'chat_input:observer' when the chat input was opened as an observer's (the fixture's line: the
-    observer answer yes and none of its four recipient radios shown) and, when iced draws, no iced radio either;
-    'chat_input:player' with the radios; '...:iced=<keys>' when the iced screen draws other widgets."""
+    """Confirm that the chat input and its visible recipient radios match the reported observer state."""
     lines = [line.split() for line in raw.splitlines() if line.split()[:2] == ['chat_input', 'observer']]
     if not lines or len(lines[-1]) < 5:
         return 'none'
     observer, radios = lines[-1][2] == '1', int(lines[-1][4])
     view = 'chat_input:observer' if observer and radios == 0 else f'chat_input:player radios {radios}'
     keys = iced_keys(raw)
-    if keys and (keys & CHAT_RADIO_KEYS) != (set() if observer else CHAT_RADIO_KEYS):
+    if 'chat_input' not in keys:
+        return 'none'
+    if (keys & CHAT_RADIO_KEYS) != (set() if observer else CHAT_RADIO_KEYS):
         view += ':iced=' + ','.join(sorted(keys))
     return view
 
@@ -1527,8 +1397,7 @@ def wait_combo_view(g, want, what, timeout=15):
 
 
 def editor_epoch_list(g, results, form):
-    """The Players tab's End Epoch combo box opened by a click (the toolkit's list, or the iced drop-down over the
-    toolkit-drawn tab), captured, and closed by a click on the box again."""
+    """Open, capture and close the Players tab's End Epoch combo box."""
     def toggle(open_):
         _, win_h = g.state().get('window') or (1024, 768)
         s = win_h / 768
@@ -1545,7 +1414,7 @@ def editor_epoch_list(g, results, form):
 # The Players tab's edited states (P3-5b), at 1024 x 768 (the editor keeps its 1024-pixel places): the All Players
 # row's Active box and citizen percentage track on the AI page (a new scenario's player 2 is no computer, so it has
 # no AI row); the Teams Locked and Use Carbon Resource boxes on
-# the options page. Each is clicked as a person does (pclick: the iced widget, or the toolkit's control in run A).
+# the options page. Each click selects the widget under the pointer.
 EDITOR_AI_EDITS = (('the Active box', 192, 84), ) + tuple(('the citizen track', 676, 84) for _ in range(6))
 EDITOR_OPTIONS_EDITS = (('the Teams Locked box', 680, 224), ('the Use Carbon Resource box', 680, 299))
 # The options page's 1-2 diplomacy pair (P3-5c): blank until clicked; a click shows its sprite and, the pointer resting
@@ -1614,7 +1483,7 @@ def iced_tour(g, a, summary):
     form = st['form']
     time.sleep(5)   # the editor's own posted work (its tabs' loads)
     ms('editor', form)
-    editor_tab(g, a, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
+    editor_tab(g, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
     ms('editor-players-tab', form, differ='editor')
     editor_epoch_list(g, results, form)
     prev_pl = 'editor-players-tab'
@@ -1622,7 +1491,7 @@ def iced_tour(g, a, summary):
                                 ('editor-players-ai', 2, 'esub_players_ai'),
                                 ('editor-tech-tab', 3, 'esub_tab_tech'),
                                 ('editor-players-options', 4, 'esub_players_options')):
-        editor_players_page(g, a, cov, form, page_idx, key, name)
+        editor_players_page(g, cov, form, page_idx, key, name)
         ms(name, form, differ=prev_pl)
         prev_pl = name
         edits = {2: EDITOR_AI_EDITS, 4: EDITOR_OPTIONS_EDITS}.get(page_idx)
@@ -1635,29 +1504,29 @@ def iced_tour(g, a, summary):
                    'the 1-2 diplomacy pair', settle=2.5)
             ms('editor-players-options-pair', form, differ=f'{name}-edited')
             editor_players_edits(g, form, (), 'editor-players-options-pair')
-    editor_tab(g, a, cov, form, 6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')
+    editor_tab(g, cov, form, 6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')
     ms('editor-instructions-tab', form, differ=prev_pl)
-    editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
+    editor_tab(g, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
     ms('editor-triggers-tab', form, differ='editor-instructions-tab')
     prev_trig = 'editor-triggers-tab'
     for name, sub_idx, key in (('editor-triggers-conditions', 1, 'et_tab_conditions'),
                                ('editor-triggers-effects', 2, 'et_tab_effects'),
                                ('editor-triggers-objects', 3, 'et_tab_objects'),
                                ('editor-triggers-areas', 4, 'et_tab_areas')):
-        editor_trigger_sub(g, a, cov, form, sub_idx, key, name)
-        editor_trigger_new_entry(g, a, cov, form, f'{name} new entry')
+        editor_trigger_sub(g, cov, form, sub_idx, key, name)
+        editor_trigger_new_entry(g, cov, form, f'{name} new entry')
         ms(name, form, differ=prev_trig)
         prev_trig = name
-    editor_toggle_hide_ui(g, a, cov, form, 'editor-hidden-ui on')
+    editor_toggle_hide_ui(g, cov, form, 'editor-hidden-ui on')
     ms('editor-hidden-ui', form, differ=prev_trig)
-    editor_toggle_hide_ui(g, a, cov, form, 'editor-hidden-ui off')
-    editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
+    editor_toggle_hide_ui(g, cov, form, 'editor-hidden-ui off')
+    editor_tab(g, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
     ms('editor-terrain-tab', form, differ=prev_trig)
-    editor_tab(g, a, cov, form, 1, ('se_tab_elevation',), 'editor-elevation-tab')
+    editor_tab(g, cov, form, 1, ('se_tab_elevation',), 'editor-elevation-tab')
     ms('editor-elevation-tab', form, differ='editor-terrain-tab')
-    editor_tab(g, a, cov, form, 3, ('se_tab_units',), 'editor-units-tab')
+    editor_tab(g, cov, form, 3, ('se_tab_units',), 'editor-units-tab')
     ms('editor-units-tab', form, differ='editor-elevation-tab')
-    editor_tab(g, a, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
+    editor_tab(g, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
     editor_step(g, form, 'blank 40 40 3')
     time.sleep(1.5)
     ms('editor-map-tab', form, differ='editor')
@@ -2031,8 +1900,7 @@ def iced_tour(g, a, summary):
         ms(name, POST_GAME, differ=prev_pgs)
         prev_pgs = name
     press(g, cov, POST_GAME, 'exit', (SINGLE, MAIN), 'post-game closed', 120)
-    on = iced_switches(a)
-    missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
+    missing = [f for f, v in cov.items() if not v['clicked']]
     if missing:
         raise RuntimeError(f'iced screens listed but never clicked: {missing}')
     g.note(f'ICED TOUR PASS: {len(cov)} forms, {sum(len(v["clicked"]) for v in cov.values())} iced clicks')
@@ -2369,7 +2237,7 @@ def run(a):
         # The frozen captures show Multiplayer's help banner. Xvfb can start with no pointer
         # event at all, so move to the actual widget before waiting for the normal help delay.
         if sys.platform.startswith('linux'):
-            widgets = iced_listing(g, MAIN, True, keys=('multiplayer',))
+            widgets = iced_listing(g, MAIN, ('multiplayer',))
             rect = next((w['rect'] for w in widgets.values() if w['key'] == 'multiplayer'), None)
             if not rect:
                 raise RuntimeError('main menu has no Multiplayer widget to hover')
