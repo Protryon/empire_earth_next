@@ -1064,10 +1064,13 @@ def run(exercise, data, extra, owner, size=DEFAULT_SIZE, blank=False):
         cmd = driver_cmd
     else:
         cmd = [sys.executable, '-I', 'tools/harness/slot.py', 'run', '--owner', owner, '--'] + driver_cmd
-    if sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and shutil.which('xvfb-run'):
+    env = dict(os.environ)
+    if sys.platform.startswith('linux') and not env.get('DISPLAY') and shutil.which('xvfb-run'):
+        # winit would otherwise prefer the parent shell's Wayland session over our Xvfb display.
+        env.pop('WAYLAND_DISPLAY', None)
+        env.pop('WAYLAND_SOCKET', None)
         cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x960x24'] + cmd
     label = 'B (iced)' + (' blank glyphs' if blank else '')
-    env = dict(os.environ)
     if blank:
         env[BLANK_GLYPHS_ENV] = '1'
     else:
