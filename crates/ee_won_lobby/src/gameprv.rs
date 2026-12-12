@@ -26,7 +26,6 @@ use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
 use crate::resource::{self, EeWonLobbyRes};
-use crate::rootscreen::{ee_won_rootscreen_made_call, EeWonRootScreenCall};
 use crate::routelogic::{EeWonRouteLogicCall, RouteLogicRef};
 use crate::stagingobj::{ee_won_staging_call, ee_won_staging_new_model, EeWonStaging, EeWonStagingCall};
 use ee_won_core::sound::SoundCall;
@@ -984,13 +983,6 @@ fn screens_call(call: EeWonLobbyScreensCall, a: isize) -> isize {
 }
 
 /// Screen queries and switches (`LobbyShow*`, `LobbyOn*`, `LobbyGet*`).
-pub(crate) fn ee_won_lobby_show_lobby_tab() {
-    let inet = screens_call(EeWonLobbyScreensCall::Screen, 1);
-    if inet != 0 {
-        ee_won_rootscreen_made_call(inet as *mut c_void, EeWonRootScreenCall::ShowLobbyTab, 0);
-    }
-}
-
 fn login_screen_ctl_call(login: isize, call: EeWonLobbyCtlCall, a: isize) -> isize {
     if login == 0 {
         return 0;
@@ -1066,7 +1058,7 @@ fn show_screen(call: EeWonLobbyScreensCall, idx: isize) {
 }
 
 pub(crate) fn ee_won_lobby_show_internet_screen() {
-    show_screen(EeWonLobbyScreensCall::ShowInternet, 1);
+    screens_call(EeWonLobbyScreensCall::ShowInternet, 0);
 }
 
 pub(crate) fn ee_won_lobby_show_lan_screen() {

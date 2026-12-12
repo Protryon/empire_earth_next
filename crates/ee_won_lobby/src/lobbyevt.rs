@@ -52,6 +52,7 @@ pub enum EeWonLobbyEvtKind {
     GroupJoinAttempt = 21,
     JoinedRoom = 22,
     RecvChat = 23,
+    #[cfg(test)]
     SetRoomSpecFlags = 24,
     LoginInitStatus = 25,
     SetLoginFields = 26,
@@ -212,6 +213,7 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
             &[(F::Clients, Ref), (F::ServerName, Ref), (F::GroupName, Ref), (F::ClientId, Int), (F::RoomSpec, Int)]
         }
         K::RecvChat => &[(F::Sender, Ref), (F::Target, Ref), (F::RoomSpec, Int), (F::Flags, Int), (F::Text, Ref)],
+        #[cfg(test)]
         K::SetRoomSpecFlags => &[(F::Flags, Int)],
         K::LoginInitStatus => &[(F::Status, Ref), (F::Description, Ref), (F::AllowIgnore, Int), (F::Kind, Int)],
         K::SetLoginFields => &[(F::UserName, Ref), (F::Password, Ref), (F::Remember, Int)],

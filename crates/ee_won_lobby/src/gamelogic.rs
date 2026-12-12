@@ -14,8 +14,8 @@ use crate::gameprv::{
     ee_won_lobby_is_cdkey_valid, ee_won_lobby_on_internet_screen, ee_won_lobby_open_rust_popup,
     ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_root, ee_won_lobby_root_window,
     ee_won_lobby_send_event_to, ee_won_lobby_set_client_ignored, ee_won_lobby_show_internet_screen,
-    ee_won_lobby_show_lan_screen, ee_won_lobby_show_lobby_tab, ee_won_lobby_show_login_page,
-    ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
+    ee_won_lobby_show_lan_screen, ee_won_lobby_show_login_page, ee_won_lobby_show_login_screen,
+    ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
@@ -703,10 +703,10 @@ pub(crate) fn game_routing_host(
         }
         O::AuthContext => ee_won_lobby_auth_context() as isize,
         O::Lobby => {
-            match a {
-                4 => ee_won_lobby_show_lobby_tab(),
-                8 => ee_won_lobby_show_internet_screen(),
-                _ => {}
+            // ShowLobbyTab (4) follows leaving a game. Clearing staging already
+            // uncovers the Internet lobby, which has no toolkit tab selection.
+            if a == 8 {
+                ee_won_lobby_show_internet_screen();
             }
             0
         }

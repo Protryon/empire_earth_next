@@ -3390,11 +3390,6 @@ pub(crate) fn ee_won_lobbyctl_of(c: *const c_void, kind: u32) -> Option<LobbyCtl
     (kind == u32::MAX || ctl.kind as u32 == kind).then_some(LobbyCtlRef(ctl))
 }
 
-/// Looks up a Rust-made `EeWonLobbyCtl` by its component handle (`isize`).
-pub(crate) fn lobbyctl_of_handle(comp: isize) -> Option<LobbyCtlRef> {
-    ee_won_gui::compmade::sub_of_arc::<EeWonLobbyCtl>(comp).map(LobbyCtlRef)
-}
-
 /// `new LobbyRustDialogCtrl(kind)`: a Rust-made Dialog with the kind's Rust control over `host`.
 pub(crate) fn ee_won_lobbyctl_make_dialog(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> *mut c_void {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);

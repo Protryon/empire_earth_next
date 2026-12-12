@@ -62,7 +62,8 @@ pub(crate) mod prefsobj;
 /// The records C++ classes derive from or embed (include/rust/won_lobby/records.h, declaring no function).
 pub mod records;
 pub mod resource;
-pub(crate) mod rootscreen;
+#[cfg(test)]
+mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
 pub(crate) mod rows;

@@ -395,7 +395,6 @@ pub fn internet_show_login_page(page: i32) {
 pub fn internet_show_internet_screen() {
     if is_open() {
         crate::gameprv::ee_won_lobby_show_internet_screen();
-        crate::gameprv::ee_won_lobby_show_lobby_tab();
     }
 }
 

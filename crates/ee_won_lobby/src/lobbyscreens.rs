@@ -180,12 +180,12 @@ fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -
             let login = |c: *mut c_void| ee_won_lobbyctl_of(c, EeWonLobbyCtlKind::LoginScreen as u32).is_some();
             return held_screen(x, c"LoginScreen", 37, login);
         }
-        Op::GetRoot if y != 0 => {
-            return held_screen(x, c"LanScreen", 39, |c| {
+        Op::GetRoot => {
+            let (name, line) = if y != 0 { (c"LanScreen", 39) } else { (c"InternetScreen", 38) };
+            return held_screen(x, name, line, |c| {
                 ee_won_gui::compmade::ee_won_comp_made_is(c, ee_won_gui::compmade::EeWonMadeClass::Container)
-            })
+            });
         }
-        Op::GetRoot => return held_screen(x, c"InternetScreen", 38, crate::rootscreen::is_root),
         // `inScreen->SetVisible(false); Fn2F6140(inScreen, 3, this, 0, 0, 0, 0, 0); AddChild(inScreen)`
         Op::AddScreen => {
             crate::widgets::kcall(x, K::SetVisible, 0, 0);
