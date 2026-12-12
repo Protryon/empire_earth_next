@@ -861,3 +861,23 @@ fn stopping_refresh_preserves_the_lan_and_direct_lists() {
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::RefreshGames]);
     }
 }
+
+#[test]
+fn double_clicking_a_game_respects_password_and_progress() {
+    theme::load_test_fonts();
+    for (id, name) in [(10, "Roman Conquest"), (11, "Private Tournament"), (12, "Late Game")] {
+        let mut screen = LanLobbyScreen::new(Assets::synthetic(), browser());
+        screen.update(Message::SelectGame(key(id)));
+        let mut ui = simulator(&screen);
+        ui.click(name).unwrap();
+        ui.click(name).unwrap();
+        let actions: Vec<_> =
+            ui.into_messages().collect::<Vec<_>>().into_iter().flat_map(|m| screen.update(m)).collect();
+        if id == 10 {
+            assert_eq!(actions, [Action::JoinGame { key: key(10), password: String::new() }]);
+        } else {
+            assert!(actions.is_empty());
+        }
+        assert_eq!(screen.mode(), if id == 11 { ViewMode::PasswordPrompt } else { ViewMode::Browser });
+    }
+}

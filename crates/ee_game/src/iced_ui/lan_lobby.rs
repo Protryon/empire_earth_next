@@ -595,7 +595,7 @@ impl LanLobbyScreen {
                     return vec![];
                 }
                 match event.1 {
-                    Choice::Join => {
+                    Choice::Join | Choice::Activate => {
                         self.snapshot.selected_game = Some(game.key);
                         self.update(Message::JoinSelectedGame)
                     }
@@ -1392,10 +1392,8 @@ impl LanLobbyScreen {
             cells = cells.push(Space::new().width(fixed(2.0)));
             let content = cells.width(Length::Fill).height(Length::Fixed(row_h));
 
-            let row_button: Element<'_, Message, R> = button(content)
-                .on_press(Message::SelectGame(game.key))
-                .width(Length::Fill)
-                .padding(0)
+            let row_button: Element<'_, Message, R> = info
+                .button(content, Message::SelectGame(game.key), selected)
                 .style(move |_, _| button::Style {
                     background: Some(if selected { ROW_SELECTED_BG } else { Color::TRANSPARENT }.into()),
                     text_color: Color::WHITE,
