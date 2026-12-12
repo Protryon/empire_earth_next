@@ -10,3 +10,21 @@ fn login_panel_indices_are_stable_and_invalid_requests_are_ignored() {
     assert_eq!(LoginPage::from_index(-1), None);
     assert_eq!(LoginPage::from_index(4), None);
 }
+
+#[test]
+fn only_game_browsers_report_a_game_screen_type() {
+    use super::Screen;
+    use crate::lanview::LanTab;
+    for tab in [LanTab::Lan, LanTab::DirectConnect, LanTab::Options, LanTab::Help, LanTab::Game] {
+        assert_eq!(Screen::Login.game_type(tab), 0);
+        assert_eq!(Screen::Internet.game_type(tab), 2);
+        assert_eq!(
+            Screen::Lan.game_type(tab),
+            match tab {
+                LanTab::Lan => 1,
+                LanTab::DirectConnect => 3,
+                _ => 0,
+            }
+        );
+    }
+}

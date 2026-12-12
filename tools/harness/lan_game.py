@@ -487,7 +487,7 @@ def launch_holds(host, joiner, a, launch, summary):
             raise RuntimeError(f'[{g.label}] the halt at PT {MP_HALT_PT} landed on PT {ticks}')
         fixture_driver.dismiss(g, g.state())
     summary['halt_pt'] = MP_HALT_PT
-    fixture_game.press_hud(host, a, {}, 'hud_options', fixture_game.EV['mg_options'], (PAUSE,), 'the pause menu')
+    fixture_game.press(host, {}, fixture_game.GAME, 'hud_options', (PAUSE,), 'the pause menu')
     # the halted multiplayer game presents few frames: an iced menu takes some seconds to reach one. With the iced
     # pause menu on, wait for its widgets (its frame drawn: up to 60 s on a loaded machine); then the same wait in
     # both runs

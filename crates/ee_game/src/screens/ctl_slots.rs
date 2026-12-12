@@ -83,15 +83,6 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         }
         K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
         K::StatusButton => crate::screens::status_button_calls::ffi::ee_screens_sbt_destroy(c),
-        K::TerrainTypeList => {
-            // SAFETY: the live list
-            unsafe {
-                crate::screens::editor_terrain_ffi::ee_screens_setlb_call(
-                    crate::screens::editor_setnx::EE_SCREENS_SETLB_TYPE_FREE,
-                    ctl,
-                )
-            };
-        }
         K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => {
             use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};
             let w = match k {

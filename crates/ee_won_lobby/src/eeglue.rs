@@ -1161,7 +1161,7 @@ impl EeWonEeGlue {
             self.op2(Op::PlayerColor, i as isize, rgb.as_mut_ptr() as isize);
             *c = pack_color(rgb);
         }
-        crate::eecolor::set_palette(&colors);
+        crate::player_colors::set_palette(&colors);
         self.op(Op::AddGameOption, 1, T::Resource as isize, res("gEELobbyGameOptionsCtrl_GameType2"), 0, 0, 0);
         self.op1(Op::SetProductName, 0);
     }

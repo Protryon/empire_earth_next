@@ -1186,25 +1186,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 0
             }
             #[cfg(not(test))]
-            O::FileComboSelect => {
-                if p == 0 {
-                    return Some(0);
-                }
-                let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
-                // SAFETY: p is a live UIControl*
-                let res = {
-                    crate::screens::shells_ffi::ee_screens_shell_op_at(
-                        cptr(p),
-                        crate::screens::shells_files::EE_SCREENS_SKOP_FILE_SELECT,
-                        core::ptr::from_ref(&w) as i64,
-                        0,
-                        null_mut(),
-                    )
-                };
-                // SAFETY: freeing our temporary UWideString
-                w.free();
-                res
-            }
             O::ListCopyData => ee_ui::ctlslots::slot_long(ptr(p), ee_ui::controlobj::EeUiControlSlot::CopyData) as i64,
             O::EditSetText => {
                 let mut buf = s.unwrap_or(&[]).to_vec();
@@ -1350,35 +1331,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                         ee_render::ge::cppobj::counted::<ee_render::ge::smallobj::EeGeFont>(p),
                         ee_render::ge::smallobj::EeGeFontValue::Height,
                     ) as i64
-                }
-            }
-            O::GeBitmapCorners => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live GEBitmap*, a[0] is four GEColor ([f32; 3]) values
-                {
-                    let bmp = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(p);
-                    let out = a[0] as *mut [f32; 3];
-                    ee_render::ge::bmpobj::ee_ge_bmp_quad(
-                        bmp,
-                        ee_render::ge::bmpobj::EeGeBmpQuadCall::Colors,
-                        out.cast(),
-                        out.add(1).cast(),
-                        out.add(2).cast(),
-                        out.add(3).cast(),
-                    );
-                }
-                0
-            }
-            O::GeBitmapTexture => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live GEBitmap*
-                {
-                    let bmp = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(p);
-                    ee_render::ge::bmpobj::ee_ge_bmp_texture(bmp, 0) as usize as i64
                 }
             }
             #[cfg(not(test))]
@@ -1762,86 +1714,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::BitmapGeBitmap => ee_ui::direct::with_fields(ptr(p), |r| {
-                // SAFETY: mKindRecord is a live EeUiBitmapFields* for a UIBitmap
-                (*(r.mKindRecord as *const ee_ui::mediaobj::EeUiBitmapFields)).mBitmap as usize as i64
-            })
-            .unwrap_or(0),
-            O::TerrainTypeCount | O::TerrainColorCount => {
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(0);
-                };
-                ee_ui::listobj::ee_ui_list_lines(&list, 0) as u32 as i64
-            }
-            O::TerrainTypeSelection | O::TerrainColorSelection => {
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(0);
-                };
-                // SAFETY: live list and writable out c_ulong*
-                ee_ui::listobj::ee_ui_list_current_selection(&list, a[0] as *mut u32) as i64
-            }
-            O::TerrainTypeTexture | O::TerrainTypeColorSet => {
-                #[repr(C)]
-                struct TerrainLine {
-                    _name: ee_base::ustring::EeUWideStringObj,
-                    texture: usize,
-                    color_set: i32,
-                }
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(0);
-                };
-                let line_ptr = ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as u32 as usize) as *const TerrainLine;
-                if line_ptr.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: live EESEUITerrainTypeLB line (EESEUITTData)
-                let line = { &*line_ptr };
-                if op == O::TerrainTypeTexture {
-                    line.texture as i64
-                } else {
-                    line.color_set as i64
-                }
-            }
-            O::TerrainTypePick | O::TerrainColorPick => {
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(0);
-                };
-                // SAFETY: live list; ChangeSelectionIndex(a[0], true, false) -> flags = 1
-                {
-                    ee_ui::listobj::ee_ui_list_virtual(
-                        &list,
-                        ee_ui::listobj::EeUiListSlot::ChangeSelectionIndex,
-                        a[0] as u32 as isize,
-                        1,
-                        0,
-                        null_mut(),
-                    );
-                }
-                0
-            }
-            O::TerrainColorSetSize | O::TerrainColorSetFirst => {
-                #[repr(C)]
-                struct ColorVec {
-                    first: *const [f32; 3],
-                    last: *const [f32; 3],
-                    _end: *const [f32; 3],
-                }
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(0);
-                };
-                let v_ptr = ee_ui::listobj::ee_ui_list_line(&list, 0, a[0] as u32 as usize) as *const ColorVec;
-                if v_ptr.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: live EESEUITerrainColorLB line (std::vector<GEColor>)
-                let v = { &*v_ptr };
-                if op == O::TerrainColorSetSize {
-                    // SAFETY: first..last is a valid contiguous slice of GEColor
-                    v.last.offset_from(v.first) as i64
-                } else {
-                    v.first as usize as i64
-                }
-            }
             O::BrushRect | O::BrushHighlight | O::BrushCentered | O::BrushSize => {
                 if p == 0 {
                     return Some(0);
@@ -2189,24 +2061,6 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     (*line).bytes().to_vec()
                 }
             }
-            O::TerrainTypeName => {
-                #[repr(C)]
-                struct TerrainLine {
-                    name: ee_base::ustring::EeUWideStringObj,
-                    _texture: usize,
-                    _color_set: i32,
-                }
-                let Some(list) = ee_ui::direct::list(ptr(p)) else {
-                    return Some(Vec::new());
-                };
-                let line_ptr = ee_ui::listobj::ee_ui_list_line(&list, 0, a as u32 as usize) as *const TerrainLine;
-                if line_ptr.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: list is a live EESEUITerrainTypeLB's EeUiList
-                    (*line_ptr).name.bytes().to_vec()
-                }
-            }
             O::SaveTextName => {
                 let bytes = s.unwrap_or("").as_bytes();
                 let mut buf = bytes.to_vec();
@@ -2441,7 +2295,6 @@ mod tests {
             EeSimDriverSed::SpecGets,
             EeSimDriverSed::TextFgColor,
             EeSimDriverSed::FontHeight,
-            EeSimDriverSed::GeBitmapTexture,
             EeSimDriverSed::GhostSetPosition,
             EeSimDriverSed::OptionsPlayerColor,
             EeSimDriverSed::PlayerResourceCap,
@@ -2459,7 +2312,6 @@ mod tests {
         }
         for op in [
             EeSimDriverSed::ListData,
-            EeSimDriverSed::TerrainTypeName,
             EeSimDriverSed::PlayerName,
             EeSimDriverSed::PlayerCivilizationFile,
             EeSimDriverSed::SmMediaSection,

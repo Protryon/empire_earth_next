@@ -1,6 +1,6 @@
 """Side by side: the toolkit's screens against their iced versions (docs/progress/iced-migration-plan.md, "Playbook").
 
-  python -I tools/iced_compare.py --switch ui_iced.hud [--switch ...] [--exercise tour] [--data TREE]
+  python -I tools/iced_compare.py --switch ui_iced.editor_subscreens [--switch ...] [--exercise tour] [--data TREE]
   python -I tools/iced_compare.py --a EVIDENCE_DIR --b EVIDENCE_DIR        # two runs already made
 
 Runs the fixture driver's exercise twice through a harness slot (tools/harness/slot.py): A with the switches off
@@ -262,7 +262,6 @@ WRONG_VIEW_PEERS = {
 
 # Model-backed forms always use iced. Only shared screens still have switches.
 ALL_ICED_SWITCHES = (
-    'ui_iced.hud',
     'ui_iced.editor_subscreens',
     'ui_iced.editor_triggers',
 )
@@ -1694,7 +1693,7 @@ def reference_main(ap, a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.hud')
+    ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.editor_subscreens')
     ap.add_argument('--all-switches', action='store_true',
                     help='enable/disable all remaining ui_iced switches (instead of listing each --switch)')
     ap.add_argument('--exercise', default=None,

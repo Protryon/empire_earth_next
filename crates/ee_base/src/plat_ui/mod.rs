@@ -8,6 +8,7 @@ pub mod edit;
 pub mod edit_keys;
 pub mod event;
 pub mod font;
+pub mod frame;
 pub mod keys;
 pub mod label_fit;
 pub mod rect;

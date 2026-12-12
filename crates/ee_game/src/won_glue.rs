@@ -226,15 +226,6 @@ unsafe extern "C" fn won_gui_ref(p: *mut c_void, hold: i32) {
     ee_won_net::rc::hold(p, hold != 0);
 }
 
-/// `ImgTextBrowse`: opens a URL from a `GUIStringData*`.
-#[cfg(not(test))]
-unsafe extern "C" fn img_text_browse(in_text: *mut c_void) -> isize {
-    use ee_base::plat_sdl::exports::PlatOpenURL;
-    let mut url = ee_won_lobby::gluesplit::game::utf8_of(in_text as isize);
-    url.push(0);
-    (PlatOpenURL(url.as_ptr().cast()) != 0) as isize
-}
-
 /// `RefCountFree`: frees a Rust-made `RefCount` whose last reference went (was `ee/EEWonNet.h`).
 #[cfg(not(test))]
 unsafe extern "C" fn won_rc_free(object: *mut c_void) {
@@ -284,7 +275,7 @@ pub fn ee_app_won_glue_init() {
     #[cfg(not(test))]
     {
         ee_won_net::rc::ee_won_rc_set_free(Some(won_rc_free));
-        // SAFETY: `&WON_CORE_HOOKS` is `'static` and `&alloc_hosts` is valid for the duration of the call
+        // SAFETY: `&WON_CORE_HOOKS` is `'static`
         unsafe {
             ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS);
             ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
@@ -293,11 +284,7 @@ pub fn ee_app_won_glue_init() {
             ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
             ee_won_gui::compobj::register_game();
             ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
-            let alloc_hosts =
-                ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts { ctl: None, browse: Some(img_text_browse) };
-            ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts);
         }
-        ee_won_lobby::lobbytext::register_combo_edit(ee_won_gui::records::EE_WON_COMBO_PARTS_AT);
         ee_won_lobby::gluesplit::set_field_layer(field);
         ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
         ee_won_lobby::eegame::set_game_layer(eegame_layer);
@@ -1092,10 +1079,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         let w = |x: isize| x as *mut c_void;
         Some(match op {
             // the server list's columns, the lobby's resources and the glue's entry points
-            Op::SetColumnHandlers => {
-                ee_won_lobby::srvlistctl::ee_won_lobbyctl_ee_column(a as i32);
-                0
-            }
+            Op::SetColumnHandlers => 0,
             Op::ResourceDestroy => {
                 ee_won_lobby::eeresource::ee_won_eeresource_destroy();
                 0
@@ -1333,9 +1317,18 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             Op::CurrentForm => direct::manager_call(ui(), M::CurrentForm, 0, 0, 0),
             Op::PopForm => manager(M::Pop, 0),
             Op::PushGameForm => manager(M::Push, game_form()),
-            Op::RedrawAll => manager(M::RedrawAll, 0),
-            Op::UiLockCopy => manager(M::LockForCopy, 0),
-            Op::UiUnlockCopy => manager(M::LockForCopy, 1),
+            Op::RedrawAll => {
+                ee_base::plat_ui::frame::request_redraw();
+                0
+            }
+            Op::UiLockCopy => {
+                ee_base::plat_ui::frame::enter();
+                0
+            }
+            Op::UiUnlockCopy => {
+                ee_base::plat_ui::frame::leave();
+                0
+            }
             Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
             Op::GameFormSetOpenEvent => {
                 direct::form_call(game_form() as direct::Cpp, ee_ui::formobj::EeUiFormCall::SetEvent, 0, a);

@@ -6,13 +6,10 @@
 //! command goes on the draw list instead, on the game's manager's rasterizer and screen ([`target`]); a replay (no
 //! executor registered: [`list2d::ready`] is false) still makes the op, so the goldens trace it unchanged.
 
-use core::ffi::c_void;
-
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_render::ge::list2d::{self, Cmd, Shape, Target};
+use ee_render::ge::list2d::{self, Cmd, Target};
 
 use crate::direct;
-use crate::draw;
 use crate::managerobj::EeUiManagerCall;
 use crate::rect::UiRect;
 
@@ -199,35 +196,22 @@ pub(crate) fn bitmap_set_opacity(bitmap: isize, o: f32, op: impl FnOnce() -> isi
 }
 
 /// `UIControl::DrawBorder(rect, thickness)`: a bevelled border, dark top-left and light bottom-right (swapped for
-/// border type 1), the rows on top, then the bottom, left and right ones ([`draw::border_line`]), each one line of
+/// border type 1), the rows on top, then the bottom, left and right ones ([`crate::draw::border_line`]), each one line of
 /// one `GELine` at the control's copied border opacity -> the last draw's result (`kErrorOK` for no border).
-///
-/// # Safety
-/// `light` and `dark` are `GEColor`s (three floats); `rasterizer` is the control's.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn ee_ui_draw_border(
-    rasterizer: *mut c_void,
-    screen: u32,
-    rect: UiRect,
-    thickness: u32,
-    opacity: f32,
-    border_type: u32,
-    light: *const f32,
-    dark: *const f32,
-) -> i32 {
+#[cfg(not(test))]
+pub(crate) fn draw_border(t: Target, rect: UiRect, thickness: u32, opacity: f32, border_type: u32) -> i32 {
+    use ee_base::plat_ui::control::{BEVEL_DARK, BEVEL_LIGHT};
+    use ee_render::ge::list2d::Shape;
     if thickness == 0 {
         return 0;
     }
-    // SAFETY: the caller's contract
-    let (light, dark) = unsafe { ([*light, *light.add(1), *light.add(2)], [*dark, *dark.add(1), *dark.add(2)]) };
     let Some(mut line) = Shape::line() else { return 0 };
     line.set_opacity(opacity);
-    let t = Target { rasterizer: rasterizer as usize, screen };
     let mut result = 0;
     for side in 0..4 {
         for i in 0..thickness {
-            let plan = draw::border_line(&rect, side, i, border_type);
-            line.set_color(if plan.light { light } else { dark })
+            let plan = crate::draw::border_line(&rect, side, i, border_type);
+            line.set_color(if plan.light { BEVEL_LIGHT } else { BEVEL_DARK })
                 .set_point(0, Ge2DPoint { x: plan.start.x, y: plan.start.y })
                 .set_point(1, Ge2DPoint { x: plan.end.x, y: plan.end.y });
             result = list2d::draw(t, &Cmd::Lines(line.handle(), 1));

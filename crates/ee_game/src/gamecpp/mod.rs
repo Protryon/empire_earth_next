@@ -1597,11 +1597,6 @@ pub(crate) fn ghost_lock(enter: bool) {
     }
 }
 
-/// Calls `gUIManager`'s Rust manager.
-pub(crate) fn ui_manager_call(call: ee_ui::managerobj::EeUiManagerCall, a: isize) -> isize {
-    ee_ui::direct::manager_call(globals::get!(gUIManager) as ee_ui::direct::Cpp, call, a, 0, 0)
-}
-
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
     *records::at_head_mut::<bool>(global_objects::gOrthographicView.0 as P, 0)

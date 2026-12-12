@@ -273,7 +273,11 @@ pub fn on_lan_screen() -> bool {
 
 /// The active top tab on the WON LAN screen (`LAN`, `Direct Connect`, `Game`, `Options`, `Help`).
 pub fn active_tab() -> LanTab {
-    crate::lobbyscreens::with_lan(LanBrowser::active)
+    if in_staging() {
+        LanTab::Game
+    } else {
+        crate::gameprv::with_lan(|lan| lan.selected.get())
+    }
 }
 
 /// The LAN browser keeps the selection behind a staging room. Leaving the game
@@ -285,14 +289,6 @@ pub(crate) struct LanBrowser {
 }
 
 impl LanBrowser {
-    pub(crate) fn active(&self) -> LanTab {
-        if in_staging() {
-            LanTab::Game
-        } else {
-            self.selected.get()
-        }
-    }
-
     fn select(&self, tab: LanTab) -> bool {
         tab != LanTab::Game && self.selected.replace(tab) != tab
     }
@@ -313,7 +309,7 @@ impl LanBrowser {
 
 pub(crate) fn enter_browser() {
     let preference = prefs_text(crate::prefsobj::EeWonPrefsText::TabSelect);
-    if crate::lobbyscreens::with_lan(|lan| lan.enter(&preference)) {
+    if crate::gameprv::with_lan(|lan| lan.enter(&preference)) {
         save_browser_preferences();
     }
 }
@@ -324,7 +320,7 @@ fn save_browser_preferences() {
 
 /// Switch the browser tab when the model has enabled it.
 pub fn set_active_tab(tab: LanTab) {
-    if is_open() && !in_staging() && crate::lobbyscreens::with_lan(|lan| lan.select(tab)) {
+    if is_open() && !in_staging() && crate::gameprv::with_lan(|lan| lan.select(tab)) {
         save_browser_preferences();
     }
 }
@@ -1137,7 +1133,7 @@ pub const PLAYER_COLORS: u8 = 16;
 
 /// The lobby's player colour `i` (below [`PLAYER_COLORS`]) as red, green and blue.
 pub fn player_color(i: u8) -> [u8; 3] {
-    let c = crate::eecolor::palette(i as usize);
+    let c = crate::player_colors::palette(i as usize);
     [(c >> 16) as u8, (c >> 8) as u8, c as u8]
 }
 
@@ -1261,7 +1257,7 @@ pub fn lobby_options() -> LobbyOptionsState {
         return LobbyOptionsState::default();
     }
     let speed = crate::persistobj::game_num(PC::ConnectionSpeed, 0, 0) as i32;
-    let speed_idx = crate::lobbyctl::connection_speed_index(speed).clamp(0, 5) as usize;
+    let speed_idx = crate::lobby_options::connection_speed_index(speed).clamp(0, 5) as usize;
     let port = crate::persistobj::game_num(PC::LanBroadcastPort, 0, 0).clamp(0, u16::MAX as isize) as u16;
     let name_count = crate::persistobj::game_num(PC::LanNameCount, 0, 0).max(0) as usize;
     let mut usernames = Vec::with_capacity(name_count);
@@ -1293,27 +1289,22 @@ pub fn lobby_options() -> LobbyOptionsState {
     }
 }
 
-/// The Options tab's check box of `flag` set to `value` as a person's click does: the lobby's own handler
-/// (`LobbyOptionsCtrl::HandleButton`'s arm) saves and applies it (the lobby music stopped or resumed, the click sound
-/// muted, the games list told to show or hide the games in progress). The options' model is the preferences
-/// ([`lobby_options`] reads them); an options tab that is up shows the new check (P3-6 step 4).
+/// Save the setting and apply any immediate effects to lobby sound or discovery.
 pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
-    if is_open() {
-        crate::lobbyctl::apply_lobby_option(option_button_id(flag), value);
+    use crate::prefsobj::EeWonPrefsFlag as F;
+    if !is_open() {
+        return;
     }
-}
-
-/// The Options tab's check box of `flag`: its control id (LobbyOptionsCtrl.cpp).
-fn option_button_id(flag: LobbyOptionFlag) -> isize {
-    match flag {
-        LobbyOptionFlag::ShowBanners => 3,
-        LobbyOptionFlag::LobbySoundEffects => 6,
-        LobbyOptionFlag::ChatSoundEffects => 2,
-        LobbyOptionFlag::StagingSoundEffects => 12,
-        LobbyOptionFlag::LobbyMusic => 5,
-        LobbyOptionFlag::ShowGamesInProgress => 11,
-        LobbyOptionFlag::ShowConfirmations => 10,
-    }
+    let pref = match flag {
+        LobbyOptionFlag::ShowBanners => F::CrossPromotion,
+        LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
+        LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
+        LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
+        LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
+        LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
+        LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
+    };
+    crate::lobby_options::set(pref, value);
 }
 
 /// The Internet options' own check boxes (LobbyOptionsCtrl(false)'s, besides [`LobbyOptionFlag`]'s).
@@ -1330,12 +1321,13 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
     if !is_open() {
         return;
     }
-    let id = match flag {
-        InternetOptionFlag::AutoPingGames => 1,
-        InternetOptionFlag::FilterDirtyWords => 0x30d55,
-        InternetOptionFlag::AnonymousToFriends => 0x30d56,
+    use crate::prefsobj::EeWonPrefsFlag as F;
+    let pref = match flag {
+        InternetOptionFlag::AutoPingGames => F::AutoPingGames,
+        InternetOptionFlag::FilterDirtyWords => F::FilterDirtyWords,
+        InternetOptionFlag::AnonymousToFriends => F::AnonymousToFriends,
     };
-    crate::lobbyctl::apply_lobby_option(id, value);
+    crate::lobby_options::set(pref, value);
 }
 
 /// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
@@ -1370,7 +1362,7 @@ pub fn set_connection_speed_index(index: usize) {
     if !is_open() {
         return;
     }
-    let speed = crate::lobbyctl::connection_speed(index.min(5) as i32) as i64;
+    let speed = crate::lobby_options::connection_speed(index.min(5) as i32) as i64;
     crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeConnectionSpeed, speed, 0);
 }
 
@@ -1458,7 +1450,7 @@ fn help_page() -> String {
 /// Load the LAN Help home document once per visit. The local reader handles HTML,
 /// text encoding, and the platform's case-insensitive resource paths.
 pub fn help_state() -> HelpBrowserState {
-    crate::lobbyscreens::with_lan(|lan| {
+    crate::gameprv::with_lan(|lan| {
         if lan.selected.get() != LanTab::Help {
             return HelpBrowserState::default();
         }
@@ -1471,7 +1463,7 @@ pub fn help_state() -> HelpBrowserState {
 /// The local viewer has one document and no navigation history.
 pub fn help_action(action: HelpAction) {
     if matches!(action, HelpAction::Home | HelpAction::Refresh) {
-        crate::lobbyscreens::with_lan(|lan| {
+        crate::gameprv::with_lan(|lan| {
             lan.help.borrow_mut().take();
         });
     }
@@ -1664,7 +1656,7 @@ pub(crate) fn finish_status(wait: ee_won_net::rc::WonObj, result: Option<i32>) -
 }
 
 /// Read a resource with the platform's binary reader (including case-insensitive paths).
-fn read_local(path: Vec<u8>) -> Option<Vec<u8>> {
+pub(crate) fn read_local(path: Vec<u8>) -> Option<Vec<u8>> {
     let path = std::ffi::CString::new(path).ok()?;
     let mut file = ee_won_net::file::EeWonFileReader::new();
     if !file.open_path(&path) {

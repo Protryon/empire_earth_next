@@ -12,7 +12,9 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
-use ee_won_net::chat::{self, CrtChat, Input, BROADCAST, EMOTE};
+use ee_won_net::chat;
+#[cfg(test)]
+use ee_won_net::chat::{CrtChat, Input, BROADCAST, EMOTE};
 use ee_won_net::strcase;
 
 /// A number of the parser.
@@ -36,6 +38,7 @@ pub enum EeWonChatParserNumber {
 pub enum EeWonChatParserText {
     /// `mInput`: the reply target's name
     Input = 0,
+    #[cfg(test)]
     TargetName = 1,
     Text = 2,
 }
@@ -118,6 +121,7 @@ impl EeWonChatParser {
     }
 
     /// `GetCommandString`: the id's string, else the first name (in the table's order) with that id, else empty.
+    #[cfg(test)]
     pub fn command_string(&self, id: i32) -> &[u32] {
         if let Some(s) = self.strings.get(&id) {
             return s;
@@ -126,6 +130,7 @@ impl EeWonChatParser {
     }
 
     /// The command id of a command word (`mCommands.find`), if any.
+    #[cfg(test)]
     pub fn lookup(&self, word: &[u32]) -> Option<i32> {
         self.search(word).ok().map(|i| self.commands[i].1)
     }
@@ -160,6 +165,7 @@ impl EeWonChatParser {
     pub fn text(&self, t: EeWonChatParserText) -> &[u32] {
         match t {
             EeWonChatParserText::Input => &self.input,
+            #[cfg(test)]
             EeWonChatParserText::TargetName => &self.target_name,
             EeWonChatParserText::Text => &self.text,
         }
@@ -167,6 +173,7 @@ impl EeWonChatParser {
     pub fn set_text(&mut self, t: EeWonChatParserText, v: Vec<u32>) {
         match t {
             EeWonChatParserText::Input => self.input = v,
+            #[cfg(test)]
             EeWonChatParserText::TargetName => self.target_name = v,
             EeWonChatParserText::Text => self.text = v,
         }
@@ -174,6 +181,7 @@ impl EeWonChatParser {
 
     /// `ParseCommand`: the command word, its id, chat.rs's parse applied; the target (`Some(None)`: cleared,
     /// `Some(Some(i))`: the i-th client) when the parse set it.
+    #[cfg(test)]
     fn parse_command(&mut self, text: &[u32], clients: &[Vec<u32>]) -> (bool, Option<Option<usize>>) {
         let mut pos = 1;
         let word = chat::get_token(text, &mut pos, true, false, &CrtChat);
@@ -200,6 +208,7 @@ impl EeWonChatParser {
 
     /// `HandleInput`: the error, target and target name reset, then a command, an emote or a broadcast; the result
     /// and the target to set (always set: cleared first, then whatever the parse chose).
+    #[cfg(test)]
     pub fn handle_input(&mut self, text: &[u32], clients: &[Vec<u32>], has_clients: bool) -> (bool, Option<usize>) {
         self.error = 0;
         self.target_name.clear();
@@ -293,10 +302,13 @@ pub(crate) fn with_parser_mut<R>(shell: isize, f: impl FnOnce(&mut EeWonChatPars
 // ---- the client list, the target, the commands' names and the help (R6 WONLobby round 17: ChatCommandParser.cpp's
 // statements)
 
-use crate::modelobj::{self, EeWonModelCall as MC, ModelText};
+use crate::modelobj;
+#[cfg(test)]
+use crate::modelobj::{EeWonModelCall as MC, ModelText};
 
 impl EeWonChatParser {
     /// The room's clients and their names, in the list's order (`ChatClients`: `ClientAt(i)->GetName()`).
+    #[cfg(test)]
     fn clients(&self) -> (Vec<isize>, Vec<Vec<u32>>) {
         let list = self.clients.get();
         if list == 0 {
@@ -314,6 +326,7 @@ impl EeWonChatParser {
     }
 
     /// `SetClientList`: the list held (`mClients = clients`), then the room flags.
+    #[cfg(test)]
     pub fn set_client_list(&mut self, list: isize, room_flags: i32) {
         modelobj::assign(&self.clients, list);
         self.room_flags = room_flags as u32;
@@ -337,6 +350,7 @@ impl EeWonChatParser {
     }
 
     /// `HandleInput` over the held list: the target cleared, the parse, the target the parse chose held.
+    #[cfg(test)]
     pub fn handle_input_list(&mut self, text: &[u32]) -> bool {
         modelobj::assign(&self.target, 0);
         let (shells, names) = self.clients();
@@ -395,6 +409,7 @@ impl EeWonChatParser {
     }
 
     /// `GetHelp(client_id)`: the header, then each help line the client is shown, each with a line break.
+    #[cfg(test)]
     pub fn help(&mut self, client_id: u16) -> &[u32] {
         let (mut admin, mut moderator, mut room_captain, mut game_captain) = (false, false, false, false);
         let list = self.clients.get();
@@ -467,6 +482,7 @@ pub(crate) fn init_command(i: usize) -> Option<(i32, i32)> {
 }
 
 /// A command's help line's resource row (`ChatHelpString`: the warning's for any other command).
+#[cfg(test)]
 pub(crate) fn ee_won_chat_help_row(command: i32) -> i32 {
     (match command {
         chat::HELP => R::ChatCommandLogic_HelpHelp_String,

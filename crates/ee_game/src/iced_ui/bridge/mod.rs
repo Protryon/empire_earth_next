@@ -11,16 +11,14 @@ pub(super) mod post_game;
 pub(super) mod setup;
 
 #[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
-#[cfg(not(test))]
-use ee_ui::managerobj::EeUiManagerCall;
+use ee_ui::direct::Cpp;
 
 #[cfg(not(test))]
 use super::actions::{EditorAction, LobbyAction};
 #[cfg(not(test))]
 use super::mailbox::{mailbox, ScreenAction};
 #[cfg(not(test))]
-use super::{debug_out, iced_stack, ui_manager, won, ScreenId};
+use super::{debug_out, iced_stack, won, ScreenId};
 
 /// The top screen's actions (`sender`: the screen and its form as the pump found them), each run as the toolkit runs
 /// its own events: under the UI's lock, on the sender's form. An action that changes the top screen (it closed the
@@ -28,7 +26,6 @@ use super::{debug_out, iced_stack, ui_manager, won, ScreenId};
 #[cfg(not(test))]
 pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
-    let manager = ui_manager();
     let (_, form) = sender;
     let dropped = run_batch(
         actions,
@@ -51,7 +48,7 @@ pub(super) fn dispatch_actions(sender: (ScreenId, Cpp)) {
                 ScreenAction::Lobby(act) => return run_lobby_action(act),
                 other => other,
             };
-            let _lock = UiLock::take(manager);
+            let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             run_action(form, action);
         },
@@ -116,24 +113,4 @@ pub(super) fn run_batch<A, K: PartialEq>(
         run(action);
     }
     0
-}
-
-/// The UI's lock (the manager's `LockForCopy`), held while a screen action runs as the toolkit holds it around its
-/// own events (`UpdateUI`); released when dropped, also when the action unwinds.
-#[cfg(not(test))]
-struct UiLock(Cpp);
-
-#[cfg(not(test))]
-impl UiLock {
-    fn take(manager: Cpp) -> Self {
-        direct::manager_call(manager, EeUiManagerCall::LockForCopy, 0, 0, 0);
-        UiLock(manager)
-    }
-}
-
-#[cfg(not(test))]
-impl Drop for UiLock {
-    fn drop(&mut self) {
-        direct::manager_call(self.0, EeUiManagerCall::LockForCopy, 1, 0, 0);
-    }
 }

@@ -5,14 +5,19 @@
 //! it, so the controls' and rows' goldens see the ops as before. won_hostops_test runs the deleted cases (as they
 //! were) against these over one stand-in world.
 
+#[cfg(test)]
 use crate::lobbyctl::{pack, EeWonLobbyCtlOp as Op};
+#[cfg(test)]
 use crate::resource::EeWonLobbyRes as Res;
+#[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The calls out: the op through the same dispatch the moved op came by.
+#[cfg(test)]
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
 
 /// `DrawLobbyPing`'s ping ceiling (0x8df4cc): 5000 until the lobby config's is read, while it is still 5000.
+#[cfg(test)]
 static PING_CEILING: AtomicU32 = AtomicU32::new(5000);
 
 /// A host's reference op answered in Rust in the game (ee_won_net rc.rs, R6 WON lobby and network round 44):
@@ -32,16 +37,6 @@ pub(crate) fn lobby_ref(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> Option<
     }
 }
 
-/// A config text given back (lobbycfgrd.rs in the game).
-pub(crate) fn cfgrd_ref(op: crate::lobbycfgrd::EeWonLobbyCfgRdOp, a: isize) -> Option<isize> {
-    use crate::lobbycfgrd::EeWonLobbyCfgRdOp as O;
-    match op {
-        O::TextRelease => rc(false, a),
-        _ => None,
-    }
-}
-
-/// The logics' references (logicmgr.rs in the game).
 pub(crate) fn logicmgr_ref(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Option<isize> {
     use crate::logicmgr::EeWonLogicMgrOp as O;
     match op {
@@ -53,6 +48,7 @@ pub(crate) fn logicmgr_ref(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Op
 
 /// [`ctl_op`] in the game only: while the network core is bound (the game binds it with the lobby's WONAPICore,
 /// before any control exists; the model-mode tests and the drivers' worlds never do).
+#[cfg(test)]
 pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
     if !ee_won_net::cppnet::bound() {
         return None;
@@ -93,6 +89,7 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
 }
 
 /// The op answered here (`None`: the C++ host's).
+#[cfg(test)]
 pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
     match op {
         Op::GfxDrawPing => {
@@ -196,6 +193,7 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<i
 
 /// The R6 WON round 35 cases: LobbyNetCtrlHost.cpp's compound cases, each C++ statement one op of the host (the
 /// cases' locals the host's statics, set where the local was made and emptied where it went out of scope).
+#[cfg(test)]
 fn split_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlEvField as EvF;
     use crate::lobbyevt::EeWonLobbyEvtField as EF;
@@ -314,6 +312,7 @@ fn split_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
 }
 
 /// ItemGet's and ItemSet's field ops (`None`: not the host's field).
+#[cfg(test)]
 fn item_op(field: isize, set: bool) -> Option<Op> {
     use crate::lobbyctl::EeWonLobbyCtlItemField as IF;
     let ops = [
@@ -328,6 +327,7 @@ fn item_op(field: isize, set: bool) -> Option<Op> {
 }
 
 /// LinkGet's and LinkSet's member ops (`None`: the original's `default`).
+#[cfg(test)]
 fn link_op(field: isize, set: bool) -> Option<Op> {
     use crate::chatctl::EeWonLobbyCtlLinkField as L;
     let ops = [
@@ -348,6 +348,7 @@ fn link_op(field: isize, set: bool) -> Option<Op> {
 }
 
 /// The EE glue's call numbered `v` (srvlistctl.rs's column calls), `None` for another number.
+#[cfg(test)]
 fn glue_call(v: isize) -> Option<crate::eeglue::EeWonEeGlueCall> {
     use crate::eeglue::EeWonEeGlueCall as GC;
     [GC::EpochCompare, GC::MapTypeCompare, GC::EpochKeep, GC::MapTypeKeep, GC::EpochPaint, GC::MapTypePaint]
@@ -356,6 +357,7 @@ fn glue_call(v: isize) -> Option<crate::eeglue::EeWonEeGlueCall> {
 }
 
 /// The held bytes (`sEELobbyBytes`) into `buffer` of `size` bytes (as many as fit), then dropped; their count.
+#[cfg(test)]
 fn bytes_into(buffer: isize, size: isize, out: Out) -> isize {
     let n = out(Op::BytesLen, 0, 0, 0);
     let copied = if (n as usize) < (size as usize) { n } else { size };
@@ -365,6 +367,7 @@ fn bytes_into(buffer: isize, size: isize, out: Out) -> isize {
 }
 
 /// The built text (`sEELobbyText`) with one reference, the local dropped.
+#[cfg(test)]
 fn text_out(out: Out) -> isize {
     let t = out(Op::TextHeldOut, 0, 0, 0);
     out(Op::TextDrop, 0, 0, 0);
@@ -372,10 +375,13 @@ fn text_out(out: Out) -> isize {
 }
 
 // WONGUI's `WindowEventType` places (ee/wonapi/WONEventTypes.h)
+#[cfg(test)]
 const TREE_ITEM_OPENED: i32 = 26;
+#[cfg(test)]
 const COMBO_SEL_CHANGED: i32 = 27;
 
 /// `f` over a temporary text of the bytes `s` (a `GUIStringData` with one reference, given back after).
+#[cfg(test)]
 fn with_text(out: Out, s: &str, f: impl FnOnce(isize) -> isize) -> isize {
     let t = out(Op::TextNew, s.as_ptr() as isize, s.len() as isize, 0);
     let r = f(t);
@@ -386,6 +392,7 @@ fn with_text(out: Out, s: &str, f: impl FnOnce(isize) -> isize) -> isize {
 /// MOTDCtrl.cpp's `DrawLobbyPing(g, ping, height, 0, 0)` (the game list's and the game room's ping bars; the
 /// alignment and width are always 0 and its text always empty, so the text branches never drew): the searching or
 /// failed picture centred on the height, or 1 to 10 green bars scaled by the ceiling.
+#[cfg(test)]
 fn draw_ping(g: isize, ping: u16, height: i32, out: Out) {
     if ping == 0xfffe {
         return;
