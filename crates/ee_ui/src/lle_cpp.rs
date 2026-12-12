@@ -269,23 +269,6 @@ pub(crate) mod own {
     use ee_base::input::bindings::{key, EntityHandle, UiKey};
     use ee_base::input::hotkey::HotKeyEvent;
 
-    /// `UResourceFile::Assign`: `*string = text`.
-    unsafe extern "C" fn assign_text(target: *mut core::ffi::c_void, text: *const core::ffi::c_char) {
-        // SAFETY: the record handed to `mgr_string`; a C string
-        unsafe { ee_base::ustring::ee_uwstring_assign_text(target as *mut ee_base::ustring::EeUWideString, text) };
-    }
-    /// `m->GetStringTable()->GetString(id, *string)` (`UResourceFile::GetString` reads no member: the language
-    /// table's string `(uint16_t)(long)id`, the string untouched when it is missing).
-    pub(crate) fn mgr_string(_m: usize, id: u32, string: usize) {
-        if string == 0 {
-            return;
-        }
-        // SAFETY: a live UWideString (a handle), assigned by `assign_text`
-        unsafe {
-            let rec = (*(string as *const ee_base::ustring::EeUWideStringObj)).rec;
-            ee_base::util::strings::ee_util_resource_string_get(id as i32 as u16, assign_text, rec.cast());
-        }
-    }
     pub(super) fn entity_value(e: usize) -> u32 {
         EntityHandle(e).value() as u32
     }

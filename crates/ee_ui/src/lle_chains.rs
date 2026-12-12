@@ -84,47 +84,13 @@ fn form_rect(form: Cpp, f: &mut [f32]) {
     }
 }
 ops! {
-    // ---- UIControl's record's (o the control)
-    /// `theForm->GetControl(a)`.
-    ctl_form_control => |o, a, b, f| form_call(form_of(o), F::Control, ul(a), 0);
-    /// `theForm->GetEntityGroupById(a)->GetIsEnabled()`.
-    ctl_group_enabled => |o, a, b, f| bl(direct::group_call(form_call(form_of(o), F::EntityGroupById, ul(a), 0) as Cpp, G::IsEnabled, 0));
-    /// `theForm->GetManager()->GetCurrentForm()`.
-    ctl_current_form => |o, a, b, f| direct::manager_current_form(mgr(form_of(o))) as isize;
-    /// `theForm->GetKeyboardCaptured()`.
-    ctl_keyboard_captured => |o, a, b, f| form_call(form_of(o), F::KeyboardCaptured, 0, 0);
-    /// `theForm->GetMouseCaptured()`.
-    ctl_mouse_captured => |o, a, b, f| form_call(form_of(o), F::MouseCaptured, 0, 0);
-    /// `theForm->SetKeyboardCaptured(a)`.
-    ctl_set_keyboard_captured => |o, a, b, f| form_call(form_of(o), F::SetKeyboardCaptured, a, 0) * 0;
-    /// `theForm->SetMouseCaptured(a)`.
-    ctl_set_mouse_captured => |o, a, b, f| form_call(form_of(o), F::SetMouseCaptured, a, 0) * 0;
-    /// `theForm->GetManager()->AddDirtyRectangle(rect f, theForm)`.
-    ctl_add_dirty => |o, a, b, f| mgr_f(mgr(form_of(o)), M::AddDirtyRectangle, form_of(o) as isize, f) * 0;
-    /// `theForm->Tab()`.
-    ctl_tab => |o, a, b, f| form_call(form_of(o), F::Tab, 0, 0) * 0;
-    /// `theForm->GetManager()->AddEventToTrigger(a, theForm, ctl)`.
-    ctl_add_event => |o, a, b, f| mgr_call(mgr(form_of(o)), M::AddEventToTrigger, a, form_of(o) as isize, o as isize) * 0;
-    /// `theForm->GetTabStop()`.
-    ctl_tab_stop => |o, a, b, f| ul(form_call(form_of(o), F::TabStop, 0, 0));
-    /// `theForm->GetTabbingOn()`.
-    ctl_tabbing_on => |o, a, b, f| bl(form_call(form_of(o), F::TabbingOn, 0, 0));
-    /// `theForm->GetManager()->GetNumberOfSurfaces()`.
-    ctl_form_surfaces => |o, a, b, f| ul(mgr_call(mgr(form_of(o)), M::NumberOfSurfaces, 0, 0, 0));
     // ---- the virtuals no class overrides (LLE/UI round 3): the one body, Rust's
-    /// `ctl->SetDisplayMode(a)`.
-    ctl_set_display_mode => |o, a, b, f| ctl_call(o, C::SetDisplayMode, ul(a)) * 0;
     /// `a->SetDisplayMode(b)` (the form's control).
     form_ctl_set_display_mode => |o, a, b, f| ctl_call(p(a), C::SetDisplayMode, ul(b)) * 0;
-    /// `ctl->ReleaseCapturedMouse()`.
-    ctl_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     /// `a->ReleaseCapturedMouse()` (the form's control).
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
     form_hot_key_fire => |o, a, b, f| hot_key(p(a), |k| k.fire_events()) as isize;
-    // ---- every whole object's (o the control)
-    /// `f[0] = ctl->GetBgOpacity()`.
-    obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
 
     // ---- the form's (o the form, a the control, group or background)
     /// `a->GetDisplayMode()`.
@@ -235,14 +201,8 @@ pub(crate) fn virt_release_keyboard(c: Cpp) {
 }
 
 ops! {
-    /// `ctl->SetBgOpacity(f[0])`.
-    ctl_set_bg_opacity => |o, a, b, f| { virt_bg(o, false, f4(f)); 0 };
-    /// `ctl->SetBgColor(f[0..3])`.
-    ctl_set_bg_color => |o, a, b, f| { virt_bg(o, true, [f[0], f[1], f[2], 0.0]); 0 };
     /// `a->ReleaseCapturedKeyboard()` (the form's control).
     form_ctl_release_keyboard => |o, a, b, f| { virt_release_keyboard(p(a)); 0 };
-    /// `ctl->HideControl()`.
-    ctl_hide => |o, a, b, f| 0;
     /// `a->HideControl()` (the form's or group's control).
     part_hide => |o, a, b, f| 0;
     /// `a->MouseWheelTurned(b)` (the form's control).
@@ -274,8 +234,6 @@ pub(crate) fn form_hot_key_set_modifier(
     0
 }
 ops! {
-    /// `UIHotKey::DeleteHotKeys()` (the manager's).
-    delete_part => |o, a, b, f| { direct::control_delete(p(a)); 0 };
     form_hot_key_copy => |o, a, b, f| direct::hot_key_copy(o.expose_provenance(), crate::hotkey::HotKey(a as usize)).0 as isize;
     form_hot_key_delete => |o, a, b, f| { crate::hotkeyobj::EeUiHotKey::destroy(crate::hotkey::HotKey(a as usize)); 0 };
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
@@ -312,8 +270,6 @@ pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
 }
 
 ops! {
-    /// `ctl->SetDirty(a)`.
-    ctl_set_dirty => |o, a, b, f| { virt_set_dirty(o, a != 0); 0 };
     /// `((UIControl*)a)->SetDirty(b)`.
     ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
     /// `((UIControl*)a)->SetDirty(true)` (a group's control).
@@ -332,12 +288,6 @@ fn vl(c: Cpp, s: Vs) -> isize {
 }
 
 ops! {
-    /// `ctl->SetLocation(point f)`.
-    obj_set_location => |o, a, b, f| { slot_of(o, Vs::SetLocation, 0, 0, &f4(f)); 0 };
-    /// `ctl->TabbedTo()`.
-    obj_tabbed_to => |o, a, b, f| { vl(o, Vs::TabbedTo); 0 };
-    /// `ctl->MouseLButtonDown()`.
-    obj_mouse_down => |o, a, b, f| vl(o, Vs::MouseLButtonDown);
     /// `((UIControl*)a)->GetTabable()`.
     part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, &NO_F));
     /// `((UIControl*)a)->CopyData()`.

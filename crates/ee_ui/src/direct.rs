@@ -73,6 +73,7 @@ fn registry() -> std::sync::MutexGuard<'static, Registry> {
 }
 
 /// Registers a control's base record in [`direct`](self).
+#[cfg(test)]
 pub(crate) fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
     if !cpp.is_null() && !rec.is_null() {
         put_ref(
@@ -84,6 +85,7 @@ pub(crate) fn put_control(cpp: *const c_void, rec: *mut EeUiControlFields) {
 }
 
 /// Removes a control's base record from [`direct`](self).
+#[cfg(test)]
 pub(crate) fn forget_control(cpp: *const c_void) {
     forget_cpp(Kind::Control, cpp);
 }
@@ -349,19 +351,6 @@ pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
 /// One of `UIEntityGroup`'s methods on the group `group`.
 pub fn group_call(group: Cpp, call: EeUiEntityGroupCall, a: isize) -> isize {
     get_ref::<EeUiEntityGroup>(Kind::Group, group).map_or(0, |g| g.call(call, a))
-}
-
-/// Release a detached control. The caller relinquishes its last reference.
-pub fn control_delete(control: Cpp) {
-    #[cfg(not(test))]
-    if !control.is_null() {
-        if let Some(live) = with_fields(control, |record| record.mCpp) {
-            // SAFETY: the registry supplied the live detached control. No field borrow spans destruction.
-            let _ = unsafe { crate::lle_control::delete_control_rust(live) };
-        }
-    }
-    #[cfg(test)]
-    let _ = control;
 }
 
 /// An empty shortcut which delivers its events to a toolkit form.

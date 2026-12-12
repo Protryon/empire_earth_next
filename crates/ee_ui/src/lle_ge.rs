@@ -92,8 +92,6 @@ ops! {
     group_is_button => |o, a, b, c, d, f| (*(a as *const u32) == crate::ids::UIControlType::kControlTypeButton as u32) as isize;
     /// `((UIControl*)a)->UIEntity::GetType()`.
     form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
-    /// `theForm->GetManager()->GetStringTable()->GetString(b, *(UWideString*)a)` (o the control).
-    ctl_help_string => |o, a, b, c, d, f| { super::own::mgr_string(0, b as u32 as u32, a as usize); 0 };
 }
 
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----

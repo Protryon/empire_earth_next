@@ -479,38 +479,6 @@ mod fields {
         }
     }
 
-    macro_rules! ops {
-        ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $f:ident| $e:expr; )*) => {$(
-            $(#[$m])*
-            #[allow(unused_variables, unused_unsafe)]
-            pub(super) fn $name($o: *mut c_void, $a: isize, _b: isize, _c: isize, _d: isize, $f: &mut [f32]) -> isize {
-                // SAFETY: the host contract
-                unsafe { $e }
-            }
-        )*};
-    }
-
-    ops! {
-        /// `f[0]` = the background rhombus's first opacity (LLE/UI round 13: was a C++ shim).
-        bg_rhombus_opacity => |o, a, f| {
-            let rhombus = get(o, |r| r.mBgRhombus as isize) as usize;
-            let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus);
-            let p = f.as_mut_ptr();
-            ee_render::ge::prim::ee_ge_prim_opacities(prim, p, p, p, p);
-            0
-        };
-        /// The form's control in slot `a`: its left button down (`GetForm()->GetControl(a)->mLeftButtonDown`).
-        slot_left_down => |o, a, f| slot(o, a, |r| r.mLeftButtonDown as isize);
-        /// The same, its right button.
-        slot_right_down => |o, a, f| slot(o, a, |r| r.mRightButtonDown as isize);
-    }
-
-    /// `get` of the record of the control in the slot `a` of `o`'s form.
-    fn slot(o: *const c_void, a: isize, g: impl FnOnce(&EeUiControlFields) -> isize) -> isize {
-        let form = get(o, |r| r.mForm as isize) as *mut c_void;
-        get(direct::control(form, a as u32), g)
-    }
-
     /// The control's left button down (`mLeftButtonDown`: the mouse dispatch's).
     pub(crate) fn left_down(control: usize) -> bool {
         get(control as *const c_void, |r| r.mLeftButtonDown as isize) != 0
