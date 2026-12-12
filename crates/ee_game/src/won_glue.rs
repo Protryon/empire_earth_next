@@ -1031,14 +1031,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 crate::gamecpp::with_world_read_lock(ee_sim::rmap::object::ee_rmap_generator_count) as isize
             }
             Op::MapTypeTextHeld => map_name(a),
-            Op::ComboAddMapType => {
-                let t = map_name(b);
-                let r = lobby_game::combo_add(a, t);
-                lobby_game::release(t);
-                r?;
-                0
-            }
-            Op::GfxTextWidthHeld => lobby_game::text_width(a, b),
             // the lobby's run functions (lobbyrun.rs over WONLobbyPrv.cpp's host; LobbyRun itself is driven from the
             // game's pump: eeglue's `drive_run`)
             Op::LobbySuspend => {
