@@ -32,6 +32,7 @@ pub mod game_tools;
 #[cfg(test)]
 mod golden;
 pub mod hud;
+pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
 pub mod modal_dialog;
@@ -79,8 +80,6 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
-#[cfg(not(test))]
-use mailbox::HudBoxVisuals;
 
 /// The main menu's form (`dbuiforms.csv`, `main_menu_screen`).
 pub const FORM_MAIN_MENU: u32 = 12;
@@ -1006,8 +1005,7 @@ fn pump_pass() {
             m.focusable_bounds.clear();
         }
         if !ids.contains(&ScreenId::Hud) && was.contains(&ScreenId::Hud) {
-            m.hud_box_visuals = HudBoxVisuals::default();
-            m.hud_icon_bar = hud::UnitIconBarSnapshot::default();
+            m.hud = hud_model::HudModel::default();
         }
         if ids.is_empty() {
             m.sound_cache.clear();

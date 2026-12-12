@@ -115,13 +115,17 @@ impl hud::HudHost for LiveHudHost {
         } else {
             String::new()
         };
-        let (icon_index, color_code) = mailbox(|m| {
-            (
-                m.hud_box_visuals.bar_icons.get(&control).copied(),
-                m.hud_box_visuals.bar_colors.get(&control).copied().unwrap_or(3),
-            )
-        });
-        Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled: refs.enabled })
+        let mut detail = hud::StatusBarDetail {
+            cur,
+            max,
+            value_top,
+            value_bottom,
+            icon_index: None,
+            color_code: 0,
+            enabled: refs.enabled,
+        };
+        mailbox(|m| m.hud.bar_visuals(control, &mut detail));
+        Some(detail)
     }
 
     fn button_icon_id(&mut self, control: u32) -> Option<i32> {
@@ -174,11 +178,11 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
-        mailbox(|m| m.hud_box_visuals.attr_icons.get(&control).copied().unwrap_or((None, None)))
+        mailbox(|m| m.hud.attr_icons(control))
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| m.hud_icon_bar.clone())
+        mailbox(|m| m.hud.icon_bar.clone())
     }
 
     fn portrait_progress(&mut self) -> hud::PortraitProgress {
@@ -326,7 +330,7 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
         hud::Action::UnitIconClick(click) => {
             let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
             if !ctl.is_null() {
-                let (icon_w, spacing) = mailbox(|m| (m.hud_icon_bar.icon_w, m.hud_icon_bar.spacing));
+                let (icon_w, spacing) = mailbox(|m| (m.hud.icon_bar.icon_w, m.hud.icon_bar.spacing));
                 if let Some(r) = direct::with_fields(ctl, |f| {
                     [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
                 }) {
