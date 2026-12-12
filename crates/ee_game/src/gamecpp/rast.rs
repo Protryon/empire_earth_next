@@ -24,7 +24,6 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 
 /// `kZBufferDisabled`.
-pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
 /// `kZBufferTestOnly`.
 pub(crate) const Z_BUFFER_TEST_ONLY: u32 = GEZBufferMode::kZBufferTestOnly as u32;
 /// `kCompareLess`.
@@ -519,7 +518,7 @@ mod tests {
     #[test]
     fn states_are_the_headers() {
         // include/rust/render/gestate.h
-        assert_eq!((Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY), (0, 2));
+        assert_eq!((GEZBufferMode::kZBufferDisabled as u32, Z_BUFFER_TEST_ONLY), (0, 2));
         assert_eq!(COMPARE_LESS_EQUAL, 2);
         assert_eq!(CULL_NONE, 0);
         assert_eq!((BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA), (4, 5));
