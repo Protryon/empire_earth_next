@@ -651,6 +651,15 @@ pub(crate) fn show_trigger_tab(form: usize, id: u32) {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigger::StatementAction) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        let (what, arg) = action.command();
+        calls::sets_sub_op(tab, TABSX_SCREEN_TRIGGER, what, arg, 0);
+    }
+}
+
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
 pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::AreaMode) {

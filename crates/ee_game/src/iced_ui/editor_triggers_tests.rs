@@ -22,6 +22,7 @@ struct FakeTriggersHost {
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
     options: TriggerOptions,
+    statement: Option<TriggerStatement>,
     draft: crate::screens::editor_tscreen::TriggerDraft,
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
@@ -90,6 +91,7 @@ impl FakeTriggersHost {
             (30386, "If"),
             (30387, "Then"),
             (30388, "not"),
+            (30389, "Delay"),
             (30390, "And"),
             (30391, "Or"),
             (30392, "Trigger Statement"),
@@ -194,6 +196,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
+    fn trigger_statement(&mut self) -> Option<TriggerStatement> {
+        self.statement
+    }
     fn trigger_options(&mut self) -> TriggerOptions {
         self.options.clone()
     }
@@ -412,27 +417,12 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
         }]
     );
     assert_eq!(screen.snapshot().trigger_conditions[0].operator, LogicalOp::Or);
-    assert_eq!(
-        screen.update(Message::StepConditions(1)),
-        vec![Action::ScenarioControlEvent {
-            control: CTL_TRIGGER_COND_NEXT,
-            event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
-        }]
-    );
+    assert_eq!(screen.update(Message::StepConditions(1)), vec![Action::Statement(StatementAction::Step(1))]);
     assert_eq!(screen.snapshot().first_condition, 1);
-    assert_eq!(
-        screen.update(Message::StepConditions(-1)),
-        vec![Action::ScenarioControlEvent {
-            control: CTL_TRIGGER_COND_PREV,
-            event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
-        }]
-    );
+    assert_eq!(screen.update(Message::StepConditions(-1)), vec![Action::Statement(StatementAction::Step(0))]);
     assert_eq!(
         screen.update(Message::RemoveConditionClause(1)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_REMOVE_SECOND_CONDITION,
-            event: EE_SCREENS_SE_TRIGGER_REMOVE,
-        }]
+        vec![Action::Statement(StatementAction::Remove(EE_SCREENS_SETR_REMOVE_SECOND_CONDITION))]
     );
     assert_eq!(screen.snapshot().trigger_conditions.len(), 1);
 
@@ -443,20 +433,11 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
             event: EE_SCREENS_SE_TRIGGER_OPERATOR,
         }]
     );
-    assert_eq!(
-        screen.update(Message::StepEffects(1)),
-        vec![Action::ScenarioControlEvent { control: CTL_TRIGGER_EFF_NEXT, event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX }]
-    );
-    assert_eq!(
-        screen.update(Message::StepEffects(-1)),
-        vec![Action::ScenarioControlEvent { control: CTL_TRIGGER_EFF_PREV, event: EE_SCREENS_SE_TRIGGER_CHANGE_INDEX }]
-    );
+    assert_eq!(screen.update(Message::StepEffects(1)), vec![Action::Statement(StatementAction::Step(3))]);
+    assert_eq!(screen.update(Message::StepEffects(-1)), vec![Action::Statement(StatementAction::Step(2))]);
     assert_eq!(
         screen.update(Message::RemoveEffectClause(0)),
-        vec![Action::ScenarioControlEvent {
-            control: EE_SCREENS_SETR_REMOVE_FIRST_EFFECT,
-            event: EE_SCREENS_SE_TRIGGER_REMOVE,
-        }]
+        vec![Action::Statement(StatementAction::Remove(EE_SCREENS_SETR_REMOVE_FIRST_EFFECT))]
     );
     assert_eq!(screen.snapshot().trigger_effects.len(), 1);
 
@@ -1003,4 +984,36 @@ fn trigger_flags_and_timer_are_driven_by_the_draft() {
     host.active_sub = Some(1);
     let snapshot = Snapshot::read(&mut host);
     assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_TIMER));
+}
+
+#[test]
+fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
+    use crate::screens::editor_trigger::ClauseWindow;
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(0);
+    host.statement = Some(TriggerStatement {
+        conditions: ClauseWindow { first: 1, count: 4 },
+        effects: ClauseWindow { first: 0, count: 1 },
+    });
+    let snap = Snapshot::read(&mut host);
+    let item = |id| snap.detail_controls.iter().find(|d| d.id == id);
+    assert_eq!(item(0x9e4).unwrap().text, "Condition 1");
+    assert_eq!(item(0x9e5).unwrap().text, "Condition 2");
+    assert_eq!(item(0x9e6).unwrap().text, "Effect 0");
+    assert!(item(0x9e7).is_none());
+    assert!(item(0x9da).is_none());
+    assert_eq!(item(0x9d9).unwrap().text, "Del Condition 2");
+    assert_eq!(item(0x9d9).unwrap().rect, [296.0, 616.0, 410.0, 635.0]);
+    assert!(item(CTL_TRIGGER_COND_NEXT).is_some());
+    assert!(item(CTL_TRIGGER_COND_PREV).is_some());
+    assert!(item(CTL_TRIGGER_EFF_NEXT).is_none());
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(0x9d9)),
+        vec![Action::Statement(StatementAction::Remove(0x9d9))]
+    );
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(CTL_TRIGGER_COND_PREV)),
+        vec![Action::Statement(StatementAction::Step(0))]
+    );
 }

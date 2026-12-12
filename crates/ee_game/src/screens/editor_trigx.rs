@@ -206,11 +206,6 @@ pub const EE_SCREENS_SETRX_SET_CONDITION_OPERATOR: u32 = 312;
 pub const EE_SCREENS_SETRX_SET_EFFECT_OPERATOR: u32 = 313;
 pub const EE_SCREENS_SETRX_DELETE_CONDITION: u32 = 314;
 pub const EE_SCREENS_SETRX_DELETE_EFFECT: u32 = 315;
-/// `sprintf(the kept text, "%s %s", the text p0 (i0 bytes), the label p1's line 0)`; the button p0's `SetText(the
-/// kept text, gU531934)`; the combo box p0's text label's `SetText(the text)` (the label's own, not the toolkit's
-/// fit).
-pub const EE_SCREENS_SETRX_FORMAT_REMOVE: u32 = 316;
-pub const EE_SCREENS_SETRX_BUTTON_KEPT_TEXT: u32 = 317;
 /// The scenario's condition i0 is an object condition (`GetType() == kSMConditionObject`), the conditions' count.
 pub const EE_SCREENS_SETRX_CONDITION_IS_OBJECT: u32 = 318;
 pub const EE_SCREENS_SETRX_CONDITION_COUNT: u32 = 319;
@@ -407,10 +402,9 @@ const SCREEN_OBJECT: i32 = 3;
 const SCREEN_AREA: i32 = 4;
 /// `kControlTriggerSelectionChanged`.
 const TRIGGER_SELECTION: i32 = 0x3eb;
-/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`, `IDS_DEL`, `IDS_TRIGGER_EDITOR_END`.
+/// `IDS_TRIGGER_SCREEN_TAB_OBJECT`, `IDS_AREA`, `IDS_TRIGGER_EDITOR_END`.
 const IDS_TRIGGER_SCREEN_TAB_OBJECT: i32 = 30302;
 const IDS_AREA: i32 = 30303;
-const IDS_DEL: i32 = 30398;
 const IDS_TRIGGER_EDITOR_END: i32 = 30397;
 /// `kMovementAir`, `kMovementSea`.
 const MOVEMENT_AIR: i32 = 1;
@@ -1341,12 +1335,6 @@ pub fn setr(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i3
         EE_SCREENS_SETR_OP_DELETE => {
             let del = if i[1] == 0 { EE_SCREENS_SETRX_DELETE_CONDITION } else { EE_SCREENS_SETRX_DELETE_EFFECT };
             st(x, del, [t, 0, 0], [i[2], 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_REMOVE_TEXT => {
-            let format = string_new(x, IDS_DEL);
-            put(x, EE_SCREENS_SETRX_FORMAT_REMOVE, p[1], c_str(&format), [0; 3]);
-            st(x, EE_SCREENS_SETRX_BUTTON_KEPT_TEXT, [p[0], 0, 0], [0; 4]);
             0
         }
         EE_SCREENS_SETR_OP_END_TEXT => {

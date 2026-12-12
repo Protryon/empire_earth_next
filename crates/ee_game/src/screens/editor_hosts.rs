@@ -27,7 +27,7 @@ use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
 use crate::screens::editor_trigx::*;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
-use crate::screens::hud_direct::{label_set_text, label_text};
+use crate::screens::hud_direct::label_set_text;
 
 /// cbindgen:ignore
 mod sys {
@@ -62,8 +62,6 @@ fn see_of(event: *mut c_void) -> Option<crate::screens::editor_whole_ffi::SeeEve
 thread_local! {
     /// The effect/condition name lists (NAMES and sequences).
     static NAMES: RefCell<[EeScenarioNames; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
-    /// The remove button's kept text (was `sSetrText`).
-    static SETR_TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The area screen's kept point, its tile's coordinates, the screen line and its ground location (were the C++'s
@@ -175,16 +173,6 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
                 found(p[0], Ffi.screen_event_new(crate::screens::scenario_editor::EE_SCREENS_SE_TRIGGER_OPERATOR));
             }
             EE_SCREENS_SETR_OP_RELEASE_EVENT => Ffi.event_dereference(p[0]),
-            EE_SCREENS_SETRX_FORMAT_REMOVE => {
-                let mut t = bytes(p[1], i[0]);
-                t.push(b' ');
-                t.extend_from_slice(&label_text(c));
-                SETR_TEXT.with(|s| *s.borrow_mut() = t);
-            }
-            EE_SCREENS_SETRX_BUTTON_KEPT_TEXT => {
-                let t = SETR_TEXT.with(|s| s.borrow().clone());
-                button_text(c, EeUiButtonCall::SetText, &t, crate::gamecpp::globals::get!(gU531934));
-            }
             EE_SCREENS_SETRX_TRIGGER_TAB => {
                 found(p[2], trigger_tab());
             }
