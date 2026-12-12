@@ -6,8 +6,7 @@
 //! C++ shell); the tab drives them through the shared control ops (`ee_screenscpp_sepl`, below 100) and its own
 //! (`ee_screenscpp_seun`, from 300: the world, the mouse, the build tools, the unit classes).
 //!
-//! A host call can come back into the tab (a build tool's `Build` or `Cancel` calls `PlaceWall` or `EndGate`, a sort
-//! radio's event relists the classes): it is only used through `&self`, its changing values are `Cell`s.
+//! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
 use core::cell::Cell;
 
@@ -15,10 +14,6 @@ use crate::screens::editor_players::*;
 
 // ---- the unit tab's host ops (`ee_screenscpp_seun`)
 
-/// The sort event (`EESEERust(kSEESortUnitList)`) made -> its handle in p0.
-pub const EE_SCREENS_SEUN_OP_SORT_EVENT: u32 = 300;
-/// The control p0's trigger i0 set to the event p1 (`SetTriggerEvent`; the event's reference kept by the control).
-pub const EE_SCREENS_SEUN_OP_SET_EVENT: u32 = 301;
 /// The remove cargo button: p0 -> its handle, made on the form p1 at the index i0, at x f0.
 pub const EE_SCREENS_SEUN_OP_REMOVE_CARGO: u32 = 303;
 /// An action made (i0: `EE_SCREENS_SEUN_ACTION_*`) -> its handle in p0.
@@ -33,7 +28,7 @@ pub const EE_SCREENS_SEUN_OP_COMMAND_UNITS: u32 = 307;
 pub const EE_SCREENS_SEUN_OP_BACKGROUND: u32 = 308;
 /// The upgrade panel: p0 -> its handle, made on the form p1 from the index i0 -> the next index.
 pub const EE_SCREENS_SEUN_OP_UPGRADE_PANEL: u32 = 309;
-/// p0 released: i0 0 an action, 1 a bitmap, 2 an event (`Dereference`), 3 the upgrade panel (`delete`).
+/// p0 released: i0 0 an action, 1 a bitmap, 3 the upgrade panel (`delete`).
 pub const EE_SCREENS_SEUN_OP_RELEASE: u32 = 310;
 /// The wall (p0 the shell, p1 the place wall action) placed from the build tool's start to its end for the player
 /// i0 / the gate (p1 the place gate action) on its tile and direction.
@@ -178,6 +173,81 @@ const IDS_FAMILY: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 2;
 /// The tab's control group.
 pub(crate) const GROUP: u32 = 6;
 
+/// Unit list filters. Both selectors always have exactly one active choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnitFilters {
+    pub world: bool,
+    pub sort: UnitSort,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum UnitSort {
+    #[default]
+    Alpha,
+    Epoch,
+    Family,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitFilter {
+    World,
+    Players,
+    Sort(UnitSort),
+}
+
+impl UnitFilter {
+    pub const OWNERS: [Self; 2] = [Self::World, Self::Players];
+    pub const SORTS: [Self; 3] =
+        [Self::Sort(UnitSort::Alpha), Self::Sort(UnitSort::Epoch), Self::Sort(UnitSort::Family)];
+
+    pub fn select(self, filters: &mut UnitFilters) {
+        match self {
+            Self::World => filters.world = true,
+            Self::Players => filters.world = false,
+            Self::Sort(sort) => filters.sort = sort,
+        }
+    }
+
+    pub fn checked(self, filters: UnitFilters) -> bool {
+        match self {
+            Self::World => filters.world,
+            Self::Players => !filters.world,
+            Self::Sort(sort) => filters.sort == sort,
+        }
+    }
+
+    pub fn string(self) -> u32 {
+        match self {
+            Self::World => EE_SCREENS_SEUN_IDS_WORLD_PLAYER,
+            Self::Players => EE_SCREENS_SEPL_IDS_SE_PLAYERS,
+            Self::Sort(UnitSort::Alpha) => EE_SCREENS_SEUN_IDS_ALPHA,
+            Self::Sort(UnitSort::Epoch) => IDS_SE_EPOCH,
+            Self::Sort(UnitSort::Family) => IDS_FAMILY,
+        }
+    }
+
+    pub(crate) fn id(self) -> u32 {
+        match self {
+            Self::World => 1000,
+            Self::Players => 0x3ea,
+            Self::Sort(sort) => 0x3ee + sort as u32,
+        }
+    }
+
+    pub(crate) fn from_id(id: u32) -> Option<Self> {
+        Self::OWNERS.into_iter().chain(Self::SORTS).find(|filter| filter.id() == id)
+    }
+
+    pub(crate) fn at(first: u32, slot: u32) -> Option<Self> {
+        match slot.checked_sub(first)? {
+            n @ 1..=2 => Some(Self::OWNERS[(n - 1) as usize]),
+            n @ 11..=13 => Some(Self::SORTS[(n - 11) as usize]),
+            _ => None,
+        }
+    }
+}
+
 /// The Units panel's icon order and the class filter use the same palette.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(i32)]
@@ -263,16 +333,9 @@ pub struct UnitTab {
     /// the C++ shell (its build tools) and the editor's player combo box
     pub shell: usize,
     pub players: usize,
-    pub sort_event: usize,
     pub cargo_title: usize,
-    pub world_button: usize,
-    pub players_button: usize,
-    pub sort_label: usize,
     model: crate::screens::editor_form::SharedEditorModel,
     pub unit_list: usize,
-    pub alpha_button: usize,
-    pub epoch_button: usize,
-    pub family_button: usize,
     pub cargo_list: usize,
     pub remove_cargo: usize,
     pub mouse_click: usize,
@@ -309,14 +372,6 @@ fn made<H: SeplHost + ?Sized>(h: &mut H, which: u32, p1: usize, p2: usize, ints:
     out
 }
 
-fn set_event<H: SeplHost + ?Sized>(h: &mut H, control: usize, trigger: i32, event: usize) {
-    op(h, EE_SCREENS_SEUN_OP_SET_EVENT, [control, event, 0], [trigger, 0, 0, 0], [0.0; 4]);
-}
-
-fn radio_checked<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> bool {
-    call(h, EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED, [control, 0, 0], [0; 4]) != 0
-}
-
 fn clear_ghosts<H: SeplHost + ?Sized>(h: &mut H, locked: bool) {
     op(h, EE_SCREENS_SEUN_OP_CLEAR_GHOSTS, [0; 3], [locked as i32, 0, 0, 0], [0.0; 4]);
 }
@@ -333,16 +388,6 @@ fn label(id: u32, string: u32, x: f32, y: f32, w: f32) -> EeScreensSeplCtl {
         .align(EE_SCREENS_SEPL_ALIGN_LEFT)
         .bg(YELLOW_BG)
         .group(GROUP)
-}
-
-/// A yellow radio button of the tab at the font's height.
-fn radio(id: u32, string: u32, x: f32, y: f32, w: f32, checked: bool) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_RADIO, id, x, y, w, 0.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-        .bg(YELLOW_BG)
-        .group(GROUP)
-        .extra([checked as i32, 0, 0, 0])
 }
 
 /// Whether a class with the flags `c` belongs to the palette `mode` (`RefreshUnitList`'s chain: heroes, air,
@@ -374,8 +419,7 @@ pub fn placeable(c: i32, layer: i32) -> bool {
 }
 
 impl UnitTab {
-    /// `EESEUnit`'s constructor on the form: the sort event, the cargo title, the owner and sort radios, the class and cargo lists, the remove button, the actions and the selection and
-    /// command tools, the background, the upgrade panel; `index` is the form's next control index (advanced).
+    /// Create the lists, placement tools and panel while preserving the form's logical control slots.
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
         shell: usize,
@@ -386,19 +430,11 @@ impl UnitTab {
     ) -> UnitTab {
         model.lock().unit_start = Some(*index);
         let mut u = UnitTab { form, model, shell, players, ..UnitTab::default() };
-        u.sort_event = made(h, EE_SCREENS_SEUN_OP_SORT_EVENT, 0, 0, [0; 4], [0.0; 4]);
-        let ev = u.sort_event;
         let font = EE_SCREENS_SEPL_FONT_SCREEN;
         let mut m = Maker { h, form, index: *index };
         u.cargo_title = m.make(label(0x3f3, EE_SCREENS_SEUN_IDS_CARGO, 260.0, 613.0, 225.0).font(font));
-        u.world_button = m.make(radio(1000, EE_SCREENS_SEUN_IDS_WORLD_PLAYER, 0.0, 30.0, 140.0, false).font(font));
-        set_event(m.h, u.world_button, EE_SCREENS_SEPL_TRIGGER_CHECKED, ev);
-        let y = rect(m.h, u.world_button)[3] + 2.0;
-        u.players_button = m.make(radio(0x3ea, EE_SCREENS_SEPL_IDS_SE_PLAYERS, 0.0, y, 140.0, true).font(font));
-        set_event(m.h, u.players_button, EE_SCREENS_SEPL_TRIGGER_CHECKED, ev);
-        u.sort_label = m.make(label(0x3ed, EE_SCREENS_SEUN_IDS_SORT, 145.0, 30.0, 67.0).font(font));
-        // Preserve the class list and tools' slots. Iced owns the six palette buttons.
-        m.index += UnitPalette::ALL.len() as u32;
+        // World/Players, Sort label and six palette icons are owned by iced.
+        m.index += 3 + UnitPalette::ALL.len() as u32;
         u.unit_list = m.make(
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x3f1, 0.0, 125.0, 212.0, 481.0)
                 .font(EE_SCREENS_SEPL_FONT_530)
@@ -408,15 +444,7 @@ impl UnitTab {
                 .group(GROUP)
                 .extra([EE_SCREENS_SEPL_LIST_UNIT_TYPES, 0, 0, 0]),
         );
-        let y = rect(m.h, u.sort_label)[3] + 2.0;
-        u.alpha_button = m.make(radio(0x3ee, EE_SCREENS_SEUN_IDS_ALPHA, 145.0, y, 67.0, true).font(font));
-        set_event(m.h, u.alpha_button, EE_SCREENS_SEPL_TRIGGER_CHECKED, ev);
-        let y = rect(m.h, u.alpha_button)[3] + 2.0;
-        u.epoch_button = m.make(radio(0x3ef, IDS_SE_EPOCH, 145.0, y, 67.0, false).font(font));
-        set_event(m.h, u.epoch_button, EE_SCREENS_SEPL_TRIGGER_CHECKED, ev);
-        let y = rect(m.h, u.epoch_button)[3] + 2.0;
-        u.family_button = m.make(radio(0x3f0, IDS_FAMILY, 145.0, y, 67.0, false).font(font));
-        set_event(m.h, u.family_button, EE_SCREENS_SEPL_TRIGGER_CHECKED, ev);
+        m.index += UnitFilter::SORTS.len() as u32;
         u.cargo_list = m.make(
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x3f2, 260.0, 633.0, 225.0, 99.0)
                 .font(font)
@@ -462,16 +490,10 @@ impl UnitTab {
         u
     }
 
-    /// The destructor: the controls deleted, the actions, bitmaps and sort event released, the upgrade panel
-    /// deleted (the original's order).
+    /// Release remaining controls, actions and panel in construction dependency order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [self.world_button, self.players_button, self.sort_label, self.cargo_title] {
-            delete(h, c);
-        }
         for c in [
-            self.alpha_button,
-            self.epoch_button,
-            self.family_button,
+            self.cargo_title,
             self.unit_list,
             self.cargo_list,
             self.remove_cargo,
@@ -487,13 +509,12 @@ impl UnitTab {
             release(h, a, 0);
         }
         release(h, self.background, 1);
-        release(h, self.sort_event, 2);
         release(h, self.upgrade_panel, 3);
     }
 
     /// The player the tab places for: 0 with World checked, else the player combo's line + 1.
     pub fn current_player<H: SeplHost + ?Sized>(&self, h: &mut H) -> i32 {
-        if radio_checked(h, self.world_button) {
+        if self.model.lock().unit_filters.world {
             0
         } else {
             selection(h, self.players) as i32 + 1
@@ -604,35 +625,21 @@ impl UnitTab {
         op(h, EE_SCREENS_SEUN_OP_DRAW, [self.shell, self.background, area], [0; 4], [0.0; 4]);
     }
 
-    /// `GetLayer`: the owner, 0 World, 1 Players, 2 neither.
-    pub fn get_layer<H: SeplHost + ?Sized>(&self, h: &mut H) -> i32 {
-        if radio_checked(h, self.world_button) {
-            0
-        } else {
-            !radio_checked(h, self.players_button) as i32 + 1
-        }
+    pub fn get_layer(&self) -> i32 {
+        i32::from(!self.model.lock().unit_filters.world)
     }
 
-    /// `GetSortMode`: 0 name, 1 epoch, 2 family, 3 none checked.
-    pub fn get_sort_mode<H: SeplHost + ?Sized>(&self, h: &mut H) -> i32 {
-        if radio_checked(h, self.alpha_button) {
-            0
-        } else if radio_checked(h, self.epoch_button) {
-            1
-        } else if radio_checked(h, self.family_button) {
-            2
-        } else {
-            3
-        }
+    pub fn get_sort_mode(&self) -> i32 {
+        self.model.lock().unit_filters.sort as i32
     }
 
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
     /// checked), the panel's rectangle dirty, the class list refreshed.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let y = rect(h, self.players_button)[3] + 2.0;
+        let y = 72.0; // Below the two 20px owner rows at y=30 and y=51.
         op(h, EE_SCREENS_SEUN_OP_GAME_VIEW, [0; 3], [1, 0, 0, 0], [0.0; 4]);
         op(h, EE_SCREENS_SEPL_OP_SET_LOCATION, [self.players, 0, 0], [0; 4], [0.0, y, 0.0, 0.0]);
-        if radio_checked(h, self.players_button) {
+        if !self.model.lock().unit_filters.world {
             display(h, self.players, true);
         }
         op(h, EE_SCREENS_SEUN_OP_DIRTY, [self.players, self.shell, 0], [0; 4], [0.0; 4]);
@@ -706,9 +713,12 @@ impl UnitTab {
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
     /// editor lists, the owner may place and the palette holds listed (sorted by the list's comparator).
     pub fn refresh_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let mode = self.model.lock().unit_palette as i32;
-        let sort = self.get_sort_mode(h);
-        let layer = self.get_layer(h);
+        let (mode, filters) = {
+            let model = self.model.lock();
+            (model.unit_palette as i32, model.unit_filters)
+        };
+        let sort = filters.sort as i32;
+        let layer = i32::from(!filters.world);
         if mode == self.type_mode.get() && sort == self.sort_mode.get() && layer == self.layer.get() {
             return;
         }
@@ -833,7 +843,6 @@ mod tests {
     struct Rec {
         made: Vec<EeScreensSeplCtl>,
         next: usize,
-        radio: HashMap<usize, bool>,
         mode: HashMap<usize, i32>,
         classes: Vec<i32>,
         listed: Vec<i32>,
@@ -856,21 +865,18 @@ mod tests {
                     let c = unsafe { *(p[1] as *const EeScreensSeplCtl) };
                     self.made.push(c);
                     out(self.made.len());
-                    self.radio.insert(self.made.len(), c.kind == EE_SCREENS_SEPL_RADIO && c.extra[0] != 0);
                     self.mode.insert(self.made.len(), EE_SCREENS_SEPL_SHOWN);
                 }
                 EE_SCREENS_SEPL_OP_RECT => {
                     let c = self.made[p[0] - 1];
                     *f = [c.x, c.y, c.x + c.w - 1.0, c.y + 20.0 - 1.0];
                 }
-                EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED => return *self.radio.get(&p[0]).unwrap_or(&false) as i32,
                 EE_SCREENS_SEPL_OP_COMBO_SELECTION => return 2,
                 EE_SCREENS_SEPL_OP_DISPLAY => return *self.mode.get(&p[0]).unwrap_or(&EE_SCREENS_SEPL_SHOWN),
                 EE_SCREENS_SEPL_OP_SET_DISPLAY => {
                     self.mode.insert(p[0], i[0]);
                 }
-                EE_SCREENS_SEUN_OP_SORT_EVENT
-                | EE_SCREENS_SEUN_OP_REMOVE_CARGO
+                EE_SCREENS_SEUN_OP_REMOVE_CARGO
                 | EE_SCREENS_SEUN_OP_ACTION
                 | EE_SCREENS_SEUN_OP_SELECT_UNITS
                 | EE_SCREENS_SEUN_OP_COMMAND_UNITS
@@ -922,7 +928,7 @@ mod tests {
 
     fn tab(r: &mut Rec) -> UnitTab {
         let mut index = 55;
-        let u = UnitTab::new(r, 1, 2, 3, &mut index, Default::default());
+        let u = UnitTab::new(r, 1, 2, 4000, &mut index, Default::default());
         assert_eq!(index, 55 + 19 + 2);
         r.cargo_handle = u.cargo_list;
         u
@@ -933,27 +939,11 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         let ids: Vec<(u32, u32)> = r.made.iter().map(|c| (c.id, c.index)).collect();
-        assert_eq!(
-            ids,
-            [
-                (0x3f3, 55),
-                (1000, 56),
-                (0x3ea, 57),
-                (0x3ed, 58),
-                (0x3f1, 65),
-                (0x3ee, 66),
-                (0x3ef, 67),
-                (0x3f0, 68),
-                (0x3f2, 69)
-            ]
-        );
+        assert_eq!(ids, [(0x3f3, 55), (0x3f1, 65), (0x3f2, 69)]);
         // the remove button right of the cargo list, rotation after it
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_REMOVE_CARGO)[0][0], 70);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_SELECT_UNITS)[0][0], 72);
-        // the radios: Players and Alpha checked, under each other
-        assert!(r.made[2].extra[0] != 0 && r.made[5].extra[0] != 0 && r.made[6].extra[0] == 0);
-        assert_eq!(r.made[2].y, 30.0 + 20.0 - 1.0 + 2.0);
-        assert_eq!(r.made[7].y, r.made[6].y + 21.0);
+        assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         // the cargo hidden at the end
         assert_eq!(r.mode[&u.cargo_list], EE_SCREENS_SEPL_HIDDEN);
         assert_eq!(r.mode[&u.cargo_title], EE_SCREENS_SEPL_HIDDEN);
@@ -979,6 +969,16 @@ mod tests {
         assert_eq!(r.input(Press(-1)), None);
         assert_eq!(r.input(Release(-1)), Some(core::f32::consts::FRAC_PI_4));
         assert_eq!(r.index(), 0);
+    }
+
+    #[test]
+    fn scripted_filter_rows_match_their_control_ids() {
+        for (slot, id) in [(56, 1000), (57, 0x3ea), (66, 0x3ee), (67, 0x3ef), (68, 0x3f0)] {
+            assert_eq!(UnitFilter::at(55, slot).unwrap().id(), id);
+            assert_eq!(UnitFilter::from_id(id), UnitFilter::at(55, slot));
+        }
+        assert_eq!(UnitFilter::at(55, 58), None);
+        assert_eq!(UnitFilter::from_id(0x3f1), None);
     }
 
     #[test]
@@ -1043,11 +1043,20 @@ mod tests {
         u.refresh_unit_list(&mut r);
         assert!(r.log.is_empty());
         // World checked: gaia's classes, the combo hidden
-        r.radio.insert(u.world_button, true);
-        r.radio.insert(u.players_button, false);
+        UnitFilter::World.select(&mut u.model.lock().unit_filters);
         u.refresh_unit_list(&mut r);
         assert!(r.listed.is_empty());
         assert_eq!(r.mode[&u.players], EE_SCREENS_SEPL_HIDDEN);
+        assert_eq!(u.current_player(&mut r), 0);
+        UnitFilter::Players.select(&mut u.model.lock().unit_filters);
+        for filter in UnitFilter::SORTS {
+            r.log.clear();
+            filter.select(&mut u.model.lock().unit_filters);
+            u.refresh_unit_list(&mut r);
+            assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_LIST_SORT), [[u.get_sort_mode(), 0, 0, 0]]);
+            assert_eq!(r.mode[&u.players], EE_SCREENS_SEPL_SHOWN);
+            assert_eq!(u.current_player(&mut r), 3);
+        }
     }
 
     #[test]
@@ -1151,9 +1160,9 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 4 + 8);
+        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 6);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
-        assert_eq!(released.len(), 6 + 1 + 1 + 1);
+        assert_eq!(released.len(), 6 + 1 + 1);
         assert_eq!(released.last().unwrap()[0], 3);
     }
 }

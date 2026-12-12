@@ -32,7 +32,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::editor_map::MapMode;
-use crate::screens::editor_unit::UnitPalette;
+use crate::screens::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
     EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
@@ -82,12 +82,6 @@ pub const CTL_TERRAIN_TYPE_LABEL: u32 = 0xcb;
 pub const CTL_TERRAIN_TYPE_LIST: u32 = 0xcc;
 pub const CTL_TERRAIN_COLOR_LABEL: u32 = 0xce;
 pub const CTL_TERRAIN_COLOR_LIST: u32 = 0xcf;
-pub const CTL_UNIT_WORLD_RADIO: u32 = 1000;
-pub const CTL_UNIT_PLAYERS_RADIO: u32 = 0x3ea;
-pub const CTL_UNIT_SORT_LABEL: u32 = 0x3ed;
-pub const CTL_UNIT_ALPHA_RADIO: u32 = 0x3ee;
-pub const CTL_UNIT_EPOCH_RADIO: u32 = 0x3ef;
-pub const CTL_UNIT_FAMILY_RADIO: u32 = 0x3f0;
 pub const CTL_UNIT_ROTATION: u32 = 0x3f5;
 
 // String table IDs (`editor_map.rs`, `editor_brush.rs`, `editor_terrain.rs`, `editor_elevation.rs`, `editor_unit.rs`).
@@ -103,13 +97,7 @@ const IDS_SE_MAP_ELEVATION: u32 = 20019;
 const IDS_SE_TERRAIN: u32 = 20508;
 const IDS_BULLDOZER: u32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
-const IDS_SE_PLAYERS: u32 = 20518;
-const IDS_UNIT_ALPHA: u32 = 20536;
-const IDS_UNIT_EPOCH: u32 = 20537;
-const IDS_UNIT_FAMILY: u32 = 20538;
-const IDS_UNIT_SORT: u32 = 20541;
 const IDS_TERRAIN_COLOR: u32 = 20542;
-const IDS_WORLD_PLAYER: u32 = 20553;
 const IDS_ELEVATION_FILE: u32 = 30482;
 const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
@@ -159,7 +147,6 @@ pub const MAP_TAB_CONTROLS: [(u32, DetailControlKind); 25] = [
 const MAP_LIST_MAX_HEIGHT: f32 = 384.0;
 /// The units tab's player combo box (x, y, width at 1024 x 768) and the unit tab's radios.
 const PLAYER_COMBO_AT: [f32; 3] = [0.0, 72.0, 140.0];
-const UNIT_SORT_RADIOS: [u32; 3] = [CTL_UNIT_ALPHA_RADIO, CTL_UNIT_EPOCH_RADIO, CTL_UNIT_FAMILY_RADIO];
 
 // Fractional layout rectangles (1024 x 768 design, matching `editor_form.rs`: PANEL = [0, 606, 1023, 767],
 // MINI_MAP_SIZE = 169.84 at bottom-right; Hide UI checkbox `editor_shells.rs:420` at (849, 718, 20x20);
@@ -356,6 +343,9 @@ pub trait ScenarioEditorHost {
     fn slider_value(&mut self, _control: u32) -> Option<i32> {
         None
     }
+    fn unit_filters(&mut self) -> UnitFilters {
+        UnitFilters::default()
+    }
     fn unit_palette(&mut self) -> UnitPalette {
         UnitPalette::default()
     }
@@ -440,10 +430,9 @@ pub struct Snapshot {
     pub elevation_props: Vec<PropertyRow>,
     pub unit_world_label: String,
     pub unit_players_label: String,
-    pub unit_owner_is_players: bool,
+    pub unit_filters: UnitFilters,
     pub unit_sort_label: String,
     pub unit_sort_labels: [String; 3],
-    pub unit_sort_mode: usize,
     pub unit_type_mode: UnitPalette,
     /// The rotation button's step (0..7): the straight arrow for an even step, the diagonal for an odd one, turned
     /// by `step / 2` quarter turns.
@@ -594,34 +583,20 @@ impl Snapshot {
             host.slider_value(slider).unwrap_or(elevation_tool.default_value()).clamp(0, elevation_tool.maximum());
         let elevation_slider_thumb = host.slider_thumb(slider);
 
-        let opt_ctl_or_str = |host: &mut dyn ScenarioEditorHost, ctl: u32, id: u32, fallback: &str| -> String {
-            let live = host.label_text(ctl);
-            if !live.is_empty() {
-                return live;
-            }
-            let s = host.string(id);
-            if s.is_empty() {
-                fallback.to_string()
+        let mut unit_label = |id: u32, fallback: &str| {
+            let label = host.string(id);
+            if label.is_empty() {
+                fallback.to_owned()
             } else {
-                s
+                label
             }
         };
-        let unit_world_label = opt_ctl_or_str(host, CTL_UNIT_WORLD_RADIO, IDS_WORLD_PLAYER, "World Player");
-        let unit_players_label = opt_ctl_or_str(host, CTL_UNIT_PLAYERS_RADIO, IDS_SE_PLAYERS, "Players");
-        let unit_owner_is_players = !host.is_checked(CTL_UNIT_WORLD_RADIO);
-        let unit_sort_label = opt_ctl_or_str(host, CTL_UNIT_SORT_LABEL, IDS_UNIT_SORT, "Sort");
-        let unit_sort_labels = [
-            opt_ctl_or_str(host, CTL_UNIT_ALPHA_RADIO, IDS_UNIT_ALPHA, "Alpha"),
-            opt_ctl_or_str(host, CTL_UNIT_EPOCH_RADIO, IDS_UNIT_EPOCH, "Epoch"),
-            opt_ctl_or_str(host, CTL_UNIT_FAMILY_RADIO, IDS_UNIT_FAMILY, "Family"),
-        ];
-        let unit_sort_mode = if host.is_checked(CTL_UNIT_EPOCH_RADIO) {
-            1
-        } else if host.is_checked(CTL_UNIT_FAMILY_RADIO) {
-            2
-        } else {
-            0
-        };
+        let unit_world_label = unit_label(UnitFilter::World.string(), "World Player");
+        let unit_players_label = unit_label(UnitFilter::Players.string(), "Players");
+        let unit_sort_label = unit_label(EE_SCREENS_SEUN_IDS_SORT, "Sort");
+        let unit_sort_labels =
+            std::array::from_fn(|i| unit_label(UnitFilter::SORTS[i].string(), ["Alpha", "Epoch", "Family"][i]));
+        let unit_filters = host.unit_filters();
         let unit_type_mode = host.unit_palette();
         let unit_rotation = host.unit_rotation() & 7;
         let scrolled: &[u32] = match active_tab {
@@ -687,10 +662,9 @@ impl Snapshot {
             elevation_props: Vec::new(),
             unit_world_label,
             unit_players_label,
-            unit_owner_is_players,
+            unit_filters,
             unit_sort_label,
             unit_sort_labels,
-            unit_sort_mode,
             unit_type_mode,
             unit_rotation,
             list_scroll,
@@ -976,6 +950,7 @@ pub enum Action {
     ScenarioEvent(u32),
     SelectElevationTool(ElevationTool),
     SelectUnitPalette(UnitPalette),
+    SelectUnitFilter(UnitFilter),
     /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
     TriggerControl(u32),
     /// Select a line in a toolkit list control on the live `EEUIFScenarioEditor` form.
@@ -1033,6 +1008,7 @@ pub enum Message {
     TerrainFilter(String),
     SelectElevationTool(ElevationTool),
     SelectUnitPalette(UnitPalette),
+    SelectUnitFilter(UnitFilter),
     SelectUnit(u32),
     UnitCategory(Option<String>),
     UnitFilter(String),
@@ -1281,10 +1257,9 @@ impl ScenarioEditorScreen {
         self.snapshot.elevation_slider_thumb = snapshot.elevation_slider_thumb;
         self.snapshot.unit_world_label = snapshot.unit_world_label;
         self.snapshot.unit_players_label = snapshot.unit_players_label;
-        self.snapshot.unit_owner_is_players = snapshot.unit_owner_is_players;
+        self.snapshot.unit_filters = snapshot.unit_filters;
         self.snapshot.unit_sort_label = snapshot.unit_sort_label;
         self.snapshot.unit_sort_labels = snapshot.unit_sort_labels;
-        self.snapshot.unit_sort_mode = snapshot.unit_sort_mode;
         self.snapshot.unit_type_mode = snapshot.unit_type_mode;
         self.snapshot.unit_rotation = snapshot.unit_rotation;
         self.snapshot.list_scroll = snapshot.list_scroll;
@@ -1325,7 +1300,7 @@ impl ScenarioEditorScreen {
     fn combo_of(&self, control: u32) -> Option<(ComboSnapshot, [f32; 3], f32)> {
         let s = &self.snapshot;
         if control == CTL_PLAYER_COMBO {
-            if !matches!(s.active_tab, EditorTab::Units | EditorTab::Groups) {
+            if !matches!(s.active_tab, EditorTab::Units | EditorTab::Groups) || s.unit_filters.world {
                 return None;
             }
             let combo = ComboSnapshot { lines: s.players.clone(), selected: Some(s.active_player) };
@@ -1402,6 +1377,10 @@ impl ScenarioEditorScreen {
             Message::SelectElevationTool(tool) => {
                 self.snapshot.elevation_tool = tool;
                 vec![Action::SelectElevationTool(tool)]
+            }
+            Message::SelectUnitFilter(filter) => {
+                filter.select(&mut self.snapshot.unit_filters);
+                vec![Action::SelectUnitFilter(filter)]
             }
             Message::SelectUnitPalette(palette) => {
                 self.snapshot.unit_type_mode = palette;
@@ -2299,34 +2278,36 @@ impl ScenarioEditorScreen {
 
                 // 3. World Player / Players radios (`editor_unit.rs:333-336`: x=0, y=30 & 51, w=140, h=20)
                 let s = &self.snapshot;
-                for (y, label, on, control) in [
-                    (30.0, s.unit_world_label.as_str(), !s.unit_owner_is_players, CTL_UNIT_WORLD_RADIO),
-                    (51.0, s.unit_players_label.as_str(), s.unit_owner_is_players, CTL_UNIT_PLAYERS_RADIO),
+                for (y, label, filter) in [
+                    (30.0, s.unit_world_label.as_str(), UnitFilter::World),
+                    (51.0, s.unit_players_label.as_str(), UnitFilter::Players),
                 ] {
-                    let radio = make_unit_radio(label, on, 140.0);
-                    let radio = press_el("se_unit_owner_radio", label, radio, Message::PressControl(control));
+                    let radio = make_unit_radio(label, filter.checked(s.unit_filters), 140.0);
+                    let radio = press_el("se_unit_owner_radio", label, radio, Message::SelectUnitFilter(filter));
                     layers.push(place(0.0, y, 140.0, 20.0, radio));
                 }
 
-                // 4. Player combo box (`CTL_PLAYER_COMBO` at x=0, y=74, w=140, h=19)
-                let active_player_name =
-                    self.snapshot.players.get(self.snapshot.active_player).map(String::as_str).unwrap_or("");
-                let p_box_rect = Rectangle {
-                    x: 0.0,
-                    y: 0.0,
-                    width: (140.0 * sx - 19.0 * sx - 4.0).max(1.0),
-                    height: (19.0 * sy - 4.0).max(1.0),
-                };
-                let p_lbl: Element<'_, Message, R> = if let Some(placed) =
-                    text_layout.label(active_player_name, p_box_rect, med_font, 0.0, Align::Left, false, gold)
-                {
-                    placed.width(Length::Fill).height(Length::Fill).into()
-                } else {
-                    text(active_player_name).font(font).size(text_sz).color(gold).into()
-                };
-                let p_combo = editor_subscreens::closed_combo(p_lbl, dark_bg, combo_arrow, (sx, sy));
-                let p_combo = combo_button_el("se_player_combo", CTL_PLAYER_COMBO, active_player_name, p_combo);
-                layers.push(place(0.0, 72.0, 140.0, 19.0, p_combo));
+                // 4. Only player-owned units need an owner combo.
+                if !s.unit_filters.world {
+                    let active_player_name =
+                        self.snapshot.players.get(self.snapshot.active_player).map(String::as_str).unwrap_or("");
+                    let p_box_rect = Rectangle {
+                        x: 0.0,
+                        y: 0.0,
+                        width: (140.0 * sx - 19.0 * sx - 4.0).max(1.0),
+                        height: (19.0 * sy - 4.0).max(1.0),
+                    };
+                    let p_lbl: Element<'_, Message, R> = if let Some(placed) =
+                        text_layout.label(active_player_name, p_box_rect, med_font, 0.0, Align::Left, false, gold)
+                    {
+                        placed.width(Length::Fill).height(Length::Fill).into()
+                    } else {
+                        text(active_player_name).font(font).size(text_sz).color(gold).into()
+                    };
+                    let p_combo = editor_subscreens::closed_combo(p_lbl, dark_bg, combo_arrow, (sx, sy));
+                    let p_combo = combo_button_el("se_player_combo", CTL_PLAYER_COMBO, active_player_name, p_combo);
+                    layers.push(place(0.0, 72.0, 140.0, 19.0, p_combo));
+                }
 
                 // 5. Sort label (`editor_unit.rs:338`: x=145, y=30, w=67, h=16) & Alpha/Epoch/Family radios
                 let sort_rect = Rectangle { x: 0.0, y: 0.0, width: 67.0 * sx, height: 16.0 * sy };
@@ -2358,10 +2339,10 @@ impl ScenarioEditorScreen {
                         })
                         .into(),
                 ));
-                for (i, &control) in UNIT_SORT_RADIOS.iter().enumerate() {
+                for (i, filter) in UnitFilter::SORTS.into_iter().enumerate() {
                     let label = self.snapshot.unit_sort_labels[i].as_str();
-                    let radio = make_unit_radio(label, self.snapshot.unit_sort_mode == i, 67.0);
-                    let radio = press_el("se_unit_sort_radio", label, radio, Message::PressControl(control));
+                    let radio = make_unit_radio(label, filter.checked(s.unit_filters), 67.0);
+                    let radio = press_el("se_unit_sort_radio", label, radio, Message::SelectUnitFilter(filter));
                     layers.push(place(145.0, 47.0 + i as f32 * 21.0, 67.0, 20.0, radio));
                 }
 

@@ -942,8 +942,26 @@ fn map_control(
 
 /// Project the model-backed Units panel into the editor replay's original control format.
 fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
-    use crate::screens::editor_unit::UnitPalette;
+    use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
     let first = model.unit_start?;
+    if let Some(filter) = UnitFilter::at(first, i) {
+        let (left, top, right) = match filter {
+            UnitFilter::World => (0, 30, 139),
+            UnitFilter::Players => (0, 51, 139),
+            UnitFilter::Sort(sort) => (145, 47 + 21 * sort as i32, 211),
+        };
+        let id = filter.id();
+        let text = editor_string(filter.string());
+        let checked = u8::from(filter.checked(model.unit_filters));
+        return Some(format!(
+            "  c{i} UIRadioButton id=0x{id:x} ix={i} g={group} r={left},{top},{right},{} m=1 bg=0.4,0,0,0 b=0 h=0 k={checked} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}' btn fg=none e1=EESEERust",
+            top + 19
+        ));
+    }
+    if i.checked_sub(first)? == 3 {
+        let text = editor_string(EE_SCREENS_SEUN_IDS_SORT);
+        return Some(format!("  c{i} UITextLabel id=0x3ed ix={i} g={group} r=145,30,211,45 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}'"));
+    }
     if i.checked_sub(first)? == 16 {
         return Some(format!(
             "  c{i} EEUIFSEBRotation id=0x3f5 ix={i} g={group} r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none"
@@ -1600,6 +1618,22 @@ pub fn head_of(text: &[u8], limit: usize) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_controls_reflect_the_active_editor_filters() {
+        use crate::screens::editor_unit::{UnitFilter, UnitPalette};
+        let mut m = crate::screens::editor_form::EditorModel::default();
+        m.unit_start = Some(55);
+        assert!(unit_control(56, "6d", &m).unwrap().contains("g=6d r=0,30,139,49 m=1 bg=0.4,0,0,0 b=0 h=0 k=0"));
+        UnitFilter::World.select(&mut m.unit_filters);
+        UnitFilter::SORTS[1].select(&mut m.unit_filters);
+        m.unit_palette = UnitPalette::Naval;
+        for (slot, checked) in [(56, 1), (57, 0), (59, 0), (61, 1), (66, 0), (67, 1), (68, 0)] {
+            assert!(unit_control(slot, "6", &m).unwrap().contains(&format!(" k={checked} ")));
+        }
+        assert!(unit_control(65, "6", &m).is_none());
+        assert!(unit_control(71, "6", &m).unwrap().contains("EEUIFSEBRotation id=0x3f5"));
+    }
 
     #[test]
     fn chunk_lines() {

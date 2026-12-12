@@ -302,5 +302,5 @@ fn pick_keys_mouse_and_the_rest() {
     assert_eq!(fake.lines[0].4, [225.0, 0.0, 1024.0, 606.0]);
     assert!(!fake.ops().contains(&EE_SCREENS_SEUNX_MINIMAP_REFRESH));
     let mut fake = Fake::new();
-    assert_eq!(run(&mut fake, EE_SCREENS_SEUN_OP_SORT_EVENT, [0; 3], &mut [0; 4], &mut [0.0; 4]).0, None);
+    assert_eq!(run(&mut fake, EE_SCREENS_SEUN_OP_LIST_COUNT, [0; 3], &mut [0; 4], &mut [0.0; 4]).0, None);
 }

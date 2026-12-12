@@ -709,12 +709,6 @@ mod sys {
     pub(crate) use ee_ui::lle_cpp::gecalls::ee_uicpp_texture_load_ui;
 }
 
-/// `new EESEERust(kind)`: a Rust event of `kind` with no object, wrapped.
-fn see_new(kind: u32) -> usize {
-    let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, core::ptr::null_mut());
-    sys::ee_screenscpp_see_wrap(e) as usize
-}
-
 /// `EEUIShell::Op(control, op, a)`.
 fn shell_op(control: usize, op: u32, a: i64) -> i64 {
     // SAFETY: no floats
@@ -746,9 +740,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     unsafe {
         match op {
             // ---- the host ops
-            EE_SCREENS_SEUN_OP_SORT_EVENT => {
-                slot(see_new(crate::screens::editor_events::EE_SCREENS_SEE_SORT_UNIT_LIST))
-            }
             EE_SCREENS_SEUN_OP_REDRAW => {
                 let form = direct::with_fields(p[0] as Cpp, |r| r.mForm as usize).unwrap_or(0);
                 direct::manager_call(direct::manager_of(form as Cpp), EeUiManagerCall::RedrawAll, 0, 0, 0);
@@ -816,7 +807,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 slot(panel as usize)
             }
             EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
-            EE_SCREENS_SEUNX_RELEASE_EVENT => Ffi.event_dereference(p[1]),
             // SAFETY: the live panel, freed once
             EE_SCREENS_SEUNX_DELETE_PANEL => crate::screens::editor_tabsx::ee_screens_seup_free(ptr::<c_void>(p[1])),
             EE_SCREENS_SEUNX_CLEAR_GHOSTS => {

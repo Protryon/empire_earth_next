@@ -11,7 +11,7 @@
 //! `EESETSETMSDCameraScrollChange`: the dialogue's camera scroll speed shown; `EESETSETSAAAttributeChange`: the AI
 //! attribute's ranges shown; `EESEEUseAreaObject`, `EESEEMoveAreaObject`, `EESEEFaceAreaObject`: the form's location
 //! combo box refilled with the areas or the objects by the radio checked); and the editor tabs' own (`EEUIFSEEMapType`:
-//! the elevation boxes shown while an elevation file is picked; `EEUIFSEESortUnitList`: the unit tab's list rebuilt;
+//! the elevation boxes shown while an elevation file is picked;
 //! `EESEEChangeStartEpoch`: a player row's end epochs refilled from the start epoch on, keeping the end epoch;
 //! `EESEEGameUnitLimit`: the unit limit per player and the slider's own label).
 
@@ -45,8 +45,6 @@ pub const EE_SCREENS_SEE_FACE_AREA_OBJECT: u32 = 12;
 /// `EEUIFSEEMapType` (object: the map tab, `EEUIFSEMap`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_MAP_TYPE: u32 = 13;
-/// `EEUIFSEESortUnitList`.
-pub const EE_SCREENS_SEE_SORT_UNIT_LIST: u32 = 14;
 /// `EESEEChangeStartEpoch` (object: the row's end epoch combo box).
 pub const EE_SCREENS_SEE_START_EPOCH: u32 = 15;
 /// `EESEEGameUnitLimit` (its label, modifier and offset: `ee_screens_see_slider` with the format "%g").
@@ -114,8 +112,6 @@ pub const EE_SCREENS_SEE_OP_FILL_AREA_OBJECT: u32 = 22;
 /// The map tab p's elevation boxes shown (i0 != 0) or hidden (`ShowElevationControls`).
 #[cfg(test)]
 pub const EE_SCREENS_SEE_OP_MAP_ELEVATION: u32 = 23;
-/// The editor form p's unit tab's list rebuilt (`EESEUnit::RefreshUnitList`).
-pub const EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST: u32 = 24;
 /// -> the epoch count (`EEEpochCount`).
 pub const EE_SCREENS_SEE_OP_EPOCH_COUNT: u32 = 25;
 /// -> the combo box p's line count.
@@ -210,7 +206,6 @@ pub enum SeeKind {
     MapType {
         map: usize,
     },
-    SortUnitList,
     StartEpoch {
         end_combo: usize,
     },
@@ -261,7 +256,6 @@ impl SeeKind {
             EE_SCREENS_SEE_FACE_AREA_OBJECT => SeeKind::AreaObject { label_id: 0x96e, combo_id: 0x99f, area_id: 0x98a },
             #[cfg(test)]
             EE_SCREENS_SEE_MAP_TYPE => SeeKind::MapType { map: object },
-            EE_SCREENS_SEE_SORT_UNIT_LIST => SeeKind::SortUnitList,
             EE_SCREENS_SEE_START_EPOCH => SeeKind::StartEpoch { end_combo: object },
             EE_SCREENS_SEE_UNIT_LIMIT => SeeKind::UnitLimit { label: 0, format: vec![0], scale: 0.0, offset: 0.0 },
             EE_SCREENS_SEE_TERRAIN_TYPE => SeeKind::TerrainChange {
@@ -428,10 +422,6 @@ impl SeeKind {
                 // the original's unsigned `selection > 0` (none reads as -1: shown)
                 let selection = call(h, EE_SCREENS_SEE_OP_COMBO_SELECTION, entity, [0; 2], [0.0; 4]) as u32;
                 call(h, EE_SCREENS_SEE_OP_MAP_ELEVATION, *map, [i32::from(selection > 0), 0], [0.0; 4]);
-                0
-            }
-            SeeKind::SortUnitList => {
-                call(h, EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST, form, [0; 2], [0.0; 4]);
                 0
             }
             SeeKind::StartEpoch { end_combo } => {
@@ -728,10 +718,6 @@ mod tests {
         }
         let shows: Vec<&str> = h.log.iter().map(|x| &x[..9]).collect();
         assert_eq!(shows, ["23 p64 [0", "23 p64 [1", "23 p64 [1"]);
-        let s = SeeKind::new(&mut h, EE_SCREENS_SEE_SORT_UNIT_LIST, 0).unwrap();
-        h.log.clear();
-        s.process_in(&mut h, 0x50, 1);
-        assert_eq!(h.log, ["24 p80 [0, 0] [0.0, 0.0, 0.0, 0.0]"]);
     }
 
     #[test]

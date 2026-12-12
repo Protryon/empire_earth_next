@@ -309,6 +309,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
+    fn unit_filters(&mut self) -> crate::screens::editor_unit::UnitFilters {
+        crate::screens::editor_form_ffi::unit_filters(self.0 as usize)
+    }
     fn unit_palette(&mut self) -> crate::screens::editor_unit::UnitPalette {
         crate::screens::editor_form_ffi::unit_palette(self.0 as usize)
     }
@@ -381,6 +384,9 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::SelectUnitFilter(filter) => {
+            crate::screens::editor_form_ffi::select_unit_filter(form as usize, filter);
+        }
         scenario_editor::Action::SelectUnitPalette(palette) => {
             crate::screens::editor_form_ffi::select_unit_palette(form as usize, palette);
         }

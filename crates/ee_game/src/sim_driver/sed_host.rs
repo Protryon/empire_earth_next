@@ -523,6 +523,10 @@ mod screens_sys {
         let _ = (tool, value);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.set_position(tool, value)))
     }
+    pub(crate) fn select_unit_filter(filter: crate::screens::editor_unit::UnitFilter) {
+        let _ = filter;
+        fwd!(crate::screens::editor_form_ffi::select_unit_filter(super::editor(), filter))
+    }
     // The script can check a palette radio and fire its refresh event in separate steps.
     pub(crate) fn check_palette(palette: crate::screens::editor_unit::UnitPalette) {
         let _ = palette;
@@ -1070,6 +1074,16 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn unit_filter(word: &str) -> Option<crate::screens::editor_unit::UnitFilter> {
+    use crate::screens::editor_unit::UnitFilter;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().unit_start?;
+    match word.strip_prefix('%') {
+        Some(n) => UnitFilter::at(first, strtoul_0(n)),
+        None => UnitFilter::from_id(strtoul_0(word)),
+    }
 }
 
 pub(crate) fn unit_palette(word: &str) -> Option<crate::screens::editor_unit::UnitPalette> {
