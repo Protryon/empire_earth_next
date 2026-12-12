@@ -785,6 +785,17 @@ def internet_smoke(g):
         g.wait(lambda s: not any(w['key'] == 'won_account_help_input' for w in s['iced'].values()),
                'account help closed', 30)
         g.iced_widget('won_login_username', 'login restored')
+    g.iclick('won_login_help', 'local login help')
+    g.iced_widget('won_login_help_body', 'login help page')
+    fixture_game.wait_iced_synced(g, 'login help drawn')
+    help_frame = g.capture('internet-login-help')
+    if help_frame is None or help_frame == previous:
+        raise RuntimeError('missing or unchanged local help page')
+    g.iclick('won_login_create', 'Create Account panel')
+    g.iced_widget('won_create_submit', 'account form drawn')
+    g.iclick('won_login_overview', 'restore announcements')
+    g.wait(lambda s: not any(w['key'] == 'won_create_submit' for w in s['iced'].values()),
+           'creation panel closed', 30)
     g.woninternet(5, 'simulate Internet Lobby')
     g.iclick('won_tab_quick_play', 'Quick Play tab')
     g.iced_widget('won_quick_play_now', 'Play Now button')

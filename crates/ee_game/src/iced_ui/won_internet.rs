@@ -105,6 +105,8 @@ pub struct Texts {
     pub reenter_password: String,
     pub email: String,
     pub birthdate: String,
+    pub birthdate_desc: String,
+    pub login_help_title: String,
     pub birth_month: String,
     pub birth_day: String,
     pub birth_year: String,
@@ -254,6 +256,8 @@ impl Texts {
             reenter_password: get("CreateAccountCtrl", "ReEnterPassword"),
             email: get("CreateAccountCtrl", "Email"),
             birthdate: get("CreateAccountCtrl", "Birthdate"),
+            birthdate_desc: get("CreateAccountCtrl", "BirthdateDesc"),
+            login_help_title: get("LoginHelpCtrl", "LoginHelp"),
             birth_month: get("CreateAccountCtrl", "Month"),
             birth_day: get("CreateAccountCtrl", "Day"),
             birth_year: get("CreateAccountCtrl", "Year"),
@@ -411,7 +415,7 @@ impl Texts {
             FormError::PasswordLength => &self.password_desc,
             FormError::PasswordMismatch => &self.confirm_password_desc,
             FormError::Email => &self.email_desc,
-            FormError::TermsNotAccepted => &self.tou_agree,
+            FormError::Birthdate => &self.birthdate_desc,
         }
     }
 
@@ -469,7 +473,7 @@ pub enum FormError {
     PasswordLength,
     PasswordMismatch,
     Email,
-    TermsNotAccepted,
+    Birthdate,
 }
 
 const ROOM_ROW_KEYS: [&str; MAX_PROBED_ROOMS] = [
@@ -584,6 +588,7 @@ pub enum WonSubView {
     #[default]
     Login,
     AccountHelp(AccountHelp),
+    LoginHelp,
     CreateAccount,
     TermsOfUse,
     Credits,
@@ -843,7 +848,7 @@ pub fn validate_login(username: &str, password: &str) -> Result<(), FormError> {
     Ok(())
 }
 
-/// Validates WON Create Account form fields, including TOU acceptance gating.
+/// Validate the editable fields. AccountLogic asks for terms after submission and resumes on acceptance.
 pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError> {
     let user = form.username.trim();
     if user.chars().count() < MIN_USERNAME || user.len() > 24 {
@@ -868,8 +873,12 @@ pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError
     if !valid_email {
         return Err(FormError::Email);
     }
-    if !form.tou_accepted {
-        return Err(FormError::TermsNotAccepted);
+    if !ee_won_lobby::lanview::is_valid_birth_date(
+        form.birth_month.parse().unwrap_or_default(),
+        form.birth_day.parse().unwrap_or_default(),
+        form.birth_year.parse().unwrap_or_default(),
+    ) {
+        return Err(FormError::Birthdate);
     }
     Ok(())
 }
@@ -908,6 +917,9 @@ pub trait WonInternetHost {
     fn connection_status(&mut self) -> ConnectionStatus;
     fn motd(&mut self) -> String;
     fn server_news(&mut self) -> String;
+    fn login_help(&mut self) -> Arc<str> {
+        Default::default()
+    }
     fn username(&mut self) -> String;
     fn is_logged_in(&mut self) -> bool;
     fn documents(&mut self) -> Arc<InternetDocuments> {
@@ -954,6 +966,7 @@ pub struct WonInternetSnapshot {
     pub connection_status: ConnectionStatus,
     pub motd: String,
     pub server_news: String,
+    pub login_help: Arc<str>,
     pub username: String,
     pub is_logged_in: bool,
     pub is_moderator: bool,
@@ -989,6 +1002,7 @@ impl Default for WonInternetSnapshot {
             connection_status: ConnectionStatus::Disconnected,
             motd: String::new(),
             server_news: String::new(),
+            login_help: Default::default(),
             username: String::new(),
             is_logged_in: false,
             is_moderator: false,
@@ -1032,6 +1046,7 @@ impl WonInternetSnapshot {
             connection_status: host.connection_status(),
             motd: host.motd(),
             server_news: host.server_news(),
+            login_help: host.login_help(),
             username: host.username(),
             is_logged_in,
             is_moderator: host.is_moderator(),
@@ -1112,7 +1127,7 @@ pub enum Message {
     CreateBirthYearChanged(String),
     ToggleNewsletter,
     ToggleTouAgreeCheck,
-    OpenTou,
+    OpenLoginHelp,
     AcceptTou,
     DeclineTou,
     SubmitCreateAccount,
@@ -1162,7 +1177,7 @@ pub enum WonInternetAction {
     SelectRootTab(RootTab),
     OpenOptions,
     OpenCreateAccount,
-    OpenTou,
+    OpenLoginHelp,
     OpenCredits,
     BackToMainMenu,
     RetryInit,
@@ -1388,6 +1403,10 @@ impl WonRootScreen {
         }
         if snapshot.sub_view != self.snapshot.sub_view {
             self.credits_started = std::time::Instant::now();
+            if snapshot.sub_view == WonSubView::TermsOfUse {
+                self.tou_return_view = self.snapshot.sub_view;
+                self.create_account_form.tou_accepted = false;
+            }
             self.help_input.clear();
         }
         if !snapshot.is_logged_in || !self.snapshot.is_logged_in || self.snapshot.username != snapshot.username {
@@ -1621,6 +1640,7 @@ impl WonRootScreen {
                 self.login_form.remember_password = !self.login_form.remember_password;
                 Vec::new()
             }
+            Message::SubmitLogin if self.snapshot.connection_status != ConnectionStatus::Connected => Vec::new(),
             Message::SubmitLogin => match validate_login(&self.login_form.username, &self.login_form.password) {
                 Ok(()) => {
                     let username = self.login_form.username.trim().to_owned();
@@ -1680,18 +1700,22 @@ impl WonRootScreen {
                 self.create_account_form.newsletter = !self.create_account_form.newsletter;
                 Vec::new()
             }
+            Message::OpenLoginHelp => {
+                if self.snapshot.is_logged_in {
+                    return vec![];
+                }
+                self.help_input.clear();
+                self.snapshot.sub_view = WonSubView::LoginHelp;
+                vec![WonInternetAction::OpenLoginHelp]
+            }
             Message::ToggleTouAgreeCheck => {
-                self.create_account_form.tou_accepted = !self.create_account_form.tou_accepted;
-                self.create_account_form.error = None;
+                if self.snapshot.sub_view == WonSubView::TermsOfUse {
+                    self.create_account_form.tou_accepted = !self.create_account_form.tou_accepted;
+                }
                 Vec::new()
             }
-            Message::OpenTou => {
-                if self.snapshot.sub_view != WonSubView::TermsOfUse {
-                    self.tou_return_view = self.snapshot.sub_view;
-                    self.snapshot.sub_view = WonSubView::TermsOfUse;
-                }
-                vec![WonInternetAction::OpenTou]
-            }
+            Message::AcceptTou | Message::DeclineTou if self.snapshot.sub_view != WonSubView::TermsOfUse => vec![],
+            Message::AcceptTou if !self.create_account_form.tou_accepted => vec![],
             Message::AcceptTou => {
                 self.create_account_form.tou_accepted = true;
                 self.create_account_form.error = None;
@@ -1703,6 +1727,7 @@ impl WonRootScreen {
                 self.snapshot.sub_view = self.tou_return_view;
                 vec![WonInternetAction::DeclineTou]
             }
+            Message::SubmitCreateAccount if self.snapshot.sub_view != WonSubView::CreateAccount => vec![],
             Message::SubmitCreateAccount => match validate_create_account(&self.create_account_form) {
                 Ok(()) => {
                     let username = self.create_account_form.username.trim().to_owned();
@@ -1978,6 +2003,7 @@ impl WonRootScreen {
         if matches!(
             self.snapshot.sub_view,
             WonSubView::Login
+                | WonSubView::LoginHelp
                 | WonSubView::AccountHelp(_)
                 | WonSubView::CreateAccount
                 | WonSubView::TermsOfUse
@@ -1989,7 +2015,9 @@ impl WonRootScreen {
                 .content_fit(iced_core::ContentFit::Fill)
                 .into()];
             match self.snapshot.sub_view {
-                WonSubView::Login => self.login_view().push_login_layers(&mut layers, size, sx, sy, true),
+                WonSubView::Login | WonSubView::LoginHelp => {
+                    self.login_view().push_login_layers(&mut layers, size, sx, sy, true)
+                }
                 WonSubView::AccountHelp(kind) => self.login_view().push_help_layers(&mut layers, size, sx, sy, kind),
                 WonSubView::CreateAccount => self.login_view().push_create_account_layers(&mut layers, size, sx, sy),
                 WonSubView::TermsOfUse => self.login_view().push_tou_layers(&mut layers, size, sx, sy),
@@ -2058,6 +2086,7 @@ impl WonRootScreen {
             }
             WonSubView::InternetLobby
             | WonSubView::Login
+            | WonSubView::LoginHelp
             | WonSubView::AccountHelp(_)
             | WonSubView::CreateAccount
             | WonSubView::TermsOfUse
@@ -2192,12 +2221,14 @@ impl<'a> WonLoginView<'a> {
 
         self.push_login_top_left_and_options(layers, size, sx, sy, probed);
 
-        // 3. Right panel: `MOTDCtrl` ("Announcements")
+        // LoginHelpCtrl reuses the announcements frame and divider for a local document.
+        let help = s.snapshot.sub_view == WonSubView::LoginHelp;
+        let title = if help { &t.login_help_title } else { &t.announcements };
         layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
         layers.push(place_design(
             [ly.right_panel[0] + 5.0, ly.right_panel[1] + 5.0, ly.right_panel[2] - 5.0, ly.right_divider[1]],
             size,
-            self.screen.label(&t.announcements, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
+            self.screen.label(title, LobbyFontId::Title, sy, LOGIN_TITLE_COLOR),
         ));
         layers.push(place_design(
             ly.right_divider,
@@ -2207,7 +2238,24 @@ impl<'a> WonLoginView<'a> {
                 .height(Length::Fill)
                 .style(|_| container::Style { background: Some(MOTD_LINE_COLOR.into()), ..Default::default() }),
         ));
-        if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
+        if help {
+            let text = self.screen.paragraph(
+                &s.snapshot.login_help,
+                LobbyFontId::Default,
+                sy,
+                Color::WHITE,
+                (ly.right_panel[2] - ly.right_panel[0] - 28.0) * sx,
+                false,
+            );
+            let body = scrollable(text).width(Length::Fill).height(Length::Fill);
+            let rect =
+                [ly.right_panel[0] + 10., ly.right_divider[3] + 8., ly.right_panel[2] - 10., ly.right_panel[3] - 8.];
+            if probed {
+                layers.push(place_design(rect, size, ProbeWrap::new("won_login_help_body", title.clone(), body)));
+            } else {
+                layers.push(place_design(rect, size, body));
+            }
+        } else if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
             let motd_col = column![
                 self.screen.label(&s.snapshot.motd, LobbyFontId::Bold, sy, MOTD_COLOR),
                 Space::new().height(8.0 * sy),
@@ -2345,7 +2393,9 @@ impl<'a> WonLoginView<'a> {
                     .on_press(Message::OpenCreateAccount)
                     .into(),
             );
-            let can_login = !s.login_form.username.trim().is_empty() && !s.login_form.password.is_empty();
+            let can_login = s.snapshot.connection_status == ConnectionStatus::Connected
+                && !s.login_form.username.trim().is_empty()
+                && !s.login_form.password.is_empty();
             let login_btn: Element<'a, Message, R> = maybe_probe(
                 "won_login_submit",
                 t.login.clone(),
@@ -2451,9 +2501,13 @@ impl<'a> WonLoginView<'a> {
             maybe_probe("won_login_lost_password", t.lost_password.clone(), lost_pw_btn),
         ));
 
-        let help_btn: Element<'a, Message, R> =
-            self.screen.option_button(t.help.as_str(), sx, sy).translucent(true).on_press(Message::OpenTou).into();
-        layers.push(place_design(ly.btn_help, size, maybe_probe("won_login_tou", t.help.clone(), help_btn)));
+        let help_btn: Element<'a, Message, R> = self
+            .screen
+            .option_button(t.help.as_str(), sx, sy)
+            .translucent(true)
+            .on_press(Message::OpenLoginHelp)
+            .into();
+        layers.push(place_design(ly.btn_help, size, maybe_probe("won_login_help", t.help.clone(), help_btn)));
 
         let lost_user_btn: Element<'a, Message, R> = self
             .screen

@@ -240,6 +240,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        login_help: "Login screen help\n\nChoose an online play mode.".into(),
         documents: Default::default(),
         quick_play_selected: false,
         settings: Default::default(),
@@ -267,6 +268,12 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         chat: sample_chat(),
         chat_filter: None,
     }
+}
+
+fn receive_terms(s: &mut WonRootScreen) {
+    let mut snapshot = s.snapshot.clone();
+    snapshot.host_sub_view = Some(WonSubView::TermsOfUse);
+    s.refresh_snapshot(snapshot);
 }
 
 fn sample_lobby_snapshot(is_moderator: bool) -> WonInternetSnapshot {
@@ -375,24 +382,12 @@ fn login_and_create_account_validation_and_tou_gating() {
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
     assert_eq!(s.create_account_form().error, Some(FormError::PasswordMismatch));
 
-    // Fix password mismatch, but TOU is still not accepted
     s.update(Message::CreateConfirmPasswordChanged("pass1234".into()));
+    s.update(Message::CreateBirthDayChanged("32".into()));
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
-    assert_eq!(s.create_account_form().error, Some(FormError::TermsNotAccepted));
-
-    // Open TOU, Decline keeps it unaccepted
-    s.update(Message::OpenTou);
-    assert_eq!(s.sub_view(), WonSubView::TermsOfUse);
-    assert_eq!(s.update(Message::DeclineTou), vec![WonInternetAction::DeclineTou]);
-    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
-    assert!(!s.create_account_form().tou_accepted);
-
-    // Open TOU, Accept unlocks account creation
-    s.update(Message::OpenTou);
-    assert_eq!(s.update(Message::AcceptTou), vec![WonInternetAction::AcceptTou]);
-    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
-    assert!(s.create_account_form().tou_accepted);
-
+    assert_eq!(s.create_account_form().error, Some(FormError::Birthdate));
+    s.update(Message::CreateBirthDayChanged("23".into()));
+    // AccountLogic handles the submitted draft, asking for terms before continuing.
     assert_eq!(
         s.update(Message::SubmitCreateAccount),
         vec![WonInternetAction::CreateAccount {
@@ -405,6 +400,18 @@ fn login_and_create_account_validation_and_tou_gating() {
             newsletter: true,
         }]
     );
+    receive_terms(&mut s);
+    assert_eq!(s.sub_view(), WonSubView::TermsOfUse);
+    assert!(s.update(Message::AcceptTou).is_empty());
+    assert_eq!(s.update(Message::DeclineTou), vec![WonInternetAction::DeclineTou]);
+    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
+    assert!(!s.create_account_form().tou_accepted);
+    assert!(matches!(s.update(Message::SubmitCreateAccount).as_slice(), [Action::CreateAccount { .. }]));
+    receive_terms(&mut s);
+    s.update(Message::ToggleTouAgreeCheck);
+    assert_eq!(s.update(Message::AcceptTou), vec![WonInternetAction::AcceptTou]);
+    assert!(s.create_account_form().tou_accepted);
+    assert!(s.update(Message::AcceptTou).is_empty());
     assert_eq!(s.sub_view(), WonSubView::CreateAccount);
     assert!(!s.snapshot().is_logged_in);
 }
@@ -721,7 +728,7 @@ fn the_texts_name_states_levels_and_errors() {
     assert_eq!(t.admin_kind(AdminActionKind::Unmute), "UnMute");
     assert_eq!(t.channel(None), "Lobby Chat");
     assert_eq!(t.error(FormError::PasswordMismatch), "(Must match password)");
-    assert_eq!(t.error(FormError::TermsNotAccepted), t.tou_agree);
+    assert_eq!(t.error(FormError::Birthdate), t.birthdate_desc);
     assert_eq!(t.error(FormError::NameRequired), "Require Name.");
 }
 
@@ -820,7 +827,7 @@ fn root_and_login_interaction_and_probes() {
             Message::SelectRootTab(RootTab::Lan),
             Message::ToggleRememberPassword,
             Message::OpenCreateAccount,
-            Message::OpenTou,
+            Message::OpenLoginHelp,
         ]
     );
     // "Login" (the panel's title and its button) and "Announcements" repeat: by probe key
@@ -841,7 +848,7 @@ fn root_and_login_interaction_and_probes() {
         "won_login_submit",
         "won_login_create",
         "won_login_lost_password",
-        "won_login_tou",
+        "won_login_help",
         "won_login_lost_username",
         "won_login_overview",
         "won_tab_lan",
@@ -943,7 +950,6 @@ fn create_account_tou_and_credits_interaction() {
     s.update(Message::CreateBirthMonthChanged("09".into()));
     s.update(Message::CreateBirthDayChanged("23".into()));
     s.update(Message::CreateBirthYearChanged("1980".into()));
-    s.update(Message::ToggleTouAgreeCheck);
     assert_eq!(click_key(&s, SIZE_1024, "won_create_submit"), vec![Message::SubmitCreateAccount]);
 
     // a form error shows in the lobby's words
@@ -952,7 +958,8 @@ fn create_account_tou_and_credits_interaction() {
     simulator_at(&s, SIZE_1024).find(t.username_desc.as_str()).expect("the user name's rule as the error");
 
     // Terms of Use dialog: GenericDialog (`Dialog2.png`) with AgreeCheck, Accept, Reject, Close
-    s.update(Message::OpenTou);
+    receive_terms(&mut s);
+    s.update(Message::ToggleTouAgreeCheck);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find("1. Respect all players.").expect("the lobby's terms");
     ui.click(t.tou_check.as_str()).expect("Agree checkbox");
@@ -969,7 +976,7 @@ fn create_account_tou_and_credits_interaction() {
         Assets::synthetic(),
         WonInternetSnapshot { tou_text: String::new(), ..sample_login_snapshot() },
     );
-    bare.update(Message::OpenTou);
+    receive_terms(&mut bare);
     let mut ui = simulator_at(&bare, SIZE_1024);
     ui.find(t.tou_agree.as_str()).expect("the request to agree");
 
@@ -1290,6 +1297,35 @@ fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
     lobby.is_moderator = false;
     screen.refresh_snapshot(lobby);
     assert_eq!(screen.lobby_modal(), &LobbyModal::None);
+}
+
+#[test]
+fn login_help_opens_the_local_page_without_requesting_terms() {
+    theme::load_test_fonts();
+    for state in [ConnectionStatus::Connected, ConnectionStatus::Disconnected, ConnectionStatus::Connecting] {
+        let mut snap = sample_login_snapshot();
+        snap.connection_status = state;
+        let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+        assert_eq!(click_key(&s, SIZE_1024, "won_login_help"), [Message::OpenLoginHelp]);
+        assert_eq!(s.update(Message::OpenLoginHelp), [Action::OpenLoginHelp]);
+        snap.host_sub_view = Some(WonSubView::LoginHelp);
+        s.refresh_snapshot(snap.clone());
+        assert_eq!(s.sub_view(), WonSubView::LoginHelp);
+        simulator_at(&s, SIZE_1024).find(snap.texts.login_help_title.as_str()).expect("local help title");
+        assert!(!s.create_account_form().tou_accepted);
+        if state == ConnectionStatus::Connected {
+            check(&mut simulator_at(&s, SIZE_1024), "won_login_help_1024x768");
+            crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login help", |size| s.view(size));
+        }
+        assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::OpenRootOverview]);
+        assert_eq!(s.update(Message::OpenRootOverview), [Action::SelectRootTab(RootTab::Internet)]);
+        assert_eq!(s.sub_view(), WonSubView::Login);
+        if state == ConnectionStatus::Connecting {
+            s.update(Message::LoginPasswordChanged("example".into()));
+            assert!(click_key(&s, SIZE_1024, "won_login_submit").is_empty());
+            assert!(s.update(Message::SubmitLogin).is_empty());
+        }
+    }
 }
 
 #[test]
