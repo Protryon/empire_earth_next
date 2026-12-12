@@ -843,7 +843,7 @@ impl JoinRun {
 /// event-based caller keeps its original event alive until the last pick.
 enum QuickPlay {
     Skill(crate::lanview::QuickPlaySkill),
-    Event { event: isize, held: Option<crate::logics::HeldEvent> },
+    Event { event: isize, held: Option<crate::lobbyevt::HeldEvent> },
 }
 
 /// A continuation that gets the routing logic and whether its flow succeeded.
@@ -2153,10 +2153,7 @@ impl EeWonRouteLogic {
     }
     fn quick_play(&self, event: isize) {
         // the event read at each pick, as the original's (held past the waits in the game)
-        self.start_quick_play(QuickPlay::Event {
-            event,
-            held: self.model.then(|| crate::logics::HeldEvent::new(event)),
-        });
+        self.start_quick_play(QuickPlay::Event { event, held: crate::lobbyevt::HeldEvent::retain(event) });
     }
 
     pub(crate) fn play_skill(&self, skill: crate::lanview::QuickPlaySkill) {
@@ -2202,7 +2199,7 @@ impl EeWonRouteLogic {
         let skill = match &play {
             QuickPlay::Skill(skill) => *skill as i32,
             QuickPlay::Event { event, held } => {
-                let event = held.as_ref().map_or(*event, crate::logics::HeldEvent::raw);
+                let event = held.as_ref().map_or(*event, crate::lobbyevt::HeldEvent::raw);
                 self.event_num(event, E_QUICK_PLAY_TYPE) as i32
             }
         };

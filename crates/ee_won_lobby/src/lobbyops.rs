@@ -216,6 +216,7 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         // `LobbyPingGame(g, false)`, `LobbyPingGame(g, true)`, `LobbyQueryGameDetails(g)`: PingGame(g, details, force)
         Op::LanPingGame => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 0).map(|_| 0),
         Op::LanPingGameNotify => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 1).map(|_| 0),
+        #[cfg(test)]
         Op::QueryGameDetails => return logic_call(L::Ping, LC::PingGame, a as isize, 1, 1).map(|_| 0),
         Op::KillFirewallTest => return logic_call(L::Init, LC::InitKillFirewall, 0, 0, 0).map(|_| 0),
         // the staging logic's: a client's leave, a kick from our game, the connection lost
@@ -315,12 +316,14 @@ pub(crate) fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isiz
             out(Op::LanGameChanged, a, null_mut(), 2, 0);
             0
         }
+        #[cfg(test)]
         Op::GameShowDetails => {
             on(Op::QueryGameDetails, a);
             out(Op::GameSetShowDetails, a, null_mut(), 1, 0);
             out(Op::LanGameChanged, a, null_mut(), 2, 0);
             0
         }
+        #[cfg(test)]
         Op::GameHideDetails => {
             out(Op::GameSetShowDetails, a, null_mut(), 0, 0);
             out(Op::LanGameChanged, a, null_mut(), 2, 0);

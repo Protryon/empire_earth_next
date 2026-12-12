@@ -1,11 +1,11 @@
 //! Forward the form values to AccountLogic. The account flow owns validation of the server
 //! response, terms, status dialogs and the eventual transition to the Internet lobby.
 
-use crate::lobbyevt::{self, EeWonLobbyEvtField as Field, EeWonLobbyEvtKind as Kind};
+use crate::lobbyevt::{self, EeWonLobbyEvtField as Field, EeWonLobbyEvtKind as Kind, HeldEvent};
 use crate::lobbyids::{
     LobbyEvent_CreateAccount, LobbyEvent_GetLostPassword, LobbyEvent_GetLostUserName, LobbyEvent_Login,
 };
-use crate::logics::{EeWonLogicCall, HeldEvent};
+use crate::logics::EeWonLogicCall;
 
 /// The two assistance panels select different AccountLogic events and text encodings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +113,7 @@ pub fn submit_account(request: AccountRequest<'_>) {
     }
     let Some(account) = crate::lobbyprv::account() else { return };
     let (ty, kind) = request.event_type();
-    let held = HeldEvent::new(crate::ctlgame::new_event(ty, kind, &[]));
+    let held = HeldEvent::create(kind, &[]);
     if lobbyevt::with_shell_mut(held.raw(), |event| request.fill(event)).is_some() {
         account.call(EeWonLogicCall::AcctEvent, held.raw(), ty as isize, 0);
     }
@@ -177,11 +177,7 @@ pub fn request_profile(current: &str, update: Option<&ProfileUpdate>) {
     let email = text(&update.email);
     let password = text(&update.password);
     let ty = crate::lobbyids::LobbyEvent_UpdateAccount;
-    let held = HeldEvent::new(crate::ctlgame::new_event(
-        ty,
-        Kind::UpdateAccount,
-        &[email.data(), password.data(), update.newsletter.into()],
-    ));
+    let held = HeldEvent::create(Kind::UpdateAccount, &[email.data(), password.data(), update.newsletter.into()]);
     account.call(EeWonLogicCall::AcctEvent, held.raw(), ty as isize, 0);
 }
 
@@ -218,6 +214,22 @@ mod tests {
             assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, field), bytes);
             lobbyevt::ee_won_lobbyevt_free(h);
         }
+    }
+
+    #[test]
+    fn a_pending_request_outlives_submission_and_expires_with_its_last_waiter() {
+        let held = HeldEvent::create(Kind::Login, &[]);
+        let id = held.raw();
+        let request = AccountRequest::Login { username: "Player", password: "example", remember: true };
+        lobbyevt::with_shell_mut(id, |e| request.fill(e)).unwrap();
+        let terms = HeldEvent::retain(id).expect("terms dialog");
+        drop(held);
+        let status = HeldEvent::retain(id).expect("status dialog");
+        drop(terms);
+        assert_eq!(lobbyevt::shell_bytes(status.raw(), Field::UserName), wide("Player"));
+        drop(status);
+        assert!(HeldEvent::retain(id).is_none());
+        assert!(lobbyevt::of(id).is_none());
     }
 
     #[test]

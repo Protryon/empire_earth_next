@@ -22,6 +22,7 @@ use ee_won_core::handles::{StateCell, SyncCell};
 
 use crate::flow;
 use crate::lobbyevt::EeWonLobbyEvtField as EvtField;
+use crate::lobbyevt::HeldEvent;
 use crate::resource::EeWonLobbyRes;
 use ee_won_net::buffer::EeWonReadBuffer;
 use ee_won_net::rc::WonObj;
@@ -601,27 +602,6 @@ impl Drop for HeldOp {
     }
 }
 
-/// A lobby event a continuation goes on reading (a login or create account event, past its delivery): its
-/// reference added, given back when dropped.
-pub(crate) struct HeldEvent(WonObj);
-
-impl HeldEvent {
-    pub(crate) fn new(event: isize) -> Self {
-        crate::hostops::rc(true, event);
-        HeldEvent(WonObj::from_addr(event as usize))
-    }
-
-    pub(crate) fn raw(&self) -> isize {
-        self.0.addr() as isize
-    }
-}
-
-impl Drop for HeldEvent {
-    fn drop(&mut self) {
-        crate::hostops::rc(false, self.raw());
-    }
-}
-
 /// A login's facts kept past its terms of use: the event, an administrator's `@`, the keys held at the click.
 #[derive(Clone, Copy)]
 struct Login {
@@ -1131,7 +1111,7 @@ impl EeWonLogic {
         if !self.need_tou.get() {
             return self.create_account_accepted(event);
         }
-        let held = in_game().then(|| HeldEvent::new(event));
+        let held = HeldEvent::retain(event);
         self.ask_tou(move |acct, accepted| {
             if accepted {
                 acct.need_tou.set(false);
@@ -1149,7 +1129,7 @@ impl EeWonLogic {
         }
         if in_game() {
             let op = HeldOp::adopt(self.op(Op::CreateAccountNew, servers, event, 0, 0));
-            let held = HeldEvent::new(event);
+            let Some(held) = HeldEvent::retain(event) else { return };
             let (title, details) =
                 (Res::LobbyContainer_CreateAccountTitle_String, Res::LobbyContainer_CreateAccountDetails_String);
             return begin_account_wait(op, title, details, 0, move |acct, op| {
@@ -1205,7 +1185,7 @@ impl EeWonLogic {
         let login = Login { event, admin, key_mod };
         let differs = wide_compare_no_case(&name, &self.last_user_name.borrow()) != 0;
         if differs && self.op1(Op::UserNeedsTOU, event) != 0 {
-            let held = in_game().then(|| HeldEvent::new(event));
+            let held = HeldEvent::retain(event);
             return self.ask_tou(move |acct, accepted| {
                 // the game's lobby AuthContext found again after the dialog (a driver's world answers at once)
                 let auth = if in_game() { acct.op0(Op::AuthContext) } else { auth };
@@ -1243,7 +1223,7 @@ impl EeWonLogic {
         };
         if in_game() {
             let op = HeldOp::adopt(self.op(Op::GetCertNew, auth, 0, 0, 0));
-            let held = HeldEvent::new(event);
+            let Some(held) = HeldEvent::retain(event) else { return };
             let (title, details) = (Res::LobbyContainer_LoginTitle_String, Res::LobbyContainer_LoginDetails_String);
             return begin_account_wait(op, title, details, 1, move |acct, op| {
                 let auth = acct.op0(Op::AuthContext);

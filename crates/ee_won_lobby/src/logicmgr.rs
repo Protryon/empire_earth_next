@@ -33,18 +33,24 @@ pub enum EeWonLogicMgrOp {
     /// `return WON_GUARDED_V(((LobbyLogic*)a)->HandleControlEvent((int)b))`.
     HandleControlEvent,
     /// `return WON_GUARDED_V(((LobbyLogic*)a)->HandleComponentEvent((ComponentEvent*)b))`.
+    #[cfg(test)]
     HandleComponentEvent,
     /// `return WON_GUARDED_V(((LobbyLogic*)a)->Reset())` (the timer tick: vtable slot 0xc).
-    Reset,
+    Reset = 7,
     /// `((ListItemClickedEvent*)a)->mItem.get()`.
+    #[cfg(test)]
     ClickItem,
     /// `((ListItemClickedEvent*)a)->mButton`.
+    #[cfg(test)]
     ClickButton,
     /// `dynamic_cast<MenuItem*>((ListItem*)a) != NULL` (0 or 1).
+    #[cfg(test)]
     IsMenuItem,
     /// `dynamic_cast<MenuItem*>((ListItem*)a)->mMenuId`.
+    #[cfg(test)]
     MenuId,
     /// `((ComponentEvent*)a)->GetControlId()`.
+    #[cfg(test)]
     ControlId,
 }
 
@@ -65,15 +71,19 @@ pub enum EeWonLogicMgrCall {
     /// `DispatchControlEvent(a)`.
     DispatchControlEvent,
     /// `DispatchComponentEvent(a)`.
+    #[cfg(test)]
     DispatchComponentEvent,
     /// `DispatchTimerEvent()`.
-    DispatchTimerEvent,
+    DispatchTimerEvent = 6,
     /// `HandleComponentEvent(a)`, `b` its `mType`.
+    #[cfg(test)]
     HandleComponentEvent,
 }
 
 // WONGUI's event types (ee/wonapi/WONEventTypes.h's places, as evmap.rs reads them)
+#[cfg(test)]
 const BUTTON_PRESSED: isize = 15;
+#[cfg(test)]
 const LIST_ITEM_UP_CLICKED: isize = 24;
 
 /// The manager.
@@ -89,6 +99,7 @@ impl EeWonLogicMgr {
             if let Some(r) = crate::hostops::logicmgr_ref(op, a) {
                 return r;
             }
+            #[cfg(test)]
             if let Some(r) = crate::lobbytext::logicmgr_op(op, a) {
                 return r;
             }
@@ -105,6 +116,7 @@ impl EeWonLogicMgr {
                     O::HandleControlEvent => {
                         return crate::logicshell::made_virtual(l, V::HandleControlEvent, b, 0, 0, 0);
                     }
+                    #[cfg(test)]
                     O::HandleComponentEvent => {
                         let kind = crate::lobbytext::event_kind(b);
                         return crate::logicshell::made_virtual(l, V::HandleComponentEvent, b, kind as isize, 0, 0);
@@ -138,7 +150,7 @@ impl EeWonLogicMgr {
         }
     }
 
-    fn call(&self, call: EeWonLogicMgrCall, a: isize, b: isize) -> isize {
+    fn call(&self, call: EeWonLogicMgrCall, a: isize, _b: isize) -> isize {
         use EeWonLogicMgrCall as C;
         use EeWonLogicMgrOp as O;
         match call {
@@ -153,9 +165,11 @@ impl EeWonLogicMgr {
             C::Init => self.each(O::InitComponent, a),
             C::Kill => self.each(O::Kill, 0),
             C::DispatchControlEvent => self.each(O::HandleControlEvent, a),
+            #[cfg(test)]
             C::DispatchComponentEvent => self.each(O::HandleComponentEvent, a),
             C::DispatchTimerEvent => self.each(O::Reset, 0),
-            C::HandleComponentEvent => match b {
+            #[cfg(test)]
+            C::HandleComponentEvent => match _b {
                 // a left click on a menu item: its menu id as a control event
                 LIST_ITEM_UP_CLICKED => {
                     let item = self.op(O::ClickItem, a, 0);

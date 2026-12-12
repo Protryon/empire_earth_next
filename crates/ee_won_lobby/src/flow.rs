@@ -173,6 +173,7 @@ pub(crate) fn kicked(ban: bool, game_type: i32, is_me: bool) -> EeWonKicked {
 
 /// `HandleGameAction`: the action run on a listed game: 7 options, 1 join, 2 ping, 3 details (3 and 4), 5 hide
 /// the details, 6 edit a direct-connect entry (direct-connect games only); 0 nothing.
+#[cfg(test)]
 pub(crate) fn game_action(action: i32, game_type: i32) -> i32 {
     match action {
         7 | 1 | 2 | 5 => action,
