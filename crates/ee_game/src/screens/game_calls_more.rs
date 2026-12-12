@@ -3,6 +3,7 @@
 //! post-game summary's, the loading screen's and the civilization choice's cases that were
 //! more than one C++ statement, over the one-statement shims of [`Cpp`].
 
+#[cfg(test)]
 use crate::screens::chat::EE_SCREENS_OP_CH_SEND_KEYS;
 use crate::screens::civ_choice::{EE_SCREENS_GAME_PDCS_CIVS, EE_SCREENS_GAME_PDCS_REQUEST};
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
@@ -29,8 +30,20 @@ fn time_of_day<C: Cpp + ?Sized>(c: &mut C) -> Time {
     t
 }
 
-/// `DIK_RETURN`.
-const KEY_RETURN: u32 = 0x1c;
+/// The original chat form installed an edit trigger and a hot key together.
+/// Live chat binds Enter to the navigation model in menus_ffi.
+#[cfg(test)]
+fn replay_chat_keys(c: &mut crate::screens::game_cpp::Fake, form: usize, a: u32) {
+    const KEY_RETURN: u32 = 0x1c;
+    let key = c.hot_key_new();
+    let event = c.screen_event_new(a);
+    c.hot_key_set_key(key, KEY_RETURN);
+    c.hot_key_set_just_pressed(key, event);
+    c.chat_set_enter_trigger(form, event);
+    c.event_dereference(event);
+    c.form_add_hot_key(form, key);
+    c.hot_key_delete(key);
+}
 
 /// The ghost units cleared under their lock.
 fn clear_ghosts<C: Cpp + ?Sized>(c: &mut C) {
@@ -56,18 +69,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.camera_set_location(x, y, z, false, true);
             c.mini_map_refresh();
             c.set_camera_following(false);
-            0
-        }
-        // the chat form's (chat.rs): Enter, one event for the hot key and the edit box's Enter
-        EE_SCREENS_OP_CH_SEND_KEYS => {
-            let key = c.hot_key_new();
-            let event = c.screen_event_new(a);
-            c.hot_key_set_key(key, KEY_RETURN);
-            c.hot_key_set_just_pressed(key, event);
-            c.chat_set_enter_trigger(form, event);
-            c.event_dereference(event);
-            c.form_add_hot_key(form, key);
-            c.hot_key_delete(key);
             0
         }
         // the main game form's (main_game.rs)

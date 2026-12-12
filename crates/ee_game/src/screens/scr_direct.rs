@@ -14,15 +14,12 @@
 
 use core::ffi::c_void;
 
-use ee_base::input::hotkey::{HotKey, HotKeyEvent};
-use ee_base::input::hotkeyobj::hotkey;
-use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
-use crate::screens::ui_ids::{EEChatControl, EEFormID};
+use crate::screens::ui_ids::EEFormID;
 use crate::screens::ui_objects;
 
 fn ui(p: usize) -> UiCpp {
@@ -37,11 +34,6 @@ fn manager() -> UiCpp {
 /// `gUIManager->GetFormByID(id)`.
 fn form_by_id(id: u32) -> UiCpp {
     direct::form_by_id(manager(), id as u32)
-}
-
-/// `form->GetControl(index)`.
-fn ctl(form: UiCpp, index: u32) -> UiCpp {
-    direct::control(form, index as u32)
 }
 
 /// A text handed in (the bytes of the call).
@@ -101,11 +93,6 @@ pub(crate) fn form_set_music(form: u32, t: EeScreensShimText) {
     direct::form_call(form_by_id(form), EeUiFormCall::SetMusicFileName, name.as_ptr() as isize, 0);
 }
 
-/// `form->AddHotKey(*key, 0)`.
-pub(crate) fn form_add_hot_key(form: usize, key: usize) {
-    direct::form_call(ui(form), EeUiFormCall::AddHotKey, key as isize, 0);
-}
-
 /// `form->GetRectangle().Contains(form->GetMouseLocation())` (edges included).
 pub(crate) fn sc_ch_mouse_inside(form: usize) -> bool {
     let r = direct::form_call(ui(form), EeUiFormCall::Rectangle, 0, 0) as *const ee_base::plat_ui::rect::UiRect;
@@ -163,31 +150,6 @@ pub(crate) fn main_form_group_disable(group: u32) {
 /// Update the formation panel in the HUD model.
 pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     crate::iced_ui::hud_model::record_background(id, visible);
-}
-
-// ---- controls
-
-/// `form->GetControl(kChatTextEditBox)->SetTriggerEvent(kControlTriggerEnterPressed, event)`.
-pub(crate) fn chat_set_enter_trigger(form: usize, event: usize) {
-    let trigger = ee_ui::ids::UIControlTriggerID::kControlTriggerEnterPressed as isize;
-    let c = ctl(ui(form), EEChatControl::kChatTextEditBox as u32);
-    direct::control_call(c, EeUiControlCall::SetTrigger, trigger, event as isize);
-}
-
-// ---- hot keys
-
-/// `key->SetKey(code)`.
-pub(crate) fn hot_key_set_key(key: usize, code: u32) {
-    if let Some(k) = hotkey(HotKey(key)) {
-        k.set_key(code);
-    }
-}
-
-/// `key->SetJustPressedEvent(event)`.
-pub(crate) fn hot_key_set_just_pressed(key: usize, event: usize) {
-    if let Some(k) = hotkey(HotKey(key)) {
-        k.set_event(HotKeyEvent::JustPressed, event);
-    }
 }
 
 // ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)
@@ -334,9 +296,4 @@ pub(crate) fn tp_go_question(m: usize, yes: u32, t: EeScreensShimText) {
 /// The campaign editor's questions on its form.
 pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShimText) {
     question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
-}
-
-/// `delete key` (a `UIHotKey*`).
-pub(crate) fn hot_key_delete(key: usize) {
-    ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));
 }
