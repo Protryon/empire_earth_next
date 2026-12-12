@@ -604,10 +604,17 @@ impl MenuHost for Form {
         self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0);
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
-        crate::iced_ui::nav_edit_text(control)
+        // The scenario editor shares this host and still supplies a live form for its edit boxes.
+        if self.0.is_null() {
+            return crate::iced_ui::nav_edit_text(control);
+        }
+        self.get(EE_SCREENS_TEXT_EDIT, control)
     }
     fn set_edit_text(&mut self, control: u32, text: &[u8]) {
-        crate::iced_ui::nav_set_edit_text(control, text);
+        if self.0.is_null() {
+            return crate::iced_ui::nav_set_edit_text(control, text);
+        }
+        self.put(EE_SCREENS_TEXT_EDIT, control, text);
     }
     fn set_close_event(&mut self, form: u32, event: u32) {
         self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0);
