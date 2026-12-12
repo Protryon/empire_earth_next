@@ -48,7 +48,7 @@ pub enum EeWonLogicOp {
     Exit,
     /// `GetLobbyAuthContext()`.
     AuthContext,
-    /// `GetLobbyRoot()`.
+    /// Whether the lobby session is available (the root handle in host replays).
     Root,
     /// `LobbyBroadcastEvent(new LoginInitStatusEvent(LOBBY_STRING(a), desc, d & 1, d >> 8), true)`; the
     /// description is `*(GUIString*)b`, or `LOBBY_STRING(c)` when `b` is NULL and `c >= 0`, else empty.
@@ -200,7 +200,7 @@ pub enum EeWonLogicOp {
     LoadTOUTimes,
     /// `LobbyBindUDPPort()`.
     BindUdp,
-    /// the login screen's three controls enabled (`b`) or not on root `a`.
+    /// Store login readiness (`b`) on the current session.
     EnableLogin,
     /// `LobbyGetLobbyMusic()`.
     LobbyMusic,

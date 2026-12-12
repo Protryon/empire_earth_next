@@ -127,19 +127,23 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         } else if ee_won_lobby::lanview::internet_init_failed() {
             won_internet::ConnectionStatus::Disconnected
         } else if ee_won_lobby::lanview::on_login_screen() {
-            won_internet::ConnectionStatus::Connected
+            if ee_won_lobby::gameprv::login_enabled() {
+                won_internet::ConnectionStatus::Connected
+            } else {
+                won_internet::ConnectionStatus::Connecting
+            }
         } else {
             won_internet::ConnectionStatus::Disconnected
         }
     }
 
-    // the announcements and the community news come from the WON servers (not wired yet: none)
+    // Show initialization diagnostics until the session has a server feed.
     fn motd(&mut self) -> String {
         String::new()
     }
 
     fn server_news(&mut self) -> String {
-        String::new()
+        ee_won_lobby::gameprv::init_detail()
     }
 
     fn username(&mut self) -> String {
