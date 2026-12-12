@@ -1010,9 +1010,9 @@ impl TablesHost for Array<'_> {
     }
 }
 
-/// `UIControlsTable::Create`: every record of the database file; a record with an id is a table, registered with its
-/// form -> the last read's result.
-pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn) -> i32 {
+/// Read every controls record, leaving empty slots for model-owned forms. Control events
+/// refer to the original database row numbers, so live entries must retain their indices.
+pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn, creates_form: fn(u32) -> bool) -> i32 {
     let h = Host::new(core::ptr::null_mut(), host);
     h.op(Op::TblFileOpen, file, 0, 0, 0);
     let packed = h.op(Op::TblFileReadCount, file, 0, 0, 0) as u64;
@@ -1030,7 +1030,7 @@ pub(crate) fn create(file: isize, m: isize, host: EeUiHostFn) -> i32 {
             // SAFETY: DbControl is plain data of RECORD_SIZE bytes (any bytes are a record)
             let r: DbControl = unsafe { core::ptr::read_unaligned(record.as_ptr() as *const DbControl) };
             let mut entry = None;
-            if ct::record_is_control(r.id) {
+            if ct::record_is_control(r.id) && creates_form(r.form_id as u32) {
                 entry = Some(EeUiControlsTable::wrap(EeUiControlsTable::from_record(h, &r)));
                 let form = h.op(Op::TblFormById, r.form_id as isize, 0, 0, m);
                 h.op(Op::TblAddDatabaseControl, form, i as isize, 0, 0);
@@ -1133,7 +1133,7 @@ pub enum EeUiTablesCall {
 #[cfg(test)]
 pub unsafe fn ee_ui_controls_tables(call: EeUiTablesCall, a: isize, b: isize, host: EeUiHostFn, f: *mut f32) -> isize {
     match call {
-        EeUiTablesCall::Create => create(a, b, host) as isize,
+        EeUiTablesCall::Create => create(a, b, host, |_| true) as isize,
         // SAFETY: the contract
         EeUiTablesCall::AddControlLike => add_control_like(a, unsafe { &*(b as *const EeUiTableLike) }) as isize,
         EeUiTablesCall::MoveControlsHorizontally => {

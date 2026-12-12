@@ -892,7 +892,13 @@ pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
 /// `file` a live `FSFileSpec`.
 pub(crate) unsafe fn db_backgrounds(file: usize) -> i32 {
     // SAFETY: the contract
-    unsafe { crate::bgtableobj::ee_ui_bgtable_create(file as *mut c_void, Some(crate::lle_hosts::ee_ui_bg_table_host)) }
+    unsafe {
+        crate::bgtableobj::ee_ui_bgtable_create(
+            file as *mut c_void,
+            Some(crate::lle_hosts::ee_ui_bg_table_host),
+            crate::lle_hosts::hooks().creates_toolkit_form,
+        )
+    }
 }
 /// `UIManager::CreateBackgrounds`: the backgrounds of every table entry on their forms.
 pub(crate) fn db_create_backgrounds(m: usize) {
@@ -903,7 +909,12 @@ pub(crate) fn db_create_backgrounds(m: usize) {
 /// # Safety
 /// As [`db_fonts`].
 pub(crate) unsafe fn db_controls(file: usize, m: usize) {
-    crate::tableobj::create(file as isize, m as isize, Some(crate::lle_table::ee_ui_table_host));
+    crate::tableobj::create(
+        file as isize,
+        m as isize,
+        Some(crate::lle_table::ee_ui_table_host),
+        crate::lle_hosts::hooks().creates_toolkit_form,
+    );
 }
 /// `UIEvent::CreateControlEvents(*file)`.
 ///

@@ -18,6 +18,8 @@ use crate::obj::EeUiOp;
 /// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
+    /// Whether a database row belongs to a form still owned by the toolkit.
+    pub creates_toolkit_form: fn(id: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
     pub create_form_event: fn(id: u32) -> usize,
     pub create_background: unsafe fn(manager: usize, table: usize) -> usize,

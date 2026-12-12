@@ -85,6 +85,7 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             ui_manager::update_mouse(&mut ManagerHost(core::ptr::from_mut(&mut call).cast::<c_void>())) as isize
         }
         ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
+            creates_toolkit_form: crate::iced_ui::creates_toolkit_form,
             create_background: create_bg,
             create_control: create_ctl,
             create_form,
