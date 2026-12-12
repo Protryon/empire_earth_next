@@ -329,7 +329,7 @@ impl ScreenId {
     }
 
     #[cfg(not(test))]
-    fn is_enabled(self) -> bool {
+    pub(crate) fn is_enabled(self) -> bool {
         if self.is_model_backed() {
             return true;
         }
