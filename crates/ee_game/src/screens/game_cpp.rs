@@ -699,7 +699,6 @@ shims! {
     fn set_locale_numeric_english() = tk_direct::set_locale_numeric_english;
     fn set_locale_ctype_c() = tk_direct::set_locale_ctype_c;
     fn query_locale() = tk_direct::query_locale;
-    fn ui_render_object_new() = gfx_direct::ui_render_object_new;
     fn gfx_push_ui_render_object() = gfx_direct::push_ui_render_object;
     fn gfx_set_flag54(flag: bool) = gfx_direct::set_flag54;
     fn gfx_post_resume() = gfx_direct::post_resume;

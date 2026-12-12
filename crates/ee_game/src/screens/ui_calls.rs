@@ -265,7 +265,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         }
         EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT => {
             // the UI's render object to the graphics thread
-            c.ui_render_object_new();
             c.gfx_push_ui_render_object();
             0
         }

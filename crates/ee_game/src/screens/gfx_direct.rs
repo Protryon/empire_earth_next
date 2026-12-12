@@ -20,11 +20,6 @@ pub fn push_ui_render_object() {
     ro::post_push(ro::USER_INTERFACE);
 }
 
-/// `gU56534C = new EEROUserInterface(gUIManager)`.
-pub fn ui_render_object_new() {
-    ro::new_user_interface(get!(gUIManager));
-}
-
 /// `EEPostGraphicsAll()`: the game's render objects posted, the UI's last.
 pub fn post_graphics_all() {
     crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(true);
