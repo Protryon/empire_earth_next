@@ -85,7 +85,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_ui/src/eventobj.rs` | `drop_rust_event` | former C++ UI callback seam (slated for iced Phase 3) |
-| `ee_ui/src/lle_cpp.rs` | `assign_text` | former C++ UI callback seam (slated for iced Phase 3) |
 
 #### `ee_won_lobby` (20)
 
