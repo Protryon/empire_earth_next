@@ -867,14 +867,14 @@ pub(crate) fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: i
 
 /// `new UIHotKey`.
 pub fn hot_key_new() -> *mut c_void {
-    EeUiHotKey::create(Some(ee_ui_hotkey_host))
+    EeUiHotKey::create(ee_ui_hotkey_host)
 }
 
 /// `new UIHotKey(form, *other)`.
 pub fn hot_key_copy(form: *mut c_void, other: *const c_void) -> *mut c_void {
     match crate::direct::hotkey(other as *mut c_void) {
-        Some(src) => EeUiHotKey::create_copy(Some(ee_ui_hotkey_host), &src, form),
-        None => EeUiHotKey::create(Some(ee_ui_hotkey_host)),
+        Some(src) => EeUiHotKey::create_copy(ee_ui_hotkey_host, &src, form),
+        None => EeUiHotKey::create(ee_ui_hotkey_host),
     }
 }
 

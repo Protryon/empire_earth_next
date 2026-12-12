@@ -45,7 +45,7 @@ pub(crate) mod graph;
 pub mod graphobj;
 pub mod groupobj;
 pub(crate) use ee_base::input::hotkey;
-pub mod hotkeyobj;
+pub(crate) use ee_base::input::hotkeyobj;
 pub mod iced_forms;
 pub mod ids;
 pub(crate) mod label_fit;
@@ -213,8 +213,6 @@ pub mod text_box;
 pub(crate) mod variantobj;
 pub mod wrap;
 
-// the hot keys' name and order (UIHotKey.cpp, UIForm.cpp)
-pub mod hotkey_ffi;
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(test))]
 pub mod mouse_ffi;

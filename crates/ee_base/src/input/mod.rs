@@ -20,6 +20,8 @@ mod golden;
 #[cfg(test)]
 mod golden_keyboard;
 pub mod hotkey;
+pub mod hotkey_ffi;
+pub mod hotkeyobj;
 pub mod system;
 
 use std::collections::VecDeque;
