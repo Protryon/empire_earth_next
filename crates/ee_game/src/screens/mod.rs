@@ -221,7 +221,7 @@ pub mod editor_instructions;
 mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
-mod editor_map_ffi;
+pub(crate) mod editor_map_ffi;
 #[cfg(not(test))]
 mod editor_more_direct;
 pub mod editor_object;

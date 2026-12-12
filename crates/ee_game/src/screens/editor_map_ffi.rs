@@ -33,7 +33,20 @@ use std::sync::Arc;
 /// the C++ `EEUIFSEMap` (the create button's and the elevation file event's). Freed by `ee_screens_semp_free`.
 pub fn ee_screens_semp_new(shell: *mut c_void, form: *mut c_void, index: &mut u32) -> Arc<MapTab> {
     let model = crate::screens::editor_form_ffi::building_model(form as usize);
-    Arc::new(MapTab::new(&mut Host, shell as usize, form as usize, index, model))
+    let tab = MapTab::new(&mut Host, shell as usize, form as usize, index, model.clone());
+    let styles = crate::gamecpp::with_world_read_lock(|| {
+        use ee_sim::rmap::object::{ee_rmap_generator_count, generator_text};
+        (0..ee_rmap_generator_count()).map(|i| generator_text(i, true).to_string_lossy().into_owned()).collect()
+    });
+    let sizes = ee_data::ffi::game_rules().game_options.map_sizes.iter().map(|s| s.name_id as u32).collect();
+    {
+        let mut model = model.lock();
+        let draft = model.map_mut();
+        draft.styles = styles;
+        draft.sizes = sizes;
+    }
+    refresh_files(&tab);
+    Arc::new(tab)
 }
 
 /// The destructor: every control deleted (the original's order), the object freed.
@@ -45,8 +58,23 @@ pub fn ee_screens_semp_free(tab: &MapTab) {
 pub fn ee_screens_semp_call(tab: &MapTab, what: u32, a: i32) {
     let h = &mut Host;
     match what {
-        EE_SCREENS_SEMP_ENTER => tab.enter(h),
-        EE_SCREENS_SEMP_CREATE_MAP => tab.create_map(h),
+        EE_SCREENS_SEMP_ENTER => {
+            refresh_files(tab);
+            tab.enter(h);
+        }
+        EE_SCREENS_SEMP_CREATE_MAP => {
+            // Only the compatibility button reads the old fields. Capture them before the world action.
+            let blank = tab.model.lock().map_mode == MapMode::Blank;
+            let elevation = if blank {
+                tab.elevation_input(h, |row| {
+                    crate::screens::editor_direct::combo_line(tab.elevation_file as _, row as isize)
+                })
+            } else {
+                None
+            };
+            tab.model.lock().map_elevation = elevation;
+            tab.create_map(h);
+        }
         EE_SCREENS_SEMP_SHOW_ELEVATION => tab.show_elevation(h, a != 0),
         _ => {}
     }
@@ -61,11 +89,20 @@ pub fn ee_screens_semp_kind(form: *mut c_void, id: u32) {
     kind_check(&mut Host, form as usize, id);
 }
 
-/// Resolve the tab through its owning form. No control or registry guard survives the snapshot.
-pub(crate) fn elevation_input() -> Option<crate::screens::editor_map::MapElevation> {
+fn refresh_files(tab: &MapTab) {
+    use crate::screens::startup_files::{directory, file_names};
+    let names = file_names(&directory(b"data\\Scenarios\\Elevation Maps\\"));
+    tab.model.lock().map_mut().refresh_files(names);
+}
+
+pub(crate) fn create_from_model() {
     let group = crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_GROUP);
-    let tab = crate::screens::editor_groups_ffi::map_tab(group)?;
-    tab.elevation_input(&mut Host, |row| {
-        crate::screens::editor_direct::combo_line(tab.elevation_file as _, row as isize)
-    })
+    if let Some(tab) = crate::screens::editor_groups_ffi::map_tab(group) {
+        tab.create_from_model(&mut Host);
+    }
+}
+
+/// The map action receives the inputs captured at submission, even when run after another edit.
+pub(crate) fn elevation_input() -> Option<crate::screens::editor_map::MapElevation> {
+    crate::screens::editor_form_ffi::editor_snapshot().map_elevation
 }
