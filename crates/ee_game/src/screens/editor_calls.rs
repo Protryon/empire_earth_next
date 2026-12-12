@@ -1,7 +1,5 @@
-//! The editor's Rust objects as the composed hosts (`editor_sefmx.rs`, `editor_tabsx.rs`) call them: the tab groups,
-//! the form, the unit, player, trigger, area, effect and map tabs (their `extern "C"` entries, by handle). The unit
-//! tests build without the FFI modules: there every call is a no-op answering 0 (the composers' tests pass NULL
-//! objects, where the entries answer 0 too).
+//! Editor tab and action adapters for the statement hosts. Unit tests use
+//! inert adapters while checking the surrounding sequence of statements.
 
 #![allow(clippy::too_many_arguments)]
 

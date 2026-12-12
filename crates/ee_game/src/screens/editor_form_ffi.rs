@@ -1,5 +1,5 @@
 //! Own scenario editor state by world form and dispatch lifecycle, input and tab callbacks.
-//! Legacy editor actions still read the registered editor through a borrowed pointer.
+//! Posted actions retain the current editor for the duration of each callback.
 
 use core::ffi::c_void;
 
