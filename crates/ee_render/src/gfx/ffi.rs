@@ -88,11 +88,17 @@ pub fn ee_gfx_effect_batches_flush(mut raster: &EeGfxRaster) {
 
 /// `CreatePlaneModels`, `ReleasePlaneModels` (the shared plane models).
 pub fn ee_gfx_effect_planes_create(mut raster: &EeGfxRaster) {
-    effect_batch::create_planes(&mut raster)
+    use crate::gfx::raster::Raster;
+    let mut list = crate::gfx::draw_list::DrawList::unread(raster.resources());
+    effect_batch::create_planes(&mut list);
+    list.replay(&mut raster)
 }
 
 pub fn ee_gfx_effect_planes_release(mut raster: &EeGfxRaster) {
-    effect_batch::release_planes(&mut raster)
+    use crate::gfx::raster::Raster;
+    let mut list = crate::gfx::draw_list::DrawList::unread(raster.resources());
+    effect_batch::release_planes(&mut list);
+    list.replay(&mut raster)
 }
 
 // ---- the box selection (select.rs, EEUICSelectUnits.cpp)
