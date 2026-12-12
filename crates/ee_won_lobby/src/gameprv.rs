@@ -35,7 +35,7 @@ use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EeWonGstr};
 use ee_won_gui::listenobj::ee_won_listener_func;
 use ee_won_gui::soundobj::{ee_won_sound_call, EeWonSound};
-use ee_won_gui::wmobj::{ee_won_wm_user_event, EeWonWmCall, EeWonWmPopup};
+use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmPopup};
 use ee_won_net::authcpp::{ee_won_authctx_made_new, made_auth_core};
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_CDKEY, EE_WON_AUTH_LOGIN_SET_COMMUNITY};
 use ee_won_net::authobj::{ee_won_authctx_kill, ee_won_authctx_login, ee_won_authctx_set_server_context};
@@ -62,7 +62,6 @@ struct GamePrv {
     logics: [usize; 7],
     logic_mgr: usize,
     udp_manager: usize,
-    timer_event: usize,
     // 0: Account, 1: Auth, 2: Dir, 3: RoomDir, 4: Firewall, 5: Patch
     servers: [usize; 6],
     auth_context: usize,
@@ -145,7 +144,6 @@ fn drop_prv(mut p: Box<GamePrv>) {
     for s in p.servers.into_iter().rev() {
         rc_drop_val(s);
     }
-    rc_drop_val(p.timer_event);
     rc_drop_val(p.udp_manager);
     for l in p.logics.into_iter().rev() {
         rc_drop_val(l);
@@ -715,7 +713,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
 
 // ---- Lifecycle and free functions (replaces WONLobbyPrv.cpp's gLobbyData free functions)
 
-extern "C" fn lobby_timer_callback(_param: i32) {
+pub(crate) fn dispatch_timer() {
     let mgr = lock().prv.as_ref().map_or(0, |p| p.logic_mgr);
     if mgr != 0 {
         ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::DispatchTimerEvent, 0, 0);
@@ -744,34 +742,16 @@ fn lobby_install_event_hooks() {
         return;
     }
     lobby_add_logic_listener(container as *mut c_void);
-    let ev = ee_won_wm_user_event(Some(lobby_timer_callback), 0) as usize;
-    let old = {
-        let mut g = lock();
-        if let Some(p) = g.prv.as_mut() {
-            rc_assign(&mut p.timer_event, ev)
-        } else {
-            0
-        }
-    };
-    rc_drop_val(old);
-    let wm = gamewin::ee_won_wm_default() as isize;
-    if wm != 0 {
-        gamewin::made::call(wm, EeWonWmCall::AddTimerEvent, ev as isize, 0);
-    }
 }
 
 fn lobby_remove_event_hooks() {
-    let (container, timer) = {
-        let g = lock();
-        match g.prv.as_ref() {
-            Some(p) => (p.lobby_container, p.timer_event),
-            None => return,
-        }
-    };
+    let container = lobby_container();
+    if container == 0 {
+        return;
+    }
     crate::widgets::kcall(container as isize, EeWonCompCall::AddListener, 0, 0);
     let wm = gamewin::ee_won_wm_default() as isize;
     if wm != 0 {
-        gamewin::made::call(wm, EeWonWmCall::RemoveTimerEvent, timer as isize, 0);
         gamewin::made::call(wm, EeWonWmCall::ClearSubscriptions, 0, 0);
     }
 }
@@ -796,7 +776,6 @@ pub(crate) fn add_loader(table: *mut c_void) -> bool {
         logics: [0; 7],
         logic_mgr: ee_won_logicmgr_new(None),
         udp_manager: 0,
-        timer_event: 0,
         servers: [0; 6],
         auth_context: 0,
         cd_key: unsafe { ee_won_cdkey_obj_new(null(), 0) } as usize,

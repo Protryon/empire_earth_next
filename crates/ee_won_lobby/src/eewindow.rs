@@ -25,6 +25,9 @@ impl EeWonEeGlue {
         if self.op1(Op::IsLobbyOpen, 0) != 0 {
             return;
         }
+        if self.game.load(Ordering::Relaxed) {
+            crate::lobbyqueue::open();
+        }
         for op in [
             Op::SetOpenTrue,
             Op::CoreNew,
@@ -162,6 +165,9 @@ impl EeWonEeGlue {
             Op::RootClear,
         ] {
             self.op1(op, 0);
+        }
+        if self.game.load(Ordering::Relaxed) {
+            crate::lobbyqueue::close();
         }
         // port: closing the lobby's windows shows the system pointer; the game draws its own
         self.op1(Op::CursorShow, 0);

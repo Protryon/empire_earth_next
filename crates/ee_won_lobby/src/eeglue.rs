@@ -150,12 +150,14 @@ pub enum EeWonEeGlueOp {
     /// `LobbyIAmCaptain()` (0 or 1).
     IAmCaptain,
     /// `GetLobbyWindow()`.
+    #[cfg(test)]
     LobbyWindow,
     /// `((WindowManager*)a)->PostEvent(new UserEvent(send connect status, b), true)`.
+    #[cfg(test)]
     PostSendConnectStatus,
     // ---- EELobbyMisc: saved games
     /// A saved game's record (an `EEPSaveGameHeader`, an `EEGameOptions`, an `FSFileSpec` set to the file `a`).
-    SaveNew,
+    SaveNew = 35,
     /// `spec.Open(1) == keseOK` (0 or 1).
     SaveOpen,
     /// `spec.GetLength(length)` (from 0).
@@ -1765,10 +1767,17 @@ impl EeWonEeGlue {
                 crate::lanview::connect::host_aborted();
             }
             C::PostConnectStatus => {
-                let w = self.op1(Op::LobbyWindow, 0);
-                if w != 0 {
-                    self.op2(Op::PostSendConnectStatus, w, (a != 0) as isize);
+                #[cfg(test)]
+                if !self.game.load(Ordering::Relaxed) {
+                    let w = self.op1(Op::LobbyWindow, 0);
+                    if w != 0 {
+                        self.op2(Op::PostSendConnectStatus, w, (a != 0) as isize);
+                    }
+                    return 0;
                 }
+                crate::lobbyqueue::post(Box::new(move || {
+                    GLUE.call(C::SendConnectStatus, (a != 0) as isize, 0, 0);
+                }));
             }
             C::SendConnectStatus => {
                 let game = self.op1(Op::MyGame, 0);
