@@ -8,7 +8,8 @@ use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use ee_base::input::hotkey::{HotKey, HotKeyEvent};
+use ee_base::input::bindings::CachedBinding;
+use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::input::hotkeyobj::hotkey;
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
@@ -337,7 +338,7 @@ fn sefm_key(k: i32) -> u32 {
 }
 
 /// `sSefxKey`: the keyboard's entity `EE_SCREENS_SEFMX_KEY_FETCH` fetched.
-static SEFX_KEY: AtomicUsize = AtomicUsize::new(0);
+static SEFX_KEY: CachedBinding = CachedBinding::empty();
 /// `sSefxUnit`: the unit `EE_SCREENS_SEFMX_RESOLVE` resolved.
 static SEFX_UNIT: AtomicUsize = AtomicUsize::new(0);
 /// `sSefxTurn`: the camera turns' transformation (a fresh one each sequence: `EE_SCREENS_SEFMX_TURN_RESET`).
@@ -509,23 +510,12 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             // ---- the keyboard's keys
             EE_SCREENS_SEFMX_KEY_FETCH => {
-                let mut e: *const ee_base::input::ffi::EeInputEntity = core::ptr::null();
-                // SAFETY: the system keyboard; the out pointer
-                ee_base::input::ffi::ee_input_keyboard_entity(
-                    ee_base::input::system::system_keyboard(),
-                    sefm_key(i[0]),
-                    &mut e,
-                );
-                SEFX_KEY.store(e as usize, Ordering::Relaxed);
+                SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
             }
             EE_SCREENS_SEFMX_KEY_JUST_PRESSED => {
-                let e = SEFX_KEY.load(Ordering::Relaxed) as *const ee_base::input::ffi::EeInputEntity;
-                return Some(ee_base::input::ffi::ee_input_entity_just_pressed(e) as i32);
+                return Some(SEFX_KEY.test(HotKeyEvent::JustPressed) as i32);
             }
-            EE_SCREENS_SEFMX_KEY_DOWN => {
-                let e = SEFX_KEY.load(Ordering::Relaxed) as *const ee_base::input::ffi::EeInputEntity;
-                return Some((ee_base::input::ffi::ee_input_entity_value(e) != 0) as i32);
-            }
+            EE_SCREENS_SEFMX_KEY_DOWN => return Some((SEFX_KEY.value() != 0) as i32),
             // ---- the units
             EE_SCREENS_SEFMX_RESOLVE => {
                 SEFX_UNIT.store(crate::rts::units::ee_rts_unit_resolve(i[0] as u32) as usize, Ordering::Relaxed)

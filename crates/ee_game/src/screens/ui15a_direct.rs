@@ -14,10 +14,8 @@ use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppobj::ee_fs_arch_find_file;
 use ee_base::fs::path_obj::{ee_fs_path_find_file, EeFsPath};
 use ee_base::fs::spec::{ee_fs_spec_assign, EeFsSpec, EeFsString};
-use ee_base::input::ffi::{
-    ee_input_entity_normalized_value, ee_input_entity_value, ee_input_mouse_entity, EeInputEntity,
-};
-use ee_base::input::system::system_mouse;
+use ee_base::input::bindings::CachedBinding;
+use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::lle_enums::ISMouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::{
@@ -779,24 +777,18 @@ const SCREENS_AXES: [u32; 4] = [
     ISMouseEntity::kMouseZAxis as u32,
 ];
 
-/// `gISMouse->GetEntity(kScreensAxes[axis & 3], kScratchScreensMouse)`.
+pub(super) static SCREEN_AXIS: CachedBinding = CachedBinding::empty();
+
 pub(crate) fn sc_mouse_entity_load(axis: u32) {
-    // SAFETY: system mouse and plain pointer scratch slot
-    unsafe {
-        ee_input_mouse_entity(
-            system_mouse(),
-            SCREENS_AXES[(axis & 3) as usize],
-            plain::<*const EeInputEntity>(S::kScratchScreensMouse),
-        )
-    };
+    SCREEN_AXIS.bind_mouse(SCREENS_AXES[(axis & 3) as usize]);
 }
 
 pub(crate) fn sc_mouse_entity_value() -> i64 {
-    ee_input_entity_value(ptr_slot(S::kScratchScreensMouse) as *const EeInputEntity) as i64
+    i64::from(SCREEN_AXIS.value())
 }
 
 pub(crate) fn sc_mouse_entity_normalized() -> i64 {
-    ee_input_entity_normalized_value(ptr_slot(S::kScratchScreensMouse) as *const EeInputEntity) as i64
+    i64::from(SCREEN_AXIS.normalized_value())
 }
 
 fn dsu_model_sound(second: bool, index: usize) {
@@ -1452,31 +1444,22 @@ const SH_KEYS: [u32; 3] = [
     ee_base::lle_enums::ISKeyCode::kKeySpace as u32,
 ];
 
+static SH_KEY: CachedBinding = CachedBinding::empty();
+
 pub(crate) fn sh_key_load(which: u32) -> i64 {
-    let slot = plain::<*const EeInputEntity>(S::kScratchShKey);
-    // SAFETY: live system keyboard and scratch slot
-    unsafe {
-        ee_base::input::ffi::ee_input_keyboard_entity(
-            ee_base::input::system::system_keyboard(),
-            SH_KEYS[which as usize],
-            slot,
-        ) as i64
-    }
+    i64::from(SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])))
 }
 
 pub(crate) fn sh_key_just_pressed() -> bool {
-    let e = ptr_slot(S::kScratchShKey) as *const EeInputEntity;
-    ee_base::input::ffi::ee_input_entity_just_pressed(e)
+    SH_KEY.test(HotKeyEvent::JustPressed)
 }
 
 pub(crate) fn sh_key_just_unpressed() -> bool {
-    let e = ptr_slot(S::kScratchShKey) as *const EeInputEntity;
-    ee_base::input::ffi::ee_input_entity_just_unpressed(e)
+    SH_KEY.test(HotKeyEvent::JustUnpressed)
 }
 
 pub(crate) fn sh_key_value() -> i64 {
-    let e = ptr_slot(S::kScratchShKey) as *const EeInputEntity;
-    ee_input_entity_value(e) as i64
+    i64::from(SH_KEY.value())
 }
 
 pub(crate) fn sh_screen_line(x: f32, y: f32) {
@@ -3144,7 +3127,8 @@ pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
     }
 }
 
-/// `gISKeyboard->GetEntity(kUMKeys[key], EEScratch<ISEntity*>(kScratchUMKey))`.
+static UM_KEY: CachedBinding = CachedBinding::empty();
+
 pub(crate) fn um_key_load(key: u32) {
     use ee_base::lle_enums::ISKeyCode;
     const KEYS: [u32; 4] = [
@@ -3153,22 +3137,11 @@ pub(crate) fn um_key_load(key: u32) {
         ISKeyCode::kKeySpace as u32,
         ISKeyCode::kKeyF9 as u32,
     ];
-    let slot = plain::<*const ee_base::input::ffi::EeInputEntity>(S::kScratchUMKey);
-    // SAFETY: live system keyboard and scratch slot
-    unsafe {
-        ee_base::input::ffi::ee_input_keyboard_entity(
-            ee_base::input::system::system_keyboard(),
-            KEYS[key as usize],
-            slot,
-        );
-    }
+    UM_KEY.bind_key(ScanCode(KEYS[key as usize]));
 }
 
-/// `EEScratch<ISEntity*>(kScratchUMKey)->JustPressed()`.
 pub(crate) fn um_key_just_pressed() -> bool {
-    let slot = plain::<*const ee_base::input::ffi::EeInputEntity>(S::kScratchUMKey);
-    // SAFETY: entity loaded by um_key_load
-    unsafe { ee_base::input::ffi::ee_input_entity_just_pressed(*slot) }
+    UM_KEY.test(HotKeyEvent::JustPressed)
 }
 
 /// `gUIManager->GetCurrentForm() != NULL && (GetKind() == MainGame || GetKind() == ScenarioEditor)`.
