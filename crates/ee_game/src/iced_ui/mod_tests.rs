@@ -1979,3 +1979,20 @@ fn chat_fixture_reads_the_opening_snapshot_and_live_recipient_controls() {
         assert_eq!(m.nav.pop(&[]), Some(ScreenId::ChatInput));
     }
 }
+
+#[test]
+fn only_optional_editor_layers_can_fall_back_when_assets_fail() {
+    let settings = crate::app::settings::EeAppSettingsFields {
+        mIcedEditorSubscreens: false,
+        mIcedEditorTriggers: true,
+        ..Default::default()
+    };
+    for screen in ALL_SCREENS {
+        let expected = match screen {
+            ScreenId::EditorSubscreens => Some(false),
+            ScreenId::EditorTriggers => Some(true),
+            _ => None,
+        };
+        assert_eq!(screen.iced_setting().map(|enabled| enabled(&settings)), expected, "{screen:?}");
+    }
+}
