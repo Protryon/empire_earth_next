@@ -1329,3 +1329,24 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
     screen.set_pointer(point, true, DESIGN, 8);
     assert!(screen.button_help.is_none());
 }
+
+#[test]
+fn action_buttons_can_use_both_sprites_of_a_hidden_menu_item() {
+    let mut assets = Assets::synthetic();
+    assets.db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let screen = HudScreen::new(assets, Snapshot::default());
+    let action = &screen.assets.db.controls[screen.ctl_by_index[&CTL_ACTION_FIRST]];
+    for slot in [228, 229, 232, 233].into_iter().chain(236..=243) {
+        assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
+        let live = LiveControl { index: CTL_ACTION_FIRST, sprite_source: Some(slot), ..Default::default() };
+        let faces = screen.button_sprites(&live, action);
+        assert_eq!(faces.index, slot);
+        assert!(faces.normal.is_some() && faces.pressed.is_some());
+        assert_ne!(faces.normal, action.normal);
+        assert_ne!(faces.pressed, action.pressed);
+    }
+}

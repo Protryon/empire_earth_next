@@ -201,8 +201,8 @@ fn the_main_groups_button_ops_pass_the_others_on() {
         None
     );
     assert!(!asked, "the form is asked only for a button op");
-    // a button op on a missing button: the copy is a no-op, the record ops the C++'s
-    assert_eq!(main_group(core::ptr::null_mut, EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
+    // The menu's two sprites come from the HUD database without resolving a form or button.
+    assert_eq!(main_group(|| panic!("unexpected form read"), EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
     assert_eq!(main_group(core::ptr::null_mut, EE_SCREENS_MGR_OP_RESET_COUNT, 1, 0), None);
 }
 

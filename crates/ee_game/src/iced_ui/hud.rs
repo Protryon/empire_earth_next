@@ -1149,6 +1149,9 @@ pub trait HudHost {
     fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
         None
     }
+    fn command_sprite(&self, _control: u32) -> Option<u32> {
+        None
+    }
     fn command_face(&mut self, _control: u32) -> CommandFace {
         CommandFace::default()
     }
@@ -1194,6 +1197,8 @@ pub struct LiveControl {
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
+    /// Behavior/formation button owning the normal and pressed sprites, even with its menu hidden.
+    pub sprite_source: Option<u32>,
     pub attr_icons: (Option<usize>, Option<usize>),
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
@@ -1330,6 +1335,7 @@ impl Snapshot {
                 disabled,
                 queue_count,
                 button_icon_id,
+                sprite_source: host.command_sprite(ctl.index),
                 attr_icons,
                 status,
                 status_detail,
@@ -1737,13 +1743,23 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     theme::scale_frac_rect(frac, viewport)
 }
 
-/// Buttons whose actions, help and visibility no longer need a toolkit widget.
-pub(crate) fn model_button(slot: u32) -> bool {
+/// The behavior and formation menus supply both faces of the corresponding command button.
+pub(crate) fn command_sprite_source(slot: u32) -> bool {
     matches!(
         slot,
-        CTL_DIPLOMACY | 1 /* unused */ | CTL_CHAT | CTL_IDLE_CITIZEN
-            ..=CTL_RALLY_ATOMIC | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES
+        CTL_BEHAVIOR_STAND_GROUND
+            | CTL_BEHAVIOR_AGGRESSIVE
+            | CTL_BEHAVIOR_SCOUT
+            | CTL_BEHAVIOR_GUARD
+            | CTL_FORMATION_FIRST..=CTL_FORMATION_LAST
     )
+}
+
+/// Buttons whose actions, help and visibility no longer need a toolkit widget.
+pub(crate) fn model_button(slot: u32) -> bool {
+    command_sprite_source(slot)
+        || matches!(slot, CTL_DIPLOMACY..=CTL_CHAT | CTL_IDLE_CITIZEN..=CTL_RALLY_ATOMIC
+        | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES)
 }
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
@@ -1882,6 +1898,13 @@ impl HudScreen {
                 ..Default::default()
             });
         }
+    }
+
+    fn button_sprites<'a>(&'a self, ctl: &LiveControl, def: &'a ControlDef) -> &'a ControlDef {
+        ctl.sprite_source
+            .and_then(|source| self.ctl_by_index.get(&source))
+            .map(|&i| &self.assets.db.controls[i])
+            .unwrap_or(def)
     }
 
     fn controls(&self) -> impl Iterator<Item = &LiveControl> {
@@ -2058,14 +2081,15 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Button => {
+                    let faces = self.button_sprites(live_ctl, def);
                     let (normal, pressed) = if let Some(norm_idx) = live_ctl.attr_icons.0 {
                         let n = self.assets.status_icons.get(&norm_idx).cloned();
                         let p = live_ctl.attr_icons.1.and_then(|i| self.assets.status_icons.get(&i)).cloned();
                         (n, p)
                     } else {
                         (
-                            def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                            def.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            faces.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            faces.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
                         )
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));

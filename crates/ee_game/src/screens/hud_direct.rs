@@ -451,27 +451,14 @@ pub(crate) fn status_button(button: Cpp, out: *mut CppWide, op: u32, a: i64, b: 
 /// `owner` the group's form (`mOwner`), whose control a is the button.
 pub(crate) fn main_group(owner: impl FnOnce() -> Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
     use crate::screens::main_group::*;
-    use ee_ui::buttonobj::EeUiButtonCall as B;
-    if !matches!(
-        op,
-        EE_SCREENS_MGR_OP_RESET_COUNT
-            | EE_SCREENS_MGR_OP_ADD_COUNT
-            | EE_SCREENS_MGR_OP_BUTTON_TECH
-            | EE_SCREENS_MGR_OP_COPY_BITMAPS
-    ) {
-        return None;
-    }
-    let form = owner();
-    let button = ctl(form, a);
     if op == EE_SCREENS_MGR_OP_COPY_BITMAPS {
-        // the control b's normal and pressed bitmaps on the button a
-        let source = ctl(form, b);
-        let normal = direct::button_call(source, B::NormalBitmap, 0, 0).unwrap_or(0);
-        let pressed = direct::button_call(source, B::PressedBitmap, 0, 0).unwrap_or(0);
-        direct::button_call(button, B::SetNormalBitmap, normal, 0);
-        direct::button_call(button, B::SetPressedBitmap, pressed, 0);
+        crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
         return Some(0);
     }
+    if !matches!(op, EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH) {
+        return None;
+    }
+    let button = ctl(owner(), a);
     let rec = crate::screens::main_form_fields::button_record(button)?;
     // SAFETY: the live button's record; the borrow ends before the dirty call
     let r = unsafe { &mut *rec };

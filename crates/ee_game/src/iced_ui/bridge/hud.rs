@@ -62,6 +62,10 @@ impl hud::HudHost for LiveHudHost<'_> {
         self.model.bar(control)
     }
 
+    fn command_sprite(&self, control: u32) -> Option<u32> {
+        self.model.command_sprite(control)
+    }
+
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
         self.model.command(control).unwrap_or_default()
     }
