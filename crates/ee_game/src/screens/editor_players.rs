@@ -122,12 +122,6 @@ impl EeScreensSeplCtl {
         self.string = id;
         self
     }
-    pub(crate) fn text(mut self, kind: u32, id: u32, n: i32) -> Self {
-        self.text = kind;
-        self.string = id;
-        self.number = n;
-        self
-    }
     pub(crate) fn flags(mut self, f: u32) -> Self {
         self.flags |= f;
         self
