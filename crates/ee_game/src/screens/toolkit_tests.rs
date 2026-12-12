@@ -114,14 +114,15 @@ fn the_event_group_makes_and_releases_its_events() {
         EE_SCREENS_OP_ENTITY_INDEX,
         EE_SCREENS_OP_SHOW,
         EE_SCREENS_OP_CH_TABBED_TO,
+        EE_SCREENS_OP_HOT_KEY,
+        EE_SCREENS_OP_CH_HOT_KEY,
+        crate::screens::main_game_options::EE_SCREENS_OP_GO_HOT_KEY,
+        crate::screens::main_game_options::EE_SCREENS_OP_GO_REMOVE_HOT_KEYS,
         crate::screens::main_game_options::EE_SCREENS_OP_GO_STRING_ID,
     ] {
         assert_eq!(super::op(f, p(0x6400), operation, 1, 2, 3, 4), None, "{operation:#x}");
         assert!(events().is_empty());
     }
-    // a hot key keeps its event's reference
-    assert_eq!(super::op(f, null_mut(), EE_SCREENS_OP_HOT_KEY, 1, 2, 3, 7), Some(0));
-    assert_eq!(events(), vec![(0, 0x9007, 7)]);
     // the grab on a form with no mouse move event: none saved, the grab's made and released, nothing at its end
     assert_eq!(op(f, null_mut(), EE_SCREENS_OP_CAM_GRAB_BEGIN, 1, 0, 0), Some(0));
     assert_eq!(
