@@ -576,7 +576,16 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
             0
         }
         EE_SCREENS_BOX_OP_STRING_ID => {
-            direct::with_fields(control(a), |r| r.mStringTableID = b as u32);
+            let form = direct::with_fields(control(a), |r| {
+                r.mStringTableID = b as u32;
+                r.mForm
+            });
+            if let Some(form) = form {
+                let id = direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32;
+                if id == crate::iced_ui::hud::FORM_MAIN_GAME {
+                    crate::iced_ui::hud_model::record_bar_help(a, b as u32);
+                }
+            }
             0
         }
         EE_SCREENS_BOX_OP_SET_TEXT => {

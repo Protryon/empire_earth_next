@@ -144,11 +144,7 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return 0;
-        }
-        direct::with_fields(ctl, |f| f.mStringTableID).unwrap_or(0)
+        mailbox(|m| m.hud.help_ids.get(&control).copied().unwrap_or_default())
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {

@@ -34,6 +34,8 @@ pub(crate) struct BoxVisuals {
 pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
+    /// Bar help changes independently of the selection's icons and persists until the next write.
+    pub(crate) help_ids: BTreeMap<u32, u32>,
     commands: BTreeMap<u32, CommandFace>,
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
@@ -75,6 +77,13 @@ pub(crate) fn record_improvement(ctl: ee_ui::direct::Cpp, slot: i64, attribute: 
             *binding = Some(attribute);
         }
     });
+}
+
+/// The game status box changes a bar's help when displaying a garrison.
+pub(crate) fn record_bar_help(slot: i64, id: u32) {
+    if let Some(index) = crate::screens::status_box_calls::bar_control_index(slot) {
+        super::mailbox::mailbox(|m| m.hud.help_ids.insert(index, id));
+    }
 }
 
 /// The colour code a bar has before the status box set one (green).

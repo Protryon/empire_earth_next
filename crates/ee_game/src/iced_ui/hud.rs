@@ -321,6 +321,8 @@ pub struct ControlDef {
     pub font: Option<ControlFont>,
     pub text_color: [u8; 4],
     pub align: TextAlign,
+    /// Initial hover-help string from the form's database row.
+    pub help_id: u32,
     pub blocks_world_clicks: bool,
 }
 
@@ -523,6 +525,7 @@ impl Form11Db {
                 font: None,
                 text_color,
                 align,
+                help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
                 blocks_world_clicks: blocks_world_clicks(index, role),
             });
         }
@@ -729,6 +732,7 @@ impl Form11Db {
             font: None,
             text_color: [255, 255, 255, 255],
             align: TextAlign::Center,
+            help_id: 0,
             blocks_world_clicks: true,
         };
         let lbl = |index, rect_frac, align, backdrop, blocks| ControlDef {
@@ -742,6 +746,7 @@ impl Form11Db {
             font: None,
             text_color: [255, 255, 255, 255],
             align,
+            help_id: 0,
             blocks_world_clicks: blocks,
         };
 
@@ -770,6 +775,7 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Left,
+                help_id: 0,
                 blocks_world_clicks: true,
             },
             ControlDef {
@@ -783,6 +789,7 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                help_id: 0,
                 blocks_world_clicks: true,
             },
             ControlDef {
@@ -796,6 +803,7 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                help_id: 0,
                 blocks_world_clicks: true,
             },
             lbl(CTL_UNIT_NAME, [0.0, 0.7508, 0.16, 0.7733], TextAlign::Left, None, true),
@@ -810,6 +818,7 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                help_id: 0,
                 blocks_world_clicks: true,
             },
             lbl(CTL_CIV_NAME, [0.0, 0.725, 0.16, 0.748], TextAlign::Center, None, true),
@@ -878,6 +887,7 @@ impl Form11Db {
                 font: None,
                 text_color: [255, 255, 255, 255],
                 align: TextAlign::Center,
+                help_id: 0,
                 blocks_world_clicks: true,
             });
         }
@@ -1097,7 +1107,7 @@ pub trait HudHost {
     fn portrait(&mut self) -> PortraitFace {
         PortraitFace::default()
     }
-    /// Help string id (`mStringTableID`) of control `control`.
+    /// Dynamic help override. Zero keeps the database string.
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> MinimapSnapshot;
@@ -1228,7 +1238,10 @@ impl Snapshot {
             } else {
                 (None, None)
             };
-            let help_id = host.control_help_id(ctl.index);
+            let help_id = match host.control_help_id(ctl.index) {
+                0 => ctl.help_id,
+                id => id,
+            };
             let help = if help_id != 0 { host.string(help_id) } else { String::new() };
 
             controls.push(LiveControl {
