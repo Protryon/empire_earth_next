@@ -1791,11 +1791,7 @@ mod round13 {
         use crate::screens::shells_saved::{
             EE_SCREENS_SH_SG_INDEX, EE_SCREENS_SH_SG_NEW_PORTRAIT, EE_SCREENS_SH_SG_SET_TEXTURE, EE_SCREENS_SH_SG_SHIFT,
         };
-        use crate::screens::shells_unit::{
-            EE_SCREENS_SH_ALWAYS_DIRTY, EE_SCREENS_SH_BITMAP_ROTATION, EE_SCREENS_SH_KEYBOARD,
-        };
-        use ee_render::ge::bmpobj::ee_ge_bmp_set_rotation;
-        use ee_ui::lle_hosts::ee_ui_control_virt;
+        use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
         match op {
             EE_SCREENS_SH_BG_OPACITY => direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]),
             EE_SCREENS_SH_BG_COLOR => direct::control_set_bg(ui(c), true, [f[0], f[1], f[2], 0.0]),
@@ -1805,11 +1801,6 @@ mod round13 {
             EE_SCREENS_SH_FIRE => {
                 direct::control_call(ui(c), C::FireTrigger, a as u32 as isize, 0);
             }
-            EE_SCREENS_SH_KEYBOARD if a != 0 => {
-                direct::control_call(ui(c), C::CaptureKeyboard, 0, 0);
-            }
-            // SAFETY: the shell's live control (ReleaseCapturedKeyboard: the toolkit's virtual)
-            EE_SCREENS_SH_KEYBOARD => unsafe { ee_ui_control_virt(ui(c), 2, f.as_ptr()) },
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
             EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
             EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
@@ -1825,11 +1816,6 @@ mod round13 {
                 let p = bitmap(a as usize);
                 // SAFETY: a live bitmap
                 unsafe { ee_ge_bmp_set_xy_scale(p, f[0], f[1]) }
-            }
-            EE_SCREENS_SH_BITMAP_ROTATION => {
-                let p = bitmap(a as usize);
-                // SAFETY: a live bitmap
-                unsafe { ee_ge_bmp_set_rotation(p, f[0]) }
             }
             EE_SCREENS_SH_SG_NEW_PORTRAIT => return Some(bitmap_new() as i64),
             EE_SCREENS_SH_SG_SET_TEXTURE => bitmap_texture(a as usize, b as usize, sh_screen_index(c) as u32),

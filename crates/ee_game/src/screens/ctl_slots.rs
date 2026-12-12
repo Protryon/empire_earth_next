@@ -431,18 +431,6 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
     got.map_or(0, |x| x as i64)
 }
 
-/// A control shell's own virtual `v` (`EE_SCREENS_SH_SELF`; a kind's override runs): its keyboard, its button's
-/// press and release.
-pub(crate) fn shell_self(ctl: *mut c_void, v: u32) -> i64 {
-    let s = match v {
-        EE_SCREENS_SV_UPDATE_KEYBOARD => S::UpdateKeyboard,
-        EE_SCREENS_SV_BUTTON_DOWN => S::ButtonDown,
-        EE_SCREENS_SV_BUTTON_UP => S::ButtonUp,
-        _ => return 0,
-    };
-    ee_ui::ctlslots::slot_long(ctl, s) as i64
-}
-
 // ---- the C++ shims of qualified and virtual calls on the game's controls, answered here (LLE/UI round 11)
 
 /// The improvement button's call record `call`'s button and its held text.

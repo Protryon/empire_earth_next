@@ -369,12 +369,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn unit_rotation(&mut self) -> u32 {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_UNIT_ROTATION);
-        if ctl.is_null() {
-            return 0;
-        }
-        let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_INDEX;
-        crate::sim_driver::sed_host::shell_op(ctl as usize, op, 0, 0) as u32
+        crate::screens::editor_form_ffi::unit_rotation(self.0 as usize).index()
     }
 }
 
@@ -471,11 +466,10 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
         }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
         scenario_editor::Action::RotateStep(step) => {
-            let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);
-            if !ctl.is_null() {
-                let op = crate::screens::shells_unit::EE_SCREENS_SKOP_ROTATION_STEP;
-                crate::sim_driver::sed_host::shell_op(ctl as usize, op, i64::from(step), 0);
-            }
+            crate::screens::editor_unit_ffi::rotate(
+                form as usize,
+                crate::screens::editor_unit::RotationInput::Step(step),
+            );
         }
         scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.page(control, y));

@@ -1,5 +1,5 @@
 //! The unit tab's host ops that were C++ statement sequences (`ee_screenscpp_seun`, Scenario Editor/EESEUnit.cpp;
-//! the scenario editor lane's round 4): the type buttons, the cargo and rotation buttons, the tools, the panel's
+//! the scenario editor lane's round 4): the type buttons, the cargo button, the tools, the panel's
 //! background, the build tools' wall and gate (placement, previews at the mouse, start, hold, cancel), the game
 //! view, the class pick, the mouse and keys; composed here of single C++ statements (`EE_SCREENS_SEUNX_*`,
 //! `ee_screenscpp_seunx`) in the C++'s order. The placement action's calls (`ee_screens_sew_*`) are Rust and are
@@ -42,7 +42,6 @@ pub const EE_SCREENS_SEUNX_BUTTON_OPAQUE: u32 = 19;
 pub const EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE: u32 = 20;
 pub const EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT: u32 = 21;
 pub const EE_SCREENS_SEUNX_ADD_BUTTON: u32 = 22;
-pub const EE_SCREENS_SEUNX_ROTATION_STRING: u32 = 24;
 /// The actions: `new EESEAMouseClick`, `new EESEALasso`, `new EESEARust(kSEAPlaceUnit)`, `(kSEAPlaceGate)`,
 /// `(kSEAPlaceWall)`, `(kSEAMoveUnit)`.
 pub const EE_SCREENS_SEUNX_ACTION_CLICK: u32 = 25;
@@ -116,11 +115,10 @@ pub const EE_SCREENS_SEUNX_MINIMAP_REFRESH: u32 = 77;
 pub const EE_SCREENS_SEUNX_REDRAW_ALL: u32 = 78;
 pub const EE_SCREENS_SEUNX_ALL_DIRTY: u32 = 79;
 /// The tab p1's panel rectangle `And` the rectangle p2 into the rectangle *p0; the form's `DrawBackground(bitmap
-/// p2, the rectangle *p0, (0, 0, 255, 255), the panel)`; the rotation control p1's angle (bits); the panel's left,
+/// p2, the rectangle *p0, (0, 0, 255, 255), the panel)`; the panel's left,
 /// top, right, bottom set to f0; the panel added dirty to control p2's form.
 pub const EE_SCREENS_SEUNX_PANEL_AND: u32 = 80;
 pub const EE_SCREENS_SEUNX_DRAW_PANEL: u32 = 81;
-pub const EE_SCREENS_SEUNX_ROTATION_ANGLE: u32 = 82;
 pub const EE_SCREENS_SEUNX_PANEL_LEFT: u32 = 83;
 pub const EE_SCREENS_SEUNX_PANEL_TOP: u32 = 84;
 pub const EE_SCREENS_SEUNX_PANEL_RIGHT: u32 = 85;
@@ -205,9 +203,8 @@ pub const EE_SCREENS_SEUNX_NEW_BUTTON: u32 = 4002;
 /// The current player's id.
 pub const EE_SCREENS_SEUNX_CURRENT_PLAYER: u32 = 4003;
 
-/// The buttons' kinds and ids (the Remove Cargo button 0x3f4, the Rotation button 0x3f5).
+/// The Remove Cargo button (0x3f4).
 const SEUNX_KIND_REMOVE_CARGO: i32 = crate::screens::shells_unit::EE_SCREENS_SK_REMOVE_CARGO as i32;
-const SEUNX_KIND_ROTATION: i32 = crate::screens::shells_unit::EE_SCREENS_SK_ROTATION as i32;
 
 /// Rust's own statements (`EE_SCREENS_SEUNX_GE_*` on the bitmaps' Rust objects), `None` for the C++'s.
 ///
@@ -484,15 +481,6 @@ pub unsafe fn compose(
             unsafe { put(p[0], 0, t) };
             0
         }
-        EE_SCREENS_SEUN_OP_ROTATION => {
-            let ints = [i[0], SEUNX_KIND_ROTATION, 0x3f5, 0];
-            let t = mk(x, EE_SCREENS_SEUNX_NEW_BUTTON, p[1], 0, ints, sized(500.0, 633.0, 50.0, 50.0));
-            on(x, EE_SCREENS_SEUNX_ROTATION_STRING, t);
-            st(x, EE_SCREENS_SEUNX_ADD_BUTTON, p[1], t, [6, 0, 0, 0], z);
-            // SAFETY: p0 the op's out slot
-            unsafe { put(p[0], 0, t) };
-            0
-        }
         EE_SCREENS_SEUN_OP_ACTION => {
             let what = match i[0] {
                 EE_SCREENS_SEUN_ACTION_CLICK => EE_SCREENS_SEUNX_ACTION_CLICK,
@@ -642,10 +630,6 @@ pub unsafe fn compose(
             if x(EE_SCREENS_SEUNX_PANEL_AND, [c, p[0], p[2]], &mut [0; 4], &mut [0.0; 4]) != 0 {
                 x(EE_SCREENS_SEUNX_DRAW_PANEL, [c, p[0], p[1]], &mut [0; 4], &mut [0.0; 4]);
             }
-            0
-        }
-        EE_SCREENS_SEUN_OP_ANGLE => {
-            f[0] = f32::from_bits(on(x, EE_SCREENS_SEUNX_ROTATION_ANGLE, p[0]) as u32);
             0
         }
         EE_SCREENS_SEUN_OP_DIRTY => {

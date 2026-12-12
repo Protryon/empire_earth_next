@@ -1008,7 +1008,7 @@ pub enum Action {
         x: i32,
         y: i32,
     },
-    /// The rotation button stepped as a left (1) or right (-1) click does (`EE_SCREENS_SKOP_ROTATION_STEP`).
+    /// The rotation button stepped as a left (1) or right (-1) click does.
     RotateStep(i32),
     /// A list's scroll bar or wheel input on the toolkit's bar.
     ListScroll(ListScrollCall),
