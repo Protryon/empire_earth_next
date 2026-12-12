@@ -9,10 +9,10 @@ fn initialize_and_shutdown() {
     let m = system_mouse();
     assert!(!k.is_null() && !m.is_null());
     use crate::input::bindings::{
-        bind_key, fetch_mouse_buttons, key, record_mouse_orientation, set_mouse_left_handed, UiKey,
+        fetch_mouse_buttons, fetch_shift_key, key, record_mouse_orientation, set_mouse_left_handed, UiKey,
     };
     use crate::input::hotkey::ScanCode;
-    bind_key(UiKey::Shift as u32, ScanCode(0xe1));
+    fetch_shift_key();
     fetch_mouse_buttons();
     let left = key(UiKey::LeftMouse);
     let right = key(UiKey::RightMouse);
@@ -48,7 +48,7 @@ fn initialize_and_shutdown() {
     ee_input_shutdown(false);
     assert!(system_keyboard().is_null() && system_mouse().is_null());
     assert_eq!(UiKey::Shift.value(), 0);
-    bind_key(UiKey::Shift as u32, ScanCode(0xe1));
+    fetch_shift_key();
     assert_eq!(key(UiKey::Shift), 0);
     assert_eq!(UiKey::LeftMouse.value(), 0);
     assert_eq!(UiKey::RightMouse.value(), 0);
